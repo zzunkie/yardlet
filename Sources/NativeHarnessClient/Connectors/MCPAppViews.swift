@@ -181,6 +181,10 @@ final class ConnectorAppCalls {
         entries.removeAll { $0.connector == connector }
     }
 
+    func forget(task: UUID) {
+        entries.removeAll { $0.task == task }
+    }
+
     func record(_ result: ToolJSON, connector: UUID, task: UUID, tool: String, arguments: ToolJSON?) {
         entries.append(Entry(connector: connector, task: task, tool: tool, arguments: MCPAppArguments.key(arguments), result: result))
         if entries.filter({ $0.task == task }).count > Self.perTask,

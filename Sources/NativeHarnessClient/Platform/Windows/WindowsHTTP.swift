@@ -29,7 +29,16 @@ struct WindowsHTTP: @unchecked Sendable {
 
     enum Proxy: Equatable {
         case none, system
-        case named(String, exceptions: String)
+        case named(String, exceptions: String, signIn: ProxyKey? = nil)
+    }
+
+    struct ProxyKey: Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+        let name: String
+        let password: String
+
+        var description: String { "proxy sign-in" }
+        var debugDescription: String { description }
+        var customMirror: Mirror { Mirror(self, children: []) }
     }
 
     private static let noProxy: DWORD = 1
@@ -42,6 +51,11 @@ struct WindowsHTTP: @unchecked Sendable {
     private static let secure: DWORD = 0x0080_0000
     private static let disableFeature: DWORD = 63
     private static let cookiesRedirectsAndSignIn: DWORD = 0x7
+    private static let cookiesAndRedirects: DWORD = 0x3
+    private static let windowsSignIn: DWORD = 77
+    private static let neverByItself: DWORD = 2
+    private static let proxyName: DWORD = 0x1002
+    private static let proxyPassword: DWORD = 0x1003
     private static let clientCertificate: DWORD = 47
     private static let connectionInfo: DWORD = 93
     private static let secureFailure: DWORD = 0x0001_0000
@@ -101,7 +115,7 @@ struct WindowsHTTP: @unchecked Sendable {
             switch proxy {
             case .none: open(name, Self.noProxy, nil, nil, 0)
             case .system: open(name, Self.systemProxy, nil, nil, 0)
-            case let .named(address, exceptions):
+            case let .named(address, exceptions, _):
                 address.withCString(encodedAs: UTF16.self) { address in
                     guard !exceptions.isEmpty else { return open(name, Self.namedProxy, address, nil, 0) }
                     return exceptions.withCString(encodedAs: UTF16.self) { open(name, Self.namedProxy, address, $0, 0) }
@@ -138,7 +152,7 @@ struct WindowsHTTP: @unchecked Sendable {
 
     private static func isSecure(_ url: URL) -> Bool { url.scheme?.lowercased() != "http" }
 
-    func request(_ url: URL, method: String = "GET", on connection: Handle) -> Handle? {
+    func request(_ url: URL, method: String = "GET", on connection: Handle, proxySignIn: ProxyKey? = nil) -> Handle? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
         let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
         let target = path + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
@@ -147,13 +161,23 @@ struct WindowsHTTP: @unchecked Sendable {
             target.withCString(encodedAs: UTF16.self) { openRequest(connection, verb, $0, nil, nil, nil, flags) }
         }
         guard let request else { return nil }
-        var features = Self.cookiesRedirectsAndSignIn
-        guard setOption(request, Self.disableFeature, &features, DWORD(MemoryLayout<DWORD>.size)) != 0 else {
+        var features = proxySignIn == nil ? Self.cookiesRedirectsAndSignIn : Self.cookiesAndRedirects
+        guard setOption(request, Self.disableFeature, &features, DWORD(MemoryLayout<DWORD>.size)) != 0,
+              proxySignIn.map({ signIn(request, with: $0) }) ?? true else {
             close(request)
             return nil
         }
         _ = setOption(request, Self.clientCertificate, nil, 0)
         return request
+    }
+
+    private func signIn(_ request: Handle, with key: ProxyKey) -> Bool {
+        var policy = Self.neverByItself
+        guard setOption(request, Self.windowsSignIn, &policy, DWORD(MemoryLayout<DWORD>.size)) != 0 else { return false }
+        return [(Self.proxyName, key.name), (Self.proxyPassword, key.password)].allSatisfy { option, text in
+            var units = Array(text.utf16) + [0]
+            return setOption(request, option, &units, DWORD(units.count - 1)) != 0
+        }
     }
 
     func prepare(_ request: Handle, timeout: TimeInterval) -> Bool {
@@ -165,10 +189,11 @@ struct WindowsHTTP: @unchecked Sendable {
     }
 
     func send(_ request: Handle) -> Bool {
-        send(request, headers: "Accept: \(TranscriptWebImageLoader.accepted)", body: Data()) && receive(request)
+        send(request, headers: "Accept: \(TranscriptWebImageLoader.accepted)", body: UnsafeRawBufferPointer(start: nil, count: 0)) && receive(request)
     }
 
-    func send(_ request: Handle, headers: String, body: Data, certificateFaults: UnsafeMutablePointer<DWORD>? = nil) -> Bool {
+    func send(_ request: Handle, headers: String, body: UnsafeRawBufferPointer,
+              certificateFaults: UnsafeMutablePointer<DWORD>? = nil) -> Bool {
         if certificateFaults != nil {
             _ = setCallback(request, { _, context, status, details, _ in
                 guard status == WindowsHTTP.secureFailure, let faults = UnsafeMutablePointer<DWORD>(bitPattern: context),
@@ -178,10 +203,8 @@ struct WindowsHTTP: @unchecked Sendable {
         }
         let context = UInt(bitPattern: certificateFaults)
         return headers.withCString(encodedAs: UTF16.self) { text in
-            body.withUnsafeBytes { bytes in
-                sendRequest(request, headers.isEmpty ? nil : text, DWORD(headers.utf16.count),
-                            UnsafeMutableRawPointer(mutating: bytes.baseAddress), DWORD(bytes.count), DWORD(bytes.count), context) != 0
-            }
+            sendRequest(request, headers.isEmpty ? nil : text, DWORD(headers.utf16.count),
+                        UnsafeMutableRawPointer(mutating: body.baseAddress), DWORD(body.count), DWORD(body.count), context) != 0
         }
     }
 

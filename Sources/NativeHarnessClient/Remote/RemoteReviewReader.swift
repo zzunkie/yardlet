@@ -9,19 +9,19 @@ enum RemoteReviewReader {
             var result = RemoteReviewResult()
             let folders = [scope.folder] + scope.otherFolders
             if query.operation == .context {
-                result.workspace = scope.folder.path
-                result.additionalRoots = scope.otherFolders.map(\.path)
+                result.workspace = shown(scope.folder)
+                result.additionalRoots = scope.otherFolders.map(shown)
                 return .success(result)
             }
             guard let selected = selection(query.repository, in: scope) else { return .failure(RemoteError(.notFound)) }
             if query.operation == .repositories {
                 result.repositories = try await service.repositories(containing: folders)
-                    .filter { RemoteFileReader.allowsPage($0.path, in: scope) }.map(\.path)
+                    .map(shown).filter { RemoteFileReader.allowsPage($0, in: scope) }
                 return .success(result)
             }
             if query.operation == .text, query.revision == nil {
                 guard let path = query.path else { return .failure(RemoteError(.badRequest)) }
-                let file = query.repository != nil && PathRules.current.isRelative(path) ? selected.appending(path: path).path : path
+                let file = query.repository != nil && PathRules.current.isRelative(path) ? shown(selected.appending(path: path)) : path
                 let part = await RemoteFileReader.perform { RemoteFileReader.read(file, offset: 0, in: scope) }
                 let read = try part.get()
                 guard read.size <= 2 * 1024 * 1024 else { return .failure(RemoteError(.tooLarge)) }
@@ -34,7 +34,7 @@ enum RemoteReviewReader {
             switch query.operation {
             case .context, .repositories: break
             case .lastTurn: return .failure(RemoteError(.unavailable))
-            case .root: result.root = root.path
+            case .root: result.root = shown(root)
             case .commits:
                 result.commits = try await service.recentCommits(workspaceURL: root).map {
                     RemoteReviewCommit(id: $0.id, shortID: $0.shortID, subject: $0.subject,
@@ -90,6 +90,7 @@ enum RemoteReviewReader {
         switch error {
         case .notARepository: RemoteError(.notFound)
         case .anotherOwner: RemoteError(.unavailable, anotherOwner, reason: .failed)
+        case .trackedAs, .tooManyNames: RemoteError(.unavailable, error.localizedDescription, reason: .failed)
         default: RemoteError(.unavailable)
         }
     }
@@ -97,14 +98,16 @@ enum RemoteReviewReader {
     static func selection(_ repository: String?, in scope: RemoteFileScope) -> URL? {
         let selected = repository.map { URL(filePath: $0) } ?? scope.folder
         guard ([scope.folder] + scope.otherFolders).contains(where: { $0.standardizedFileURL == selected.standardizedFileURL })
-                || RemoteFileReader.allowsPage(selected.path, in: scope) else { return nil }
+                || RemoteFileReader.allowsPage(shown(selected), in: scope) else { return nil }
         return selected
     }
 
     static func allowedRoot(of selected: URL, in scope: RemoteFileScope, service: GitDiffService) async throws -> URL? {
         let root = try await service.repositoryRoot(workspaceURL: selected)
-        return RemoteFileReader.allowsPage(root.path, in: scope) ? root : nil
+        return RemoteFileReader.allowsPage(shown(root), in: scope) ? root : nil
     }
+
+    private static func shown(_ url: URL) -> String { PathRules.current.shownPath(of: url) }
 
     private static func validHash(_ value: String) -> Bool {
         (value.count == 40 || value.count == 64) && value.utf8.allSatisfy {

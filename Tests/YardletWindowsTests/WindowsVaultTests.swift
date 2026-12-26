@@ -28,6 +28,43 @@ final class WindowsVaultTests: XCTestCase {
         XCTAssertEqual(draft.sites(suffixes: .bundled), ["example.com", "example.org", "example.net"])
     }
 
+    @MainActor
+    func testHidingKeysShowsWhatIsKeptAndWhyItWasNotChanged() async throws {
+        let store = VisibilityStore(), suite = "yardlet-hiding-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var confirms = false
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: store, repository: InMemoryVaultRepository(), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            confirm: { _ in confirms }, defaults: defaults))
+        let declined = await center.setHidesCredentials(false)
+        XCTAssertNotNil(declined)
+        XCTAssertTrue(center.hidesCredentials)
+        confirms = true
+        store.refuses = true
+        let unsaved = await center.setHidesCredentials(false)
+        XCTAssertNotNil(unsaved)
+        XCTAssertTrue(center.hidesCredentials)
+        store.refuses = false
+        let shown = await center.setHidesCredentials(false)
+        XCTAssertNil(shown)
+        XCTAssertFalse(center.hidesCredentials)
+        store.refuses = true
+        let kept = await center.setHidesCredentials(true)
+        XCTAssertNotNil(kept)
+        XCTAssertFalse(center.hidesCredentials, "The next start would show them")
+        store.isUnreadable = true
+        _ = await center.setHidesCredentials(true)
+        XCTAssertTrue(center.hidesCredentials, "What can't be read stays hidden")
+        store.isUnreadable = false
+        _ = await center.setHidesCredentials(true)
+        XCTAssertTrue(center.hidesCredentials, "A failure never shows what was hidden")
+        store.refuses = false
+        let hidden = await center.setHidesCredentials(true)
+        XCTAssertNil(hidden)
+        XCTAssertTrue(center.hidesCredentials)
+    }
+
     func testSecretsComeBackOnlyWithTheSameKey() throws {
         let keys = FakeKeys(), id = UUID()
         let store = WindowsVaultSecretStore(directory: directory, keys: keys)
@@ -379,4 +416,41 @@ private final class FakeKeys: WindowsVaultKeySource, @unchecked Sendable {
     }
 
     func forget() throws {}
+}
+
+private final class VisibilityStore: VaultSecretStoring, @unchecked Sendable {
+    private struct Refused: Error {}
+    private let lock = NSLock()
+    private var shows = false
+    private var isRefusing = false
+    private var isHeld = false
+    var refuses: Bool {
+        get { lock.withLock { isRefusing } }
+        set { lock.withLock { isRefusing = newValue } }
+    }
+    var isUnreadable: Bool {
+        get { lock.withLock { isHeld } }
+        set { lock.withLock { isHeld = newValue } }
+    }
+
+    func load(_ id: UUID) throws -> VaultSecret? { nil }
+    func save(_ secret: VaultSecret, for id: UUID) throws {}
+    func delete(_ id: UUID) throws {}
+    func deleteAll() throws {}
+    func loadWallet() throws -> VaultWallet? { nil }
+    func saveWallet(_ wallet: VaultWallet?) throws {}
+
+    func loadShowsCredentials() throws -> Bool {
+        try lock.withLock {
+            guard !isHeld else { throw Refused() }
+            return shows
+        }
+    }
+
+    func saveShowsCredentials(_ shows: Bool) throws {
+        try lock.withLock {
+            guard !isRefusing else { throw Refused() }
+            self.shows = shows
+        }
+    }
 }

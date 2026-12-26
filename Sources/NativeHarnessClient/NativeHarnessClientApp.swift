@@ -219,6 +219,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
             sparkle.updateCycleEnded = { [weak self] in self?.sparkleUpdateEnded() }
             sparkle.start()
         }
+        AttachmentCheck.redrawsPictures(with: AttachmentPictures.redraw)
         WindowTooltipRelease.start()
         InterfaceZoomCommands.watchAlternateZoomInKey()
 #if DEBUG
@@ -236,10 +237,16 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         guard remoteHosts != nil else { return }
         sleepObservers = [
             center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.remoteHosts?.pauseAutoConnect() }
+                MainActor.assumeIsolated {
+                    self?.remoteHosts?.pauseAutoConnect()
+                    self?.model?.scheduledTasks.computerSleeps()
+                }
             },
             center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.remoteHosts?.wakeAutoConnect() }
+                MainActor.assumeIsolated {
+                    self?.remoteHosts?.wakeAutoConnect()
+                    self?.model?.scheduledTasks.computerWoke()
+                }
             },
         ]
     }
@@ -339,6 +346,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         isShuttingDown = true
+        model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updateToInstall == nil && !sparkleRelaunchIsPending ? .quit : .update)
         Task { @MainActor in
             NativeSurfaceResourceRegistry.shared.stopAll()
@@ -544,6 +552,7 @@ struct NativeHarnessClientApp: App {
                         appDelegate.remoteHosts = remoteHosts
                         model.followRemoteHosts(remoteHosts)
                         remoteHosts.startAutoConnect()
+                        remoteHosts.followNetwork(RemoteHostPlatform.current.watchNetwork)
                     }
                     if !model.usesVisualFixture, appDelegate.workActivity.lidHelper == nil {
                         let lidHelper = LidSleepHelper.live()
@@ -655,11 +664,16 @@ struct NativeHarnessClientApp: App {
                     }
 #endif
                     let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
-                    await model.restoreIndex()
+                    await model.restoreIndex(waitsForTitles: false)
                     if !model.usesVisualFixture, model.hasRestoredIndex {
                         MacBrowserHost.shared.startProfileMaintenance()
-                        Task {
+                        let usableRuntimes = Task {
                             await newestRuntimes.value
+                            if model.cliUpdates == nil { model.cliUpdates = CLIUpdateCenter.live(model: model) }
+                            await model.cliUpdates?.checkCutOffUpdates()
+                        }
+                        Task {
+                            await usableRuntimes.value
                             await model.continueWorkInterruptedByRestart()
                         }
                         model.startHarnessMemorySaver()
@@ -671,7 +685,7 @@ struct NativeHarnessClientApp: App {
                         model.pullRequests.setApplicationActive(NSApp.isActive)
                         model.startPullRequestLookups()
                         Task {
-                            await newestRuntimes.value
+                            await usableRuntimes.value
                             model.startScheduledTasks()
                             model.startAccountMoves()
                         }
@@ -694,11 +708,8 @@ struct NativeHarnessClientApp: App {
                             model.remoteControl = remote
                             await remote.start()
                         }
-                        if model.cliUpdates == nil {
-                            let updates = CLIUpdateCenter.live(model: model)
-                            model.cliUpdates = updates
-                            updates.start()
-                        }
+                        await usableRuntimes.value
+                        model.cliUpdates?.start()
                     }
 #if DEBUG
                     if model.usesVisualFixture,

@@ -498,7 +498,7 @@ final class NewTaskPane {
         let limit = draft.planLimit(in: connections)
         let other = harness.flatMap { harness in limit.flatMap { connections.alternative(to: $0, for: harness) } }
         return Controls(harnesses: harnesses, harness: harness, options: optionsNow(),
-                        accounts: choices.map { "\($0.title) \($0.canSelect)" },
+                        accounts: choices.map { "\($0.composerTitle) \($0.canSelect)" },
                         account: harness.flatMap { connections.selection[$0] },
                         needsSignIn: harness.map { harness in
                             runtimeURL != nil && !connections.startsNewTasksAutomatically(for: harness)
@@ -967,7 +967,7 @@ final class NewTaskPane {
                     ? unstartedError ?? (model.bootstrapError != previousError ? model.bootstrapError : nil)
                         ?? L10n.string("The task could not start.")
                     : nil
-                draft.complete(submission, succeeded: created != nil, error: failure)
+                draft.complete(submission, succeeded: created != nil || unstartedError != nil, error: failure)
                 if created != nil {
                     log.write("new task started")
                     onStarted?(submission.taskID)

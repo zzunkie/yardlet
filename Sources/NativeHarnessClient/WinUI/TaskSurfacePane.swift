@@ -143,7 +143,7 @@ final class TaskSurfacePane {
     }
 
     func openFind() -> Bool {
-        timeline.openFind { [weak self] in self?.composer.focus() }
+        conversation.openFind()
     }
 
     private var session: SessionRecord? { conversation.session }
@@ -178,7 +178,7 @@ final class TaskSurfacePane {
         beside.timeline.links.openChanges = { [weak self, weak beside] _ in
             if let task = beside?.session { self?.openChanges(of: task) }
         }
-        return SideChatPane(model: model, conversation: beside, screen: self.beside(beside), log: log)
+        return SideChatPane(model: model, beside: self.beside(beside), log: log)
     }
 
     private func makePanelTask() -> SidePanelTaskPane {
@@ -200,15 +200,15 @@ final class TaskSurfacePane {
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
-        return SidePanelTaskPane(model: model, splits: window.splits, conversation: beside, screen: self.beside(beside),
+        return SidePanelTaskPane(model: model, splits: window.splits, beside: self.beside(beside),
                                  openTask: window.openTask)
     }
 
-    private func beside(_ conversation: TaskConversationPane) -> FrameworkElement {
+    private func beside(_ conversation: TaskConversationPane) -> BesideConversation {
         let beside = BesideConversation(conversation: conversation, agents: agents, log: log)
         besides.append(beside)
         conversation.composer.emphasis = emphasis
-        return beside.view
+        return beside
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {
@@ -354,7 +354,10 @@ final class TaskSurfacePane {
         actions.openDetail = { [weak self] in self?.sidePanel.open($0) }
         actions.answers = railAnswers(session)
         actions.openSchedule = window.openSchedule
-        actions.pullRequest = pullRequestActions(session)
+        actions.pullRequest = pullRequestActions(session.id)
+        actions.otherPullRequest = { [weak self, id = session.id] in
+            self?.pullRequestActions(PullRequestDetailCenter.key(taskID: id, other: $0.url))
+        }
         connectStops(reading, to: &actions)
         return actions
     }
@@ -393,8 +396,8 @@ final class TaskSurfacePane {
             })
     }
 
-    private func pullRequestActions(_ session: SessionRecord) -> RailPullRequestActions {
-        let id = session.id, details = model.pullRequestDetails
+    private func pullRequestActions(_ id: UUID) -> RailPullRequestActions {
+        let details = model.pullRequestDetails
         return RailPullRequestActions(
             refresh: { Task { await details.refresh(id) } },
             loadLog: { check in Task { await details.loadLog(taskID: id, check: check) } },
@@ -405,11 +408,11 @@ final class TaskSurfacePane {
             draftFix: { [weak self] in self?.composer.add($0) })
     }
 
-    private func confirmMerge(_ kind: PullRequestMergeRequest.Kind, in id: SessionRecord.ID) {
+    private func confirmMerge(_ kind: PullRequestMergeRequest.Kind, in id: UUID) {
         let details = model.pullRequestDetails
-        guard let number = details.state(for: id)?.detail?.number else { return }
+        guard let asked = details.state(for: id)?.detail else { return }
         details.requestMerge(taskID: id, kind)
-        let question = RailPullRequest.question(kind, number: number)
+        let question = RailPullRequest.question(kind, number: asked.number)
         let dialog = ContentDialog()
         dialog.title = question.title
         dialog.primaryButtonText = question.confirm
@@ -420,7 +423,7 @@ final class TaskSurfacePane {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
                 return details.cancelMerge(taskID: id)
             }
-            guard details.state(for: id)?.detail?.number == number else { return }
+            guard details.state(for: id)?.detail?.url == asked.url else { return }
             details.requestMerge(taskID: id, kind)
             await details.confirmMerge(taskID: id)
         }
@@ -435,6 +438,7 @@ final class TaskSurfacePane {
             case let .yardletAgent(id?, _):
                 guard let run = model.sessionTools.run(id) else { return }
                 controls.stop(agent.controlKey, in: task) { await model.stopAgentRun(run) }
+            case let .childTask(id): controls.stop(agent.controlKey, in: task) { await model.stopChildTask(id) }
             default: break
             }
         }

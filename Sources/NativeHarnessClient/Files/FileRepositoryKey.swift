@@ -69,7 +69,7 @@ struct FileRepositoryResolver {
 
     private static func mainCheckout(gitFile: String) -> String? {
         guard let text = try? String(contentsOfFile: gitFile, encoding: .utf8),
-              let line = text.split(separator: "\n").first, line.hasPrefix("gitdir:") else { return nil }
+              let line = text.split(whereSeparator: \.isNewline).first, line.hasPrefix("gitdir:") else { return nil }
         let gitdir = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
         let gitURL = URL(filePath: gitdir, directoryHint: .isDirectory,
                          relativeTo: URL(filePath: parent(of: gitFile), directoryHint: .isDirectory))

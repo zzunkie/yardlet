@@ -17,7 +17,7 @@ extension AppModel {
             ask: { [weak self] connector, tool, arguments in
                 await self?.askAboutViewCall(in: taskID, connector: connector, tool: tool, arguments: arguments) ?? false
             })
-        connectorViewHosts[taskID] = host
+        if store.sessions.contains(where: { $0.id == taskID }) { connectorViewHosts[taskID] = host }
         return host
     }
 

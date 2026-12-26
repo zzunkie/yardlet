@@ -6,6 +6,11 @@ import WinUI
 protocol ConnectorServicePage: AnyObject {
     var view: StackPanel { get }
     func refresh()
+    func leave()
+}
+
+extension ConnectorServicePage {
+    func leave() {}
 }
 
 @MainActor

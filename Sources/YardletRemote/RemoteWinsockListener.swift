@@ -18,7 +18,7 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
     private var isWanted = false
     private var retry: DispatchWorkItem?
     private var failures = 0
-    private var readyAt: Date?
+    private var readyAt: RemoteMoment?
     private static let retries = DispatchQueue(label: "yardlet.remote.listener-retries")
     public var onStateChange: (@Sendable (State) -> Void)?
 
@@ -64,7 +64,7 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
         case let .success(serving):
             serving.start(server: server, staticKey: staticKey) { [weak self] message in self?.fail(serving, message) }
             self.serving = serving
-            readyAt = Date()
+            readyAt = RemoteMoment()
             if let advertisement { registration = RemoteDNSServiceRegistration.register(advertisement, port: serving.port) }
             update(.ready(port: serving.port))
         case let .failure(failure):
@@ -74,7 +74,7 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
 
     private func failed(_ message: String) {
         update(.failed(message))
-        if let readyAt, Date().timeIntervalSince(readyAt) >= RemoteRelayClient.stableAfter { failures = 0 }
+        if let readyAt, readyAt.secondsAwake >= RemoteRelayClient.stableAfter { failures = 0 }
         readyAt = nil
         failures += 1
         let delay = RemoteRelayClient.retryDelay(afterFailures: failures)
@@ -247,7 +247,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         var failure: String?
         while !lock.withLock({ stopping }) {
-            let now = Date()
+            let now = SteadyTime.now
             for channel in channels where channel.isOverdue(at: now) { channel.drop() }
             channels.removeAll { channel in
                 guard !channel.flush() else { return false }
@@ -307,7 +307,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
                 continue
             }
             _ = Self.setOption(socket, IPPROTO_TCP.rawValue, TCP_NODELAY, 1)
-            let waiting = channels.filter(\.isHandshaking).map { (id: ObjectIdentifier($0), host: $0.host, since: $0.acceptedAt) }
+            let waiting = channels.filter { $0.isHandshaking && !$0.isClosing }.map { (id: ObjectIdentifier($0), host: $0.host, since: $0.acceptedAt) }
             let displaced = Set(RemoteHandshakeAdmission.displaced(waiting: waiting, host: host))
             for channel in channels where displaced.contains(ObjectIdentifier(channel)) { channel.drop() }
             channels.append(RemoteWinsockChannel(socket: socket, host: host, path: RemoteAddressSelection.path(ofPeer: host),
@@ -375,7 +375,7 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     let socket: SOCKET
     let host: String
     let path: RemotePath
-    let acceptedAt = Date()
+    let acceptedAt = SteadyTime.now
     var request: Data? = Data()
     var reader = RemoteWebSocketReader()
     var secure: RemoteSecureConnection?
@@ -423,7 +423,7 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
             guard ending == nil else { return false }
             append(RemoteWebSocket.closeFrame(code.rawValue))
             ending = .afterSending
-            closingSince = Date()
+            closingSince = SteadyTime.now
             return true
         }
         if queued { poke() }
@@ -442,7 +442,7 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
             guard ending == nil else { return }
             append(response)
             ending = .afterSending
-            closingSince = Date()
+            closingSince = SteadyTime.now
         }
     }
 

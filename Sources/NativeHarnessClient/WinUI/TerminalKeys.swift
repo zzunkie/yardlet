@@ -13,6 +13,11 @@ enum TerminalKeys {
         var keyRecords = false
     }
 
+    struct Letter: Equatable {
+        var character: Character?
+        var isAltGr = false
+    }
+
     enum Action: Equatable {
         case send([UInt8])
         case copy, paste, selectAll, attachSelection
@@ -22,7 +27,8 @@ enum TerminalKeys {
     }
 
     private static let letters: ClosedRange<Int32> = 0x41...0x5A
-    private static let digits: ClosedRange<Int32> = 0x30...0x39
+    private static let numberPad: ClosedRange<Int32> = 0x60...0x6F
+    private static let windowMenuKeys: Set<Int32> = [0x20, 0x73]
     private static let editingLetters: Set<Int32> = [0x41, 0x43, 0x56]
 
     static func keepsFromWindow(_ press: Press, table: WindowsShortcutTable = .standard) -> Bool {
@@ -37,13 +43,14 @@ enum TerminalKeys {
     }
 
     static func action(for press: Press, hasSelection: Bool, applicationCursor: Bool, requests: Requests = Requests(),
-                       table: WindowsShortcutTable = .standard) -> Action? {
+                       letter: Letter = Letter(), table: WindowsShortcutTable = .standard) -> Action? {
         if table.commands(for: WindowsKeyChord(press), in: .terminal).contains(.attachSelection) { return .attachSelection }
+        if press.alt, press.control ? letter.isAltGr : windowMenuKeys.contains(press.key) { return nil }
         if press.control, !press.alt, let action = editing(press, hasSelection: hasSelection) { return action }
         if let action = scrolling(press) { return action }
         if let bytes = exact(press, requests) { return .send(bytes) }
         if let bytes = named(press, applicationCursor: applicationCursor) { return .send(bytes) }
-        return typed(press).map { .send($0) }
+        return typed(press, letter.character).map { .send($0) }
     }
 
     private static func editing(_ press: Press, hasSelection: Bool) -> Action? {
@@ -104,7 +111,8 @@ enum TerminalKeys {
         return switch press.key {
         case 0x0D: plain(press.control ? [0x0A] : [0x0D])
         case 0x08: plain(press.control ? [0x08] : [0x7F])
-        case 0x09 where !press.control && !press.alt: press.shift ? Array("\u{1B}[Z".utf8) : [0x09]
+        case 0x03: [0x03]
+        case 0x09 where !press.alt: press.shift ? Array("\u{1B}[Z".utf8) : [0x09]
         case 0x1B: plain([0x1B])
         case 0x26: letter("A")
         case 0x28: letter("B")
@@ -119,28 +127,33 @@ enum TerminalKeys {
         case 0x70...0x73:
             modifier > 1 ? letter(["P", "Q", "R", "S"][Int(press.key - 0x70)])
                 : Array("\u{1B}O\(["P", "Q", "R", "S"][Int(press.key - 0x70)])".utf8)
-        case 0x74...0x7B: tilde([15, 17, 18, 19, 20, 21, 23, 24][Int(press.key - 0x74)])
+        case 0x74...0x83: tilde([15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34][Int(press.key - 0x74)])
         default: nil
         }
     }
 
-    private static func typed(_ press: Press) -> [UInt8]? {
+    private static func typed(_ press: Press, _ character: Character?) -> [UInt8]? {
         if press.control {
-            let code: UInt8? = switch press.key {
-            case letters: UInt8(press.key - 0x40)
-            case 0x20, 0x32: 0x00
-            case 0xDB: 0x1B
-            case 0xDC: 0x1C
-            case 0xDD: 0x1D
-            case 0xBF: 0x1F
-            default: nil
-            }
-            return code.map { press.alt ? [0x1B, $0] : [$0] }
+            let bytes = letters.contains(press.key) ? [UInt8(press.key - 0x40)] : character.map(controlled)
+            return bytes.map { press.alt ? [0x1B] + $0 : $0 }
         }
-        guard press.alt else { return nil }
+        guard press.alt, !numberPad.contains(press.key) else { return nil }
         if letters.contains(press.key) { return [0x1B, UInt8(press.key) + (press.shift ? 0 : 0x20)] }
-        if digits.contains(press.key), !press.shift { return [0x1B, UInt8(press.key)] }
-        return nil
+        return character.map { [0x1B] + Array(String($0).utf8) }
+    }
+
+    private static func controlled(_ character: Character) -> [UInt8] {
+        switch character {
+        case "@"..."~": character.asciiValue.map { [$0 & 0x1F] } ?? Array(String(character).utf8)
+        case " ", "2": [0x00]
+        case "3": [0x1B]
+        case "4": [0x1C]
+        case "5": [0x1D]
+        case "6": [0x1E]
+        case "7", "/", "-": [0x1F]
+        case "8", "?": [0x7F]
+        default: Array(String(character).utf8)
+        }
     }
 }
 
@@ -153,6 +166,10 @@ struct TerminalTyping {
     }
 
     mutating func endComposition() { composition = nil }
+
+    func keeps(_ press: TerminalKeys.Press) -> Bool {
+        composition != nil && press.key == 0x08 && !press.control && !press.alt
+    }
 
     mutating func take(from text: String) -> String {
         let units = Array(text.utf16)

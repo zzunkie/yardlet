@@ -170,7 +170,7 @@ enum ConversationFindEngine {
                 case let .blockQuote(quoted):
                     visit(quoted, path: path)
                 case let .code(_, text), let .mermaid(text):
-                    segments.append(.init(key: .block(path), text: TranscriptCodeWindow(text).text))
+                    segments.append(.init(key: .block(path), text: PathRules.current.isWindows ? text : TranscriptCodeWindow(text).text))
                 case let .table(headers, rows, _):
                     for (column, header) in headers.enumerated() {
                         segments.append(.init(key: .cell(path, row: nil, column: column), text: header.plainText))

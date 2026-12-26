@@ -3,6 +3,58 @@ import UWP
 import WinUI
 
 @MainActor
+final class RailPullRequestGroup {
+    struct Held {
+        let url: URL
+        let place: RailPullRequestParts.Place
+    }
+
+    private let redraw: @MainActor () -> Void
+    private var parts: [URL: RailPullRequestParts] = [:]
+    private var order: [URL] = []
+
+    init(redraw: @escaping @MainActor () -> Void) {
+        self.redraw = redraw
+    }
+
+    func parts(of url: URL) -> RailPullRequestParts {
+        if !order.contains(url) { order.append(url) }
+        if let known = parts[url] { return known }
+        let made = RailPullRequestParts()
+        made.redraw = redraw
+        parts[url] = made
+        return made
+    }
+
+    func forget() {
+        parts = [:]
+        order = []
+    }
+
+    func leave() -> Held? {
+        order = []
+        var held: Held?
+        for (url, part) in parts {
+            if let place = part.leave() { held = Held(url: url, place: place) }
+        }
+        return held
+    }
+
+    func restore(_ held: Held?) {
+        parts = parts.filter { order.contains($0.key) }
+        for (url, part) in parts where url != held?.url { part.restore(nil) }
+        guard let held, parts[held.url]?.restore(held.place) != true, let first = order.first else { return }
+        parts[first]?.restore(.link)
+    }
+
+    func showLoading(_ changes: SessionRailContent.Changes?, glyph: String) {
+        guard let changes else { return }
+        if let url = changes.pullRequest?.url { parts[url]?.showLoading(changes.pullRequestState, glyph: glyph) }
+        for other in changes.otherPullRequests { parts[other.pullRequest.url]?.showLoading(other.state, glyph: glyph) }
+    }
+}
+
+@MainActor
 final class RailPullRequestParts {
     enum Place: Hashable {
         case link, refresh, autoMerge, check(String), passing, fix, rerun, merge, autoFix
@@ -16,6 +68,8 @@ final class RailPullRequestParts {
         var offset: Double = 0
     }
 
+    var redraw: @MainActor () -> Void = {}
+    private(set) var showsPassing = false
     private var pill: PullRequestPill?
     private var places: [Place: WinUI.Control] = [:]
     private var logs: [String: Log] = [:]
@@ -23,11 +77,28 @@ final class RailPullRequestParts {
     private var showsLoading = false
 
     static func drawn(_ changes: SessionRailContent.Changes?) -> SessionRailContent.Changes? {
-        var changes = changes
-        if changes?.detail != nil { changes?.pullRequestState?.isLoading = false }
-        changes?.pullRequestState?.lastAsked = nil
-        changes?.pullRequestState?.pendingMerge = nil
+        guard var changes else { return nil }
+        let state = changes.pullRequestState, others = changes.otherPullRequests
+        changes.pullRequestState = drawn(state)
+        changes.otherPullRequests = others.map { other in
+            var next = other
+            next.state = drawn(other.state)
+            return next
+        }
         return changes
+    }
+
+    private static func drawn(_ state: PullRequestDetailCenter.TaskState?) -> PullRequestDetailCenter.TaskState? {
+        var state = state
+        if state?.detail != nil { state?.isLoading = false }
+        state?.lastAsked = nil
+        state?.pendingMerge = nil
+        return state
+    }
+
+    func showPassing(_ shows: Bool) {
+        showsPassing = shows
+        redraw()
     }
 
     func leave() -> Place? {
@@ -42,18 +113,20 @@ final class RailPullRequestParts {
         return held
     }
 
-    func restore(_ held: Place?) {
+    @discardableResult
+    func restore(_ held: Place?) -> Bool {
         logs = logs.filter { placedLogs.contains($0.key) }
         for log in logs.values where log.offset > 0 {
             try? log.scroller.updateLayout()
             _ = try? log.scroller.changeView(nil, log.offset, nil, true)
         }
-        guard let held else { return }
+        guard let held else { return false }
         for place in [held, .link] {
             guard let control = places[place], control.isEnabled else { continue }
             try? control.updateLayout()
-            if (try? control.focus(.programmatic)) == true { return }
+            if (try? control.focus(.programmatic)) == true { return true }
         }
+        return false
     }
 
     func keep<Kept: WinUI.Control>(_ control: Kept, at place: Place) -> Kept {
@@ -73,8 +146,8 @@ final class RailPullRequestParts {
         return keep(RailCards.iconButton(glyph, name: L10n.string("Refresh"), action: action), at: .refresh)
     }
 
-    func showLoading(_ changes: SessionRailContent.Changes?, glyph: String) {
-        let isLoading = changes?.pullRequestState?.isLoading == true && changes?.detail != nil
+    func showLoading(_ state: PullRequestDetailCenter.TaskState?, glyph: String) {
+        let isLoading = state?.isLoading == true && state?.detail != nil
         guard isLoading != showsLoading, let button = places[.refresh] as? Button else { return }
         showsLoading = isLoading
         button.content = isLoading ? Self.ring() : ComposerParts.glyph(glyph, size: 11, color: WindowsTheme.secondaryText)

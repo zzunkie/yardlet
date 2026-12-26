@@ -691,6 +691,8 @@
 "Stage all" = "全部暂存";
 "Unstage all" = "全部取消暂存";
 "Changes have changed. Refresh and review them again." = "更改内容已发生变化。请刷新后重新审查。";
+"Nothing was discarded. This repository has too many files to check first." = "未放弃任何更改。此仓库的文件过多，无法事先检查。";
+"Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "未放弃任何更改。“%@”可能就是 Git 以“%@”跟踪的文件。请改回原名，刷新后重试。";
 "Unstaged changes and new files in this list will be discarded." = "此列表中未暂存的更改和新文件将被放弃。";
 "Uncommitted changes" = "未提交的更改";
 "Base branch" = "基础分支";
@@ -1025,9 +1027,13 @@
 "Right" = "右侧";
 "A shell in the task's folder in the side panel." = "侧边面板中位于任务文件夹内的 Shell。";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "代理可以读取任务的终端标签页，但无法在其中输入。按 ⌘⇧L 可将终端所选内容附加到消息中。";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "代理可以读取任务的终端标签页，但无法在其中输入。按 Ctrl+Shift+L 可将终端所选内容附加到消息中。";
+"Agents can read a task's terminal tabs but can't type in them." = "代理可以读取任务的终端标签页，但无法在其中输入。";
+"%@ attaches a terminal selection to your message." = "按 %@ 可将终端所选内容附加到消息中。";
 "Attach Selection to Message" = "将所选内容附加到消息";
 "Paste" = "粘贴";
+"Paste %lld lines?" = "要粘贴 %lld 行吗？";
+"Each line runs as soon as it is pasted." = "粘贴后，每一行都会立即运行。";
+"Control characters in the pasted text were left out." = "已去掉粘贴文本中的控制字符。";
 "Terminal (%@):" = "终端（%@）：";
 "Rename terminal" = "重命名终端";
 "Close terminal?" = "关闭终端？";
@@ -1271,6 +1277,11 @@
 "%@ cannot send image attachments" = "%@ 无法发送图像附件";
 "%@ does not advertise ACP image prompts" = "%@ 未声明支持 ACP 图像提示";
 "Attachment could not be read: %@" = "无法读取附件：%@";
+"This agent can't take %@. Remove it to send the message." = "此智能体无法接收 %@。移除后即可发送消息。";
+"%@ is one too many. One message takes up to %d." = "%@ 超出了数量限制。一条消息最多可发送 %d 个。";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@ 无法一并发送：一条消息中的图片总共不能超过 %d MB。";
+"%@ is too large to send. The limit is %d MB." = "%@ 太大，无法发送。上限为 %d MB。";
+"%@ is empty, so it can't be sent." = "%@ 是空文件，无法发送。";
 "%@ cannot send this attachment. Remove it to send the message." = "%@ 无法发送此附件。请先移除附件再发送消息。";
 "Worktree %@" = "工作树 %@";
 "Answer required" = "需要回答";
@@ -1318,6 +1329,7 @@
 "Hide keys and tokens" = "隐藏密钥和令牌";
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "在代理读取的内容中隐藏类似 API 密钥、令牌或私钥的值。关闭后，这些值也会保留在任务历史记录中。";
 "turn off hiding keys and tokens from agents" = "关闭对代理隐藏密钥和令牌";
+"Keys and tokens stay hidden, because you didn't confirm the change." = "由于未确认此更改，密钥和令牌仍保持隐藏。";
 "Always on in a build that is not team-signed." = "在未经团队签名的构建版本中始终开启。";
 "Always on until Windows Hello is set up." = "在设置 Windows Hello 之前始终开启。";
 "Web content" = "网页内容";
@@ -1381,6 +1393,7 @@
 "Reload tools" = "重新加载工具";
 "Disconnect" = "断开连接";
 "Remove" = "移除";
+"This couldn't be saved, so nothing was changed: %@" = "无法保存，因此未作任何更改：%@";
 "More for %@" = "更多 %@ 选项";
 "Name" = "名称";
 "MCP server URL" = "MCP 服务器 URL";
@@ -1636,6 +1649,8 @@
 "No matching files" = "无匹配文件";
 "Drop to attach" = "拖放以添加附件";
 "The pasted image could not be attached." = "无法添加粘贴的图片。";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "无法从当前位置添加：%@。请先保存到文件夹，再从那里添加。";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "无法从当前位置添加。请先保存到文件夹，再从那里添加。";
 "Remove from queue" = "从队列中移除";
 "Add to the running task" = "添加到正在运行的任务";
 "Deliver at the next step" = "在下一步骤发送";
@@ -1650,6 +1665,7 @@
 "%@ key: %@. %@ key: %@." = "%@ 键：%@。%@ 键：%@。";
 "While a turn runs, %@ sends this way and %@ the other way" = "轮次运行期间，%@ 按此方式发送，%@ 按另一方式发送";
 "Claude Code did not take this message." = "Claude Code 未接收此消息。";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "发送此消息时 Yardlet 已关闭，消息可能未送达。如果没有回复，请重新发送。";
 "Antigravity did not take this message." = "Antigravity 未接收此消息。";
 "Delivered · Antigravity reads it at its next step" = "已发送 · Antigravity 将在下一步骤读取";
 "Send now: Antigravity reads it at its next step without stopping" = "立即发送：Antigravity 将在下一步骤读取，不停止当前任务";
@@ -1687,6 +1703,7 @@
 "Choose another folder…" = "在其他文件夹中继续…";
 "Continuation of %@" = "继续 %@";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "无法重新创建“%@”的工作树，因为位于 %@ 的仓库已不存在。";
+"Couldn't recreate the worktree of “%@” because its repository isn't known." = "无法重新创建“%@”的工作树，因为不知道它来自哪个仓库。";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "无法重新创建“%@”的工作树，因为 %@ 已不存在。";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "无法重新创建“%@”的工作树，因为它没有可检出的分支。";
 "Couldn't recreate the worktree of “%@”: %@" = "无法重新创建“%@”的工作树：%@";
@@ -1725,6 +1742,7 @@
 "%lld / %lld+ results" = "%lld / %lld+ 个结果";
 "A shell command is already running" = "已有 Shell 命令正在运行";
 "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet 已经以管理员权限打开，因此无法从这里将它调到前台。请使用它的窗口，或在那里退出 Yardlet 后再重新打开。";
+"Yardlet is already running but isn't answering. Wait a moment and try again. If it still doesn't answer, end Yardlet in Task Manager and open it again." = "Yardlet 已在运行，但没有响应。请稍等片刻后重试。如果仍无响应，请在任务管理器中结束 Yardlet，然后重新打开。";
 "Working directory “%@” does not exist" = "工作目录“%@”不存在";
 "Could not start %@" = "无法启动 %@";
 "The shell did not become ready within %lld seconds" = "Shell 未在 %lld 秒内就绪";
@@ -2227,7 +2245,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "此链接已被使用或已过期。请在另一台 Mac 的“设置”›“远程连接”中生成新链接。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "此链接已被使用或已过期。请在另一台电脑的“设置”›“远程连接”中生成新链接。";
 "This request was already answered." = "此请求已有回答。";
-"This task takes no files." = "此任务不接收文件。";
 "Too many requests. Try again in a moment." = "请求过多。请稍后再试。";
 "Try Again" = "重试";
 "Waiting for %@…" = "正在等待 %@…";
@@ -2524,6 +2541,7 @@
 "autoFix.prompt.ask" = "询问";
 "autoFix.prompt.never" = "不再询问";
 "Open in its app" = "用默认应用打开";
+"%@ could not be opened in its app." = "无法用默认应用打开 %@。";
 "Scheduled tasks" = "定时任务";
 "New scheduled task" = "新建定时任务";
 "Edit scheduled task" = "编辑定时任务";
@@ -3351,6 +3369,7 @@
 "and %lld more" = "以及另外 %lld 项";
 "Opens in this task's browser" = "在此任务的浏览器中打开";
 "This task's servers" = "此任务的服务器";
+"This task's other pull requests" = "此任务的其他拉取请求";
 "The registry asked Yardlet to wait. Try again in a minute." = "注册表要求 Yardlet 稍候。请一分钟后再试。";
 "The registry answered with an error (%lld)." = "注册表返回了错误（%lld）。";
 "The registry's answer could not be read." = "无法读取注册表的响应。";
@@ -4015,6 +4034,8 @@
 "Waiting on you" = "等待你处理";
 "Browser page on %@" = "%@ 上的浏览器页面";
 "Waiting until the task is available" = "正在等待任务可用";
+"Waiting for the folder’s drive" = "正在等待文件夹所在的驱动器";
+"Waiting for the network" = "正在等待网络连接";
 "Missed: the task was unavailable for 24 hours" = "已错过：任务在 24 小时内均不可用";
 "Update Yardlet on the host to use this panel." = "请更新主机上的 Yardlet 以使用此面板。";
 "This repository is outside the task's folders." = "此仓库位于任务文件夹之外。";

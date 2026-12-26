@@ -75,6 +75,7 @@ final class MailWritingStore {
         }
         guard kept[index].composition.accountID == composition.accountID else { return }
         kept[index].composition.draftID = composition.draftID
+        kept[index].composition.savedFiles = composition.savedFiles
         save()
     }
 

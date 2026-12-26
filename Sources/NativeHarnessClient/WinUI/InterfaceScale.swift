@@ -144,6 +144,15 @@ enum ScaledLength {
 
     static let widestFlyout: Double = 420
 
+    static let dialogMargin: Double = 16
+
+    static func dialogScale(_ scale: Double, width: Double, height: Double, roomWidth: Double, roomHeight: Double) -> Double {
+        guard scale.isFinite, scale > 0 else { return 1 }
+        guard scale > 1 else { return scale }
+        guard width > 0, height > 0 else { return 1 }
+        return max(1, min(scale, (roomWidth - 2 * dialogMargin) / width, (roomHeight - 2 * dialogMargin) / height))
+    }
+
     static func flyoutScale(_ scale: Double, width: Double) -> Double {
         guard scale.isFinite, scale > 0, width.isFinite, width > 0 else { return 1 }
         return scale < 1 ? scale : max(1, min(scale, widestFlyout / width))

@@ -439,6 +439,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     @ObservationIgnored private var imapSessions: [UUID: IMAPMailSession] = [:]
     @ObservationIgnored private var stdioClients: [UUID: MCPStdioClient] = [:]
     @ObservationIgnored private var connectTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var calendarSignIns: [UUID: Task<Void, Error>] = [:]
     @ObservationIgnored private var toolRefreshes: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingCredentialChange: Task<Void, Never>?
     @ObservationIgnored let appCalls = ConnectorAppCalls()
@@ -582,6 +583,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         serverURL: URL,
         token: String? = nil,
         tokenHeader: String? = nil,
+        tokenPrefix: String? = nil,
         client: (id: String, secret: String?)? = nil,
         preset: ConnectorPreset? = nil
     ) async throws -> ConnectorRecord {
@@ -601,11 +603,12 @@ final class ConnectorCenter: ConnectorToolProviding {
             tokenQueryParameter: matchingPreset?.tokenQueryParameter,
             tokenHeader: tokenHeader.flatMap(Self.trimmed)
         )
+        record.tokenPrefix = tokenPrefix
         if matchingPreset?.signIn == ConnectorPreset.SignIn.none { record.authorization = .none }
         let id = record.id
         let destination = record.credentialDestination
         if let token = token?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty {
-            try await saveCredential(.token(token), for: id, at: destination)
+            try await saveCredential(.token(Self.prefixed(token, for: record)), for: id, at: destination)
             record.authorization = .token
         } else if let client, let clientID = Self.trimmed(client.id) {
             let secret = Self.trimmed(client.secret)
@@ -617,10 +620,15 @@ final class ConnectorCenter: ConnectorToolProviding {
         return record
     }
 
+    private static func prefixed(_ token: String, for record: ConnectorRecord) -> String {
+        guard let prefix = record.tokenPrefix, !token.lowercased().hasPrefix(prefix.lowercased()) else { return token }
+        return prefix + token
+    }
+
     func useToken(_ token: String, for id: UUID) async throws {
         let value = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, let record = record(id) else { return }
-        try await replaceCredential(.token(value), for: id, at: record.credentialDestination)
+        try await keepTyped(.token(Self.prefixed(value, for: record)), for: id, at: record.credentialDestination)
         update(id) {
             $0.authorization = .token
             $0.oauthClientID = nil
@@ -630,13 +638,23 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     func useRegisteredClient(id clientID: String, secret: String?, for id: UUID) async throws {
         guard let clientID = Self.trimmed(clientID), let record = record(id) else { return }
-        try await replaceCredential(.client(id: clientID, secret: Self.trimmed(secret)), for: id,
-                                    at: record.credentialDestination)
+        try await keepTyped(.client(id: clientID, secret: Self.trimmed(secret)), for: id, at: record.credentialDestination)
         update(id) {
             $0.authorization = .oauth
             $0.oauthClientID = clientID
         }
         connect(id)
+    }
+
+    private func keepTyped(_ credential: ConnectorCredential, for id: UUID, at destination: String) async throws {
+        do {
+            try await replaceCredential(credential, for: id, at: destination)
+        } catch {
+            if !Self.isCancellation(error), record(id) != nil {
+                failures[id] = L10n.format("This couldn't be saved, so nothing was changed: %@", error.localizedDescription)
+            }
+            throw error
+        }
     }
 
     func saveGoogleApp(clientID: String, secret: String?) async throws {
@@ -879,7 +897,8 @@ final class ConnectorCenter: ConnectorToolProviding {
             throw CancellationError()
         }
         if let token = Self.trimmed(token) {
-            try await saveCredential(.token(token), for: id, at: record.credentialDestination)
+            let value = tokenHeader == nil ? Self.prefixed(token, for: record) : token
+            try await saveCredential(.token(value), for: id, at: record.credentialDestination)
             guard self.record(id) != nil else {
                 try await store { try $0.delete(id) }
                 throw CancellationError()
@@ -887,7 +906,10 @@ final class ConnectorCenter: ConnectorToolProviding {
             update(id) {
                 $0.authorization = .token
                 $0.oauthClientID = nil
-                if let tokenHeader { $0.tokenHeader = Self.trimmed(tokenHeader) }
+                if let tokenHeader {
+                    $0.tokenHeader = Self.trimmed(tokenHeader)
+                    $0.tokenPrefix = nil
+                }
             }
         } else if let clientID = Self.trimmed(clientID) {
             try await saveCredential(.client(id: clientID, secret: Self.trimmed(clientSecret)), for: id,
@@ -900,6 +922,7 @@ final class ConnectorCenter: ConnectorToolProviding {
                 $0.authorization = .oauth
                 $0.oauthClientID = clientID
                 $0.tokenHeader = nil
+                $0.tokenPrefix = nil
             }
         }
         sessions[id] = nil
@@ -948,6 +971,7 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     func cancelConnect(_ id: UUID) {
         connectTasks[taskKey(id)]?.cancel()
+        calendarSignIns[taskKey(id)]?.cancel()
     }
 
     func disconnect(_ id: UUID) {
@@ -971,6 +995,8 @@ final class ConnectorCenter: ConnectorToolProviding {
                 $0.tools = []
                 $0.workspaceToolEndpoints = nil
                 $0.toolsUpdatedAt = nil
+                $0.googleUISignInEnded = nil
+                $0.googleMailboxSignInEnded = nil
             }
         }
     }
@@ -2259,6 +2285,12 @@ final class ConnectorCenter: ConnectorToolProviding {
         }
         guard let answer else {
             let seconds = Int(limit.components.seconds)
+            if let client = stdioClients[record.id], await !client.initialized {
+                let program = record.program.map { " (\($0.program))" } ?? ""
+                return .failure("\(name) was not run: Yardlet waited \(seconds) seconds for \(record.name)'s program\(program) to "
+                    + "start and answer its first message. A first start can take longer while the program is being downloaded. "
+                    + "The call did not go out, so calling it again is safe.", .timedOut, retry: .later)
+            }
             guard readOnly else {
                 return .failure("\(record.name) did not answer within \(seconds) seconds, so Yardlet stopped waiting and "
                     + "cancelled the request. Whether \(name) took effect is unknown: check before calling it again.",
@@ -2378,9 +2410,11 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     func mailAccounts() -> [(MailAccount, any MailAccountTransport)] {
         connectors.compactMap { record in
-            guard let address = record.account, let service = record.localService,
-                  service == .gmail ? record.googleMailboxSignIn == true : record.status == .connected else { return nil }
+            guard let address = record.account, let service = record.localService else { return nil }
             let tools = ConnectorToolNaming.accountToolPrefix(for: service, among: connectors)
+            guard service == .gmail ? record.googleMailboxSignIn == true : record.status == .connected else {
+                return signedOutMailAccount(record, service: service, address: address, tools: tools)
+            }
             switch service {
             case .gmail:
                 let account = MailAccount(id: record.credentialID, address: address, provider: .gmail, connectorSlug: tools)
@@ -2401,7 +2435,39 @@ final class ConnectorCenter: ConnectorToolProviding {
         }
     }
 
+    private func signedOutMailAccount(_ record: ConnectorRecord, service: LocalConnectorService, address: String,
+                                      tools: String?) -> (MailAccount, any MailAccountTransport)? {
+        switch service {
+        case .gmail:
+            let hasOther = connectors.contains {
+                $0.localService == .imapMail && $0.account?.caseInsensitiveCompare(address) == .orderedSame
+            }
+            guard record.googleMailboxSignInEnded == true, !hasOther else { return nil }
+            return (MailAccount(id: record.credentialID, address: address, provider: .gmail, connectorSlug: tools, needsSignIn: true),
+                    SignedOutMailTransport())
+        case .outlookMail where record.needsItsSignInAgain:
+            return (MailAccount(id: record.credentialID, address: address, provider: .outlook, connectorSlug: tools, needsSignIn: true),
+                    SignedOutMailTransport())
+        case .imapMail where record.needsItsSignInAgain:
+            return (MailAccount(id: record.id, address: address, provider: .imap, connectorSlug: tools, service: record.name,
+                                needsSignIn: true),
+                    SignedOutMailTransport(message: L10n.string("The mail server refused the app password.")))
+        default:
+            return nil
+        }
+    }
+
     func signInGoogleCalendarUI(account requestedID: UUID? = nil) async throws {
+        let key = requestedID ?? UUID()
+        let signIn = Task { try await performGoogleCalendarSignIn(account: requestedID) }
+        calendarSignIns[key] = signIn
+        defer { if calendarSignIns[key] == signIn { calendarSignIns[key] = nil } }
+        try await withTaskCancellationHandler {
+            try await signIn.value
+        } onCancel: { signIn.cancel() }
+    }
+
+    private func performGoogleCalendarSignIn(account requestedID: UUID?) async throws {
         guard googleBuiltInApp != nil else { throw GoogleSignInError.noApp }
         let id = requestedID ?? UUID()
         let original = requestedID.flatMap { account($0) }
@@ -2479,29 +2545,44 @@ final class ConnectorCenter: ConnectorToolProviding {
         }) else { return }
         for record in accountRecords(id) {
             update(record.id) {
-                if !calendar, previousCalendar === calendarUISessions[id] { $0.hasGoogleUISignIn = false }
-                if !mailbox, previousMailbox === mailboxUISessions[id] { $0.googleMailboxSignIn = false }
+                if !calendar, previousCalendar === calendarUISessions[id], $0.hasGoogleUISignIn {
+                    $0.hasGoogleUISignIn = false
+                    $0.googleUISignInEnded = true
+                }
+                if !mailbox, previousMailbox === mailboxUISessions[id], $0.googleMailboxSignIn == true {
+                    $0.googleMailboxSignIn = false
+                    $0.googleMailboxSignInEnded = true
+                }
             }
         }
     }
 
     func calendarAccounts() -> [(CalendarAccount, any CalendarAccountTransport)] {
         connectors.compactMap { record in
-            guard let service = record.localService,
-                  service == .googleCalendar ? record.hasGoogleUISignIn : record.status == .connected else { return nil }
+            guard let service = record.localService else { return nil }
+            guard service == .googleCalendar ? record.hasGoogleUISignIn : record.status == .connected else {
+                guard let address = record.account,
+                      service == .googleCalendar ? record.googleUISignInEnded == true
+                        : service == .outlookCalendar && record.needsItsSignInAgain else { return nil }
+                let account = CalendarAccount(id: record.credentialID, provider: service == .googleCalendar ? .google : .outlook,
+                                              address: address,
+                                              connectorSlug: ConnectorToolNaming.accountToolPrefix(for: service, among: connectors),
+                                              needsSignIn: true)
+                return (account, SignedOutCalendarTransport())
+            }
             switch service {
             case .googleCalendar:
                 guard let address = record.account else { return nil }
                 let account = CalendarAccount(id: record.credentialID, provider: .google, address: address,
                                               connectorSlug: ConnectorToolNaming.accountToolPrefix(for: service, among: connectors))
                 let api = GoogleCalendarAPI(rest: GoogleREST(base: environment.google.calendarAPI, session: googleUISession(for: record)))
-                return (account, GoogleCalendarTransport(api: api, account: account, timeZone: environment.timeZone()))
+                return (account, GoogleCalendarTransport(api: api, account: account, timeZone: environment.timeZone))
             case .outlookCalendar:
                 guard let address = record.account else { return nil }
                 let account = CalendarAccount(id: record.credentialID, provider: .outlook, address: address,
                                               connectorSlug: ConnectorToolNaming.accountToolPrefix(for: service, among: connectors))
                 let api = OutlookCalendarAPI(graph: GraphAPI(base: environment.microsoft.graph, session: accountSession(for: record)))
-                return (account, OutlookCalendarTransport(api: api, account: account, timeZone: environment.timeZone()))
+                return (account, OutlookCalendarTransport(api: api, account: account, timeZone: environment.timeZone))
             case .appleCalendar:
                 guard let store = environment.macData else { return nil }
                 let account = CalendarAccount(id: record.id, provider: .apple, connectorSlug: record.slug)

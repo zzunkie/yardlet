@@ -14,27 +14,39 @@ enum FilePreviews {
         return ring
     }
 
-    static func image(_ url: URL, in workspace: URL? = nil, name: String,
+    enum Home {
+        case here(open: @MainActor (URL) -> Void)
+        case host(path: @MainActor () -> String)
+
+        var isHost: Bool { if case .host = self { true } else { false } }
+        @MainActor static var thisPC: Home { .here(open: { WindowsFileExplorer.open($0) }) }
+    }
+
+    static func image(_ url: URL, in workspace: URL? = nil, name: String, home: Home = .thisPC,
                       ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
                       unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let reading = AnswerPictureReading.of(url, in: workspace, isLarge: true)
         let place = Border()
         place.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        fill(place, reading, url, name: name, ready: ready, unavailable: unavailable)
+        fill(place, reading, url, name: name, home: home, ready: ready, unavailable: unavailable)
         if case .reading = reading.state {
-            reading.follow { fill(place, reading, url, name: name, ready: ready, unavailable: unavailable) }
+            reading.follow { fill(place, reading, url, name: name, home: home, ready: ready, unavailable: unavailable) }
         }
         return place
     }
 
-    private static func fill(_ place: Border, _ reading: AnswerPictureReading, _ url: URL, name: String,
+    private static func fill(_ place: Border, _ reading: AnswerPictureReading, _ url: URL, name: String, home: Home,
                              ready: @MainActor (WinUI.Control) -> Void, unavailable: @MainActor () -> UIElement) {
         switch reading.state {
         case .reading: place.child = loading()
         case .failed: place.child = unavailable()
         case let .shown(bitmap, size):
             let picture = ConversationPicture(key: url.absoluteString, name: name, source: .url(url))
-            let button = AnswerPictures.button(bitmap, picture) { root in ImageViewer.open([ImageViewer.Item(picture)], over: root) }
+            let button = AnswerPictures.button(bitmap, picture, home: home) { root in
+                var item = ImageViewer.Item(picture)
+                if home.isHost { item.file = nil }
+                ImageViewer.open([item], over: root)
+            }
             button.maxWidth = Double(size.width)
             button.maxHeight = Double(size.height)
             button.horizontalAlignment = .center
@@ -183,32 +195,40 @@ enum FilePreviews {
 
     static func isPDF(_ file: URL) -> Bool { file.pathExtension.lowercased() == "pdf" }
 
-    static func menu(for file: URL, openPage: (@MainActor (URL) -> Void)? = nil) -> MenuFlyout {
+    static func menu(for file: URL, home: Home = .thisPC, openPage: (@MainActor (URL) -> Void)? = nil) -> MenuFlyout {
         let menu = MenuFlyout()
         if let openPage {
             menu.items.append(TaskActions.item(L10n.string("Open in the browser panel")) { openPage(file) })
         }
-        for (title, action) in outside(file) { menu.items.append(TaskActions.item(title, action: action)) }
+        for (title, action) in outside(file, home) { menu.items.append(TaskActions.item(title, action: action)) }
         return menu
     }
 
-    static func outside(_ file: URL) -> [(title: String, action: @MainActor () -> Void)] {
-        [(L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }),
-         (L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }),
-         (L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) })]
+    static func outside(_ file: URL, _ home: Home = .thisPC) -> [(title: String, action: @MainActor () -> Void)] {
+        var actions: [(title: String, action: @MainActor () -> Void)] = []
+        switch home {
+        case let .here(open):
+            actions.append((L10n.string("Open in its app"), { open(file) }))
+            actions.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
+            actions.append((L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) }))
+        case let .host(path):
+            actions.append((L10n.string("Copy path"), { ConversationStyle.copy(path()) }))
+        }
+        return actions
     }
 
-    static func places(of file: URL) -> [(title: String, open: @MainActor () -> Void)] {
+    static func places(of file: URL, open: @escaping @MainActor (URL) -> Void) -> [(title: String, open: @MainActor () -> Void)] {
         var places: [(title: String, open: @MainActor () -> Void)] = []
         if !WindowsFileExplorer.runs(file) {
-            places.append((L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }))
+            places.append((L10n.string("Open in its app"), { open(file) }))
         }
         places.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
         return places
     }
 
-    static func elsewhere(_ url: URL, openPage: (@MainActor (URL) -> Void)?) -> StackPanel {
-        var places = places(of: url)
+    static func elsewhere(_ url: URL, openPage: (@MainActor (URL) -> Void)?,
+                          open: @escaping @MainActor (URL) -> Void) -> StackPanel {
+        var places = places(of: url, open: open)
         if let openPage { places.insert((L10n.string("Open in the browser panel"), { openPage(url) }), at: 0) }
         let buttons = places.map { title, open in
             let button = ConversationStyle.grayButton(title, action: open)

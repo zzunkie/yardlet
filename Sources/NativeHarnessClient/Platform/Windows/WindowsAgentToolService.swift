@@ -101,6 +101,7 @@ final class WindowsAgentToolService {
             return WindowsProcessAncestry.process(process, descendsFromAnyOf: roots)
         }
         model.sessionTools.runDirectory = Self.runDirectory()
+        model.sessionTools.letsGoOfFinishedRuns = true
         if model.yardletInstructions == nil { model.yardletInstructions = Self.instructions() }
         model.connectorCenter = connectors
         model.settingsVault = vault
@@ -197,7 +198,7 @@ final class WindowsAgentToolService {
     }
 
     func shutDown() {
-        WindowsPasswordClipboard.clearPending()
+        WindowsPasswordClipboard.clearBeforeQuit()
         externalAgents?.shutDown()
         connectors.finishSaving()
         listener?.stop()

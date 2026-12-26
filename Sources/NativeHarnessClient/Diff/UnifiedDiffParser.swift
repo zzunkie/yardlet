@@ -130,6 +130,12 @@ struct UnifiedDiffParser: Sendable {
         }
     }
 
+    static func wholeLines(of text: String, bytes: Int) -> String {
+        guard text.utf8.count > bytes else { return text }
+        let head = text.utf8.prefix(bytes)
+        return head.lastIndex(of: 0x0A).map { String(decoding: head[...$0], as: UTF8.self) } ?? ""
+    }
+
     static let unreadableMark = "* Unreadable file"
 
     static func unreadable(_ path: String, isNew: Bool) -> String {
@@ -177,8 +183,7 @@ struct UnifiedDiffParser: Sendable {
     }
 
     private static func path(_ value: String, prefixed: Bool = true) -> String? {
-        let raw = value.hasPrefix("\"") ? value : value.components(separatedBy: "\t")[0]
-        let decoded = unquote(raw)
+        let decoded = unquote(value.components(separatedBy: "\t")[0])
         guard decoded != "/dev/null" else { return nil }
         if prefixed && (decoded.hasPrefix("a/") || decoded.hasPrefix("b/")) { return String(decoded.dropFirst(2)) }
         return decoded

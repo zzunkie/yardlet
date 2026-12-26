@@ -205,9 +205,23 @@ final class SettingsPane {
         connect.connect(link: link)
     }
 
+    func setPaused(_ paused: Bool) {
+        remote?.isPaused = paused
+        passwords?.setPaused(paused)
+    }
+
     func windowBecameActive() {
-        if section == .notifications, view.isLoaded { notifications.refresh() }
-        if section == .vault { passwords?.checkAgain() }
+        guard view.isLoaded else { return }
+        switch section {
+        case .general: general.show()
+        case .appearance: appearance.lookAgain()
+        case .notifications: notifications.refresh()
+        case .browser: if browserMissing.visibility == .visible, AppBrowser.isAvailable { showMissingBrowser() }
+        case .vault: passwords?.checkAgain()
+        case .accounts: accounts.windowBecameActive()
+        case .harnesses: harnesses.windowBecameActive()
+        default: break
+        }
     }
 
     func show() {
@@ -403,6 +417,9 @@ final class GeneralSettings {
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
         for rows in [beside, tasks, terminal] { rows?.refresh() }
+        terminal.note(WindowsShortcut.attachSelection.keys.map {
+            L10n.format("%@ attaches a terminal selection to your message.", $0)
+        }, for: .shareTerminal)
         if let updater, updateToggle.isOn != updater.checksAutomatically {
             updateToggle.isOn = updater.checksAutomatically
         }
@@ -550,6 +567,8 @@ final class AppearanceSettings {
         theme.refresh()
         size.refresh()
     }
+
+    func lookAgain() { code.readFamilies() }
 }
 
 @MainActor

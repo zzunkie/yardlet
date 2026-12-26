@@ -19,7 +19,7 @@ final class AgentComposer {
         var needsRecovery = false
         var isWorking = false
         var allowsFiles = false
-        var keys = SendShortcut.return
+        var send: ComposerSendKeys.Choice
 
         var isLocked: Bool { isSending || isPending }
     }
@@ -123,7 +123,7 @@ final class AgentComposer {
                        needsRecovery: draft.needsRecovery,
                        isWorking: agent.capabilities.contains(.stopTurn) && center.liveStatus.isActive,
                        allowsFiles: conversation.allowsAttachments && agent.capabilities.contains(.attachments),
-                       keys: ComposerSendKeys.shared.choice.keys)
+                       send: ComposerSendKeys.shared.choice)
     }
 
     private func draw(_ next: Reading) {
@@ -134,7 +134,7 @@ final class AgentComposer {
             textInDraft = next.text
             if card.field.text != next.text { card.field.text = next.text }
         }
-        if old?.keys != next.keys { ComposerKeys.tell(card.field, sending: "Press %@ to send", with: next.keys) }
+        if old?.send != next.send { ComposerKeys.tell(card.field, sending: "Press %@ to send", with: next.send.keys) }
         card.field.isReadOnly = next.isLocked
         ConnectorSetupParts.enable(plus, !next.isLocked && next.allowsFiles
             && next.files.count < PersonalAgentFileRules.maximumCount)
@@ -271,6 +271,8 @@ final class AgentComposer {
         return { [weak self, center] input in
             if case let .files(urls) = input {
                 self?.attach(urls, to: target)
+            } else if case let .unsaved(names) = input {
+                target.draft.editor.notice = WindowsClipboard.unsavedNotice(names)
             } else if let png = input.png {
                 Task { await center.attachImage(to: target, encode: png) }
             }

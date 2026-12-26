@@ -18,12 +18,27 @@ enum FileLinks {
 
     static func destination(at path: String) -> String? {
         var found = WIN32_FIND_DATAW()
-        let search = native(path).withCString(encodedAs: UTF16.self) { FindFirstFileW($0, &found) }
+        let search = UndeletableFiles.extended(native(path)).withCString(encodedAs: UTF16.self) { FindFirstFileW($0, &found) }
         guard let search, search != INVALID_HANDLE_VALUE else { return nil }
         FindClose(search)
         guard found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0,
               [mountPoint, symbolicLink].contains(found.dwReserved0) else { return nil }
         return (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) ?? ""
+    }
+
+    static func identity(at path: String) -> FileIdentity {
+        let handle = UndeletableFiles.extended(native(path)).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, 0, DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING),
+                        DWORD(FILE_FLAG_OPEN_REPARSE_POINT) | DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else {
+            return [DWORD(ERROR_FILE_NOT_FOUND), DWORD(ERROR_PATH_NOT_FOUND)].contains(GetLastError()) ? .missing : .unknown
+        }
+        defer { CloseHandle(handle) }
+        var found = BY_HANDLE_FILE_INFORMATION()
+        guard GetFileInformationByHandle(handle, &found) else { return .unknown }
+        return .file(volume: UInt64(found.dwVolumeSerialNumber),
+                     number: UInt64(found.nFileIndexHigh) << 32 | UInt64(found.nFileIndexLow))
     }
 
     static func make(at path: String, to destination: String) throws {

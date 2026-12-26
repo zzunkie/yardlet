@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import YardletRemote
 
 extension YardletUpdateWaitPolicy {
     static func isStillChosen(_ chosen: YardletUpdater.Candidate, staged: YardletUpdater.Candidate?) -> Bool {
@@ -63,7 +64,7 @@ final class YardletUpdateWait {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var activeTasks: @MainActor () -> Int = { 0 }
     @ObservationIgnored private var install: @MainActor (Update) async -> Outcome = { _ in .stop }
-    @ObservationIgnored private var now: @Sendable () -> Date = { Date() }
+    @ObservationIgnored private var now: @Sendable () -> Date = { SteadyTime.now }
     @ObservationIgnored private var interval: Duration = YardletUpdateWaitPolicy.checkInterval
     @ObservationIgnored private var quietPeriod: TimeInterval = YardletUpdateWaitPolicy.quietPeriod
 
@@ -71,7 +72,7 @@ final class YardletUpdateWait {
         _ update: Update,
         activeTasks: @escaping @MainActor () -> Int,
         install: @escaping @MainActor (Update) async -> Outcome,
-        now: @escaping @Sendable () -> Date = { Date() },
+        now: @escaping @Sendable () -> Date = { SteadyTime.now },
         interval: Duration = YardletUpdateWaitPolicy.checkInterval,
         quietPeriod: TimeInterval = YardletUpdateWaitPolicy.quietPeriod
     ) {

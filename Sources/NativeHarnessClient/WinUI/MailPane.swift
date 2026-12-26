@@ -48,10 +48,11 @@ final class MailPane {
         let window = window
         list = MailListPane(center: center, window: window, doors: .init(
             newMessage: {
-                guard let account = window.mailbox.accountID.flatMap(center.account) ?? center.accounts.first else { return }
+                guard let account = center.accountForNewMail(in: window.mailbox) else { return }
                 window.write(.new, account: account, center: center)
             },
-            googleAccounts: doors.googleAccounts, addGoogleAccounts: doors.addGoogleAccounts))
+            googleAccounts: doors.googleAccounts, addGoogleAccounts: doors.addGoogleAccounts,
+            openConnectors: doors.openConnectors))
         frame = SidePanelFrame(beside: columns)
         frame.preferences = { [weak self] in self?.browser?.workspace.layout ?? TaskWorkspacePreferences() }
         frame.keep = { [weak self] in self?.browser?.workspace.layout = $0 }

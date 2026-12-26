@@ -15,7 +15,7 @@ final class ConversationCardConvergenceTests: XCTestCase {
             .map { index, phrase in
                 index > 0 && phrase.first?.isASCII == true ? phrase.prefix(1).lowercased() + phrase.dropFirst() : phrase
             }
-        XCTAssertTrue(new.contains(label: summary.joined(separator: ", "), value: L10n.string("Expanded")), "\(new)")
+        XCTAssertTrue(new.contains(label: (summary + [L10n.format("%lld failed", 1)]).joined(separator: ", "), value: L10n.string("Expanded")), "\(new)")
         let npm = ConversationLineWording.command(ConversationCommand(command: "npm test", status: ""), phase: .running,
                                                   harness: .claudeCode).map(\.text).joined(separator: ", ")
         XCTAssertTrue(new.contains { $0.label.hasPrefix(npm + ", ") && $0.value == L10n.string("Collapsed") },

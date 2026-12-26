@@ -7,8 +7,7 @@ import WinUI
 final class SideChatPane {
     let view = Grid()
     private let model: AppModel
-    private let conversation: TaskConversationPane
-    private let screen: FrameworkElement
+    let beside: BesideConversation
     private let log: QAEventLog
     private let identity = StackPanel()
     private let slot = Border()
@@ -20,10 +19,11 @@ final class SideChatPane {
     private var shown: SideChatReading?
     private var wantsKeyboard = false
 
-    init(model: AppModel, conversation: TaskConversationPane, screen: FrameworkElement, log: QAEventLog) {
+    private var conversation: TaskConversationPane { beside.conversation }
+
+    init(model: AppModel, beside: BesideConversation, log: QAEventLog) {
         self.model = model
-        self.conversation = conversation
-        self.screen = screen
+        self.beside = beside
         self.log = log
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
@@ -84,7 +84,7 @@ final class SideChatPane {
         drawIdentity(next?.harness)
         if next?.child != before?.child || next == nil { conversation.show(next?.child) }
         if next?.child != nil {
-            if before?.child == nil { slot.child = screen }
+            if before?.child == nil { slot.child = beside.view }
             markRead()
         } else {
             slot.child = next.map(placeholder)
@@ -94,6 +94,9 @@ final class SideChatPane {
 
     private func markRead() {
         guard let shown, shown.isUnread, let child = shown.child, !conversation.isPaused else { return }
+        if let window = TaskKeys.window(of: view), !WindowsSight.isSeen(window) {
+            return WindowsSight.shared.whenSeen(window, .panel, child) { [weak self] in self?.markRead() }
+        }
         Task { await model.store.markRead(id: child) }
     }
 

@@ -5,6 +5,7 @@ enum ConversationArchiveStoreError: Error, Equatable, Sendable {
     case openFailed(String)
     case statementFailed(String)
     case invalidRow(String)
+    case newerVersion
 }
 
 struct ConversationArchiveSyncResult: Equatable, Sendable {
@@ -12,6 +13,8 @@ struct ConversationArchiveSyncResult: Equatable, Sendable {
     let updatedInFlightCount: Int
     let revisionCount: Int
     let skippedUnchangedCount: Int
+
+    var isEmpty: Bool { insertedCount + updatedInFlightCount + revisionCount + skippedUnchangedCount == 0 }
 }
 
 protocol ConversationArchiveStore: Sendable {
@@ -38,17 +41,21 @@ protocol ConversationArchiveStore: Sendable {
     func search(_ query: ConversationArchiveSearchQuery) async throws -> [ConversationArchiveSearchHit]
     func flush()
     func flushed() async
+    func close() async
 }
 
 extension ConversationArchiveStore {
     func loadItems(for taskID: UUID) async throws -> [ConversationArchiveItem] {
         try await loadItems(for: taskID, limit: nil, afterSequence: nil)
     }
+
+    func close() async { await flushed() }
 }
 
 final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked Sendable {
     private static let schemaVersion: Int32 = 1
     private static let taskIDChunkSize = 400
+    private static let damageCodes = [SQLITE_CORRUPT, SQLITE_NOTADB]
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     private struct StoredItemMeta {
@@ -73,13 +80,21 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private let queue = DispatchQueue(label: "Yardlet.ConversationArchive", qos: .utility)
     private var database: OpaquePointer?
     private var taskStates: [UUID: TaskState] = [:]
+    private let log: @Sendable (String) -> Void
+    private var lastErrorCode = SQLITE_OK
+    private var loggedErrorCodes = Set<Int32>()
+    private var gaveUpOpening = false
+    private var isNewer = false
+    private var hasCheckedDamage = false
 
-    init(databaseURL: URL) {
+    init(databaseURL: URL, log: @escaping @Sendable (String) -> Void = { _ in }) {
+        self.log = log
         self.databasePath = databaseURL.standardizedFileURL.path(percentEncoded: false)
         self.isInMemory = false
     }
 
     init(inMemory: Bool = true) {
+        self.log = { _ in }
         self.databasePath = ":memory:"
         self.isInMemory = inMemory
     }
@@ -97,7 +112,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     }
 
     func isTaskEnrolled(_ taskID: UUID) async throws -> Bool {
-        try await runOnQueue {
+        try await runOnQueue(whenNewer: false) {
             try self.isTaskEnrolledLocked(taskID)
         }
     }
@@ -145,31 +160,33 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     }
 
     func loadItems(for taskID: UUID, limit: Int? = nil, afterSequence: Int64? = nil) async throws -> [ConversationArchiveItem] {
-        try await runOnQueue {
+        try await runOnQueue(whenNewer: []) {
             try self.loadItemsLocked(for: taskID, orderedByLog: false, limit: limit, afterSequence: afterSequence)
         }
     }
 
     func loadLog(for taskID: UUID) async throws -> [ConversationArchiveItem] {
-        try await runOnQueue {
+        try await runOnQueue(whenNewer: []) {
             try self.loadItemsLocked(for: taskID, orderedByLog: true, limit: nil, afterSequence: nil)
         }
     }
 
     func taskMetadata(for taskID: UUID) async throws -> ConversationArchiveTaskMetadata? {
-        try await runOnQueue {
+        try await runOnQueue(whenNewer: .some(nil)) {
             try self.taskMetadataLocked(for: taskID)
         }
     }
 
     func search(_ query: ConversationArchiveSearchQuery) async throws -> [ConversationArchiveSearchHit] {
-        try await runOnQueue {
+        try await runOnQueue(whenNewer: []) {
             try self.searchLocked(query)
         }
     }
 
     func flush() {
-        queue.sync {}
+        let done = DispatchSemaphore(value: 0)
+        queue.async { done.signal() }
+        _ = done.wait(timeout: .now() + ConversationArchiveCoordinator.blockingLimit)
     }
 
     func flushed() async {
@@ -178,20 +195,98 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         }
     }
 
-    private func runOnQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    func close() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async {
+                self.closeLocked()
+                done.resume()
+            }
+        }
+    }
+
+    private func closeLocked() {
+        guard !isInMemory else { return }
+        sqlite3_close(database)
+        database = nil
+        taskStates = [:]
+    }
+
+    private func runOnQueue<T: Sendable>(whenNewer empty: T? = nil, _ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 do {
                     continuation.resume(returning: try work())
                 } catch {
+                    if self.isNewer, let empty { return continuation.resume(returning: empty) }
+                    if !self.isNewer, !self.replaceIfDamagedLocked() { self.logLocked() }
                     continuation.resume(throwing: error)
                 }
             }
         }
     }
 
+    private func logLocked() {
+        guard loggedErrorCodes.insert(lastErrorCode).inserted else { return }
+        log("conversation archive: SQLite error \(lastErrorCode), what is missing is written with the next message")
+    }
+
+    private func replaceIfDamagedLocked() -> Bool {
+        guard !isInMemory, !hasCheckedDamage, Self.damageCodes.contains(lastErrorCode) else { return false }
+        closeLocked()
+        guard let isDamaged = checkDamageLocked() else { return false }
+        hasCheckedDamage = true
+        guard isDamaged else { return false }
+        StateFile.setAside(URL(filePath: databasePath))
+        do {
+            for suffix in ["-wal", "-shm", ""] { try StateFile.remove(URL(filePath: databasePath + suffix)) }
+        } catch {
+            return false
+        }
+        gaveUpOpening = false
+        log("conversation archive: damaged, set aside and begun anew")
+        return true
+    }
+
+    private func checkDamageLocked() -> Bool? {
+        var handle: OpaquePointer?
+        var statement: OpaquePointer?
+        defer {
+            sqlite3_finalize(statement)
+            sqlite3_close(handle)
+        }
+        var code = sqlite3_open_v2(databasePath, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil)
+        if code == SQLITE_OK { code = sqlite3_prepare_v2(handle, "PRAGMA quick_check(1);", -1, &statement, nil) }
+        if code == SQLITE_OK { code = sqlite3_step(statement) }
+        if Self.damageCodes.contains(code & 0xFF) { return true }
+        guard code == SQLITE_ROW, let statement else { return nil }
+        return columnText(statement, 0) != "ok"
+    }
+
     private func ensureOpenLocked() throws {
+        if isNewer { throw ConversationArchiveStoreError.newerVersion }
         if database != nil { return }
+        guard !isInMemory, !gaveUpOpening else {
+            try openLocked()
+            gaveUpOpening = false
+            return
+        }
+        do {
+            let opened: Result<Void, any Error> = try StateFile.patiently {
+                do { return .success(try openLocked()) } catch where !isHeldLocked { return .failure(error) }
+            }
+            try opened.get()
+        } catch {
+            gaveUpOpening = true
+            throw error
+        }
+    }
+
+    private var isHeldLocked: Bool {
+        [SQLITE_CANTOPEN, SQLITE_READONLY, SQLITE_IOERR, SQLITE_PERM].contains(lastErrorCode)
+    }
+
+    private func openLocked() throws {
+        lastErrorCode = SQLITE_CANTOPEN
         if !isInMemory {
             let parent = URL(filePath: databasePath).deletingLastPathComponent()
             try FileManager.default.createDirectory(
@@ -206,12 +301,24 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         guard code == SQLITE_OK, let handle else {
             let message = handle.flatMap { sqlite3_errmsg($0) }.map { String(cString: $0) } ?? "SQLite open failed (\(code))"
             if let handle { sqlite3_close(handle) }
+            lastErrorCode = code & 0xFF
             throw ConversationArchiveStoreError.openFailed(message)
+        }
+        guard isInMemory || sqlite3_db_readonly(handle, "main") != 1 else {
+            sqlite3_close(handle)
+            lastErrorCode = SQLITE_READONLY
+            throw ConversationArchiveStoreError.openFailed("The archive can only be read")
         }
         database = handle
         do {
+            try executeLocked("PRAGMA busy_timeout = 5000;")
+            isNewer = try storedVersionLocked() > Self.schemaVersion
+            if isNewer {
+                lastErrorCode = SQLITE_OK
+                log("conversation archive: written by a newer version, left alone")
+                throw ConversationArchiveStoreError.newerVersion
+            }
             try executeLocked("""
-                PRAGMA busy_timeout = 5000;
                 PRAGMA journal_mode = WAL;
                 PRAGMA synchronous = NORMAL;
                 PRAGMA foreign_keys = ON;
@@ -262,6 +369,12 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             database = nil
             throw error
         }
+    }
+
+    private func storedVersionLocked() throws -> Int32 {
+        let statement = try prepareLocked("PRAGMA user_version;")
+        defer { sqlite3_finalize(statement) }
+        return try stepRowLocked(statement) ? sqlite3_column_int(statement, 0) : 0
     }
 
     private func enrollTaskLocked(_ identity: ConversationArchiveTaskIdentity) throws {
@@ -1421,21 +1534,23 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             try body()
             try executeLocked("COMMIT;")
         } catch {
+            let code = lastErrorCode
             try? executeLocked("ROLLBACK;")
+            lastErrorCode = code
             throw error
         }
     }
 
     private func executeLocked(_ sql: String) throws {
         guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
-            throw ConversationArchiveStoreError.statementFailed(errorMessageLocked())
+            throw failureLocked()
         }
     }
 
     private func prepareLocked(_ sql: String) throws -> OpaquePointer {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw ConversationArchiveStoreError.statementFailed(errorMessageLocked())
+            throw failureLocked()
         }
         return statement
     }
@@ -1444,13 +1559,13 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         let code = sqlite3_step(statement)
         if code == SQLITE_ROW { return true }
         if code == SQLITE_DONE { return false }
-        throw ConversationArchiveStoreError.statementFailed(errorMessageLocked())
+        throw failureLocked()
     }
 
     private func stepDoneLocked(_ statement: OpaquePointer) throws {
         let code = sqlite3_step(statement)
         guard code == SQLITE_DONE else {
-            throw ConversationArchiveStoreError.statementFailed(errorMessageLocked())
+            throw failureLocked()
         }
     }
 
@@ -1472,6 +1587,11 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private func optionalColumnText(_ statement: OpaquePointer, _ column: Int32) -> String? {
         sqlite3_column_type(statement, column) == SQLITE_NULL ? nil : columnText(statement, column)
+    }
+
+    private func failureLocked() -> ConversationArchiveStoreError {
+        lastErrorCode = sqlite3_errcode(database) & 0xFF
+        return .statementFailed(errorMessageLocked())
     }
 
     private func errorMessageLocked() -> String {

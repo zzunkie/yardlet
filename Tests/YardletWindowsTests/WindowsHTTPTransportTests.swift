@@ -4,6 +4,26 @@ import XCTest
 import YardletAgentTools
 @testable import NativeHarnessClient
 
+private actor PictureServer: ConnectorHTTPTransport {
+    private(set) var asked: [String] = []
+    let place: String
+    let picture: Data
+
+    init(place: String, picture: Data) {
+        self.place = place
+        self.picture = picture
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let url = request.url else { throw URLError(.badURL) }
+        asked.append(url.absoluteString)
+        let moves = asked.count == 1
+        guard let response = HTTPURLResponse(url: url, statusCode: moves ? 302 : 200, httpVersion: nil,
+                                             headerFields: moves ? ["Location": place] : [:]) else { throw URLError(.badURL) }
+        return (moves ? Data() : picture, response)
+    }
+}
+
 final class WindowsHTTPTransportTests: XCTestCase {
     private func call(_ address: String = "https://tools.example/mcp", method: String = "POST") throws -> URLRequest {
         var request = URLRequest(url: try XCTUnwrap(URL(string: address)))
@@ -57,8 +77,36 @@ final class WindowsHTTPTransportTests: XCTestCase {
         XCTAssertEqual(WindowsHTTPTransport.proxy(in: [:]), .system)
         XCTAssertEqual(WindowsHTTPTransport.proxy(in: ["HTTPS_PROXY": "http://10.0.0.2:7890", "NO_PROXY": ".corp.example"]),
                        .named("10.0.0.2:7890", exceptions: "<local>;*.corp.example"))
-        XCTAssertNil(WindowsHTTPTransport.proxy(in: ["HTTPS_PROXY": "http://name:word@10.0.0.2:7890"]))
+        XCTAssertEqual(WindowsHTTPTransport.proxy(in: ["HTTPS_PROXY": "https://proxy.example"]),
+                       .named("https://proxy.example:443", exceptions: "<local>"))
         XCTAssertNil(WindowsHTTPTransport.proxy(in: ["ALL_PROXY": "socks5://10.0.0.2:1080"]))
+    }
+
+    func testAProxysPasswordIsUsedAndNeverWritten() {
+        let proxy = WindowsHTTPTransport.proxy(in: ["HTTPS_PROXY": "http://name:made%2Dup@10.0.0.2:7890"])
+        let key = WindowsHTTP.ProxyKey(name: "name", password: "made-up")
+        XCTAssertEqual(proxy, .named("10.0.0.2:7890", exceptions: "<local>", signIn: key))
+        XCTAssertNotEqual(proxy, .named("10.0.0.2:7890", exceptions: "<local>"))
+        var dumped = ""
+        dump(proxy, to: &dumped)
+        for text in [String(describing: proxy), String(reflecting: proxy), dumped] { XCTAssertFalse(text.contains("made-up")) }
+        XCTAssertNil(WindowsHTTPTransport.proxy(in: ["HTTPS_PROXY": "http://name:%C3%B6@10.0.0.2:7890"]))
+    }
+
+    func testAnExceptedServerNeedsNoProxy() throws {
+        let environment = ["ALL_PROXY": "socks5://10.0.0.2:1080", "NO_PROXY": "corp.example, .inside.example,10.1.2.3,port.example:8443"]
+        func isExcepted(_ address: String, _ values: [String: String]) throws -> Bool {
+            WindowsHTTPTransport.isExcepted(try XCTUnwrap(URL(string: address)), in: values)
+        }
+        for address in ["https://corp.example/mcp", "https://a.CORP.example/", "https://a.inside.example/", "http://10.1.2.3:80/",
+                        "https://port.example:8443/", "http://printer/"] {
+            XCTAssertTrue(try isExcepted(address, environment), address)
+        }
+        for address in ["https://notcorp.example/", "https://tools.example/", "https://port.example/", "http://10.1.2.30/"] {
+            XCTAssertFalse(try isExcepted(address, environment), address)
+        }
+        XCTAssertTrue(try isExcepted("https://tools.example/", ["ALL_PROXY": "socks5://10.0.0.2:1080", "NO_PROXY": "*"]))
+        XCTAssertFalse(try isExcepted("https://corp.example/", ["NO_PROXY": "corp.example"]))
     }
 
     func testAServerOnThisPCIsAskedDirectly() throws {
@@ -94,6 +142,44 @@ final class WindowsHTTPTransportTests: XCTestCase {
         XCTAssertFalse(MCPReplyWatch(id: 3).isAnswered(try answer(500, "text/event-stream"), reply))
         XCTAssertTrue(MCPReplyWatch(id: nil).isAnswered(stream, Data()), "A notification has no reply to wait for")
         XCTAssertFalse(MCPReplyWatch(id: nil).isAnswered(try answer(202, "application/json"), Data()))
+    }
+
+    func testAReplyIsTakenHoweverTheBytesOfTheStreamCome() throws {
+        let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
+        let stream = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                   headerFields: ["Content-Type": "text/event-stream"]))
+        for end in ["\n", "\r\n", "\r"] {
+            let before = ": hello\(end)\(end)event: message\(end)data: {\"id\":2,\"result\":{}}\(end)\(end)"
+            let answer = "event: message\(end)data: {\"id\":3,\(end)data: \"result\":{\"word\":\"\u{AC00}\"}}\(end)\(end)"
+            for after in [": ping\(end)", ": ping\(end)\(end)", "data: {\"id\":4,", "\(end)\(end)"] {
+                let watch = MCPReplyWatch(id: 3)
+                XCTAssertTrue(watch.isAnswered(stream, Data((before + answer + after).utf8)), "\(end.utf8.map(\.self)) \(after)")
+            }
+            let whole = Data((before + answer).utf8)
+            for first in 0..<whole.count {
+                let watch = MCPReplyWatch(id: 3)
+                let isEarly = end == "\r\n" && first == whole.count - 1
+                XCTAssertEqual(watch.isAnswered(stream, whole.prefix(first)), isEarly, "\(first)")
+                XCTAssertEqual(watch.isAnswered(stream, whole), !isEarly, "\(first)")
+            }
+            XCTAssertEqual(try MCPHTTPClient.reply(to: 3, in: whole + Data(": ping\(end)".utf8), contentType: "text/event-stream")["result"]?["word"],
+                           .string("\u{AC00}"))
+        }
+    }
+
+    func testASlidePictureIsFetchedLikeEveryOtherRequest() async throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1])
+        for (place, isShown) in [("https://b.googleusercontent.com/two", true), ("https://elsewhere.example/two", false)] {
+            let server = PictureServer(place: place, picture: png)
+            let text = ToolJSON.object(["type": .string("text"),
+                                        "text": .string(#"{"contentUrl":"https://a.googleusercontent.com/one"}"#)])
+            let result = try await GoogleWorkspaceMCPBridge.augmentResult(
+                name: "read_slide_page_thumbnail", result: .object(["content": .array([text])]), transport: server)
+            XCTAssertEqual(result["content"]?.arrayValue?.count, isShown ? 2 : 1)
+            if isShown { XCTAssertEqual(result["content"]?.arrayValue?.last?["data"], .string(png.base64EncodedString())) }
+            let asked = await server.asked
+            XCTAssertEqual(asked, ["https://a.googleusercontent.com/one"] + (isShown ? [place] : []))
+        }
     }
 
     func testCancellingEndsTheFirstRequestOnceNobodyWaitsForIt() async throws {

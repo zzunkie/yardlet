@@ -38,6 +38,35 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertFalse(WindowsLinkForwarding.forward(link, key: key), "a copy that is quitting takes no more links")
     }
 
+    func testAClickOnANotificationReachesTheCopyThatIsOpenAndOnlyOpensItsTask() async throws {
+        let claim = try WindowsSingleCopy.Claim(key: key)
+        XCTAssertTrue(claim.take(within: 0))
+        defer { claim.close() }
+        let task = Foundation.UUID()
+        let target = SystemNotificationTarget(sessionID: task, requestID: "7")
+        var opened = 0, clicks: [SystemNotificationResponse] = []
+        let told = expectation(description: "told")
+        told.expectedFulfillmentCount = 3
+        let receiver = WindowsLinkReceiver(key: key, open: {
+            opened += 1
+            told.fulfill()
+        }, receive: { _ in XCTFail("no link") }, clicked: {
+            clicks.append($0)
+            told.fulfill()
+        })
+        defer { receiver.remove() }
+
+        let allowOnce = SystemNotificationResponse(target: target, action: .allowOnce).argument
+        XCTAssertTrue(WindowsLinkForwarding.forward(nil, click: allowOnce, key: key))
+        XCTAssertTrue(WindowsLinkForwarding.forward(nil, click: "rm -rf", key: key))
+        let start = await Self.start(key: key, click: allowOnce)
+        XCTAssertEqual(start, .handedOver)
+        await fulfillment(of: [told], timeout: 5)
+        XCTAssertEqual(opened, 1)
+        let open = SystemNotificationResponse(target: target, action: .open)
+        XCTAssertEqual(clicks, [open, open], "an answer comes only from a click Yardlet took itself")
+    }
+
     func testAStartWaitsForACopyThatIsClosingAndGivesUpOnOneThatNeverAnswers() async throws {
         let key = key
         let claim = try WindowsSingleCopy.Claim(key: key)
@@ -50,6 +79,36 @@ final class WindowsSingleCopyTests: XCTestCase {
         claim.close()
         let started = await next
         XCTAssertEqual(started, .only)
+    }
+
+    func testAStartNeverOpensBesideACopyThatDoesNotAnswer() async throws {
+        let key = key
+        let claim = try WindowsSingleCopy.Claim(key: key)
+        XCTAssertTrue(claim.take(within: 0))
+        let (start, questions) = await Self.startAsking(key: key, answers: [true, false])
+        XCTAssertEqual(start, .besideAnother)
+        XCTAssertFalse(start.opens)
+        XCTAssertEqual(questions, Array(repeating: try XCTUnwrap(start.question), count: 2))
+
+        claim.close()
+        let (next, none) = await Self.startAsking(key: key, answers: [])
+        XCTAssertEqual(next, .only)
+        XCTAssertTrue(next.opens)
+        XCTAssertEqual(none, [])
+    }
+
+    func testAStartWithoutAMutexOpensOnlyWhenNoOtherCopyIsThere() async {
+        let alone = await Self.startUnclaimed(key: key)
+        XCTAssertEqual(alone, .unclaimed(6))
+        XCTAssertTrue(alone.opens)
+        XCTAssertNil(alone.question)
+
+        let opened = expectation(description: "opened")
+        let receiver = WindowsLinkReceiver(key: key, open: { opened.fulfill() }, receive: { _ in XCTFail("no link") })
+        let second = await Self.startUnclaimed(key: key)
+        XCTAssertEqual(second, .handedOver)
+        await fulfillment(of: [opened], timeout: 5)
+        receiver.remove()
     }
 
     func testAStartOutlastsTheRuntimeOfAnotherCopyBeingInstalled() {
@@ -77,12 +136,34 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertFalse(VelopackStart.isHook(["Yardlet.exe", "yardlet-remote://pair?code=--veloapp-install"]))
     }
 
-    private nonisolated static func start(key: String, quietLimit: TimeInterval = 20,
+    private nonisolated static func start(key: String, click: String? = nil, quietLimit: TimeInterval = 20,
                                           deafLimit: TimeInterval = 10) async -> WindowsSingleCopy.Start {
         await withCheckedContinuation { continuation in
             Thread.detachNewThread {
-                continuation.resume(returning: WindowsSingleCopy.start(link: nil, key: key, quietLimit: quietLimit,
-                                                                       deafLimit: deafLimit))
+                continuation.resume(returning: WindowsSingleCopy.start(link: nil, click: { click }, key: key,
+                                                                       quietLimit: quietLimit, deafLimit: deafLimit))
+            }
+        }
+    }
+
+    private nonisolated static func startAsking(key: String, answers: [Bool]) async -> (WindowsSingleCopy.Start, [String]) {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                var questions: [String] = []
+                let start = WindowsSingleCopy.startAsking(link: nil, key: key, quietLimit: 0.3, deafLimit: 0.3) {
+                    questions.append($0)
+                    return questions.count <= answers.count && answers[questions.count - 1]
+                }
+                continuation.resume(returning: (start, questions))
+            }
+        }
+    }
+
+    private nonisolated static func startUnclaimed(key: String) async -> WindowsSingleCopy.Start {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(returning: WindowsSingleCopy.start(nil, refusal: 6, link: nil, click: { nil }, key: key,
+                                                                       quietLimit: 0.3, deafLimit: 0.3))
             }
         }
     }

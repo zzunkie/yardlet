@@ -392,15 +392,34 @@ final class TaskSidePanel {
 
     var closeFile: (@MainActor () -> Void)? {
         guard frame.hasKeyboard, case .file = state.mode, let id = panels.trailingSurfaceID else { return nil }
-        return { [weak self] in
-            self?.filesPane?.keepEdits()
-            self?.closeTabs([id])
-        }
+        return { [weak self] in self?.closeTabs([id]) }
     }
 
-    func openFind() -> Bool { filesPane?.openFind() ?? false }
+    func openFind() -> Bool {
+        if let filesPane { return filesPane.openFind() }
+        guard frame.isSearched else { return false }
+        let isOpen = switch content {
+        case let .sideChat(pane): pane.beside.openFind()
+        case let .task(pane): pane.beside.openFind()
+        case let .detail(pane): pane.searched?.openFind() ?? false
+        default: false
+        }
+        return isOpen || frame.hidesConversation
+    }
 
-    func findNext(backward: Bool) -> Bool { filesPane?.findNext(backward: backward) ?? false }
+    func findNext(backward: Bool) -> Bool {
+        if let filesPane { return filesPane.findNext(backward: backward) }
+        guard frame.isSearched else { return false }
+        let searched: ConversationTimeline? = switch content {
+        case let .sideChat(pane): pane.beside.searched
+        case let .task(pane): pane.beside.searched
+        case let .detail(pane): pane.searched
+        default: nil
+        }
+        guard let searched, searched.isSearchable else { return frame.hidesConversation }
+        _ = searched.findNext(backward: backward)
+        return true
+    }
 
     func openHostChanges(_ path: String) {
         guard case let .remote(taskID) = target, let host, state.offered.contains(.review) else { return WindowsBeep.refuse() }
@@ -527,6 +546,7 @@ final class TaskSidePanel {
 
     private func closeTabs(_ ids: [String]) {
         guard target != nil else { return }
+        DraftTyping.keepAll()
         let isHost = hostTaskID != nil
         if let taskID = hostTaskID { host?.browser.closeSurfaceTabs(ids, taskID: taskID) }
         let tabs = ids.filter { $0 != TaskPanelDetail.surfaceID && !(isHost && Navigation.browserKey(inTab: $0) != nil) }
@@ -827,6 +847,7 @@ final class TaskSidePanel {
     private func launcher() -> SidePanelLauncherPane {
         SidePanelLauncherPane(read: { [weak self] in
             guard let self else { return .init() }
+            _ = ShownPreferences.shared.suggestsPages
             let workspace = self.browserWorkspace
             let pages = workspace.map {
                 TaskSidePanelTabs.visitedPageTabs($0.browserTabs, icons: $0.browserClient?.addressHistory,

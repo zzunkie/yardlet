@@ -36,6 +36,57 @@ final class WindowsNotificationTests: XCTestCase {
         XCTAssertFalse(payload.unicodeScalars.contains { refused.contains($0) })
     }
 
+    func testALongNotificationIsCutBetweenCharactersAndStillShown() {
+        let launch = "yardletAction=open&yardletSessionID=\(UUID().uuidString)"
+        for text in ["한글 오류입니다. ", "<&\"'>", "👨‍👩‍👧‍👦", "a"] {
+            let body = String(repeating: text, count: 4000)
+            let payload = LocalSystemNotificationCenter.payload(title: body, body: body, launch: launch, allowOnce: launch,
+                                                                sound: "Reminder")
+            XCTAssertLessThanOrEqual(payload.utf8.count, 5120)
+            XCTAssertGreaterThan(payload.utf8.count, 4900)
+            XCTAssertTrue(payload.contains("…</text></binding></visual><actions>"))
+            XCTAssertFalse(payload.contains("\u{FFFD}"))
+        }
+        let short = LocalSystemNotificationCenter.payload(title: "작업", body: "끝", launch: nil, allowOnce: nil, sound: "default")
+        XCTAssertTrue(short.contains("<text>작업</text><text>끝</text>"))
+    }
+
+    func testAFailureIsShownWithoutItsSecrets() {
+        let key = "sk0" + String(repeating: "a1B2", count: 12)
+        let shown = AppModel.shownFailure("401 for https://me:pass@example.com api_key=\(key) Authorization: Bearer \(key)\nnext")
+        XCTAssertFalse(shown.contains(key))
+        XCTAssertFalse(shown.contains("pass@"))
+        XCTAssertTrue(shown.hasSuffix("next"))
+        let long = AppModel.shownFailure(String(repeating: "word ", count: 799) + "ab \(key)")
+        XCTAssertFalse(long.contains("sk0"))
+        XCTAssertLessThanOrEqual(long.count, 1000)
+    }
+
+    func testAShownNotificationIsKnownByItsName() {
+        let id = UUID(), name = "yardlet-session-\(id.uuidString)-waitingForApproval-요청/1&2"
+        let response = SystemNotificationResponse(target: .init(sessionID: id, requestID: "a\"b&c"), action: .open)
+        let launch = LocalSystemNotificationCenter.launch(response, identifier: name)
+        XCTAssertEqual(SystemNotificationResponse(argument: launch), response)
+        let payload = LocalSystemNotificationCenter.payload(title: "yardletNotification=x", body: "y", launch: launch,
+                                                            allowOnce: nil, sound: "default")
+        XCTAssertEqual(LocalSystemNotificationCenter.identifier(inPayload: payload), name)
+        XCTAssertNil(LocalSystemNotificationCenter.identifier(inPayload: "<toast><visual>yardletNotification=x</visual></toast>"))
+    }
+
+    func testOnlyQuestionsOfTheLastRunAreTakenAway() {
+        let task = "yardlet-session-\(UUID().uuidString)-"
+        for asked in [task + "waitingForApproval", task + "waitingForApproval-7", "yardlet-handoff-1", "yardlet-browser-wait-1"] {
+            XCTAssertTrue(AppModel.asksInThisRunOnly(asked), asked)
+        }
+        for told in [task + "completed", task + "failed", "yardlet-mail-batch", "yardlet.remote.a.b"] {
+            XCTAssertFalse(AppModel.asksInThisRunOnly(told), told)
+        }
+    }
+
+    func testEveryEndOfATurnTakesItsQuestionsAway() {
+        for cause in TurnEndCause.allCases { XCTAssertTrue(cause.followUps.contains(.approvalNotifications), cause.rawValue) }
+    }
+
     func testAStartByAClickIsToldFromTheOthers() {
         XCTAssertTrue(WindowsNotificationLaunch.isClick(["Yardlet.exe", "----AppNotificationActivated:", "-Embedding"]))
         XCTAssertFalse(WindowsNotificationLaunch.isClick(["Yardlet.exe"]))

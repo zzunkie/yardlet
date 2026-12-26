@@ -1,7 +1,7 @@
 import Foundation
 
 extension ShellLaunchEnvironment {
-    static func userLoginShell(environment: [String: String] = ProcessInfo.processInfo.environment) -> ShellLaunchEnvironment {
+    static func userLoginShell(environment: [String: String] = RuntimeProcessEnvironment.app) -> ShellLaunchEnvironment {
         let lookup = ExecutableLookup.current
         let program = lookup.find("pwsh", inSearchPath: lookup.searchPath(in: environment))
             ?? CLIInstallCatalog.windowsTool(named: "pwsh", environment: environment, lookup: lookup)

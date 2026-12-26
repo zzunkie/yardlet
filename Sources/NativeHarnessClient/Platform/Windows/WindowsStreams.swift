@@ -13,7 +13,7 @@ enum WindowsStreams {
         return stream
     }
 
-    nonisolated(nonsending) static func data(of stream: InMemoryRandomAccessStream) async throws -> Data? {
+    nonisolated(nonsending) static func data(of stream: any IRandomAccessStream) async throws -> Data? {
         guard stream.size > 0, let size = UInt32(exactly: stream.size) else { return nil }
         try stream.seek(0)
         let buffer = Buffer(size)

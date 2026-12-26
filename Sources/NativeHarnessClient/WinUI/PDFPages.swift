@@ -53,8 +53,11 @@ final class PDFPages {
     private var drawn: [Int: UInt32] = [:]
     private var wanted: [Drawn] = []
     private var isDrawing = false
+    private var seen = (offset: 0.0, height: 0.0)
+    private var scaleWatch: (root: XamlRoot, watch: EventCleanup)?
 
-    static func view(_ url: URL, name: String, openPage: (@MainActor (URL) -> Void)? = nil,
+    static func view(_ url: URL, name: String, home: FilePreviews.Home = .thisPC,
+                     openPage: (@MainActor (URL) -> Void)? = nil,
                      ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
                      unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
@@ -65,7 +68,7 @@ final class PDFPages {
                 return
             }
             let scroller = pages.scroller(name: name)
-            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, openPage: openPage) }
+            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, home: home, openPage: openPage) }
             place.child = scroller
             ready(scroller)
             QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")
@@ -125,15 +128,40 @@ final class PDFPages {
         scroller.content = stack
         try? AutomationProperties.setName(scroller, name)
         scroller.sizeChanged.addHandler { sender, _ in
+            if let scroller = sender as? ScrollViewer { self.fit(scroller) }
+        }
+        scroller.loaded.addHandler { sender, _ in
             guard let scroller = sender as? ScrollViewer else { return }
-            let scale = DisplayScale.atLeastOne(Double(scroller.xamlRoot?.rasterizationScale ?? 1))
-            self.fit(Double(scroller.viewportWidth), scale: scale)
-            self.look(at: scroller)
+            self.followScale(of: scroller.xamlRoot)
+            if scroller.viewportWidth > 0 { self.fit(scroller) }
+        }
+        scroller.unloaded.addHandler { sender, _ in
+            guard let scroller = sender as? ScrollViewer, !scroller.isLoaded else { return }
+            self.followScale(of: nil)
         }
         scroller.viewChanged.addHandler { sender, _ in
             if let scroller = sender as? ScrollViewer { self.look(at: scroller) }
         }
         return scroller
+    }
+
+    private func followScale(of root: XamlRoot?) {
+        scaleWatch?.watch.dispose()
+        scaleWatch = nil
+        guard let root else { return }
+        let watch = root.changed.addHandler { [weak self] root, _ in
+            guard let self, let root, width > 0 else { return }
+            let scale = DisplayScale.atLeastOne(Double(root.rasterizationScale))
+            guard scale != self.scale else { return }
+            self.scale = scale
+            look()
+        }
+        scaleWatch = (root, watch)
+    }
+
+    private func fit(_ scroller: ScrollViewer) {
+        fit(Double(scroller.viewportWidth), scale: DisplayScale.atLeastOne(Double(scroller.xamlRoot?.rasterizationScale ?? 1)))
+        look(at: scroller)
     }
 
     private func fit(_ viewport: Double, scale: Double) {
@@ -149,10 +177,14 @@ final class PDFPages {
     }
 
     private func look(at scroller: ScrollViewer) {
+        seen = (Double(scroller.verticalOffset), Double(scroller.viewportHeight))
+        look()
+    }
+
+    private func look() {
         guard width > 0 else { return }
-        let offset = Double(scroller.verticalOffset), height = Double(scroller.viewportHeight)
-        let near = places.shown(from: offset, height: height)
-        let kept = places.shown(from: offset, height: height, beside: 4)
+        let near = places.shown(from: seen.offset, height: seen.height)
+        let kept = places.shown(from: seen.offset, height: seen.height, beside: 4)
         for index in drawn.keys.filter({ !kept.contains($0) }) {
             drawn[index] = nil
             pages[index].child = nil

@@ -29,6 +29,18 @@ enum ImageFileKind: String, CaseIterable, Sendable {
         }
     }
 
+    var sentType: String? {
+        switch self {
+        case .png: "image/png"
+        case .jpeg: "image/jpeg"
+        case .gif: "image/gif"
+        case .webP: "image/webp"
+        case .bmp, .tiff, .heic, .svg: nil
+        }
+    }
+
+    var isRedrawnForDevices: Bool { self == .heic || self == .tiff || self == .bmp }
+
     private var fileExtensions: Set<String> {
         switch self {
         case .jpeg: ["jpg", "jpeg", "jpe", "jfif"]
@@ -39,11 +51,14 @@ enum ImageFileKind: String, CaseIterable, Sendable {
     }
 
     static func fileName(for name: String, data: Data) -> String {
-        let kind = Self(head: data) ?? .png
+        (Self(head: data) ?? .png).fileName(for: name)
+    }
+
+    func fileName(for name: String) -> String {
         let clean = name.map { "\\/:*?\"<>|".contains($0) || $0.isNewline ? "-" : String($0) }.joined()
             .trimmingCharacters(in: .whitespaces)
         let current = (clean as NSString).pathExtension.lowercased()
-        if kind.fileExtensions.contains(current) { return clean }
-        return "\(clean.isEmpty ? L10n.string("Image") : clean).\(kind.rawValue)"
+        if fileExtensions.contains(current) { return clean }
+        return "\(clean.isEmpty ? L10n.string("Image") : clean).\(rawValue)"
     }
 }

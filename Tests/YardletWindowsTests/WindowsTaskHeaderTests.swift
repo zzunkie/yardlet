@@ -54,4 +54,45 @@ final class WindowsTaskHeaderTests: XCTestCase {
             "localhost:5173 · node.exe (PID 412)", "localhost:8080 (PID 977)", L10n.string("Opens in this task's browser")
         ])
     }
+
+    private func pullRequest(_ number: Int, title: String? = nil) throws -> TaskPullRequest {
+        let url = try XCTUnwrap(URL(string: "https://github.com/example-org/yardlet/pull/\(number)"))
+        return TaskPullRequest(number: number, url: url, repository: nil, state: .open, title: title)
+    }
+
+    func testANarrowHeaderKeepsTheOtherPullRequestsShort() {
+        func fitting(_ width: Double, servers: Int = 0, others: Int, factor: Double = 1) -> HeaderServers.Extent {
+            HeaderServers.Extent.fitting(width, servers: servers, otherPullRequests: others, textFactor: factor)
+        }
+        for width in [0.0, 319, 320, 419, 420, 900] {
+            XCTAssertEqual(fitting(width, servers: 2, others: 0), HeaderServers.Extent.fitting(width))
+        }
+        XCTAssertEqual(fitting(900, servers: 2, others: 7), .all)
+        XCTAssertEqual(fitting(532, others: 7), .all)
+        XCTAssertEqual(fitting(531, others: 7), .first)
+        XCTAssertEqual(fitting(387, others: 7), .none)
+        XCTAssertEqual(fitting(531, servers: 1, others: 7), .first)
+        XCTAssertEqual(fitting(487, servers: 1, others: 7), .none)
+        XCTAssertEqual(fitting(532, others: 7, factor: 1.5), .first)
+        XCTAssertEqual(HeaderOtherPullRequests.badgeCount(of: 7, in: .all), 2)
+        XCTAssertEqual(HeaderOtherPullRequests.badgeCount(of: 1, in: .all), 1)
+        XCTAssertEqual(HeaderOtherPullRequests.badgeCount(of: 7, in: .first), 0)
+        XCTAssertEqual(HeaderOtherPullRequests.moreTitle(7, in: .none), "+7")
+        XCTAssertEqual(HeaderOtherPullRequests.moreTitle(5, in: .all), L10n.format("and %lld more", 5))
+    }
+
+    func testALongTitleLeavesTheStateInTheMenuLine() throws {
+        let short = TaskPullRequestBadge(try pullRequest(8, title: "Tidy"))
+        XCTAssertEqual(HeaderOtherPullRequests.line(short), short.menuTitle)
+        let long = TaskPullRequestBadge(try pullRequest(8, title: String(repeating: "길다", count: 100)))
+        let line = HeaderOtherPullRequests.line(long)
+        XCTAssertLessThan(line.count, 80)
+        XCTAssertTrue(line.hasPrefix("#8 · "))
+        XCTAssertTrue(line.hasSuffix("… · " + TaskPullRequestBadge.label(.open)))
+    }
+
+    func testThereIsNothingBesideAMissingPullRequest() throws {
+        XCTAssertEqual(HeaderPullRequest.Found(nil, others: [try pullRequest(8)]), HeaderPullRequest.Found())
+        XCTAssertEqual(HeaderPullRequest.Found(try pullRequest(7), others: [try pullRequest(8)]).others.map(\.number), [8])
+    }
 }

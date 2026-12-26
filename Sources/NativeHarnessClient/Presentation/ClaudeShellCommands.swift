@@ -28,4 +28,9 @@ final class ClaudeShellCommandRun: Identifiable {
 struct ClaudeShellDelivery: Codable, Equatable, Sendable {
     let entryID: UUID
     let text: String
+    var finishedAt: Date? = nil
+
+    func isDue(afterRestartAt now: Date) -> Bool {
+        finishedAt.map { now < $0.addingTimeInterval(RestartResumePolicy.maxAge) } ?? false
+    }
 }

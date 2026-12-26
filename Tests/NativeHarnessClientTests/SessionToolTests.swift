@@ -3553,8 +3553,11 @@ final class SessionToolTests: XCTestCase {
         XCTAssertNil(app.hidden)
         XCTAssertEqual(listed.projects.first { $0.name == "site" }?.tasks, 2)
 
+        model.composerDrafts.home.projectID = nil
+        model.composerDrafts.home.workspaceURL = fixture.site.primaryRoot
         let hidden = await call(model, "hide_project", ["project": "Site"], from: fixture.caller)
         XCTAssertFalse(hidden.isError, hidden.text)
+        XCTAssertEqual(model.composerDrafts.home.projectID, fixture.site.id, "Home knows which project it has to leave")
         XCTAssertTrue(hidden.text.contains("hidden from the sidebar, with its 2 tasks"), hidden.text)
         XCTAssertEqual(model.projects.project(id: fixture.site.id)?.isHidden, true)
         XCTAssertFalse(model.sidebarSessions.contains { $0.id == fixture.other.id }, "Its tasks leave the sidebar with it")
@@ -4583,6 +4586,128 @@ final class SessionToolTests: XCTestCase {
                                             priorTurnID: nil, requiresTurnAdvance: true, awaitsNewTurn: false)
         model.restorePendingTurnReports()
         XCTAssertNil(model.sessionTools.pendingTurnReport(for: silentChild.id))
+        await model.shutdown()
+    }
+
+    func testAReplyWaitsForACallerThatIsChangingAndReachesItOnce() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(10)
+        model.taskWaitTiming.notificationFallback = .milliseconds(30)
+        func replies() async -> Int {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .count { $0.senderID == fixture.sibling.id.uuidString }
+        }
+
+        XCTAssertTrue(model.beginAccountSwitch(of: fixture.caller.id))
+        await model.notifyCaller(of: fixture.sibling.id, hostTaskID: fixture.caller.id)
+        XCTAssertEqual(model.sessionTools.heldReplies.map(\.senderID), [fixture.sibling.id])
+        XCTAssertEqual(SessionToolCenter(defaults: fixture.defaults).heldReplies, model.sessionTools.heldReplies)
+        try await Task.sleep(for: .milliseconds(100))
+        let whileChanging = await replies()
+        XCTAssertEqual(whileChanging, 0)
+
+        model.endAccountSwitch(of: fixture.caller.id)
+        try await waitUntil { await replies() == 1 }
+        try await waitUntil { model.sessionTools.heldReplies.isEmpty }
+        try await Task.sleep(for: .milliseconds(100))
+        let afterwards = await replies()
+        XCTAssertEqual(afterwards, 1)
+        await model.shutdown()
+    }
+
+    private func fillPlaces(_ fixture: Fixture) async throws -> (working: SessionRecord, waiting: SessionRecord) {
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(10)
+        model.taskWaitTiming.notificationFallback = .milliseconds(30)
+        model.sessionTools.loadReader = FakeMacLoad(.busy)
+        for index in 0..<SessionToolPolicy.concurrentChildrenFloor {
+            let started = await call(model, "create_task", ["prompt": "Job \(index)"], from: fixture.caller)
+            XCTAssertTrue(started.text.hasPrefix("Created task"), started.text)
+        }
+        let queued = await call(model, "create_task", ["prompt": "One more"], from: fixture.caller)
+        XCTAssertTrue(queued.text.hasPrefix("Queued task"), queued.text)
+        func child(_ title: String) throws -> SessionRecord {
+            try XCTUnwrap(model.store.sessions.first { $0.parentTaskID == fixture.caller.id && $0.title.hasPrefix(title) })
+        }
+        return (try child("Job 0"), try child("One more"))
+    }
+
+    private func replies(from child: SessionRecord, in fixture: Fixture) async -> [String] {
+        let steered = await fixture.adapter.followUps[fixture.caller.id]?.map(\.text) ?? []
+        let sent = await fixture.adapter.prompts(for: fixture.caller.id)
+        return (sent + steered).compactMap(TaskMessage.parse).filter { $0.senderID == child.id.uuidString }.map(\.body)
+    }
+
+    func testAStoppedTaskIsNotStartedAgainByItsChildren() async throws {
+        let fixture = try Fixture(claudeSteers: true)
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        let (working, waiting) = try await fillPlaces(fixture)
+        let note = await call(model, "send_message_to_task", ["task_id": waiting.id.uuidString, "message": "Also the docs"],
+                              from: fixture.caller)
+        XCTAssertFalse(note.isError, note.text)
+        await model.send(HarnessUserInput(text: "Go on"), to: fixture.caller)
+        XCTAssertTrue(model.isRunning(fixture.caller.id))
+
+        await model.interrupt(fixture.caller)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: fixture.caller.id)
+        try await waitUntil { !model.isRunning(fixture.caller.id) }
+        XCTAssertFalse(model.sessionTools.isQueued(waiting.id))
+        XCTAssertNil(model.sessionTools.pendingTurnReport(for: waiting.id))
+        XCTAssertTrue(model.isRunning(working.id), "A child at work goes on")
+        XCTAssertEqual(model.followUps.queue(for: waiting.id).map(\.state), [.failed, .pending])
+        XCTAssertNil(model.errorBySessionID[waiting.id])
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Checked."), for: working.id)
+        await fixture.adapter.emit(.turnCompleted, for: working.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: working.id)
+        try await waitUntil { model.sessionTools.heldReplies.map(\.senderID) == [working.id] }
+        model.admitQueuedSessionToolStarts()
+        try await Task.sleep(for: .milliseconds(100))
+        let early = await replies(from: working, in: fixture)
+        XCTAssertTrue(early.isEmpty)
+        XCTAssertFalse(model.isRunning(fixture.caller.id))
+        let unsent = await fixture.adapter.prompts(for: waiting.id)
+        XCTAssertTrue(unsent.isEmpty)
+
+        await model.send(HarnessUserInput(text: "What is left?"), to: fixture.caller)
+        try await waitUntil { await self.replies(from: working, in: fixture).count == 1 }
+        XCTAssertTrue(model.sessionTools.heldReplies.isEmpty)
+
+        let first = try XCTUnwrap(model.followUps.queue(for: waiting.id).first)
+        model.retryQueued(first.id, for: waiting)
+        try await waitUntil { await fixture.adapter.prompts(for: waiting.id).count == 1 }
+        await model.shutdown()
+    }
+
+    func testStoppingAChildThatWaitsForAPlaceTakesItOutAndTellsItsCaller() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        let (_, waiting) = try await fillPlaces(fixture)
+        XCTAssertEqual(model.railChildTasks(of: fixture.caller.id).first { $0.id == waiting.id }?.status, .pending)
+
+        await model.stopChildTask(waiting.id)
+        XCTAssertFalse(model.sessionTools.isQueued(waiting.id))
+        try await waitUntil { await self.replies(from: waiting, in: fixture).count == 1 }
+        let told = await replies(from: waiting, in: fixture)
+        XCTAssertTrue(told[0].hasPrefix("Ended (stopped)."), told[0])
+        let unsent = await fixture.adapter.prompts(for: waiting.id)
+        XCTAssertTrue(unsent.isEmpty)
+        XCTAssertEqual(model.followUps.queue(for: waiting.id).map(\.state), [.failed])
+        await model.shutdown()
+    }
+
+    func testAReplyForACallerThatIsGoneEndsQuietly() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.sessionTools.hold(.init(callerTaskID: UUID(), senderID: fixture.sibling.id, senderName: "Sibling", body: "Ended"))
+        model.restorePendingTurnReports()
+        try await waitUntil { model.sessionTools.heldReplies.isEmpty }
+        XCTAssertTrue(model.errorBySessionID.isEmpty)
         await model.shutdown()
     }
 

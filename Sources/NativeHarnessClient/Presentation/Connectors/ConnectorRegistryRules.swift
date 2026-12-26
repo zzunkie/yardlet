@@ -48,7 +48,8 @@ extension ConnectorCenter {
     func add(_ entry: MCPRegistryEntry, at url: URL, header: MCPRegistryEntry.KeyHeader?, key: String) async throws {
         let token = header == nil ? nil : key.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = try await add(name: entry.title, serverURL: url, token: token,
-                                   tokenHeader: header.flatMap { $0.isBearer ? nil : $0.name })
+                                   tokenHeader: header.flatMap { $0.isBearer ? nil : $0.name },
+                                   tokenPrefix: header.flatMap { $0.isBearer || $0.prefix.isEmpty ? nil : $0.prefix })
         connect(record.id)
     }
 

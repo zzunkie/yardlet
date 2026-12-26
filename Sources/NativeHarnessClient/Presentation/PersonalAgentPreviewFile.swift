@@ -11,7 +11,7 @@ final class PersonalAgentPreviewFile: Identifiable {
         #if os(Windows)
         url = directory.appending(path: MailAttachmentDownload.safeName(download.name))
         #else
-        let name = URL(filePath: download.name).lastPathComponent
+        let name = RemoteFileDownload.visible(URL(filePath: download.name).lastPathComponent)
         url = directory.appending(path: name.isEmpty || name == "." || name == ".." ? "attachment" : name)
         #endif
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,

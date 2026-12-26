@@ -73,6 +73,14 @@ final class SettingsNavigation {
     private var found: [SettingsSearchItem] = []
     private var resultRows: [String: ListViewItem] = [:]
     private var opened: String?
+    private let head = Border()
+    var isAbovePage = false {
+        didSet {
+            guard isAbovePage != oldValue else { return }
+            head.visibility = isAbovePage ? .collapsed : .visible
+            view.borderThickness = Thickness(left: 0, top: 0, right: isAbovePage ? 0 : 1, bottom: isAbovePage ? 1 : 0)
+        }
+    }
 
     init(sections: [SettingsSection], section: SettingsSection, items: @escaping @MainActor () -> [SettingsSearchItem]) {
         self.sections = sections
@@ -89,7 +97,6 @@ final class SettingsNavigation {
         }
         let heading = SidebarStyle.label(L10n.string("Settings"), size: SettingsStyle.controlFontSize,
                                          color: WindowsTheme.text, semibold: true)
-        let head = Border()
         head.minHeight = SettingsStyle.titleHeight
         head.margin = Thickness(left: SettingsStyle.listInset + SettingsStyle.listRowInset, top: SettingsStyle.pageInset,
                                 right: SettingsStyle.listInset, bottom: 0)

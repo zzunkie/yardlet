@@ -55,6 +55,36 @@ extension AppModel {
         continuations.recordWorkForRestart(trigger: trigger, now: now)
     }
 
+    func settleMessagesCutOffByRestart() async -> CutOffMessages {
+        var found = CutOffMessages()
+        for (id, messages) in followUps.takeUnsure() {
+            let since = messages.compactMap(\.handedAt).min() ?? .distantFuture
+            let texts = await requestTextsClaudeSaved(since: since, in: id)
+            for message in messages {
+                let itemID = message.item.id
+                let text = HarnessUserInput.projecting(message.item.draft).input.text
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let arrived = texts.contains { text.isEmpty || $0.contains(text) }
+                if arrived, !followUps.isClaimed(itemID), followUps.item(itemID, in: id)?.state == .failed {
+                    followUps.remove(itemID, from: id)
+                }
+                guard !message.joinsRunningTurn else { continue }
+                if arrived { found.arrived.insert(id) } else { found.unsure.insert(id) }
+            }
+        }
+        found.unsure.subtract(found.arrived)
+        return found
+    }
+
+    private func requestTextsClaudeSaved(since date: Date, in id: UUID) async -> [String] {
+        guard let session = store.sessions.first(where: { $0.id == id }), session.harness == .claudeCode,
+              let conversation = session.providerSessionID else { return [] }
+        let reader = claudeSessionReader(for: session)
+        return await Task.detached(priority: .userInitiated) {
+            (try? reader.requestTexts(since: date, sessionID: conversation)) ?? []
+        }.value
+    }
+
     func tasksContinuingAfterRestart() -> Set<UUID> {
         continuations.tasksContinuingAfterRestart()
     }
@@ -69,6 +99,7 @@ extension AppModel {
 
     func networkPathChanged(isSatisfied: Bool) {
         continuations.networkPathChanged(isSatisfied: isSatisfied)
+        scheduledTasks.networkChanged()
     }
 
     func continueTasks(afterSignInOf harness: HarnessKind, connection: ProviderConnection?,

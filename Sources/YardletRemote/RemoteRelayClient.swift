@@ -37,9 +37,9 @@ public final class RemoteRelayClient: @unchecked Sendable {
     private var pushWaiters: [String: CheckedContinuation<RemotePushResult, Never>] = [:]
     private var pushCounter = 0
     private var attempt = 0
-    private var startedAt = Date()
-    private var readyAt: Date?
-    private var lastHeard = Date()
+    private var startedAt = RemoteMoment()
+    private var readyAt: RemoteMoment?
+    private var lastHeard = RemoteMoment()
     private var lastSent = DispatchTime.now()
     private var questions = 0
     private var openQuestion: Int?
@@ -54,6 +54,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
     public static let proxyWantsSignIn = "The proxy wants a sign-in"
     static let stableAfter: TimeInterval = 10
     static let answerLimit: TimeInterval = 5
+    static let answerLimitAfterSleep: TimeInterval = 10
 
     public init(server: RemoteServer, identity: RemoteIdentity, baseURL: URL, alternateURL: URL? = nil,
                 joinsPieces: Bool = RemoteFramePieces.platformSplitsFrames) {
@@ -104,19 +105,19 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    private func askWhetherOpen() {
+    private func askWhetherOpen(within limit: TimeInterval = answerLimit) {
         guard let task, openQuestion == nil else { return }
         questions += 1
         openQuestion = questions
         outbox.insert((.string("ping"), nil, 0), at: 0)
         pump(task)
-        expectAnswer(to: questions)
+        expectAnswer(to: questions, within: limit)
     }
 
-    private func expectAnswer(to question: Int) {
-        queue.asyncAfter(deadline: .now() + Self.answerLimit) { [weak self] in
+    private func expectAnswer(to question: Int, within limit: TimeInterval) {
+        queue.asyncAfter(deadline: .now() + limit) { [weak self] in
             guard let self, self.openQuestion == question else { return }
-            if self.isSending, self.lastSent + Self.answerLimit > .now() { return self.expectAnswer(to: question) }
+            if self.isSending, self.lastSent + limit > .now() { return self.expectAnswer(to: question, within: limit) }
             self.fail("The relay stopped answering", detail: "no answer after the network changed or the computer woke")
         }
     }
@@ -139,7 +140,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
             task.resume()
             return Entrant(task: task, address: address, text: RemoteFramePieces(limit: Self.textLimit, joinsPieces: joinsPieces))
         }
-        startedAt = Date()
+        startedAt = RemoteMoment()
         readyAt = nil
         lastHeard = startedAt
         for entrant in racing { receive(on: entrant.task, generation: current) }
@@ -159,11 +160,16 @@ public final class RemoteRelayClient: @unchecked Sendable {
 
     private func tick(generation current: Int) {
         guard current == generation, task != nil || !racing.isEmpty else { return }
-        if Date().timeIntervalSince(lastHeard) > Self.silenceLimit {
+        if lastHeard.secondsAwake > Self.silenceLimit {
             fail("The relay stopped answering", detail: "nothing for \(RemoteLog.seconds(Self.silenceLimit))")
             return
         }
-        if state == .connected, let task { enqueue(.string("ping"), on: task) }
+        guard state == .connected, let task else { return }
+        if lastHeard.seconds > Self.silenceLimit {
+            askWhetherOpen(within: Self.answerLimitAfterSleep)
+        } else {
+            enqueue(.string("ping"), on: task)
+        }
     }
 
     private func receive(on task: RemoteClientWebSocket, generation current: Int) {
@@ -178,7 +184,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
                     self.leaveRace(task, error: error)
                 case let .success(message):
                     if task === self.task {
-                        self.lastHeard = Date()
+                        self.lastHeard = RemoteMoment()
                         self.openQuestion = nil
                         self.handle(message, on: task)
                     } else {
@@ -188,7 +194,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
                         case .holding:
                             break
                         case let .won(challenge):
-                            self.lastHeard = Date()
+                            self.lastHeard = RemoteMoment()
                             self.handleRelayText(challenge, on: task)
                         }
                     }
@@ -256,8 +262,8 @@ public final class RemoteRelayClient: @unchecked Sendable {
                                           "sig": RemoteEncoding.base64url(signature)]
             enqueue(.string(Self.json(auth)), on: task)
         case "ready":
-            readyAt = Date()
-            RemoteLog.notice("Relay: the room is open, \(RemoteLog.seconds(Date().timeIntervalSince(startedAt))) after asking")
+            readyAt = RemoteMoment()
+            RemoteLog.notice("Relay: the room is open, \(RemoteLog.seconds(startedAt.secondsAwake)) after asking")
             update(.connected)
         case "open":
             guard let number = object["c"] as? NSNumber else { return }
@@ -333,7 +339,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
     }
 
     private func fail(_ reason: String, detail: String? = nil) {
-        let openFor = readyAt.map { Date().timeIntervalSince($0) }
+        let openFor = readyAt?.secondsAwake
         let phones = streams.count
         drop(reason: reason)
         guard running else { return }
@@ -342,7 +348,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
         attempt += 1
         let delay = Self.retryDelay(afterFailures: attempt)
         let what = openFor.map { "the room closed after \(RemoteLog.seconds($0)) open, with \(phones) phone\(phones == 1 ? "" : "s") on it" }
-            ?? "the room did not open, \(RemoteLog.seconds(Date().timeIntervalSince(startedAt))) after asking"
+            ?? "the room did not open, \(RemoteLog.seconds(startedAt.secondsAwake)) after asking"
         RemoteLog.notice("Relay: \(what): \(detail ?? reason); trying again in \(RemoteLog.seconds(delay))")
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.running else { return }

@@ -20,6 +20,8 @@ enum RemoteMailWire {
         var references: String?
         var forwardedMessageID: String?
         var keepsDraftFiles: Bool
+        var originalFiles: [String]?
+        var savedFiles: [Int]?
 
         init(_ composition: MailComposition) {
             kind = composition.kind
@@ -35,6 +37,10 @@ enum RemoteMailWire {
             references = composition.references
             forwardedMessageID = composition.forwardedMessageID
             keepsDraftFiles = composition.keepsDraftFiles
+            originalFiles = composition.originalFiles
+            savedFiles = composition.savedFiles.map { saved in
+                composition.attachments.indices.filter { saved.contains(composition.attachments[$0]) }
+            }
         }
 
         func composition(accountID: UUID, files: [URL]) -> MailComposition {
@@ -44,6 +50,8 @@ enum RemoteMailWire {
                                               forwardedMessageID: forwardedMessageID)
             composition.replyToMessageID = replyToMessageID
             composition.keepsDraftFiles = keepsDraftFiles
+            composition.originalFiles = originalFiles
+            composition.savedFiles = savedFiles.map { $0.filter(files.indices.contains).map { files[$0] } }
             return composition
         }
     }

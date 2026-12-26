@@ -269,7 +269,7 @@ extension NewTaskAccountPicker.Source {
                 case .choose:
                     store.choose(choice)
                     chosen()
-                case .connect: signIn.start(choice, email: choice.signInEmail)
+                case let .connect(provider): signIn.start(choice, email: choice.signInEmail, provider: provider)
                 case .cancelSignIn: signIn.cancel(choice)
                 default: break
                 }

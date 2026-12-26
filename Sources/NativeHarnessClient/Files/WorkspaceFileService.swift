@@ -90,10 +90,10 @@ struct WorkspaceFileLocation: Equatable, Sendable {
             column = match.2.flatMap { Int($0) }
         }
         if rules.isWindows || !FileManager.default.fileExists(atPath: path),
-           let match = path.firstMatch(of: /:([0-9]+)(?::([0-9]+))?$/) {
-            line = line ?? Int(match.1)
-            column = column ?? match.2.flatMap { Int($0) }
-            path.removeSubrange(match.range)
+           let written = TranscriptFileReference.split(path) {
+            line = line ?? written.line
+            column = column ?? written.column
+            path = written.path
         }
         return (path, line.map { max(1, $0) }, column.map { max(1, $0) })
     }
@@ -196,6 +196,7 @@ struct WorkspaceFileDocument: Sendable {
     }
 
     private static func lines(in text: String) -> (length: Int, starts: [Int], paragraphs: [Int]) {
+#if canImport(ObjectiveC)
         let string = text as NSString
         let length = string.length
         var starts = [0]
@@ -228,6 +229,29 @@ struct WorkspaceFileDocument: Sendable {
         }
         if previous == 13 { paragraphs = (paragraphs ?? starts) + [length] }
         return (length, starts, paragraphs ?? starts)
+#else
+        var text = text
+        return text.withUTF8 { bytes in
+            var starts = [0], paragraphs: [Int]?, length = 0, previous: UInt8 = 0
+            func addParagraph(at place: Int) {
+                if paragraphs == nil { paragraphs = starts }
+                paragraphs?.append(place)
+            }
+            for (index, byte) in bytes.enumerated() {
+                if previous == 13, byte != 10 { addParagraph(at: length) }
+                if byte & 0xC0 != 0x80 { length += byte < 0xF0 ? 1 : 2 }
+                if byte == 10 {
+                    starts.append(length)
+                    paragraphs?.append(length)
+                } else if byte == 0xA9, index > 1, previous == 0x80, bytes[index - 2] == 0xE2 {
+                    addParagraph(at: length)
+                }
+                previous = byte
+            }
+            if previous == 13 { addParagraph(at: length) }
+            return (length, starts, paragraphs ?? starts)
+        }
+#endif
     }
 
     func range(line: Int, column: Int? = nil) -> NSRange {
@@ -249,11 +273,16 @@ struct WorkspaceFileDocument: Sendable {
 }
 
 enum WorkspaceFileEncoding: String, Codable, Sendable {
-    case utf8, utf16LittleEndian, utf16BigEndian
+    case utf8, utf8WithMark, utf16LittleEndian, utf16BigEndian
+
+    static let utf8Mark = Data([0xef, 0xbb, 0xbf])
+
+    var isUTF8: Bool { self == .utf8 || self == .utf8WithMark }
 
     func data(_ text: String) -> Data? {
         switch self {
         case .utf8: text.data(using: .utf8)
+        case .utf8WithMark: text.data(using: .utf8).map { Self.utf8Mark + $0 }
         case .utf16LittleEndian: text.data(using: .utf16LittleEndian).map { Data([0xff, 0xfe]) + $0 }
         case .utf16BigEndian: text.data(using: .utf16BigEndian).map { Data([0xfe, 0xff]) + $0 }
         }
@@ -332,21 +361,23 @@ enum WorkspaceFileService {
         try Task.checkCancellation()
         let isPartial = size > wholeTextBytes || data.count > wholeTextBytes
         let encoding: WorkspaceFileEncoding = data.starts(with: [0xff, 0xfe]) ? .utf16LittleEndian
-            : data.starts(with: [0xfe, 0xff]) ? .utf16BigEndian : .utf8
-        let isBinary = encoding == .utf8 && data.withUnsafeBytes { bytes in
+            : data.starts(with: [0xfe, 0xff]) ? .utf16BigEndian
+            : data.starts(with: WorkspaceFileEncoding.utf8Mark) ? .utf8WithMark : .utf8
+        let isBinary = encoding.isUTF8 && data.withUnsafeBytes { bytes in
             bytes.baseAddress.map { memchr($0, 0, bytes.count) != nil } ?? false
         }
         if isPartial { data = beginning(of: data.prefix(partialBytes), encoding: encoding) }
         let decoded: String?
         var isLossy = false
-        if encoding != .utf8 {
+        let words = encoding == .utf8WithMark ? data.dropFirst(WorkspaceFileEncoding.utf8Mark.count) : data
+        if !encoding.isUTF8 {
             decoded = String(data: data, encoding: .utf16)
         } else if isBinary {
             decoded = nil
-        } else if let text = String(data: data, encoding: .utf8) {
+        } else if let text = String(data: words, encoding: .utf8) {
             decoded = text
         } else {
-            decoded = String(decoding: data, as: UTF8.self)
+            decoded = String(decoding: words, as: UTF8.self)
             isLossy = true
         }
         guard let decoded else { throw WorkspaceFileError.unsupported }
@@ -359,7 +390,7 @@ enum WorkspaceFileService {
 
     private static func beginning(of data: Data, encoding: WorkspaceFileEncoding) -> Data {
         let bytes = [UInt8](data)
-        if encoding == .utf8 {
+        if encoding.isUTF8 {
             if let newline = bytes.lastIndex(of: 10) { return Data(bytes[...newline]) }
             var end = bytes.count
             var start = end - 1

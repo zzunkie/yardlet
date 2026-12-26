@@ -26,6 +26,52 @@ final class WindowsTerminalTextTests: XCTestCase {
         }
     }
 
+    func testAPasteGoesInTheWayTheProgramAskedForIt() {
+        func pasted(_ text: String, bracketed: Bool) -> String {
+            String(decoding: TerminalPaste(text).bytes(bracketed: bracketed), as: UTF8.self)
+        }
+        XCTAssertEqual(pasted("한 줄", bracketed: true), Self.start + "한 줄" + Self.end)
+        XCTAssertEqual(pasted("dir\r\n", bracketed: true), Self.start + "dir\r" + Self.end)
+        XCTAssertEqual(pasted("a\r\n\tb\nc", bracketed: true), Self.start + "a\r\tb\rc" + Self.end)
+        XCTAssertEqual(pasted("ls\u{1B}[201~\ncalc", bracketed: true), Self.start + "ls[201~\rcalc" + Self.end)
+        XCTAssertEqual(pasted("ls\u{9B}201~", bracketed: true), Self.start + "ls201~" + Self.end)
+        XCTAssertEqual(pasted("", bracketed: true), "")
+        XCTAssertEqual(pasted("dir\r\n", bracketed: false), "dir")
+        XCTAssertEqual(pasted("a\nb\n", bracketed: false), "a\rb")
+        XCTAssertEqual(pasted("x\u{3}\u{4}\u{1A}\u{1B}[A\ty", bracketed: false), "x[A\ty")
+    }
+
+    func testSeveralLinesAreAskedAboutWhereEachWouldRun() {
+        let lines = TerminalPaste("one\r\ntwo\n\nfour\nfive\n")
+        XCTAssertTrue(lines.runsLines(bracketed: false))
+        XCTAssertFalse(lines.runsLines(bracketed: true))
+        XCTAssertEqual(lines.lineCount, 5)
+        XCTAssertEqual(lines.beginning, "one\ntwo\n\nfour\n…")
+        XCTAssertFalse(lines.leavesOutControls)
+        XCTAssertFalse(TerminalPaste("one\n").runsLines(bracketed: false))
+        XCTAssertEqual(TerminalPaste(String(repeating: "가", count: 101)).beginning, String(repeating: "가", count: 100) + "…")
+        XCTAssertTrue(TerminalPaste("a\u{1B}b").leavesOutControls)
+        XCTAssertFalse(TerminalPaste("a\tb").leavesOutControls)
+    }
+
+    func testARequestForKeyRecordsIsSeenWhereverItComes() {
+        func isOn(after parts: String...) -> Bool {
+            var requests = KeyRecordRequests()
+            for part in parts { requests.follow(Array(part.utf8)) }
+            return requests.isOn
+        }
+        XCTAssertTrue(isOn(after: "\u{1B}[?9001h"))
+        XCTAssertTrue(isOn(after: "first output", "more\u{1B}[?1004;9001h"))
+        XCTAssertTrue(isOn(after: "\u{1B}", "[", "?90", "01", "h"))
+        XCTAssertTrue(isOn(after: "\u{1B}[?1\u{1B}[?9001h"))
+        XCTAssertFalse(isOn(after: "\u{1B}[?9001h", "\u{1B}[?900", "1l"))
+        XCTAssertFalse(isOn(after: "[?9001h"))
+        XCTAssertFalse(isOn(after: "\u{1B}[9001h"))
+        XCTAssertFalse(isOn(after: "\u{1B}[?19001h"))
+        XCTAssertFalse(isOn(after: "\u{1B}[?", String(repeating: "1", count: 80), ";9001h"))
+        XCTAssertTrue(isOn(after: "\u{1B}[?9001h", "\u{1B}[?1004l"))
+    }
+
     func testTypedLettersAreSentOnce() {
         var typing = TerminalTyping()
         XCTAssertEqual(typing.take(from: "abc"), "abc")
@@ -47,6 +93,47 @@ final class WindowsTerminalTextTests: XCTestCase {
         typing.endComposition()
         XCTAssertEqual(typing.composing(in: "ab한"), "")
         XCTAssertEqual(typing.take(from: "ab한"), "한")
+    }
+
+    func testASyllableBegunBeforeTheFieldIsClearedIsNotLost() {
+        var typing = TerminalTyping()
+        typing.compose(at: 0, count: 1)
+        XCTAssertEqual(typing.take(from: "한"), "")
+        typing.endComposition()
+        XCTAssertEqual(typing.take(from: "한"), "한")
+        XCTAssertEqual(typing.take(from: "한ㄱ"), "ㄱ", "What came without a composition goes before the field is cleared")
+        typing.reset()
+        typing.compose(at: 0, count: 1)
+        XCTAssertEqual(typing.take(from: "그"), "")
+        typing.endComposition()
+        XCTAssertEqual(typing.take(from: "글"), "글")
+
+        typing.reset()
+        XCTAssertEqual(typing.take(from: "한"), "한")
+        typing.compose(at: 1, count: 1)
+        XCTAssertEqual(typing.take(from: "한그"), "")
+        typing.endComposition()
+        XCTAssertEqual(typing.take(from: "한글"), "글")
+    }
+
+    func testOnlyBackspaceStaysWithASyllableBeingComposed() {
+        var typing = TerminalTyping()
+        let back = TerminalKeys.Press(key: 0x08)
+        XCTAssertFalse(typing.keeps(back))
+        typing.compose(at: 0, count: 1)
+        XCTAssertTrue(typing.keeps(back))
+        XCTAssertTrue(typing.keeps(.init(key: 0x08, shift: true)))
+        XCTAssertFalse(typing.keeps(.init(key: 0x08, control: true)))
+        XCTAssertFalse(typing.keeps(.init(key: 0x08, alt: true)))
+        for key: Int32 in [0x09, 0x0D, 0x1B, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E] {
+            XCTAssertFalse(typing.keeps(.init(key: key)))
+        }
+        XCTAssertEqual(typing.take(from: "하"), "")
+        typing.endComposition()
+        XCTAssertFalse(typing.keeps(back))
+        XCTAssertEqual(typing.take(from: "하"), "하")
+        XCTAssertEqual(typing.take(from: "하"), "")
+        XCTAssertEqual(typing.take(from: ""), "")
     }
 
     func testACompositionOutsideTheTextIsEmpty() {

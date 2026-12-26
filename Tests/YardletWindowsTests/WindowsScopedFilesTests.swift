@@ -92,6 +92,28 @@ final class WindowsScopedFilesTests: XCTestCase {
         }
     }
 
+    func testOnlyAFileThatIsNotThereIsMissing() throws {
+        let place = folder.appending(path: "place", directoryHint: .isDirectory)
+        for name in ["Folder", "many"] {
+            try FileManager.default.createDirectory(at: place.appending(path: name), withIntermediateDirectories: true)
+        }
+        try Data("a".utf8).write(to: place.appending(path: "App.swift"))
+        try makeLink(place.appending(path: "Linked"), to: place.appending(path: "Folder"), "/J")
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: place,
+                                    runtimeExecutableURL: URL(filePath: #"C:\claude.exe"#), title: "")
+        let gone = ["gone.swift", "folder/gone.swift", "gone/deeper/gone.swift"]
+        XCTAssertEqual(try ClaudeSubagentTranscriptReader.fileFingerprints(gone, in: session),
+                       Dictionary(uniqueKeysWithValues: gone.map { ($0, "missing") }))
+        for path in ["Folder", "FOLDER", "linked", "LINKED/gone.swift", "app.swift/gone.swift"] {
+            XCTAssertThrowsError(try ClaudeSubagentTranscriptReader.fileFingerprints([path], in: session), path)
+        }
+        for index in 0..<4_200 {
+            try Data().write(to: place.appending(path: "many/\(index).txt"))
+        }
+        XCTAssertEqual(try ClaudeSubagentTranscriptReader.fileFingerprints(["many/gone.txt"], in: session),
+                       ["many/gone.txt": "missing"])
+    }
+
     func testAnOpenFileLetsClaudeAppendAndRemove() throws {
         let root = folder.appending(path: "projects", directoryHint: .isDirectory)
         let project = root.appending(path: "C--work-app", directoryHint: .isDirectory)

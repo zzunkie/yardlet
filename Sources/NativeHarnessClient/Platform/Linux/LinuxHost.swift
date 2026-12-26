@@ -47,7 +47,7 @@ final class LinuxHost {
         if let problem = model.bootstrapError { HostOutput.error(problem) }
         let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
         harnessesFound = newestRuntimes
-        await model.restoreIndex()
+        await model.restoreIndex(waitsForTitles: false)
         if model.hasRestoredIndex {
             Task {
                 await newestRuntimes.value
@@ -88,6 +88,7 @@ final class LinuxHost {
         HostOutput.line("Stopping…")
         DispatchQueue.global().asyncAfter(deadline: .now() + 20) { exit(1) }
         Task {
+            model.followUps.stopForQuit()
             model.recordWorkForRestart(trigger: .quit)
             control?.stop()
             await remote.shutdown()

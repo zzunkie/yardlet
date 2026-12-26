@@ -7,6 +7,7 @@ extension AppModel {
             return await self.startScheduledRun(schedule, trigger: trigger, slot: slot)
         }
         scheduledTasks.busyReason = { [weak self] schedule in self?.scheduledRunBusyReason(schedule) }
+        scheduledTasks.waitReason = { [weak self] schedule in await self?.scheduledRunWaitReason(schedule) }
         scheduledTasks.turnsChanged = { [weak self] in self?.tokenUsage.scheduledTurnsChanged() }
     }
 
@@ -27,6 +28,25 @@ extension AppModel {
                   let task = store.sessions.first(where: { $0.id == taskID }) else { return nil }
             return Self.isWorking(task) ? .previousRunActive : nil
         }
+    }
+
+    func scheduledRunWaitReason(_ schedule: ScheduledTask) async -> ScheduleWait.Reason? {
+        let destination = schedule.destination
+        let target = destination.mode == .continueTask
+            ? destination.targetTaskID.flatMap { id in store.sessions.first { $0.id == id } } : nil
+        if destination.mode == .continueTask, target == nil { return nil }
+        if !continuations.isNetworkAvailable {
+            let harness = target?.harness ?? destination.harness
+            let model = target.map { Self.modelOption($0.providerOptions, harness: harness) } ?? destination.modelChoice?.model
+            if ScheduleRunPolicy.waitsForNetwork(schedule, harness: harness, model: model, now: scheduledTasks.now()) {
+                return .network
+            }
+        }
+        guard let folder = target?.workspaceURL ?? destination.workspaceURL else { return nil }
+        let isAway = await DiskLook.answer(at: folder) {
+            !DiskLook.holdsFolder(folder) && MissingTaskDirectory.isOnUnmountedVolume(folder)
+        }
+        return isAway ? .drive : nil
     }
 
     func startScheduledRun(_ schedule: ScheduledTask, trigger: ScheduledTaskRun.Trigger,

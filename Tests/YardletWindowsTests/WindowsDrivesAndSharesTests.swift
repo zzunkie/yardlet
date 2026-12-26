@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -9,6 +10,12 @@ final class WindowsDrivesAndSharesTests: XCTestCase {
     ]
 
     private func folder(_ path: String) -> URL { URL(filePath: path, directoryHint: .isDirectory) }
+
+    func testAPathShownToAnotherDeviceKeepsTheServerOfAShare() {
+        let shown = Self.folders.map { PathRules.windows.shownPath(of: folder($0)) }
+        XCTAssertEqual(shown.suffix(4), ["D:/work", "//server/share", "//server/share/work", "//wsl.localhost/Ubuntu/home/me/app"])
+        XCTAssertTrue(shown.allSatisfy(PathRules.windows.isAbsolute))
+    }
 
     private func shareOfThisPC(_ local: URL) throws -> URL {
         guard ProcessInfo.processInfo.environment["YARDLET_SHARE_QA"] == "1" else {

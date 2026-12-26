@@ -319,7 +319,10 @@ final class MainWindow {
             self.activity.note(isActive: args?.windowActivationState != .deactivated)
             if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
-            if args?.windowActivationState != .deactivated { self.settings?.windowBecameActive() }
+            if args?.windowActivationState != .deactivated {
+                self.settings?.windowBecameActive()
+                self.notices.windowCameForward()
+            }
         }
         QABackground.open(window)
         placement.finishOpening()
@@ -1521,14 +1524,17 @@ final class MainWindow {
         if isSeen, isInTray { cameForward() }
         if isSeen { model.resourceMonitor.lookNow() }
         pauseUnseen()
+        if isSeen { WindowsSight.shared.lookSoon() }
     }
 
     private func pauseUnseen() {
         agentScreen?.windowHidden(!isSeen)
+        sidebar?.setPaused(!isSeen)
         panes.setPaused(!isSeen || !showsTasks)
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)
         newTask?.isUnseen = !isSeen
+        settings?.setPaused(!isSeen)
         runCalendar()
     }
 
@@ -1540,6 +1546,8 @@ final class MainWindow {
         panes.takePages()
         homeWorkspace?.takePages()
     }
+
+    func keepPlaces() { panes.keepPlaces() }
 
     func savePlacement(as key: String? = nil) {
         if let key { placement.key = key }
@@ -1586,6 +1594,7 @@ final class MainWindow {
         guard !isEnded else { return }
         isEnded = true
         tabsGeneration += 1
+        WindowsSight.shared.forget(windowHandle)
         model.setShowsTasks(false, inWindow: windowID)
         actions.hoverCard?.dismiss()
         WindowsDialogThread.cancel(over: windowHandle)
@@ -1626,7 +1635,7 @@ final class MainWindow {
     }
 
     func cameForward() {
-        if shown == .task, let id = surface.sessionID, !model.isSessionVisible(id) {
+        if isInTray, shown == .task, let id = surface.sessionID, !model.isSessionVisible(id) {
             Task { @MainActor [weak self] in
                 guard let self, self.shown == .task, self.surface.sessionID == id,
                       self.splits.focusedSessionID == id else { return }
@@ -1721,6 +1730,7 @@ final class MainWindow {
         pane.onRemoveHost = { [weak self] hostID in self?.windows.forgetHost(hostID) }
         pane.onOfferUpdate = { [weak self] in self?.windows.onOfferUpdate() }
         pane.onRestart = { [weak self] in self?.windows.onRestart() }
+        pane.setPaused(!isSeen)
         settings = pane
         return pane
     }

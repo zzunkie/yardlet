@@ -60,8 +60,7 @@ final class SidePanelTaskPane {
     let view = Grid()
     private let model: AppModel
     private let splits: SplitStore
-    private let conversation: TaskConversationPane
-    private let screen: FrameworkElement
+    let beside: BesideConversation
     private let openTask: @MainActor (SessionRecord.ID) -> Void
     private let identity = StackPanel()
     private let slot = Border()
@@ -73,13 +72,13 @@ final class SidePanelTaskPane {
     private var wantsKeyboard = false
 
     var headerActions: [FrameworkElement] { [open] }
+    private var conversation: TaskConversationPane { beside.conversation }
 
-    init(model: AppModel, splits: SplitStore, conversation: TaskConversationPane, screen: FrameworkElement,
+    init(model: AppModel, splits: SplitStore, beside: BesideConversation,
          openTask: @escaping @MainActor (SessionRecord.ID) -> Void) {
         self.model = model
         self.splits = splits
-        self.conversation = conversation
-        self.screen = screen
+        self.beside = beside
         self.openTask = openTask
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
@@ -135,7 +134,7 @@ final class SidePanelTaskPane {
         let task = next.flatMap { $0.isElsewhere ? nil : $0.taskID }
         if task != conversation.sessionID { conversation.show(task) }
         if task != nil {
-            slot.child = screen
+            slot.child = beside.view
             markRead()
         } else {
             slot.child = next == nil ? nil : elsewhere()
@@ -145,6 +144,9 @@ final class SidePanelTaskPane {
 
     private func markRead() {
         guard let shown, shown.isUnread, !shown.isElsewhere, !conversation.isPaused else { return }
+        if let window = TaskKeys.window(of: view), !WindowsSight.isSeen(window) {
+            return WindowsSight.shared.whenSeen(window, .panel, shown.taskID) { [weak self] in self?.markRead() }
+        }
         Task { await model.store.markRead(id: shown.taskID) }
     }
 

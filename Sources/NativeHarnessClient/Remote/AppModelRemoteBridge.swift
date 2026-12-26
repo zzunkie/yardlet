@@ -523,6 +523,18 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard let model else { return RemoteError(.unavailable, "Yardlet is closing") }
         switch command {
         case let .sendMessage(taskID, text, images, followUp, files):
+            guard let asked = session(taskID) else { return RemoteError(.notFound) }
+            let policy = Self.inputPolicy(asked, in: model)
+            guard var fileInputs = Self.inputs(for: files, policy: policy) else {
+                return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
+            }
+            if !fileInputs.isEmpty {
+                do {
+                    fileInputs = try await AttachmentCheck.ready(fileInputs, for: policy)
+                } catch {
+                    return RemoteError(.notAllowed, error.localizedDescription, reason: .failed)
+                }
+            }
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             if let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
             let action: CodexComposerAction = if let followUp, session.status == .running || session.status == .waitingForApproval {
@@ -534,9 +546,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notAllowed, limit.message, reason: .failed)
             }
             var input = HarnessUserInput(text: text)
-            guard let fileInputs = Self.inputs(for: files, policy: Self.inputPolicy(session, in: model)) else {
-                return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
-            }
             if !images.isEmpty {
                 guard Self.acceptsImages(session, in: model) else {
                     return RemoteError(.notAllowed, "This task takes no images", reason: .attachments)
@@ -562,17 +571,19 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notAllowed, "Answer this request on the \(HostWords.kind)", reason: .hostOnly)
             }
             if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
+            await model.store.markRead(id: session.id)
             if let note, case .transcript = request.source, model.readsDenialNote(request.id, in: session) {
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
             }
+            let isFirst: Bool
             switch route {
-            case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
-            case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)
-            case let .codex(response): await model.respondCodex(to: request.id, response: response, in: session)
+            case let .decision(decision): isFirst = await model.respond(to: request.id, decision: decision, in: session)
+            case let .providerAction(action): isFirst = await model.respond(to: request.id, action: action, in: session)
+            case let .codex(response): isFirst = await model.respondCodex(to: request.id, response: response, in: session)
             case .answer, .structured: return RemoteError(.notAllowed)
             }
-            if let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
+            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
             return nil
         case let .stopTurn(taskID):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
@@ -723,11 +734,16 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard mayElevate || !RemoteApprovalPolicy.allowsBeyondCall(route) else { return Self.needsTerminal }
             if let note, case .transcript = request.source, route.isPlainDenial,
                model.readsDenialNote(request.id, in: session) {
+                await model.store.markRead(id: session.id)
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
             }
-            if let error = await answer(request, in: session, by: route) { return error }
-            if let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
+            let isFirst: Bool
+            switch await firstAnswer(request, in: session, by: route) {
+            case let .success(first): isFirst = first
+            case let .failure(error): return error
+            }
+            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
             return nil
         case let .runScheduledTask(scheduleID, mayElevate):
             let center = model.scheduledTasks
@@ -825,16 +841,22 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     private func answer(_ request: ConversationRequest, in session: SessionRecord,
                         by route: ConversationRequestRoute) async -> RemoteError? {
-        guard let model else { return RemoteError(.unavailable) }
-        if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
-        switch route {
-        case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
-        case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)
-        case let .answer(answer): await model.respond(to: request.id, answer: answer, in: session)
-        case let .codex(response): await model.respondCodex(to: request.id, response: response, in: session)
-        case .structured: return RemoteError(.notAllowed)
-        }
+        if case let .failure(error) = await firstAnswer(request, in: session, by: route) { return error }
         return nil
+    }
+
+    private func firstAnswer(_ request: ConversationRequest, in session: SessionRecord,
+                             by route: ConversationRequestRoute) async -> Result<Bool, RemoteError> {
+        guard let model else { return .failure(RemoteError(.unavailable)) }
+        if let refusal = Self.answerRefusal(request, in: session, model: model) { return .failure(refusal) }
+        await model.store.markRead(id: session.id)
+        return switch route {
+        case let .decision(decision): .success(await model.respond(to: request.id, decision: decision, in: session))
+        case let .providerAction(action): .success(await model.respond(to: request.id, action: action, in: session))
+        case let .answer(answer): .success(await model.respond(to: request.id, answer: answer, in: session))
+        case let .codex(response): .success(await model.respondCodex(to: request.id, response: response, in: session))
+        case .structured: .failure(RemoteError(.notAllowed))
+        }
     }
 
     static func formInput(_ answers: [RemoteQuestionAnswer], for steps: [ConversationQuestionStep]) -> ConversationRequestFormInput? {
@@ -1153,7 +1175,8 @@ final class AppModelRemoteBridge: RemoteBridge {
             originalText: text, attachments: attachments, harness: harness, workspaceURL: folder, projectID: project?.id,
             runtimeURL: runtime, connection: account.map(\.connection) ?? connection,
             accountAssignment: account?.assignment, startsInNewWorktree: worktree,
-            providerOptions: providerOptions, selectsTask: false, sentByPerson: true)
+            providerOptions: providerOptions, selectsTask: false, sentByPerson: true,
+            keepsFirstMessage: true)
         let previousError = model.bootstrapError
         do {
             guard let created = try await model.createTask(submission) else {
@@ -1346,7 +1369,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         await refreshGeneratedFiles(of: session, in: model)
         return .success(outputs(of: session, in: model).map { output in
-            RemoteOutput(path: output.url.path(percentEncoded: false), name: output.name,
+            RemoteOutput(path: PathRules.current.path(of: output.url), name: output.name,
                          writtenAt: output.writtenAt.map(RemoteJSON.milliseconds))
         })
     }

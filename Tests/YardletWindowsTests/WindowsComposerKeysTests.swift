@@ -52,6 +52,17 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(ComposerCard.edit(from: "same", to: "same").replacement, "")
     }
 
+    func testAPickedFileTakesOnlyItsOwnWordOutOfTheDraft() throws {
+        let draft = "첫 줄\n보기 @메모 \u{1F600} 끝", place = (draft as NSString).range(of: "@메모")
+        let token = ComposerMentionToken(location: place.location, length: place.length, query: "메모")
+        let picked = try XCTUnwrap(ComposerMentions.removing(token, from: draft))
+        let edit = ComposerCard.edit(from: draft, to: picked.text)
+        XCTAssertEqual((draft as NSString).replacingCharacters(in: edit.range, with: edit.replacement), picked.text)
+        XCTAssertEqual(picked.text, "첫 줄\n보기 \u{1F600} 끝")
+        XCTAssertEqual(edit.range.length, 4)
+        XCTAssertEqual(edit.replacement, "")
+    }
+
     @MainActor
     func testAMessageLeavesTheBoxWithTheMacsLineEndsAndTheSamePlaces() {
         let typed = "가나\r- \u{1F600}\r\r@a", sent = YardletInstructionsSettings.normalizedNewlines(typed)

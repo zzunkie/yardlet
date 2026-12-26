@@ -36,7 +36,7 @@ enum QATerminalPointer {
         func press(_ count: Int) {
             for index in 0..<count {
                 if index > 0 { grid.pointerReleased(at: start) }
-                grid.pointerPressed(at: start, isLeft: true)
+                grid.pointerPressed(at: start)
             }
         }
         press(2)

@@ -26,6 +26,7 @@ struct RailActions {
     var stopEverything: (@MainActor () -> Void)?
     var openSchedule: (@MainActor (UUID) -> Void)?
     var pullRequest: RailPullRequestActions?
+    var otherPullRequest: (@MainActor (TaskPullRequest) -> RailPullRequestActions?)?
 
     func opening(_ detail: TaskSideDetail) -> (@MainActor () -> Void)? {
         guard let openDetail else { return nil }

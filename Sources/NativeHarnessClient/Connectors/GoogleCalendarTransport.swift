@@ -66,7 +66,7 @@ struct GoogleCalendarAPI: Sendable {
 struct GoogleCalendarTransport: CalendarAccountTransport {
     let api: GoogleCalendarAPI
     let account: CalendarAccount
-    var timeZone: TimeZone = .current
+    var timeZone: @Sendable () -> TimeZone = { .current }
 
     static let pageLimit = 4
     static let pageSize = 250
@@ -93,12 +93,13 @@ struct GoogleCalendarTransport: CalendarAccountTransport {
     }
 
     func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] {
+        let zone = timeZone()
         var events: [CalendarEvent] = []
         var token: String?
         for _ in 0..<Self.pageLimit {
-            let page = try await api.events(calendar: calendar.id.calendarID, from: start, to: end, zone: timeZone,
+            let page = try await api.events(calendar: calendar.id.calendarID, from: start, to: end, zone: zone,
                                             maxResults: Self.pageSize, pageToken: token)
-            events += (page["items"]?.arrayValue ?? []).compactMap { Self.event($0, in: calendar.id, zone: timeZone) }
+            events += (page["items"]?.arrayValue ?? []).compactMap { Self.event($0, in: calendar.id, zone: zone) }
             guard let next = page["nextPageToken"]?.stringValue else { break }
             token = next
         }

@@ -49,6 +49,17 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(row.segments[1].kind, .single)
     }
 
+    func testALineUnderOrThroughAWordLeavesTheBlanksBeforeItAlone() {
+        for (code, isStruck) in [("4", false), ("9", true)] {
+            let row = Self.row(0, of: Self.screen("error:   \u{1B}[\(code)mfile\u{1B}[0m  end"))
+            XCTAssertEqual(row.segments.count, 1)
+            let pieces = row.segments[0].pieces
+            XCTAssertEqual(pieces.map(\.text), ["error:   ", "file", "  end"])
+            XCTAssertEqual(pieces.map(\.style.drawsBlanks), [false, true, false])
+            XCTAssertEqual(pieces[1].style.isStruck, isStruck)
+        }
+    }
+
     func testASelectionReadsWrappedLinesAsOne() {
         let screen = Self.screen("0123456789abcdefghijXYZ\r\nnext", columns: 20)
         let terminal = screen.terminal
@@ -92,11 +103,36 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(text(words), "two three\r\nfour five")
         XCTAssertEqual(word(0, 3).unit, .word)
 
-        var lines = TerminalSelection.line(1, width: 40)
+        func line(_ row: Int) -> TerminalSelection {
+            .line(row, width: 40) { terminal.getScrollInvariantLine(row: $0) }
+        }
+        var lines = line(1)
         XCTAssertEqual(text(lines), "four five six")
-        lines.extend(over: TerminalSelection.line(0, width: 40).range)
+        lines.extend(over: line(0).range)
         XCTAssertEqual(text(lines), "one two three\r\nfour five six")
         XCTAssertEqual(lines.unit, .line)
+    }
+
+    func testThreeClicksTakeALineWithTheRowsItWentOnIn() {
+        let terminal = Self.screen("first\r\n0123456789abcdefghijXYZ\r\nnext", columns: 20).terminal
+        for row in 1...2 {
+            let line = TerminalSelection.line(row, width: 20) { terminal.getScrollInvariantLine(row: $0) }
+            XCTAssertEqual(line.text { terminal.getScrollInvariantLine(row: $0) }, "0123456789abcdefghijXYZ")
+        }
+        let alone = TerminalSelection.line(0, width: 20) { terminal.getScrollInvariantLine(row: $0) }
+        XCTAssertEqual(alone.text { terminal.getScrollInvariantLine(row: $0) }, "first")
+    }
+
+    func testADragTakesWideLettersWhole() {
+        let terminal = Self.screen("a한😀b", columns: 8).terminal
+        let line = terminal.getScrollInvariantLine(row: 0)
+        func edge(_ column: Double) -> Int { TerminalSelection.edge(at: column, in: line, width: 8) }
+        XCTAssertEqual([-1, 0.4, 0.6, 1.9, 2.1, 2.9, 3.9, 4.1, 5.4, 5.6].map(edge), [0, 0, 1, 1, 3, 3, 3, 5, 5, 6])
+        XCTAssertEqual([7.4, 7.6, 20].map(edge), [7, 8, 8])
+        XCTAssertEqual(TerminalSelection.edge(at: 2.6, in: nil, width: 8), 3)
+        var selection = TerminalSelection(at: .init(row: 0, column: edge(1.4)))
+        selection.extend(to: .init(row: 0, column: edge(4.5)))
+        XCTAssertEqual(selection.text { terminal.getScrollInvariantLine(row: $0) }, "한😀")
     }
 
     func testAPointerPastTheEdgeScrollsFasterTheFartherItIs() {
@@ -143,6 +179,61 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertTrue(look(after: "\u{1B}[2 q").frame(width: 8, height: 16) == (0, 8, 16))
     }
 
+    func testAProgramHearsWhichMouseButtonWasLetGo() {
+        let screen = Self.screen("\u{1B}[?1000h\u{1B}[?1006h")
+        var sent: [String] = []
+        for button in 0...2 {
+            screen.onAnswer = { sent.append(String(decoding: TerminalMouse.released(button, in: $0), as: UTF8.self)) }
+            let flags = screen.terminal.encodeButton(button: button, release: true, shift: false, meta: false, control: true)
+            screen.terminal.sendEvent(buttonFlags: flags, x: 4, y: 2)
+        }
+        XCTAssertEqual(sent, ["\u{1B}[<16;5;3m", "\u{1B}[<17;5;3m", "\u{1B}[<18;5;3m"])
+        for other in ["\u{1B}[<0;5;3M", "\u{1B}[M#!!", "\u{1B}[0n"] {
+            XCTAssertEqual(Array(TerminalMouse.released(2, in: Array(other.utf8)[...])), Array(other.utf8))
+        }
+    }
+
+    func testATouchpadScrollsLineByLineAndLeavesNothingForTheNextTurn() {
+        var wheel = TerminalWheel()
+        let start = ContinuousClock.now
+        func turn(_ delta: Double, after seconds: Double, perNotch: Double = 3) -> Int {
+            wheel.steps(turning: delta, perNotch: perNotch, at: start + .seconds(seconds))
+        }
+        XCTAssertEqual([turn(120, after: 0), turn(-240, after: 0.1)], [3, -6])
+        XCTAssertEqual((1...6).map { turn(20, after: 0.1 + Double($0) / 100) }, [0, 1, 0, 1, 0, 1])
+        XCTAssertEqual(turn(30, after: 0.2), 0)
+        XCTAssertEqual(turn(-30, after: 0.3), 0, "The other direction starts anew")
+        XCTAssertEqual(turn(-30, after: 2), 0, "So does the next turn")
+        XCTAssertEqual(turn(-10, after: 2.1), -1)
+        XCTAssertEqual((1...4).map { turn(30, after: 4 + Double($0) / 100, perNotch: 1) }, [0, 0, 0, 1])
+    }
+
+    func testClearingLeavesTheCursorWhereTheProgramPutIt() {
+        func cleared(_ text: String) -> (rows: [String], x: Int, y: Int) {
+            let screen = Self.screen(text)
+            screen.clearAboveCursor()
+            let cursor = screen.terminal.getCursorLocation()
+            return ((0..<5).map { Self.row($0, of: screen).segments.flatMap(\.pieces).map(\.text).joined() }, cursor.x, cursor.y)
+        }
+        let prompt = cleared("one\r\ntwo is longer\r\nC:\\> dir")
+        XCTAssertEqual(prompt.rows, ["", "", "C:\\> dir", "", ""])
+        XCTAssertTrue(prompt.x == 8 && prompt.y == 2)
+        let top = cleared("C:\\>")
+        XCTAssertEqual(top.rows[0], "C:\\>")
+        XCTAssertTrue(top.x == 4 && top.y == 0)
+        let region = cleared("title\r\nlist\u{1B}[2;4r\u{1B}[2;3H")
+        XCTAssertEqual(region.rows.prefix(2), ["title", "list"])
+        XCTAssertTrue(region.x == 2 && region.y == 1)
+    }
+
+    func testABellRingsOnceForWhatCameTogether() {
+        let screen = Self.screen("done\u{07}\u{07}")
+        XCTAssertTrue(screen.takeBell())
+        XCTAssertFalse(screen.takeBell())
+        screen.terminal.feed(text: "\u{1B}]0;a title\u{07}")
+        XCTAssertFalse(screen.takeBell())
+    }
+
     func testKeysBecomeWhatAShellReads() {
         func bytes(_ press: TerminalKeys.Press, applicationCursor: Bool = false) -> String? {
             guard case let .send(bytes)? = TerminalKeys.action(for: press, hasSelection: false, applicationCursor: applicationCursor)
@@ -161,6 +252,42 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(bytes(.init(key: 0x42, alt: true)), "\u{1B}b")
         XCTAssertNil(bytes(.init(key: 0x41)))
         XCTAssertNil(bytes(.init(key: 0xE5)))
+    }
+
+    func testAKeyNobodyElseUsesReachesTheProgram() {
+        func bytes(_ key: Int32, _ character: Character? = nil, control: Bool = false, shift: Bool = false, alt: Bool = false,
+                   isAltGr: Bool = false) -> String? {
+            guard case let .send(bytes)? = TerminalKeys.action(
+                for: .init(key: key, control: control, shift: shift, alt: alt), hasSelection: false, applicationCursor: false,
+                letter: .init(character: character, isAltGr: isAltGr)) else { return nil }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        XCTAssertEqual(bytes(0xBE, ".", alt: true), "\u{1B}.")
+        XCTAssertEqual(bytes(0xBC, "<", shift: true, alt: true), "\u{1B}<")
+        XCTAssertEqual(bytes(0x33, "#", shift: true, alt: true), "\u{1B}#")
+        XCTAssertEqual(bytes(0x30, "0", alt: true), "\u{1B}0")
+        XCTAssertEqual(bytes(0xC0, "ö", alt: true), "\u{1B}ö")
+        let controls: [(Int32, Character, String)] = [
+            (0x20, " ", "\0"), (0x32, "2", "\0"), (0x36, "6", "\u{1E}"), (0x36, "^", "\u{1E}"), (0xBD, "-", "\u{1F}"),
+            (0xBD, "_", "\u{1F}"), (0xBF, "/", "\u{1F}"), (0x37, "/", "\u{1F}"), (0xDB, "[", "\u{1B}"), (0xDC, "\\", "\u{1C}"),
+            (0xDD, "]", "\u{1D}"), (0x38, "8", "\u{7F}"), (0xBF, "?", "\u{7F}"), (0xBE, ".", "."), (0xBA, "ü", "ü")
+        ]
+        for (key, character, sent) in controls { XCTAssertEqual(bytes(key, character, control: true), sent, "\(character)") }
+        XCTAssertEqual(bytes(0x36, "6", control: true, alt: true), "\u{1B}\u{1E}")
+        XCTAssertNil(bytes(0x51, "q", control: true, alt: true, isAltGr: true), "A German keyboard writes @ with it")
+        XCTAssertEqual(bytes(0x51, "q", control: true, alt: true), "\u{1B}\u{11}")
+        XCTAssertEqual(bytes(0x09, control: true), "\t")
+        XCTAssertEqual(bytes(0x03, control: true), "\u{03}")
+        XCTAssertEqual(bytes(0x7C), "\u{1B}[25~")
+        XCTAssertEqual(bytes(0x83), "\u{1B}[34~")
+        XCTAssertNil(bytes(0x73, alt: true), "Alt+F4 closes the window")
+        XCTAssertNil(bytes(0x20, " ", alt: true), "Alt+Space opens its menu")
+        XCTAssertNil(bytes(0x60, "0", alt: true), "Alt with the number pad writes a character by its number")
+        XCTAssertNil(bytes(0x11, control: true))
+        XCTAssertEqual(WindowsKeyboardLayout.character(of: 0x20, shift: false), " ")
+        for key: Int32 in [-1, 0x09, 0x0D, 0x11, 0x12, 0x26, 0xE5, 256] {
+            XCTAssertNil(WindowsKeyboardLayout.character(of: key, shift: false))
+        }
     }
 
     func testAKeyIsToldExactlyToAProgramThatAsks() {

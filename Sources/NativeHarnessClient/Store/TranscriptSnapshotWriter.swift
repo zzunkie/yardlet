@@ -60,10 +60,24 @@ final class TranscriptSnapshotWriter {
         return queue.sync { repository.base.load(for: sessionID) }
     }
 
+    typealias Restore<Value> = @Sendable (_ id: UUID, _ saved: [TranscriptEntry])
+        -> (value: Value?, repaired: [TranscriptEntry]?)
+
+    func restoreNow<Value: Sendable>(_ id: UUID, _ restore: Restore<Value>) -> Value? {
+        let repository = repository
+        let (value, repaired, isUnsaved) = queue.sync { () -> (Value?, [TranscriptEntry]?, Bool) in
+            let restored = restore(id, repository.base.load(for: id))
+            guard let repaired = restored.repaired else { return (restored.value, nil, false) }
+            repository.base.save(repaired, for: id)
+            return (restored.value, repaired, repository.base.isUnsaved(id))
+        }
+        if let repaired { wrote(repaired, for: id, at: changes[id], isUnsaved: isUnsaved) }
+        return value
+    }
+
     func restore<Value: Sendable>(
         _ sessionIDs: [UUID],
-        _ restore: @escaping @Sendable (_ id: UUID, _ saved: [TranscriptEntry])
-            -> (value: Value?, repaired: [TranscriptEntry]?)
+        _ restore: @escaping Restore<Value>
     ) async -> [UUID: Value] {
         let repository = repository, queue = queue, restoring = Restoring<Value>(sessionIDs)
         return await withCheckedContinuation { (done: CheckedContinuation<[UUID: Value], Never>) in
@@ -147,7 +161,7 @@ final class TranscriptSnapshotWriter {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { done.resume() }
         }
-        await conversationArchive.flushed()
+        conversationArchive.writePending()
     }
 
     private func writePending(for sessionID: UUID) {

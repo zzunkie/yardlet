@@ -220,6 +220,10 @@ final class AgentRun: Identifiable {
     @ObservationIgnored var idleSince: ContinuousClock.Instant?
     @ObservationIgnored var idleExpiry: Task<Void, Never>?
     @ObservationIgnored var recordedForEvaluation = false
+    @ObservationIgnored fileprivate var keptWrite: UUID?
+    @ObservationIgnored fileprivate var isKept = false
+    @ObservationIgnored private(set) var finishes = 0
+    private(set) var hasLetGoOfTranscript = false
 
     var isIdle: Bool { idleSince != nil }
 
@@ -319,6 +323,11 @@ final class AgentRun: Identifiable {
         }
     }
 
+    func hasSettled(_ requestID: String) -> Bool {
+        if let request = codexState?.serverRequestsByID[requestID] { return request.resolution != .pending }
+        return entries.permissionState(of: requestID).map { $0 != .pending } ?? false
+    }
+
     func finishTranscript(_ entries: [TranscriptEntry]) {
         var expired = entries
         for index in expired.indices {
@@ -327,6 +336,15 @@ final class AgentRun: Identifiable {
         }
         self.entries = expired
         pendingPermissionEntries = []
+        finishes += 1
+    }
+
+    func letGoOfTranscript() {
+        builder = TranscriptBuilder()
+        entries = []
+        pendingPermissionEntries = []
+        if storedCodexState != nil { codexState = nil }
+        hasLetGoOfTranscript = true
     }
 }
 
@@ -340,6 +358,7 @@ final class SessionToolCenter {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let madeTasksKey = "Yardlet.sessionTools.depth"
     @ObservationIgnored var runDirectory: URL?
+    @ObservationIgnored var letsGoOfFinishedRuns = false
     let keptRunWriter = StateFileWriter()
     @ObservationIgnored private var pendingRunWrites: [URL: UUID] = [:]
     @ObservationIgnored var waitCeilingOverride: Duration?
@@ -357,6 +376,15 @@ final class SessionToolCenter {
         var failedBeforeNewTurn: Bool = false
     }
 
+    struct HeldReply: Codable, Equatable, Sendable {
+        var id: UUID = UUID()
+        var callerTaskID: UUID
+        var senderID: UUID
+        var senderName: String?
+        var body: String
+        var waitsForPerson: Bool?
+    }
+
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
     @ObservationIgnored var reportedToParent: Set<UUID> = []
     @ObservationIgnored var activePersonTurnSessionIDs: Set<UUID> = []
@@ -368,10 +396,66 @@ final class SessionToolCenter {
     @ObservationIgnored private var taskWaiters: [UUID: [UUID: Int]] = [:]
     @ObservationIgnored private let pendingTurnReportsKey = "Yardlet.sessionTools.pendingTurnReports"
     @ObservationIgnored private let deliveredTurnIDsKey = "Yardlet.sessionTools.deliveredTurnIDs"
+    @ObservationIgnored private(set) var heldReplies: [HeldReply] = []
+    @ObservationIgnored private var replySenders: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private let heldRepliesKey = "Yardlet.sessionTools.heldReplies"
 
     init(defaults: UserDefaults = .yardlet) {
         self.defaults = defaults
         loadTurnEndReportState()
+        if let data = defaults.data(forKey: heldRepliesKey) {
+            heldReplies = (try? JSONDecoder().decode([HeldReply].self, from: data)) ?? []
+        }
+    }
+
+    func hold(_ reply: HeldReply) {
+        heldReplies.append(reply)
+        persistHeldReplies()
+    }
+
+    func nextReply(to callerTaskID: UUID) -> HeldReply? {
+        heldReplies.first { $0.callerTaskID == callerTaskID && $0.waitsForPerson != true }
+    }
+
+    func releaseReplies(to callerTaskID: UUID) -> Bool {
+        var released = false
+        for index in heldReplies.indices
+            where heldReplies[index].callerTaskID == callerTaskID && heldReplies[index].waitsForPerson == true {
+            heldReplies[index].waitsForPerson = nil
+            released = true
+        }
+        if released { persistHeldReplies() }
+        return released
+    }
+
+    func takeReply(_ id: UUID) -> HeldReply? {
+        guard let index = heldReplies.firstIndex(where: { $0.id == id }) else { return nil }
+        let reply = heldReplies.remove(at: index)
+        persistHeldReplies()
+        return reply
+    }
+
+    func forgetReplies(to callerTaskID: UUID, from senderID: UUID? = nil) {
+        let kept = heldReplies.filter { $0.callerTaskID != callerTaskID || (senderID != nil && $0.senderID != senderID) }
+        guard kept.count != heldReplies.count else { return }
+        heldReplies = kept
+        persistHeldReplies()
+    }
+
+    private func persistHeldReplies() {
+        if heldReplies.isEmpty {
+            defaults.removeObject(forKey: heldRepliesKey)
+        } else if let data = try? JSONEncoder().encode(heldReplies) {
+            defaults.set(data, forKey: heldRepliesKey)
+        }
+    }
+
+    func isSendingReplies(to callerTaskID: UUID) -> Bool {
+        replySenders[callerTaskID] != nil
+    }
+
+    func setReplySender(_ task: Task<Void, Never>?, to callerTaskID: UUID) {
+        replySenders[callerTaskID] = task
     }
 
     func pendingTurnReport(for taskID: UUID) -> PendingTurnReport? {
@@ -516,6 +600,8 @@ final class SessionToolCenter {
     func cancelTurnEndWatchers() {
         for entry in turnEndWatchers.values { entry.task.cancel() }
         turnEndWatchers.removeAll()
+        for sender in replySenders.values { sender.cancel() }
+        replySenders.removeAll()
     }
 
     func beginWaiting(callerTaskID: UUID, for targetTaskID: UUID) {
@@ -583,6 +669,21 @@ final class SessionToolCenter {
 
     func isArchivingSelf(_ taskID: UUID) -> Bool {
         archivingSelf.contains(taskID)
+    }
+
+    @ObservationIgnored private var answering: Set<String> = []
+
+    func beginAnswering(_ requestID: String, in taskID: UUID) -> Bool {
+        answering.insert("\(taskID.uuidString) \(requestID)").inserted
+    }
+
+    func endAnswering(_ requestID: String, in taskID: UUID) {
+        answering.remove("\(taskID.uuidString) \(requestID)")
+    }
+
+    func hasSettled(_ requestID: String, in taskID: UUID) -> Bool {
+        requestID.hasPrefix(SessionToolApproval.idPrefix) ? approval(requestID) == nil
+            : runs(hostedBy: taskID).contains { $0.hasSettled(requestID) }
     }
 
     func approvals(for taskID: UUID) -> [SessionToolApproval] {
@@ -892,11 +993,24 @@ final class SessionToolCenter {
         defaults.dictionary(forKey: madeTasksKey)?[taskID.uuidString] != nil
     }
 
-    func keptRun(_ id: UUID, hostTaskID: UUID) -> KeptAgentRun? {
-        guard let runDirectory else { return nil }
-        let url = runDirectory.appending(path: hostTaskID.uuidString.lowercased(), directoryHint: .isDirectory)
+    private func keptRunFile(_ id: UUID, hostTaskID: UUID) -> URL? {
+        runDirectory?.appending(path: hostTaskID.uuidString.lowercased(), directoryHint: .isDirectory)
             .appending(path: "\(id.uuidString.lowercased()).json")
+    }
+
+    func keptRun(_ id: UUID, hostTaskID: UUID) -> KeptAgentRun? {
+        guard let url = keptRunFile(id, hostTaskID: hostTaskID) else { return nil }
         if pendingRunWrites[url] != nil { keptRunWriter.flush() }
+        return Self.keptRun(in: url)
+    }
+
+    func readKeptRun(_ id: UUID, hostTaskID: UUID) async -> KeptAgentRun? {
+        guard let url = keptRunFile(id, hostTaskID: hostTaskID) else { return nil }
+        if pendingRunWrites[url] != nil { await keptRunWriter.flushed() }
+        return await Task.detached(priority: .userInitiated) { Self.keptRun(in: url) }.value
+    }
+
+    private nonisolated static func keptRun(in url: URL) -> KeptAgentRun? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -908,9 +1022,11 @@ final class SessionToolCenter {
         if stored.removeValue(forKey: taskID.uuidString) != nil { defaults.set(stored, forKey: madeTasksKey) }
         clearPendingTurnReport(for: taskID)
         cancelPendingTurnReports(forCaller: taskID)
+        forgetReplies(to: taskID)
         clearDeliveredTurn(for: taskID)
         pendingAgentRunDeliveries.removeValue(forKey: taskID)
         dequeue(taskID)
+        keepRunning { $0.hostTaskID != taskID }
         for run in runs(hostedBy: taskID) {
             dequeue(run.id)
             runs[run.id] = nil
@@ -922,25 +1038,36 @@ final class SessionToolCenter {
         }
     }
 
-    func keep(_ run: AgentRun) {
-        guard let runDirectory else { return }
-        let folder = runDirectory.appending(path: run.hostTaskID.uuidString.lowercased(), directoryHint: .isDirectory)
-        let file = folder.appending(path: "\(run.id.uuidString.lowercased()).json")
+    func keep(_ run: AgentRun, codexTurns: [KeptCodexTurn]? = nil) {
+        guard !run.hasLetGoOfTranscript, let file = keptRunFile(run.id, hostTaskID: run.hostTaskID) else { return }
         let record = KeptAgentRun(id: run.id, callerID: run.callerID, harness: run.harness.rawValue,
                                   model: run.model, prompt: run.prompt, workspacePath: run.workspaceURL.path(percentEncoded: false),
                                   startedAt: run.startedAt, state: run.state.word, answer: run.answer,
-                                  entries: run.entries)
+                                  entries: run.entries, codexTurns: codexTurns)
         let writeID = UUID()
         pendingRunWrites[file] = writeID
-        keptRunWriter.write(file, done: { [weak self] _ in
+        run.keptWrite = writeID
+        run.isKept = false
+        keptRunWriter.write(file, done: { [weak self, weak run] saved in
             if self?.pendingRunWrites[file] == writeID { self?.pendingRunWrites[file] = nil }
-        }) { [codexState = run.codexState] in
+            guard saved, let run, run.keptWrite == writeID else { return }
+            run.isKept = true
+            self?.letGo(of: run)
+        }) { [codexState = run.codexState, keepsWork = letsGoOfFinishedRuns] in
             var snapshot = record
-            if let codexState { snapshot.entries = CodexTranscriptSnapshotProjection.entries(from: codexState) }
+            if let codexState {
+                snapshot.entries = CodexTranscriptSnapshotProjection.entries(from: codexState)
+                if keepsWork { snapshot.codexTurns = codexState.thread?.turns.map(KeptCodexTurn.init) }
+            }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             try StateFile.write(encoder.encode(snapshot), to: file, isPrivate: true)
         }
+    }
+
+    func letGo(of run: AgentRun) {
+        guard letsGoOfFinishedRuns, run.isKept, run.state.isFinished, !run.isIdle, !run.hasLetGoOfTranscript else { return }
+        run.letGoOfTranscript()
     }
 
     private nonisolated static let antigravityConversationsName = "antigravity-conversations.json"
@@ -978,6 +1105,34 @@ extension SessionToolCenter {
     }
 
     private static let interruptedKey = "Yardlet.sessionTools.interrupted"
+    private static let runningKey = "Yardlet.sessionTools.running"
+
+    func noteRunning(_ run: AgentRun, now: Date = Date()) {
+        guard !run.isEvaluationJudge, !run.state.isFinished else { return }
+        let noted = InterruptedRun(id: run.id, hostTaskID: run.hostTaskID, interruptedAt: now, tellsCaller: run.notifiesCaller)
+        saveNotes(notes(Self.runningKey).filter { $0.id != run.id } + [noted], under: Self.runningKey)
+        keep(run)
+    }
+
+    func noteEnded(_ id: UUID) {
+        keepRunning { $0.id != id }
+    }
+
+    private func keepRunning(where stays: (InterruptedRun) -> Bool) {
+        let running = notes(Self.runningKey)
+        let left = running.filter(stays)
+        if left.count != running.count { saveNotes(left, under: Self.runningKey) }
+    }
+
+    private func notes(_ key: String) -> [InterruptedRun] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([InterruptedRun].self, from: data)) ?? []
+    }
+
+    private func saveNotes(_ runs: [InterruptedRun], under key: String) {
+        guard !runs.isEmpty, let data = try? JSONEncoder().encode(runs) else { return defaults.removeObject(forKey: key) }
+        defaults.set(data, forKey: key)
+    }
 
     func noteInterrupted(_ runs: [InterruptedRun]) {
         guard !runs.isEmpty, let data = try? JSONEncoder().encode(runs) else { return }
@@ -985,13 +1140,21 @@ extension SessionToolCenter {
     }
 
     func takeInterrupted() -> [InterruptedRun] {
-        defer { defaults.removeObject(forKey: Self.interruptedKey) }
-        guard let data = defaults.data(forKey: Self.interruptedKey) else { return [] }
-        return (try? JSONDecoder().decode([InterruptedRun].self, from: data)) ?? []
+        defer {
+            defaults.removeObject(forKey: Self.interruptedKey)
+            defaults.removeObject(forKey: Self.runningKey)
+        }
+        let quit = notes(Self.interruptedKey)
+        let known = Set(quit.map(\.id))
+        return quit + notes(Self.runningKey).filter { !known.contains($0.id) }
     }
 }
 
 struct KeptAgentRun: Codable, Equatable {
+    static let cutOffStates = Set([AgentRun.State.queued, .starting, .running, .waitingForApproval, .interrupted].map(\.word))
+
+    var wasCutOff: Bool { Self.cutOffStates.contains(state) }
+
     var id: UUID
     var callerID: UUID
     var harness: String
@@ -1002,6 +1165,16 @@ struct KeptAgentRun: Codable, Equatable {
     var state: String
     var answer: String?
     var entries: [TranscriptEntry]
+    var codexTurns: [KeptCodexTurn]?
+}
+
+extension [TranscriptEntry] {
+    func permissionState(of requestID: String) -> TranscriptPermissionState? {
+        for entry in reversed() {
+            if case let .permission(request, state) = entry.content, request.id == requestID { return state }
+        }
+        return nil
+    }
 }
 
 extension ConversationPresentation {

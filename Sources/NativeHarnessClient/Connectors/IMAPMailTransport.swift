@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct IMAPMailTransport: MailAccountTransport {
     let session: IMAPMailSession
@@ -387,7 +388,7 @@ actor IMAPMailSession {
             subject: MIMEWords.decode(part.header("Subject") ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             snippet: snippet(text),
             text: text,
-            html: part.html,
+            html: MailPictures.placed(part.pictures, in: part.html),
             attachments: part.attachments.enumerated().map { index, file in
                 MailAttachment(id: "\(index)", name: file.filename ?? L10n.string("Attachment"), size: file.body.count,
                                mimeType: file.contentType)
@@ -458,7 +459,9 @@ actor IMAPMailSession {
         let saved = try await run(retrying: false) { client in
             var outgoing = message
             if let forwarded = composition.forwardedMessageID { outgoing.attachments += try await self.files(client, of: forwarded) }
-            if composition.keepsDraftFiles, let earlier { outgoing.attachments += try await self.files(client, of: earlier.id) }
+            if composition.keepsDraftFiles, let earlier {
+                outgoing.attachments += composition.originals(among: try await self.files(client, of: earlier.id), named: \.filename)
+            }
             let bytes = outgoing.attachments.reduce(0) { $0 + $1.data.count }
             guard bytes <= GmailAttachmentFiles.limit else { throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: bytes) }
             guard let drafts = try await self.folder(client, .drafts) else {
@@ -545,8 +548,8 @@ actor IMAPMailSession {
         try await open(client, ref)
         guard let raw = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[]").first?.sections[""] else { throw Self.gone }
         return MIMEMessage.parse(raw).attachments.map { file in
-            GmailOutgoingMessage.Attachment(filename: file.filename ?? L10n.string("Attachment"), mimeType: file.contentType,
-                                            data: file.body)
+            GmailOutgoingMessage.Attachment(filename: file.filename.map(RemoteFileDownload.visible) ?? L10n.string("Attachment"),
+                                            mimeType: file.contentType, data: file.body)
         }
     }
 

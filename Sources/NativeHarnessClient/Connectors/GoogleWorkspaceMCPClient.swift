@@ -55,7 +55,11 @@ struct GoogleWorkspaceMCPClient: Sendable {
         while true {
             let result = try await post("tools/call", params, token: &bearer, refreshToken: refreshToken)
             guard result["resultType"] == .string("input_required") else {
+#if os(Windows)
+                return try await GoogleWorkspaceMCPBridge.augmentResult(name: name, result: result, transport: transport)
+#else
                 return try await GoogleWorkspaceMCPBridge.augmentResult(name: name, result: result)
+#endif
             }
             guard let state = result["requestState"]?.stringValue, !state.isEmpty,
                   let inputs = result["inputRequests"]?.objectValue, !inputs.isEmpty else {

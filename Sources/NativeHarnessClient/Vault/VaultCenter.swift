@@ -431,27 +431,33 @@ final class VaultCenter: ObservableObject {
         await linkCodesToTheirSignIns()
     }
 
-    func setHidesCredentials(_ hides: Bool) async {
-        let request = UUID()
+    @discardableResult
+    func setHidesCredentials(_ hides: Bool) async -> String? {
+        let request = UUID(), wasHiding = hidesCredentials
         visibilityRequest = request
         if hides {
             publishHiding(true)
         }
         await prepare()
-        guard request == visibilityRequest, environment.isAllowedBuild else { return }
+        guard request == visibilityRequest else { return nil }
+        guard environment.isAllowedBuild else { return hides ? nil : HostWords.keyHidingFixed }
         if !hides {
-            guard hidesCredentials else { return }
+            guard hidesCredentials else { return nil }
             guard await environment.confirm(L10n.string("turn off hiding keys and tokens from agents")) else {
                 objectWillChange.send()
-                return
+                return L10n.string("Keys and tokens stay hidden, because you didn't confirm the change.")
             }
         }
-        guard request == visibilityRequest else { return }
+        guard request == visibilityRequest else { return nil }
         do {
             try await store { try $0.saveShowsCredentials(!hides) }
             if request == visibilityRequest { publishHiding(hides) }
+            return nil
         } catch {
+            let isKeptShown = (try? await store { try $0.loadShowsCredentials() }) == true
+            if isKeptShown, !wasHiding, request == visibilityRequest { publishHiding(false) }
             objectWillChange.send()
+            return error.localizedDescription
         }
     }
 

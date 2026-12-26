@@ -87,6 +87,7 @@ extension AppModel {
         defer { run.waitingCalls -= 1 }
         run.state = .queued
         sessionTools.add(run)
+        sessionTools.noteRunning(run)
         sessionTools.noteStarted(run.id, by: caller.id)
         guard admitSessionToolStart(run.id, callerID: caller.id) else {
             sessionTools.enqueue(SessionToolCenter.QueuedStart(id: run.id, callerID: caller.id, firstMessage: nil) {
@@ -448,6 +449,7 @@ extension AppModel {
         run.codexTurnBaseline = run.harness == .codex ? run.codexState?.thread?.turns.count ?? 0 : nil
         run.awaitsNextTranscriptTurn = run.harness != .codex
         run.state = .queued
+        sessionTools.noteRunning(run)
         guard admitSessionToolStart(run.id, callerID: run.callerID) else {
             sessionTools.enqueue(SessionToolCenter.QueuedStart(id: run.id, callerID: run.callerID, firstMessage: nil) {
                 [weak self, weak run] _ in
@@ -635,6 +637,7 @@ extension AppModel {
             }
             run.builder.resolvePermission(id: requestID, decision: decision)
             if run.state == .waitingForApproval, run.pendingRequests.isEmpty { run.state = .running }
+        } catch is HarnessRequestAlreadyAnswered {
         } catch {
             run.lastError = error.localizedDescription
         }
@@ -651,6 +654,7 @@ extension AppModel {
                CodexTaskReducer().resolveServerRequest(id: requestID, response: result, in: &state) {
                 run.codexState = state
             }
+        } catch is HarnessRequestAlreadyAnswered {
         } catch {
             run.lastError = error.localizedDescription
         }
@@ -689,6 +693,7 @@ extension AppModel {
         run.isStartingTurn = false
         if !staysOpen { closeAgentRunSession(run) }
         if !run.isEvaluationJudge {
+            sessionTools.noteEnded(run.id)
             sessionTools.keep(run)
             if started, !run.recordedForEvaluation {
                 run.recordedForEvaluation = true
@@ -731,6 +736,7 @@ extension AppModel {
         }
         run.adapter = nil
         run.handle = nil
+        Task { sessionTools.letGo(of: run) }
     }
 
     private func keepAgentRunIdle(_ run: AgentRun) {
@@ -770,7 +776,8 @@ extension AppModel {
         for interrupted in sessionTools.takeInterrupted() {
             guard sessionTools.run(interrupted.id) == nil,
                   store.sessions.contains(where: { $0.id == interrupted.hostTaskID }),
-                  let kept = sessionTools.keptRun(interrupted.id, hostTaskID: interrupted.hostTaskID) else { continue }
+                  let kept = sessionTools.keptRun(interrupted.id, hostTaskID: interrupted.hostTaskID),
+                  kept.wasCutOff else { continue }
             let run = AgentRun(id: kept.id, callerID: kept.callerID, hostTaskID: interrupted.hostTaskID,
                                harness: HarnessKind(rawValue: kept.harness), model: kept.model, prompt: kept.prompt,
                                workspaceURL: URL(filePath: kept.workspacePath, directoryHint: .isDirectory),
@@ -779,6 +786,11 @@ extension AppModel {
             run.answer = kept.answer
             run.finishTranscript(kept.entries)
             sessionTools.add(run)
+            if kept.state != run.state.word {
+                sessionTools.keep(run, codexTurns: kept.codexTurns)
+            } else if sessionTools.letsGoOfFinishedRuns {
+                run.letGoOfTranscript()
+            }
             if interrupted.tellsCaller { waitedFor.append(interrupted) }
         }
         return waitedFor

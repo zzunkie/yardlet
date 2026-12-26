@@ -607,8 +607,19 @@ struct PromptComposer: View {
             composerDraft.blockedAction = action
             return
         }
-        switch composerDraft.takeMessage(options: options, action: action, submitsCodexDraft: actions.submitCodex != nil,
-                                         submitsFollowUp: actions.submitFollowUp != nil) {
+        guard AttachmentCheck.holdsFiles(currentDraft.inputs) else { return deliver(takeMessage(action)) }
+        guard !composerDraft.isCheckingFiles else { return }
+        composerDraft.notice = nil
+        Task { deliver(await composerDraft.takeWhenReady(for: options.input) { takeMessage(action) }) }
+    }
+
+    private func takeMessage(_ action: CodexComposerAction) -> ComposerSend? {
+        composerDraft.takeMessage(options: options, action: action, submitsCodexDraft: actions.submitCodex != nil,
+                                  submitsFollowUp: actions.submitFollowUp != nil)
+    }
+
+    private func deliver(_ message: ComposerSend?) {
+        switch message {
         case let .codexDraft(draft, action)?: actions.submitCodex?(draft, action)
         case let .input(input, .automatic)?: actions.send(input)
         case let .input(input, action)?: actions.submitFollowUp?(input, action)

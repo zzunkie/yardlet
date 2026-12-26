@@ -71,6 +71,26 @@ final class WindowsConversationPartsTests: XCTestCase {
         XCTAssertEqual(wider.suffix(held.count).map(\.id), held.map(\.id))
     }
 
+    func testASavedPlaceIsFoundAgainAfterARestart() throws {
+        let page = rows(turn("one", messages: 2)).presentation
+        let kept = ConversationPlaces.Place(turnID: "one", offset: 150)
+        let bookmark = try XCTUnwrap(kept.bookmark(rowHeight: 600))
+        XCTAssertEqual(bookmark, TranscriptReadingBookmark(anchorID: "one", fraction: 0.25, followsLatest: false))
+        let place = try XCTUnwrap(ConversationPlaces.Place(bookmark)?.found(in: page))
+        XCTAssertEqual(place.turnID, "one")
+        XCTAssertEqual(place.distance(rowHeight: 800), 200, "the same words, in a window of another width")
+        XCTAssertNil(kept.bookmark(rowHeight: 0))
+
+        XCTAssertNil(ConversationPlaces.Place(TranscriptReadingBookmark()), "at its end, a conversation opens at its end")
+        XCTAssertNil(ConversationPlaces.Place(TranscriptReadingBookmark(anchorID: "gone", fraction: 0.5, followsLatest: false))?
+            .found(in: page))
+        let part = ConversationTurnRows.partID(turnID: "one", index: 4)
+        let whole = ConversationPlaces.Place(TranscriptReadingBookmark(anchorID: part, fraction: 0.5, followsLatest: false))?
+            .found(in: page)
+        XCTAssertEqual(whole?.turnID, "one")
+        XCTAssertEqual(whole?.distance(rowHeight: 800), 0)
+    }
+
     func testAPlaceInARowIsFoundInItsTurnOnceTheTurnIsWhole() {
         let part = ConversationTurnRows.partID(turnID: "two", index: 4)
         let place = ConversationPlaces.Place(turnID: part, offset: 120)

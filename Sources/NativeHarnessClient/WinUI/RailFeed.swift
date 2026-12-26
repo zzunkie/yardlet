@@ -16,7 +16,15 @@ final class RailFeed: RailSource {
 
     var onRead: (Reading) -> Void = { _ in }
     var suggestions: TaskSuggestionActions?
-    var isUnseen = false
+    var isUnseen = false {
+        didSet {
+            guard isUnseen != oldValue else { return }
+            work?.cancel()
+            (work, workKey) = (nil, nil)
+            guard !isUnseen, let id, let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+            followWork(of: session)
+        }
+    }
 
     nonisolated static let shortestPause = Duration.milliseconds(500)
     nonisolated static let longestPause = Duration.seconds(3)
@@ -38,17 +46,43 @@ final class RailFeed: RailSource {
     private var work: Task<Void, Never>?
     private var agentCalls = SessionRailAgents.Calls()
     private let codexChanges = CodexChangeList()
-    private var followedPullRequest: [URL]?
+    private var followedPullRequests: FollowedPullRequests?
+    private static var shown: [Shown] = []
+
+    struct FollowedPullRequests: Equatable {
+        struct Other: Equatable {
+            let url: URL
+            let state: TaskPullRequest.State?
+        }
+
+        let folder: URL
+        let current: URL?
+        let others: [Other]
+
+        init(folder: URL, current: TaskPullRequest?, others: [TaskPullRequest]) {
+            self.folder = folder
+            self.current = current?.url
+            self.others = others.map { Other(url: $0.url, state: $0.state) }
+        }
+    }
+
+    private struct Shown {
+        weak var feed: RailFeed?
+    }
 
     init(model: AppModel, controls: TaskAgentControls) {
         self.model = model
         self.controls = controls
+        Self.shown.removeAll { $0.feed == nil }
+        Self.shown.append(Shown(feed: self))
     }
 
     func follow(_ id: SessionRecord.ID?) {
         guard id != self.id else { return }
-        if let old = self.id, followedPullRequest != nil { model.pullRequestDetails.hide(taskID: old) }
-        followedPullRequest = nil
+        if let old = self.id, followedPullRequests != nil, !isShownElsewhere(old) {
+            model.pullRequestDetails.hide(taskID: old)
+        }
+        followedPullRequests = nil
         self.id = id
         generation += 1
         for task in [waiting, gitRead, work] { task?.cancel() }
@@ -89,7 +123,7 @@ final class RailFeed: RailSource {
         guard let reading else { return }
         followFolder(of: reading.session)
         followWork(of: reading.session)
-        followPullRequest(of: reading.session)
+        followPullRequests(of: reading.session)
         onRead(reading)
     }
 
@@ -125,9 +159,9 @@ final class RailFeed: RailSource {
             connectors: model.composerConnectorList(for: session, slot: options.connectors),
             account: SessionRailAccount(choice: model.connections.choice(for: session.harness, connection: session.connection)),
             entries: entries, codexPlan: codex?.thread?.turns.last(where: { $0.plan != nil })?.plan,
-            pullRequest: model.pullRequests.pullRequest(for: id),
+            pullRequest: model.pullRequests.pullRequest(for: id), otherPullRequests: otherPullRequests(of: id),
             pullRequestState: model.pullRequestDetails.state(for: id), autoFix: model.pullRequestDetails.autoFix.record(for: id),
-            autoFixPrompt: .current(),
+            autoFixPrompt: ShownPreferences.shared.autoFixPrompt,
             codexChanges: codex.map { codexChanges.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
             codexState: codex, antigravitySubagents: subagents,
             generatedFiles: model.generatedFilesBySessionID[id] ?? [],
@@ -156,15 +190,37 @@ final class RailFeed: RailSource {
         return .browser(tab: tab.id, title: tab.title, isTurnRunning: isRunning, panelShowsBrowser: shown == tab.key)
     }
 
-    private func followPullRequest(of session: SessionRecord) {
-        let pullRequest = model.pullRequests.pullRequest(for: session.id)
-        let followed = pullRequest.map { [$0.url, session.workspaceURL] }
-        guard followed != followedPullRequest else { return }
-        followedPullRequest = followed
-        if let pullRequest {
-            model.pullRequestDetails.show(taskID: session.id, pullRequest: pullRequest, folder: session.workspaceURL)
-        } else {
-            model.pullRequestDetails.hide(taskID: session.id)
+    private func otherPullRequests(of id: SessionRecord.ID) -> [SessionRailContent.OtherPullRequest] {
+        model.pullRequests.otherPullRequests(for: id).map { pullRequest in
+            let key = PullRequestDetailCenter.key(taskID: id, other: pullRequest.url)
+            return SessionRailContent.OtherPullRequest(pullRequest: pullRequest, state: model.pullRequestDetails.state(for: key),
+                                                       autoFix: model.pullRequestDetails.autoFix.record(for: key))
+        }
+    }
+
+    private func followPullRequests(of session: SessionRecord) {
+        let current = model.pullRequests.pullRequest(for: session.id)
+        let others = model.pullRequests.otherPullRequests(for: session.id)
+        let before = followedPullRequests
+        let next = FollowedPullRequests(folder: session.workspaceURL, current: current, others: others)
+        guard next != before else { return }
+        followedPullRequests = next
+        let details = model.pullRequestDetails
+        let hasMoved = before?.folder != next.folder, hasLeft = current == nil && before?.current != nil
+        if hasLeft {
+            details.hide(taskID: session.id)
+        } else if let current, hasMoved || before?.current != next.current {
+            details.show(taskID: session.id, pullRequest: current, folder: session.workspaceURL)
+        }
+        if hasMoved || hasLeft || before?.others != next.others {
+            details.showOthers(others, of: session.id, folder: session.workspaceURL)
+        }
+    }
+
+    private func isShownElsewhere(_ id: SessionRecord.ID) -> Bool {
+        Self.shown.contains { shown in
+            guard let feed = shown.feed, feed !== self else { return false }
+            return feed.id == id && feed.model === model && feed.followedPullRequests != nil
         }
     }
 
@@ -177,7 +233,9 @@ final class RailFeed: RailSource {
             guard let sources = await self?.model.readInstructionSources(for: session) else { return }
             let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
             guard !Task.isCancelled, let self else { return }
-            Self.found[session.id] = (git, sources)
+            let listed = Set(self.model.store.sessions.map(\.id))
+            Self.found = Self.found.filter { listed.contains($0.key) }
+            if listed.contains(session.id) { Self.found[session.id] = (git, sources) }
             guard git != self.git || sources != self.sources else { return }
             self.git = git
             self.sources = sources
@@ -186,6 +244,7 @@ final class RailFeed: RailSource {
     }
 
     private func followWork(of session: SessionRecord) {
+        guard !isUnseen else { return }
         let key = "\(session.status)|\(session.providerSessionID ?? "")|\(model.isAttached(session.id))"
         guard key != workKey else { return }
         workKey = key
@@ -195,11 +254,6 @@ final class RailFeed: RailSource {
         let isRunning = session.status == .running || session.status == .waitingForApproval
         work = Task { [weak self] in
             while !Task.isCancelled {
-                guard let isUnseen = self?.isUnseen else { return }
-                guard !isUnseen else {
-                    try? await Task.sleep(for: .seconds(5))
-                    continue
-                }
                 guard let hasWork = await self?.readWork(of: session) else { return }
                 try? await Task.sleep(for: isRunning || hasWork ? .seconds(5) : .seconds(30))
             }

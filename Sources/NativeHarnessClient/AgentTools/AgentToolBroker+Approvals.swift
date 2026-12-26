@@ -212,21 +212,28 @@ extension AgentToolBroker {
 
     func connectorApprovalRefusal(tool: String, sessionID: UUID, origin: AgentToolCallOrigin,
                                   arguments: ToolJSON) async -> AgentToolResult? {
+        let context = connectorContext(sessionID)
         guard let approvals, let policy = approvals.agentToolPolicy(callerID: sessionID),
-              let facts = connectors?.connectorToolFacts(named: tool, for: connectorContext(sessionID)) else { return nil }
+              let facts = connectors?.connectorToolFacts(named: tool, for: context) else { return nil }
         if policy.readOnly, !facts.readOnly { return Self.readOnlyRefusal(tool) }
         guard policy.asksPerson else { return nil }
         let harnessAsked = origin == .direct && policy.harnessAsksBeforeDirectCalls
             && claudeAllowedConnectorTools[sessionID]?.contains(tool) != true
         guard facts.readOnly else {
-            if facts.usesGoogleWorkspaceMCP { return nil }
             guard !harnessAsked else { return nil }
-            let claudeName = Self.claudeName(tool)
-            let input = JSONValue(arguments)
-            let draft = MailDraftApproval.readsDraft(toolName: claudeName)
-                ? await MailDraftApproval.draft(toolName: claudeName, input: input) : nil
-            let detail = LocalConnectorApproval.request(toolName: claudeName, input: input, mailDraft: draft)?.detail
-                ?? Self.argumentPreview(arguments)
+            let detail: String
+            if facts.usesGoogleWorkspaceMCP {
+                let files = await Self.filesFromElsewhere(arguments, taskFolders: context.workspaceRoots)
+                guard !files.isEmpty else { return nil }
+                detail = MailDraftApproval.attachmentLines(files, listing: files.count).joined(separator: "\n")
+            } else {
+                let claudeName = Self.claudeName(tool)
+                let input = JSONValue(arguments)
+                let draft = MailDraftApproval.readsDraft(toolName: claudeName)
+                    ? await MailDraftApproval.draft(toolName: claudeName, input: input) : nil
+                detail = LocalConnectorApproval.request(toolName: claudeName, input: input, mailDraft: draft)?.detail
+                    ?? Self.argumentPreview(arguments)
+            }
             let named = arguments[ConnectorToolNaming.accountArgument]?.stringValue?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let account = named?.isEmpty == false ? named : facts.account
@@ -241,6 +248,12 @@ extension AgentToolBroker {
                                       title: L10n.format("Allow this task to read from %@?", facts.service),
                                       detail: L10n.format("First read: %@. Its later reads from %@ go without asking.",
                                                           facts.title, facts.service))
+    }
+
+    private static func filesFromElsewhere(_ arguments: ToolJSON, taskFolders: [URL]) async -> [GmailAttachmentFiles.File] {
+        let paths = (arguments["attachments"]?.arrayValue ?? []).compactMap { $0["path"]?.stringValue }
+        guard !paths.isEmpty else { return [] }
+        return await Task.detached { GmailAttachmentFiles.fromElsewhere(paths, taskFolders: taskFolders) }.value
     }
 
     static let personalAgentTools: Set<String> = [

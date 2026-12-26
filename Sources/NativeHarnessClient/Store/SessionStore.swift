@@ -112,7 +112,13 @@ final class SessionStore {
     ) async throws -> SessionRecord {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolved = await resolvedWorkspaceOrigin(for: workspaceURL)
-        let origin = resolved.isWorktree ? resolved : (knownOrigin ?? resolved)
+        var origin = resolved.isWorktree ? resolved : (knownOrigin ?? resolved)
+        if !origin.isWorktree, let known = sessions.first(where: {
+            $0.originWorkspacePath != nil && Project.isSamePath($0.workspaceURL, workspaceURL)
+        }) {
+            origin = WorkspaceGitOrigin(originWorkspacePath: known.originWorkspacePath, worktreeName: known.worktreeName,
+                                        branch: origin.branch ?? known.branch)
+        }
         let now = Date()
         let session = SessionRecord(
             id: id,

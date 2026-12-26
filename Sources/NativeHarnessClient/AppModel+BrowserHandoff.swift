@@ -12,12 +12,13 @@ extension AppModel: BrowserHandoffPresenting {
         BrowserHandoffNotices.pending.insert(notice)
         browserHandoffWaits[session, default: []].append(BrowserHandoffWait(notice: notice, tabKey: tabKey, reason: reason,
                                                                             code: code))
+        let shownReason = RemoteSummary.masked(reason)
         Task {
             guard (await systemNotificationCenter.authorization()).isDeliverable,
                   BrowserHandoffNotices.pending.contains(notice) else { return }
             await systemNotificationCenter.post(SystemNotification(
                 title: L10n.string("The agent needs you in the browser"),
-                body: title.isEmpty ? reason : "\(title): \(reason)",
+                body: title.isEmpty ? shownReason : "\(title): \(shownReason)",
                 identifier: notice, target: SystemNotificationTarget(sessionID: session, browserTab: tabKey)))
             if !BrowserHandoffNotices.pending.contains(notice) {
                 systemNotificationCenter.removeNotifications(identifiers: [notice])

@@ -165,7 +165,7 @@ final class NewTaskDraft {
         let id = UUID()
         let taskID = UUID()
         let originalText: String
-        let attachments: [CodexUserInput]
+        var attachments: [CodexUserInput]
         let harness: HarnessKind
         let workspaceURL: URL?
         let projectID: UUID?
@@ -180,6 +180,7 @@ final class NewTaskDraft {
         var isStillShown: @MainActor @Sendable () -> Bool = { true }
         var windowID: UUID? = nil
         var sentByPerson = false
+        var keepsFirstMessage = false
         var approvedLimit: PlanLimit? = nil
         var parentTaskID: UUID? = nil
         var takesDraftWorkspace = false

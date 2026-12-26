@@ -77,11 +77,11 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     }
 
     func end(after grace: Duration) {
-        try? input.close()
         let process = process
         Self.endings.asyncAfter(deadline: .now() + grace / .seconds(1)) {
             NativeProcessTree.terminate(process: process)
         }
+        try? input.close()
     }
 
     private static let endings = DispatchQueue(label: "Yardlet process channel endings", attributes: .concurrent)
@@ -167,7 +167,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
             lock.withLock {
                 guard !finished else { return }
                 stderrTail.append(chunk)
-                if stderrTail.count > stderrLimit { stderrTail = Data(stderrTail.suffix(stderrLimit)) }
+                if stderrTail.count > stderrLimit { stderrTail = Data(stderrTail.suffix(stderrLimit).drop { $0 & 0xC0 == 0x80 }) }
             }
         }
 

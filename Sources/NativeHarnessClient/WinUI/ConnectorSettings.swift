@@ -16,6 +16,7 @@ final class ConnectorSettings {
     private var drawn: Drawn?
     private var entries: [UUID: ConnectorSettingsProjection.Entry] = [:]
     private var typed: [String: String] = [:]
+    private var saving: Set<UUID> = []
     private var adding: ConnectorAddDialog?
     private var settingUp: RemoteConnectorDialog?
     private let imports: ConnectorImportList?
@@ -462,8 +463,7 @@ final class ConnectorSettings {
         let field = secretField(row.asksForKey ? L10n.string("API key") : L10n.string("Access token"), key: key)
         let send: @MainActor () -> Void = { [weak self] in
             guard let self, let value = Self.trimmed(self.typed[key]) else { return }
-            self.finishEntry(row.id)
-            Task { try? await self.center.useToken(value, for: row.id) }
+            self.save(row.id) { try await $0.useToken(value, for: row.id) }
         }
         let connect = ConversationStyle.prominentButton(L10n.string("Connect"), action: send)
         ConnectorSetupParts.enable(connect, Self.trimmed(typed[key]) != nil)
@@ -490,8 +490,7 @@ final class ConnectorSettings {
         let connect: @MainActor () -> Void = { [weak self] in
             guard let self, let clientID = Self.trimmed(self.typed[idKey]) else { return }
             let secret = self.typed[secretKey] ?? ""
-            self.finishEntry(row.id)
-            Task { try? await self.center.useRegisteredClient(id: clientID, secret: secret, for: row.id) }
+            self.save(row.id) { try await $0.useRegisteredClient(id: clientID, secret: secret, for: row.id) }
         }
         let signIn = ConversationStyle.prominentButton(L10n.string("Sign in"), action: connect)
         ConnectorSetupParts.enable(signIn, Self.trimmed(typed[idKey]) != nil)
@@ -560,6 +559,16 @@ final class ConnectorSettings {
             self?.typed[key] = field.password
         }
         return field
+    }
+
+    private func save(_ id: UUID, _ keep: @escaping @MainActor (ConnectorCenter) async throws -> Void) {
+        guard saving.insert(id).inserted else { return }
+        Task { [weak self, center] in
+            let isKept = (try? await keep(center)) != nil
+            guard let self else { return }
+            self.saving.remove(id)
+            if isKept { self.finishEntry(id) }
+        }
     }
 
     private func finishEntry(_ id: UUID) {

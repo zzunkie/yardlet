@@ -308,7 +308,7 @@ final class TaskKeys {
     }
 
     static func terminalPress(_ key: Int32) -> TerminalKeys.Press? {
-        guard !isDown(VK_RMENU) else { return nil }
+        guard !isDown(VK_RMENU) || !isDown(VK_LCONTROL) else { return nil }
         return TerminalKeys.Press(key: key, control: isControlDown, shift: isShiftDown, alt: isAltDown)
     }
 

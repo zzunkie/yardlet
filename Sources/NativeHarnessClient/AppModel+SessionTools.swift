@@ -567,6 +567,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         if let explicitNotify = Self.bool(arguments["notify"]), caller.id == run.callerID, caller.id == caller.hostTaskID {
             run.notifiesCaller = explicitNotify
+            sessionTools.noteRunning(run)
         }
         let text = caller.id == run.callerID && quoted.quotes.isEmpty ? message
             : TaskMessage(senderID: caller.senderID, senderName: caller.title, body: message, quotes: quoted.quotes)
@@ -673,7 +674,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .afterReset(resetsAt)
         }
         let isRunning = target.status == .running || target.status == .waitingForApproval
-        if !isRunning, continuations.holdUntilAccountMoves(HarnessUserInput(text: text), for: target.id) {
+        if continuations.holdUntilAccountMoves(HarnessUserInput(text: text), for: target.id) {
             return .afterAccountMove
         }
         if let limit = planLimit(for: target) { return .undelivered(limit.message) }
@@ -867,6 +868,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if let run = sessionTools.run(id) { return run.state.isFinished || run.state == .waitingForApproval }
         guard let session = store.sessions.first(where: { $0.id == id }) else { return true }
         return session.status == .waitingForApproval
+            || (!Self.isWorking(session) && continuations.stoppedByPerson.contains(id))
             || firstBlocker(of: session, among: TaskBlocker.keepingTaskAtWork) == nil
     }
 
@@ -1336,12 +1338,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolSharesPlace(_ child: SessionRecord, with parent: SessionRecord) -> Bool {
-        if child.workspaceURL.standardizedFileURL.pathComponents == parent.workspaceURL.standardizedFileURL.pathComponents {
-            return true
-        }
-        let layout = worktrees.layout
-        guard let worktree = layout.worktreeURL(containing: child.workspaceURL) else { return false }
-        return layout.worktreeURL(containing: parent.workspaceURL) == worktree
+        Project.isSamePath(child.workspaceURL, parent.workspaceURL)
+            || worktrees.layout.shareWorktree(child.workspaceURL, parent.workspaceURL)
     }
 
     struct SessionToolCallRecord: Equatable {
@@ -1407,15 +1405,16 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             guard await self.sessionToolArchiveCheck(task, caller: caller) == nil else {
                 return self.keepAfterSelfArchive(taskID)
             }
+            let wasPaused = self.followUps.isPaused(taskID)
             if Self.isWorking(task) {
-                await self.interrupt(task)
+                await self.interrupt(task, byPerson: false)
                 let ended = await self.waitForTurnToEnd(taskID, timeout: stopWait)
                 guard let current = self.store.sessions.first(where: { $0.id == taskID }) else { return }
-                if ended, Self.isWorking(current) { return self.keepAfterSelfArchive(taskID) }
+                if ended, Self.isWorking(current) { return self.keepAfterSelfArchive(taskID, resumesQueue: !wasPaused) }
             }
             guard let task = self.store.sessions.first(where: { $0.id == taskID }) else { return }
             guard await self.sessionToolArchiveCheck(task, caller: caller) == nil else {
-                return self.keepAfterSelfArchive(taskID)
+                return self.keepAfterSelfArchive(taskID, resumesQueue: !wasPaused)
             }
             var joining: [SessionRecord] = []
             for child in children.compactMap({ id in self.store.sessions.first { $0.id == id } }) {
@@ -1450,7 +1449,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    private func keepAfterSelfArchive(_ taskID: UUID) {
+    private func keepAfterSelfArchive(_ taskID: UUID, resumesQueue: Bool = false) {
+        if resumesQueue, !continuations.stoppedByPerson.contains(taskID),
+           let task = store.sessions.first(where: { $0.id == taskID }) { resumeQueue(for: task) }
         reportTaskError(L10n.string("This task was not archived: something in it changed while it stopped."), in: taskID)
     }
 
@@ -1827,6 +1828,39 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
+    func stopChildTask(_ id: UUID) async {
+        guard let child = store.sessions.first(where: { $0.id == id }) else { return }
+        await interrupt(child)
+    }
+
+    func stopQueuedChildTasks(of id: UUID) {
+        let callers = Set(sessionTools.runs(hostedBy: id).map(\.id)).union([id])
+        for start in sessionTools.queue where callers.contains(start.callerID) {
+            stopQueuedChildTask(start.id, tellsCaller: false)
+        }
+    }
+
+    @discardableResult
+    func stopQueuedChildTask(_ id: UUID, tellsCaller: Bool) -> Bool {
+        guard store.sessions.contains(where: { $0.id == id }),
+              let first = sessionTools.queue.first(where: { $0.id == id })?.firstMessage,
+              let start = sessionTools.dequeue(id) else { return false }
+        continuations.stoppedByPerson.insert(id)
+        keepUnstartedMessage(first, attachments: [], error: L10n.string("Stopped"), for: id)
+        for text in start.laterMessages { followUps.append(QueuedFollowUp(draft: CodexComposerDraft(text)), to: id) }
+        if tellsCaller {
+            sessionTools.noteQueuedFollowUpFailed(in: id, currentTurnID: nil)
+        } else {
+            sessionTools.clearPendingTurnReport(for: id)
+        }
+        return true
+    }
+
+    func liftStop(of id: UUID) {
+        continuations.stoppedByPerson.remove(id)
+        if sessionTools.releaseReplies(to: id) { sendHeldReplies(to: id) }
+    }
+
     func restoreQueuedSessionToolStarts() {
         for kept in sessionTools.keptQueuedChildren() where !sessionTools.isQueued(kept.id) {
             guard store.sessions.contains(where: { $0.id == kept.id }) else { continue }
@@ -1837,7 +1871,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 await self?.startQueuedChildTask(start)
             })
         }
-        admitQueuedSessionToolStarts()
     }
 
     func sessionToolPlaceReachesPast(folder: URL?, project: Project?, caller: SessionToolCaller,
@@ -2027,6 +2060,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let waits = sessionToolWaitsForPerson(in: taskID)
         refreshAttentionDetail(for: taskID, sessionToolWaits: waits)
         guard let session = store.sessions.first(where: { $0.id == taskID }) else { return }
+        if approvalNotificationIDs[taskID]?[""] == nil { withdrawAnsweredApprovalNotifications(for: taskID) }
         let providerWaits = !NotificationApprovalProjection.pendingRequests(
             harness: session.harness, transcript: transcriptBySessionID[taskID] ?? [],
             codex: codexPresentationBySessionID[taskID]).isEmpty
@@ -2101,6 +2135,13 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             }
             watchForTurnEndReport(of: taskID)
         }
+        for callerID in Set(sessionTools.heldReplies.map(\.callerTaskID)) {
+            if store.sessions.contains(where: { $0.id == callerID }) {
+                sendHeldReplies(to: callerID)
+            } else {
+                sessionTools.forgetReplies(to: callerID)
+            }
+        }
     }
 
     func watchForTurnEndReport(of id: UUID) {
@@ -2143,6 +2184,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return true
         }
         if hasUndeliveredChildReport(for: id) { return true }
+        if sessionTools.nextReply(to: id) != nil, planLimit(for: session) == nil { return true }
         if session.harness == .codex, handlesBySessionID[id] != nil,
            await codexBackgroundTerminals(of: session)?.isEmpty == false {
             return true
@@ -2155,7 +2197,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     private func hasPendingNonPersonFollowUp(_ id: UUID) -> Bool {
-        guard !followUps.isPaused(id), continuations.usageLimitHold(of: id) == nil,
+        guard !followUps.isPaused(id), !continuations.stoppedByPerson.contains(id),
+              continuations.usageLimitHold(of: id) == nil,
               let next = followUps.queue(for: id).first(where: { $0.state == .pending }) else { return false }
         return next.isNotFromPerson
     }
@@ -2197,6 +2240,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     private func consumePendingTurnReportIfSettled(for id: UUID, callerTaskID: UUID) async {
+        sessionTools.forgetReplies(to: callerTaskID, from: id)
         guard let report = sessionTools.pendingTurnReport(for: id),
               report.callerTaskID == callerTaskID,
               let session = store.sessions.first(where: { $0.id == id }),
@@ -2269,10 +2313,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             }
             return "failed"
         }
-        if session.completionState == .interrupted {
-            return continuations.stoppedByPerson.contains(session.id) ? "stopped" : "interrupted"
-        }
-        return "completed"
+        if session.completionState != .completed, continuations.stoppedByPerson.contains(session.id) { return "stopped" }
+        return session.completionState == .interrupted ? "interrupted" : "completed"
     }
 
     func notifyCaller(of id: UUID, hostTaskID: UUID, includesReply: Bool = true) async {
@@ -2282,7 +2324,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             let name = outcome.title.map { "\($0) agent" }
             let body = "Ended (\(outcome.state)). Its id is \(id.uuidString)."
                 + (outcome.answer.map { "\n\n" + $0 } ?? "")
-            _ = await deliverTaskMessage(TaskMessage(senderID: id.uuidString, senderName: name, body: body), to: host)
+            await deliverReply(.init(callerTaskID: host.id, senderID: id, senderName: name, body: body), to: host)
             return
         }
         guard let session = store.sessions.first(where: { $0.id == id }) else { return }
@@ -2297,13 +2339,59 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         let body = "Ended (\(state)). Its id is \(id.uuidString)."
             + (answer.map { "\n\n" + $0 } ?? "")
-        let delivery = await deliverTaskMessage(
-            TaskMessage(senderID: id.uuidString, senderName: session.title, body: body),
-            to: host
-        )
-        if delivery == .delivered || delivery == .steered {
-            await sessionToolNoteParentRead(of: id, byParentID: hostTaskID)
+        await deliverReply(.init(callerTaskID: host.id, senderID: id, senderName: session.title, body: body), to: host)
+    }
+
+    private func deliverReply(_ reply: SessionToolCenter.HeldReply, to caller: SessionRecord) async {
+        guard !continuations.stoppedByPerson.contains(caller.id) else {
+            var kept = reply
+            kept.waitsForPerson = true
+            sessionTools.hold(kept)
+            return
         }
+        guard !waitsToTakeReplies(caller) else {
+            sessionTools.hold(reply)
+            sendHeldReplies(to: caller.id)
+            return
+        }
+        let message = TaskMessage(senderID: reply.senderID.uuidString, senderName: reply.senderName, body: reply.body)
+        let delivery = await deliverTaskMessage(message, to: caller)
+        if delivery == .delivered || delivery == .steered {
+            await sessionToolNoteParentRead(of: reply.senderID, byParentID: caller.id)
+        }
+    }
+
+    func sendHeldReplies(to callerID: UUID) {
+        guard sessionTools.nextReply(to: callerID) != nil, !sessionTools.isSendingReplies(to: callerID) else { return }
+        sessionTools.setReplySender(Task { [weak self] in
+            await self?.sendRepliesWhenTaken(to: callerID)
+            guard !Task.isCancelled else { return }
+            self?.sessionTools.setReplySender(nil, to: callerID)
+        }, to: callerID)
+    }
+
+    private func sendRepliesWhenTaken(to callerID: UUID) async {
+        while !Task.isCancelled, let next = sessionTools.nextReply(to: callerID) {
+            let look = ContinuousClock.now
+            guard let caller = store.sessions.first(where: { $0.id == callerID }) else {
+                sessionTools.forgetReplies(to: callerID)
+                return
+            }
+            if waitsToTakeReplies(caller) {
+                await taskWaits.wait(for: [callerID], since: look, spacing: taskWaitTiming.notificationSpacing,
+                                     fallback: taskWaitTiming.notificationFallback)
+            } else if let reply = sessionTools.takeReply(next.id) {
+                await deliverReply(reply, to: caller)
+            }
+        }
+    }
+
+    private func waitsToTakeReplies(_ caller: SessionRecord) -> Bool {
+        if firstBlocker(of: caller, among: TaskBlocker.turningBackTaskMessages) != nil { return true }
+        if sessionTools.isArchivingSelf(caller.id) || sendRefusal(for: caller) == .heldElsewhere { return true }
+        if sessionTools.isQueued(caller.id) || continuations.usageLimitHold(of: caller.id) != nil
+            || continuations.accountSwitchesAfterTurn[caller.id] != nil || planLimit(for: caller) == nil { return false }
+        return Self.isWorking(caller) || !moveExhaustedTaskIfPossible(caller)
     }
 
     private func personQuotes(_ arguments: JSONValue, caller: SessionToolCaller) -> Result<PersonQuotes, SessionToolError> {

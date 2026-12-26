@@ -32,7 +32,9 @@ enum MailFolderLine: Identifiable, Equatable {
                     lines.append(.labels(account, folded: labelsFolded))
                     if !labelsFolded { lines += labels.map { .folder($0, account, depth: 2 + $0.depth) } }
                 }
-                if folders.isEmpty, let failure = center.failures[account.id] { lines.append(.failure(account, failure.message)) }
+                if folders.isEmpty || account.needsSignIn == true, let failure = center.failures[account.id] {
+                    lines.append(.failure(account, failure.message))
+                }
             }
             return lines + [.gap(account)]
         }

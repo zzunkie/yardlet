@@ -57,6 +57,7 @@ enum MultiHostSidebarProjection {
         var sidebar: RemoteSidebarMirror
         var cachedAt: Date?
         var disclosure = SidebarDisclosure()
+        var selection: WindowItem?
     }
 
     struct Section: Identifiable, Equatable, Sendable {
@@ -186,7 +187,7 @@ enum MultiHostSidebarProjection {
             allGroups: sidebar.groups,
             chats: query.map { TaskNavigationProjection.filteredSessions(sidebar.chats, query: $0) } ?? sidebar.chats,
             allChats: sidebar.chats, splits: [], isFiltering: query != nil, disclosure: remote.disclosure,
-            waiting: isLive ? waiting : [])
+            selection: remote.selection, waiting: isLive ? waiting : [])
         return Section(
             host: host, name: remote.name, os: remote.os, connection: remote.connection, autoConnect: remote.autoConnect,
             isCollapsed: collapsed[host.disclosureKey] ?? (remote.connection == .offline),

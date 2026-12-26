@@ -24,11 +24,12 @@ final class YardletApp: XamlApplication {
         let timeZone = WindowsTimeZone.adopt()
         let left = HostSessionEnvironment.detachFromHostSession(keeping: QABackground.isOn ? ["CLAUDE_CONFIG_DIR"] : [])
         if VelopackStart.isHook(CommandLine.arguments) { VelopackStart.run(appliesWaitingUpdate: false) }
-        let start = WindowsSingleCopy.start(link: WindowsLinkProtocol.link(in: CommandLine.arguments))
-        if start == .handedOver { ExitProcess(0) }
-        if start == .administratorsCopy {
+        let start = WindowsSingleCopy.startAsking(link: WindowsLinkProtocol.link(in: CommandLine.arguments), click: {
+            WindowsNotificationLaunch.isClick(CommandLine.arguments) ? WindowsNotificationLaunch.argumentForAnotherCopy() : nil
+        })
+        if !start.opens {
             if let note = start.note { QAEventLog.append(note) }
-            WindowsSingleCopy.tellOfAdministratorsCopy()
+            if start == .administratorsCopy { WindowsSingleCopy.tellOfAdministratorsCopy() }
             ExitProcess(0)
         }
         VelopackStart.run(appliesWaitingUpdate: start == .only)
@@ -75,6 +76,7 @@ final class YardletApp: XamlApplication {
         let console = WindowsConsole.makeHidden()
         let (windows, updater, tray, links, activeCounter, workActivity, quit) = MainActor.assumeIsolated {
             InterfaceFonts.shared.use(ColorTheme.current().font)
+            AttachmentCheck.redrawsPictures(with: WindowsAttachmentPictures.redraw)
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             PrivateFeedbackContext.installedVersion = updater?.currentVersion
             let attention = WindowsApplicationAttention()
@@ -102,9 +104,13 @@ final class YardletApp: XamlApplication {
                 executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))
             QAEventLog.shared.write(WindowsBrowserRegistration.register(executable: executable))
             let links = WindowsLinkReceiver(open: { [weak model] in model?.bringForwardFromMenuBar() },
-                                            receive: { [weak windows] link in windows?.receive(link) })
+                                            receive: { [weak windows] link in windows?.receive(link) },
+                                            clicked: { [weak model] click in
+                                                Task { await model?.handleNotificationResponse(click) }
+                                            })
             if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { windows.receive(link) }
             directory.startAutoConnect()
+            directory.followNetwork(RemoteHostPlatform.current.watchNetwork)
             attention.front = { [weak windows] in windows?.front?.windowHandle }
             attention.windows = { [weak windows] in windows?.all.map(\.windowHandle) ?? [] }
             attention.onBringForward = { [weak windows] in windows?.front?.cameForward() }
@@ -157,8 +163,12 @@ final class YardletApp: XamlApplication {
                         tray?.remove()
                     },
                     onSleep: { [weak model] asleep in
-                        if asleep { return directory.pauseAutoConnect() }
+                        if asleep {
+                            model?.scheduledTasks.computerSleeps()
+                            return directory.pauseAutoConnect()
+                        }
                         directory.wakeAutoConnect()
+                        model?.scheduledTasks.computerWoke()
                         model?.remoteControl?.computerWoke()
                     },
                     onLock: { WindowsAgentToolService.shared.vault?.lock() },
@@ -167,7 +177,8 @@ final class YardletApp: XamlApplication {
                         model?.remoteControl?.refreshAwake()
                     },
                     onColorsChange: { WindowsTheme.readContrastSoon() },
-                    onTaskbarButton: { [weak attention] in attention?.taskbarButtonCreated() })
+                    onTaskbarButton: { [weak attention] in attention?.taskbarButtonCreated() },
+                    onScaleChange: { [weak attention] in attention?.scaleChanged() })
                 WindowsHeldTitleBar.follow(window.windowHandle)
                 if !IsWindowVisible(handle) { window.goneToTray() }
             }

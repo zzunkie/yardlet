@@ -91,8 +91,8 @@ final class RemoteBrowserPage {
         for field in [input, secret] as [WinUI.Control] { try? AutomationProperties.setName(field, name) }
     }
 
-    func focus() {
-        _ = try? (isSecret ? secret : input as WinUI.Control).focus(.programmatic)
+    func focus(by state: FocusState = .programmatic) {
+        _ = try? (isSecret ? secret : input as WinUI.Control).focus(state)
     }
 
     var isSecret = false {
@@ -208,7 +208,7 @@ extension RemoteBrowserPage {
     private func handlePointer() {
         view.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.view) else { return }
-            self.focus()
+            self.focus(by: .pointer)
             guard point.properties?.isLeftButtonPressed == true else { return }
             args.handled = true
             _ = try? self.view.capturePointer(args.pointer)
@@ -359,7 +359,7 @@ extension RemoteBrowserPage {
     }
 
     func take(_ press: TerminalKeys.Press) -> Bool {
-        guard hasKeyboard, typing.composition == nil || press.key != VK_BACK,
+        guard hasKeyboard, !typing.keeps(press),
               let action = RemotePageKeys.action(for: press, inField: browser.watchedTab?.editableField == true) else { return false }
         finishTyping()
         switch action {
@@ -394,8 +394,8 @@ extension RemoteBrowserPage {
         Task { [weak self] in
             guard let self, self.typing.composition == nil, !self.input.text.isEmpty else { return }
             self.send(self.typing.take(from: self.input.text))
-            self.typing.reset()
             self.input.text = ""
+            self.typing.reset()
         }
     }
 

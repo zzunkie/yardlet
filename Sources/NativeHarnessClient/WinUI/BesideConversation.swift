@@ -62,6 +62,12 @@ final class BesideConversation {
         shown?.pane.setPaused(paused)
     }
 
+    var searched: ConversationTimeline? { shown.map { $0.pane.searched } ?? conversation.timeline }
+
+    func openFind() -> Bool {
+        shown.map { $0.pane.searched?.openFind() ?? false } ?? conversation.openFind()
+    }
+
     private func open(_ detail: TaskSideDetail) {
         guard let owner = conversation.sessionID, shown?.detail != detail || shown?.owner != owner,
               let pane = details.make(detail, in: owner, links: conversation.timeline.links) else { return }

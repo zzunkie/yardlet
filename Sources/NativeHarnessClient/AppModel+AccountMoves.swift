@@ -176,9 +176,12 @@ extension AppModel {
     }
 
     private func moveOrWaitAfterLimit(_ id: UUID, card: UUID, limit: HarnessRateLimit) async {
+        guard !connections.connections(for: .claudeCode).isEmpty, !continuations.stoppedByPerson.contains(id) else { return }
+        let wasArmed = continuations.usageLimitAutoContinue[id] != nil
         await refreshAccountReadings(of: .claudeCode)
+        guard !continuations.stoppedByPerson.contains(id), !wasArmed || continuations.usageLimitAutoContinue[id] != nil else { return }
         guard movesTasksToAccountsWithRoom, let task = store.sessions.first(where: { $0.id == id }),
-              canMoveAutomatically(task), limitCard(of: id)?.id == card,
+              canMoveAutomatically(task), !automaticMoveTargets(for: task).isEmpty, limitCard(of: id)?.id == card,
               continuations.usageLimitAutoContinue[id].map({ $0.armedBy != nil }) ?? true else { return }
         let now = Date()
         let start = accountWithRoom(for: task, now: now)

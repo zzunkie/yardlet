@@ -6,10 +6,11 @@ enum WindowsClipboard {
         case files([URL])
         case png(Data)
         case bitmap(Data)
+        case unsaved([String])
 
         var png: (@Sendable () -> Data?)? {
             switch self {
-            case .files: nil
+            case .files, .unsaved: nil
             case let .png(data): { data }
             case let .bitmap(data): { DeviceIndependentBitmap.png(from: data) }
             }
@@ -18,7 +19,7 @@ enum WindowsClipboard {
 
     @MainActor
     static func attachment(window: UInt64) -> Attachment? {
-        guard OpenClipboard(HWND(bitPattern: UInt(window))) else { return nil }
+        guard open(for: HWND(bitPattern: UInt(window))) else { return nil }
         defer { CloseClipboard() }
         if IsClipboardFormatAvailable(UINT(CF_HDROP)), let handle = GetClipboardData(UINT(CF_HDROP)) {
             let drop = HDROP(OpaquePointer(handle))
@@ -40,12 +41,14 @@ enum WindowsClipboard {
         if IsClipboardFormatAvailable(UINT(CF_DIB)), let dib = bytes(of: GetClipboardData(UINT(CF_DIB))) {
             return .bitmap(dib)
         }
-        return nil
+        let virtual = format(virtualFiles)
+        guard IsClipboardFormatAvailable(virtual) else { return nil }
+        return .unsaved(names(inDescriptors: bytes(of: GetClipboardData(virtual)) ?? Data()))
     }
 
     @MainActor
     static func text(window: UInt64) -> String? {
-        guard OpenClipboard(HWND(bitPattern: UInt(window))) else { return nil }
+        guard open(for: HWND(bitPattern: UInt(window))) else { return nil }
         defer { CloseClipboard() }
         guard let handle = GetClipboardData(UINT(CF_UNICODETEXT)), let locked = GlobalLock(handle) else { return nil }
         defer { GlobalUnlock(handle) }
@@ -54,6 +57,20 @@ enum WindowsClipboard {
         return String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
     }
 
+    @MainActor
+    private static func open(for window: HWND?) -> Bool {
+        succeeds { OpenClipboard(window) }
+    }
+
+    static func succeeds(pause: () -> Void = { Sleep(10) }, _ attempt: () -> Bool) -> Bool {
+        for index in 0..<tries {
+            if index > 0 { pause() }
+            if attempt() { return true }
+        }
+        return false
+    }
+
+    static let tries = 4
     static let concealedName = "ExcludeClipboardContentFromMonitorProcessing"
     static let historyName = "CanIncludeInClipboardHistory"
 

@@ -67,12 +67,13 @@ enum ComposerAttachmentIntake {
         return Array(url.standardizedFileURL.pathComponents.dropLast(2)) == folder
     }
 
-    static func storePastedImage(_ data: Data, fileExtension: String = "png", in directory: URL = pastedImageDirectory) throws -> URL {
+    static func storePastedImage(_ data: Data, name: String = "image", fileExtension: String = "png",
+                                 in directory: URL = pastedImageDirectory) throws -> URL {
         let folder = directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         let privateFolder: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: privateFolder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: privateFolder)
-        let file = folder.appending(path: "image.\(fileExtension)")
+        let file = folder.appending(path: "\(name).\(fileExtension)")
         try StateFile.write(data, to: file, isPrivate: true)
         return file
     }

@@ -291,6 +291,10 @@ final class WindowsBrowserTests: XCTestCase {
         }
         XCTAssertTrue(BrowserPanelCommand.staysInPage(press("B")))
         XCTAssertFalse(BrowserPanelCommand.staysInPage(press("K")))
+        let chosen = WindowsShortcutTable.standard.assigning(.letter("B"), to: .palette, send: .return, replacing: [.toggleSidebar])
+        XCTAssertFalse(BrowserPanelCommand.staysInPage(press("B"), table: chosen))
+        let other = WindowsShortcutTable.standard.assigning(.letter("Q"), to: .palette, send: .return)
+        XCTAssertTrue(BrowserPanelCommand.staysInPage(press("B"), table: other))
     }
 
     func testKeysBesideThePageLeaveTheWindowItsOwn() {

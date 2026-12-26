@@ -87,7 +87,14 @@ public struct PathRules: Equatable, Sendable {
     }
 
     public func path(of url: URL) -> String {
-        let path = url.path(percentEncoded: false)
+        withHost(url.path(percentEncoded: false), of: url)
+    }
+
+    public func shownPath(of url: URL) -> String {
+        withHost(url.path, of: url)
+    }
+
+    private func withHost(_ path: String, of url: URL) -> String {
         guard isWindows, let host = url.host(percentEncoded: false), !host.isEmpty,
               host.lowercased() != "localhost" else { return path }
         return "//" + host + path

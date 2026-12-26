@@ -41,6 +41,10 @@ final class TaskActions {
         session(id).flatMap { source.pullRequest(of: $0) }
     }
 
+    func otherPullRequests(of id: UUID) -> [TaskPullRequest] {
+        session(id).map { source.otherPullRequests(of: $0) } ?? []
+    }
+
     var startsNestedTasks: Bool { model != nil }
 
     var managesWorkspace: Bool { model != nil }
@@ -653,15 +657,7 @@ final class TaskActions {
             confirm: L10n.string("Remove project")) { [weak self] in
             guard let self, let model = self.model, let id = group.project?.id else { return }
             self.log.write("removed project: \(QAEventLog.masked(group.displayName))")
-            model.projects.hide(id)
-            let draft = model.composerDrafts.home
-            if let folder = draft.workspaceURL,
-               draft.projectID.map({ $0 == id }) ?? (group.project?.contains(root: folder) == true) {
-                draft.workspaceURL = nil
-            }
-            if model.store.selectedSession?.workspaceURL == group.workspaceURL {
-                model.store.selectedSessionID = nil
-            }
+            model.removeProject(id)
         }
     }
 

@@ -86,6 +86,19 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(DesktopSidebarWidth.fitting(900, windowWidth: 4000), 520)
     }
 
+    func testTheHoverCardStaysInsideANarrowWindow() {
+        func check(_ rowEnd: Double, in window: Double, left: Double, width: Double, line: UInt = #line) {
+            let place = SidebarHoverCard.place(besideRowEndingAt: rowEnd, windowWidth: window)
+            XCTAssertEqual(place.left, left, line: line)
+            XCTAssertEqual(place.width, width, line: line)
+        }
+        check(232, in: 1_200, left: 236, width: 340)
+        check(439, in: 760, left: 443, width: 309)
+        check(240, in: 507, left: 244, width: 255)
+        check(240, in: 380, left: 152, width: 220)
+        check(240, in: 0, left: 244, width: 340)
+    }
+
     func testAHostSaysUnderItsNameWhyItIsNotConnected() {
         func note(_ connection: DesktopHostConnectionState, autoConnect: Bool = true) -> String? {
             MultiHostSidebarProjection.Section(
@@ -131,6 +144,32 @@ final class WindowsSidebarTests: XCTestCase {
             XCTAssertEqual(project.group.displayName, "Website")
             XCTAssertEqual(project.group.sessions.map(\.id), sessions.map(\.id))
         }
+    }
+
+    func testASearchShowsItsFirstRowsAndTheOpenTask() throws {
+        let sessions = (0..<130).map { session("Login \($0)", minutesAgo: Double($0)) }
+        let groups = [WorkspaceGroup(workspaceURL: folder, sessions: sessions)]
+        let folds = SidebarDisclosureStore(defaults: nil)
+        func section(open: Int? = nil, limited: Bool = true) throws -> SidebarSection {
+            var disclosure = folds.disclosure
+            if limited { disclosure.searchLimit = SidebarDisclosure.foundRowLimit }
+            return try XCTUnwrap(SidebarProjection.layout(
+                visibleGroups: groups, allGroups: groups, splits: [], isFiltering: true, disclosure: disclosure,
+                selection: open.map { .session(sessions[$0].id) }).sections.first)
+        }
+        let first = try section()
+        XCTAssertEqual(first.rows.map(\.title), sessions.prefix(50).map(\.title))
+        XCTAssertEqual(first.hiddenRowCount, 80)
+        XCTAssertEqual(first.allRows.count, 130)
+        XCTAssertEqual(try section(open: 120).rows.last?.title, "Login 120")
+        XCTAssertEqual(try section(open: 120).rows.count, 51)
+        XCTAssertEqual(try section(limited: false).rows.count, 130)
+
+        folds.showMore(SidebarDisclosure.searchKey(first.disclosureKey))
+        XCTAssertEqual(try section().rows.count, 100)
+        XCTAssertEqual(folds.disclosure.limit(for: first.disclosureKey), SidebarDisclosure.codexRowLimit)
+        folds.forgetSearch()
+        XCTAssertEqual(try section().rows.count, 50)
     }
 
     func testTheProjectsTitleGivesWayToChatsAndPinnedTasks() {

@@ -70,8 +70,19 @@ struct TerminalSelection: Equatable {
         return TerminalSelection(Place(row: place.row, column: start)..<Place(row: place.row, column: end), by: .word)
     }
 
-    static func line(_ row: Int, width: Int) -> TerminalSelection {
-        TerminalSelection(Place(row: row, column: 0)..<Place(row: row, column: width), by: .line)
+    static func line(_ row: Int, width: Int, line: (Int) -> BufferLine?) -> TerminalSelection {
+        var first = row, last = row
+        while line(first)?.isWrapped == true, line(first - 1) != nil { first -= 1 }
+        while line(last + 1)?.isWrapped == true { last += 1 }
+        return TerminalSelection(Place(row: first, column: 0)..<Place(row: last, column: width), by: .line)
+    }
+
+    static func edge(at column: Double, in line: BufferLine?, width: Int) -> Int {
+        let cell = min(max(Int(column.rounded(.down)), 0), max(width - 1, 0))
+        guard let line, cell < line.count else { return min(max(Int(column.rounded()), 0), width) }
+        let start = isTrailing(line, cell) ? cell - 1 : cell
+        let count = max(1, Int(line[start].width))
+        return column - Double(start) < Double(count) / 2 ? start : min(start + count, width)
     }
 
     static func scrollStep(y: Double, height: Double, cell: Double, page: Int) -> Int {

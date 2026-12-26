@@ -392,13 +392,13 @@ final class DiffLinesView {
         block.view.pointerPressed.addHandler { [weak self] sender, args in
             guard let self, let args, let place = sender as? UIElement,
                   let point = try? args.getCurrentPoint(place) else { return }
+            _ = try? self.view.focus(.pointer)
             let line = self.line(in: index, y: Double(point.position.y))
             self.pointed = line
             guard let line, point.properties?.isLeftButtonPressed == true,
                   Double(point.position.x) < 2 * self.gutter else { return }
             args.handled = true
             self.choose(line, extending: ComposerKeys.isShiftDown)
-            self.takeKeyboard()
         }
         block.view.contextFlyout = menu
     }

@@ -2,17 +2,22 @@ import Foundation
 
 @MainActor
 final class ConversationArchiveCoordinator {
+    nonisolated static let blockingLimit: TimeInterval = 1
+    nonisolated static let shutdownLimit: Duration = .seconds(2)
+
     let store: any ConversationArchiveStore
     private let streamingDebounce: Duration
+    private let blockingLimit: TimeInterval
     private var enrollmentCache: [UUID: Bool] = [:]
     private var enrollmentEpochs: [UUID: UInt64] = [:]
-    private var probingEnrollment = Set<UUID>()
+    private var probingEnrollment: [UUID: Task<Void, Never>] = [:]
     private var pendingTranscripts: [UUID: PendingTranscriptSync] = [:]
     private var pendingCodexStates: [UUID: PendingCodexSync] = [:]
     private var debounceTasks: [UUID: Task<Void, Never>] = [:]
     private var syncTasks: [UUID: Task<Void, Never>] = [:]
     private var syncTokens: [UUID: UInt64] = [:]
     private let codexDiffTracker = CodexTurnSyncTracker()
+    private let progress = WriteProgress()
 
     private struct PendingTranscriptSync {
         var entries: [TranscriptEntry]
@@ -22,6 +27,56 @@ final class ConversationArchiveCoordinator {
     private struct PendingCodexSync {
         var state: CodexTaskState
         var force: Bool
+    }
+
+    private final class WriteProgress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var identities: [UUID: ConversationArchiveTaskIdentity] = [:]
+        private var enrolled = Set<UUID>()
+        private var missed = Set<UUID>()
+        private var undeleted = Set<UUID>()
+
+        func enroll(_ identity: ConversationArchiveTaskIdentity) {
+            lock.withLock {
+                identities[identity.taskID] = identity
+                enrolled.remove(identity.taskID)
+                undeleted.remove(identity.taskID)
+            }
+        }
+
+        func waitingIdentity(of taskID: UUID) -> ConversationArchiveTaskIdentity? {
+            lock.withLock { enrolled.contains(taskID) ? nil : identities[taskID] }
+        }
+
+        func didEnroll(_ identity: ConversationArchiveTaskIdentity) {
+            lock.withLock { if identities[identity.taskID] == identity { enrolled.insert(identity.taskID) } }
+        }
+
+        func enrollAgain(_ taskID: UUID) -> Bool {
+            lock.withLock { identities[taskID] != nil && enrolled.remove(taskID) != nil }
+        }
+
+        func hasMissed(_ taskID: UUID) -> Bool { lock.withLock { missed.contains(taskID) } }
+        func didMiss(_ taskID: UUID) { lock.withLock { _ = missed.insert(taskID) } }
+        func didWrite(_ taskID: UUID) { lock.withLock { _ = missed.remove(taskID) } }
+
+        func forget(_ taskID: UUID) {
+            lock.withLock {
+                identities.removeValue(forKey: taskID)
+                enrolled.remove(taskID)
+                missed.remove(taskID)
+            }
+        }
+
+        var waitingDeletions: Set<UUID> { lock.withLock { undeleted } }
+        func didDelete(_ taskID: UUID) { lock.withLock { _ = undeleted.remove(taskID) } }
+        func didNotDelete(_ taskID: UUID) {
+            lock.withLock { if identities[taskID] == nil { undeleted.insert(taskID) } }
+        }
+    }
+
+    private enum WriteOutcome {
+        case nothing, written, unknownTask
     }
 
     private actor CodexTurnSyncTracker {
@@ -103,25 +158,25 @@ final class ConversationArchiveCoordinator {
 
     init(
         store: any ConversationArchiveStore = SQLiteConversationArchiveStore(inMemory: true),
-        streamingDebounce: Duration = .seconds(1)
+        streamingDebounce: Duration = .seconds(1),
+        blockingLimit: TimeInterval = ConversationArchiveCoordinator.blockingLimit
     ) {
         self.store = store
         self.streamingDebounce = streamingDebounce
+        self.blockingLimit = blockingLimit
     }
 
     func enroll(_ identity: ConversationArchiveTaskIdentity) {
         let taskID = identity.taskID
         enrollmentEpochs[taskID, default: 0] &+= 1
         enrollmentCache[taskID] = true
-        probingEnrollment.remove(taskID)
-        let store = self.store
-        enqueue(for: taskID) {
-            try? await store.enrollTask(identity)
-        }
+        probingEnrollment.removeValue(forKey: taskID)
+        progress.enroll(identity)
+        enqueueWrite(for: taskID) { _ in .nothing }
     }
 
     func isKnownEnrolled(_ taskID: UUID) -> Bool {
-        enrollmentCache[taskID] == true
+        enrollmentCache[taskID] == true && progress.waitingIdentity(of: taskID) == nil
     }
 
     func syncTranscript(
@@ -178,27 +233,18 @@ final class ConversationArchiveCoordinator {
     ) {
         if enrollmentCache[taskID] == false { return }
         flushPending(for: taskID)
-        let knownEnrolled = enrollmentCache[taskID] == true
-        let epoch = enrollmentEpochs[taskID, default: 0]
         let store = self.store
         let tracker = self.codexDiffTracker
         let now = Date()
-        enqueue(for: taskID) { [weak self] in
-            if !knownEnrolled {
-                let enrolled = (try? await store.isTaskEnrolled(taskID)) ?? false
-                await MainActor.run {
-                    guard let self, self.enrollmentEpochs[taskID, default: 0] == epoch else { return }
-                    self.enrollmentCache[taskID] = enrolled
-                }
-                guard enrolled else { return }
-            }
+        enqueueWrite(for: taskID) { _ in
             await tracker.reset(taskID: taskID)
-            try? await store.recordRevision(
+            try await store.recordRevision(
                 taskID: taskID,
                 revision: revision,
                 timestamp: now,
                 rewoundToKey: rewoundToKey
             )
+            return .nothing
         }
     }
 
@@ -206,14 +252,16 @@ final class ConversationArchiveCoordinator {
         debounceTasks.removeValue(forKey: taskID)?.cancel()
         pendingTranscripts.removeValue(forKey: taskID)
         pendingCodexStates.removeValue(forKey: taskID)
-        probingEnrollment.remove(taskID)
+        probingEnrollment.removeValue(forKey: taskID)
         enrollmentEpochs[taskID, default: 0] &+= 1
         enrollmentCache[taskID] = false
         let store = self.store
         let tracker = self.codexDiffTracker
+        let progress = self.progress
+        progress.forget(taskID)
         enqueue(for: taskID) {
             await tracker.reset(taskID: taskID)
-            try? await store.deleteTask(taskID)
+            do { try await store.deleteTask(taskID) } catch { progress.didNotDelete(taskID) }
         }
     }
 
@@ -238,38 +286,71 @@ final class ConversationArchiveCoordinator {
     }
 
     func flush() {
-        flushAllPending()
-        store.flush()
+        writePending()
+        let writes = Array(syncTasks.values)
+        guard !writes.isEmpty else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            for write in writes { await write.value }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + blockingLimit)
     }
 
     func flushed() async {
         while true {
             flushAllPending()
-            let pending = Array(syncTasks.values)
-            if pending.isEmpty { break }
-            for task in pending { await task.value }
+            let pending = syncTasks, tokens = syncTokens, probes = Array(probingEnrollment.values)
+            if pending.isEmpty, probes.isEmpty { break }
+            for (taskID, task) in pending {
+                await task.value
+                finishSync(for: taskID, token: tokens[taskID])
+            }
+            for probe in probes { await probe.value }
         }
         await store.flushed()
     }
 
+    func close(within limit: Duration) async {
+        writePending()
+        let writes = Array(syncTasks.values)
+        let store = self.store
+        let (waiting, end) = AsyncStream<Void>.makeStream()
+        Task.detached(priority: .userInitiated) {
+            for write in writes { await write.value }
+            await store.close()
+            end.finish()
+        }
+        let timer = Task.detached {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        for await _ in waiting {}
+        timer.cancel()
+    }
+
+    func writePending() {
+        for id in Set(pendingTranscripts.keys).union(pendingCodexStates.keys) where enrollmentCache[id] != false {
+            flushPending(for: id)
+        }
+    }
+
     private func probePersistedEnrollmentIfNeeded(for taskID: UUID) {
-        guard probingEnrollment.insert(taskID).inserted else { return }
+        guard probingEnrollment[taskID] == nil else { return }
         let epoch = enrollmentEpochs[taskID, default: 0]
         let store = self.store
-        enqueue(for: taskID) { [weak self] in
-            let enrolled = (try? await store.isTaskEnrolled(taskID)) ?? false
-            await MainActor.run {
-                guard let self else { return }
-                self.probingEnrollment.remove(taskID)
-                guard self.enrollmentEpochs[taskID, default: 0] == epoch else { return }
-                self.enrollmentCache[taskID] = enrolled
-                if enrolled {
-                    self.flushPending(for: taskID)
-                } else {
-                    self.debounceTasks.removeValue(forKey: taskID)?.cancel()
-                    self.pendingTranscripts.removeValue(forKey: taskID)
-                    self.pendingCodexStates.removeValue(forKey: taskID)
-                }
+        probingEnrollment[taskID] = Task(priority: .utility) { [weak self] in
+            let answer = try? await store.isTaskEnrolled(taskID)
+            guard let self, self.enrollmentEpochs[taskID, default: 0] == epoch else { return }
+            self.probingEnrollment.removeValue(forKey: taskID)
+            guard let enrolled = answer else { return }
+            self.enrollmentCache[taskID] = enrolled
+            if enrolled {
+                self.flushPending(for: taskID)
+            } else {
+                self.debounceTasks.removeValue(forKey: taskID)?.cancel()
+                self.pendingTranscripts.removeValue(forKey: taskID)
+                self.pendingCodexStates.removeValue(forKey: taskID)
             }
         }
     }
@@ -325,35 +406,24 @@ final class ConversationArchiveCoordinator {
     private func dispatchTranscript(_ pending: PendingTranscriptSync, for taskID: UUID) {
         let entries = pending.entries
         let change = pending.change
-        let slice: [TranscriptEntry]
-        let anchorKey: String?
-        let droppedFromHead: Int
-        let isFullSnapshot: Bool
-
-        if let change, change != .unknown, change.kept > 0, change.kept <= entries.count {
-            slice = Array(entries[change.kept...])
-            anchorKey = entries[change.kept - 1].id.uuidString
-            droppedFromHead = change.dropped
-            isFullSnapshot = false
-        } else {
-            slice = entries
-            anchorKey = nil
-            droppedFromHead = change?.dropped ?? 0
-            isFullSnapshot = true
-        }
+        let droppedFromHead = change?.dropped ?? 0
+        var alreadyKept = 0
+        if let change, change != .unknown, change.kept > 0, change.kept <= entries.count { alreadyKept = change.kept }
 
         let store = self.store
         let now = Date()
-        enqueue(for: taskID) {
-            let records = ConversationArchiveProjection.records(from: slice)
-            _ = try? await store.syncItems(
+        enqueueWrite(for: taskID) { [alreadyKept] isWhole in
+            let kept = isWhole ? 0 : alreadyKept
+            let records = ConversationArchiveProjection.records(from: Array(entries[kept...]))
+            let result = try await store.syncItems(
                 taskID: taskID,
                 items: records,
-                anchorKey: anchorKey,
+                anchorKey: kept > 0 ? entries[kept - 1].id.uuidString : nil,
                 droppedFromHead: droppedFromHead,
-                isFullSnapshot: isFullSnapshot,
+                isFullSnapshot: kept == 0,
                 timestamp: now
             )
+            return result.isEmpty && !records.isEmpty ? .unknownTask : .written
         }
     }
 
@@ -363,9 +433,11 @@ final class ConversationArchiveCoordinator {
         let store = self.store
         let tracker = self.codexDiffTracker
         let now = Date()
-        enqueue(for: taskID) {
-            guard let batch = await tracker.buildSyncBatch(for: taskID, state: state, force: force) else { return }
-            _ = try? await store.syncItems(
+        enqueueWrite(for: taskID) { isWhole in
+            guard let batch = await tracker.buildSyncBatch(for: taskID, state: state, force: force || isWhole) else {
+                return .nothing
+            }
+            let result = try await store.syncItems(
                 taskID: taskID,
                 items: batch.records,
                 anchorKey: batch.anchorKey,
@@ -373,6 +445,36 @@ final class ConversationArchiveCoordinator {
                 isFullSnapshot: batch.isFullSnapshot,
                 timestamp: now
             )
+            return result.isEmpty && !batch.records.isEmpty ? .unknownTask : .written
+        }
+    }
+
+    private func enqueueWrite(for taskID: UUID, _ write: @escaping @Sendable (_ isWhole: Bool) async throws -> WriteOutcome) {
+        let store = self.store
+        let tracker = self.codexDiffTracker
+        let progress = self.progress
+        enqueue(for: taskID) {
+            do {
+                if let identity = progress.waitingIdentity(of: taskID) {
+                    try await store.enrollTask(identity)
+                    progress.didEnroll(identity)
+                }
+                var outcome = try await write(progress.hasMissed(taskID))
+                if case .unknownTask = outcome, progress.enrollAgain(taskID), let identity = progress.waitingIdentity(of: taskID) {
+                    try await store.enrollTask(identity)
+                    progress.didEnroll(identity)
+                    outcome = try await write(true)
+                }
+                if case .written = outcome { progress.didWrite(taskID) }
+            } catch {
+                progress.didMiss(taskID)
+                await tracker.reset(taskID: taskID)
+                return
+            }
+            for deleted in progress.waitingDeletions {
+                do { try await store.deleteTask(deleted) } catch { return }
+                progress.didDelete(deleted)
+            }
         }
     }
 
@@ -380,15 +482,20 @@ final class ConversationArchiveCoordinator {
         let previous = syncTasks[taskID]
         let token = syncTokens[taskID, default: 0] &+ 1
         syncTokens[taskID] = token
-        let task = Task(priority: .utility) { [weak self] in
+        let task = Task.detached(priority: .utility) {
             if let previous { await previous.value }
             await work()
-            await MainActor.run {
-                guard let self, self.syncTokens[taskID] == token else { return }
-                self.syncTasks.removeValue(forKey: taskID)
-            }
         }
         syncTasks[taskID] = task
+        Task { [weak self] in
+            await task.value
+            self?.finishSync(for: taskID, token: token)
+        }
+    }
+
+    private func finishSync(for taskID: UUID, token: UInt64?) {
+        guard syncTokens[taskID] == token else { return }
+        syncTasks.removeValue(forKey: taskID)
     }
 
     private static func changedSliceHasInFlightEntries(_ entries: [TranscriptEntry], change: TranscriptChange?) -> Bool {

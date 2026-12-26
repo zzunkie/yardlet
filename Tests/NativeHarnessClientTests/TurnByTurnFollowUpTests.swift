@@ -69,6 +69,25 @@ import XCTest
         XCTAssertEqual(userLines(model, task), ["Build the site", "Then deploy it", "And post the link"])
     }
 
+    func testTwoAnswersToOneApprovalReachTheRuntimeOnceWithoutAnError() async throws {
+        let (adapter, _, model, task) = try await makeFixture("Answers")
+        await model.send(HarnessUserInput(text: "Build the site"), to: task)
+        await adapter.emit(.permissionRequested(
+            PermissionRequest(id: "ask", title: "Run", detail: nil, command: "make site")))
+        try await waitUntil { model.transcriptBySessionID[task.id]?.permissionState(of: "ask") == .pending }
+
+        async let here = model.respond(to: "ask", decision: .allow, in: task)
+        async let elsewhere = model.respond(to: "ask", decision: .deny, in: task)
+        let first = await [here, elsewhere]
+        XCTAssertEqual(first.filter { $0 }.count, 1)
+        let late = await model.respond(to: "ask", decision: .deny, in: task)
+        XCTAssertFalse(late)
+        let answers = await adapter.answers
+        XCTAssertEqual(answers.count, 1)
+        XCTAssertNil(model.errorBySessionID[task.id])
+        XCTAssertNotEqual(model.transcriptBySessionID[task.id]?.permissionState(of: "ask"), .pending)
+    }
+
     func testStopAndSendInterruptsTurnMovesChosenItemFirstAndStartsItWhenReady() async throws {
         let (adapter, _, model, task) = try await makeFixture("StopAndSend")
 
@@ -156,6 +175,49 @@ import XCTest
         XCTAssertEqual(sent, ["Initial", "First queued"])
     }
 
+    func testAMessageArrivingWhileATurnStartsWaitsForItInEitherOrder() async throws {
+        for reportFirst in [false, true] {
+            let (adapter, _, model, task) = try await makeFixture("StartTogether\(reportFirst)")
+            let report = TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Report")
+            let sendReport = { @MainActor in _ = await model.deliverTaskMessage(report, to: task) }
+            let sendPersons = { @MainActor in await model.sendPersonsMessage(HarnessUserInput(text: "Question"), to: task) }
+
+            await adapter.holdSends()
+            let first = Task { if reportFirst { await sendReport() } else { await sendPersons() } }
+            try await waitUntil { await adapter.starts == 1 }
+            if reportFirst { await sendPersons() } else { await sendReport() }
+            XCTAssertEqual(model.followUps.queue(for: task.id).count, 1)
+            await adapter.releaseSends()
+            await first.value
+
+            let sent = await adapter.sent
+            XCTAssertEqual(sent.count, 1)
+            XCTAssertEqual(sent.first?.contains(reportFirst ? "Report" : "Question"), true)
+            XCTAssertNil(model.errorBySessionID[task.id])
+            XCTAssertFalse(model.followUps.isTurnStarting(task.id))
+
+            await adapter.emit(.turnCompleted)
+            await adapter.emit(.sessionStatusChanged(.ready))
+            try await waitUntil { await adapter.sent.count == 2 }
+            let last = await adapter.sent.last
+            XCTAssertEqual(last?.contains(reportFirst ? "Question" : "Report"), true)
+            try await waitUntil { model.followUps.queue(for: task.id).isEmpty }
+        }
+    }
+
+    func testAMessageHeldByAStartThatFailsIsSentByItself() async throws {
+        let (adapter, _, model, task) = try await makeFixture("StartFails")
+        await adapter.holdSends()
+        let first = Task { await model.sendPersonsMessage(HarnessUserInput(text: "First"), to: task) }
+        try await waitUntil { await adapter.starts == 1 }
+        await model.sendPersonsMessage(HarnessUserInput(text: "Second"), to: task, fromRemote: true)
+        await adapter.failNextSend()
+        await adapter.releaseSends()
+        await first.value
+        try await waitUntil { await adapter.sent == ["Second"] }
+        try await waitUntil { model.followUps.queue(for: task.id).isEmpty && !model.followUps.isTurnStarting(task.id) }
+    }
+
     private func userLines(_ model: AppModel, _ task: SessionRecord) -> [String] {
         (model.transcriptBySessionID[task.id] ?? []).compactMap { entry in
             if case let .user(text, _) = entry.content { return text }
@@ -169,6 +231,11 @@ private actor TurnRecordingAdapter: HarnessAdapter {
     private let emitReadyOnInterrupt: Bool
     private let suspendInterrupt: Bool
     private var interruptGate: CheckedContinuation<Void, Never>?
+    private var sendGate: CheckedContinuation<Void, Never>?
+    private var holdsSends = false
+    private var failsNextSend = false
+    private(set) var starts = 0
+    private(set) var answers: [PermissionDecision] = []
     private(set) var sent: [String] = []
     private(set) var interrupts = 0
     private var session: HarnessSessionHandle?
@@ -183,6 +250,16 @@ private actor TurnRecordingAdapter: HarnessAdapter {
     func resumeInterrupt() {
         interruptGate?.resume()
         interruptGate = nil
+    }
+
+    func holdSends() { holdsSends = true }
+
+    func failNextSend() { failsNextSend = true }
+
+    func releaseSends() {
+        holdsSends = false
+        sendGate?.resume()
+        sendGate = nil
     }
 
     func probeRuntime() async throws -> HarnessRuntimeDescriptor {
@@ -204,7 +281,16 @@ private actor TurnRecordingAdapter: HarnessAdapter {
                                                             initialPrompt: nil))
     }
 
-    func send(_ prompt: String, to session: HarnessSessionHandle) async throws { sent.append(prompt) }
+    func send(_ prompt: String, to session: HarnessSessionHandle) async throws {
+        starts += 1
+        if holdsSends { await withCheckedContinuation { sendGate = $0 } }
+        if failsNextSend {
+            failsNextSend = false
+            throw HarnessAdapterError.capabilityUnavailable("The turn did not start")
+        }
+        sent.append(prompt)
+    }
+
     func interrupt(_ session: HarnessSessionHandle) async throws {
         interrupts += 1
         if suspendInterrupt {
@@ -216,7 +302,10 @@ private actor TurnRecordingAdapter: HarnessAdapter {
         }
     }
     func respond(to permissionRequestID: String, decision: PermissionDecision,
-                 in session: HarnessSessionHandle) async throws {}
+                 in session: HarnessSessionHandle) async throws {
+        answers.append(decision)
+        await Task.yield()
+    }
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
         let stream = AsyncStream<HarnessEventEnvelope>.makeStream()

@@ -7,6 +7,7 @@ actor TaskWorktreeService {
     private let checkoutTimeout: Duration
     private let environment: [String: String]
     private let outputLimit = 1024 * 1024
+    private var namesBeingMade: Set<String> = []
 
     init(
         layout: TaskWorktreeLayout = .live(),
@@ -35,69 +36,126 @@ actor TaskWorktreeService {
         return refusal == .notARepository ? TaskWorktreeError.notARepository : refusal
     }
 
-    private func makeWorktree(from folder: URL, prompt: String) async throws -> TaskWorktree {
+    private struct Place {
+        let prefix: String
+        let toplevel: URL
+        let commonDirectory: URL
+        let repositoryFolder: String
+    }
+
+    private func place(of folder: URL) async throws -> Place {
         let location = try await run(["rev-parse", "--show-prefix", "--path-format=absolute",
                                       "--show-toplevel", "--git-common-dir"], in: folder)
         guard location.status == 0 else { throw Self.refusal(location.errorText) }
         let lines = location.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard lines.count >= 3, !lines[1].isEmpty, !lines[2].isEmpty else { throw TaskWorktreeError.notARepository }
-        let prefix = lines[0]
         let toplevel = URL(filePath: lines[1], directoryHint: .isDirectory)
         let commonDirectory = URL(filePath: lines[2], directoryHint: .isDirectory)
+        let repository = commonDirectory.lastPathComponent == ".git"
+            ? commonDirectory.deletingLastPathComponent()
+            : toplevel
+        return Place(prefix: lines[0], toplevel: toplevel, commonDirectory: commonDirectory,
+                     repositoryFolder: TaskWorktreeNaming.slug(from: repository.lastPathComponent, fallback: "repository"))
+    }
 
+    func repository(ofWorktree workspaceURL: URL, branch: String?, among folders: [URL]) async -> URL? {
+        guard let branch, let folder = layout.worktreeURL(containing: workspaceURL)?.deletingLastPathComponent() else {
+            return nil
+        }
+        var found: [String: URL] = [:]
+        for candidate in folders {
+            guard let place = try? await place(of: candidate),
+                  Project.isSamePath(layout.rootURL.appending(path: place.repositoryFolder), folder),
+                  (try? await branchExists(branch, in: place.toplevel)) == true else { continue }
+            let repository = Self.comparablePath(place.commonDirectory)
+            if found[repository] == nil { found[repository] = place.toplevel }
+        }
+        return found.count == 1 ? found.values.first : nil
+    }
+
+    private func makeWorktree(from folder: URL, prompt: String) async throws -> TaskWorktree {
+        let place = try await place(of: folder)
+        let toplevel = place.toplevel
         let head = try await run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: toplevel)
         let baseCommit = firstLine(head.text)
         guard head.status == 0, !baseCommit.isEmpty else { throw TaskWorktreeError.noCommits }
 
-        let repository = commonDirectory.lastPathComponent == ".git"
-            ? commonDirectory.deletingLastPathComponent()
-            : toplevel
-        let repositoryFolder = TaskWorktreeNaming.slug(from: repository.lastPathComponent, fallback: "repository")
         let branches = try await run(["for-each-ref", "--format=%(refname)", "refs/heads/"], in: toplevel)
         try check(branches)
         let existingBranches = Set(branches.text.split(separator: "\n").map(String.init))
         let registered = try await registeredWorktreePaths(in: toplevel)
         let slug = TaskWorktreeNaming.slug(from: prompt)
-        guard let name = TaskWorktreeNaming.candidates(for: slug).first(where: { name in
-            let url = layout.worktreeURL(repositoryFolder: repositoryFolder, name: name)
-            return !existingBranches.contains("refs/heads/" + TaskWorktreeLayout.branchPrefix + name)
-                && !FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
-                && !registered.contains(Self.comparablePath(url))
-        }) else {
-            throw TaskWorktreeError.gitFailed(L10n.string("Every worktree name for this task is already taken."))
+        for name in TaskWorktreeNaming.candidates(for: slug) {
+            let worktreeURL = layout.worktreeURL(repositoryFolder: place.repositoryFolder, name: name)
+            let branch = TaskWorktreeLayout.branchPrefix + name
+            let key = Self.comparablePath(worktreeURL)
+            guard !existingBranches.contains("refs/heads/" + branch), registered[key] == nil,
+                  !namesBeingMade.contains(key), try makeOwnFolder(worktreeURL) else { continue }
+            namesBeingMade.insert(key)
+            defer { namesBeingMade.remove(key) }
+            do {
+                guard try await makeOwnBranch(branch, at: baseCommit, in: place.toplevel) else {
+                    removeOwnEmptyFolder(worktreeURL)
+                    continue
+                }
+            } catch {
+                removeOwnEmptyFolder(worktreeURL)
+                throw error
+            }
+            do {
+                return try await checkOut(branch, baseCommit: baseCommit, into: worktreeURL, of: place, folder: folder)
+            } catch {
+                await Task {
+                    await discardCreated(worktreeURL: worktreeURL, branch: branch, baseCommit: baseCommit, in: place.toplevel)
+                }.value
+                throw error
+            }
         }
-        let worktreeURL = layout.worktreeURL(repositoryFolder: repositoryFolder, name: name)
-        let branch = TaskWorktreeLayout.branchPrefix + name
+        throw TaskWorktreeError.gitFailed(L10n.string("Every worktree name for this task is already taken."))
+    }
+
+    private func makeOwnFolder(_ worktreeURL: URL) throws -> Bool {
+        guard !FileManager.default.fileExists(atPath: worktreeURL.path(percentEncoded: false)) else { return false }
         do {
             try prepareFolder(for: worktreeURL)
+            try FileManager.default.createDirectory(at: worktreeURL, withIntermediateDirectories: false)
+            return true
         } catch {
+            if FileManager.default.fileExists(atPath: worktreeURL.path(percentEncoded: false)) { return false }
             throw TaskWorktreeError.gitFailed(error.localizedDescription)
         }
+    }
 
-        do {
-            let added = try await run(
-                Self.withoutLargeFileFilter + ["worktree", "add", "-b", branch, Self.argument(worktreeURL), baseCommit],
-                in: toplevel, timeout: checkoutTimeout
-            )
-            try check(added)
-        } catch {
-            await discardCreated(worktreeURL: worktreeURL, branch: branch, baseCommit: baseCommit, in: toplevel)
-            throw error
-        }
+    private func makeOwnBranch(_ branch: String, at baseCommit: String, in repository: URL) async throws -> Bool {
+        let made = try await Task {
+            try await run(["update-ref", "-m", "branch: Created from " + baseCommit, "refs/heads/" + branch, baseCommit,
+                           String(repeating: "0", count: baseCommit.count)], in: repository)
+        }.value
+        if made.status == 0 { return true }
+        if try await branchExists(branch, in: repository) { return false }
+        try check(made)
+        return false
+    }
 
-        let workspaceURL = prefix.isEmpty
+    private func removeOwnEmptyFolder(_ worktreeURL: URL) {
+        _ = FileLinks.removeEmptyFolder(at: Self.argument(worktreeURL))
+        removeEmptyRepositoryFolder(of: worktreeURL)
+    }
+
+    private func checkOut(_ branch: String, baseCommit: String, into worktreeURL: URL, of place: Place,
+                          folder: URL) async throws -> TaskWorktree {
+        try check(try await run(Self.withoutLargeFileFilter + ["worktree", "add", Self.argument(worktreeURL), branch],
+                                in: place.toplevel, timeout: checkoutTimeout))
+        let workspaceURL = place.prefix.isEmpty
             ? worktreeURL
-            : worktreeURL.appending(path: prefix, directoryHint: .isDirectory)
+            : worktreeURL.appending(path: place.prefix, directoryHint: .isDirectory)
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: workspaceURL.path(percentEncoded: false), isDirectory: &isDirectory),
-              isDirectory.boolValue else {
-            await discardCreated(worktreeURL: worktreeURL, branch: branch, baseCommit: baseCommit, in: toplevel)
-            throw TaskWorktreeError.missingFolder(folder.lastPathComponent)
-        }
+              isDirectory.boolValue else { throw TaskWorktreeError.missingFolder(folder.lastPathComponent) }
         return TaskWorktree(
             workspaceURL: URL(filePath: ProjectSidebarPresentation.normalizedPath(for: workspaceURL)),
             worktreeURL: URL(filePath: ProjectSidebarPresentation.normalizedPath(for: worktreeURL)),
-            sourceURL: toplevel,
+            sourceURL: place.toplevel,
             branch: branch,
             baseCommit: baseCommit,
             largeFilesLeftAsPointers: await fillLargeFiles(in: worktreeURL)
@@ -128,14 +186,31 @@ actor TaskWorktreeService {
     }
 
     private func discardCreated(worktreeURL: URL, branch: String, baseCommit: String, in repository: URL) async {
-        let path = Self.argument(worktreeURL)
-        _ = try? await run(["worktree", "remove", "--force", path], in: repository)
-        var gitIsDirectory: ObjCBool = false
-        let hasWorktreeGitFile = FileManager.default.fileExists(atPath: path + "/.git", isDirectory: &gitIsDirectory)
-            && !gitIsDirectory.boolValue
-        if hasWorktreeGitFile || Self.isEmptyFolder(path) { try? FileManager.default.removeItem(at: worktreeURL) }
+        if await isCheckedOut(branch, at: worktreeURL, in: repository) {
+            _ = try? await run(["worktree", "remove", "--force", "--force", Self.argument(worktreeURL)],
+                               in: repository, timeout: checkoutTimeout)
+            try? FileManager.default.removeItem(at: worktreeURL)
+        } else {
+            _ = FileLinks.removeEmptyFolder(at: Self.argument(worktreeURL))
+        }
         _ = try? await run(["update-ref", "-d", "refs/heads/" + branch, baseCommit], in: repository)
         removeEmptyRepositoryFolder(of: worktreeURL)
+    }
+
+    private func isCheckedOut(_ branch: String, at worktreeURL: URL, in repository: URL) async -> Bool {
+        guard let list = try? await run(["worktree", "list", "--porcelain"], in: repository), list.status == 0 else {
+            return false
+        }
+        let own = Self.comparablePath(worktreeURL)
+        var current: String?
+        for line in list.text.split(separator: "\n") {
+            if line.hasPrefix("worktree ") {
+                current = Self.comparablePath(URL(filePath: String(line.dropFirst("worktree ".count))))
+            } else if line == "branch refs/heads/" + branch {
+                return current == own
+            }
+        }
+        return false
     }
 
     func cleanUp(workspaceURL: URL, recordedBranch: String?) async -> TaskWorktreeCleanup {
@@ -202,8 +277,8 @@ actor TaskWorktreeService {
             let add = Self.withoutLargeFileFilter + ["worktree", "add", path, branch]
             var added = try await run(add, in: repositoryURL, timeout: checkoutTimeout)
             if added.status != 0,
-               try await registeredWorktreePaths(in: repositoryURL).contains(Self.comparablePath(worktreeURL)) {
-                _ = try await run(["worktree", "remove", path], in: repositoryURL)
+               let registered = try await registeredWorktreePaths(in: repositoryURL)[Self.comparablePath(worktreeURL)] {
+                _ = try await run(["worktree", "remove", registered], in: repositoryURL)
                 added = try await run(add, in: repositoryURL, timeout: checkoutTimeout)
             }
             guard added.status == 0 else {
@@ -237,7 +312,7 @@ actor TaskWorktreeService {
               !hasGit || !gitIsDirectory.boolValue else { return false }
         do {
             guard try await commonDirectory(ofLinked: worktreeURL) == nil else { return false }
-            return try await !registeredWorktreePaths(in: repositoryURL).contains(Self.comparablePath(worktreeURL))
+            return try await registeredWorktreePaths(in: repositoryURL)[Self.comparablePath(worktreeURL)] == nil
         } catch {
             return false
         }
@@ -336,14 +411,14 @@ actor TaskWorktreeService {
         return true
     }
 
-    private func registeredWorktreePaths(in directory: URL) async throws -> Set<String> {
+    private func registeredWorktreePaths(in directory: URL) async throws -> [String: String] {
         let result = try await run(["worktree", "list", "--porcelain"], in: directory)
         try check(result)
-        return Set(result.text.split(separator: "\n").compactMap { line in
-            line.hasPrefix("worktree ")
-                ? Self.comparablePath(URL(filePath: String(line.dropFirst("worktree ".count))))
-                : nil
-        })
+        return Dictionary(result.text.split(separator: "\n").compactMap { line in
+            guard line.hasPrefix("worktree ") else { return nil }
+            let path = String(line.dropFirst("worktree ".count))
+            return (Self.comparablePath(URL(filePath: path)), path)
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func prepareFolder(for worktreeURL: URL) throws {
@@ -361,7 +436,8 @@ actor TaskWorktreeService {
         guard Self.comparablePath(folder.deletingLastPathComponent()) == Self.comparablePath(layout.rootURL),
               let contents = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)),
               contents.allSatisfy({ $0 == ".DS_Store" }) else { return }
-        try? FileManager.default.removeItem(at: folder)
+        for name in contents { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+        _ = FileLinks.removeEmptyFolder(at: Self.argument(folder))
     }
 
     private static func argument(_ url: URL) -> String {
@@ -377,7 +453,7 @@ actor TaskWorktreeService {
         }
         var resolved = existing.path(percentEncoded: false)
         if let real = CanonicalPath.resolve(resolved) { resolved = real }
-        return ([resolved == "/" ? "" : resolved] + missing).joined(separator: "/")
+        return PathRules.current.key(([resolved == "/" ? "" : resolved] + missing).joined(separator: "/"))
     }
 
     private struct Output {
@@ -433,7 +509,7 @@ actor TaskWorktreeService {
         process.arguments = ["-c", "core.hooksPath=/dev/null"] + arguments
         process.environment = GitExecutableLocator.environment(
             for: executableURL,
-            overrides: ["GIT_PAGER": "cat", "PAGER": "cat", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"]
+            overrides: ["GIT_PAGER": "cat", "PAGER": "cat"]
         ).merging(environment) { _, new in new }
         process.standardInput = FileHandle.childNullDevice()
         process.standardOutput = outputHandle

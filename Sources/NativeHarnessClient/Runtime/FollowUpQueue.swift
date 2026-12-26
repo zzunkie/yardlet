@@ -138,6 +138,12 @@ extension QueuedFollowUp: Equatable {
 
 typealias CodexQueuedSubmission = QueuedFollowUp
 
+struct OutgoingMessage: Codable, Equatable, Sendable {
+    let item: QueuedFollowUp
+    var handedAt: Date? = nil
+    var joinsRunningTurn = false
+}
+
 protocol CodexQueueRepository {
     func load(for sessionID: UUID) -> [QueuedFollowUp]
     func save(_ queue: [QueuedFollowUp], for sessionID: UUID)
@@ -146,6 +152,15 @@ protocol CodexQueueRepository {
     func setPaused(_ paused: Bool, for sessionID: UUID)
     func loadShellDeliveries(for sessionID: UUID) -> [ClaudeShellDelivery]
     func saveShellDeliveries(_ deliveries: [ClaudeShellDelivery], for sessionID: UUID)
+    func loadOutgoing(for sessionID: UUID) -> [OutgoingMessage]
+    func saveOutgoing(_ messages: [OutgoingMessage], for sessionID: UUID)
+    @MainActor func settle() async
+}
+
+extension CodexQueueRepository {
+    func loadOutgoing(for sessionID: UUID) -> [OutgoingMessage] { [] }
+    func saveOutgoing(_ messages: [OutgoingMessage], for sessionID: UUID) {}
+    @MainActor func settle() async {}
 }
 
 struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
@@ -200,6 +215,36 @@ struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
         }
     }
 
+    func loadOutgoing(for sessionID: UUID) -> [OutgoingMessage] {
+        guard let data = defaults.data(forKey: outgoingKey(for: sessionID)) else { return [] }
+        return (try? JSONDecoder().decode([OutgoingMessage].self, from: data)) ?? []
+    }
+
+    func saveOutgoing(_ messages: [OutgoingMessage], for sessionID: UUID) {
+        change(outgoingKey(for: sessionID)) { defaults, key in
+            guard !messages.isEmpty, let data = try? JSONEncoder().encode(messages) else {
+                defaults.removeObject(forKey: key)
+                return
+            }
+            defaults.set(data, forKey: key)
+        }
+    }
+
+    @MainActor
+    func settle() async {
+        await StateFileWriter.shared.flushed()
+#if os(Windows)
+        guard let preferences = defaults as? WindowsPreferences else { return }
+        nonisolated(unsafe) let saved = preferences
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                saved.writeNow()
+                done.resume()
+            }
+        }
+#endif
+    }
+
     private func change(_ key: String, _ apply: @escaping @Sendable (UserDefaults, String) -> Void) {
         nonisolated(unsafe) let defaults = defaults
         StateFileWriter.shared.write(key, in: defaults) { apply(defaults, key) }
@@ -211,6 +256,10 @@ struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
 
     private func shellDeliveriesKey(for sessionID: UUID) -> String {
         keyPrefix + "shell." + sessionID.uuidString
+    }
+
+    private func outgoingKey(for sessionID: UUID) -> String {
+        keyPrefix + "outgoing." + sessionID.uuidString
     }
 }
 
@@ -308,6 +357,10 @@ enum FollowUpPolicy: Equatable, Sendable {
     var droppedMessage: String {
         self == .antigravity ? L10n.string("Antigravity did not take this message.")
             : L10n.string("Claude Code did not take this message.")
+    }
+
+    static var unsureMessage: String {
+        L10n.string("Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered.")
     }
 
     var recordsMessagesWhenQueued: Bool { self == .codex }
@@ -478,6 +531,12 @@ final class FollowUpQueueStore {
     private var queues: [UUID: [QueuedFollowUp]] = [:]
     private var pausedSessionIDs = Set<UUID>()
     @ObservationIgnored private var claimed = Set<UUID>()
+    @ObservationIgnored private var outgoing: [UUID: [OutgoingMessage]] = [:]
+    @ObservationIgnored private var unsent: [UUID: UUID] = [:]
+    @ObservationIgnored private var unsure: [UUID: [OutgoingMessage]] = [:]
+    @ObservationIgnored private(set) var isStopping = false
+    @ObservationIgnored private var startingTurns = Set<UUID>()
+    @ObservationIgnored private var heldByStart = Set<UUID>()
     @ObservationIgnored private let repository: any CodexQueueRepository
     @ObservationIgnored var queueDidEmpty: (@MainActor (UUID) -> Void)?
     @ObservationIgnored var queueDidChange: (@MainActor (UUID) -> Void)?
@@ -515,11 +574,116 @@ final class FollowUpQueueStore {
         claimed.contains(itemID)
     }
 
+    func isTurnStarting(_ sessionID: UUID) -> Bool {
+        startingTurns.contains(sessionID)
+    }
+
+    func beginTurnStart(_ sessionID: UUID) -> Bool {
+        guard !waitsForTurnStart(sessionID) else { return false }
+        startingTurns.insert(sessionID)
+        return true
+    }
+
+    func waitsForTurnStart(_ sessionID: UUID) -> Bool {
+        guard startingTurns.contains(sessionID) else { return false }
+        heldByStart.insert(sessionID)
+        return true
+    }
+
+    func endTurnStart(_ sessionID: UUID) {
+        startingTurns.remove(sessionID)
+    }
+
+    func takeHeldByStart(_ sessionID: UUID) -> Bool {
+        !startingTurns.contains(sessionID) && heldByStart.remove(sessionID) != nil
+    }
+
+    func steerNext(_ itemID: UUID, in sessionID: UUID) {
+        guard !claimed.contains(itemID), let index = queues[sessionID]?.firstIndex(where: { $0.id == itemID }),
+              queues[sessionID]?[index].state == .pending else { return }
+        queues[sessionID]?[index].steered = true
+        save(sessionID)
+    }
+
+    func startSending(_ item: QueuedFollowUp, in sessionID: UUID) {
+        keepOutgoing(OutgoingMessage(item: item), in: sessionID)
+    }
+
+    func handOver(_ item: QueuedFollowUp, joinsRunningTurn: Bool = false, in sessionID: UUID) async -> Bool {
+        guard !isStopping else { return false }
+        keepOutgoing(OutgoingMessage(item: item, handedAt: Date(), joinsRunningTurn: joinsRunningTurn), in: sessionID)
+        await repository.settle()
+        guard isStopping else { return true }
+        keepOutgoing(OutgoingMessage(item: item), in: sessionID)
+        return false
+    }
+
+    func doneSending(_ itemID: UUID, in sessionID: UUID) {
+        guard var messages = outgoing[sessionID], messages.contains(where: { $0.item.id == itemID }) else { return }
+        messages.removeAll { $0.item.id == itemID }
+        outgoing[sessionID] = messages.isEmpty ? nil : messages
+        repository.saveOutgoing(messages, for: sessionID)
+    }
+
+    func settle() async {
+        await repository.settle()
+    }
+
+    func stopForQuit() {
+        isStopping = true
+    }
+
+    var unsentSessionIDs: Set<UUID> { Set(unsent.keys) }
+
+    func takeUnsent(_ sessionID: UUID) -> UUID? {
+        unsent.removeValue(forKey: sessionID)
+    }
+
+    func takeUnsure() -> [UUID: [OutgoingMessage]] {
+        defer { unsure = [:] }
+        return unsure
+    }
+
+    private func keepOutgoing(_ message: OutgoingMessage, in sessionID: UUID) {
+        var messages = outgoing[sessionID] ?? []
+        if let index = messages.firstIndex(where: { $0.item.id == message.item.id }) {
+            messages[index] = message
+        } else {
+            messages.append(message)
+        }
+        outgoing[sessionID] = messages
+        repository.saveOutgoing(messages, for: sessionID)
+    }
+
+    private func takeBackOutgoing(for sessionID: UUID) {
+        let messages = repository.loadOutgoing(for: sessionID)
+        guard !messages.isEmpty else { return }
+        let queue = queues[sessionID] ?? []
+        let back = messages.map { message -> QueuedFollowUp in
+            var item = queue.first { $0.id == message.item.id } ?? message.item
+            item.state = message.handedAt == nil ? .pending : .failed
+            item.failureMessage = message.handedAt == nil ? nil : FollowUpPolicy.unsureMessage
+            item.providerMessageID = nil
+            item.steered = nil
+            return item
+        }
+        let known = Set(back.map(\.id))
+        let all = back + queue.filter { !known.contains($0.id) }
+        queues[sessionID] = all
+        unsent[sessionID] = messages.first { $0.handedAt == nil }?.item.id
+        let handed = messages.filter { $0.handedAt != nil }
+        if !handed.isEmpty { unsure[sessionID] = handed }
+        repository.save(all, for: sessionID)
+        repository.saveOutgoing([], for: sessionID)
+    }
+
     func load(for sessionIDs: some Sequence<UUID>) {
+        let sessionIDs = Array(sessionIDs)
         queues = Dictionary(uniqueKeysWithValues: sessionIDs.compactMap { sessionID in
             let queue = repository.load(for: sessionID).map(\.heldAgain)
             return queue.isEmpty ? nil : (sessionID, queue)
         })
+        for sessionID in sessionIDs { takeBackOutgoing(for: sessionID) }
         pausedSessionIDs = Set(queues.keys.filter { repository.isPaused(for: $0) })
         for sessionID in pausedSessionIDs where !holdsPersonsMessage(sessionID) {
             pausedSessionIDs.remove(sessionID)
@@ -642,10 +806,15 @@ final class FollowUpQueueStore {
     }
 
     func discard(_ sessionID: UUID) {
+        heldByStart.remove(sessionID)
         if queues[sessionID] != nil { queues.removeValue(forKey: sessionID) }
         if pausedSessionIDs.contains(sessionID) { pausedSessionIDs.remove(sessionID) }
+        outgoing.removeValue(forKey: sessionID)
+        unsent.removeValue(forKey: sessionID)
+        unsure.removeValue(forKey: sessionID)
         repository.remove(for: sessionID)
         repository.saveShellDeliveries([], for: sessionID)
+        repository.saveOutgoing([], for: sessionID)
     }
 
     func setAside(_ sessionID: UUID) {

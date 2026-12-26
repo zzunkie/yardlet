@@ -27,8 +27,8 @@ struct ClaudeBashMessage: Equatable, Sendable {
         guard text.contains("<bash-input>"), let parts = tags(in: text), let input = parts["bash-input"] else { return nil }
         let unescapes = parts["bash-stdout"] != nil
         let decode: (String) -> String = { unescapes ? ClaudeLocalCommand.unescapedOutput($0) : $0 }
-        let stdout = parts["bash-stdout"].map { decode(strippingEscapeSequences($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
-        let stderr = parts["bash-stderr"].map { decode(strippingEscapeSequences($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let stdout = parts["bash-stdout"].map { decode(TerminalEscapes.stripped($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let stderr = parts["bash-stderr"].map { decode(TerminalEscapes.stripped($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
         let output = [stdout, stderr].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
         return ClaudeBashMessage(
             command: decode(input.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -91,17 +91,6 @@ struct ClaudeBashMessage: Equatable, Sendable {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
-    }
-
-    private static let escapeSequencePattern = try! NSRegularExpression(
-        pattern: #"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])"#
-    )
-
-    private static func strippingEscapeSequences(_ text: String) -> String {
-        guard text.contains("\u{1B}") else { return text }
-        return escapeSequencePattern.stringByReplacingMatches(
-            in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: ""
-        )
     }
 
     static func neutralizingMentions(_ text: String) -> String {

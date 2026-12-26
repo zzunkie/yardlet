@@ -80,6 +80,29 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertEqual(taken.proposal(.letter("N"), for: .newTask, send: .return), .conflicts([.palette]))
     }
 
+    func testARestoredCommandLeavesAChosenKeyToItsHolder() {
+        let second = Chord.letter("B")
+        let taken = WindowsShortcutTable.standard.assigning(second, to: .archive, send: .return, replacing: [.toggleSidebar])
+        let restored = taken.assigning(WindowsShortcut.toggleSidebar.defaults().first, to: .toggleSidebar, send: .return)
+        XCTAssertFalse(restored.isCustomized(.toggleSidebar))
+        XCTAssertEqual(restored.commands(for: second, in: .window), [.archive])
+        XCTAssertEqual(restored.chords(for: .toggleSidebar), WindowsShortcut.toggleSidebar.defaults().filter { $0 != second })
+        XCTAssertEqual(restored.proposal(second, for: .toggleSidebar, send: .return), .conflicts([.archive]))
+        let free = restored.assigning(nil, to: .archive, send: .return)
+        XCTAssertEqual(free.commands(for: second, in: .window), [.toggleSidebar])
+    }
+
+    func testTwoCommandsSavedOnOneKeyDontShareIt() {
+        let table = WindowsShortcutTable(overrides: ["archive": "C:81", "palette": "C:81", "rename": "A:68"])
+        XCTAssertEqual(table.commands(for: .letter("Q"), in: .window), [.palette])
+        XCTAssertNil(table.displayText(for: .archive))
+        XCTAssertEqual(table.chords(for: .browserAddress), [.letter("L")])
+        let shared = WindowsShortcutTable(overrides: ["browserClose": "C:87"])
+        XCTAssertEqual(shared.chords(for: .closeTab), WindowsShortcut.closeTab.defaults())
+        let sending = WindowsShortcutTable(overrides: ["composerAlternate": "", "sendMail": "", "palette": "C:13"])
+        XCTAssertEqual(sending.displayText(for: .composerSend, send: .commandReturn), "Ctrl+Enter")
+    }
+
     func testTheBrowserAndTheTerminalFollowTheTable() {
         let table = WindowsShortcutTable.standard
             .assigning(.letter("Q"), to: .browserFind, send: .return)

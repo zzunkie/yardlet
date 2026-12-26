@@ -343,6 +343,7 @@ final class ConnectorWork {
     let ring = ConnectorSetupParts.ring()
     var onChange: @MainActor () -> Void = {}
     private(set) var isBusy = false
+    private var task: Task<Void, Never>?
 
     init() {
         ConnectorSetupParts.show(ring, when: false)
@@ -354,7 +355,7 @@ final class ConnectorWork {
         isBusy = true
         show(nil)
         update()
-        Task {
+        task = Task {
             do {
                 try await action()
             } catch is CancellationError {
@@ -362,11 +363,16 @@ final class ConnectorWork {
                 show(error.localizedDescription)
             }
             isBusy = false
+            task = nil
             update()
             guard problem.visibility == .visible else { return }
             try? problem.updateLayout()
             try? problem.startBringIntoView()
         }
+    }
+
+    func cancel() {
+        task?.cancel()
     }
 
     func show(_ words: String?) {

@@ -295,8 +295,12 @@ final class WindowsHostTerminalTests: XCTestCase {
         host.isAtPrompt = true
         XCTAssertTrue(session.isAtPrompt)
 
-        host.onOutput?(Array("\u{1B}[?9001h한글 from the host\r\n$ ".utf8)[...])
+        host.onOutput?(Array("한글 from the host\r\n$ ".utf8)[...])
         XCTAssertFalse(session.takesKeyRecords, "The host's shell may be a Mac's")
+        host.onOutput?(Array("\u{1B}[?90".utf8)[...])
+        host.onOutput?(Array("01h".utf8)[...])
+        XCTAssertTrue(session.takesKeyRecords)
+        XCTAssertEqual(session.screenRepaint?.suffix(8), Data("\u{1B}[?9001h".utf8))
         XCTAssertTrue(session.bufferText.contains("한글 from the host"))
         session.type(Array("ls\r".utf8))
         XCTAssertEqual(host.sent, "ls\r")

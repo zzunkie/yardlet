@@ -282,7 +282,7 @@ private final class RemoteLinuxServing: @unchecked Sendable {
             }) {
                 followInterfaces()
             }
-            let now = Date()
+            let now = SteadyTime.now
             for channel in channels where channel.isOverdue(at: now) { channel.drop() }
             channels.removeAll { channel in
                 guard !channel.flush() else { return false }
@@ -428,7 +428,7 @@ final class RemoteLinuxChannel: RemoteFrameChannel, @unchecked Sendable {
     let socket: Int32
     let host: String
     let path: RemotePath
-    let acceptedAt = Date()
+    let acceptedAt = SteadyTime.now
     var request: Data? = Data()
     var reader = RemoteWebSocketReader()
     var secure: RemoteSecureConnection?
@@ -476,7 +476,7 @@ final class RemoteLinuxChannel: RemoteFrameChannel, @unchecked Sendable {
             guard ending == nil else { return false }
             append(RemoteWebSocket.closeFrame(code.rawValue))
             ending = .afterSending
-            closingSince = Date()
+            closingSince = SteadyTime.now
             return true
         }
         if queued { poke() }
@@ -495,7 +495,7 @@ final class RemoteLinuxChannel: RemoteFrameChannel, @unchecked Sendable {
             guard ending == nil else { return }
             append(response)
             ending = .afterSending
-            closingSince = Date()
+            closingSince = SteadyTime.now
         }
     }
 

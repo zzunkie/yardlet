@@ -12,6 +12,7 @@ final class FindableTexts {
         var marker = ""
         var whole: String?
         var isShown: (@MainActor () -> Bool)?
+        var showRest: (@MainActor () -> Void)?
     }
 
     private struct Entry {
@@ -95,7 +96,8 @@ final class FindableTexts {
 
     func place(of location: ConversationFindLocation) -> (block: TextBlock, fraction: Double)? {
         guard let query else { return nil }
-        if !holds(location, of: query) { openRest?() }
+        for open in [entries[location.key]?.part.showRest, openRest] where !holds(location, of: query) { open?() }
+        if !holds(location, of: query) { entries[location.key]?.part.showRest?() }
         guard let entry = entries[location.key] else { return nil }
         if let unfold = entry.unfold {
             unfold()

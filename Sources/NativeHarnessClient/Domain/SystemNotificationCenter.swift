@@ -184,7 +184,7 @@ extension SystemNotificationResponse {
         }
     }
 
-    private static func escaped(_ text: String) -> String {
+    static func escaped(_ text: String) -> String {
         text.addingPercentEncoding(withAllowedCharacters: unescaped) ?? ""
     }
 }

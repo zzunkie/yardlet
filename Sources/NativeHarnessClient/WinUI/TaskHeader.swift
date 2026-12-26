@@ -116,7 +116,11 @@ final class TaskHeader {
         try? Grid.setColumn(hostBadge, 5)
         line.children.append(hostBadge)
         view.visibility = .collapsed
-        let pullRequest = HeaderPullRequest { [weak self] id in self?.actions.pullRequest(of: id) }
+        let pullRequest = HeaderPullRequest { [weak self] id in
+            guard let actions = self?.actions else { return .init() }
+            return .init(actions.pullRequest(of: id), others: actions.otherPullRequests(of: id))
+        }
+        pullRequest.onCount = { [weak self] in self?.fitStatus() }
         try? Grid.setColumn(pullRequest.view, 2)
         line.children.append(pullRequest.view)
         self.pullRequest = pullRequest
@@ -127,10 +131,13 @@ final class TaskHeader {
             let next: Visibility = isFolded ? .collapsed : .visible
             if self.harnessName.visibility != next { self.harnessName.visibility = next }
             self.panelButtons.isFolded = isFolded
-            self.fitServers()
+            self.fitStatus()
         }
-        panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitServers() }
-        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
+        panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitStatus() }
+        TextScale.shared.follow(self) { [weak self] in
+            self?.fitHeight()
+            self?.fitStatus()
+        }
     }
 
     private func fitHeight() {
@@ -145,13 +152,19 @@ final class TaskHeader {
             }
             panel.openServer(server)
         }
+        servers.onCount = { [weak self] in self?.fitStatus() }
         try? Grid.setColumn(servers.view, 3)
         line.children.append(servers.view)
         self.servers = servers
     }
 
-    private func fitServers() {
-        servers?.fit(view.actualWidth - (panelButtons.view.visibility == .visible ? panelButtons.view.actualWidth : 0))
+    private func fitStatus() {
+        let width = view.actualWidth - (panelButtons.view.visibility == .visible ? panelButtons.view.actualWidth : 0)
+        let extent = HeaderServers.Extent.fitting(width, servers: servers?.count ?? 0,
+                                                  otherPullRequests: pullRequest?.othersCount ?? 0,
+                                                  textFactor: TextScale.shared.value.ratio(12))
+        servers?.fit(extent)
+        pullRequest?.fit(extent)
     }
 
     var dragHandle: ButtonBase { title }

@@ -67,11 +67,13 @@ final class CalendarCenter {
         }
         guard isEnabled else { return }
         generation += 1
+        let earlier = Dictionary(accounts.map { ($0.id, $0.needsSignIn) }, uniquingKeysWith: { $1 })
         accounts = entries.map(\.0)
         transports = Dictionary(entries.map { ($0.0.id, $0.1) }, uniquingKeysWith: { $1 })
         let kept = Set(accounts.map(\.id))
         accountCalendars = accountCalendars.filter { kept.contains($0.key) }
-        failures = failures.filter { kept.contains($0.key) }
+        let asBefore = Set(accounts.filter { earlier[$0.id] == .some($0.needsSignIn) }.map(\.id))
+        failures = failures.filter { asBefore.contains($0.key) }
         reads = [:]
         answered = []
         noteEventFailures()

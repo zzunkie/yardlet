@@ -22,6 +22,7 @@ final class TaskContinuationCoordinator {
         didSet { restartRecordMayHaveChanged() }
     }
     @ObservationIgnored private var keepsRestartRecordCurrent = false
+    @ObservationIgnored private var hasReadRestartRecord = false
     @ObservationIgnored private var restartRecordWrite: Task<Void, Never>?
     @ObservationIgnored var restartRecordDelay: Duration = .seconds(1)
     @ObservationIgnored private(set) var sessionJobRelaunches = Set<UUID>()
@@ -38,6 +39,9 @@ final class TaskContinuationCoordinator {
     }
     @ObservationIgnored var stoppedByPerson = Set<UUID>() {
         didSet { restartRecordMayHaveChanged() }
+    }
+    @ObservationIgnored var startingShellOutput = Set<UUID>() {
+        didSet { if startingShellOutput != oldValue { restartRecordMayHaveChanged() } }
     }
     var contextLimitRestarts: [UUID: String] = [:]
     private(set) var accountSwitchesAfterTurn: [UUID: ProviderConnection] = [:]
@@ -78,6 +82,10 @@ final class TaskContinuationCoordinator {
         restartResumesToContinue[id] != nil || restartResumesWhenOpened[id] != nil
             || restartResumeLine.waiting.contains(id) || restartResumeLine.starting.contains(id)
             || connectionResumes[id] != nil
+    }
+
+    func awaitsRestartContinuation(_ id: UUID) -> Bool {
+        restartResumesToContinue[id] != nil
     }
 
     func chooseAccount(_ connection: ProviderConnection, for session: SessionRecord) async {
@@ -277,7 +285,7 @@ final class TaskContinuationCoordinator {
     }
 
     func armAtUsageLimit(_ limit: HarnessRateLimit, for id: UUID) {
-        guard let model, let resetsAt = limit.resetsAt, resetsAt > Date(),
+        guard let model, let resetsAt = limit.resetsAt, resetsAt > Date(), !stoppedByPerson.contains(id),
               usageLimitAutoContinue[id]?.waits(for: resetsAt) != true,
               let session = model.store.sessions.first(where: { $0.id == id }),
               session.harness == .claudeCode else { return }
@@ -395,7 +403,11 @@ final class TaskContinuationCoordinator {
     func recordWorkForRestart(trigger: RestartTrigger, now: Date = Date()) {
         guard let model, !model.isVisualFixture else { return }
         stopKeepingRestartRecord()
-        RestartResumeRecord(trigger: trigger, recordedAt: now, entries: restartResumeEntries(now: now)).save(to: model.preferences)
+        if !hasReadRestartRecord, RestartResumeRecord.load(from: model.preferences) != nil,
+           !model.store.sessions.contains(where: { $0.status == .running || $0.status == .waitingForApproval }) { return }
+        let entries = restartResumeEntries(now: now)
+        hasReadRestartRecord = true
+        RestartResumeRecord(trigger: trigger, recordedAt: now, entries: entries).save(to: model.preferences)
     }
 
     func restartRecordMayHaveChanged() {
@@ -428,7 +440,9 @@ final class TaskContinuationCoordinator {
 
     private func restartResumeEntries(now: Date, leavingOut: Set<UUID> = []) -> [RestartResumeRecord.Entry] {
         guard let model else { return [] }
-        let candidates = model.store.sessions.filter { !leavingOut.contains($0.id) }.map { session in
+        let candidates = model.store.sessions.filter {
+            !leavingOut.contains($0.id) && !startingShellOutput.contains($0.id)
+        }.map { session in
             let holdsTurn = session.status == .running || session.status == .waitingForApproval
             return RestartResumePolicy.Candidate(
                 session: session,
@@ -440,9 +454,18 @@ final class TaskContinuationCoordinator {
                                                                   codex: model.codexPresentationBySessionID[session.id]) : nil
             )
         }
-        let stillToContinue = restartResumesToContinue.values.filter { !leavingOut.contains($0.sessionID) }
+        let stillToContinue = (Array(restartResumesToContinue.values) + unreadRestartEntries).filter { !leavingOut.contains($0.sessionID) }
             .sorted { $0.sessionID.uuidString < $1.sessionID.uuidString }
         return RestartResumePolicy.entries(for: candidates, stillToContinue: stillToContinue, now: now, isOn: true)
+    }
+
+    private var unreadRestartEntries: [RestartResumeRecord.Entry] {
+        guard !hasReadRestartRecord, let model, let record = RestartResumeRecord.load(from: model.preferences) else { return [] }
+        return record.entries.map { entry in
+            var entry = entry
+            entry.interruptedAt = entry.interruptedAt ?? record.recordedAt
+            return entry
+        }
     }
 
     nonisolated static func waitingQuestion(in transcript: [TranscriptEntry], codex: CodexTaskState?) -> RestartQuestion? {
@@ -479,14 +502,20 @@ final class TaskContinuationCoordinator {
         await continueTurnsCutOffByRestart(now: now)
         model.restorePendingTurnReports()
         await tellCallersOfAgentRunsCutOffByQuit(waitedFor, now: now)
+        await model.deliverShellOutputLeftByLastRun(now: now)
         await relaunchForSessionJobs()
     }
 
     private func continueTurnsCutOffByRestart(now: Date) async {
         guard let model else { return }
-        let record = RestartResumeRecord.load(from: model.preferences)
+        let messages = await model.settleMessagesCutOffByRestart()
+        guard !model.followUps.isStopping else { return }
+        let unsent = model.followUps.unsentSessionIDs
+        let record = messages.applied(to: RestartResumeRecord.load(from: model.preferences), unsent: unsent,
+                                      sessions: model.store.sessions, now: now)
+        hasReadRestartRecord = true
         keepsRestartRecordCurrent = true
-        let sendingQueue = Set(model.store.sessions.map(\.id).filter(model.sendsQueueNext))
+        let sendingQueue = Set(model.store.sessions.map(\.id).filter(model.sendsQueueNext)).union(unsent)
         guard record != nil || !sendingQueue.isEmpty else {
             writeRestartRecord(now: now)
             return
@@ -512,7 +541,8 @@ final class TaskContinuationCoordinator {
     }
 
     private func tellCallersOfAgentRunsCutOffByQuit(_ interrupted: [SessionToolCenter.InterruptedRun], now: Date) async {
-        guard let model, RestartResumePreference.isOn(in: model.preferences) else { return }
+        guard let model, !interrupted.isEmpty, RestartResumePreference.isOn(in: model.preferences) else { return }
+        await model.followUps.settle()
         for run in interrupted where now < run.interruptedAt.addingTimeInterval(RestartResumePolicy.maxAge) {
             await model.notifyCaller(of: run.id, hostTaskID: run.hostTaskID)
         }
@@ -668,7 +698,7 @@ final class TaskContinuationCoordinator {
               let session = model.store.sessions.first(where: { $0.id == id }),
               model.firstBlocker(of: session, among: TaskBlocker.holdingOffContinuations) == nil else { return false }
         let inLine = restartResumeLine.starting.contains(id)
-        if !model.followUps.queue(for: id).isEmpty {
+        if model.sendsQueueNext(id) {
             forgetConnectionResume(id)
             if inLine { restartResumesAwaitingWork.insert(id) }
             model.scheduleFollowUpDrain(for: id)
@@ -782,17 +812,19 @@ final class TaskContinuationCoordinator {
         defer {
             restartResumesToContinue.removeValue(forKey: id)
             model.taskMayHaveSettled(id)
+            model.scheduleShellDelivery(for: id)
         }
         guard let session = model.store.sessions.first(where: { $0.id == id }),
               model.firstBlocker(of: session, among: TaskBlocker.holdingOffContinuations) == nil else { return false }
+        if let unsent = model.followUps.takeUnsent(id) { return await sendUnsent(unsent, to: session) }
         if model.handlesBySessionID[id] == nil { await model.resume(session) }
         let inLine = restartResumeLine.starting.contains(id)
-        if !model.followUps.queue(for: id).isEmpty {
+        if model.sendsQueueNext(id) {
             if inLine { restartResumesAwaitingWork.insert(id) }
             model.scheduleFollowUpDrain(for: id)
             return true
         }
-        guard let current = model.matchingSession(session), current.status != .running,
+        guard restartResumesToContinue[id] != nil, let current = model.matchingSession(session), current.status != .running,
               current.status != .waitingForApproval, current.status != .failed,
               let adapter = model.adaptersBySessionID[id] as? any HarnessInterruptedTurnContinuing,
               let handle = model.handlesBySessionID[id] else { return false }
@@ -816,6 +848,17 @@ final class TaskContinuationCoordinator {
             model.errorBySessionID[id] = error.localizedDescription
         }
         return false
+    }
+
+    private func sendUnsent(_ itemID: UUID, to session: SessionRecord) async -> Bool {
+        guard let model else { return false }
+        guard model.followUps.item(itemID, in: session.id)?.state == .pending, model.sendRefusal(for: session) == nil else {
+            model.scheduleFollowUpDrain(for: session.id)
+            return false
+        }
+        if restartResumeLine.starting.contains(session.id) { restartResumesAwaitingWork.insert(session.id) }
+        await model.sendQueuedNow(itemID, for: session)
+        return model.isRunning(session.id)
     }
 
     func noteSignInRefused(_ message: String, for sessionID: UUID) {

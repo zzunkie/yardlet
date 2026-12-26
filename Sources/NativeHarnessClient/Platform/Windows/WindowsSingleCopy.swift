@@ -1,5 +1,6 @@
 import Foundation
 import WinSDK
+import YardletRemote
 
 enum WindowsSingleCopy {
     enum Start: Equatable {
@@ -15,6 +16,18 @@ enum WindowsSingleCopy {
             case .besideAnother: "start: another copy did not answer"
             case .administratorsCopy: "start: a copy with administrator rights has the data folder"
             case let .unclaimed(code): "start: the data folder could not be claimed (error \(code))"
+            }
+        }
+
+        var question: String? {
+            guard self == .besideAnother else { return nil }
+            return L10n.string("Yardlet is already running but isn't answering. Wait a moment and try again. If it still doesn't answer, end Yardlet in Task Manager and open it again.")
+        }
+
+        var opens: Bool {
+            switch self {
+            case .only, .unclaimed: true
+            case .handedOver, .besideAnother, .administratorsCopy: false
             }
         }
     }
@@ -34,44 +47,85 @@ enum WindowsSingleCopy {
         return String((name.hasSuffix("/") ? String(name.dropLast()) : name).suffix(longestKey))
     }
 
-    static func start(link: URL?, key: String = dataKey, quietLimit: TimeInterval = quietLimit,
-                      deafLimit: TimeInterval = deafLimit) -> Start {
-        let claim: Claim
-        do {
-            claim = try Self.claim(key: key, within: deafLimit)
-        } catch {
-            return error.isDenied ? .administratorsCopy : .unclaimed(error.code)
+    static func startAsking(link: URL?, click: () -> String? = { nil }, key: String = dataKey,
+                            quietLimit: TimeInterval = quietLimit, deafLimit: TimeInterval = deafLimit,
+                            triesAgain: (String) -> Bool = asksToTryAgain) -> Start {
+        var argument: String?, hasRead = false
+        let click = {
+            if !hasRead { argument = click() }
+            hasRead = true
+            return argument
         }
-        let began = Date()
-        while !claim.take(within: 0) {
-            if WindowsLinkForwarding.forward(link, key: key) { return .handedOver }
-            let waited = Date().timeIntervalSince(began)
-            guard waited < (WindowsLinkForwarding.isListening(key: key) ? deafLimit : quietLimit) else {
+        var start = start(link: link, click: click, key: key, quietLimit: quietLimit, deafLimit: deafLimit)
+        while let question = start.question, triesAgain(question) {
+            start = Self.start(link: link, click: click, key: key, quietLimit: deafLimit, deafLimit: deafLimit)
+        }
+        return start
+    }
+
+    static func start(link: URL?, click: () -> String? = { nil }, key: String = dataKey,
+                      quietLimit: TimeInterval = quietLimit, deafLimit: TimeInterval = deafLimit) -> Start {
+        let claim: Claim?, refusal: DWORD
+        do {
+            (claim, refusal) = (try Self.claim(key: key, within: deafLimit), 0)
+        } catch {
+            guard !error.isDenied else { return .administratorsCopy }
+            (claim, refusal) = (nil, error.code)
+        }
+        return start(claim, refusal: refusal, link: link, click: click, key: key, quietLimit: quietLimit,
+                     deafLimit: deafLimit)
+    }
+
+    static func start(_ claim: Claim?, refusal: DWORD, link: URL?, click: () -> String?, key: String,
+                      quietLimit: TimeInterval, deafLimit: TimeInterval) -> Start {
+        let began = SteadyTime.now
+        var deafSince: Date?
+        while claim?.take(within: 0) != true {
+            if WindowsLinkForwarding.isListening(key: key) {
+                let since = deafSince ?? SteadyTime.now
+                deafSince = since
+                if WindowsLinkForwarding.forward(link, click: click(), key: key) { return .handedOver }
+                if SteadyTime.now.timeIntervalSince(since) >= deafLimit { return .besideAnother }
+            } else if claim == nil {
+                return .unclaimed(refusal)
+            } else if SteadyTime.now.timeIntervalSince(began) >= quietLimit {
                 return .besideAnother
             }
-            if claim.take(within: pause) { break }
+            if let claim {
+                if claim.take(within: pause) { break }
+            } else {
+                Sleep(pause)
+            }
         }
         return .only
     }
 
     private static func claim(key: String, within limit: TimeInterval) throws(Claim.Refusal) -> Claim {
-        let began = Date()
+        let began = SteadyTime.now
         while true {
             do {
                 return try Claim(key: key)
             } catch {
-                guard error.isDenied, Date().timeIntervalSince(began) < limit else { throw error }
+                guard error.isDenied, SteadyTime.now.timeIntervalSince(began) < limit else { throw error }
                 Sleep(pause)
             }
         }
     }
 
     static func tellOfAdministratorsCopy() {
-        guard !QABackground.isOn else { return }
-        let words = L10n.string("Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again.")
-        _ = words.withCString(encodedAs: UTF16.self) { text in
+        _ = show(L10n.string("Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again."),
+                 MB_OK | MB_ICONINFORMATION)
+    }
+
+    static func asksToTryAgain(_ question: String) -> Bool {
+        show(question, MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY
+    }
+
+    private static func show(_ words: String, _ kind: Int32) -> Int32 {
+        guard !QABackground.isOn else { return IDCANCEL }
+        return words.withCString(encodedAs: UTF16.self) { text in
             YardletProduct.name.withCString(encodedAs: UTF16.self) { title in
-                MessageBoxW(nil, text, title, UINT(MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND))
+                MessageBoxW(nil, text, title, UINT(kind | MB_SETFOREGROUND))
             }
         }
     }

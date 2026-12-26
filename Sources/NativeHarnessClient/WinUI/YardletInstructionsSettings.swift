@@ -176,7 +176,7 @@ final class YardletInstructionsSettings {
         guard shown.report != nil else { return }
         last.children.append(SettingsGroup.link(L10n.string("Open Report")) { [weak self] in
             guard let report = self?.shownReport else { return }
-            if !WindowsFileExplorer.open(report) { WindowsFileExplorer.reveal(report) }
+            WindowsFileExplorer.open(report) { WindowsFileExplorer.reveal(report) }
         })
     }
 }

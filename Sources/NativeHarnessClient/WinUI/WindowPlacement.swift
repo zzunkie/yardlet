@@ -15,6 +15,10 @@ extension Window {
             guard let sender, sender.isLoaded else { return }
             draw(sender.actualTheme == .dark)
         }
+        root.loaded.addHandler { sender, _ in
+            guard let root = sender as? FrameworkElement else { return }
+            draw(root.actualTheme == .dark)
+        }
     }
 }
 
@@ -58,15 +62,16 @@ final class WindowPlacement {
             frame.x = standard.x
             frame.y = standard.y
         }
-        guard let area = Self.workArea(of: Self.monitor(near: frame)) else { return }
+        let monitor = keepsPosition ? Self.monitor(near: frame) : MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))
+        guard let area = Self.workArea(of: monitor) else { return }
         var placement = DesktopWindowPlacement(frame: frame, isMaximized: saved?.isMaximized ?? false)
             .fitted(into: area, minimumWidth: 0, minimumHeight: 0)
-        place(placement.frame)
+        Self.move(window, handle, to: placement.frame)
         let minimum = minimumSize(in: area)
         let fitted = placement.fitted(into: area, minimumWidth: minimum.width, minimumHeight: minimum.height)
         if fitted != placement {
             placement = fitted
-            place(placement.frame)
+            Self.move(window, handle, to: placement.frame)
         }
         applyMinimum()
         opensMaximized = placement.isMaximized
@@ -79,14 +84,6 @@ final class WindowPlacement {
         followScale()
         guard opensMaximized, !QABackground.isOn else { return }
         try? presenter?.maximize()
-    }
-
-    private func place(_ frame: DesktopWindowPlacement.Frame) {
-        if keepsPosition {
-            Self.move(window, handle, to: frame)
-        } else {
-            try? window.appWindow.resize(SizeInt32(width: Int32(frame.width), height: Int32(frame.height)))
-        }
     }
 
     private func minimumSize(in area: DesktopWindowPlacement.Frame) -> (width: Int, height: Int) {
@@ -133,8 +130,11 @@ final class WindowPlacement {
         let restoresMaximized = placement.flags & UINT(WPF_RESTORETOMAXIMIZED) != 0
         let isMaximized = placement.showCmd == UINT(SW_SHOWMAXIMIZED)
             || (placement.showCmd == UINT(SW_SHOWMINIMIZED) && restoresMaximized)
-        let normal = placement.rcNormalPosition
-        let offset = Self.workspaceOffset()
+        var normal = placement.rcNormalPosition, offset = Self.workspaceOffset(), shown = RECT()
+        if placement.showCmd == UINT(SW_SHOWNORMAL), GetWindowRect(handle, &shown),
+           shown.right - shown.left == normal.right - normal.left, shown.bottom - shown.top == normal.bottom - normal.top {
+            (normal, offset) = (shown, (0, 0))
+        }
         let place = DesktopWindowPlacement(
             frame: .init(x: Int(normal.left) + offset.x, y: Int(normal.top) + offset.y,
                          width: Int(normal.right - normal.left), height: Int(normal.bottom - normal.top)),

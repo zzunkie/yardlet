@@ -10,9 +10,18 @@ final class SidebarActivityList {
         let state: SidebarTaskRow.State
     }
 
+    struct RemoteRow {
+        let key: String
+        let host: String
+        let id: UUID
+        let state: SidebarTaskRow.State
+        let actions: TaskActions?
+    }
+
     struct Drawing {
         let layout: SidebarProjection.Layout
         let rows: [Row]
+        var remote: [RemoteRow] = []
 
         init(_ sessions: [SessionRecord], in groups: [WorkspaceGroup], places: (SessionRecord) -> String,
              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>) {
@@ -35,9 +44,14 @@ final class SidebarActivityList {
     private let header = Grid()
     private let empty = SidebarStyle.label("")
     private(set) var rows: [UUID: SidebarTaskRow] = [:]
+    private var remoteRows: [String: SidebarTaskRow] = [:]
     private var drawn: [Row] = []
+    private var drawnRemote: [RemoteRow] = []
 
     var unread: [UUID] { drawn.filter(\.state.isUnread).map(\.id) }
+    var unreadRemote: [RemoteRow] { drawnRemote.filter(\.state.isUnread) }
+
+    func holds(_ key: String) -> Bool { remoteRows[key] != nil }
 
     init() {
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
@@ -66,21 +80,29 @@ final class SidebarActivityList {
     private func fill(_ menu: MenuFlyout) {
         menu.items.clear()
         let item = TaskActions.item(L10n.string("Mark all as read")) { [weak self] in self?.onMarkAllRead() }
-        item.isEnabled = !unread.isEmpty
+        item.isEnabled = !unread.isEmpty || !unreadRemote.isEmpty
         menu.items.append(item)
     }
 
     func show(_ drawing: Drawing?, isSearching: Bool, actions: TaskActions) {
         view.visibility = drawing == nil ? .collapsed : .visible
         drawn = drawing?.rows ?? []
+        drawnRemote = drawing?.remote ?? []
         empty.text = L10n.string(isSearching ? "No matching tasks." : "Nothing needs attention")
         empty.opacity = isSearching ? 1 : 0.7
-        empty.visibility = drawn.isEmpty ? .visible : .collapsed
-        let items = drawn.map { shown -> (key: String, item: SidebarItem) in
+        empty.visibility = drawn.isEmpty && drawnRemote.isEmpty ? .visible : .collapsed
+        var items = drawn.map { shown -> (key: String, item: SidebarItem) in
             let row = rows[shown.id] ?? SidebarTaskRow(id: shown.id, actions: actions) { nil }
             rows[shown.id] = row
             row.show(shown.state)
             return (key: SidebarRowKey.task(shown.id), item: row.entry)
+        }
+        items += drawnRemote.map { shown -> (key: String, item: SidebarItem) in
+            let row = remoteRows[shown.key] ?? SidebarTaskRow(id: shown.id, actions: nil) { nil }
+            remoteRows[shown.key] = row
+            row.offerMenu(shown.actions, id: shown.id)
+            row.show(shown.state)
+            return (key: shown.key, item: row.entry)
         }
         if list.differs(items.map(\.key)) {
             list.empty()
@@ -88,6 +110,8 @@ final class SidebarActivityList {
         }
         let kept = Set(drawn.map(\.id))
         rows = rows.filter { kept.contains($0.key) }
+        let keptRemote = Set(drawnRemote.map(\.key))
+        remoteRows = remoteRows.filter { keptRemote.contains($0.key) }
     }
 }
 

@@ -44,7 +44,7 @@ enum WorkspaceFileListing {
         process.executableURL = executableURL
         process.currentDirectoryURL = root.standardizedFileURL
         process.arguments = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-        process.environment = GitExecutableLocator.environment(for: executableURL, overrides: ["GIT_OPTIONAL_LOCKS": "0"])
+        process.environment = GitExecutableLocator.environment(for: executableURL)
         let output = Pipe.childOutput()
         process.standardOutput = output
         process.standardError = FileHandle.childNullDevice()

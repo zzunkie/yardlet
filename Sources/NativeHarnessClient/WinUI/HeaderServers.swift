@@ -12,9 +12,21 @@ final class HeaderServers {
             if width >= 420 { return .all }
             return width >= 320 ? .first : .none
         }
+
+        static func fitting(_ width: Double, servers: Int, otherPullRequests others: Int, textFactor: Double = 1) -> Extent {
+            guard others > 0 else { return fitting(width) }
+            let badges = Double(min(others, HeaderOtherPullRequests.badgeLimit)) * badgeWidth
+            let menu = others > HeaderOtherPullRequests.badgeLimit ? menuWidth : 0
+            if width >= (servers > 0 ? 500 : 300) + (badges + menu) * textFactor { return .all }
+            return width >= (servers > 0 ? 400 : 300) + menuWidth * textFactor ? .first : .none
+        }
+
+        private static let badgeWidth: Double = 72
+        private static let menuWidth: Double = 88
     }
 
     let view = StackPanel()
+    var onCount: @MainActor () -> Void = {}
     private let link = Button()
     private let globe = ComposerParts.glyph("\u{E774}", size: 11)
     private let address = ComposerParts.label("", size: 12, weight: 400)
@@ -70,8 +82,9 @@ final class HeaderServers {
         follow()
     }
 
-    func fit(_ width: Double) {
-        let next = Extent.fitting(width)
+    var count: Int { servers.count }
+
+    func fit(_ next: Extent) {
         guard next != extent else { return }
         extent = next
         place()
@@ -85,7 +98,7 @@ final class HeaderServers {
             return
         }
         let found = withObservationTracking {
-            read(task)
+            ShownPreferences.shared.showsTaskServers ? read(task) : []
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.reads == current else { return }
@@ -97,7 +110,9 @@ final class HeaderServers {
 
     private func draw(_ next: [TaskServerPort]) {
         guard next != servers else { return }
+        let before = servers.count
         servers = next
+        defer { if next.count != before { onCount() } }
         if let first = next.first {
             address.text = first.address
             try? AutomationProperties.setName(link, TaskServerWords.opening(first))

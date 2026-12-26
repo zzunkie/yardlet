@@ -36,8 +36,7 @@ struct ClaudeSubagentTranscriptReader: Sendable {
             let components = relative.split(separator: "/").map(String.init)
             let files = ScopedFiles(root: root)
             guard files.isRegularFile(components) else {
-                let names = try files.names(Array(components.dropLast()), limit: 4_096)
-                guard !names.contains(components.last ?? "") else {
+                guard files.isAbsent(components) else {
                     throw HarnessAdapterError.capabilityUnavailable(L10n.string("A restore file cannot be safely reviewed."))
                 }
                 result[path] = "missing"
@@ -219,6 +218,28 @@ struct ClaudeSubagentTranscriptReader: Sendable {
               (value["sessionId"] ?? value["session_id"])?.stringValue?.lowercased() == sessionID.lowercased()
         else { return nil }
         return requestEntries(value, sessionID: sessionID)
+    }
+
+    func requestTexts(since date: Date, sessionID: String) throws -> [String] {
+        guard let path = try transcriptPath(sessionID: sessionID),
+              let loaded = try projectFiles.data(path, maximumBytes: ClaudeTranscriptTail.initialBytes, tail: true)
+        else { return [] }
+        let user = Data(#""type":"user""#.utf8)
+        return loaded.data.split(separator: 10).compactMap { line -> String? in
+            guard line.range(of: user) != nil, let value = Self.parseLine(Data(line)),
+                  value["type"]?.stringValue == "user", value["isSidechain"]?.boolValue != true,
+                  value["isMeta"]?.boolValue != true, !Self.isClaudesOwnNotice(value),
+                  (value["sessionId"] ?? value["session_id"])?.stringValue?.lowercased() == sessionID.lowercased(),
+                  let saved = value["timestamp"]?.stringValue.flatMap(Self.timestamp),
+                  saved >= date.addingTimeInterval(-0.001) else { return nil }
+            let content = value["message"]?["content"]
+            if let text = content?.stringValue { return text }
+            let blocks = content?.arrayValue ?? []
+            guard blocks.contains(where: { ["text", "image", "document"].contains($0["type"]?.stringValue ?? "") })
+            else { return nil }
+            return blocks.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
+                .joined(separator: "\n")
+        }
     }
 
     func newestRequestClaudeSent(sessionID: String) throws -> [TranscriptEntry]? {

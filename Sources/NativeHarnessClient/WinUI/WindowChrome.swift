@@ -191,6 +191,10 @@ final class WindowChrome {
             guard let sender, sender.isLoaded else { return }
             self?.drawButtons(dark: sender.actualTheme == .dark)
         }
+        root.loaded.addHandler { [weak self] sender, _ in
+            guard let root = sender as? FrameworkElement else { return }
+            self?.drawButtons(dark: root.actualTheme == .dark)
+        }
     }
 
     private func drawButtons(dark: Bool) {

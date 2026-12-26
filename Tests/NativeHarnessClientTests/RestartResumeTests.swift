@@ -206,6 +206,7 @@ final class RestartResumeTests: XCTestCase {
         let ready = [inLine, waitingOnPerson, runningAgain, cutNow].map { session in
             var session = session
             session.status = .ready
+            session.completionState = .interrupted
             return session
         }
         let plan = RestartResumePolicy.plan(for: record, sessions: ready, now: now.addingTimeInterval(60), isOn: true)
@@ -499,6 +500,112 @@ final class RestartResumeTests: XCTestCase {
         await after.send(HarnessUserInput(text: "Also update the docs"), to: try XCTUnwrap(after.store.sessions.first { $0.id == cut.id }))
         XCTAssertTrue(after.restartResumeNoticeSessionIDs.isEmpty)
         await after.shutdown()
+    }
+
+    func testAMessageCutOffBeforeClaudeStartedGoesOutItselfInPlaceOfAContinuation() async throws {
+        let fixture = try ClaudeFixture()
+        let task = fixture.session(title: "Starting", status: .ready, updatedAt: Date())
+        let repository = InMemorySessionRepository(sessions: [task])
+        let before = fixture.model(store: SessionStore(sessions: [task], repository: repository))
+        fixture.transports.holdsInitialize = true
+        let sending = Task { await before.send(HarnessUserInput(text: "Build the release"), to: task) }
+        try await waitUntil { !fixture.transports.all.isEmpty }
+        before.recordWorkForRestart(trigger: .quit)
+        await before.shutdown()
+        sending.cancel()
+
+        fixture.transports.holdsInitialize = false
+        let after = try await fixture.relaunch(repository: repository)
+        after.followUps.load(for: [task.id])
+        await after.continueWorkInterruptedByRestart()
+        let transport = try XCTUnwrap(fixture.transports.all.last)
+        try await waitUntil { await !transport.sentValues.isEmpty }
+        let sent = await transport.sentValues
+        XCTAssertEqual(sent.map { $0["message"]?["content"]?.stringValue }, ["Build the release"])
+        XCTAssertTrue(after.followUps.queue(for: task.id).isEmpty)
+        await after.shutdown()
+    }
+
+    func testANewTasksFirstMessageGoesOutAfterAQuitBeforeTheAgentStarted() async throws {
+        for keepsFirstMessage in [true, false] {
+            let fixture = try ClaudeFixture()
+            let repository = InMemorySessionRepository(sessions: [])
+            let before = fixture.model(store: SessionStore(sessions: [], repository: repository))
+            fixture.transports.holdsInitialize = true
+            let id = UUID()
+            let starting = Task {
+                await before.createSession(
+                    id: id, harness: .claudeCode, workspaceURL: fixture.root, runtimeExecutableURL: fixture.cli,
+                    title: "New", initialPrompt: "Build the release", connection: fixture.connection,
+                    sentByPerson: true, keepsFirstMessage: keepsFirstMessage)
+            }
+            try await waitUntil { await fixture.transports.all.last?.hasHeldInitialize == true }
+            let queue = UserDefaultsCodexQueueRepository(defaults: fixture.defaults)
+            StateFileWriter.shared.flush()
+            XCTAssertEqual(queue.loadOutgoing(for: id).map(\.item.draft.text), keepsFirstMessage ? ["Build the release"] : [])
+            before.recordWorkForRestart(trigger: .quit)
+            await before.shutdown()
+            fixture.transports.holdsInitialize = false
+            await fixture.transports.all.last?.answerHeldInitialize()
+            let created = await starting.value
+            XCTAssertEqual(created?.id, id)
+            StateFileWriter.shared.flush()
+
+            let after = try await fixture.relaunch(repository: repository)
+            after.followUps.load(for: [id])
+            XCTAssertEqual(after.followUps.queue(for: id).map(\.state), [.pending])
+            await after.continueWorkInterruptedByRestart()
+            let transport = try XCTUnwrap(fixture.transports.all.last)
+            try await waitUntil { await !transport.sentValues.isEmpty }
+            let sent = await transport.sentValues
+            XCTAssertEqual(sent.map { $0["message"]?["content"]?.stringValue }, ["Build the release"])
+            XCTAssertTrue(after.followUps.queue(for: id).isEmpty)
+            await after.shutdown()
+        }
+    }
+
+    func testCommandOutputOnItsWayIsNotTakenForATurnToContinue() throws {
+        let fixture = try ClaudeFixture()
+        let task = fixture.session(title: "Shell", status: .running, updatedAt: Date())
+        let model = fixture.model(store: SessionStore(sessions: [task], repository: InMemorySessionRepository(sessions: [task])))
+        XCTAssertEqual(model.tasksContinuingAfterRestart(), [task.id])
+        model.continuations.startingShellOutput.insert(task.id)
+        XCTAssertTrue(model.tasksContinuingAfterRestart().isEmpty)
+        model.recordWorkForRestart(trigger: .quit)
+        XCTAssertNil(RestartResumeRecord.load(from: fixture.defaults).flatMap(\.entries.first))
+        model.continuations.startingShellOutput.remove(task.id)
+        XCTAssertEqual(model.tasksContinuingAfterRestart(), [task.id])
+    }
+
+    func testAMessageThatMayHaveArrivedIsNeitherSentAgainNorReplacedByAContinuation() async throws {
+        for isSaved in [false, true] {
+            let fixture = try ClaudeFixture()
+            let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
+            let repository = InMemorySessionRepository(sessions: [cut])
+            let handedAt = Date()
+            let message = OutgoingMessage(item: QueuedFollowUp(draft: CodexComposerDraft("Build the release")), handedAt: handedAt)
+            UserDefaultsCodexQueueRepository(defaults: fixture.defaults).saveOutgoing([message], for: cut.id)
+            if isSaved {
+                try fixture.save(savedRecords([["type": "user", "timestamp": Self.timestamp(handedAt.addingTimeInterval(1)),
+                                                "message": ["role": "user", "content": "Build the release"]]],
+                                              conversation: cut.providerSessionID!), for: cut)
+            } else {
+                RestartResumeRecord(trigger: .quit, recordedAt: Date(), entries: [entry(for: cut)]).save(to: fixture.defaults)
+            }
+            StateFileWriter.shared.flush()
+            let after = try await fixture.relaunch(repository: repository)
+            after.followUps.load(for: [cut.id])
+            await after.continueWorkInterruptedByRestart()
+            if isSaved {
+                let sent = await fixture.transports.all.last?.sentValues.map { $0["message"]?["content"]?.stringValue }
+                XCTAssertEqual(sent, [RestartContinuation.claudeText])
+                XCTAssertTrue(after.followUps.queue(for: cut.id).isEmpty)
+            } else {
+                XCTAssertTrue(fixture.transports.all.isEmpty)
+                XCTAssertEqual(after.followUps.queue(for: cut.id).map(\.state), [.failed])
+            }
+            await after.shutdown()
+        }
     }
 
     func testTheSettingOffContinuesNothing() async throws {
@@ -1080,6 +1187,17 @@ final class RestartResumeTests: XCTestCase {
         let continued = await fixture.continuedConversations()
         XCTAssertEqual(continued, [waiting.providerSessionID ?? ""], "Only the approval's turn is continued")
         await after.shutdown()
+    }
+
+    func testAQuitBeforeTheRecordIsReadKeepsIt() async throws {
+        let fixture = try ClaudeFixture()
+        let cut = fixture.session(title: "Cut off", status: .ready, updatedAt: Date())
+        let repository = InMemorySessionRepository(sessions: [cut])
+        RestartResumeRecord(trigger: .update, recordedAt: Date(), entries: [entry(for: cut)]).save(to: fixture.defaults)
+        let early = fixture.model(store: SessionStore(repository: repository))
+        early.recordWorkForRestart(trigger: .quit)
+        XCTAssertEqual(RestartResumeRecord.load(from: fixture.defaults)?.entries.map(\.sessionID), [cut.id])
+        await early.shutdown()
     }
 
     func testAStoppedTurnIsNotContinuedAgainAndAnUnseenOneIsCounted() async throws {
@@ -2040,6 +2158,46 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
+    func testAQueueThatDoesNotSendLeavesTheCutOffTurnToContinue() async throws {
+        for isPaused in [true, false] {
+            let fixture = try ClaudeFixture()
+            let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
+            let repository = InMemorySessionRepository(sessions: [cut])
+            let queue = UserDefaultsCodexQueueRepository(defaults: fixture.defaults)
+            queue.save([QueuedFollowUp(draft: CodexComposerDraft("Later"), state: isPaused ? .pending : .failed)], for: cut.id)
+            queue.setPaused(isPaused, for: cut.id)
+            RestartResumeRecord(trigger: .quit, recordedAt: Date(), entries: [entry(for: cut)]).save(to: fixture.defaults)
+            StateFileWriter.shared.flush()
+            let after = try await fixture.relaunch(repository: repository)
+            after.followUps.load(for: [cut.id])
+            await after.continueWorkInterruptedByRestart()
+            let sent = await fixture.transports.all.last?.sentValues.map { $0["message"]?["content"]?.stringValue }
+            XCTAssertEqual(sent, [RestartContinuation.claudeText])
+            XCTAssertEqual(after.followUps.queue(for: cut.id).map(\.draft.text), ["Later"])
+            XCTAssertEqual(after.followUps.isPaused(cut.id), isPaused)
+            await after.shutdown()
+        }
+    }
+
+    func testShellOutputLeftByTheLastRunGoesOutOnceAfterTheRestartUnlessTheSettingIsOff() async throws {
+        for isOn in [true, false] {
+            let fixture = try ClaudeFixture()
+            fixture.defaults.set(isOn, forKey: RestartResumePreference.key)
+            let task = fixture.session(title: "Shell", status: .ready, updatedAt: Date())
+            let queue = UserDefaultsCodexQueueRepository(defaults: fixture.defaults)
+            let text = ClaudeBashMessage.text(command: "make", stdout: "built")
+            queue.saveShellDeliveries([ClaudeShellDelivery(entryID: UUID(), text: text, finishedAt: Date())], for: task.id)
+            StateFileWriter.shared.flush()
+            let after = try await fixture.relaunch(repository: InMemorySessionRepository(sessions: [task]))
+            after.loadPersistedFollowUps()
+            await after.continueWorkInterruptedByRestart()
+            let sent = await fixture.transports.all.last?.sentValues.map { $0["message"]?["content"]?.stringValue }
+            XCTAssertEqual(sent, isOn ? [text] : nil)
+            XCTAssertEqual(queue.loadShellDeliveries(for: task.id).isEmpty, isOn)
+            await after.shutdown()
+        }
+    }
+
     func testMessagesClaudeHeldAtTheQuitGoInTheOrderTheyWereSent() async throws {
         for status in [SessionStatus.running, .waitingForApproval, .ready] {
             let fixture = try ClaudeFixture()
@@ -2374,7 +2532,8 @@ final class RestartResumeTests: XCTestCase {
                       updatedAt: Date = Date()) -> SessionRecord {
         SessionRecord(harness: harness, workspaceURL: URL(filePath: "/tmp/restart-resume"),
             runtimeExecutableURL: URL(filePath: "/tmp/agent"), title: "Task", status: status, updatedAt: updatedAt,
-            providerSessionID: providerSessionID.map { "\($0)-\(UUID().uuidString)" })
+            providerSessionID: providerSessionID.map { "\($0)-\(UUID().uuidString)" },
+            completionState: status == .ready ? .interrupted : .none)
     }
 
     private func entry(for session: SessionRecord, waiting: Bool = false) -> RestartResumeRecord.Entry {

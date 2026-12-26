@@ -135,6 +135,7 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertTrue(schedule.begin(at: start.addingTimeInterval(600)))
         schedule.end()
         XCTAssertFalse(schedule.begin(at: start.addingTimeInterval(900)))
+        XCTAssertTrue(schedule.begin(at: start.addingTimeInterval(-3_600)), "The clock was set back")
     }
 
     func testTheClaudeAppsListIsReadOpenAndArchivedEachOnce() throws {

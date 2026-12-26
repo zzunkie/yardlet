@@ -691,6 +691,8 @@
 "Stage all" = "すべてステージ";
 "Unstage all" = "すべてアンステージ";
 "Changes have changed. Refresh and review them again." = "変更内容が更新されました。再読み込みしてもう一度確認してください。";
+"Nothing was discarded. This repository has too many files to check first." = "変更は破棄されていません。このリポジトリはファイルが多すぎるため、事前に確認できません。";
+"Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "変更は破棄されていません。「%@」は、Git が「%@」として追跡しているファイルの可能性があります。名前を元に戻し、再読み込みしてからもう一度お試しください。";
 "Unstaged changes and new files in this list will be discarded." = "このリストにある未ステージの変更と新規ファイルは破棄されます。";
 "Uncommitted changes" = "未コミットの変更";
 "Base branch" = "ベースブランチ";
@@ -1025,9 +1027,13 @@
 "Right" = "右";
 "A shell in the task's folder in the side panel." = "サイドパネル内にあるタスクフォルダのシェルです。";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "エージェントはタスクのターミナルタブを読み取れますが、入力はできません。⌘⇧L でターミナルの選択範囲をメッセージに添付できます。";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "エージェントはタスクのターミナルタブを読み取れますが、入力はできません。Ctrl+Shift+L でターミナルの選択範囲をメッセージに添付できます。";
+"Agents can read a task's terminal tabs but can't type in them." = "エージェントはタスクのターミナルタブを読み取れますが、入力はできません。";
+"%@ attaches a terminal selection to your message." = "%@ でターミナルの選択範囲をメッセージに添付できます。";
 "Attach Selection to Message" = "選択範囲をメッセージに添付";
 "Paste" = "ペースト";
+"Paste %lld lines?" = "%lld行をペーストしますか？";
+"Each line runs as soon as it is pasted." = "ペーストすると、各行がすぐに実行されます。";
+"Control characters in the pasted text were left out." = "ペーストしたテキストの制御文字は取り除かれました。";
 "Terminal (%@):" = "ターミナル (%@):";
 "Rename terminal" = "ターミナルの名前を変更";
 "Close terminal?" = "ターミナルを閉じますか？";
@@ -1271,6 +1277,11 @@
 "%@ cannot send image attachments" = "%@ は画像添付ファイルを送信できません";
 "%@ does not advertise ACP image prompts" = "%@ は ACP 画像プロンプトの対応を通知していません";
 "Attachment could not be read: %@" = "添付ファイルを読み込めませんでした: %@";
+"This agent can't take %@. Remove it to send the message." = "このエージェントは %@ を受け取れません。取り除くとメッセージを送信できます。";
+"%@ is one too many. One message takes up to %d." = "%@ はこれ以上添付できません。1 件のメッセージで送れるのは %d 個までです。";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@ は一緒に送信できません。1 件のメッセージの画像は合計 %d MB までです。";
+"%@ is too large to send. The limit is %d MB." = "%@ は大きすぎて送信できません。上限は %d MB です。";
+"%@ is empty, so it can't be sent." = "%@ は空のため送信できません。";
 "%@ cannot send this attachment. Remove it to send the message." = "%@ はこの添付ファイルを送信できません。メッセージを送信するには削除してください。";
 "Worktree %@" = "ワークツリー %@";
 "Answer required" = "回答が必要です";
@@ -1318,6 +1329,7 @@
 "Hide keys and tokens" = "キーとトークンを隠す";
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "エージェントが読み取る内容から、API キー、トークン、秘密鍵のような値を隠します。オフにすると、それらはタスクの履歴にも残ります。";
 "turn off hiding keys and tokens from agents" = "エージェントからキーとトークンを隠す機能をオフにする";
+"Keys and tokens stay hidden, because you didn't confirm the change." = "変更が確認されなかったため、キーとトークンは引き続き隠されます。";
 "Always on in a build that is not team-signed." = "チーム署名のないビルドでは常にオンになります。";
 "Always on until Windows Hello is set up." = "Windows Hello を設定するまでは常にオンになります。";
 "Web content" = "Web コンテンツ";
@@ -1381,6 +1393,7 @@
 "Reload tools" = "ツールを再読み込み";
 "Disconnect" = "接続解除";
 "Remove" = "削除";
+"This couldn't be saved, so nothing was changed: %@" = "保存できなかったため、何も変更していません: %@";
 "More for %@" = "%@ の詳細オプション";
 "Name" = "名前";
 "MCP server URL" = "MCP サーバー URL";
@@ -1636,6 +1649,8 @@
 "No matching files" = "一致するファイルがありません";
 "Drop to attach" = "ドロップして添付";
 "The pasted image could not be attached." = "ペーストした画像を添付できませんでした。";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "今の場所からは添付できません：%@。先にフォルダに保存してから、そこから添付してください。";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "今の場所からは添付できません。先にフォルダに保存してから、そこから添付してください。";
 "Remove from queue" = "キューから削除";
 "Add to the running task" = "実行中のタスクに追加";
 "Deliver at the next step" = "次のステップで送信";
@@ -1650,6 +1665,7 @@
 "%@ key: %@. %@ key: %@." = "%@ キー: %@。%@ キー: %@。";
 "While a turn runs, %@ sends this way and %@ the other way" = "ターンの実行中は、%@ でこの方法で送信し、%@ でもう一方の方法で送信します";
 "Claude Code did not take this message." = "Claude Code はこのメッセージを受け付けませんでした。";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "このメッセージの送信中に Yardlet が終了したため、届いていない可能性があります。返答がなければ、もう一度送信してください。";
 "Antigravity did not take this message." = "Antigravity はこのメッセージを受け付けませんでした。";
 "Delivered · Antigravity reads it at its next step" = "送信済み · 次のステップで Antigravity が読み込みます";
 "Send now: Antigravity reads it at its next step without stopping" = "今すぐ送信: 停止せずに次のステップで Antigravity が読み込みます";
@@ -1687,6 +1703,7 @@
 "Choose another folder…" = "別のフォルダで続ける…";
 "Continuation of %@" = "%@ の続き";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "「%@」のワークツリーを再作成できませんでした（%@ のリポジトリが存在しないため）。";
+"Couldn't recreate the worktree of “%@” because its repository isn't known." = "元のリポジトリがわからないため、「%@」のワークツリーを再作成できませんでした。";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "「%@」のワークツリーを再作成できませんでした（%@ が存在しないため）。";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "チェックアウトするブランチがないため、「%@」のワークツリーを再作成できませんでした。";
 "Couldn't recreate the worktree of “%@”: %@" = "「%@」のワークツリーを再作成できませんでした: %@";
@@ -1725,6 +1742,7 @@
 "%lld / %lld+ results" = "%lld / %lld+件の結果";
 "A shell command is already running" = "シェルコマンドはすでに実行中です";
 "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet はすでに管理者権限で開いているため、ここからは前面に出せません。そのウインドウを使うか、そちらで Yardlet を終了してからもう一度開いてください。";
+"Yardlet is already running but isn't answering. Wait a moment and try again. If it still doesn't answer, end Yardlet in Task Manager and open it again." = "Yardlet はすでに実行中ですが、応答していません。しばらく待ってからもう一度お試しください。それでも応答しない場合は、タスク マネージャーで Yardlet を終了してからもう一度開いてください。";
 "Working directory “%@” does not exist" = "作業ディレクトリ「%@」が存在しません";
 "Could not start %@" = "%@ を開始できませんでした";
 "The shell did not become ready within %lld seconds" = "シェルが %lld秒以内に準備完了になりませんでした";
@@ -2227,7 +2245,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "このリンクはすでに使用されたか、有効期限が切れています。接続先の Mac の「設定」›「リモート接続」で新しいリンクを作成してください。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "このリンクはすでに使用されたか、有効期限が切れています。接続先のコンピュータの「設定」›「リモート接続」で新しいリンクを作成してください。";
 "This request was already answered." = "このリクエストにはすでに回答済みです。";
-"This task takes no files." = "このタスクにはファイルを添付できません。";
 "Too many requests. Try again in a moment." = "リクエストが多すぎます。しばらくしてからもう一度お試しください。";
 "Try Again" = "再試行";
 "Waiting for %@…" = "%@ を待機中…";
@@ -2524,6 +2541,7 @@
 "autoFix.prompt.ask" = "確認する";
 "autoFix.prompt.never" = "確認しない";
 "Open in its app" = "既定のアプリで開く";
+"%@ could not be opened in its app." = "%@ を既定のアプリで開けませんでした。";
 "Scheduled tasks" = "スケジュールタスク";
 "New scheduled task" = "新規スケジュールタスク";
 "Edit scheduled task" = "スケジュールタスクを編集";
@@ -3351,6 +3369,7 @@
 "and %lld more" = "ほか %lld 件";
 "Opens in this task's browser" = "このタスクのブラウザで開きます";
 "This task's servers" = "このタスクのサーバー";
+"This task's other pull requests" = "このタスクのほかのプルリクエスト";
 "The registry asked Yardlet to wait. Try again in a minute." = "レジストリから待機を求められました。1 分ほど待ってからもう一度お試しください。";
 "The registry answered with an error (%lld)." = "レジストリがエラー（%lld）を返しました。";
 "The registry's answer could not be read." = "レジストリからの応答を読み取れませんでした。";
@@ -4015,6 +4034,8 @@
 "Waiting on you" = "応答待ち";
 "Browser page on %@" = "%@ のブラウザページ";
 "Waiting until the task is available" = "タスクが利用可能になるまで待機中";
+"Waiting for the folder’s drive" = "フォルダのあるドライブを待機中";
+"Waiting for the network" = "ネットワーク接続を待機中";
 "Missed: the task was unavailable for 24 hours" = "スキップ: タスクが 24 時間利用できませんでした";
 "Update Yardlet on the host to use this panel." = "このパネルを使用するには、ホスト上の Yardlet をアップデートしてください。";
 "This repository is outside the task's folders." = "このリポジトリはタスクのフォルダ外にあります。";

@@ -70,6 +70,7 @@ final class TaskOutputPane {
     }
 
     private func show(_ next: Output?) {
+        let next = next.map { (text: TerminalEscapes.stripped($0.text), isTruncated: $0.isTruncated) }
         guard let next, !next.text.isEmpty else {
             shown = nil
             copyButton.visibility = .collapsed

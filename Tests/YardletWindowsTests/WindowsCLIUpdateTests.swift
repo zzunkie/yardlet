@@ -90,6 +90,61 @@ final class WindowsCLIUpdateTests: XCTestCase {
         XCTAssertEqual(native(overrides.executable(for: .claudeCode, requested: codex)), native(codex))
     }
 
+    func testAnUpdateThatWasCutOffIsCheckedAtTheNextStart() async throws {
+        for (left, isFound) in [("", false), ("2.0.0", true), ("1.0.0", true)] {
+            let codex = try npmInstall(version: "1.0.0")
+            let script = place("npm/node_modules/@openai/codex/bin/codex.js")
+            let earlier = try XCTUnwrap(UserDefaults(suiteName: suite))
+            earlier.removePersistentDomain(forName: suite)
+            let atCut = Marks()
+            nonisolated(unsafe) let saved = earlier
+            let recordsKey = CLIUpdateCenter.recordsKey
+            let runner = Runner { command in
+                switch command.arguments.first {
+                case "install":
+                    atCut.records = saved.data(forKey: recordsKey)
+                    if left.isEmpty {
+                        try? FileManager.default.removeItem(at: script.deletingLastPathComponent())
+                    } else {
+                        try? Data(left.utf8).write(to: script)
+                    }
+                    return CLICommandResult(exitCode: 1, stdout: "", stderr: "ended")
+                case "view": return Self.answer("\"2.0.0\"")
+                default: return Self.answer((try? String(contentsOf: script, encoding: .utf8)) ?? "")
+                }
+            }
+            let first = center(codex, runner: runner, defaults: earlier, overrides: CLIRuntimeOverrides(defaults: nil))
+            await first.checkAll()
+            XCTAssertNil(first.record(for: .codex)?.running, "an update that ended leaves no mark")
+
+            earlier.set(try XCTUnwrap(atCut.records), forKey: CLIUpdateCenter.recordsKey)
+            let overrides = CLIRuntimeOverrides(defaults: nil)
+            let next = center(isFound ? codex : nil, runner: runner, defaults: earlier, overrides: overrides)
+            XCTAssertEqual(next.record(for: .codex)?.running?.from, "1.0.0")
+            XCTAssertEqual(next.record(for: .codex)?.running?.to, "2.0.0")
+            await next.checkCutOffUpdates()
+            XCTAssertNil(next.record(for: .codex)?.running)
+            switch left {
+            case "":
+                XCTAssertEqual(try String(contentsOf: script, encoding: .utf8), "1.0.0", "the kept files are back in place")
+                XCTAssertNil(overrides.entry(for: .codex))
+            case "2.0.0":
+                XCTAssertEqual(native(overrides.executable(for: .codex, requested: codex)),
+                               native(place("cli-previous/codex/1.0.0/codex.cmd")))
+            default:
+                XCTAssertNil(overrides.entry(for: .codex))
+            }
+            XCTAssertEqual(next.notice, left == "1.0.0" ? nil
+                : CLIUpdateNotice(harness: .codex, failedVersion: "2.0.0", restoredVersion: "1.0.0"), left)
+        }
+    }
+
+    private func center(_ codex: URL?, runner: Runner, defaults: UserDefaults, overrides: CLIRuntimeOverrides) -> CLIUpdateCenter {
+        CLIUpdateCenter(dependencies: .init(
+            runtimes: { codex.map { [HarnessKind.codex: $0] } ?? [:] }, busyHarnesses: { [] }, runner: runner, verifier: Verifier(),
+            overrides: overrides, defaults: defaults, previousVersionsDirectory: place("cli-previous"), environment: [:]))
+    }
+
     func testARunningProgramCountsAsInUse() throws {
         let system = try XCTUnwrap(ProcessInfo.processInfo.environment.first { $0.key.uppercased() == "SYSTEMROOT" }?.value)
         let program = place("ping.exe")
@@ -138,6 +193,10 @@ final class WindowsCLIUpdateTests: XCTestCase {
 
     private final class OpenPrograms: @unchecked Sendable {
         var value = false
+    }
+
+    private final class Marks: @unchecked Sendable {
+        var records: Data?
     }
 
     private final class Runner: CLICommandRunning, @unchecked Sendable {

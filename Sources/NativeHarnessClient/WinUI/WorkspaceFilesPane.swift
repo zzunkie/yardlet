@@ -22,6 +22,7 @@ final class WorkspaceFilesPane {
     private let fileBar: WorkspaceFileBar
     private let problem = Border()
     private var edits: Edits?
+    private var notOpened: String?
     private var editor: FileEditor?
     private var wantsKeyboard = false
     private var wanted: WorkspaceFileLocation?
@@ -41,6 +42,7 @@ final class WorkspaceFilesPane {
     private var find: FileFind?
     private var preview: WinUI.Control?
     private var previewsAsked = 0
+    private static let bytesCutAtOnce = 100_000
     private var heldPage: HeldPage?
     private var kept: KeptEditor?
     private var fileHasKeyboard = false
@@ -101,6 +103,7 @@ final class WorkspaceFilesPane {
     var headerActions: [FrameworkElement] { showsList ? [refresh] : [] }
 
     func stop() {
+        keepEdits()
         isStopped = true
         generation += 1
         indexTask?.cancel()
@@ -130,12 +133,14 @@ final class WorkspaceFilesPane {
     private func openWanted() {
         guard let location = wanted else { return state.restore(in: workspace) }
         wanted = nil
+        keepEdits()
         let path = RemoteFileReference.path(location.relativePath, in: state.resolvedWorkspace)
         log.write("files: opening \(QAEventLog.masked(URL(filePath: path).lastPathComponent))")
         state.open(WorkspaceFileLocation(relativePath: path, line: location.line, column: location.column), in: workspace)
     }
 
     private func open(_ url: URL) {
+        keepEdits()
         switch source {
         case let .explorer(_, _, open), let .file(_, _, open, _): open(url)
         case .remote: state.open(url, in: workspace)
@@ -144,12 +149,14 @@ final class WorkspaceFilesPane {
 
     private func open(_ path: String) {
         if let file = localFile(path) { return open(file) }
+        keepEdits()
         state.open(WorkspaceFileLocation(relativePath: path), in: workspace)
         takeKeyboard()
     }
 
     private func load(force: Bool) {
         guard !isStopped else { return }
+        keepEdits()
         guard showsList else {
             if force, let path = state.preferences.selectedPath {
                 state.open(WorkspaceFileLocation(relativePath: path), in: workspace, refresh: true)
@@ -208,6 +215,7 @@ final class WorkspaceFilesPane {
             part.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
             part.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
         }
+        fileSlot.pointerPressed.addHandler { [weak self] _, _ in _ = try? self?.preview?.focus(.pointer) }
         view.children.append(fileSlot)
         try? Grid.setRow(message, 3)
         view.children.append(message)
@@ -237,11 +245,27 @@ final class WorkspaceFilesPane {
 
     private func showList() {
         if case let .file(_, _, _, list) = source { return list() }
+        keepEdits()
         state.showPicker()
         returnsToSearch = true
     }
 
-    private func show(_ next: Edits) {
+    func openInItsApp(_ file: URL) {
+        tellNotOpened(nil)
+        WindowsFileExplorer.open(file) { [weak self] in
+            self?.tellNotOpened(L10n.format("%@ could not be opened in its app.", file.lastPathComponent))
+        }
+    }
+
+    private func tellNotOpened(_ words: String?) {
+        guard !isStopped, notOpened != words else { return }
+        notOpened = words
+        follow()
+    }
+
+    private func show(_ shown: Edits) {
+        var next = shown
+        next.error = next.error ?? notOpened
         guard next != edits else { return }
         edits = next
         fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving)
@@ -355,6 +379,7 @@ final class WorkspaceFilesPane {
             editor = nil
             preview = nil
             heldPage = nil
+            notOpened = nil
             showBar(for: next.place)
         }
         switch next.place {
@@ -434,9 +459,10 @@ final class WorkspaceFilesPane {
             self.offerKeyboard(to: control)
         }
         return switch media.kind {
-        case .image: FilePreviews.image(media.url, in: workspace, name: name, ready: ready, unavailable: unavailable)
-        case .pdf: PDFPages.view(media.url, name: name, openPage: localFile(path) == nil ? nil : openPage, ready: ready,
-                                  unavailable: unavailable)
+        case .image: FilePreviews.image(media.url, in: workspace, name: name, home: home(of: path), ready: ready,
+                                          unavailable: unavailable)
+        case .pdf: PDFPages.view(media.url, name: name, home: home(of: path), openPage: localFile(path) == nil ? nil : openPage,
+                                 ready: ready, unavailable: unavailable)
         case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio, unavailable: unavailable)
         }
     }
@@ -567,11 +593,13 @@ final class WorkspaceFilesPane {
         let keep: @MainActor (FileReadingBookmark) -> Void = { [weak self] in
             self?.state.preferences.bookmarks[document.path] = $0
         }
+        editor = nil
         if let editor = FileEditor(document) {
             self.editor = editor
             editor.onEdit = { [weak self] in
-                self?.state.edit($0)
-                self?.find?.textChanged()
+                guard let self, self.state.document?.id == document.id else { return }
+                self.state.edit($0)
+                self.find?.textChanged()
             }
             editor.latest = { [weak self] in self?.state.document.flatMap { $0.id == document.id ? $0.text : nil } }
             editor.onTake = { [weak self] in self?.find?.textChanged() }
@@ -581,7 +609,22 @@ final class WorkspaceFilesPane {
             let text = EditedFileView(editor, path: document.path, bookmark: bookmark, keep: keep)
             return fileFrame(page(text), band: reason.map { PanelBand.make($0) })
         }
-        let started = Date(), text = FileLinesView(document, bookmark: bookmark, keep: keep)
+        guard document.text.utf8.count > Self.bytesCutAtOnce else { return lines(document, FileRows(document), keep, notice: reason) }
+        (shown, find) = (nil, nil)
+        previewsAsked += 1
+        Task { [weak self, asked = previewsAsked, place = drawn] in
+            let rows = await FileRows.read(document)
+            guard let self, !self.isStopped, self.previewsAsked == asked, self.drawn == place else { return }
+            self.fileSlot.child = self.lines(document, rows, keep, notice: reason)
+            self.showRequestedLine()
+        }
+        return fileFrame(FilePreviews.loading())
+    }
+
+    private func lines(_ document: WorkspaceFileDocument, _ rows: FileRows, _ keep: @escaping @MainActor (FileReadingBookmark) -> Void,
+                       notice reason: String?) -> Grid {
+        let started = Date()
+        let text = FileLinesView(document, rows: rows, bookmark: state.preferences.bookmarks[document.path], keep: keep)
         text.view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         log.write("files: \(document.lineStarts.count) lines to read, laid out in \(spent) ms")

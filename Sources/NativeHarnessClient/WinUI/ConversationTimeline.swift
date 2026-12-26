@@ -98,6 +98,8 @@ final class ConversationTimeline {
     }
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
+    var reading: (position: TranscriptReadingPosition, earlier: TranscriptReadingPosition?)?
+    private var startedReading: TranscriptReadingPosition?
     private lazy var hold = PageHold<HeldLine>(history, followsEnd: true)
     private var lastPress: ContinuousClock.Instant?
     private var focused: UIElement?
@@ -182,11 +184,11 @@ final class ConversationTimeline {
         }
     }
 
-    func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {
+    func openFind(returnFocus: (@MainActor () -> Void)? = nil) -> Bool {
         guard conversationID != nil else { return false }
         let words = selection.words
-        find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) {
-            returnFocus()
+        find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) { [weak self] in
+            if let returnFocus { returnFocus() } else { self?.holdKeyboard() }
             return true
         }
         if let presentation = rows?.presentation ?? shown?.presentation {
@@ -194,6 +196,8 @@ final class ConversationTimeline {
         }
         return true
     }
+
+    var isSearchable: Bool { conversationID != nil }
 
     func findNext(backward: Bool) -> Bool {
         guard find.isPresented else { return false }
@@ -281,6 +285,7 @@ final class ConversationTimeline {
             speech = ConversationSpeech()
             chosenTurn = nil
             returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
+            startedReading = nil
             planDock.show(nil, of: nil)
             window = ConversationTurnWindow()
             selection.forget()
@@ -334,6 +339,7 @@ final class ConversationTimeline {
         shown = (presentation, requestNote)
         let rows = rowCache.rows(of: presentation)
         self.rows = rows
+        startReading(in: rows.presentation)
         if news.arrived(in: presentation, threadID: threadID) {
             opensAtEnd = true
             chosenTurn = nil
@@ -349,7 +355,7 @@ final class ConversationTimeline {
         draw(windowed, of: rows, requestNote: requestNote)
         if find.isPresented { find.updateSource(.conversation(rows.presentation)) }
         let keepsPlace = returnsTo != nil
-        returnToPlace(in: rows.presentation)
+        returnToPlace(in: rows.presentation, isLoading: isLoading)
         if !showHistoryMatch(in: rows.presentation, keepsPlace: keepsPlace) { followPlace() }
     }
 
@@ -459,6 +465,11 @@ final class ConversationTimeline {
         hold.keep()
         keepEnd()
         hold.lookSoon()
+        if returnsTo?.share != nil, history.viewportHeight >= 60 {
+            Task { @MainActor [weak self] in
+                if let self, let rows = self.rows { self.returnToPlace(in: rows.presentation, isLoading: true) }
+            }
+        }
     }
 
     private func keepEnd() {
@@ -483,18 +494,55 @@ final class ConversationTimeline {
 
     func rememberPlace() {
         guard let conversationID, shown != nil, !order.isEmpty, returnsTo == nil else { return }
+        saveReading()
         guard !hold.isResting else { return ConversationPlaces.shared.forget(conversationID) }
-        guard let turn = turnInView, let top = top(of: turn) else { return }
-        ConversationPlaces.shared.keep(.init(turnID: turn, offset: history.verticalOffset - top), of: conversationID)
+        guard let place = placeInView else { return }
+        ConversationPlaces.shared.keep(place, of: conversationID)
     }
 
-    private func returnToPlace(in presentation: ConversationPresentation) {
-        guard let place = returnsTo.flatMap({ $0.found(in: presentation) }) else { return }
-        returnsTo = nil
-        guard element(of: place.turnID) != nil else { return }
+    private var placeInView: ConversationPlaces.Place? {
+        guard let turn = turnInView, let top = top(of: turn) else { return nil }
+        return ConversationPlaces.Place(turnID: turn, offset: history.verticalOffset - top)
+    }
+
+    private func startReading(in presentation: ConversationPresentation) {
+        guard let reading else { return }
+        guard reading.position !== startedReading else {
+            let isRenamed = !order.isEmpty && presentation.turns.last { drawn[$0.id] != nil } == nil
+            if isRenamed, !hold.isResting, returnsTo == nil { returnsTo = ConversationPlaces.Place(reading.position.bookmark) }
+            return
+        }
+        startedReading = reading.position
+        let earlier = reading.earlier?.bookmark
+        if let earlier, earlier != TranscriptReadingBookmark() { reading.earlier?.bookmark = TranscriptReadingBookmark() }
+        guard returnsTo == nil else { return }
+        returnsTo = ConversationPlaces.Place(ConversationAnchorResolver(presentation: presentation, threadID: threadID)
+            .startingBookmark(saved: reading.position.bookmark, earlier: earlier))
+    }
+
+    private func saveReading() {
+        guard let startedReading, shown != nil, !order.isEmpty, returnsTo == nil, history.viewportHeight >= 60 else { return }
+        if hold.isResting {
+            startedReading.bookmark = TranscriptReadingBookmark()
+        } else if let place = placeInView, let height = drawn[place.turnID]?.view.actualHeight,
+                  let bookmark = place.bookmark(rowHeight: height) {
+            startedReading.bookmark = bookmark
+        }
+    }
+
+    private func returnToPlace(in presentation: ConversationPresentation, isLoading: Bool) {
+        guard let returnsTo else { return }
+        guard let place = returnsTo.found(in: presentation, threadID: threadID) else {
+            if returnsTo.share != nil, !isLoading { self.returnsTo = nil }
+            return
+        }
+        try? view.updateLayout()
+        guard returnsTo.share == nil || history.viewportHeight >= 60 else { return }
+        self.returnsTo = nil
+        guard let element = element(of: place.turnID) else { return }
         try? view.updateLayout()
         guard let top = top(of: place.turnID) else { return }
-        hold.scroll(to: max(0, top + place.offset))
+        hold.scroll(to: max(0, top + place.distance(rowHeight: element.view.actualHeight)))
         try? view.updateLayout()
     }
 
@@ -541,6 +589,7 @@ final class ConversationTimeline {
     private func scrolled(isMoving: Bool) {
         let byReader = hold.scrolled(isMoving: isMoving)
         followPlace()
+        if !isMoving { saveReading() }
         guard history.viewportHeight >= 60,
               topLoading.shouldLoad(offset: history.verticalOffset, userDriven: byReader, key: earlierKey) else { return }
         Task { @MainActor [weak self] in self?.showMore() }

@@ -142,6 +142,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var viewers: [UUID: String] = [:]
     @ObservationIgnored private var presentViewers: Set<UUID> = []
     @ObservationIgnored private var frontViewers: Set<UUID> = []
+    @ObservationIgnored private var frontSelectionViewers: Set<UUID> = []
     @ObservationIgnored private(set) var isReconnectPaused = false
     @ObservationIgnored private(set) var listedAt: Date?
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
@@ -245,6 +246,10 @@ final class RemoteHostModel: Identifiable {
 
     func reconnectNow() {
         toConnector { await $0.reconnectNow() }
+    }
+
+    func askWhetherOpen() {
+        toConnector { await $0.askWhetherOpen() }
     }
 
     func pauseReconnecting() {
@@ -456,12 +461,17 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
-    func setPresence(_ present: Bool, front: Bool, for viewer: UUID) {
+    func setPresence(_ present: Bool, front: Bool, for viewer: UUID, followsSelection: Bool = true) {
         if present { presentViewers.insert(viewer) } else { presentViewers.remove(viewer) }
         if front { frontViewers.insert(viewer) } else { frontViewers.remove(viewer) }
-        isWindowInFront = !frontViewers.isEmpty
+        if front, followsSelection { frontSelectionViewers.insert(viewer) } else { frontSelectionViewers.remove(viewer) }
+        isWindowInFront = !frontSelectionViewers.isEmpty
         isPresent = !presentViewers.isEmpty
         tellPresence()
+    }
+
+    func isShowingTaskInFront(_ taskID: String) -> Bool {
+        isWindowInFront && selection == .task(taskID) || frontViewers.contains { viewers[$0] == taskID }
     }
 
     func isShowingTask(_ taskID: String) -> Bool {
@@ -773,8 +783,8 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
-    func upload(_ url: URL, mediaType: String) async -> String? {
-        let result = await RemoteFileUpload.send(url, mediaType: mediaType) { [weak self] part in
+    func upload(_ url: URL, name fileName: String? = nil, mediaType: String) async -> String? {
+        let result = await RemoteFileUpload.send(url, name: fileName, mediaType: mediaType) { [weak self] part in
             await self?.response(to: .uploadFile(part)) ?? .failure("", RemoteError(.unavailable))
         }
         switch result {

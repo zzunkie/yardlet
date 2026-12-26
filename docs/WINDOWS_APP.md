@@ -17,15 +17,23 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
   after `!` runs in PowerShell too.
 - **The browser** runs on Microsoft's WebView2 Runtime. Without the runtime Yardlet has no browser and no Settings ›
   Browser ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).
+- **Passwords** saved in the browser open with Windows Hello, once each time Yardlet starts. Without Windows Hello,
+  Settings › Passwords stays off ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#44-on-windows)).
 - **Remote:** Settings › Remote serves this computer's tasks to a phone or another computer, and connects to another
   computer's Yardlet. Windows Defender Firewall asks once whether Yardlet may take connections.
 - **Mailbox and Calendar** are off until you turn them on in Settings › General.
+- **Behind a proxy**, connectors and the pictures in a conversation go through the one `HTTPS_PROXY` names (not to the
+  addresses in `NO_PROXY`), or else the one in Windows' settings. The remote goes by Windows' settings.
 
 ### Notification area
 
 Closing the last window hides it, and Yardlet keeps working from its icon in the notification area: tasks go on, and
 schedules and the remote stay on. **Quit Yardlet** in the icon's menu ends it. With Settings › General › **Show in
 notification area** off, closing the last window quits. Starting Yardlet again brings the open one forward.
+
+A task that ends or asks something counts as unseen while its window is minimized, hidden, on another virtual desktop or
+wholly behind other windows, or while the PC is locked. Then Windows' notification comes and the task is marked unread
+until its window can be seen again.
 
 Windows offers no notifications to a program that runs as administrator, so Yardlet run that way shows none.
 
@@ -56,12 +64,15 @@ itself goes to your default browser, and to Edge or another installed browser wh
 | Place | What is there |
 | --- | --- |
 | `%LOCALAPPDATA%\Yardlet` | The task index, drafts, projects, schedules, open tabs, account limits last read, token counts and reading caches |
+| `%LOCALAPPDATA%\Yardlet\transcripts` and `conversation-archive.sqlite3` beside it | The tasks' conversations, and the archive that is searched |
 | `%LOCALAPPDATA%\Yardlet\preferences.plist` | Settings, with `preferences-copy.plist` beside it in case the file is cut off |
 | `%LOCALAPPDATA%\Yardlet\Browser` | The browser's profiles, visited addresses and what each site may do |
 | `%LOCALAPPDATA%\Yardlet\connector-credentials` | Connector sign-ins, sealed for your Windows account (DPAPI) |
 | `%LOCALAPPDATA%\Yardlet\remote` | Paired devices, paired computers and the remote's audit log |
 | `%LOCALAPPDATA%\Yardlet\logs` | Logs of account checks and of the tasks' turns, and `hangs.log` |
 | `%USERPROFILE%\.yardlet` | Folders of accounts added in Yardlet, the connector list, Yardlet Instructions, Git worktrees made for tasks and earlier versions of updated CLIs |
+| `%USERPROFILE%\.yardlet\vault` | Saved passwords, addresses and cards, sealed with a key that only Windows Hello brings back |
+| `%USERPROFILE%\.yardlet\agent-runs` | What the subagents Yardlet ran for a task said and did |
 | `%USERPROFILE%\Documents\Yardlet` | The folders of chats without a project, by date |
 | Credential Manager | The remote's keys and the Yardlet account's sign-in, under names that start with `com.zzunkie.yardlet.remote` |
 | `%LOCALAPPDATA%\velopack\velopack_YardletApp.log` | The log of installs, updates and removal |

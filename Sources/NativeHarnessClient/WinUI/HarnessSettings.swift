@@ -5,6 +5,16 @@ import UWP
 import WinUI
 import YardletRemote
 
+extension ProviderConnectionStore {
+    func checkNotSignedIn(runtimeSelections: RuntimeSelectionStore) async {
+        let harnesses = HarnessCatalog.builtIns.map(\.id).filter { harness in
+            runtimeSelections.knownURL(for: harness) != nil && defaultSnapshots[harness]?.state != .signedIn
+        }
+        guard !harnesses.isEmpty else { return }
+        await check(defaultsOf: harnesses, savedOf: [], policy: .ifOlderThan(5), runtimeSelections: runtimeSelections)
+    }
+}
+
 @MainActor
 final class HarnessSettings {
     var page: SettingsPage { SettingsPage(body: view, head: head, lineBelowHead: line) }
@@ -34,6 +44,7 @@ final class HarnessSettings {
     private var versions: [URL: HarnessRuntimeVersionNote] = [:]
     private var readRuntime: URL?
     private var isRefreshing = false
+    private var isLooking = false
     private var isShown = false
     private var generation = 0
     private var drawn: State?
@@ -125,6 +136,16 @@ final class HarnessSettings {
         follow()
         guard host == nil else { return }
         Task { await runtimeSelections.findNewest() }
+    }
+
+    func windowBecameActive() {
+        guard isShown, host == nil, !isRefreshing, !isLooking else { return }
+        isLooking = true
+        Task {
+            await runtimeSelections.findNewest()
+            await connections.checkNotSignedIn(runtimeSelections: runtimeSelections)
+            isLooking = false
+        }
     }
 
     private func disappear() {

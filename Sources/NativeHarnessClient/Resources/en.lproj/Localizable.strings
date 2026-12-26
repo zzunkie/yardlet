@@ -691,6 +691,8 @@
 "Stage all" = "Stage all";
 "Unstage all" = "Unstage all";
 "Changes have changed. Refresh and review them again." = "Changes have changed. Refresh and review them again.";
+"Nothing was discarded. This repository has too many files to check first." = "Nothing was discarded. This repository has too many files to check first.";
+"Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again.";
 "Unstaged changes and new files in this list will be discarded." = "Unstaged changes and new files in this list will be discarded.";
 "Uncommitted changes" = "Uncommitted changes";
 "Base branch" = "Base branch";
@@ -1030,9 +1032,13 @@
 "Right" = "Right";
 "A shell in the task's folder in the side panel." = "A shell in the task's folder in the side panel.";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message.";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message.";
+"Agents can read a task's terminal tabs but can't type in them." = "Agents can read a task's terminal tabs but can't type in them.";
+"%@ attaches a terminal selection to your message." = "%@ attaches a terminal selection to your message.";
 "Attach Selection to Message" = "Attach Selection to Message";
 "Paste" = "Paste";
+"Paste %lld lines?" = "Paste %lld lines?";
+"Each line runs as soon as it is pasted." = "Each line runs as soon as it is pasted.";
+"Control characters in the pasted text were left out." = "Control characters in the pasted text were left out.";
 "Terminal (%@):" = "Terminal (%@):";
 "Rename terminal" = "Rename terminal";
 "Close terminal?" = "Close terminal?";
@@ -1320,6 +1326,11 @@
 "%@ cannot send image attachments" = "%@ cannot send image attachments";
 "%@ does not advertise ACP image prompts" = "%@ does not advertise ACP image prompts";
 "Attachment could not be read: %@" = "Attachment could not be read: %@";
+"This agent can't take %@. Remove it to send the message." = "This agent can't take %@. Remove it to send the message.";
+"%@ is one too many. One message takes up to %d." = "%@ is one too many. One message takes up to %d.";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@ doesn't fit: the pictures in one message can be up to %d MB together.";
+"%@ is too large to send. The limit is %d MB." = "%@ is too large to send. The limit is %d MB.";
+"%@ is empty, so it can't be sent." = "%@ is empty, so it can't be sent.";
 "%@ cannot send this attachment. Remove it to send the message." = "%@ cannot send this attachment. Remove it to send the message.";
 "Worktree %@" = "Worktree %@";
 "Answer required" = "Answer required";
@@ -1367,6 +1378,7 @@
 "Hide keys and tokens" = "Hide keys and tokens";
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history.";
 "turn off hiding keys and tokens from agents" = "turn off hiding keys and tokens from agents";
+"Keys and tokens stay hidden, because you didn't confirm the change." = "Keys and tokens stay hidden, because you didn't confirm the change.";
 "Always on in a build that is not team-signed." = "Always on in a build that is not team-signed.";
 "Always on until Windows Hello is set up." = "Always on until Windows Hello is set up.";
 
@@ -1436,6 +1448,7 @@
 "Reload tools" = "Reload tools";
 "Disconnect" = "Disconnect";
 "Remove" = "Remove";
+"This couldn't be saved, so nothing was changed: %@" = "This couldn't be saved, so nothing was changed: %@";
 "More for %@" = "More for %@";
 "Name" = "Name";
 "MCP server URL" = "MCP server URL";
@@ -1701,6 +1714,8 @@
 "No matching files" = "No matching files";
 "Drop to attach" = "Drop to attach";
 "The pasted image could not be attached." = "The pasted image could not be attached.";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "Can't be attached from where it is: %@. Save it to a folder first, then attach it from there.";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "This can't be attached from where it is. Save it to a folder first, then attach it from there.";
 "Remove from queue" = "Remove from queue";
 "Add to the running task" = "Add to the running task";
 "Deliver at the next step" = "Deliver at the next step";
@@ -1715,6 +1730,7 @@
 "%@ key: %@. %@ key: %@." = "%@ key: %@. %@ key: %@.";
 "While a turn runs, %@ sends this way and %@ the other way" = "While a turn runs, %@ sends this way and %@ the other way";
 "Claude Code did not take this message." = "Claude Code did not take this message.";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered.";
 "Antigravity did not take this message." = "Antigravity did not take this message.";
 "Delivered · Antigravity reads it at its next step" = "Delivered · Antigravity reads it at its next step";
 "Send now: Antigravity reads it at its next step without stopping" = "Send now: Antigravity reads it at its next step without stopping";
@@ -1752,6 +1768,7 @@
 "Choose another folder…" = "Choose another folder…";
 "Continuation of %@" = "Continuation of %@";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists.";
+"Couldn't recreate the worktree of “%@” because its repository isn't known." = "Couldn't recreate the worktree of “%@” because its repository isn't known.";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "Couldn't recreate the worktree of “%@” because %@ no longer exists.";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "Couldn't recreate the worktree of “%@” because it has no branch to check out.";
 "Couldn't recreate the worktree of “%@”: %@" = "Couldn't recreate the worktree of “%@”: %@";
@@ -1790,6 +1807,7 @@
 "%lld / %lld+ results" = "%lld / %lld+ results";
 "A shell command is already running" = "A shell command is already running";
 "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again.";
+"Yardlet is already running but isn't answering. Wait a moment and try again. If it still doesn't answer, end Yardlet in Task Manager and open it again." = "Yardlet is already running but isn't answering. Wait a moment and try again. If it still doesn't answer, end Yardlet in Task Manager and open it again.";
 "Working directory “%@” does not exist" = "Working directory “%@” does not exist";
 "Could not start %@" = "Could not start %@";
 "The shell did not become ready within %lld seconds" = "The shell did not become ready within %lld seconds";
@@ -2295,7 +2313,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "This link was already used or has expired. Make a new one in Settings › Remote on the other computer.";
 "This request was already answered." = "This request was already answered.";
-"This task takes no files." = "This task takes no files.";
 "Too many requests. Try again in a moment." = "Too many requests. Try again in a moment.";
 "Try Again" = "Try Again";
 "Waiting for %@…" = "Waiting for %@…";
@@ -2609,6 +2626,7 @@
 "autoFix.prompt.ask" = "Ask";
 "autoFix.prompt.never" = "Don't ask";
 "Open in its app" = "Open in its app";
+"%@ could not be opened in its app." = "%@ could not be opened in its app.";
 /* Scheduled tasks */
 "Scheduled tasks" = "Scheduled tasks";
 "New scheduled task" = "New scheduled task";
@@ -4161,6 +4179,8 @@
 "Browser page on %@" = "Browser page on %@";
 
 "Waiting until the task is available" = "Waiting until the task is available";
+"Waiting for the folder’s drive" = "Waiting for the folder’s drive";
+"Waiting for the network" = "Waiting for the network";
 
 "Missed: the task was unavailable for 24 hours" = "Missed: the task was unavailable for 24 hours";
 

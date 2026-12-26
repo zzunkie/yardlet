@@ -82,7 +82,7 @@ enum WindowsWebImageFetch {
 
     private static func namedProxy(in environment: [String: String], of http: WindowsHTTP) -> String? {
         switch WindowsHTTPTransport.proxy(in: environment) {
-        case let .named(address, _): address
+        case let .named(address, _, nil) where !address.hasPrefix("https://"): address
         case .system: http.userProxy().flatMap(secureProxy(in:))
         default: nil
         }

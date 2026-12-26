@@ -2,6 +2,7 @@ import Foundation
 
 struct FileRows: Sendable {
     static let longest = 2_000
+    private static let longestLetter = 64
 
     struct Piece: Equatable, Sendable {
         struct Row: Equatable, Sendable {
@@ -47,33 +48,64 @@ struct FileRows: Sendable {
     let columns: Int
     private let lineStarts: [Int]
     private let starts: [Int]
+    private let places: [String.Index]
 
     init(_ text: String, length: Int, lineStarts: [Int]) {
         self.text = text
         self.length = length
         self.lineStarts = lineStarts
-        starts = Self.cut(text, length: length, lineStarts)
+        (starts, places) = Self.cut(text, length: length, lineStarts)
         columns = min(Self.widest(text), Self.longest * 2)
     }
+
+    init(_ document: WorkspaceFileDocument) {
+        self.init(document.text, length: document.utf16Length, lineStarts: document.lineStarts)
+    }
+
+    @concurrent static func read(_ document: WorkspaceFileDocument) async -> FileRows { FileRows(document) }
 
     var count: Int { starts.count }
     var lineCount: Int { lineStarts.count }
 
-    private static func cut(_ text: String, length: Int, _ lines: [Int]) -> [Int] {
-        func end(_ line: Int) -> Int { line + 1 < lines.count ? lines[line + 1] : length }
-        guard lines.indices.contains(where: { end($0) - lines[$0] > longest + 2 }) else { return lines }
-        let units = text.utf16
-        var starts: [Int] = []
-        for line in lines.indices {
-            var start = lines[line]
-            starts.append(start)
-            while end(line) - start > longest + 2 {
-                start += longest
-                if UTF16.isTrailSurrogate(units[units.index(units.startIndex, offsetBy: start)]) { start += 1 }
-                starts.append(start)
+    private struct Cursor {
+        var unit = 0
+        var byte = 0
+
+        mutating func advance(to wanted: Int, in bytes: UnsafeBufferPointer<UInt8>) {
+            while unit < wanted, byte < bytes.count {
+                let lead = bytes[byte]
+                byte += lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4
+                unit += lead < 0xF0 ? 1 : 2
             }
         }
-        return starts
+    }
+
+    private static func cut(_ text: String, length: Int, _ lines: [Int]) -> (starts: [Int], places: [String.Index]) {
+        var starts: [Int] = [], places: [String.Index] = [], copy = text
+        starts.reserveCapacity(lines.count)
+        places.reserveCapacity(lines.count)
+        func place(_ cursor: Cursor) -> String.Index { text.utf8.index(text.startIndex, offsetBy: cursor.byte) }
+        copy.withUTF8 { bytes in
+            var cursor = Cursor()
+            for line in lines.indices {
+                let end = line + 1 < lines.count ? lines[line + 1] : length
+                cursor.advance(to: lines[line], in: bytes)
+                starts.append(cursor.unit)
+                places.append(place(cursor))
+                while end - cursor.unit > longest + 2 {
+                    cursor.advance(to: cursor.unit + longest, in: bytes)
+                    let line = text[(places.last ?? text.startIndex)...], limit = min(end - 2, cursor.unit + longestLetter)
+                    var whole = cursor
+                    while whole.unit < limit, String.Index(place(whole), within: line) == nil {
+                        whole.advance(to: whole.unit + 1, in: bytes)
+                    }
+                    if whole.unit < limit { cursor = whole }
+                    starts.append(cursor.unit)
+                    places.append(place(cursor))
+                }
+            }
+        }
+        return (starts, places)
     }
 
     private static func widest(_ text: String) -> Int {
@@ -104,7 +136,10 @@ struct FileRows: Sendable {
         return low
     }
 
-    private func unit(_ offset: Int) -> UInt16 { text.utf16[text.utf16.index(text.startIndex, offsetBy: offset)] }
+    private func place(of offset: Int) -> String.Index {
+        let row = row(at: offset)
+        return (starts[row]..<max(starts[row], offset)).reduce(places[row]) { place, _ in text.utf16.index(after: place) }
+    }
 
     func row(at offset: Int) -> Int { max(0, Self.first(in: starts.indices) { starts[$0] > offset } - 1) }
 
@@ -119,17 +154,13 @@ struct FileRows: Sendable {
     func range(ofRow row: Int) -> Range<Int> {
         let start = starts[row]
         guard row + 1 < starts.count else { return start..<length }
-        var end = starts[row + 1]
-        guard end > start, unit(end - 1) == 10 else { return start..<end }
-        end -= 1
-        if end > start, unit(end - 1) == 13 { end -= 1 }
-        return start..<end
+        let bytes = text.utf8[places[row]..<places[row + 1]].suffix(2)
+        guard bytes.last == 10 else { return start..<starts[row + 1] }
+        return start..<starts[row + 1] - (bytes.first == 13 ? 2 : 1)
     }
 
     func text(in range: Range<Int>) -> String {
-        let units = text.utf16
-        let start = units.index(units.startIndex, offsetBy: range.lowerBound)
-        return String(text[start..<units.index(start, offsetBy: range.count)])
+        String(text[place(of: range.lowerBound)..<place(of: range.upperBound)])
     }
 
     func shown(row: Int) -> String { DiffLineRows.onOneLine(text(in: range(ofRow: row))) }
@@ -192,8 +223,12 @@ struct FileRows: Sendable {
     }
 
     private func aligned(_ offset: Int, down: Bool) -> Int {
-        guard offset > 0, offset < length, UTF16.isTrailSurrogate(unit(offset)) else { return offset }
-        return down ? offset - 1 : offset + 1
+        var place = offset
+        while place > 0, place < length,
+              String.Index(self.place(of: place), within: text[places[row(at: place)]...]) == nil {
+            place += down ? -1 : 1
+        }
+        return place
     }
 }
 

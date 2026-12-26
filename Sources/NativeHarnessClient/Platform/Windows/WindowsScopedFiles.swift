@@ -22,6 +22,21 @@ struct ScopedFiles {
         return true
     }
 
+    func isAbsent(_ path: [String]) -> Bool {
+        for (index, name) in path.enumerated() {
+            guard WindowsScopedFolder.isPlainName(name) else { return false }
+            let found = inFolder(Array(path.prefix(index))) { location -> Bool? in
+                WindowsScopedFolder.child(location, name).withCString(encodedAs: UTF16.self) {
+                    if GetFileAttributesW($0) != INVALID_FILE_ATTRIBUTES { return true }
+                    return GetLastError() == DWORD(ERROR_FILE_NOT_FOUND) ? false : nil
+                }
+            }
+            guard let found else { return false }
+            if !found { return true }
+        }
+        return false
+    }
+
     func directories(_ path: [String], limit: Int) throws -> [String] {
         try entries(path, limit: limit).filter(\.isDirectory).map(\.name)
     }

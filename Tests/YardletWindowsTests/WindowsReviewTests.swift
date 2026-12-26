@@ -153,6 +153,18 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual([read.additionCount, read.deletionCount], [1, 1])
     }
 
+    func testAQuotedNameWithASpaceIsReadWhole() {
+        let hangul = #"\352\270\200 \355\225\230\353\202\230.txt"#
+        let read = UnifiedDiffParser().parse([
+            #"diff --git "a/\#(hangul)" "b/\#(hangul)""#, "index 7898192..422c2b7 100644",
+            #"--- "a/\#(hangul)""# + "\t", #"+++ "b/\#(hangul)""# + "\t", "@@ -1 +1,2 @@", " a", "+b",
+            #"diff --git "a/say \"hi\".txt" "b/say \"hi\".txt""#, "new file mode 100644", "index 0000000..b680253",
+            "--- /dev/null", #"+++ "b/say \"hi\".txt""# + "\t", "@@ -0,0 +1 @@", "+z",
+        ].joined(separator: "\n") + "\n")
+        XCTAssertEqual(read.files.map(\.newPath), ["글 하나.txt", #"say "hi".txt"#])
+        XCTAssertEqual(read.files.map(\.oldPath), ["글 하나.txt", nil])
+    }
+
     func testAConflictedFileIsListedWithItsState() {
         let read = UnifiedDiffParser().parse("""
             * Unmerged path a [1].txt
@@ -297,6 +309,20 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(seen.snapshot.lines.last?.text.count, 100)
     }
 
+    func testNewFilesBesideALargeChangeAreCutAtAWholeLine() async throws {
+        let line = String(repeating: "가", count: 33) + "\n"
+        try write(String(repeating: line, count: 12_000), to: "글 하나.txt")
+        try write(String(repeating: line, count: 12_000), to: "large.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertTrue(seen.snapshot.isTruncated)
+        XCTAssertEqual(seen.snapshot.files.map(\.path), ["글 하나.txt", "large.txt"])
+        XCTAssertEqual(seen.snapshot.lines.last?.text, "+" + line.dropLast())
+        for bytes in 0...9 {
+            XCTAssertEqual(UnifiedDiffParser.wholeLines(of: "+가\n+나\n", bytes: bytes), bytes < 5 ? "" : "+가\n", "\(bytes)")
+        }
+        XCTAssertEqual(UnifiedDiffParser.wholeLines(of: "+가\n+나\n", bytes: 10), "+가\n+나\n")
+    }
+
     func testAChangeInAnotherEncodingLeavesNoRoomForNewFiles() async throws {
         let line = Data(repeating: 0xB0, count: 99) + Data([0x0A])
         try Data(repeatElement(line, count: 9_000).joined()).write(to: root.appending(path: "글 하나.txt"))
@@ -304,6 +330,35 @@ final class WindowsReviewTests: XCTestCase {
         let seen = try await read(.unstaged)
         XCTAssertTrue(seen.snapshot.isTruncated)
         XCTAssertEqual(seen.snapshot.files.map(\.path), ["글 하나.txt"])
+    }
+
+    func testReadingTheChangesLeavesTheIndexAlone() async throws {
+        let later = Date(timeIntervalSinceNow: 100)
+        try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: root.appending(path: "글 하나.txt").nativePath)
+        let index = root.appending(path: ".git/index"), before = try Data(contentsOf: index)
+        let summary = try await service.changeSummary(workspaceURL: root)
+        XCTAssertTrue(summary.isEmpty)
+        for target in [GitDiffTarget.unstaged, .staged] {
+            let seen = try await service.load(workspaceURL: root, target: target)
+            XCTAssertTrue(seen.isEmpty)
+        }
+        XCTAssertEqual(try Data(contentsOf: index), before)
+    }
+
+    func testDiscardingAFileKeptElsewhereGivesItBackWholeWithoutAsking() async throws {
+        let smudge = "cat >/dev/null; echo whole $GIT_TERMINAL_PROMPT $GCM_INTERACTIVE $SSH_ASKPASS_REQUIRE [${GIT_ASKPASS-unset}]"
+        try write("*.bin filter=kept\n", to: ".gitattributes")
+        try write("pointer\n", to: "picture.bin")
+        try git("add", "--all")
+        try git("commit", "-q", "-m", "둘째 커밋")
+        try git("config", "filter.kept.smudge", smudge)
+        try git("config", "filter.kept.required", "true")
+        try git("config", "filter.kept.clean", "cat")
+        try write("mine\n", to: "picture.bin")
+        let seen = try await read(.unstaged)
+        XCTAssertEqual(seen.snapshot.files.map(\.path), ["picture.bin"])
+        try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
+        XCTAssertEqual(try text(of: "picture.bin"), "whole 0 never never []\n")
     }
 
     func testARepositoryOfAnotherUserNamesTheWayIn() {

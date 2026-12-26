@@ -29,35 +29,93 @@ enum RemoteAttachments {
         }
     }
 
-    private static func read(_ url: URL) async -> Data? {
-        await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+    struct Parcel: Sendable {
+        var images: [RemoteImage] = []
+        var files: [(url: URL, name: String, mediaType: String)] = []
+        var copies: [URL] = []
     }
+
+    nonisolated private static let largestImages = (RemoteProtocol.maxSecureClientMessageBytes - 512 * 1024) / 4 * 3
 
     static func prepare(_ attachments: [CodexUserInput], for model: RemoteHostModel, acceptsImages: Bool,
                         acceptsFiles: Bool) async -> (images: [RemoteImage], files: [String])? {
-        var images: [RemoteImage] = []
+        model.commandError = nil
+        var parcel = Parcel()
+        defer { for copy in parcel.copies { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
+        do {
+            try await sort(attachments, into: &parcel, acceptsImages: acceptsImages, acceptsFiles: acceptsFiles)
+        } catch {
+            model.commandError = error.localizedDescription
+            return nil
+        }
         var files: [String] = []
-        for attachment in attachments {
-            let url: URL
-            switch attachment {
-            case let .localImage(path, _), let .image(path, _), let .mention(_, path): url = path
-            default: continue
-            }
-            if acceptsImages, images.count < RemoteProtocol.maxImages, imageTypes.contains(url.pathExtension.lowercased()),
-               let data = await read(url), data.count <= RemoteProtocol.maxImageBytes {
-                let type = url.pathExtension.lowercased() == "png" ? "image/png" : "image/jpeg"
-                images.append(RemoteImage(type: type, data: data))
-                continue
-            }
-            guard acceptsFiles else {
-                model.commandError = L10n.string("This task takes no files.")
-                return nil
-            }
-            guard files.count < RemoteProtocol.maxFiles else { break }
-            let mediaType = FileTypes.mimeType(forExtension: url.pathExtension) ?? "application/octet-stream"
-            guard let id = await model.upload(url, mediaType: mediaType) else { return nil }
+        for file in parcel.files {
+            guard let id = await model.upload(file.url, name: file.name, mediaType: file.mediaType) else { return nil }
             files.append(id)
         }
-        return (images, files)
+        return (parcel.images, files)
+    }
+
+    static func sort(_ attachments: [CodexUserInput], into parcel: inout Parcel, acceptsImages: Bool,
+                     acceptsFiles: Bool) async throws {
+        for attachment in attachments {
+            parcel = try await adding(attachment, to: parcel, acceptsImages: acceptsImages, acceptsFiles: acceptsFiles)
+        }
+    }
+
+    @concurrent
+    nonisolated private static func adding(_ attachment: CodexUserInput, to parcel: Parcel, acceptsImages: Bool,
+                                           acceptsFiles: Bool) async throws -> Parcel {
+        var parcel = parcel
+        var url: URL
+        switch attachment {
+        case let .localImage(path, _), let .image(path, _), let .mention(_, path), let .localAudio(path): url = path
+        default: throw AttachmentRefusal.unsupported(attachment.chipLabel)
+        }
+        let name = url.lastPathComponent
+        guard var size = await AttachmentCheck.look(at: url)?.size else { throw AttachmentRefusal.unreadable(name) }
+        let isPicture = CodexUserInput.localAttachmentKind(for: url) == .image
+        var kind: ImageFileKind?
+        if isPicture {
+            guard size > 0 else { throw AttachmentRefusal.empty(name) }
+            guard let found = await AttachmentCheck.kind(of: url) else { throw AttachmentRefusal.unreadable(name) }
+            kind = found
+        }
+        if acceptsImages, let original = kind, original.isRedrawnForDevices || (original == .webP && !acceptsFiles),
+           let copy = try await AttachmentCheck.redrawn(url, size: size, from: original) {
+            parcel.copies.append(copy)
+            url = copy
+            size = await AttachmentCheck.look(at: copy)?.size ?? 0
+            kind = original == .heic ? .jpeg : .png
+        }
+        let isSentAsImage = acceptsImages && (kind == .png || kind == .jpeg)
+        if isSentAsImage, size <= RemoteProtocol.maxImageBytes, parcel.images.count < RemoteProtocol.maxImages,
+           parcel.images.reduce(size, { $0 + $1.data.count }) <= largestImages {
+            let place = url
+            guard let data = await DiskLook.answer(at: place, { try? Data(contentsOf: place) }), !data.isEmpty,
+                  data.count <= RemoteProtocol.maxImageBytes, let type = kind?.sentType else { throw AttachmentRefusal.unreadable(name) }
+            parcel.images.append(RemoteImage(type: type, data: data))
+            return parcel
+        }
+        guard acceptsFiles else {
+            guard isSentAsImage else { throw AttachmentRefusal.unsupported(name) }
+            guard size <= RemoteProtocol.maxImageBytes else {
+                throw AttachmentRefusal.tooLarge(name, megabytes: RemoteProtocol.maxImageBytes / 1_048_576)
+            }
+            guard parcel.images.count < RemoteProtocol.maxImages else {
+                throw AttachmentRefusal.tooMany(name, limit: RemoteProtocol.maxImages)
+            }
+            throw AttachmentRefusal.tooLargeTogether(name, megabytes: largestImages / 1_048_576)
+        }
+        guard size <= RemoteProtocol.maxFileBytes else {
+            throw AttachmentRefusal.tooLarge(name, megabytes: RemoteProtocol.maxFileBytes / 1_048_576)
+        }
+        guard parcel.files.count < RemoteProtocol.maxFiles else {
+            throw AttachmentRefusal.tooMany(name, limit: RemoteProtocol.maxFiles)
+        }
+        let sentName = kind.map { $0.fileName(for: url.lastPathComponent) } ?? url.lastPathComponent
+        let mediaType = kind?.sentType ?? FileTypes.mimeType(forExtension: url.pathExtension) ?? "application/octet-stream"
+        parcel.files.append((url, sentName, mediaType))
+        return parcel
     }
 }

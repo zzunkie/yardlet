@@ -2,6 +2,60 @@ import Foundation
 import WinSDK
 import YardletRemote
 
+struct FolderChangeBatch {
+    static let pathLimit = 10_000
+
+    let latency: TimeInterval
+    let recheck: TimeInterval
+    private var paths: Set<String> = []
+    private var needsRescan = false
+    private var sendsAt: Date?
+    private var checksAt: Date
+
+    init(latency: TimeInterval, recheck: TimeInterval, now: Date) {
+        self.latency = latency
+        self.recheck = recheck
+        checksAt = now.addingTimeInterval(recheck)
+    }
+
+    mutating func wait(at now: Date) -> TimeInterval {
+        checksAt = min(checksAt, now.addingTimeInterval(recheck))
+        sendsAt = sendsAt.map { min($0, now.addingTimeInterval(latency)) }
+        return max(0, min(sendsAt ?? checksAt, checksAt).timeIntervalSince(now))
+    }
+
+    mutating func takesCheck(at now: Date) -> Bool {
+        guard now >= checksAt else { return false }
+        checksAt = now.addingTimeInterval(recheck)
+        return true
+    }
+
+    mutating func addGrown(_ grown: [String], at now: Date) {
+        guard !grown.isEmpty else { return }
+        hold(grown)
+        if sendsAt == nil { sendsAt = now }
+    }
+
+    mutating func add(_ changed: [String], isComplete: Bool, at now: Date) {
+        if !isComplete { needsRescan = true }
+        hold(changed)
+        if sendsAt == nil { sendsAt = now.addingTimeInterval(latency) }
+    }
+
+    mutating func take(at now: Date) -> (paths: [String], needsRescan: Bool)? {
+        guard let due = sendsAt, now >= due else { return nil }
+        defer { (paths, needsRescan, sendsAt) = ([], false, nil) }
+        return (Array(paths), needsRescan)
+    }
+
+    private mutating func hold(_ changed: [String]) {
+        guard !needsRescan else { return paths = [] }
+        paths.formUnion(changed)
+        guard paths.count > Self.pathLimit else { return }
+        (paths, needsRescan) = ([], true)
+    }
+}
+
 final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     typealias Change = @Sendable (_ paths: [String], _ rescan: Bool) -> Void
 
@@ -10,7 +64,8 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE)
     private static let handleLimit = Int(MAXIMUM_WAIT_OBJECTS)
     private let stopEvent: HANDLE
-    private let folders: [Folder]
+    private var folders: [Folder]
+    private var missing: [URL] = []
     private let latency: TimeInterval
     private let recheck: TimeInterval
     private let onChange: Change
@@ -18,6 +73,7 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     private static let heldFor: TimeInterval = 2 * 86_400
 
     private final class Folder {
+        let url: URL
         let path: String
         let handle: HANDLE
         let event: HANDLE
@@ -26,7 +82,10 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         let request = UnsafeMutablePointer<OVERLAPPED>.allocate(capacity: 1)
         var isReading = false
 
+        var isThere: Bool { path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) != INVALID_FILE_ATTRIBUTES } }
+
         init?(_ url: URL) {
+            self.url = url
             path = ExecutableLookup.current.nativePath(url)
             let opened = path.withCString(encodedAs: UTF16.self) {
                 CreateFileW($0, DWORD(FILE_LIST_DIRECTORY), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
@@ -84,14 +143,14 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     }
 
     init?(roots: [URL], latency: TimeInterval = 2, recheck: TimeInterval = 60, onChange: @escaping Change) {
-        let folders = roots.compactMap(Folder.init).prefix(Self.handleLimit - 1)
-        guard !folders.isEmpty, let stopEvent = CreateEventW(nil, true, false, nil) else { return nil }
-        self.folders = Array(folders)
+        guard !roots.isEmpty, let stopEvent = CreateEventW(nil, true, false, nil) else { return nil }
+        folders = []
         self.stopEvent = stopEvent
         self.latency = latency
         self.recheck = recheck
         self.onChange = onChange
-        folders.forEach { $0.read() }
+        missing = Array(roots.prefix(Self.handleLimit - 1))
+        _ = openMissing()
         let thread = Thread { [self] in run() }
         thread.name = "Yardlet.WindowsFolderWatcher"
         thread.qualityOfService = .utility
@@ -107,43 +166,51 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     }
 
     private func run() {
-        var changed: Set<String> = []
-        var needsRescan = false
-        var sendsAt: Date?
+        var order = folders
         _ = grownFiles()
-        var checksAt = Date().addingTimeInterval(recheck)
+        var batch = FolderChangeBatch(latency: latency, recheck: recheck, now: Date())
         while true {
-            let watched = folders.filter(\.isReading)
-            let handles: [HANDLE?] = [stopEvent] + watched.map(\.event)
             let now = Date()
-            checksAt = min(checksAt, now.addingTimeInterval(recheck))
-            sendsAt = sendsAt.map { min($0, now.addingTimeInterval(latency)) }
-            let wait = DWORD((max(0, min(sendsAt ?? checksAt, checksAt).timeIntervalSince(now)) * 1000).rounded(.up))
+            if batch.takesCheck(at: now) {
+                batch.addGrown(grownFiles(), at: now)
+                let made = openMissing()
+                order += made
+                if !made.isEmpty { batch.add([], isComplete: false, at: now) }
+            }
+            if let (paths, needsRescan) = batch.take(at: now) { onChange(paths, needsRescan) }
+            let watched = order.filter(\.isReading)
+            let handles: [HANDLE?] = [stopEvent] + watched.map(\.event)
+            let wait = DWORD((batch.wait(at: Date()) * 1000).rounded(.up))
             let answer = handles.withUnsafeBufferPointer {
                 WaitForMultipleObjects(DWORD($0.count), $0.baseAddress, false, wait)
             }
-            if answer == DWORD(WAIT_TIMEOUT) {
-                let now = Date()
-                if now >= checksAt {
-                    changed.formUnion(grownFiles())
-                    checksAt = now.addingTimeInterval(recheck)
-                    if !changed.isEmpty, sendsAt == nil { sendsAt = now }
-                }
-                if let due = sendsAt, now >= due {
-                    onChange(Array(changed), needsRescan)
-                    (changed, needsRescan, sendsAt) = ([], false, nil)
-                }
-                continue
-            }
+            if answer == DWORD(WAIT_TIMEOUT) { continue }
             let index = Int(answer) - Int(WAIT_OBJECT_0)
             guard index > 0, index < handles.count else { return }
             let folder = watched[index - 1]
             let (names, isComplete) = folder.finishReading()
             folder.read()
-            changed.formUnion(names.map { folder.path + "\\" + $0 })
-            if !isComplete { needsRescan = true }
-            if sendsAt == nil { sendsAt = Date().addingTimeInterval(latency) }
+            batch.add(names.map { folder.path + "\\" + $0 }, isComplete: isComplete, at: Date())
+            order.removeAll { $0 === folder }
+            if folder.isReading || folder.isThere {
+                order.append(folder)
+            } else {
+                folders.removeAll { $0 === folder }
+                missing.append(folder.url)
+            }
         }
+    }
+
+    private func openMissing() -> [Folder] {
+        var made: [Folder] = []
+        missing.removeAll { url in
+            guard let folder = Folder(url) else { return false }
+            folder.read()
+            made.append(folder)
+            return true
+        }
+        folders += made
+        return made
     }
 
     private func grownFiles() -> [String] {

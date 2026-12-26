@@ -252,7 +252,9 @@ struct AccountReadToken: Equatable, Sendable {
 
 @MainActor @Observable
 final class ProviderConnectionStore {
-    private(set) var connections: [ProviderConnection] = []
+    private(set) var connections: [ProviderConnection] = [] {
+        didSet { if connections != oldValue { onAccountsChange?() } }
+    }
     private(set) var snapshots: [String: HarnessAccountSnapshot] = [:] {
         didSet { onReadingsChange?() }
     }
@@ -298,6 +300,7 @@ final class ProviderConnectionStore {
             onSelectionChange?(resolved)
         }
     }
+    @ObservationIgnored var onAccountsChange: (() -> Void)?
     @ObservationIgnored var onSelectionChange: (([HarnessKind: String]) -> Void)?
     @ObservationIgnored var onRemove: ((ProviderConnection) -> Void)?
     @ObservationIgnored var onReadingsChange: (() -> Void)?

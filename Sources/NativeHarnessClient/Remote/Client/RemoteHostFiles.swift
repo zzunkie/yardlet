@@ -178,8 +178,7 @@ final class RemoteHostFiles {
 #if os(Windows)
         let safe = MailAttachmentDownload.safeName(name)
 #else
-        let last = URL(filePath: name).lastPathComponent
-        let safe = last.isEmpty || last == "." || last == ".." || last == "/" ? "file" : last
+        let safe = RemoteFileDownload.safeName(URL(filePath: name).lastPathComponent)
 #endif
         let directory = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         do {

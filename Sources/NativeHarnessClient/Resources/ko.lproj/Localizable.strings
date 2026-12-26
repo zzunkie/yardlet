@@ -691,6 +691,8 @@
 "Stage all" = "모두 스테이지";
 "Unstage all" = "모두 스테이지 해제";
 "Changes have changed. Refresh and review them again." = "변경 내용이 달라졌습니다. 새로고침한 뒤 다시 검토해 주세요.";
+"Nothing was discarded. This repository has too many files to check first." = "아무 변경도 버리지 않았습니다. 이 저장소는 파일이 너무 많아 미리 확인할 수 없습니다.";
+"Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "아무 변경도 버리지 않았습니다. “%@” 파일은 Git이 “%@”(으)로 추적하는 파일일 수 있습니다. 이름을 되돌리고 새로고침한 뒤 다시 시도하세요.";
 "Unstaged changes and new files in this list will be discarded." = "목록에 있는 스테이징 전 변경 사항과 새 파일을 버립니다.";
 "Uncommitted changes" = "커밋하지 않은 변경 사항";
 "Base branch" = "기준 브랜치";
@@ -1025,9 +1027,13 @@
 "Right" = "오른쪽";
 "A shell in the task's folder in the side panel." = "사이드 패널에서 작업 폴더의 셸을 엽니다.";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있지만 입력할 수는 없습니다. ⌘⇧L로 터미널에서 고른 부분을 메시지에 붙입니다.";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있지만 입력할 수는 없습니다. Ctrl+Shift+L로 터미널에서 고른 부분을 메시지에 붙입니다.";
+"Agents can read a task's terminal tabs but can't type in them." = "에이전트가 작업의 터미널 탭을 읽을 수 있지만 입력할 수는 없습니다.";
+"%@ attaches a terminal selection to your message." = "터미널에서 고른 부분을 메시지에 붙이는 단축키: %@";
 "Attach Selection to Message" = "선택 영역을 메시지에 붙이기";
 "Paste" = "붙여 넣기";
+"Paste %lld lines?" = "%lld줄을 붙여 넣을까요?";
+"Each line runs as soon as it is pasted." = "붙여 넣으면 각 줄이 바로 실행됩니다.";
+"Control characters in the pasted text were left out." = "붙여 넣은 텍스트에서 제어 문자를 뺐습니다.";
 "Terminal (%@):" = "터미널(%@):";
 "Rename terminal" = "터미널 이름 변경";
 "Close terminal?" = "터미널을 닫을까요?";
@@ -1271,6 +1277,11 @@
 "%@ cannot send image attachments" = "%@에서는 이미지 첨부를 보낼 수 없습니다";
 "%@ does not advertise ACP image prompts" = "%@에서 ACP 이미지 프롬프트를 지원한다고 알리지 않았습니다";
 "Attachment could not be read: %@" = "첨부 파일을 읽지 못했습니다: %@";
+"This agent can't take %@. Remove it to send the message." = "이 에이전트는 %@을(를) 받을 수 없습니다. 첨부에서 빼면 메시지를 보낼 수 있습니다.";
+"%@ is one too many. One message takes up to %d." = "%@은(는) 더 첨부할 수 없습니다. 한 메시지에 %d개까지 보낼 수 있습니다.";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@을(를) 함께 보낼 수 없습니다. 한 메시지의 사진은 모두 합해 %dMB까지입니다.";
+"%@ is too large to send. The limit is %d MB." = "%@이(가) 너무 커서 보낼 수 없습니다. 최대 %dMB까지 보낼 수 있습니다.";
+"%@ is empty, so it can't be sent." = "%@이(가) 비어 있어 보낼 수 없습니다.";
 "%@ cannot send this attachment. Remove it to send the message." = "%@에서는 이 첨부를 보낼 수 없습니다. 첨부를 제거한 뒤 전송하세요.";
 "Worktree %@" = "워크트리 %@";
 "Answer required" = "답변 필요";
@@ -1318,6 +1329,7 @@
 "Hide keys and tokens" = "키와 토큰 가리기";
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "에이전트가 읽는 내용에서 API 키, 토큰, 개인 키처럼 보이는 값을 가립니다. 끄면 이 값이 작업 기록에도 남습니다.";
 "turn off hiding keys and tokens from agents" = "키와 토큰 가리기 끄기";
+"Keys and tokens stay hidden, because you didn't confirm the change." = "변경을 확인하지 않아 키와 토큰을 계속 가립니다.";
 "Always on in a build that is not team-signed." = "팀 서명이 없는 빌드에서는 항상 켜져 있습니다.";
 "Always on until Windows Hello is set up." = "Windows Hello를 설정하기 전에는 항상 켜져 있습니다.";
 "Web content" = "웹 콘텐츠";
@@ -1381,6 +1393,7 @@
 "Reload tools" = "도구 목록 다시 읽기";
 "Disconnect" = "연결 해제";
 "Remove" = "제거";
+"This couldn't be saved, so nothing was changed: %@" = "저장하지 못해 아무것도 바꾸지 않았습니다: %@";
 "More for %@" = "%@ 더 보기";
 "Name" = "이름";
 "MCP server URL" = "MCP 서버 URL";
@@ -1636,6 +1649,8 @@
 "No matching files" = "일치하는 파일이 없습니다";
 "Drop to attach" = "여기에 놓아 첨부";
 "The pasted image could not be attached." = "붙여넣은 이미지를 첨부할 수 없습니다.";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "지금 위치에서는 첨부할 수 없습니다: %@. 먼저 폴더에 저장한 뒤 그곳에서 첨부하세요.";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "지금 위치에서는 첨부할 수 없습니다. 먼저 폴더에 저장한 뒤 그곳에서 첨부하세요.";
 "Remove from queue" = "대기열에서 빼기";
 "Add to the running task" = "진행 중인 작업에 추가";
 "Deliver at the next step" = "다음 단계에서 전달";
@@ -1650,6 +1665,7 @@
 "%@ key: %@. %@ key: %@." = "%@ 키: %@. %@ 키: %@.";
 "While a turn runs, %@ sends this way and %@ the other way" = "턴이 실행 중일 때 %@ 키는 이 방식으로, %@ 키는 다른 방식으로 보냅니다";
 "Claude Code did not take this message." = "Claude Code가 이 메시지를 받지 않았습니다.";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "이 메시지를 보내는 중에 Yardlet이 종료되어 전달되지 않았을 수 있습니다. 답이 없으면 다시 보내세요.";
 "Antigravity did not take this message." = "Antigravity가 이 메시지를 받지 않았습니다.";
 "Delivered · Antigravity reads it at its next step" = "전달됨 · Antigravity가 다음 단계에서 읽음";
 "Send now: Antigravity reads it at its next step without stopping" = "지금 보내기: 멈추지 않고 Antigravity가 다음 단계에서 읽습니다";
@@ -1687,6 +1703,7 @@
 "Choose another folder…" = "다른 폴더에서 계속…";
 "Continuation of %@" = "%@ 이어쓰기";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "%2$@ 저장소가 더 이상 없어 “%1$@”의 워크트리를 다시 만들 수 없습니다.";
+"Couldn't recreate the worktree of “%@” because its repository isn't known." = "어느 저장소에서 만들었는지 알 수 없어 “%@”의 워크트리를 다시 만들 수 없습니다.";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "%2$@ 브랜치가 더 이상 없어 “%1$@”의 워크트리를 다시 만들 수 없습니다.";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "체크아웃할 브랜치가 없어 “%@”의 워크트리를 다시 만들 수 없습니다.";
 "Couldn't recreate the worktree of “%@”: %@" = "“%@”의 워크트리를 다시 만들지 못했습니다: %@";
@@ -1725,6 +1742,7 @@
 "%lld / %lld+ results" = "결과 %lld / %lld+개";
 "A shell command is already running" = "셸 명령이 이미 실행 중입니다";
 "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet이 이미 관리자 권한으로 열려 있어 여기에서는 앞으로 가져올 수 없습니다. 열려 있는 창을 쓰거나, 그 창에서 Yardlet을 종료한 뒤 다시 여세요.";
+"Yardlet is already running but isn't answering. Wait a moment and try again. If it still doesn't answer, end Yardlet in Task Manager and open it again." = "Yardlet이 이미 실행 중이지만 응답하지 않습니다. 잠시 기다린 뒤 다시 시도하세요. 그래도 응답하지 않으면 작업 관리자에서 Yardlet을 끝낸 다음 다시 여세요.";
 "Working directory “%@” does not exist" = "작업 폴더 “%@”이(가) 없습니다";
 "Could not start %@" = "%@을(를) 시작하지 못했습니다";
 "The shell did not become ready within %lld seconds" = "셸이 %lld초 안에 준비되지 않았습니다";
@@ -2227,7 +2245,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "이미 쓴 링크이거나 만료된 링크입니다. 다른 Mac의 설정 › 원격 연결에서 새 링크를 만드세요.";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "이미 쓴 링크이거나 만료된 링크입니다. 다른 컴퓨터의 설정 › 원격 연결에서 새 링크를 만드세요.";
 "This request was already answered." = "이미 답한 요청입니다.";
-"This task takes no files." = "이 작업은 파일을 받지 않습니다.";
 "Too many requests. Try again in a moment." = "요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.";
 "Try Again" = "다시 시도";
 "Waiting for %@…" = "%@에 연결되기를 기다리는 중…";
@@ -2524,6 +2541,7 @@
 "autoFix.prompt.ask" = "묻기";
 "autoFix.prompt.never" = "묻지 않음";
 "Open in its app" = "기본 앱으로 열기";
+"%@ could not be opened in its app." = "기본 앱으로 %@ 파일을 열지 못했습니다.";
 "Scheduled tasks" = "예약된 작업";
 "New scheduled task" = "새 예약된 작업";
 "Edit scheduled task" = "예약된 작업 편집";
@@ -3351,6 +3369,7 @@
 "and %lld more" = "외 %lld개";
 "Opens in this task's browser" = "이 작업의 브라우저에서 엽니다";
 "This task's servers" = "이 작업의 서버";
+"This task's other pull requests" = "이 작업의 다른 풀 리퀘스트";
 "The registry asked Yardlet to wait. Try again in a minute." = "레지스트리가 잠시 기다려 달라고 했습니다. 1분 뒤에 다시 시도하세요.";
 "The registry answered with an error (%lld)." = "레지스트리가 오류로 답했습니다(%lld).";
 "The registry's answer could not be read." = "레지스트리의 답을 읽지 못했습니다.";
@@ -4015,6 +4034,8 @@
 "Waiting on you" = "답을 기다림";
 "Browser page on %@" = "%@의 브라우저 페이지";
 "Waiting until the task is available" = "작업이 메시지를 받을 수 있을 때까지 대기 중";
+"Waiting for the folder’s drive" = "폴더가 있는 드라이브를 기다리는 중";
+"Waiting for the network" = "네트워크 연결을 기다리는 중";
 "Missed: the task was unavailable for 24 hours" = "놓친 실행: 24시간 동안 작업에 메시지를 보낼 수 없었음";
 "Update Yardlet on the host to use this panel." = "이 패널을 사용하려면 호스트의 Yardlet을 업데이트하세요.";
 "This repository is outside the task's folders." = "이 저장소는 작업에 허용된 폴더 밖에 있습니다.";

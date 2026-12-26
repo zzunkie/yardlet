@@ -1,0 +1,168 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsAttachmentCheckTests: XCTestCase {
+    private static let png: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    private static let claude = HarnessComposerInputPolicy(harness: .claudeCode)
+
+    override func setUp() {
+        super.setUp()
+        AttachmentCheck.redrawsPictures(with: WindowsAttachmentPictures.redraw)
+    }
+
+    private func folder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-attachments-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func file(_ name: String, _ data: Data, in folder: URL) throws -> URL {
+        let url = folder.appending(path: name)
+        try data.write(to: url)
+        return url
+    }
+
+    private func refusal(_ work: () async throws -> Void) async -> AttachmentRefusal? {
+        do {
+            try await work()
+            return nil
+        } catch {
+            return error as? AttachmentRefusal
+        }
+    }
+
+    func testAPictureNoAgentReadsIsSentAsOneItDoes() async throws {
+        let folder = try folder()
+        let bitmap = try file("그림 1.bmp", WindowsPersonalAgentTests.bitmap(width: 30, height: 20), in: folder)
+        let ready = try await AttachmentCheck.ready([.text("Look"), .localImage(bitmap)], for: Self.claude)
+        guard ready.count == 2, case let .localImage(sent, _) = ready[1] else { return XCTFail("\(ready)") }
+        defer { try? FileManager.default.removeItem(at: sent.deletingLastPathComponent()) }
+        XCTAssertEqual(sent.lastPathComponent, "그림 1.png")
+        XCTAssertEqual(ImageFileKind(head: try Data(contentsOf: sent)), .png)
+    }
+
+    func testAPictureNobodyCanReadIsSentAsAFile() async throws {
+        let folder = try folder()
+        let heic = Data([0, 0, 0, 24]) + Data("ftypheic".utf8) + Data(count: 40)
+        for url in [try file("photo.heic", heic, in: folder), try file("notes.png", Data("Notes".utf8), in: folder)] {
+            let ready = try await AttachmentCheck.ready([.localImage(url)], for: Self.claude)
+            XCTAssertEqual(ready, [try XCTUnwrap(CodexUserInput.localMention(for: url))])
+        }
+    }
+
+    func testWhatCannotArriveWholeIsNamed() async throws {
+        let folder = try folder()
+        let empty = try file("empty.png", Data(), in: folder)
+        let gone = folder.appending(path: "gone.png")
+        let large = try file("large.png", Data(Self.png), in: folder)
+        let handle = try FileHandle(forWritingTo: large)
+        try handle.truncate(atOffset: UInt64(AttachmentCheck.largestImage + 1))
+        try handle.close()
+        for (url, expected) in [(empty, AttachmentRefusal.empty("empty.png")), (gone, .unreadable("gone.png")),
+                                (large, .tooLarge("large.png", megabytes: 20))] {
+            let refused = await refusal { _ = try await AttachmentCheck.ready([.localImage(url)], for: Self.claude) }
+            XCTAssertEqual(refused, expected)
+        }
+        let missing = await refusal {
+            _ = try await AttachmentCheck.ready([.mention(name: "gone.png", path: gone)], for: Self.claude)
+        }
+        XCTAssertEqual(missing, .unreadable("gone.png"))
+        let kept = try await AttachmentCheck.ready([.mention(name: "empty.png", path: empty), .mention(name: "f", path: folder)],
+                                                   for: Self.claude)
+        XCTAssertEqual(kept.count, 2)
+    }
+
+    func testAPicturesTypeIsReadFromItsBytes() throws {
+        let folder = try folder()
+        let url = try file("photo.jpg", Data(Self.png), in: folder)
+        let input = HarnessUserInput(text: "", images: [try XCTUnwrap(.init(url: url))])
+        XCTAssertEqual(try input.encodedImages().map(\.mimeType), ["image/png"])
+    }
+
+    @MainActor
+    func testADraftKeepsEverythingWhenAFileCannotBeSent() async throws {
+        let folder = try folder()
+        let draft = TaskComposerDraft()
+        draft.text = "이것 좀 봐"
+        draft.attachments = [.localImage(try file("a.png", Data(Self.png), in: folder)),
+                             .localImage(folder.appending(path: "gone.png"))]
+        let before = draft.snapshot
+        let message = await draft.takeWhenReady(for: Self.claude) {
+            XCTFail("nothing is taken")
+            return nil
+        }
+        XCTAssertNil(message)
+        XCTAssertEqual(draft.snapshot, before)
+        XCTAssertEqual(draft.notice, L10n.format("Attachment could not be read: %@", "gone.png"))
+        XCTAssertFalse(draft.isCheckingFiles)
+    }
+
+    @MainActor
+    func testWhatIsTypedWhileFilesAreCheckedStays() async throws {
+        let folder = try folder()
+        let draft = TaskComposerDraft()
+        draft.text = "first"
+        draft.attachments = [.localImage(try file("a.png", Data(Self.png), in: folder))]
+        let checking = Task { @MainActor in
+            await draft.takeWhenReady(for: Self.claude) {
+                let sent = draft.submission
+                draft.clear()
+                return .codexDraft(sent, .automatic)
+            }
+        }
+        while !draft.isCheckingFiles { await Task.yield() }
+        draft.text = "first and more"
+        let message = await checking.value
+        guard case let .codexDraft(sent, _)? = message else { return XCTFail("nothing was sent") }
+        XCTAssertEqual(sent.text, "first")
+        XCTAssertEqual(sent.imageURLs.count, 1)
+        XCTAssertEqual(draft.text, "first and more")
+        XCTAssertTrue(draft.attachments.isEmpty)
+    }
+
+    @MainActor
+    func testAFileTakenAwayWhileFilesAreCheckedIsStillSentWithTheMessage() async throws {
+        let folder = try folder()
+        let draft = TaskComposerDraft()
+        draft.text = "both"
+        draft.attachments = [.localImage(try file("a.png", Data(Self.png), in: folder)),
+                             .localImage(try file("b.png", Data(Self.png), in: folder))]
+        let checking = Task { @MainActor in
+            await draft.takeWhenReady(for: Self.claude) {
+                let sent = draft.submission
+                draft.clear()
+                return .codexDraft(sent, .automatic)
+            }
+        }
+        while !draft.isCheckingFiles { await Task.yield() }
+        draft.attachments.removeLast()
+        guard case let .codexDraft(sent, _)? = await checking.value else { return XCTFail("nothing was sent") }
+        XCTAssertEqual(sent.imageURLs.count, 2)
+        XCTAssertTrue(draft.attachments.isEmpty)
+    }
+
+    @MainActor
+    func testCommentsACommandDoesNotCarryStayInTheDraft() async throws {
+        let folder = try folder()
+        let draft = TaskComposerDraft()
+        let comment = DiffComment(path: "a.txt", workspaceRoot: nil, start: .init(side: .right, line: 1),
+                                  end: .init(side: .right, line: 1), diffHunk: nil, body: "여기")
+        draft.text = "/review"
+        draft.diffComments = [comment]
+        draft.attachments = [.localImage(try file("a.png", Data(Self.png), in: folder))]
+        let checking = Task { @MainActor in
+            await draft.takeWhenReady(for: Self.claude) {
+                let sent = draft.submission
+                draft.clear()
+                return .codexDraft(sent, .automatic)
+            }
+        }
+        while !draft.isCheckingFiles { await Task.yield() }
+        draft.text = "/review and more"
+        guard case .codexDraft? = await checking.value else { return XCTFail("nothing was sent") }
+        XCTAssertEqual(draft.diffComments, [comment])
+        XCTAssertEqual(draft.text, "/review and more")
+    }
+}

@@ -63,6 +63,10 @@ final class TaskConversationPane {
         read()
     }
 
+    func openFind() -> Bool {
+        timeline.openFind { [weak self] in self?.composer.focus() }
+    }
+
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
@@ -253,6 +257,7 @@ final class TaskConversationPane {
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
         timeline.threadID = session?.providerSessionID
+        timeline.reading = place == .task ? session.map(reading(of:)) : nil
         timeline.historySelection = session.flatMap { model.codexHistorySelectionBySessionID[$0.id] }
         timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder,
                       isLoading: session != nil && loading)
@@ -267,6 +272,13 @@ final class TaskConversationPane {
                 log.write(line)
             }
         }
+    }
+
+    private func reading(of session: SessionRecord)
+        -> (position: TranscriptReadingPosition, earlier: TranscriptReadingPosition?) {
+        let workspace = model.taskWorkspaces.state(for: session.id)
+        return HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline
+            ? (workspace.codex, workspace.transcript) : (workspace.transcript, nil)
     }
 
     private func checkAccounts(_ refusal: PaymentRefusal?, _ notices: TaskProviderNotices?) {

@@ -75,6 +75,74 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
     }
 
+    private func branches(in repository: URL) throws -> Set<String> {
+        let folder = repository.appending(path: ".git/refs/heads/yardlet")
+        return Set((try? FileManager.default.contentsOfDirectory(atPath: folder.nativePath)) ?? [])
+    }
+
+    func testTwoTasksOfOneNameAtTheSameMomentGetTwoWorktrees() async throws {
+        let repository = try repository()
+        let service = try XCTUnwrap(service)
+        async let first = service.create(from: repository, prompt: "Fix the login")
+        async let second = service.create(from: repository, prompt: "Fix the login")
+        let made = try await [first, second]
+        XCTAssertEqual(Set(made.map(\.branch)), ["yardlet/fix-the-login", "yardlet/fix-the-login-2"])
+        XCTAssertEqual(try branches(in: repository), ["fix-the-login", "fix-the-login-2"])
+        for worktree in made { XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "README.md"))) }
+    }
+
+    func testAStartThatFailsTakesAwayOnlyWhatItMade() async throws {
+        let repository = try repository()
+        let uncommitted = repository.appending(path: "uncommitted", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: uncommitted, withIntermediateDirectories: true)
+        let layout = TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory))
+        let copies = (0..<2).map { _ in TaskWorktreeService(layout: layout, environment: Self.environment) }
+        let made = await withTaskGroup(of: TaskWorktree?.self) { group in
+            for copy in copies {
+                for folder in [uncommitted, repository] {
+                    group.addTask { try? await copy.create(from: folder, prompt: "Fix the login") }
+                }
+            }
+            return await group.reduce(into: [TaskWorktree]()) { made, worktree in
+                if let worktree { made.append(worktree) }
+            }
+        }
+        XCTAssertEqual(made.count, 2)
+        XCTAssertEqual(Set(made.map(\.branch)).count, 2)
+        XCTAssertEqual(try branches(in: repository), Set(made.map(\.worktreeURL.lastPathComponent)))
+        for worktree in made { XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "README.md"))) }
+        let folder = try XCTUnwrap(made.first).worktreeURL.deletingLastPathComponent()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).count, 2)
+    }
+
+    func testAFailedStartLeavesAnEarlierWorktreeAndBranchAlone() async throws {
+        let repository = try repository()
+        let uncommitted = repository.appending(path: "uncommitted", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: uncommitted, withIntermediateDirectories: true)
+        let earlier = try await service.create(from: repository, prompt: "Fix the login")
+        try git(["branch", "yardlet/fix-the-login-2"], in: repository)
+        do {
+            _ = try await service.create(from: uncommitted, prompt: "Fix the login")
+            XCTFail("The worktree doesn't have the folder")
+        } catch { XCTAssertEqual(error as? TaskWorktreeError, .missingFolder("uncommitted")) }
+        XCTAssertTrue(exists(earlier.worktreeURL.appending(path: "README.md")))
+        XCTAssertEqual(try branches(in: repository), ["fix-the-login", "fix-the-login-2"])
+        let folder = earlier.worktreeURL.deletingLastPathComponent()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), ["fix-the-login"])
+    }
+
+    func testABranchThatIsInTheWayIsNamedAndNothingIsLeft() async throws {
+        let repository = try repository()
+        try git(["branch", "yardlet"], in: repository)
+        do {
+            _ = try await service.create(from: repository, prompt: "Fix the login")
+            XCTFail("Git keeps no branch below another one")
+        } catch let TaskWorktreeError.gitFailed(message) {
+            XCTAssertTrue(message.contains("refs/heads/yardlet"), message)
+        }
+        XCTAssertFalse(exists(root.appending(path: "worktrees/" + TaskWorktreeNaming.slug(from: "가게 앱"))))
+    }
+
     func testAWorktreeOfAnotherUsersRepositoryNamesTheWayIn() async throws {
         let repository = try repository()
         let service = TaskWorktreeService(
@@ -107,6 +175,89 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
         XCTAssertEqual(removed, .removed)
         XCTAssertFalse(exists(worktree.worktreeURL))
+    }
+
+    @MainActor
+    func testATaskKeepsWhereItsWorktreeCameFromInEveryLayout() async throws {
+        _ = try repository(named: "shop")
+        try git(["clone", "-q", "--bare", "shop", "shop.git"], in: root)
+        try git(["worktree", "add", "-q", "../main", "main"], in: root.appending(path: "shop.git"))
+        try git(["clone", "-q", "--separate-git-dir=apart.git", "shop", "apart"], in: root)
+        for name in ["main", "apart"] {
+            let source = root.appending(path: name, directoryHint: .isDirectory)
+            let worktree = try await service.create(from: source, prompt: "Fix the login")
+            let store = SessionStore()
+            let task = try await store.createSession(
+                harness: .codex, workspaceURL: worktree.workspaceURL, runtimeExecutableURL: URL(filePath: "C:\\codex.exe"),
+                title: "Task", workspaceOrigin: worktree.origin)
+            let origin = try XCTUnwrap(task.originWorkspaceURL, name)
+            XCTAssertTrue(Project.isSamePath(origin, worktree.sourceURL), name)
+            XCTAssertEqual(task.branch, worktree.branch, name)
+            let fork = try await store.createSession(
+                harness: .codex, workspaceURL: worktree.workspaceURL, runtimeExecutableURL: URL(filePath: "C:\\codex.exe"),
+                title: "Fork")
+            XCTAssertEqual(fork.originWorkspacePath, task.originWorkspacePath, name)
+
+            let removed = await service.cleanUp(workspaceURL: task.workspaceURL, recordedBranch: task.branch)
+            XCTAssertEqual(removed, .removed, name)
+            let restored = await service.restore(workspaceURL: task.workspaceURL, repositoryURL: origin, branch: task.branch)
+            XCTAssertEqual(restored, .recreated, name)
+        }
+    }
+
+    func testAnOlderTasksRepositoryIsFoundInItsProject() async throws {
+        let shop = try repository(named: "shop")
+        try git(["clone", "-q", "--bare", "shop", "shop.git"], in: root)
+        try git(["worktree", "add", "-q", "../main", "main"], in: root.appending(path: "shop.git"))
+        let main = root.appending(path: "main", directoryHint: .isDirectory)
+        let worktree = try await service.create(from: main, prompt: "Fix the login")
+        _ = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        let found = await service.repository(ofWorktree: worktree.workspaceURL, branch: worktree.branch, among: [root, shop, main])
+        XCTAssertTrue(Project.isSamePath(try XCTUnwrap(found), worktree.sourceURL))
+        for (branch, folders) in [(worktree.branch, [root, shop]), ("yardlet/other", [main]), (nil, [main])] {
+            let none = await service.repository(ofWorktree: worktree.workspaceURL, branch: branch, among: folders)
+            XCTAssertNil(none)
+        }
+        let elsewhere = await service.repository(ofWorktree: main, branch: "main", among: [main])
+        XCTAssertNil(elsewhere)
+    }
+
+    func testOneWorktreeWrittenInTwoCasesIsStillOneWorktree() throws {
+        let layout = TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory))
+        let one = layout.worktreeURL(repositoryFolder: "repo", name: "fix")
+        for other in [layout.worktreeURL(repositoryFolder: "Repo", name: "fix"),
+                      layout.worktreeURL(repositoryFolder: "repo", name: "FIX").appending(path: "Sources"),
+                      URL(filePath: one.nativePath.uppercased(), directoryHint: .isDirectory)] {
+            XCTAssertTrue(layout.shareWorktree(one, other), other.nativePath)
+        }
+        XCTAssertFalse(layout.shareWorktree(one, layout.worktreeURL(repositoryFolder: "repo", name: "fix-2")))
+        XCTAssertFalse(layout.shareWorktree(root, root))
+    }
+
+    func testAPathThatIsGoneComparesWithoutItsCase() throws {
+        let gone = root.appending(path: "Gone/Worktree", directoryHint: .isDirectory)
+        let other = URL(filePath: gone.nativePath.uppercased(), directoryHint: .isDirectory)
+        XCTAssertEqual(TaskWorktreeService.comparablePath(gone), TaskWorktreeService.comparablePath(other))
+        let drive = URL(filePath: "C:\\", directoryHint: .isDirectory).appending(path: "yardlet-\(Foundation.UUID().uuidString)")
+        XCTAssertFalse(TaskWorktreeService.comparablePath(drive).contains("//"))
+    }
+
+    func testAWorktreeRegisteredInAnotherCaseComesBack() async throws {
+        for ignoresCase in ["true", "false"] {
+            let repository = try repository(named: "app-" + ignoresCase)
+            let worktree = try await service.create(from: repository, prompt: "Fix the login")
+            try FileManager.default.removeItem(at: worktree.worktreeURL)
+            try git(["config", "core.ignorecase", ignoresCase], in: repository)
+            let folder = worktree.worktreeURL.deletingLastPathComponent()
+            let written = folder.deletingLastPathComponent().appending(path: folder.lastPathComponent.uppercased())
+                .appending(path: worktree.worktreeURL.lastPathComponent.uppercased(), directoryHint: .isDirectory)
+            let recovery = await service.folderRecovery(workspaceURL: written, repositoryURL: repository,
+                                                        branch: worktree.branch, worktreeName: nil)
+            XCTAssertEqual(recovery, .worktree(worktree.branch), ignoresCase)
+            let restored = await service.restore(workspaceURL: written, repositoryURL: repository, branch: worktree.branch)
+            XCTAssertEqual(restored, .recreated, ignoresCase)
+            XCTAssertTrue(exists(written.appending(path: "README.md")), ignoresCase)
+        }
     }
 
     func testAFolderThatIsGoneIsNamed() async {

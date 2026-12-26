@@ -35,6 +35,10 @@ final class BrowserWindows {
     func dock(_ session: UUID) {
         windows[session]?.dock()
     }
+
+    func close() {
+        for window in Array(windows.values) { window.close() }
+    }
 }
 
 @MainActor
@@ -97,6 +101,7 @@ final class BrowserWindow {
 
     func show() {
         QABackground.open(window)
+        WindowsForeground.bring(window.appWindow.id.value)
     }
 
     func dock() {
@@ -104,14 +109,21 @@ final class BrowserWindow {
         try? window.close()
     }
 
-    private func end() {
+    func close() {
+        end(returnsTabs: false)
+        try? window.close()
+    }
+
+    private func end(returnsTabs: Bool = true) {
         guard !isEnded else { return }
         isEnded = true
         if let handle = window.appWindow?.id.value { WindowsDialogThread.cancel(over: handle) }
         panel?.stop()
         panel = nil
-        request.workspace.isBrowserPoppedOut = false
-        request.log.write("browser: back in the panel")
+        if returnsTabs {
+            request.workspace.isBrowserPoppedOut = false
+            request.log.write("browser: back in the panel")
+        }
         onEnd()
     }
 

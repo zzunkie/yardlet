@@ -110,6 +110,33 @@ private actor WritingMailbox: MailAccountTransport {
     }
 }
 
+private actor BusyMailbox: MailAccountTransport {
+    private var threads: [MailThreadSummary] = []
+    private var arrived: [String] = []
+    private var step = 1
+
+    func take(_ threads: [MailThreadSummary], arrived: [String] = []) {
+        self.threads = threads
+        self.arrived = arrived
+        step += 1
+    }
+
+    func folders() async throws -> [MailFolder] { [] }
+    func inbox(pageToken: String?) async throws -> MailPage { MailPage(threads: threads, nextPageToken: nil) }
+    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
+    func search(_ query: String, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
+    func thread(_ threadID: String) async throws -> MailThread { throw MailFailure(kind: .unavailable, message: threadID) }
+    func change(_ threadID: String, _ change: MailThreadChange) async throws {}
+    func saveDraft(_ composition: MailComposition) async throws -> String { "draft" }
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft { MailSentDraft(draftKept: false) }
+    func discardDraft(_ draftID: String) async throws {}
+    func draftID(forMessage messageID: String) async throws -> String { messageID }
+    func changeCursor() async throws -> String { String(step) }
+    func changes(since cursor: String) async throws -> MailChanges {
+        MailChanges(cursor: String(step), changed: cursor != String(step), arrivedThreadIDs: arrived)
+    }
+}
+
 @MainActor
 final class WindowsMailboxTests: XCTestCase {
     private let first = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
@@ -133,6 +160,28 @@ final class WindowsMailboxTests: XCTestCase {
         center.setAccounts(entries)
         await center.refresh()
         return center
+    }
+
+    func testTheMarkBesideMailGoesWhenTheNewMailIsReadElsewhere() async throws {
+        let transport = BusyMailbox(), old = thread("old", minutesAgo: 90)
+        await transport.take([old])
+        let center = await center([(first, transport)])
+        center.watchInterval = .milliseconds(10)
+        center.startWatching()
+        defer { center.stopWatching() }
+        func settle(_ marked: Bool) async throws {
+            for _ in 0..<500 where center.hasUnseenMail != marked { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(center.hasUnseenMail, marked)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        await transport.take([thread("new"), old], arrived: ["new"])
+        try await settle(true)
+        await transport.take([old])
+        try await settle(false)
+        await transport.take([thread("next"), old], arrived: ["next"])
+        try await settle(true)
+        center.setAccounts([])
+        XCTAssertFalse(center.hasUnseenMail)
     }
 
     func testOneAccountShowsItsFoldersAndSeveralStartFolded() async {
@@ -499,6 +548,66 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     }
 
+    func testAMessageThatWasNotSentIsKeptWithItsReasonWhereverThePersonIs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let center = await center([(first, StillMailbox())])
+        center.writing.restore(from: folder)
+        let window = MailWindowState()
+        let viewer = UUID()
+        center.setVisible(true, window: viewer)
+        window.undoWindow = .milliseconds(50)
+        window.write(.new, account: first, center: center)
+        window.composition?.to = "jun@example.org"
+        window.composition?.subject = "Offer"
+        window.send(in: center)
+        window.rest(in: center)
+        center.setVisible(false, window: viewer)
+        try await settle { !window.isLeaving && center.hasUnseenMail }
+        let beside = MailWindowState()
+        beside.resume(in: center)
+        XCTAssertEqual(beside.composition?.subject, "Offer", "whichever window shows Mail next has it")
+        XCTAssertEqual(beside.writingFailure, "draft")
+        window.resume(in: center)
+        XCTAssertNil(window.composition)
+        beside.rest(in: center)
+        StateFileWriter.shared.flush()
+
+        let next = MailboxCenter(defaults: nil)
+        next.writing.restore(from: folder)
+        next.setEnabled(true)
+        next.setAccounts([(first, StillMailbox())])
+        XCTAssertTrue(next.hasUnseenMail)
+        let reopened = MailWindowState()
+        reopened.resume(in: next)
+        XCTAssertEqual(reopened.composition?.subject, "Offer")
+        XCTAssertEqual(reopened.writingFailure, "draft")
+    }
+
+    func testAMailboxThatWasTakenBackLeavesNothingHere() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let center = await center([(first, StillMailbox())])
+        center.writing.restore(from: folder)
+        let window = MailWindowState()
+        window.write(.new, account: first, center: center)
+        window.composition?.body = "> quoted"
+        window.rest(in: center)
+        center.noteNewMail()
+        StateFileWriter.shared.flush()
+        let file = folder.appending(path: MailWritingStore.fileName)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+
+        center.forgetEverything()
+        window.rest(in: center)
+        center.putWritingAside()
+        StateFileWriter.shared.flush()
+        XCTAssertNil(window.composition)
+        XCTAssertFalse(center.hasUnseenMail)
+        XCTAssertTrue(center.accounts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
     func testWritingWaitsWhileItsAccountIsAway() async throws {
         let transport = WritingMailbox()
         let center = await center([(first, transport), (second, StillMailbox())])
@@ -609,6 +718,17 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(store.kept.map(\.composition.draftID), ["draft-2"])
         store.forgetAccounts(except: [second.id])
         XCTAssertTrue(store.kept.isEmpty)
+    }
+
+    func testANewMailIsWrittenFromAnAccountThatIsSignedIn() {
+        let center = MailboxCenter(defaults: nil)
+        let ended = MailAccount(id: UUID(), address: "old@example.com", provider: .gmail, needsSignIn: true)
+        let open = MailAccount(id: UUID(), address: "dana@example.com", provider: .outlook)
+        center.setAccounts([(ended, SignedOutMailTransport()), (open, SignedOutMailTransport())])
+        XCTAssertEqual(center.accountForNewMail(in: .allInboxes)?.id, open.id)
+        XCTAssertEqual(center.accountForNewMail(in: .folder(accountID: ended.id, folderID: "INBOX"))?.id, ended.id)
+        center.setAccounts([(ended, SignedOutMailTransport())])
+        XCTAssertEqual(center.accountForNewMail(in: .allInboxes)?.id, ended.id)
     }
 
     func testAPastedListOfAddressesIsReadWhole() {

@@ -173,6 +173,49 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertNil(RemoteClientWebSocket.head(["X-Check": "one\r\nX-Other: two"]))
     }
 
+    func testAConnectionThatStoppedAnsweringIsTriedAgainSoonAfterItIsAsked() async throws {
+        let host = SilencedHost(answersAfter: nil)
+        let server = try LoopbackWebSocketServer { host.handle($0, $1) }
+        defer { server.stop() }
+        let (connection, states) = await Self.connection(to: server, host: host)
+        guard await states.next(where: { if case .connected = $0 { true } else { false } }) else { return XCTFail("Not connected") }
+        let asked = ContinuousClock.now
+        await connection.askWhetherOpen()
+        guard await states.next(where: { if case .waiting = $0 { true } else { false } }) else { return XCTFail("Not closed") }
+        XCTAssertGreaterThan(ContinuousClock.now - asked, .milliseconds(900))
+        XCTAssertLessThan(ContinuousClock.now - asked, .seconds(10))
+        guard await states.next(where: { $0 == .connecting }) else { return XCTFail("Not tried again") }
+        XCTAssertLessThan(ContinuousClock.now - asked, .seconds(20), "the retry waited for the usual pause of 60 s")
+        await connection.stop()
+    }
+
+    func testAConnectionThatAnswersLateIsKept() async throws {
+        let host = SilencedHost(answersAfter: 0.4)
+        let server = try LoopbackWebSocketServer { host.handle($0, $1) }
+        defer { server.stop() }
+        let (connection, states) = await Self.connection(to: server, host: host)
+        guard await states.next(where: { if case .connected = $0 { true } else { false } }) else { return XCTFail("Not connected") }
+        await connection.askWhetherOpen()
+        try await Task.sleep(for: .seconds(2))
+        let isOpen = await connection.send(id: "later", .ping)
+        XCTAssertTrue(isOpen)
+        XCTAssertGreaterThanOrEqual(host.pings, 1)
+        await connection.stop()
+    }
+
+    private static func connection(to server: LoopbackWebSocketServer,
+                                   host: SilencedHost) async -> (RemoteHostConnection, ConnectionStates) {
+        var timing = RemoteHostConnection.Timing()
+        timing.answerLimit = 1
+        timing.backoff = [60]
+        let connection = RemoteHostConnection(
+            target: RemoteHostTarget(hostKey: host.key.publicKey, direct: ["127.0.0.1:\(server.port)"]),
+            clientKey: RemoteKeyPair.generate(), hello: RemoteHandshakeHello(name: "Check", platform: "windows"), timing: timing)
+        let states = ConnectionStates(connection.inbound)
+        await connection.start()
+        return (connection, states)
+    }
+
     func testAddressesReadAsHostPortAndTarget() throws {
         func address(_ text: String) throws -> RemoteClientWebSocket.Address? {
             RemoteClientWebSocket.Address(try XCTUnwrap(URL(string: text)))
@@ -254,6 +297,67 @@ final class WindowsWebSocketTests: XCTestCase {
         var counters = IO_COUNTERS()
         _ = GetProcessIoCounters(GetCurrentProcess(), &counters)
         return counters.OtherOperationCount
+    }
+}
+
+private actor ConnectionStates {
+    private var seen: [RemoteHostConnection.State] = []
+
+    init(_ inbound: AsyncStream<RemoteHostConnection.Inbound>) {
+        Task { [weak self] in
+            for await case let .state(state) in inbound { await self?.add(state) }
+        }
+    }
+
+    private func add(_ state: RemoteHostConnection.State) { seen.append(state) }
+
+    func next(where matches: @Sendable (RemoteHostConnection.State) -> Bool) async -> Bool {
+        for _ in 0..<1_500 {
+            if let index = seen.firstIndex(where: matches) {
+                seen.removeFirst(index + 1)
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+}
+
+private final class SilencedHost: @unchecked Sendable {
+    let key = RemoteKeyPair.generate()
+    private let answersAfter: TimeInterval?
+    private let lock = NSLock()
+    private var ciphers: (send: RemoteNoiseCipher, receive: RemoteNoiseCipher)?
+    private var asked = 0
+
+    var pings: Int { lock.withLock { asked } }
+
+    init(answersAfter: TimeInterval?) {
+        self.answersAfter = answersAfter
+    }
+
+    func handle(_ event: RemoteWebSocketReader.Event, _ reply: (Data) -> Void) {
+        guard case let .binary(frame) = event else { return }
+        lock.withLock {
+            guard var ciphers else { return greet(frame, reply) }
+            defer { self.ciphers = ciphers }
+            asked += 1
+            guard let answersAfter, (try? ciphers.receive.decrypt(frame)) != nil else { return }
+            Thread.sleep(forTimeInterval: answersAfter)
+            let answer = Data(#"{"re":"ping-1","ok":true}"#.utf8)
+            for frame in (try? RemoteNoiseFraming.seal(answer, with: &ciphers.send)) ?? [] {
+                reply(RemoteWebSocket.frame(.binary, frame))
+            }
+        }
+    }
+
+    private func greet(_ frame: Data, _ reply: (Data) -> Void) {
+        guard var noise = try? RemoteNoiseHandshake(role: .responder, localStatic: key),
+              (try? noise.readMessage1(frame)) != nil,
+              let greeting = try? noise.writeMessage2(payload: Data(RemoteJSON.string(RemoteHandshakeReply(ok: true)).utf8))
+        else { return }
+        ciphers = noise.split()
+        reply(RemoteWebSocket.frame(.binary, greeting))
     }
 }
 

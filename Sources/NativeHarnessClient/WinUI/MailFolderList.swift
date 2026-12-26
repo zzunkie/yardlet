@@ -8,7 +8,7 @@ final class MailFolderList {
         case folder(title: String, glyph: String, role: MailFolderRole?, depth: Int, count: Int, place: MailboxSelection,
                     detail: String?, isChosen: Bool)
         case fold(title: String, isFolded: Bool, depth: Int)
-        case failure(String)
+        case failure(String, asksSignIn: Bool)
         case gap
     }
 
@@ -17,11 +17,13 @@ final class MailFolderList {
     var view: StackPanel { rows.view }
     private let center: MailboxCenter
     private let window: MailWindowState
+    private let openConnectors: (@MainActor () -> Void)?
     private lazy var rows = KeyedRows<Row>(spacing: 1) { [unowned self] in self.make($0) }
 
-    init(center: MailboxCenter, window: MailWindowState) {
+    init(center: MailboxCenter, window: MailWindowState, openConnectors: (@MainActor () -> Void)?) {
         self.center = center
         self.window = window
+        self.openConnectors = openConnectors
         try? AutomationProperties.setName(view, L10n.string("Mailboxes"))
     }
 
@@ -39,7 +41,7 @@ final class MailFolderList {
         case let .account(account, folded): return .fold(title: account.address, isFolded: folded, depth: 0)
         case let .labels(account, folded):
             return .fold(title: MailListText.labels(of: account.provider), isFolded: folded, depth: 1)
-        case let .failure(_, message): return .failure(message)
+        case let .failure(account, message): return .failure(message, asksSignIn: account.needsSignIn == true)
         case .gap: return .gap
         case let .folder(folder, account, depth):
             let place = MailboxSelection.folder(accountID: account.id, folderID: folder.id)
@@ -93,10 +95,19 @@ final class MailFolderList {
             let id = entry.id
             button.click.addHandler { [weak self] _, _ in self?.toggle(id) }
             return button
-        case let .failure(message):
+        case let .failure(message, asksSignIn):
             let words = SidebarStyle.label(message, size: 11)
             words.textWrapping = .wrap
             words.maxLines = 0
+            if asksSignIn, let openConnectors {
+                words.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+                let button = Self.button(leading: 30, height: 0)
+                button.content = words
+                try? AutomationProperties.setName(button, message)
+                try? AutomationProperties.setHelpText(button, L10n.string("Opens Settings › Connectors"))
+                button.click.addHandler { _, _ in openConnectors() }
+                return button
+            }
             words.margin = Thickness(left: 30, top: 4, right: 8, bottom: 4)
             return words
         case .gap:

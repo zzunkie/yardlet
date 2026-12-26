@@ -76,6 +76,7 @@ final class TaskSidebar {
     private(set) var chosen: SidebarPlace?
     private var generation = 0
     private var isEnded = false
+    private var unseen = UnseenRedraws()
     private let agents: SidebarAgents?
 
     private let places = SidebarList()
@@ -194,6 +195,7 @@ final class TaskSidebar {
     private func markActivityRead() {
         activityPlaces = attentionPlaces(kept: activityPlaces)
         for id in activityList.unread { actions.markRead(id) }
+        for row in activityList.unreadRemote { row.actions?.markRead(row.id) }
     }
 
     func choose(_ place: SidebarPlace?) {
@@ -473,6 +475,7 @@ final class TaskSidebar {
     private func find(_ query: String?) {
         guard query != self.query else { return }
         self.query = query
+        for folds in [disclosure] + hostDisclosures.values { folds.forgetSearch() }
         if query == nil { conversationSearch?.clear() }
         follow()
         guard chosenRow == nil else { return reveal.start() }
@@ -563,6 +566,10 @@ final class TaskSidebar {
         agents?.fitMotion()
     }
 
+    func setPaused(_ paused: Bool) {
+        if unseen.setPaused(paused) { follow() }
+    }
+
     private func follow() {
         guard !isEnded else { return }
         generation += 1
@@ -572,7 +579,7 @@ final class TaskSidebar {
             read()
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, generation == self.generation else { return }
+                guard let self, generation == self.generation, self.unseen.mayDraw() else { return }
                 self.follow()
             }
         }
@@ -611,9 +618,11 @@ final class TaskSidebar {
         let waiting = Set(listed.lazy.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: details[$0.id]) != nil
         }.map(\.id))
+        var folds = disclosure.disclosure
+        folds.searchLimit = SidebarDisclosure.foundRowLimit
         let layout = SidebarProjection.layout(
             visibleGroups: visibleGroups, allGroups: groups, chats: visibleChats, allChats: allChats,
-            splits: lists.splits, isFiltering: query != nil, disclosure: disclosure.disclosure,
+            splits: lists.splits, isFiltering: query != nil, disclosure: folds,
             selection: chosen?.item ?? .home, waiting: waiting,
             archivedParents: lists.archivedParents, state: state)
 
@@ -630,6 +639,7 @@ final class TaskSidebar {
             } ?? active
             drawing.activity = SidebarActivityList.Drawing(shown, in: groups, places: source.placeNames(),
                                                            details: details, shellBusy: shellBusy)
+            drawing.activity?.remote = remoteActivity()
         }
         drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy,
                                                  folds: disclosure, title: \.title)
@@ -645,6 +655,27 @@ final class TaskSidebar {
         return drawing
     }
 
+    private func remoteActivity() -> [SidebarActivityList.RemoteRow] {
+        guard let hosts else { return [] }
+        return hosts.directory.sidebarHosts.filter { $0.connection == .connected }.flatMap { host in
+            let details = host.sidebar.details
+            let sessions = query.map {
+                TaskNavigationProjection.filteredSessions(host.sidebar.sessions, query: $0) { _, _ in false }
+            } ?? host.sidebar.sessions
+            return sessions.compactMap { session -> SidebarActivityList.RemoteRow? in
+                let key = Self.remoteKey(host.id, session.id), detail = details[session.id]
+                let needsPerson = [.waiting, .unread].contains(TaskAttentionProjection.state(of: session, detail: detail))
+                guard needsPerson || key == chosenKey && activityList.holds(key) else { return nil }
+                let place = [host.name, host.sidebar.place(of: session)].filter { !$0.isEmpty }.joined(separator: " · ")
+                return SidebarActivityList.RemoteRow(key: key, host: host.id, id: session.id, state: SidebarTaskRow.State(
+                    title: session.title, subtitle: place, mark: .harness(session.harness),
+                    isUnread: session.hasUnreadUpdate,
+                    status: SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: false)),
+                    actions: hosts.actions(host.id))
+            }
+        }
+    }
+
     private func conversationMatches(_ id: SessionRecord.ID, _ query: String) -> Bool {
         conversationSearch?.matches(id, query: query) == true
     }
@@ -654,6 +685,8 @@ final class TaskSidebar {
         let remotes = remotes.map { remote in
             var remote = remote
             remote.disclosure = hostDisclosure(remote.id).disclosure
+            remote.disclosure.searchLimit = SidebarDisclosure.foundRowLimit
+            if query != nil, case let .remoteTask(hostID, id) = chosen, hostID == remote.id { remote.selection = .session(id) }
             return remote
         }
         let details = Dictionary(remotes.map { ($0.id, $0.connection == .connected ? $0.sidebar.details : [:]) },
@@ -1023,6 +1056,7 @@ final class SidebarTaskBody {
     private var shownGroupKeys: [String] = []
     private(set) var rows: [UUID: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
+    private var isFiltering = false
 
     init(actions: TaskActions?, disclosure: SidebarDisclosureStore, managesProjects: Bool, isUnderHost: Bool = false) {
         self.actions = actions
@@ -1036,7 +1070,7 @@ final class SidebarTaskBody {
         view.children.append(chats.view)
         TaskSidebar.showMore(in: chatsMore)
         chatsMore.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
-        chatsMore.click.addHandler { [weak self] _, _ in self?.disclosure.showMore(SidebarChats.disclosureKey) }
+        chatsMore.click.addHandler { [weak self] _, _ in self?.showMore(SidebarChats.disclosureKey) }
         view.children.append(chatsMore)
         makeProjectsTitle()
         view.children.append(projectsTitle)
@@ -1217,6 +1251,7 @@ final class SidebarTaskBody {
     }
 
     func draw(_ drawing: Drawing, filtering: Bool = false) {
+        isFiltering = filtering
         layout = drawing.layout
         projectGroups = Dictionary(drawing.projects.map { ($0.key, $0.group) }) { first, _ in first }
         var listed = Set<UUID>()
@@ -1309,10 +1344,14 @@ final class SidebarTaskBody {
         projectsTitle.visibility = listsProjects.map { $0 || isMakingProject } == true ? .visible : .collapsed
     }
 
+    private func showMore(_ key: String) {
+        disclosure.showMore(isFiltering ? SidebarDisclosure.searchKey(key) : key)
+    }
+
     private func makeGroup(_ key: String) -> SidebarStateGroup {
         let group = SidebarStateGroup(key: key)
         group.onToggle = { [weak self] in self?.disclosure.toggle(key) }
-        group.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
+        group.onShowMore = { [weak self] in self?.showMore(key) }
         group.list.onPick = { [weak self] picked in self?.pickRow(picked) }
         return group
     }
@@ -1322,7 +1361,7 @@ final class SidebarTaskBody {
             actions?.rowFacts(of: tasks, isTask: false) ?? SidebarRowFacts()
         }
         section.onToggle = { [weak self] in self?.disclosure.toggle(key) }
-        section.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
+        section.onShowMore = { [weak self] in self?.showMore(key) }
         section.list.onPick = { [weak self] picked in self?.pickRow(picked) }
         let group: @MainActor () -> WorkspaceGroup? = { [weak self] in self?.projectGroups[key] }
         section.newTask.visibility = offersNewTask ? .visible : .collapsed

@@ -33,7 +33,7 @@ struct PersonalAgentImagePreparation: PersonalAgentFilePreparing {
         return (5...8).contains(orientation) ? (height, width) : (width, height)
     }
 
-    private static func draw(_ data: Data, as type: UTType, limit: Int?) -> Data? {
+    static func draw(_ data: Data, as type: UTType, limit: Int?) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let size = uprightSize(data),
               (CGImageDestinationCopyTypeIdentifiers() as? [String])?.contains(type.identifier) == true else { return nil }

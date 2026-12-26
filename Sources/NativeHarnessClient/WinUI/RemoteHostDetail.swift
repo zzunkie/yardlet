@@ -93,7 +93,7 @@ final class RemoteHostDetail {
         self.model = model
         self.window = window
         presence = RemoteHostPresence(window: window) { [model, viewer] state in
-            model.setPresence(state.isPresent, front: state.isInFront, for: viewer)
+            model.setPresence(state.isPresent, front: state.isInFront, for: viewer, followsSelection: followsModel)
             log.write("remote presence: \(state.isPresent ? "here" : state.isInFront ? "idle" : "away")")
         }
         self.followsModel = followsModel

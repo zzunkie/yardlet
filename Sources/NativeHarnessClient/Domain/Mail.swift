@@ -20,6 +20,7 @@ struct MailAccount: Identifiable, Codable, Hashable, Sendable {
     let provider: MailProvider
     var connectorSlug: String? = nil
     var service: String? = nil
+    var needsSignIn: Bool? = nil
 
     var serviceName: String { service ?? provider.serviceName }
 
@@ -87,7 +88,7 @@ struct MailThreadSummary: Identifiable, Codable, Hashable, Sendable {
 
 struct MailAttachment: Identifiable, Codable, Hashable, Sendable {
     let id: String
-    var name: String
+    @OutsideName var name: String
     var size: Int
     var mimeType: String
 }
@@ -168,6 +169,27 @@ protocol MailAccountTransport: Sendable {
     func draftID(forMessage messageID: String) async throws -> String
     func changeCursor() async throws -> String
     func changes(since cursor: String) async throws -> MailChanges
+}
+
+struct SignedOutMailTransport: MailAccountTransport {
+    var message: String? = nil
+
+    private var refusal: MailFailure {
+        MailFailure(kind: .signInRequired, message: message ?? L10n.string("Sign in to this account again in Settings › Connectors."))
+    }
+
+    func folders() async throws -> [MailFolder] { throw refusal }
+    func inbox(pageToken: String?) async throws -> MailPage { throw refusal }
+    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { throw refusal }
+    func search(_ query: String, pageToken: String?) async throws -> MailPage { throw refusal }
+    func thread(_ threadID: String) async throws -> MailThread { throw refusal }
+    func change(_ threadID: String, _ change: MailThreadChange) async throws { throw refusal }
+    func saveDraft(_ composition: MailComposition) async throws -> String { throw refusal }
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft { throw refusal }
+    func discardDraft(_ draftID: String) async throws { throw refusal }
+    func draftID(forMessage messageID: String) async throws -> String { throw refusal }
+    func changeCursor() async throws -> String { throw refusal }
+    func changes(since cursor: String) async throws -> MailChanges { throw refusal }
 }
 
 enum MailReadSync {

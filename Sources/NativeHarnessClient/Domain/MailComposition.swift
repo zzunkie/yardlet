@@ -20,6 +20,8 @@ struct MailComposition: Codable, Equatable, Sendable {
     var attachments: [URL]
     var forwardedMessageID: String?
     var keepsDraftFiles = false
+    var originalFiles: [String]?
+    var savedFiles: [URL]?
 
     init(accountID: UUID, kind: Kind = .new, threadID: String? = nil, draftID: String? = nil, to: String = "",
          cc: String = "", bcc: String = "", subject: String = "", body: String = "", inReplyTo: String? = nil,
@@ -41,6 +43,25 @@ struct MailComposition: Codable, Equatable, Sendable {
 
     var content: [String] {
         [accountID.uuidString, to, cc, bcc, subject, body] + attachments.map(\.path)
+    }
+
+    var carriesFiles: Bool { keepsDraftFiles || forwardedMessageID != nil }
+
+    func originals<File>(among held: [File], named name: (File) -> String) -> [File] {
+        guard let originalFiles, held.count > originalFiles.count else { return held }
+        var wanted = originalFiles
+        var kept: [Int] = []
+        for index in held.indices.reversed() {
+            guard let match = wanted.firstIndex(of: name(held[index])) else { continue }
+            wanted.remove(at: match)
+            kept.append(index)
+        }
+        let added = Set((attachments + (savedFiles ?? [])).map(\.lastPathComponent))
+        for index in held.indices.reversed() where !wanted.isEmpty && !kept.contains(index) && !added.contains(name(held[index])) {
+            wanted.removeLast()
+            kept.append(index)
+        }
+        return kept.sorted().map { held[$0] }
     }
 
     static func answering(_ message: MailMessage, in thread: MailThread, as kind: Kind, from account: MailAccount) -> Self {
@@ -73,6 +94,7 @@ struct MailComposition: Codable, Equatable, Sendable {
         case .forward:
             composition.subject = prefixed(message.subject.isEmpty ? thread.summary.subject : message.subject, "Fwd:")
             composition.forwardedMessageID = message.id
+            composition.originalFiles = message.attachments.map(\.name)
             var header = ["---------- " + L10n.string("Forwarded message") + " ----------",
                           L10n.format("Mail from %@", formatted(message.from)),
                           L10n.format("Mail date %@", MailText.messageTime(message.date)),

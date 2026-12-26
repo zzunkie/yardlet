@@ -3,6 +3,24 @@ import Foundation
 import Network
 #endif
 
+public enum SteadyTime {
+    private static let began = (date: Date(), instant: SuspendingClock.now)
+
+    public static var now: Date {
+        began.date.addingTimeInterval(began.instant.duration(to: .now) / .seconds(1))
+    }
+}
+
+struct RemoteMoment: Sendable {
+    private let awake = SuspendingClock.now
+    private let real = ContinuousClock.now
+
+    var secondsAwake: TimeInterval { awake.duration(to: .now) / .seconds(1) }
+    var seconds: TimeInterval { real.duration(to: .now) / .seconds(1) }
+
+    func isBefore(_ other: RemoteMoment) -> Bool { awake < other.awake }
+}
+
 public struct RemoteRateBucket: Sendable {
     public let capacity: Double
     public let perSecond: Double

@@ -1902,7 +1902,8 @@ struct MainWindow: View {
                     store.selectedSessionID == selectedAtStart && splits.selection == shownAtStart
                         && splits.activeSplit?.focusedPane == paneAtStart
                 }
-                return try await model.createTask(submission)
+                let created = try await model.createTask(submission)
+                return created ?? store.sessions.first { $0.id == submission.taskID && model.errorBySessionID[$0.id] != nil }
             },
             onReadCommands: { workspace, runtime, connection in
                 try await model.readHomeComposerCommands(workspaceURL: workspace, runtimeURL: runtime, connection: connection)
@@ -2488,6 +2489,7 @@ struct MainWindow: View {
         services.agentRun = { model.sessionTools.run($0) }
         services.keptAgentRun = { model.keptAgentRun($0, hostTaskID: session.id) }
         services.stopAgentRun = { run in Task { await model.stopAgentRun(run) } }
+        services.stopChildTask = { id in Task { await model.stopChildTask(id) } }
         services.readCodexThread = { threadID in try await model.readCodexChildThread(threadID, of: session) }
         services.readTaskOutput = { activity in await model.readClaudeTaskOutput(activity, of: session) }
         if session.harness == .claudeCode { services.sessionJobs = { model.sessionJobs(of: session.id) } }
@@ -2832,13 +2834,7 @@ struct MainWindow: View {
             Button(L10n.string("Remove project"), role: .destructive) {
                 guard let group = projectToRemove else { return }
                 projectToRemove = nil
-                if let id = group.project?.id { projects.hide(id) }
-                if newTaskDraft.workspaceURL?.standardizedFileURL == group.workspaceURL.standardizedFileURL {
-                    newTaskDraft.workspaceURL = nil
-                }
-                if model.store.selectedSession?.workspaceURL == group.workspaceURL {
-                    model.store.selectedSessionID = nil
-                }
+                if let id = group.project?.id { model.removeProject(id) }
             }
         } message: {
             if let group = projectToRemove {

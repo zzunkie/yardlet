@@ -176,6 +176,7 @@ enum WindowsTheme {
                                      (composerFocusHalo, light.accent.with(alpha: 0.07), dark.accent.with(alpha: 0.11)),
                                      (dropFill, light.accent.with(alpha: 0.12), dark.accent.with(alpha: 0.12)),
                                      (dropBorder, light.accent.with(alpha: 0.6), dark.accent.with(alpha: 0.6)),
+                                     (TerminalColors.selection, light.accent.with(alpha: 0.22), dark.accent.with(alpha: 0.30)),
                                      (accentSoftFill, light.accent.with(alpha: 0.08), dark.accent.with(alpha: 0.12)),
                                      (accentSoftBorder, light.accent.with(alpha: 0.22), dark.accent.with(alpha: 0.22)),
                                      (elevated, light[.elevated], dark[.elevated]), (input, light[.input], dark[.input]),
@@ -251,6 +252,26 @@ enum WindowsTheme {
 
     private static func requestPreference() {
         for requested in requestedRoots { requested.root.map(request) }
+        for open in openDialogs { open.dialog.map(request) }
+    }
+
+    private static var openDialogs: [OpenDialog] = []
+
+    fileprivate static func follow(dialog: ContentDialog) {
+        let open = OpenDialog()
+        dialog.opened.addHandler { sender, _ in
+            guard let sender else { return }
+            open.dialog = sender
+            openDialogs.append(open)
+            request(sender)
+            open.scale = DialogScale(sender)
+        }
+        dialog.closed.addHandler { _, _ in
+            open.dialog = nil
+            open.scale?.end()
+            open.scale = nil
+            openDialogs.removeAll { $0 === open }
+        }
     }
 
     static var requested: ElementTheme {
@@ -289,7 +310,9 @@ extension ContentDialog {
     @MainActor
     func place(over root: XamlRoot?) {
         xamlRoot = root
+        language = InterfaceFonts.shared.language
         requestedTheme = WindowsTheme.requested
+        WindowsTheme.follow(dialog: self)
     }
 
     static func width(_ width: Double, over root: XamlRoot?) -> Double {
@@ -306,6 +329,12 @@ private struct ColorFollower {
 @MainActor
 private final class RequestedRoot {
     weak var root: FrameworkElement?
+}
+
+@MainActor
+private final class OpenDialog {
+    var dialog: ContentDialog?
+    var scale: DialogScale?
 }
 
 @MainActor

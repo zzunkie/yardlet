@@ -15,6 +15,15 @@ final class SidebarHoverCard {
     private var drawn: SidebarHoverCardContent?
     private var isPlaced = false
     private static let radius: Double = 10
+    private nonisolated static let standardWidth = Double(SidebarHoverCardMetrics.width) + 20
+    private nonisolated static let minimumWidth: Double = 220
+
+    nonisolated static func place(besideRowEndingAt rowEnd: Double, windowWidth: Double) -> (left: Double, width: Double) {
+        let left = rowEnd + Double(SidebarHoverCardMetrics.gap), margin = Double(SidebarHoverCardMetrics.margin)
+        guard windowWidth.isFinite, windowWidth > 0 else { return (left, standardWidth) }
+        let width = min(standardWidth, max(minimumWidth, windowWidth - margin - left))
+        return (max(margin, min(left, windowWidth - margin - width)), width)
+    }
 
     init(root: @escaping @MainActor () -> Grid?) {
         self.root = root
@@ -29,7 +38,7 @@ final class SidebarHoverCard {
         lines.spacing = 4
         outline.child = lines
         card.children.append(outline)
-        card.width = Double(SidebarHoverCardMetrics.width) + 20
+        card.width = Self.standardWidth
         card.horizontalAlignment = .left
         card.verticalAlignment = .top
         card.pointerEntered.addHandler { [weak self] _, _ in self?.state.cardHovered(true) }
@@ -88,10 +97,12 @@ final class SidebarHoverCard {
             try? Grid.setRowSpan(card, max(1, Int32(root.rowDefinitions.size)))
             root.children.append(card)
         }
+        let place = Self.place(besideRowEndingAt: Double(shown.rowFrame.maxX), windowWidth: root.actualWidth)
+        card.width = place.width
         try? card.measure(Size(width: Float(card.width), height: .infinity))
         let margin = Double(SidebarHoverCardMetrics.margin)
         let lowest = root.actualHeight - margin - Double(card.desiredSize.height)
-        card.margin = Thickness(left: shown.rowFrame.maxX + Double(SidebarHoverCardMetrics.gap),
+        card.margin = Thickness(left: place.left,
                                 top: max(margin, min(shown.rowFrame.minY, lowest)), right: 0, bottom: 0)
     }
 

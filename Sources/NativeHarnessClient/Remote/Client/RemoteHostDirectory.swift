@@ -64,6 +64,8 @@ final class RemoteHostDirectory {
     @ObservationIgnored private var models: [String: RemoteHostModel] = [:]
     @ObservationIgnored private var lastLists: [String: (projects: [RemoteProject], tasks: [RemoteTask],
                                                          snapshot: RemoteSidebarSnapshot)] = [:]
+    @ObservationIgnored private var stopWatchingNetwork: (() -> Void)?
+    @ObservationIgnored private var networkCheck: Task<Void, Never>?
     @ObservationIgnored private let store: RemoteHostStore
     @ObservationIgnored private let keys: any RemoteClientKeyStoring
     @ObservationIgnored private let hello: RemoteHandshakeHello
@@ -173,7 +175,29 @@ final class RemoteHostDirectory {
         for model in models.values { model.pauseReconnecting() }
     }
 
+    func followNetwork(_ watch: (@escaping @Sendable () -> Void) -> (() -> Void)?) {
+        guard stopWatchingNetwork == nil else { return }
+        stopWatchingNetwork = watch { [weak self] in
+            Task { @MainActor in self?.networkChanged() }
+        }
+    }
+
+    func networkChanged(settling: Duration = .seconds(1)) {
+        guard networkCheck == nil else { return }
+        networkCheck = Task { [weak self] in
+            try? await Task.sleep(for: settling)
+            guard let self else { return }
+            networkCheck = nil
+            askWhetherOpen()
+        }
+    }
+
+    private func askWhetherOpen() {
+        for model in models.values { model.askWhetherOpen() }
+    }
+
     func wakeAutoConnect() {
+        askWhetherOpen()
         guard isAutoConnectPaused else { return }
         isAutoConnectPaused = false
         for saved in hosts where saved.connectsAutomatically {

@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct TaskWorktreeLayout: Equatable, Sendable {
     let rootURL: URL
@@ -25,6 +26,11 @@ struct TaskWorktreeLayout: Equatable, Sendable {
         let components = relative.split(separator: "/", omittingEmptySubsequences: true)
         guard components.count >= 2 else { return nil }
         return worktreeURL(repositoryFolder: String(components[0]), name: String(components[1]))
+    }
+
+    func shareWorktree(_ one: URL, _ other: URL) -> Bool {
+        guard let one = worktreeURL(containing: one), let other = worktreeURL(containing: other) else { return false }
+        return Project.isSamePath(one, other)
     }
 }
 
@@ -56,7 +62,8 @@ enum TaskWorktreeNaming {
             }
             slug = candidate
         }
-        return slug.isEmpty ? fallback : slug
+        guard !slug.isEmpty else { return fallback }
+        return PathRules.isReadAsAnotherNameOnWindows(slug) ? "\(fallback)-\(slug)" : slug
     }
 
     static func candidates(for slug: String, limit: Int = 50) -> [String] {
@@ -71,6 +78,11 @@ struct TaskWorktree: Equatable, Sendable {
     let branch: String
     let baseCommit: String
     var largeFilesLeftAsPointers = 0
+
+    var origin: WorkspaceGitOrigin {
+        WorkspaceGitOrigin(originWorkspacePath: ProjectSidebarPresentation.normalizedPath(for: sourceURL),
+                           worktreeName: worktreeURL.lastPathComponent, branch: branch)
+    }
 }
 
 enum TaskWorktreeError: LocalizedError, Equatable, Sendable {

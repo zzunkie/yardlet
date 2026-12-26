@@ -209,6 +209,10 @@ read nothing in it, whatever mode the files inside have.
   key arguments, and outputs truncated to 16 KiB keeping head and tail; attachments store only file locations and
   metadata without copying bytes or inline data URLs. Edits and rewinds append revision records rather than silently
   overwriting or removing prior archived items. Writes run off the main thread in proportion to changed entries.
+  What could not be written, for example while another program holds the file on Windows, is written whole with the
+  conversation's next message. Quitting waits only briefly for the archive and closes it. An archive of a newer schema
+  version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new
+  archive is begun.
   Deleting a task removes its archive records, while removal of a provider's native transcript leaves Yardlet's archive
   intact. Local keyword search uses a portable SQLite B-tree bigram index with exact verification and surrounding
   snippets, scoped to a single task or a caller-specified set of allowed task IDs, supporting 1-2 character and longer
@@ -301,7 +305,10 @@ read nothing in it, whatever mode the files inside have.
   follow-up queue. The queue item records the ID of the unsent message so the two stay linked across restarts. Retry
   starts the harness and sends the draft. On success, the sent message replaces the unsent copy in the transcript;
   Codex shows the new thread instead. If startup fails again, the message stays visible and queued. Remove takes the
-  unsent message out of both the queue and the conversation. The startup error stays visible without Retry, since the
+  unsent message out of both the queue and the conversation. A message on its way to a harness is saved beside the queue
+  until the harness has it (`OutgoingMessage`). When Yardlet ends first, the next launch puts it back at the head of the
+  queue: one that was not handed over yet goes out itself in place of the continuation of the cut-off turn, and one that
+  may have arrived is shown as failed and never sent by itself. Claude Code's transcript settles that where it can. The startup error stays visible without Retry, since the
   agent has no request to continue. Messages from another task or a schedule also offer Retry and Remove, with no Edit.
 - **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log`, on Windows
   `%LOCALAPPDATA%\Yardlet\logs\task-coordination.log` (one JSON object a

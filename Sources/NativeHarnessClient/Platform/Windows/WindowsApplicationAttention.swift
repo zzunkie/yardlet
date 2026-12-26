@@ -9,7 +9,7 @@ final class WindowsApplicationAttention: ApplicationAttention {
     private let badge = WindowsTaskbarBadge()
     private var badgeLabel: String?
 
-    var isActive: Bool { WindowsForeground.isYardlet }
+    var isActive: Bool { WindowsForeground.isYardlet && !WindowsSight.shared.isAway }
 
     func setDockBadge(_ label: String?) {
         badgeLabel = label
@@ -20,6 +20,10 @@ final class WindowsApplicationAttention: ApplicationAttention {
 
     func taskbarButtonCreated() {
         badge.forgetTaskbar()
+        if badgeLabel != nil { showBadge() }
+    }
+
+    func scaleChanged() {
         if badgeLabel != nil { showBadge() }
     }
 

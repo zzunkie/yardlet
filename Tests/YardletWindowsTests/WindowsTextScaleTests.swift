@@ -27,6 +27,19 @@ final class WindowsTextScaleTests: XCTestCase {
         XCTAssertEqual(DesktopDialogWidth.fitting(540, windowWidth: 0), 540)
     }
 
+    func testAScaledDialogStaysInItsWindow() {
+        func scale(_ scale: Double, _ width: Double, _ height: Double, in room: (Double, Double)) -> Double {
+            ScaledLength.dialogScale(scale, width: width, height: height, roomWidth: room.0, roomHeight: room.1)
+        }
+        XCTAssertEqual(scale(1.5, 400, 300, in: (1_600, 900)), 1.5)
+        XCTAssertEqual(scale(0.94, 400, 300, in: (1_600, 900)), 0.94)
+        XCTAssertEqual(scale(1.5, 560, 200, in: (760, 900)), 1.3)
+        XCTAssertEqual(scale(1.5, 400, 500, in: (1_600, 632)), 1.2)
+        XCTAssertEqual(scale(1.5, 740, 600, in: (760, 620)), 1)
+        XCTAssertEqual(scale(1.5, 0, 0, in: (760, 620)), 1)
+        XCTAssertEqual(scale(.nan, 400, 300, in: (760, 620)), 1)
+    }
+
     func testABoxGrowsOnlyWhenItsLineNeedsTheRoom() {
         XCTAssertEqual(WindowsTextScale(factor: 1.1).height(30, holding: 13), 30)
         let height = WindowsTextScale(factor: 2.25).height(30, holding: 13)

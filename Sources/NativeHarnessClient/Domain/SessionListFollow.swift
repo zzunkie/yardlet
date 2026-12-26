@@ -117,7 +117,7 @@ enum SessionListFollow {
 
         mutating func begin(at now: Date, asked: Bool = false) -> Bool {
             guard !isRunning else { return false }
-            if !asked, let lastStart, now.timeIntervalSince(lastStart) < SessionListFollow.interval { return false }
+            if !asked, let lastStart, (0..<SessionListFollow.interval).contains(now.timeIntervalSince(lastStart)) { return false }
             lastStart = now
             isRunning = true
             return true

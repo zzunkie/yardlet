@@ -52,6 +52,8 @@ final class ImageViewer {
     private var markUpButton: Button?
     private var previousButton: Button?
     private var nextButton: Button?
+    private var outButton: Button?
+    private var plusButton: Button?
     private var percentButton = Button()
     private let percent = ConversationStyle.text("", size: 12, selectable: false, wraps: false)
     private let zoomBar = Border()
@@ -115,6 +117,10 @@ final class ImageViewer {
             guard let args, self?.take(TaskKeys.command(args.key, in: .images)) == true else { return }
             args.handled = true
         }
+        WindowsShortcutPreferences.follow { [weak self] in
+            self?.nameKeys()
+            return self != nil
+        }
         dialog.content = frame
         dialog.xamlRoot = root
         dialog.requestedTheme = .dark
@@ -136,7 +142,7 @@ final class ImageViewer {
         let words = ConversationStyle.row([title, count], spacing: 8)
         words.horizontalAlignment = .center
         words.verticalAlignment = .center
-        copyButton = Self.button(ConversationStyle.Glyph.copy, WindowsShortcut.imageCopy.named(L10n.string("Copy Image"))) {
+        copyButton = Self.button(ConversationStyle.Glyph.copy, L10n.string("Copy Image")) {
             [weak self] in self?.copy()
         }
         saveButton = Self.button("\u{E74E}", L10n.string("Save Image…")) { [weak self] in self?.save() }
@@ -203,12 +209,10 @@ final class ImageViewer {
         }
         var parts: [(FrameworkElement, Int32)] = [(scroller, 1), (ring, 1), (note, 1)]
         if items.count > 1 {
-            let previousName = WindowsShortcut.imagePrevious.named(L10n.string("Previous image"))
-            let previous = Self.button(ConversationStyle.Glyph.chevronLeft, previousName, side: 36) { [weak self] in
+            let previous = Self.button(ConversationStyle.Glyph.chevronLeft, L10n.string("Previous image"), side: 36) { [weak self] in
                 self?.turn(by: -1)
             }
-            let nextName = WindowsShortcut.imageNext.named(L10n.string("Next image"))
-            let next = Self.button(ConversationStyle.Glyph.chevronRight, nextName, side: 36) { [weak self] in
+            let next = Self.button(ConversationStyle.Glyph.chevronRight, L10n.string("Next image"), side: 36) { [weak self] in
                 self?.turn(by: 1)
             }
             for button in [previous, next] {
@@ -233,10 +237,10 @@ final class ImageViewer {
     }
 
     private func footer() -> Border {
-        let outName = WindowsShortcut.imageZoomOut.named(L10n.string("Zoom Out"))
-        let plusName = WindowsShortcut.imageZoomIn.named(L10n.string("Zoom In"))
-        let out = Self.button("\u{E738}", outName, isFilled: false) { [weak self] in self?.step(.out) }
-        let plus = Self.button("\u{E710}", plusName, isFilled: false) { [weak self] in self?.step(.in) }
+        let out = Self.button("\u{E738}", L10n.string("Zoom Out"), isFilled: false) { [weak self] in self?.step(.out) }
+        let plus = Self.button("\u{E710}", L10n.string("Zoom In"), isFilled: false) { [weak self] in self?.step(.in) }
+        outButton = out
+        plusButton = plus
         percent.foreground = Self.ink
         percent.fontWeight = UWP.FontWeight(weight: 500)
         percent.minWidth = 48
@@ -272,10 +276,23 @@ final class ImageViewer {
             _ = button.resources?.insert("ButtonBackground" + state, shade(opacity))
         }
         button.background = shade(fill)
-        try? AutomationProperties.setName(button, name)
-        try? ToolTipService.setToolTip(button, name)
+        describe(button, name)
         button.click.addHandler { _, _ in action() }
         return button
+    }
+
+    private static func describe(_ button: Button, _ name: String) {
+        try? AutomationProperties.setName(button, name)
+        try? ToolTipService.setToolTip(button, name)
+    }
+
+    private func nameKeys() {
+        let named: [(Button?, WindowsShortcut, String)] = [
+            (copyButton, .imageCopy, "Copy Image"), (previousButton, .imagePrevious, "Previous image"),
+            (nextButton, .imageNext, "Next image"), (outButton, .imageZoomOut, "Zoom Out"), (plusButton, .imageZoomIn, "Zoom In")
+        ]
+        for case let (button?, shortcut, title) in named { Self.describe(button, shortcut.named(L10n.string(title))) }
+        update()
     }
 
     private static func enable(_ button: Button?, _ isEnabled: Bool) {

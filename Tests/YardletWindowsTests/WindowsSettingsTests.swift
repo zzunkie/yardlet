@@ -215,4 +215,12 @@ final class WindowsSettingsTests: XCTestCase {
         XCTAssertTrue(store.picksNewTaskAccount)
         XCTAssertTrue(store.isInAutomaticAssignment(choice))
     }
+
+    func testTheListOfPagesStandsAboveThePageOnlyWhereItIsNarrow() {
+        XCTAssertNil(SettingsPageFrame.listHeight(width: 479, height: 640))
+        XCTAssertNil(SettingsPageFrame.listHeight(width: 0, height: 0), "the page has no size yet")
+        XCTAssertEqual(SettingsPageFrame.listHeight(width: 367, height: 400), 160)
+        XCTAssertEqual(SettingsPageFrame.listHeight(width: 267, height: 250), 120)
+        XCTAssertEqual(SettingsPageFrame.listHeight(width: 267, height: 1_000), 240)
+    }
 }

@@ -70,7 +70,7 @@ struct ClaudeBashCommandRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             Button(L10n.string("Copy command")) { TranscriptClipboard.copy(command) }
-            let output = run?.output ?? message.output
+            let output = run.map { TerminalEscapes.stripped($0.output) } ?? message.output
             if !output.isEmpty {
                 Button(L10n.string("Copy output")) { TranscriptClipboard.copy(output) }
             }
@@ -81,7 +81,7 @@ struct ClaudeBashCommandRow: View {
     @ViewBuilder
     private func output(for run: ClaudeShellCommandRun?, command: String?) -> some View {
         let content = outputContent(for: run)
-        let output = run?.output ?? message.output
+        let output = run.map { TerminalEscapes.stripped($0.output) } ?? message.output
         let copies = [command.map { command in
             HoverCopyItem(title: L10n.string("Copy command"), systemName: "terminal") { command }
         }, HoverCopyItem(title: L10n.string("Copy output"), systemName: "doc.on.doc") { output }].compactMap { $0 }
@@ -114,9 +114,11 @@ struct ClaudeBashCommandRow: View {
             case let .failed(message):
                 return (message, true)
             case .running:
-                return (run.output.isEmpty ? L10n.string("Running…") : run.output, false)
+                let output = TerminalEscapes.stripped(run.output)
+                return (output.isEmpty ? L10n.string("Running…") : output, false)
             case .finished, .stopped:
-                return (run.output.isEmpty ? L10n.string("(no output)") : run.output, false)
+                let output = TerminalEscapes.stripped(run.output)
+                return (output.isEmpty ? L10n.string("(no output)") : output, false)
             }
         }
         return (message.output.isEmpty ? L10n.string("(no output)") : message.output, false)

@@ -25,6 +25,7 @@ extension ConversationLinkMenu {
             if item == .copyPath { TranscriptClipboard.copy(copiedPath(url)) }
             return
         }
+        let url = [.openInItsApp, .revealInFinder, .copyPath].contains(item) ? TranscriptFileReference.placed(url, in: workspace) : url
         switch item {
         case .open:
             if ConversationLinkKind(url) == .web, let browserPanel = places.browserPanel { browserPanel(url) } else { open(url) }

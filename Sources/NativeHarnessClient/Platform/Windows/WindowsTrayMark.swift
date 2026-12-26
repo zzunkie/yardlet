@@ -2,6 +2,26 @@ import Foundation
 import WinSDK
 
 enum WindowsTrayMark {
+    struct Look: Equatable {
+        let size: Int
+        let ink: ThemeTone
+
+        static var current: Look {
+            Look(size: Int(GetSystemMetricsForDpi(SM_CXSMICON, taskbarDPI)),
+                 ink: ink(contrast: WindowsContrastColors.current, taskbarIsLight: taskbarIsLight))
+        }
+
+        static func ink(contrast: WindowsContrastColors?, taskbarIsLight: Bool) -> ThemeTone {
+            contrast?.text ?? (taskbarIsLight ? .black : .white)
+        }
+
+        private static var taskbarDPI: UINT {
+            let taskbar = "Shell_TrayWnd".withCString(encodedAs: UTF16.self) { FindWindowW($0, nil) }
+            let dpi = taskbar.map { GetDpiForWindow($0) } ?? 0
+            return dpi > 0 ? dpi : GetDpiForSystem()
+        }
+    }
+
     static func coverage(bgra: [UInt8], side: Int, target: Int) -> [UInt8]? {
         guard side > 0, target > 0, bgra.count >= side * side * 4 else { return nil }
         func lightness(_ pixel: Int) -> Double {
@@ -65,7 +85,8 @@ enum WindowsTrayMark {
         return read == ERROR_SUCCESS && value != 0
     }
 
-    static func icon(from file: URL, size: Int, light: Bool) -> HICON? {
+    static func icon(from file: URL, look: Look) -> HICON? {
+        let size = look.size
         let sampleSide = 256
         var source: HICON?
         let found = file.nativePath.withCString(encodedAs: UTF16.self) { path in
@@ -75,12 +96,12 @@ enum WindowsTrayMark {
         defer { DestroyIcon(source) }
         guard let pixels = pixels(of: source, side: sampleSide),
               let coverage = coverage(bgra: pixels, side: sampleSide, target: size) else { return nil }
-        let shade: UInt8 = light ? 0 : 255
+        let ink = look.ink.rgb.value
         return makeIcon(size: size) { page in
             for pixel in 0..<(size * size) {
-                page[pixel * 4] = shade
-                page[pixel * 4 + 1] = shade
-                page[pixel * 4 + 2] = shade
+                page[pixel * 4] = UInt8(ink & 255)
+                page[pixel * 4 + 1] = UInt8(ink >> 8 & 255)
+                page[pixel * 4 + 2] = UInt8(ink >> 16 & 255)
                 page[pixel * 4 + 3] = coverage[pixel]
             }
         }

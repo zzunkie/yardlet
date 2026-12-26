@@ -4,6 +4,7 @@ import FoundationNetworking
 #endif
 import WinSDK
 import XCTest
+import YardletAgentTools
 @testable import NativeHarnessClient
 
 @MainActor
@@ -32,6 +33,83 @@ final class WindowsConnectorProgramTests: XCTestCase {
             lock.withLock { ended = true }
             end.finish()
         }
+    }
+
+    private final class ScriptedProgram: MCPStdioLaunching, @unchecked Sendable {
+        final class Channel: MCPStdioChannel, @unchecked Sendable {
+            let lines: AsyncStream<String>
+            private let end: AsyncStream<String>.Continuation
+            private let lock = NSLock()
+            private var asked: [ToolJSON] = []
+            private var ended = false
+            private var answersNow: Bool
+            private let holdsCalls: Bool
+
+            init(answers: Bool, holdsCalls: Bool) {
+                (lines, end) = AsyncStream.makeStream(of: String.self)
+                (answersNow, self.holdsCalls) = (answers, holdsCalls)
+            }
+
+            var hasEnded: Bool { lock.withLock { ended } }
+            var methods: [String] { lock.withLock { asked.compactMap { $0["method"]?.stringValue } } }
+
+            func hang() { lock.withLock { answersNow = false } }
+
+            func wakeUp() {
+                let held = lock.withLock {
+                    answersNow = true
+                    return asked
+                }
+                held.forEach(answer)
+            }
+
+            func send(_ message: Data) throws {
+                let message = try JSONDecoder().decode(ToolJSON.self, from: message)
+                let answers = lock.withLock {
+                    asked.append(message)
+                    return answersNow
+                }
+                if answers { answer(message) }
+            }
+
+            private func answer(_ message: ToolJSON) {
+                guard case .integer(let id) = message["id"],
+                      !holdsCalls || message["method"]?.stringValue != "tools/call" else { return }
+                end.yield(#"{"jsonrpc":"2.0","id":\#(id),"result":{"content":[]}}"#)
+            }
+
+            func errorTail() -> String { "" }
+
+            func terminate() {
+                lock.withLock { ended = true }
+                end.finish()
+            }
+        }
+
+        private let lock = NSLock()
+        private var started: [Channel] = []
+        private let firstAnswers: Bool
+        private let firstHoldsCalls: Bool
+
+        init(firstAnswers: Bool, firstHoldsCalls: Bool = false) {
+            (self.firstAnswers, self.firstHoldsCalls) = (firstAnswers, firstHoldsCalls)
+        }
+
+        var channels: [Channel] { lock.withLock { started } }
+
+        func launch() throws -> any MCPStdioChannel {
+            lock.withLock {
+                let isFirst = started.isEmpty
+                let channel = Channel(answers: !isFirst || firstAnswers, holdsCalls: isFirst && firstHoldsCalls)
+                started.append(channel)
+                return channel
+            }
+        }
+    }
+
+    private func wait(until isTrue: () -> Bool) async throws {
+        for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(isTrue())
     }
 
     private static let npx = [
@@ -214,6 +292,100 @@ final class WindowsConnectorProgramTests: XCTestCase {
             XCTAssertEqual(center.failures[record.id],
                            cancels ? nil : L10n.string("The program didn't answer within 3 minutes."))
         }
+    }
+
+    func testAStartNobodyWaitsForIsGivenUpAndTheNextCallStartsAnew() async throws {
+        let program = ScriptedProgram(firstAnswers: false)
+        let client = MCPStdioClient(launcher: program, clientVersion: "1")
+        let calls = (0..<2).map { _ in Task { try await client.callTool(name: "notes", arguments: .object([:])) } }
+        try await wait { program.channels.first?.methods == ["initialize"] }
+        try await Task.sleep(for: .milliseconds(200))
+        calls[0].cancel()
+        if case .success = await calls[0].result { XCTFail("the program never answered") }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(program.channels.first?.hasEnded, false, "another call still waits")
+        calls[1].cancel()
+        if case .success = await calls[1].result { XCTFail("the program never answered") }
+        try await wait { program.channels.first?.hasEnded == true }
+        _ = try await client.callTool(name: "notes", arguments: .object([:]))
+        XCTAssertEqual(program.channels.count, 2)
+        XCTAssertEqual(program.channels.last?.hasEnded, false)
+    }
+
+    func testACallCancelledAtOnceLeavesNoProgramRunning() async throws {
+        let program = ScriptedProgram(firstAnswers: true)
+        let clients = (0..<50).map { _ in MCPStdioClient(launcher: program, clientVersion: "1") }
+        for client in clients {
+            let call = Task { try await client.callTool(name: "notes", arguments: .object([:])) }
+            call.cancel()
+            _ = await call.result
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(program.channels.allSatisfy(\.hasEnded))
+    }
+
+    func testASlowStartServesTheCallThatStillWaits() async throws {
+        let program = ScriptedProgram(firstAnswers: false)
+        let client = MCPStdioClient(launcher: program, clientVersion: "1")
+        let calls = (0..<2).map { _ in Task { try await client.callTool(name: "notes", arguments: .object([:])) } }
+        try await wait { program.channels.first?.methods == ["initialize"] }
+        try await Task.sleep(for: .milliseconds(200))
+        calls[0].cancel()
+        _ = await calls[0].result
+        program.channels.first?.wakeUp()
+        _ = try await calls[1].value
+        XCTAssertEqual(program.channels.count, 1)
+    }
+
+    func testAProgramThatHangsLaterIsReplacedAtTheNextCall() async throws {
+        let program = ScriptedProgram(firstAnswers: true)
+        let client = MCPStdioClient(launcher: program, clientVersion: "1", pingLimit: .milliseconds(200))
+        _ = try await client.callTool(name: "notes", arguments: .object([:]))
+        program.channels.first?.hang()
+        let call = Task { try await client.callTool(name: "notes", arguments: .object([:])) }
+        try await wait { program.channels.first?.methods.filter { $0 == "tools/call" }.count == 2 }
+        call.cancel()
+        _ = await call.result
+        XCTAssertEqual(program.channels.first?.hasEnded, false, "it may still be at work")
+        _ = try await client.callTool(name: "notes", arguments: .object([:]))
+        XCTAssertEqual(program.channels.first?.hasEnded, true)
+        XCTAssertEqual(program.channels.count, 2)
+    }
+
+    func testAProgramThatIsOnlyBusyWithACallIsKept() async throws {
+        let program = ScriptedProgram(firstAnswers: true, firstHoldsCalls: true)
+        let client = MCPStdioClient(launcher: program, clientVersion: "1", pingLimit: .seconds(10))
+        let call = Task { try await client.callTool(name: "notes", arguments: .object([:])) }
+        try await wait { program.channels.first?.methods.contains("tools/call") == true }
+        call.cancel()
+        _ = await call.result
+        _ = try await client.listTools()
+        XCTAssertEqual(program.channels.first?.methods.contains("ping"), true)
+        XCTAssertEqual(program.channels.count, 1)
+    }
+
+    func testACallSaysThatTheProgramNeverStarted() async throws {
+        let silent = SilentProgram(), repository = InMemoryConnectorRepository()
+        var environment = ConnectorCenter.Environment(
+            repository: repository, credentials: InMemoryConnectorCredentialStore(), http: Unreachable(),
+            userAgent: nil, sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1")
+        environment.programFolders = root.appending(path: "programs", directoryHint: .isDirectory)
+        environment.locateProgram = { URL(filePath: #"C:\tools\"# + $0 + ".exe") }
+        environment.programLauncher = { _ in silent }
+        environment.toolCallLimit = .milliseconds(500)
+        let tool = ToolJSON.object(["name": .string("notes"), "inputSchema": .object(["type": .string("object")])])
+        let launch = NativeMCPLaunch(command: "npx", arguments: ["-y", "@example/notes-mcp"], environment: [:])
+        let draft = ConnectorProgramDraft.imported(name: "Notes", place: "Cursor", launch: launch)
+        let (plan, spec) = draft.plan(draft.initialValues)
+        let record = ConnectorRecord(name: "Notes", slug: "notes", serverURL: try XCTUnwrap(URL(string: "yardlet-program:notes")),
+                                     authorization: .none, status: .connected, tools: [tool], program: plan)
+        try environment.credentials.bound(to: record.credentialDestination).save(.program(spec), for: record.id)
+        repository.records = [record]
+        let center = ConnectorCenter(environment: environment)
+        let answer = await center.callConnectorTool(named: "notes_notes", arguments: .object([:]), for: ConnectorToolContext())
+        XCTAssertEqual(answer?.isError, true)
+        XCTAssertTrue(answer?.text.contains("(npx) to start") == true, answer?.text ?? "")
+        try await wait { silent.hasEnded }
     }
 
     func testAProgramsFolderThatCouldNotGoIsRemovedAtALaterStart() async throws {

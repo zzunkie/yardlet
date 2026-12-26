@@ -65,6 +65,27 @@ struct RestartResumeRecord: Codable, Equatable, Sendable {
     }
 }
 
+struct CutOffMessages: Equatable, Sendable {
+    var arrived = Set<UUID>()
+    var unsure = Set<UUID>()
+
+    func applied(to record: RestartResumeRecord?, unsent: Set<UUID>, sessions: [SessionRecord],
+                 now: Date) -> RestartResumeRecord? {
+        let leftOut = unsure.union(unsent)
+        var entries = (record?.entries ?? []).filter { !leftOut.contains($0.sessionID) }
+        let known = leftOut.union(entries.map(\.sessionID))
+        entries += sessions.compactMap { session in
+            guard arrived.contains(session.id), !known.contains(session.id),
+                  let providerSessionID = session.providerSessionID else { return nil }
+            return RestartResumeRecord.Entry(sessionID: session.id, harness: session.harness,
+                providerSessionID: providerSessionID, connection: session.connection, wasWaitingForApproval: false,
+                interruptedAt: now, lastActiveAt: session.updatedAt)
+        }
+        guard record != nil || !entries.isEmpty else { return nil }
+        return RestartResumeRecord(trigger: record?.trigger ?? .quit, recordedAt: record?.recordedAt ?? now, entries: entries)
+    }
+}
+
 enum RestartResumePolicy {
     static let maxAge: TimeInterval = 24 * 60 * 60
     static let launchLimit = 4
@@ -133,7 +154,7 @@ enum RestartResumePolicy {
             guard now < deadline, harnesses.contains(entry.harness),
                   let session = sessions.first(where: { $0.id == entry.sessionID }),
                   session.harness == entry.harness, session.providerSessionID == entry.providerSessionID,
-                  session.connection == entry.connection,
+                  session.connection == entry.connection, session.completionState == .interrupted,
                   session.status != .running, session.status != .waitingForApproval else { continue }
             entry.interruptedAt = interruptedAt
             plan.entries[session.id] = entry

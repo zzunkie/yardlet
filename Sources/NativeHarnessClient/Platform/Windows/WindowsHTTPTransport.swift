@@ -6,20 +6,30 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
     var followsRedirects = true
 
     static func live(followsRedirects: Bool = true) -> WindowsHTTPTransport? {
-        WindowsHTTPCall.outside == nil ? nil : WindowsHTTPTransport(followsRedirects: followsRedirects)
+        WindowsHTTP.shared == nil ? nil : WindowsHTTPTransport(followsRedirects: followsRedirects)
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try await answer(WindowsHTTPCall(request, redirects: followsRedirects ? 20 : 0, maximumBytes: nil))
+        if let other = other(for: request) { return try await other.send(request) }
+        return try await answer(WindowsHTTPCall(request, redirects: followsRedirects ? 20 : 0, maximumBytes: nil))
     }
 
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> (Data, HTTPURLResponse) {
-        try await answer(WindowsHTTPCall(request, redirects: 0, maximumBytes: maximumBytes))
+        if let other = other(for: request) { return try await other.send(request, maximumBytes: maximumBytes) }
+        return try await answer(WindowsHTTPCall(request, redirects: 0, maximumBytes: maximumBytes))
     }
 
     func send(_ request: URLRequest,
               until isAnswered: @escaping @Sendable (HTTPURLResponse, Data) -> Bool) async throws -> (Data, HTTPURLResponse) {
-        try await answer(WindowsHTTPCall(request, redirects: followsRedirects ? 20 : 0, maximumBytes: nil, isAnswered: isAnswered))
+        if let other = other(for: request) { return try await other.send(request, until: isAnswered) }
+        return try await answer(WindowsHTTPCall(request, redirects: followsRedirects ? 20 : 0, maximumBytes: nil, isAnswered: isAnswered))
+    }
+
+    private static let following = URLSessionConnectorTransport()
+
+    private func other(for request: URLRequest) -> (any ConnectorHTTPTransport)? {
+        guard let url = request.url, !WindowsHTTPCall.goesDirect(url), WindowsHTTPCall.proxy == nil else { return nil }
+        return followsRedirects ? Self.following : GoogleWorkspaceTransport()
     }
 
     private func answer(_ call: WindowsHTTPCall) async throws -> (Data, HTTPURLResponse) {
@@ -32,14 +42,44 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
         }
     }
 
-    static func proxy(in environment: [String: String]) -> WindowsHTTP.Proxy? {
+    private static func proxySettings(in environment: [String: String]) -> (proxy: String?, exceptions: [Substring]) {
         let values = Dictionary(environment.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
-        guard let text = values["https_proxy"] ?? values["all_proxy"], !text.isEmpty else { return .system }
-        guard let url = URL(string: text.contains("://") ? text : "http://" + text), url.scheme?.lowercased() == "http",
-              url.user == nil, let host = url.host() else { return nil }
-        let exceptions = (values["no_proxy"] ?? "").split { ", ;".contains($0) }
-            .flatMap { $0.hasPrefix(".") ? ["*\($0)"] : [String($0), "*.\($0)"] }
-        return .named("\(host):\(url.port ?? 1080)", exceptions: (["<local>"] + exceptions).joined(separator: ";"))
+        let proxy = (values["https_proxy"] ?? values["all_proxy"]).flatMap { $0.isEmpty ? nil : $0 }
+        return (proxy, (values["no_proxy"] ?? "").split { ", ;".contains($0) })
+    }
+
+    static func proxy(in environment: [String: String]) -> WindowsHTTP.Proxy? {
+        let settings = proxySettings(in: environment)
+        guard let text = settings.proxy else { return .system }
+        guard let url = URL(string: text.contains("://") ? text : "http://" + text), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), let host = url.host() else { return nil }
+        var signIn: WindowsHTTP.ProxyKey?
+        if let name = url.user(percentEncoded: false), !name.isEmpty {
+            let password = url.password(percentEncoded: false) ?? ""
+            guard (name + password).allSatisfy(\.isASCII) else { return nil }
+            signIn = WindowsHTTP.ProxyKey(name: name, password: password)
+        }
+        let exceptions = settings.exceptions.flatMap { $0.hasPrefix(".") ? ["*\($0)"] : [String($0), "*.\($0)"] }
+        let address = scheme == "https" ? "https://\(host):\(url.port ?? 443)" : "\(host):\(url.port ?? 1080)"
+        return .named(address, exceptions: (["<local>"] + exceptions).joined(separator: ";"), signIn: signIn)
+    }
+
+    static func isExcepted(_ url: URL, in environment: [String: String]) -> Bool {
+        let settings = proxySettings(in: environment), marks = CharacterSet(charactersIn: "[].")
+        guard settings.proxy != nil, let host = url.host()?.lowercased().trimmingCharacters(in: marks) else { return false }
+        if !host.contains("."), !host.contains(":") { return true }
+        let port = String(url.port ?? (url.scheme?.lowercased() == "http" ? 80 : 443))
+        return settings.exceptions.contains { entry in
+            if entry == "*" { return true }
+            var name = entry.lowercased()
+            let parts = name.split(separator: ":", omittingEmptySubsequences: false)
+            if parts.count == 2 {
+                guard parts[1] == port else { return false }
+                name = String(parts[0])
+            }
+            name = String(name.drop { $0 == "*" }).trimmingCharacters(in: marks)
+            return !name.isEmpty && (host == name || host.hasSuffix("." + name))
+        }
     }
 
     static func goesDirect(_ url: URL) -> Bool {
@@ -105,8 +145,9 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
 }
 
 private final class WindowsHTTPCall: @unchecked Sendable {
-    nonisolated(unsafe) static let outside = WindowsHTTPTransport.proxy(in: ProcessInfo.processInfo.environment)
-        .flatMap { WindowsHTTP.shared?.session(through: $0) }
+    private static let environment = ProcessInfo.processInfo.environment
+    static let proxy = WindowsHTTPTransport.proxy(in: environment)
+    nonisolated(unsafe) private static let outside = proxy.flatMap { WindowsHTTP.shared?.session(through: $0) }
     nonisolated(unsafe) private static let direct = WindowsHTTP.shared?.session()
 
     private let first: URLRequest
@@ -124,6 +165,10 @@ private final class WindowsHTTPCall: @unchecked Sendable {
         self.redirects = redirects
         self.maximumBytes = maximumBytes
         self.isAnswered = isAnswered
+    }
+
+    static func goesDirect(_ url: URL) -> Bool {
+        WindowsHTTPTransport.goesDirect(url) || WindowsHTTPTransport.isExcepted(url, in: environment)
     }
 
     func cancel() {
@@ -150,10 +195,20 @@ private final class WindowsHTTPCall: @unchecked Sendable {
 
     private func exchange(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
         guard let url = request.url, ["http", "https"].contains(url.scheme?.lowercased()) else { throw URLError(.unsupportedURL) }
-        guard let http = WindowsHTTP.shared, let session = WindowsHTTPTransport.goesDirect(url) ? Self.direct : Self.outside,
+        let isDirect = Self.goesDirect(url)
+        guard isDirect || Self.proxy != nil else {
+            throw URLError(.cannotConnectToHost, userInfo: [NSLocalizedDescriptionKey: ProxySignIn.settingsWords])
+        }
+        guard let http = WindowsHTTP.shared, let session = isDirect ? Self.direct : Self.outside,
               let connection = http.connection(to: url, in: session) else { throw URLError(.badURL) }
+        let content = request.httpBody ?? Data()
+        let body = UnsafeMutableRawBufferPointer.allocate(byteCount: content.count, alignment: 1)
+        content.copyBytes(to: body)
+        defer { body.deallocate() }
         defer { http.close(connection) }
-        guard let handle = http.request(url, method: request.httpMethod ?? "GET", on: connection) else { throw URLError(.badURL) }
+        var signIn: WindowsHTTP.ProxyKey?
+        if !isDirect, case let .named(_, _, key) = Self.proxy { signIn = key }
+        guard let handle = http.request(url, method: request.httpMethod ?? "GET", on: connection, proxySignIn: signIn) else { throw URLError(.badURL) }
         lock.withLock { held = handle }
         defer {
             lock.withLock {
@@ -162,12 +217,11 @@ private final class WindowsHTTPCall: @unchecked Sendable {
             }
         }
         guard http.prepare(handle, timeout: request.timeoutInterval) else { throw WindowsHTTPTransport.failure(GetLastError()) }
-        let body = request.httpBody ?? Data()
         let faults = UnsafeMutablePointer<DWORD>.allocate(capacity: 1)
         faults.initialize(to: 0)
         defer { faults.deallocate() }
         try wait(certificateFaults: faults) {
-            http.send(handle, headers: WindowsHTTPTransport.headers(of: request), body: body, certificateFaults: faults)
+            http.send(handle, headers: WindowsHTTPTransport.headers(of: request), body: UnsafeRawBufferPointer(body), certificateFaults: faults)
         }
         try wait { http.receive(handle) }
         guard let status = http.status(of: handle), let raw = http.header(.all, of: handle),

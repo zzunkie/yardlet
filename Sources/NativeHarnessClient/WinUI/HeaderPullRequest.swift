@@ -92,18 +92,37 @@ final class PullRequestPill {
 
 @MainActor
 final class HeaderPullRequest {
-    var view: Button { pill.view }
+    struct Found: Equatable {
+        var current: TaskPullRequestBadge?
+        var others: [TaskPullRequestBadge] = []
+
+        init(_ current: TaskPullRequest? = nil, others: [TaskPullRequest] = []) {
+            guard let current else { return }
+            self.current = TaskPullRequestBadge(current)
+            self.others = others.map(TaskPullRequestBadge.init)
+        }
+    }
+
+    let view = StackPanel()
+    var onCount: @MainActor () -> Void = {}
     private let pill = PullRequestPill { _ = WindowsBrowser.openLink($0) }
-    private let read: @MainActor (UUID) -> TaskPullRequest?
+    private let others = HeaderOtherPullRequests { _ = WindowsBrowser.openLink($0) }
+    private let read: @MainActor (UUID) -> Found
     private var task: UUID?
     private var reads = 0
 
-    init(read: @escaping @MainActor (UUID) -> TaskPullRequest?) {
+    init(read: @escaping @MainActor (UUID) -> Found) {
         self.read = read
+        view.orientation = .horizontal
+        view.spacing = 8
+        view.verticalAlignment = .center
         view.visibility = .collapsed
+        view.children.append(pill.view)
+        for element in others.elements { view.children.append(element) }
     }
 
-    var interactive: [FrameworkElement] { view.visibility == .visible ? [view] : [] }
+    var interactive: [FrameworkElement] { view.visibility == .visible ? [pill.view] + others.interactive : [] }
+    var othersCount: Int { others.count }
 
     func show(_ next: UUID?, again: Bool = false) {
         guard next != task || again else { return }
@@ -111,11 +130,15 @@ final class HeaderPullRequest {
         follow()
     }
 
+    func fit(_ extent: HeaderServers.Extent) {
+        others.fit(extent)
+    }
+
     private func follow() {
         reads += 1
         let current = reads
         guard let task else {
-            draw(nil)
+            draw(Found())
             return
         }
         let found = withObservationTracking {
@@ -126,12 +149,103 @@ final class HeaderPullRequest {
                 self.follow()
             }
         }
-        draw(found.map(TaskPullRequestBadge.init))
+        draw(found)
     }
 
-    private func draw(_ next: TaskPullRequestBadge?) {
-        if let next { pill.show(next) }
-        let shown: Visibility = next == nil ? .collapsed : .visible
+    private func draw(_ next: Found) {
+        if let current = next.current { pill.show(current) }
+        let shown: Visibility = next.current == nil ? .collapsed : .visible
         if view.visibility != shown { view.visibility = shown }
+        let before = others.count
+        others.show(next.others)
+        if others.count != before { onCount() }
+    }
+}
+
+@MainActor
+final class HeaderOtherPullRequests {
+    nonisolated static let badgeLimit = 2
+    private nonisolated static let subjectLimit = 48
+    private let badges: [PullRequestPill]
+    private let more = DropDownButton()
+    private let moreText = ComposerParts.label("", size: 12, weight: 400)
+    private let open: @MainActor (URL) -> Void
+    private var pullRequests: [TaskPullRequestBadge] = []
+    private var listed: [TaskPullRequestBadge] = []
+    private var extent = HeaderServers.Extent.none
+
+    init(open: @escaping @MainActor (URL) -> Void) {
+        self.open = open
+        badges = (0..<Self.badgeLimit).map { _ in PullRequestPill(open: open) }
+        more.content = moreText
+        SidebarStyle.stylePlain(more)
+        more.padding = Thickness(left: 4, top: 3, right: 4, bottom: 3)
+        more.cornerRadius = ConversationStyle.corners(6)
+        more.verticalAlignment = .center
+        try? AutomationProperties.setName(more, L10n.string("This task's other pull requests"))
+        for element in elements { element.visibility = .collapsed }
+    }
+
+    var elements: [FrameworkElement] { badges.map(\.view) + [more] }
+    var interactive: [FrameworkElement] { elements.filter { $0.visibility == .visible } }
+    var count: Int { pullRequests.count }
+
+    func show(_ next: [TaskPullRequestBadge]) {
+        guard next != pullRequests else { return }
+        pullRequests = next
+        place()
+    }
+
+    func fit(_ next: HeaderServers.Extent) {
+        guard next != extent else { return }
+        extent = next
+        place()
+    }
+
+    nonisolated static func badgeCount(of count: Int, in extent: HeaderServers.Extent) -> Int {
+        extent == .all ? min(count, badgeLimit) : 0
+    }
+
+    nonisolated static func moreTitle(_ count: Int, in extent: HeaderServers.Extent) -> String {
+        extent == .none ? "+\(count)" : L10n.format("and %lld more", count)
+    }
+
+    nonisolated static func line(_ badge: TaskPullRequestBadge) -> String {
+        guard let subject = badge.subject, subject.count > subjectLimit else { return badge.menuTitle }
+        let short = subject.prefix(subjectLimit).trimmingCharacters(in: .whitespaces) + "…"
+        return ([badge.title, short] + badge.facts).joined(separator: " · ")
+    }
+
+    private func place() {
+        let shown = Self.badgeCount(of: pullRequests.count, in: extent)
+        for (index, pill) in badges.enumerated() {
+            if index < shown { pill.show(pullRequests[index]) }
+            Self.set(pill.view, isShown: index < shown)
+        }
+        let rest = Array(pullRequests.dropFirst(shown))
+        if !rest.isEmpty {
+            let title = Self.moreTitle(rest.count, in: extent)
+            if moreText.text != title { moreText.text = title }
+        }
+        Self.set(more, isShown: !rest.isEmpty)
+        list(rest)
+    }
+
+    private func list(_ rest: [TaskPullRequestBadge]) {
+        guard rest != listed else { return }
+        listed = rest
+        guard !rest.isEmpty else { return }
+        let menu = MenuFlyout()
+        for badge in rest {
+            let url = badge.url, open = open
+            menu.items.append(ComposerParts.menuItem(Self.line(badge)) { open(url) })
+        }
+        more.flyout = menu
+        try? ToolTipService.setToolTip(more, rest.map(\.menuTitle).joined(separator: "\n"))
+    }
+
+    private static func set(_ element: FrameworkElement, isShown: Bool) {
+        let next: Visibility = isShown ? .visible : .collapsed
+        if element.visibility != next { element.visibility = next }
     }
 }

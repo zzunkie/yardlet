@@ -50,6 +50,10 @@ final class WindowNotices {
         if link.show(words.link), words.link != nil { log.write("window notice, link request") }
     }
 
+    func windowCameForward() {
+        for line in [error, drafts, worktree, cliUpdate, link] { line.say() }
+    }
+
     private func read() -> Words {
         Words(error: model.bootstrapError ?? model.storageFailure ?? StateFileFailures.shared.notice,
               drafts: model.composerDrafts.storageFailure.map {
@@ -82,6 +86,7 @@ private final class NoticeLine {
     }
 
     let view = Border()
+    private static var said: Set<String> = []
     private let words = SettingsGroup.text("")
     private var message: String?
 
@@ -113,10 +118,18 @@ private final class NoticeLine {
 
     func show(_ message: String?) -> Bool {
         guard message != self.message else { return false }
+        if let shown = self.message { Self.said.remove(shown) }
         self.message = message
         view.visibility = message == nil ? .collapsed : .visible
         if let message { words.text = message }
+        say()
         return true
+    }
+
+    func say() {
+        guard let message, !Self.said.contains(message), ScreenReader.isInFront(words) else { return }
+        Self.said.insert(message)
+        ScreenReader.say(message, from: words)
     }
 
     private static func button(_ end: End) -> Button? {

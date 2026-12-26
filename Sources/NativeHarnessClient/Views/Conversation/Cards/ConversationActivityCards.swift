@@ -269,6 +269,7 @@ struct ConversationActivityText: View {
     let accessibilityLabel: String
 
     var body: some View {
+        let text = TerminalEscapes.stripped(text)
         if TranscriptCodeWindow(text, lineLimit: 12, characterLimit: 2_400).isTruncated {
             TranscriptTextReader(text: text, fontSize: 11 * interfaceScale, accessibilityLabel: accessibilityLabel)
                 .frame(height: 280 * interfaceScale)
@@ -305,7 +306,7 @@ struct ConversationCopyDetailsButton: View {
     var body: some View {
         if let details {
             Button {
-                TranscriptClipboard.copy(details)
+                TranscriptClipboard.copy(TerminalEscapes.stripped(details))
                 didCopy = true
             } label: {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")

@@ -25,14 +25,14 @@ enum WebPageKeys {
         guard let panel, panel.hasPageKeyboard,
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
         if isRepeated(press, in: message) || panel.take(press, inPage: true) { return true }
-        if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), windowTakes(press, from: message) { return true }
+        if panel.place == .panel, !staysInPage(press), windowTakes(press, from: message) { return true }
         if panel.holdsKey(press) { return true }
         if !BrowserPanelCommand.isModifier(press) { panel.typed() }
         return false
     }
 
     private static func takeInView(_ message: MSG) -> Bool {
-        guard let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)), !BrowserPanelCommand.staysInPage(press)
+        guard let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)), !staysInPage(press)
         else { return false }
         if let close = (view as? any PageInDialog)?.closeDialog {
             guard BrowserPanelCommand.isEscape(press) else { return false }
@@ -40,6 +40,10 @@ enum WebPageKeys {
             return true
         }
         return isRepeated(press, in: message) || windowTakes(press, from: message)
+    }
+
+    private static func staysInPage(_ press: TerminalKeys.Press) -> Bool {
+        BrowserPanelCommand.staysInPage(press, table: WindowsShortcutPreferences.shared.table)
     }
 
     private static func windowTakes(_ press: TerminalKeys.Press, from message: MSG) -> Bool {

@@ -26,6 +26,22 @@ final class WindowsConversationLinkTests: XCTestCase {
         try WorkspaceFileLocation.opening(XCTUnwrap(links(markdown).first, markdown), in: workspace)
     }
 
+    func testAMailLinkOpensWithWordsInItsSubjectAndLinesInItsBody() throws {
+        for address in ["mailto:dana@example.com", "mailto:dana@example.com?subject=Two%20words",
+                        "mailto:dana@example.com?Subject=Two%20words&body=One%0D%0ATwo%20three",
+                        "mailto:?subject=%EC%95%88%EB%85%95%20Dana"] {
+            let url = try XCTUnwrap(URL(string: address), address)
+            XCTAssertEqual(ConversationLinkPolicy.externalURL(url), url, address)
+        }
+        for address in ["mailto:", "mailto:?", "mailto:a%0Ab@example.com", "mailto:a%20b@example.com?subject=a",
+                        "mailto:dana@example.com?subject=a%0D%0ABcc:other@example.com", "mailto:dana@example.com?cc=a%0Ab",
+                        "mailto:dana@example.com?sub%0Aject=a", "mailto:dana@example.com?body=a%00b",
+                        "mailto:dana@example.com?subject=a%E2%80%A8b", "mailto:dana@example.com?subject=%22a%22"] {
+            let url = try XCTUnwrap(URL(string: address), address)
+            XCTAssertNil(ConversationLinkPolicy.externalURL(url), address)
+        }
+    }
+
     func testAFileNamedInAnAnswerIsALink() throws {
         let drive = PathRules.current.nativePath(of: workspace).replacingOccurrences(of: "\\", with: "/")
         for written in ["`Sources/a.swift:2`", "`Sources\\a.swift:2`", "`\(drive)/Sources/a.swift:2`", "[a](Sources/a.swift#L2)",
@@ -37,6 +53,53 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertEqual(links("`Sources`").count, 0)
         XCTAssertEqual(links("`Sources/`").count, 1)
         XCTAssertEqual(links("`Sources/missing.swift` and `word`"), [])
+    }
+
+    func testAFileWithItsLineIsALinkHoweverItIsWritten() throws {
+        for name in ["README.md", "a.swift", "읽어 보기.md", "my_notes.txt"] {
+            try Data("one\ntwo\nthree\n".utf8).write(to: workspace.appending(path: name))
+        }
+        let whole = PathRules.current.nativePath(of: workspace).replacingOccurrences(of: "\\", with: "/")
+        let bash = "/" + whole.prefix(1).lowercased() + whole.dropFirst(2)
+        for (written, name) in [
+            ("[a](a.swift:2)", "a.swift"), ("[a](README.md:2)", "README.md"), ("[a](./README.md:2)", "README.md"),
+            ("[a](<읽어 보기.md:2>)", "읽어 보기.md"), ("[a](my_notes.txt:2)", "my_notes.txt"),
+            ("[a](file:///\(whole)/a.swift:2)", "a.swift"), ("`\(bash)/a.swift:2`", "a.swift"), ("[a](\(bash)/a.swift:2)", "a.swift"),
+            ("[a](\(bash)/a.swift#L2)", "a.swift"), ("[a](file://\(bash)/a.swift:2)", "a.swift")
+        ] {
+            let place = try location(written)
+            XCTAssertEqual(place.relativePath, name, written)
+            XCTAssertEqual(place.line, 2, written)
+        }
+        XCTAssertEqual(try location("[a](a.swift:2:7)").column, 7)
+        XCTAssertEqual(links("`\(bash)/gone.swift:2`"), [])
+        let link = try XCTUnwrap(links("[a](\(bash)/a.swift:2)").first)
+        XCTAssertEqual(ConversationLinkMenu.copiedPath(link), workspace.appending(path: "a.swift").nativePath)
+    }
+
+    func testAnAddressIsNotAFileWithALine() {
+        for address in ["mailto:x", "tel:5", "localhost:3000", "C:12", "a:b", "example.com:8080"] {
+            XCTAssertNil(TranscriptFileReference.named(URL(string: address)!, in: workspace), address)
+        }
+        for address in ["http://localhost:3000", "https://example.test:8080/a.swift:2", "mailto:a@example.test"] {
+            XCTAssertEqual(links("[a](\(address))").map(\.absoluteString), [address])
+        }
+    }
+
+    func testAProgramWithALineBehindItStillRuns() {
+        for name in ["tool.exe:12", "tool.cmd:12:3", "tool.py:1"] {
+            let file = workspace.appending(path: name)
+            XCTAssertTrue(WindowsFileExplorer.runs(TranscriptFileReference.placed(file, in: workspace)), name)
+        }
+        XCTAssertFalse(WindowsFileExplorer.runs(TranscriptFileReference.placed(workspace.appending(path: "a.txt:12"), in: workspace)))
+    }
+
+    func testAPathOfAPairedComputerKeepsItsForm() throws {
+        let link = try XCTUnwrap(URL(string: "/c/work/a.swift:2"))
+        let place = try XCTUnwrap(RemoteFileReference.location(link))
+        XCTAssertEqual(place.relativePath, "/c/work/a.swift")
+        XCTAssertEqual(place.line, 2)
+        XCTAssertEqual(ConversationLinks(workspace: workspace, openFile: { _ in }, filesAreOnHost: true).target(link), link)
     }
 
     func testAMissingFileBelongsToItsFolderHoweverTheFolderIsNamed() throws {
@@ -143,6 +206,24 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertFalse(WindowsFileExplorer.runs(workspace), "A folder is shown, whatever its name")
         XCTAssertTrue(PathRules.windows.isAbsolute(WindowsFileExplorer.program), WindowsFileExplorer.program)
         XCTAssertTrue(FileManager.default.fileExists(atPath: WindowsFileExplorer.program), WindowsFileExplorer.program)
+    }
+
+    func testAFileWithoutAnAppGetsAChoiceUnlessItRuns() {
+        for runs in [false, true] {
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_SUCCESS), runs: runs), .opened)
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_CANCELLED), runs: runs), .opened)
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_FILE_NOT_FOUND), runs: runs), .refused)
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_ACCESS_DENIED), runs: runs), .refused)
+        }
+        XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_NO_ASSOCIATION), runs: false), .needsProgram)
+        XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_NO_ASSOCIATION), runs: true), .refused)
+    }
+
+    func testAQuoteMarkInALinkNeverReachesExplorer() throws {
+        XCTAssertEqual(WindowsFileExplorer.selection(of: URL(filePath: "C:/work/a b.txt")), #"/select,"C:\work\a b.txt""#)
+        for address in ["file:///C:/work/a%22%20/root,C:/b.txt", "file:///C:/work/a%22%CC%81.txt"] {
+            XCTAssertNil(WindowsFileExplorer.selection(of: try XCTUnwrap(URL(string: address))), address)
+        }
     }
 
     func testOpeningANameNeverMeansTheProgramBesideIt() throws {

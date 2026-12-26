@@ -126,6 +126,8 @@ final class WindowsTrayIcon {
     private static let byPosition: UINT = 0x400
     private static let menuClass = "#32768"
     private static let menuOfWindow: UINT = 0x1E1
+    private static let lookMessages = [WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_DPICHANGED, WM_DISPLAYCHANGE, WM_SETTINGCHANGE]
+        .map { UINT($0) }
     private static let menuTimer: UINT_PTR = 1
     private static let menuTick: UINT = 100
     private static let allowMessage: DWORD = 1
@@ -142,6 +144,8 @@ final class WindowsTrayIcon {
     private var window: HWND?
     private var icon: HICON?
     private var ownsIcon = false
+    private var drawnLook: WindowsTrayMark.Look?
+    private var lookReading: Task<Void, Never>?
     private var taskbarCreated: UINT = 0
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
     private struct OpenUsage {
@@ -210,6 +214,7 @@ final class WindowsTrayIcon {
         preferenceChanges.map(NotificationCenter.default.removeObserver)
         preferenceChanges = nil
         retry?.cancel()
+        lookReading?.cancel()
         hide()
         if let window { DestroyWindow(window) }
         window = nil
@@ -225,7 +230,7 @@ final class WindowsTrayIcon {
             log.write("tray: no window")
             return
         }
-        if icon == nil { (icon, ownsIcon) = Self.loadIcon() }
+        if icon == nil { loadIcon() }
         var data = Self.notifyData(window)
         data.uFlags = Self.iconFlags
         data.uCallbackMessage = Self.callbackMessage
@@ -314,12 +319,23 @@ final class WindowsTrayIcon {
            String(decodingCString: area, as: UTF16.self) == "ImmersiveColorSet" {
             redrawIcon()
         }
+        if Self.lookMessages.contains(message) { readLookSoon() }
         return nil
+    }
+
+    private func readLookSoon() {
+        guard icon != nil else { return }
+        lookReading?.cancel()
+        lookReading = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self, drawnLook != .current else { return }
+            redrawIcon()
+        }
     }
 
     private func redrawIcon() {
         let (previous, ownedPrevious) = (icon, ownsIcon)
-        (icon, ownsIcon) = Self.loadIcon()
+        loadIcon()
         if isShown, let window {
             var data = Self.notifyData(window)
             data.uFlags = Self.iconOnly
@@ -501,14 +517,19 @@ final class WindowsTrayIcon {
         }
     }
 
-    private static func loadIcon() -> (HICON?, Bool) {
-        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()))
+    private func loadIcon() {
+        let look = WindowsTrayMark.Look.current
+        drawnLook = look
+        (icon, ownsIcon) = Self.loadIcon(look)
+    }
+
+    private static func loadIcon(_ look: WindowsTrayMark.Look) -> (HICON?, Bool) {
+        let size = Int32(look.size)
         let executable = Bundle.main.executableURL
         let files = [executable, executable?.deletingLastPathComponent().appendingPathComponent("Yardlet.ico")]
-        let light = WindowsTrayMark.taskbarIsLight
         for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
-            guard let mark = WindowsTrayMark.icon(from: file, size: Int(size), light: light) else { continue }
-            QAEventLog.shared.write("tray mark: \(size) px for a \(light ? "light" : "dark") taskbar")
+            guard let mark = WindowsTrayMark.icon(from: file, look: look) else { continue }
+            QAEventLog.shared.write("tray mark: \(size) px in \(look.ink.rgb.hex)")
             return (mark, true)
         }
         for file in files.compactMap({ $0 }) where FileManager.default.fileExists(atPath: file.nativePath) {
@@ -546,6 +567,7 @@ final class WindowsCloseToTray {
     private let onPowerChange: @MainActor () -> Void
     private let onColorsChange: @MainActor () -> Void
     private let onTaskbarButton: @MainActor () -> Void
+    private let onScaleChange: @MainActor () -> Void
     private var sleepNews: HPOWERNOTIFY?
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
@@ -553,7 +575,8 @@ final class WindowsCloseToTray {
          onSleep: @escaping @MainActor (Bool) -> Void = { _ in }, onLock: @escaping @MainActor () -> Void = {},
          onPowerChange: @escaping @MainActor () -> Void = {},
          onColorsChange: @escaping @MainActor () -> Void = {},
-         onTaskbarButton: @escaping @MainActor () -> Void = {}) {
+         onTaskbarButton: @escaping @MainActor () -> Void = {},
+         onScaleChange: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.answer = answer
         self.onHide = onHide
@@ -564,6 +587,7 @@ final class WindowsCloseToTray {
         self.onPowerChange = onPowerChange
         self.onColorsChange = onColorsChange
         self.onTaskbarButton = onTaskbarButton
+        self.onScaleChange = onScaleChange
         Self.all.append(self)
         Self.followLock(of: window)
         let replacement: WNDPROC = mainWindowProcedure
@@ -599,6 +623,8 @@ final class WindowsCloseToTray {
             sessionEnding = wParam != 0
         case UINT(WM_WINDOWPOSCHANGED):
             noteSeen()
+        case UINT(WM_DPICHANGED):
+            Task { @MainActor in self.onScaleChange() }
         case UINT(WM_NCDESTROY):
             if let sleepNews { UnregisterSuspendResumeNotification(sleepNews) }
             sleepNews = nil
@@ -629,12 +655,16 @@ final class WindowsCloseToTray {
     }
 
     private func handleForApp(_ message: UINT, _ wParam: WPARAM) {
+        if message == UINT(WM_WTSSESSION_CHANGE) { WindowsSight.shared.sessionChanged(Int32(truncatingIfNeeded: wParam)) }
         switch message {
         case UINT(WM_ENDSESSION) where wParam != 0:
             onSessionEnd()
         case UINT(WM_WTSSESSION_CHANGE)
             where [WTS_SESSION_LOCK, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT].contains { wParam == WPARAM($0) }:
             onLock()
+        case UINT(WM_WTSSESSION_CHANGE)
+            where [WTS_SESSION_UNLOCK, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT].contains { wParam == WPARAM($0) }:
+            WindowsPasswordClipboard.sessionIsBack()
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
             QAEventLog.shared.write("power: suspend")
             onLock()

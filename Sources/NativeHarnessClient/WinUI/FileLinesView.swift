@@ -92,12 +92,12 @@ final class FileLinesView: FileTextView {
     private var dragged = WindowsFoundation.Point(x: 0, y: 0)
     private var scrolling: Task<Void, Never>?
 
-    init(_ document: WorkspaceFileDocument, bookmark: FileReadingBookmark?,
+    init(_ document: WorkspaceFileDocument, rows: FileRows, bookmark: FileReadingBookmark?,
          keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
         self.document = document
         self.bookmark = bookmark
         self.keep = keep
-        rows = FileRows(document.text, length: document.utf16Length, lineStarts: document.lineStarts)
+        self.rows = rows
         rowsAtOnce = rows.columns > 400 ? 10 : 30
         view.horizontalScrollBarVisibility = .auto
         view.horizontalScrollMode = .enabled
@@ -283,10 +283,10 @@ final class FileLinesView: FileTextView {
     private func followPointer() {
         page.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, args.pointer?.pointerDeviceType != .touch,
-                  let point = try? args.getCurrentPoint(self.view),
-                  point.properties?.isLeftButtonPressed == true else { return }
-            args.handled = true
+                  let point = try? args.getCurrentPoint(self.view) else { return }
             _ = try? self.view.focus(.pointer)
+            guard point.properties?.isLeftButtonPressed == true else { return }
+            args.handled = true
             _ = try? self.page.capturePointer(args.pointer)
             self.press(at: point.position)
         }

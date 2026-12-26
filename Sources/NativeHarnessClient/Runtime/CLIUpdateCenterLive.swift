@@ -21,7 +21,12 @@ extension CLIUpdateCenter {
                 .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
                 .appending(path: CLIRuntimeOverrides.copiesFolderName, directoryHint: .isDirectory),
             isInUse: isInUse,
-            runtimeChanged: { [weak model] harness, _ in await model?.harnessRuntimeChanged(harness) }
+            runtimeChanged: { [weak model] harness, _ in
+                if let selections = model?.runtimeSelections, selections.selectedURL(for: harness) == nil {
+                    await selections.findNewest()
+                }
+                await model?.harnessRuntimeChanged(harness)
+            }
         ))
     }
 }

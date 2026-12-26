@@ -83,7 +83,7 @@ struct CodexUserPrompt: Equatable, Sendable {
             var lines: [Line] = []
             var start = text.startIndex
             while start < text.endIndex {
-                let end = text[start...].firstIndex(of: "\n") ?? text.endIndex
+                let end = text[start...].firstIndex { $0 == "\n" || $0 == "\r\n" } ?? text.endIndex
                 let next = end < text.endIndex ? text.index(after: end) : end
                 lines.append(Line(start: start, text: text[start..<end], next: next))
                 start = next

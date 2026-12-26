@@ -58,7 +58,7 @@ struct OutlookCalendarAPI: Sendable {
 struct OutlookCalendarTransport: CalendarAccountTransport {
     let api: OutlookCalendarAPI
     let account: CalendarAccount
-    var timeZone: TimeZone = .current
+    var timeZone: @Sendable () -> TimeZone = { .current }
 
     static let pageLimit = 4
     static let pageSize = 250
@@ -81,9 +81,10 @@ struct OutlookCalendarTransport: CalendarAccountTransport {
 
     func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] {
         var list = try await api.calendarView(calendarID: calendar.id.calendarID, from: start, to: end, top: Self.pageSize)
+        let zone = timeZone()
         var events: [CalendarEvent] = []
         for page in 0..<Self.pageLimit {
-            events += (list["value"]?.arrayValue ?? []).compactMap { Self.event($0, in: calendar.id, zone: timeZone) }
+            events += (list["value"]?.arrayValue ?? []).compactMap { Self.event($0, in: calendar.id, zone: zone) }
             guard page + 1 < Self.pageLimit, let next = list["@odata.nextLink"]?.stringValue else { break }
             list = try await api.page(next)
         }

@@ -25,17 +25,16 @@ struct RailPullRequest {
         static let more = "\u{E712}"
     }
 
-    let changes: SessionRailContent.Changes
     let pullRequest: TaskPullRequest
+    let state: PullRequestDetailCenter.TaskState?
+    let record: PullRequestAutoFixRecord?
+    let asksAboutAutoFix: Bool
     let actions: RailPullRequestActions
     let openURL: @MainActor (URL) -> Void
     let parts: RailPullRequestParts
     let ticks: RailTicks
-    let showsPassing: Bool
-    let showPassing: @MainActor (Bool) -> Void
 
     private static let lineHeight: Double = 16
-    private var state: PullRequestDetailCenter.TaskState? { changes.pullRequestState }
     private var isBusy: Bool { state?.runningAction != nil }
 
     func element() -> UIElement {
@@ -62,6 +61,27 @@ struct RailPullRequest {
         return list
     }
 
+    static func settled(_ pullRequest: TaskPullRequest, title: String?, parts: RailPullRequestParts,
+                        openURL: @escaping @MainActor (URL) -> Void) -> UIElement {
+        let link = parts.link(TaskPullRequestBadge(pullRequest), open: openURL), url = pullRequest.url
+        link.horizontalAlignment = .left
+        let list = RailCards.stack([link], spacing: 4)
+        list.background = SidebarStyle.clear
+        list.contextFlyout = RailCards.menu([
+            RailCards.MenuEntry(L10n.string("Copy link")) { ConversationStyle.copy(url.absoluteString) }
+        ])
+        if let title, !title.isEmpty { list.children.append(named(title)) }
+        return list
+    }
+
+    private static func named(_ title: String) -> TextBlock {
+        let label = wrapped(title, color: WindowsTheme.text)
+        label.maxLines = 2
+        label.textTrimming = .characterEllipsis
+        try? ToolTipService.setToolTip(label, title)
+        return label
+    }
+
     private func header() -> UIElement {
         let detail = state?.detail
         let badge = TaskPullRequestBadge(detail?.summary ?? pullRequest), url = badge.url
@@ -82,12 +102,7 @@ struct RailPullRequest {
         let list = RailCards.stack([line], spacing: 4)
         list.background = SidebarStyle.clear
         list.contextFlyout = RailCards.menu(copies)
-        if let detail, !detail.title.isEmpty {
-            let title = wrapped(detail.title, color: WindowsTheme.text)
-            title.maxLines = 2
-            title.textTrimming = .characterEllipsis
-            list.children.append(title)
-        }
+        if let title = detail?.title ?? pullRequest.title, !title.isEmpty { list.children.append(Self.named(title)) }
         if let head = detail?.headBranch {
             let branches = [head, detail?.baseBranch].compactMap { $0 }.joined(separator: " → ")
             let label = RailCards.words(branches, color: WindowsTheme.secondaryText)
@@ -123,14 +138,15 @@ struct RailPullRequest {
     private func checks(_ detail: PullRequestDetail) -> UIElement {
         let list = RailCards.stack(spacing: 4)
         if let summary = detail.checksSummaryText { list.children.append(wrapped(L10n.format("Checks: %@", summary))) }
+        let parts = parts, showsPassing = parts.showsPassing
         let shown = detail.checks.filter { showsPassing || $0.bucket == .failing || $0.bucket == .pending }
         for check in shown { list.children.append(row(check)) }
-        let hidden = detail.checks.count - shown.count, showPassing = showPassing
+        let hidden = detail.checks.count - shown.count
         if hidden > 0 {
-            let show = RailCards.textButton(L10n.format("Show %lld passing checks", Int64(hidden))) { showPassing(true) }
+            let show = RailCards.textButton(L10n.format("Show %lld passing checks", Int64(hidden))) { parts.showPassing(true) }
             list.children.append(parts.keep(show, at: .passing))
         } else if showsPassing {
-            let hide = RailCards.textButton(L10n.string("Hide passing checks")) { showPassing(false) }
+            let hide = RailCards.textButton(L10n.string("Hide passing checks")) { parts.showPassing(false) }
             list.children.append(parts.keep(hide, at: .passing))
         }
         return list
@@ -234,7 +250,7 @@ struct RailPullRequest {
     private func actionRow(_ detail: PullRequestDetail) -> UIElement {
         let failed = detail.failedChecks, actions = actions
         var buttons: [FrameworkElement] = []
-        if !failed.isEmpty, changes.autoFix?.isOn != true {
+        if !failed.isEmpty, record?.isOn != true {
             let logs = (state?.logs ?? [:]).compactMapValues { log in
                 if case let .loaded(text) = log { text } else { nil }
             }
@@ -291,7 +307,7 @@ struct RailPullRequest {
 
     private func autoFix() -> UIElement {
         let set = actions.setAutoFix
-        if changes.asksAboutAutoFix {
+        if asksAboutAutoFix {
             let question = wrapped(L10n.string("When this pull request's checks fail, send the task a message to fix them?"),
                                    color: WindowsTheme.text)
             let buttons = [ConversationStyle.prominentButton(L10n.string("Turn on auto-fix")) { set(true) },
@@ -301,7 +317,7 @@ struct RailPullRequest {
             list.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
             return filled(list, radius: 8)
         }
-        let isOn = changes.autoFix?.isOn == true
+        let isOn = record?.isOn == true
         let title = L10n.string("Auto-fix CI")
         let toggle = SettingsGroup.toggle(named: title)
         toggle.isOn = isOn
@@ -315,7 +331,7 @@ struct RailPullRequest {
         try? ToolTipService.setToolTip(line, L10n.string(
             "Sends the task a message to fix the checks when they fail, once per failure, while Yardlet is open."))
         let list = RailCards.stack([line])
-        if isOn, let sent = changes.autoFix?.lastSentAt {
+        if isOn, let sent = record?.lastSentAt {
             let label = RailCards.words("", color: WindowsTheme.tertiaryText)
             let update = { label.text = L10n.format("Last sent %@", RelativeTime.ago(sent, relativeTo: Date(), named: true)) }
             update()
@@ -342,6 +358,10 @@ struct RailPullRequest {
     }
 
     private func wrapped(_ words: String, color: ThemeColor = WindowsTheme.secondaryText) -> TextBlock {
+        Self.wrapped(words, color: color)
+    }
+
+    private static func wrapped(_ words: String, color: ThemeColor) -> TextBlock {
         let label = RailCards.words(words, color: color)
         label.textWrapping = .wrap
         label.maxLines = 0

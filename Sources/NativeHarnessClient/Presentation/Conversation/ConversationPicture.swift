@@ -13,8 +13,8 @@ struct ConversationPicture: Equatable, Sendable {
     var inlineData: Data? {
         switch source {
         case let .data(data)?: data
-        case let .url(url)? where url.scheme == "data":
-            InlineImageInput.image(from: url).flatMap { Data(base64Encoded: $0.base64Data) }
+        case let .url(url)? where url.scheme?.lowercased() == "data":
+            InlineImageInput.image(from: url).flatMap { Data(base64Encoded: $0.base64Data) } ?? Self.drawing(in: url)
         case let .url(url)? where url.scheme == TranscriptMemoryImages.scheme: TranscriptMemoryImages.shared.data(for: url)
         default: nil
         }
@@ -23,6 +23,16 @@ struct ConversationPicture: Equatable, Sendable {
     var file: URL? {
         if case let .url(url)? = source, url.isFileURL { return url }
         return nil
+    }
+
+    private static func drawing(in url: URL) -> Data? {
+        let text = url.absoluteString
+        guard text.utf8.count <= 2 * InlineImageInput.maximumBytes, let comma = text.firstIndex(of: ",") else { return nil }
+        let header = text[..<comma].lowercased().split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard header.first == "data:image/svg+xml",
+              let words = String(text[text.index(after: comma)...]).removingPercentEncoding else { return nil }
+        let data = header.last == "base64" ? Data(base64Encoded: words, options: .ignoreUnknownCharacters) : Data(words.utf8)
+        return data.flatMap { ImageFileKind(head: $0) == .svg ? $0 : nil }
     }
 }
 

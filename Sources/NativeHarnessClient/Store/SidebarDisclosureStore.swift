@@ -47,6 +47,11 @@ final class SidebarDisclosureStore {
         revealedPages[key, default: 0] += 1
     }
 
+    func forgetSearch() {
+        let kept = revealedPages.filter { !$0.key.hasPrefix(SidebarDisclosure.searchKey("")) }
+        if kept.count != revealedPages.count { revealedPages = kept }
+    }
+
     private func persist() {
         defaults?.set(collapsedKeys.sorted(), forKey: Self.collapsedProjectsKey)
     }

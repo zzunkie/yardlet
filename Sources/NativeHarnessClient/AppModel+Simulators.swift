@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 import YardletAgentTools
 
 @MainActor
@@ -112,13 +113,13 @@ extension AppModel: SimulatorToolHandling {
         guard store.sessions.contains(where: { $0.id == task }) else { return }
         showHandedOverSimulator(of: task)
         let title = store.sessions.first { $0.id == task }?.title ?? ""
-        let handoffs = simulatorTools.handoffs
+        let handoffs = simulatorTools.handoffs, shownReason = RemoteSummary.masked(handoff.reason)
         Task {
             guard (await systemNotificationCenter.authorization()).isDeliverable,
                   handoffs.waiting(for: task)?.id == handoff.id else { return }
             await systemNotificationCenter.post(SystemNotification(
                 title: L10n.format("The agent needs you on %@", device.name),
-                body: title.isEmpty ? handoff.reason : "\(title): \(handoff.reason)",
+                body: title.isEmpty ? shownReason : "\(title): \(shownReason)",
                 identifier: handoff.notice, target: SystemNotificationTarget(sessionID: task, simulator: true)))
             if handoffs.waiting(for: task)?.id != handoff.id {
                 systemNotificationCenter.removeNotifications(identifiers: [handoff.notice])

@@ -15,7 +15,7 @@ final class FileEditorPaint {
     private var wanted: (shown: String, tokens: [FileColors.Token])?
     private var isLoaded = false
     private var isWaiting = false
-    private var isComposing = false
+    private(set) var isComposing = false
     private var keepsRedo = false
     private var painted: Set<Int> = []
     private var states: [(text: Int, colors: FileColors.Painted)] = []
