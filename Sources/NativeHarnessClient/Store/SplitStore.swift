@@ -74,6 +74,7 @@ struct FileSplitRepository: SplitRepository {
     }
 
     func load() throws -> SplitSnapshot? {
+        StateFileWriter.shared.flush()
         guard !StateFile.exists(fileURL) else {
             return try StateFile.readUnlessHeld(fileURL) { data in
                 let snapshot = try JSONDecoder().decode(SplitSnapshot.self, from: data)
