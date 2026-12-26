@@ -271,6 +271,19 @@ final class WindowsPersonalAgentTests: XCTestCase {
     }
 
     @MainActor
+    func testALateReadDoesNotUndoWhatWasWrittenSince() throws {
+        let item = try Self.request("read_document", persist: []).item
+        let early = item.beginReadingHistory()
+        item.settle(.claimed)
+        item.take(.none, readAt: early)
+        XCTAssertEqual(item.history, .claimed, "A read begun before the claim would offer the answer again")
+        let next = item.beginReadingHistory(), newest = item.beginReadingHistory()
+        item.take(.unreadable, readAt: newest)
+        item.take(.none, readAt: next)
+        XCTAssertEqual(item.history, .unreadable)
+    }
+
+    @MainActor
     func testTheTimeLeftIsRoundedUp() {
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         XCTAssertEqual(PersonalAgentRequestWords.timeLeft(until: now.addingTimeInterval(61), now: now),
