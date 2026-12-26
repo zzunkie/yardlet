@@ -33,6 +33,10 @@ final class WindowsSignInConsole {
                                                   after: command.initialInputTrigger, lookup: lookup) {
             launch = typed
         }
+        if command.initialInput == nil, command.operation != .install,
+           let kept = WindowsInstallConsole.keepingFailures(launch.executable, arguments: launch.arguments, lookup: lookup) {
+            launch = kept
+        }
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
