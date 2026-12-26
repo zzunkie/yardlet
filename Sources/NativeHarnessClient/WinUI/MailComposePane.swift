@@ -370,12 +370,13 @@ final class MailComposePane {
     }
 
     private func chooseFiles() {
-        Task { @MainActor [weak self] in
-            guard let self, let urls = WindowsFolderPicker.chooseItems(window: self.windowHandle(),
-                                                                       title: L10n.string("Attach files…"), folders: false)
-            else { return }
-            let chosen = self.window.composition?.attachments ?? []
-            self.window.composition?.attachments = chosen + urls.filter { !chosen.contains($0) }
+        guard let id = window.composition?.id else { return }
+        Task { [window, windowHandle] in
+            guard let urls = await WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Attach files…"),
+                                                                   folders: false),
+                  let composition = window.composition, composition.id == id else { return }
+            let chosen = composition.attachments
+            window.composition?.attachments = chosen + urls.filter { !chosen.contains($0) }
         }
     }
 }

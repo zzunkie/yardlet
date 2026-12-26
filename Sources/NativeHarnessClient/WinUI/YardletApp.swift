@@ -168,6 +168,7 @@ final class YardletApp: XamlApplication {
                     },
                     onColorsChange: { WindowsTheme.readContrastSoon() },
                     onTaskbarButton: { [weak attention] in attention?.taskbarButtonCreated() })
+                WindowsHeldTitleBar.follow(window.windowHandle)
                 if !IsWindowVisible(handle) { window.goneToTray() }
             }
             for window in windows.all { windows.onOpen(window) }

@@ -88,6 +88,7 @@ final class BrowserWindow {
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
         WindowPlacement.place(window, size: Self.size, minimum: Self.minimumSize, over: request.source)
+        WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)
         panel.start()
         followTabs()
@@ -106,6 +107,7 @@ final class BrowserWindow {
     private func end() {
         guard !isEnded else { return }
         isEnded = true
+        if let handle = window.appWindow?.id.value { WindowsDialogThread.cancel(over: handle) }
         panel?.stop()
         panel = nil
         request.workspace.isBrowserPoppedOut = false

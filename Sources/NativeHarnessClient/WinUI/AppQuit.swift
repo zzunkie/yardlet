@@ -57,6 +57,7 @@ final class AppQuit {
         case .running:
             guard !model.activeLocalSessions.isEmpty else { return leave(self) }
             stage = .asking
+            WindowsDialogThread.cancelAll()
             model.bringForwardFromMenuBar()
             Task { await question(self) }
         }

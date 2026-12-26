@@ -33,6 +33,8 @@ final class PersonalAgentInputRequest {
     @ObservationIgnored var inspectID: UUID?
     @ObservationIgnored var needsInspect = false
     @ObservationIgnored var lapseTimer: Task<Void, Never>?
+    @ObservationIgnored private var historySteps = 0
+    @ObservationIgnored private var settledStep = 0
 
     init(messageID: String, request: DotsInputRequest, key: DotsResponseKey, seenAt: Date = Date()) {
         self.messageID = messageID
@@ -57,6 +59,21 @@ final class PersonalAgentInputRequest {
         applied = earlier.applied
         if let inspection = earlier.inspection, inspection.matches(request) { self.inspection = inspection }
         lapsed = earlier.lapsed
+    }
+
+    func beginReadingHistory() -> Int {
+        historySteps += 1
+        return historySteps
+    }
+
+    func take(_ read: History, readAt step: Int) {
+        guard step > settledStep else { return }
+        settledStep = step
+        if history != read { history = read }
+    }
+
+    func settle(_ known: History) {
+        take(known, readAt: beginReadingHistory())
     }
 
     func close() {
@@ -118,7 +135,7 @@ final class PersonalAgentInputRequest {
         if request.status == "expired" || current?.runtimeStatus == "expired" { return .closed(.expired) }
         if request.status == "resolved" || current?.runtimeStatus == "resolved" { return .closed(.resolved) }
         if isSending { return .sending }
-        if lapsed { return .closed(.lapsed) }
+        if lapsed, history == .none || history == .unknown { return .closed(.lapsed) }
         if attempt == .uncertain || inspectionFailed || history == .unreadable || history == .claimed { return .unconfirmed }
         if case .acknowledged = history { return .unconfirmed }
         if inspection != nil, current == nil || current?.runtimeStatus == nil { return .unconfirmed }
@@ -294,12 +311,17 @@ extension PersonalAgentCenter {
             state.optionReply.accepted(reply.requestID)
         }
         for item in next.values {
-            readHistory(item)
-            if case .unsupported = item.request.kind { continue }
-            if !item.lapseIfDue(at: now) { watchDeadline(item) }
-            if item.request.isClosedByMessage { continue }
-            if case .closed = item.phase { continue }
-            Task { await inspectInputRequest(item) }
+            guard case .unsupported = item.request.kind else {
+                if !item.lapseIfDue(at: now) { watchDeadline(item) }
+                Task {
+                    await readHistory(item)
+                    if item.request.isClosedByMessage { return }
+                    if case .closed = item.phase { return }
+                    await inspectInputRequest(item)
+                }
+                continue
+            }
+            Task { await readHistory(item) }
         }
     }
 
@@ -322,19 +344,33 @@ extension PersonalAgentCenter {
         for item in conversation?.requests.values.map({ $0 }) ?? [] { item.lapseIfDue(at: now) }
     }
 
-    private func readHistory(_ item: PersonalAgentInputRequest) {
+    private static let journalQueue = DispatchQueue(label: "Yardlet.AgentResponses", qos: .userInitiated)
+
+    private func inJournal<Value: Sendable>(
+        _ work: @escaping @Sendable (any DotsResponseJournal) throws -> Value
+    ) async throws -> Value {
+        let responses = responses
+        return try await withCheckedThrowingContinuation { done in
+            Self.journalQueue.async { done.resume(with: Result { try work(responses) }) }
+        }
+    }
+
+    private func readHistory(_ item: PersonalAgentInputRequest) async {
+        let step = item.beginReadingHistory(), key = item.key
+        let history: PersonalAgentInputRequest.History
         do {
-            item.history = switch try responses.record(for: item.key) {
+            history = switch try await inJournal({ try $0.record(for: key) }) {
             case nil: .none
             case .claimed: .claimed
             case let .acknowledged(ack): .acknowledged(ack)
             }
-        } catch { item.history = .unreadable }
+        } catch { history = .unreadable }
+        item.take(history, readAt: step)
     }
 
     func checkInputRequest(_ item: PersonalAgentInputRequest) async {
         item.attempt = nil
-        readHistory(item)
+        await readHistory(item)
         await inspectInputRequest(item)
     }
 
@@ -375,7 +411,7 @@ extension PersonalAgentCenter {
         guard let agent = selected, let reader = client, isShown(item, agent: agent, generation: generation),
               !item.lapseIfDue(at: now()), item.phase == .answerable, item.offers(result) else { return }
         if item.isSecureForm, result.action != .accept { item.clearInput() }
-        let current = generation
+        let current = generation, key = item.key
         item.isSending = true
         item.attempt = nil
         defer {
@@ -384,8 +420,8 @@ extension PersonalAgentCenter {
             item.lapseIfDue(at: now())
         }
         do {
-            if try responses.record(for: item.key) != nil { readHistory(item); return }
-        } catch { item.history = .unreadable; item.attempt = .storage; return }
+            if try await inJournal({ try $0.record(for: key) }) != nil { await readHistory(item); return }
+        } catch { item.settle(.unreadable); item.attempt = .storage; return }
         let inspection: DotsRequestInspection
         do { inspection = try await reader.inspectRequest(in: item.messageID, for: agent) }
         catch {
@@ -404,11 +440,11 @@ extension PersonalAgentCenter {
             return
         }
         do {
-            guard try responses.claim(item.key) else { readHistory(item); return }
+            guard try await inJournal({ try $0.claim(key) }) else { await readHistory(item); return }
         } catch { item.attempt = .storage; return }
-        item.history = .claimed
+        item.settle(.claimed)
         guard isShown(item, agent: agent, generation: current), !Task.isCancelled else {
-            if (try? responses.release(item.key)) != nil { item.history = .none }
+            if (try? await inJournal({ try $0.release(key) })) != nil { item.settle(.none) }
             return
         }
         do {
@@ -423,13 +459,15 @@ extension PersonalAgentCenter {
             }
             let ack = DotsResponseAcknowledgement(fingerprint: fingerprint, action: result.action.rawValue,
                                                   persist: result.persist?.rawValue)
-            if (try? responses.acknowledge(item.key, ack)) != nil, isShown(item, agent: agent, generation: current) {
-                item.history = .acknowledged(ack)
-            }
             if isShown(item, agent: agent, generation: current) { item.applied = result.action }
+            if (try? await inJournal({ try $0.acknowledge(key, ack) })) != nil, isShown(item, agent: agent, generation: current) {
+                item.settle(.acknowledged(ack))
+            }
             item.clearInput()
         } catch let DotsResponseFailure.notDispatched(failure) {
-            if (try? responses.release(item.key)) != nil, isShown(item, agent: agent, generation: current) { item.history = .none }
+            if (try? await inJournal({ try $0.release(key) })) != nil, isShown(item, agent: agent, generation: current) {
+                item.settle(.none)
+            }
             if isShown(item, agent: agent, generation: current) { item.attempt = .notSent(failure) }
             endsLogin(failure, generation: current, provider: agent.provider)
         } catch {

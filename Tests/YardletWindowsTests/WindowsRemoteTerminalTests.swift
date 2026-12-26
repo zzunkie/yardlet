@@ -9,7 +9,8 @@ final class WindowsRemoteTerminalTests: XCTestCase {
     func testAPairedDeviceGetsTheOutputInOrderAndTheExitLast() async throws {
         let fixture = Fixture()
         let viewer = Viewer()
-        XCTAssertNil(fixture.open("one", viewer: viewer, columns: 100, rows: 30))
+        let refusal = await fixture.open("one", viewer: viewer, columns: 100, rows: 30)
+        XCTAssertNil(refusal)
         let session = try XCTUnwrap(fixture.workspace.terminals.first)
         XCTAssertEqual(session.size, TerminalGrid(columns: 100, rows: 30))
         XCTAssertFalse(session.allowsClipboard)
@@ -39,7 +40,8 @@ final class WindowsRemoteTerminalTests: XCTestCase {
     func testAShellWaitsForAViewerThatFallsBehind() async throws {
         let fixture = Fixture()
         let viewer = Viewer(pausesAfter: 100_000)
-        XCTAssertNil(fixture.open("slow", viewer: viewer, columns: 120, rows: 30))
+        let refusal = await fixture.open("slow", viewer: viewer, columns: 120, rows: 30)
+        XCTAssertNil(refusal)
         let session = try XCTUnwrap(fixture.workspace.terminals.first)
         await Self.wait { session.isAtPrompt }
         let filler = String(repeating: "x", count: 100)
@@ -61,7 +63,8 @@ final class WindowsRemoteTerminalTests: XCTestCase {
     func testAKeptShellIsDrawnAgainWhenItsDeviceComesBack() async throws {
         let fixture = Fixture()
         let first = Viewer()
-        XCTAssertNil(fixture.open("kept", viewer: first, columns: 90, rows: 20))
+        let refusal = await fixture.open("kept", viewer: first, columns: 90, rows: 20)
+        XCTAssertNil(refusal)
         let session = try XCTUnwrap(fixture.workspace.terminals.first)
         await Self.wait { session.isAtPrompt }
         fixture.bridge.detach(taskID: fixture.taskID, terminalID: "kept", permit: first.permit) {}
@@ -88,7 +91,8 @@ final class WindowsRemoteTerminalTests: XCTestCase {
     func testOnlyTheDeviceThatHoldsAShellReachesIt() async throws {
         let fixture = Fixture()
         let viewer = Viewer(), other = Viewer()
-        XCTAssertNil(fixture.open("mine", viewer: viewer))
+        let refusal = await fixture.open("mine", viewer: viewer)
+        XCTAssertNil(refusal)
         let task = fixture.taskID
         XCTAssertEqual(fixture.type("dir\r", into: "mine", with: other.permit)?.code, .notAllowed)
         XCTAssertEqual(fixture.bridge.resize(taskID: task, terminalID: "mine", columns: 40, rows: 10,
@@ -99,9 +103,45 @@ final class WindowsRemoteTerminalTests: XCTestCase {
         XCTAssertEqual(status.workspaceRoot, fixture.workspace.terminals.first?.workspaceURL.path(percentEncoded: false))
         viewer.permit.revoke()
         XCTAssertEqual(fixture.type("dir\r", into: "mine", with: viewer.permit)?.code, .notAllowed)
-        XCTAssertEqual(fixture.open("late", viewer: viewer)?.code, .notAllowed)
+        let late = await fixture.open("late", viewer: viewer)
+        XCTAssertEqual(late?.code, .notAllowed)
         XCTAssertEqual(fixture.workspace.terminals.count, 1)
         fixture.bridge.close(taskID: task, terminalID: "mine")
+    }
+
+    func testAShellOnASlowDriveOpensForAPairedDevice() async throws {
+        let fixture = Fixture(isQuick: false)
+        let viewer = Viewer()
+        let refusal = await fixture.open("away", viewer: viewer, columns: 100, rows: 30)
+        XCTAssertNil(refusal)
+        let session = try XCTUnwrap(fixture.workspace.terminals.first)
+        XCTAssertTrue(session.isRunning)
+        await Self.wait { session.isAtPrompt }
+        XCTAssertNil(fixture.type("exit 7\r", into: "away", with: viewer.permit))
+        await Self.wait { await viewer.exit != nil }
+        guard case .resized(columns: 100, rows: 30)? = await viewer.updates.first else { return XCTFail("The size comes first") }
+        fixture.bridge.close(taskID: fixture.taskID, terminalID: "away")
+    }
+
+    func testAShellClosedOrForbiddenWhileItStartsIsRefused() async throws {
+        for closes in [true, false] {
+            let fixture = Fixture(isQuick: false)
+            let viewer = Viewer()
+            let opening = Task { await fixture.open("away", viewer: viewer) }
+            while fixture.workspace.terminals.isEmpty { await Task.yield() }
+            let session = try XCTUnwrap(fixture.workspace.terminals.first)
+            XCTAssertTrue(session.isStarting)
+            if closes {
+                fixture.bridge.close(taskID: fixture.taskID, terminalID: "away")
+            } else {
+                viewer.permit.revoke()
+            }
+            let refusal = await opening.value
+            XCTAssertEqual(refusal?.code, closes ? .unavailable : .notAllowed)
+            XCTAssertTrue(session.hasEnded)
+            XCTAssertFalse(session.isRunning)
+            XCTAssertTrue(fixture.bridge.sessions.isEmpty)
+        }
     }
 
     func testAShellHasTheSizeOfTheViewerUsedLast() {
@@ -172,7 +212,13 @@ private final class Fixture {
     let task = SessionRecord(harness: .claudeCode, workspaceURL: FileManager.default.temporaryDirectory,
                              runtimeExecutableURL: URL(filePath: #"C:\none\claude.exe"#), title: "Terminal")
 
-    init() { bridge.launch = Self.launch }
+    init(isQuick: Bool = true) {
+        bridge.launch = Self.launch
+        guard !isQuick else { return }
+        workspace.terminalFactory = { folder, launch, taskID in
+            NativeTerminalSession(workspaceURL: folder, launch: launch, taskID: taskID, isQuick: { _ in false })
+        }
+    }
 
     var taskID: String { task.id.uuidString }
 
@@ -180,9 +226,9 @@ private final class Fixture {
         NativeTerminalSession(workspaceURL: FileManager.default.temporaryDirectory, launch: launch)
     }
 
-    func open(_ id: String, viewer: Viewer, columns: Int = 80, rows: Int = 24) -> RemoteError? {
-        bridge.open(in: workspace, task: task, terminalID: id, columns: columns, rows: rows, permit: viewer.permit,
-                    output: viewer.output)
+    func open(_ id: String, viewer: Viewer, columns: Int = 80, rows: Int = 24) async -> RemoteError? {
+        await bridge.open(in: workspace, task: task, terminalID: id, columns: columns, rows: rows, permit: viewer.permit,
+                          output: viewer.output)
     }
 
     func type(_ text: String, into id: String, with permit: RemoteTerminalPermit) -> RemoteError? {

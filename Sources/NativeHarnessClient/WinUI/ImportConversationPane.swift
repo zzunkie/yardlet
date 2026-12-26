@@ -234,12 +234,14 @@ final class ImportConversationPane {
     }
 
     private func chooseFolder() {
-        guard let chosen = WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project"))
-        else { return }
-        chosenFolder = chosen
-        showFolders(choosing: ProjectSidebarPresentation.folderKey(for: chosen))
-        log.write("import folder: \(QAEventLog.masked(folder?.name ?? chosen.lastPathComponent))")
-        load()
+        Task {
+            guard let chosen = await WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project")),
+                  dialog != nil else { return }
+            chosenFolder = chosen
+            showFolders(choosing: ProjectSidebarPresentation.folderKey(for: chosen))
+            log.write("import folder: \(QAEventLog.masked(folder?.name ?? chosen.lastPathComponent))")
+            load()
+        }
     }
 
     private func selectAccount() {
@@ -269,7 +271,7 @@ final class ImportConversationPane {
         }
         if !folders.isEmpty { projectMenu.items.append(MenuFlyoutSeparator()) }
         projectMenu.items.append(ComposerParts.menuItem(L10n.string("Choose folder…")) { [weak self] in
-            Task { @MainActor in self?.chooseFolder() }
+            self?.chooseFolder()
         })
         pickers.children.append(picker(L10n.string("Project"), value: folder?.name ?? L10n.string("Choose project"),
                                        menu: projectMenu, id: "ImportProject"))

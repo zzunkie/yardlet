@@ -13,7 +13,7 @@ struct TaskSuggestionOptionsContext {
     var connection: (HarnessKind) -> ProviderConnection?
     var isRepository: (URL) -> Bool
     var asksForWorktree = false
-    var askForFolder: () -> URL? = { nil }
+    var askForFolder: (@escaping (URL?) -> Void) -> Void = { $0(nil) }
     var save: (TaskSuggestionStartChoice) -> Void
     var start: (TaskSuggestionStartChoice) -> Void
 }
@@ -73,11 +73,15 @@ extension TaskSuggestionOptionsContext: TaskSuggestionOptionsSource {
                 guard let chosen = context.projects.first(where: { $0.id.uuidString == id }) else { return }
                 context.save(choice.moving(to: chosen.primaryRoot, project: chosen, isRepository: context.isRepository))
             },
-            chooseFolder: {
-                guard let chosen = context.askForFolder() else { return }
-                let project = context.projects.first { $0.contains(root: chosen) }
-                context.save(context.choice().moving(to: chosen, project: project, isRepository: context.isRepository,
-                                                     registersProject: true))
+            chooseFolder: { done in
+                context.askForFolder { chosen in
+                    if let chosen {
+                        let project = context.projects.first { $0.contains(root: chosen) }
+                        context.save(context.choice().moving(to: chosen, project: project, isRepository: context.isRepository,
+                                                             registersProject: true))
+                    }
+                    done()
+                }
             },
             run: run,
             chooseWorktree: { context.save(choice.startingInNewWorktree($0, isRepository: context.isRepository)) },

@@ -1381,14 +1381,16 @@ final class MainWindow {
         showHome()
     }
 
-    private func askForTaskFolder() -> URL? {
-        WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Choose project"))?.standardizedFileURL
+    private func askForTaskFolder(_ use: @escaping (URL?) -> Void) {
+        Task {
+            use(await WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Choose project"))?.standardizedFileURL)
+        }
     }
 
     private func addProject() {
-        Task { @MainActor in
-            guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Add project"))
-            else { return }
+        Task {
+            guard let folder = await WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Add project")),
+                  !isEnded else { return }
             let root = folder.standardizedFileURL, draft = model.composerDrafts.home
             draft.choose(model.projects.ensureProject(forRoot: root))
             draft.workspaceURL = root
@@ -1427,7 +1429,7 @@ final class MainWindow {
             self?.showSettings()
             self?.settings?.revealConnectors(adding: adding)
         },
-        askForFolder: { [weak self] in self?.askForTaskFolder() },
+        askForFolder: { [weak self] use in self?.askForTaskFolder(use) },
         startSuggestedTask: { [weak self] in self?.startSuggestedTask($0, from: $1) },
         openSettings: { [weak self] destination in
             self?.showSettings()
@@ -1480,6 +1482,7 @@ final class MainWindow {
     }
 
     func hiddenToTray() {
+        WindowsDialogThread.cancel(over: windowHandle)
         goneToTray()
         windows.saveWindowState()
     }
@@ -1545,6 +1548,7 @@ final class MainWindow {
     var showsDialog: Bool { !openDialogs.isEmpty }
 
     func closeDialogs() async -> Bool {
+        WindowsDialogThread.cancel(over: windowHandle)
         for dialog in openDialogs { try? dialog.hide() }
         for _ in 0..<10 where !openDialogs.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
         return openDialogs.isEmpty
@@ -1564,6 +1568,7 @@ final class MainWindow {
         tabsGeneration += 1
         model.setShowsTasks(false, inWindow: windowID)
         actions.hoverCard?.dismiss()
+        WindowsDialogThread.cancel(over: windowHandle)
         for dialog in openDialogs { try? dialog.hide() }
         stopPicker()
         sidebar?.end()

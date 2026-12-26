@@ -23,7 +23,7 @@ final class RemoteTerminalBridge {
     lazy var launch: ShellLaunchEnvironment = .userLoginShell()
 
     func open(in workspace: TaskWorkspaceState, task: SessionRecord, terminalID: String, columns: Int, rows: Int,
-              permit: RemoteTerminalPermit, output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) -> RemoteError? {
+              permit: RemoteTerminalPermit, output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError? {
         guard permit.isValid else { return RemoteError(.notAllowed) }
         guard sessions[terminalID] == nil else { return RemoteError(.badRequest) }
         let session = workspace.openTerminalTab(in: task.workspaceURL, launch: launch, taskID: task.id, allowsClipboard: false)
@@ -52,6 +52,9 @@ final class RemoteTerminalBridge {
         entry.pending = [.resized(columns: session.size.columns, rows: session.size.rows)]
         guard permit.isValid else { close(taskID: task.id.uuidString, terminalID: terminalID); return RemoteError(.notAllowed) }
         session.start()
+        await session.finishStarting()
+        guard sessions[terminalID] === entry else { return RemoteError(.unavailable) }
+        guard permit.isValid else { close(taskID: task.id.uuidString, terminalID: terminalID); return RemoteError(.notAllowed) }
         guard session.isRunning else { close(taskID: task.id.uuidString, terminalID: terminalID); return RemoteError(.unavailable) }
         return nil
     }
@@ -158,7 +161,7 @@ final class RemoteTerminalBridge {
         entry.session.removeViewer(.remote(terminalID))
         entry.permit?.revoke()
         release(entry)
-        if entry.session.isRunning || !entry.session.hasVisiblePanel { entry.session.end() }
+        if entry.session.isRunning || entry.session.isStarting || !entry.session.hasVisiblePanel { entry.session.end() }
     }
 
     private func release(_ entry: Entry) {

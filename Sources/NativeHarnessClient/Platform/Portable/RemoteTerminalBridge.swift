@@ -5,7 +5,7 @@ import YardletRemote
 final class RemoteTerminalBridge {
     static let isAvailable = false
     func open(in workspace: TaskWorkspaceState, task: SessionRecord, terminalID: String, columns: Int, rows: Int,
-              permit: RemoteTerminalPermit, output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) -> RemoteError? {
+              permit: RemoteTerminalPermit, output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError? {
         RemoteError(.unavailable)
     }
     func attach(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,

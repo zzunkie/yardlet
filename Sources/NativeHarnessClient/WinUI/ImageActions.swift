@@ -28,12 +28,12 @@ enum ImageActions {
     }
 
     @discardableResult
-    static func save(_ data: Data, name: String, over root: XamlRoot?) -> (any Swift.Error)? {
+    static func save(_ data: Data, name: String, over root: XamlRoot?) async -> (any Swift.Error)? {
         let window = root?.contentIslandEnvironment?.appWindowId.value ?? 0
-        guard let file = WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
-                                                             name: ImageFileKind.fileName(for: name, data: data)) else { return nil }
+        guard let file = await WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
+                                                                   name: ImageFileKind.fileName(for: name, data: data)) else { return nil }
         do {
-            try data.write(to: file, options: .atomic)
+            try await Task.detached(priority: .userInitiated) { try data.write(to: file, options: .atomic) }.value
             QAEventLog.shared.write("image saved: \(data.count) bytes")
             return nil
         } catch {
@@ -56,8 +56,9 @@ enum ImageActions {
         })
         menu.items.append(TaskActions.item(L10n.string("Save Image…")) {
             Task {
-                guard let data = await data(), let error = save(data, name: name, over: root()) else { return }
-                tell(error, over: root())
+                let root = root()
+                guard let data = await data(), let error = await save(data, name: name, over: root) else { return }
+                tell(error, over: root)
             }
         })
     }

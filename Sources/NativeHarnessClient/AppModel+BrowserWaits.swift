@@ -28,7 +28,9 @@ extension AppModel {
                 return await agentTools.allowsAgentDownload(from: source, fileName: download.fileName, sessionID: session)
             },
             cancel: { [weak tab] in tab?.send(.cancelDownload(tab: tab?.id ?? 0, download: download.id)) },
-            trash: { try? Trash.move(URL(filePath: $0)) })
+            trash: { path in
+                Task.detached(priority: .userInitiated) { try? Trash.move(URL(filePath: path)) }
+            })
     }
 
     func refreshBrowserWaits() {

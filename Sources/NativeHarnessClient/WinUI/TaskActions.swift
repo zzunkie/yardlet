@@ -680,7 +680,7 @@ final class TaskActions {
         folders.onChange = { [weak self] change in
             switch change {
             case .add:
-                Task { @MainActor in self?.addFolders(to: id) }
+                self?.addFolders(to: id)
             case let .makePrimary(folder):
                 _ = self?.model?.projects.setPrimaryRoot(folder, for: id)
                 self?.showFolders(of: id)
@@ -699,10 +699,14 @@ final class TaskActions {
     }
 
     private func addFolders(to id: UUID) {
-        guard let model, let chosen = WindowsFolderPicker.chooseItems(
-            window: windowHandle(), title: L10n.string("Add folder"), folders: true) else { return }
-        for folder in chosen { _ = model.projects.addRoot(folder.standardizedFileURL, to: id) }
-        showFolders(of: id)
+        guard let model else { return }
+        let list = editedFolders
+        Task {
+            guard let chosen = await WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add folder"),
+                                                                     folders: true) else { return }
+            for folder in chosen { _ = model.projects.addRoot(folder.standardizedFileURL, to: id) }
+            if list === editedFolders { showFolders(of: id) }
+        }
     }
 
     private func showFolders(of id: UUID) {

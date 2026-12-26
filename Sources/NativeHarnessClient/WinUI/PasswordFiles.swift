@@ -20,6 +20,7 @@ final class PasswordFiles {
     private var shown: [Bool] = []
     private let problem = ConnectorSetupParts.problem()
     private var isAllowed = true
+    private var root: XamlRoot?
 
     init(vault: VaultCenter, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64,
          after first: Button, before last: Button) {
@@ -72,7 +73,8 @@ final class PasswordFiles {
     }
 
     private func run(_ work: @escaping @MainActor (PasswordFiles) async throws -> VaultFileResult?) {
-        guard !isBusy, view.xamlRoot != nil else { return }
+        guard !isBusy, let root = view.xamlRoot else { return }
+        self.root = root
         mark(busy: true)
         ConnectorSetupParts.show(nil, in: problem)
         Task {
@@ -96,6 +98,7 @@ final class PasswordFiles {
 
     private func tell(_ result: VaultFileResult) async {
         let dialog = AccountDialogs.dialog(title: result.title, in: view)
+        dialog.place(over: root)
         if let detail = result.detail { dialog.content = AccountDialogs.words(detail) }
         if result.offersTrash { dialog.primaryButtonText = L10n.string("Move the file to the Recycle Bin") }
         dialog.closeButtonText = L10n.string(result.offersTrash ? "Keep" : "OK")
@@ -103,7 +106,7 @@ final class PasswordFiles {
         guard await PasswordParts.answer(to: dialog) == .primary else { return }
         for file in result.files {
             do {
-                try Trash.move(file)
+                try await Task.detached(priority: .userInitiated) { try Trash.move(file) }.value
             } catch {
                 ConnectorSetupParts.show(L10n.format("Yardlet couldn't move the file to the Recycle Bin: %@",
                                                      error.localizedDescription), in: problem)
@@ -112,8 +115,8 @@ final class PasswordFiles {
     }
 
     private func chooseFile() {
-        guard !isBusy, let file = WindowsVaultFiles.chooseImport(window: windowHandle()) else { return }
         run { files in
+            guard let file = await WindowsVaultFiles.chooseImport(window: files.windowHandle()) else { return nil }
             let vault = files.vault, suffixes = vault.suffixes
             let data = try await Task.detached { try Data(contentsOf: file) }.value
             if VaultBackup.isBackup(data) { return await files.restore(data, named: file.lastPathComponent) }
@@ -137,10 +140,9 @@ final class PasswordFiles {
     }
 
     private func chooseCodes() {
-        guard !isBusy else { return }
-        let pictures = WindowsVaultFiles.choosePictures(window: windowHandle())
-        guard !pictures.isEmpty else { return }
         run { files in
+            let pictures = await WindowsVaultFiles.choosePictures(window: files.windowHandle())
+            guard !pictures.isEmpty else { return nil }
             var messages: [String] = []
             for picture in pictures { messages += await VaultQRCodeReader.messages(in: picture) }
             let found = OneTimeCodeSetup.setups(in: messages)
@@ -158,7 +160,7 @@ final class PasswordFiles {
                 let words = L10n.string("Passkeys are not included. Anyone who can open the file can read the passwords in it.")
                 guard await files.agrees(L10n.string("Export passwords to a CSV file"), words, action: L10n.string("Export"))
                 else { return nil }
-                return files.savePlace(L10n.string("Export"), L10n.string("Yardlet Passwords.csv"))
+                return await files.savePlace(L10n.string("Export"), L10n.string("Yardlet Passwords.csv"))
             }
             guard let export else { return nil }
             files.log.write("passwords: exported \(export.count) sign-ins")
@@ -178,18 +180,18 @@ final class PasswordFiles {
                 let name = L10n.string("Yardlet Passwords Backup") + "." + VaultBackup.fileExtension
                 guard await files.agrees(L10n.string("Back up passwords to an encrypted file"), words,
                                          option: offersWallet ? wallet : nil, action: L10n.string("Back Up")),
-                      let file = files.savePlace(L10n.string("Back Up"), name) else { return nil }
+                      let file = await files.savePlace(L10n.string("Back Up"), name) else { return nil }
                 return (file, includesWallet)
             }
             guard let export else { return nil }
             files.log.write("passwords: backed up \(export.count) items")
-            await PasswordRecoveryKeyDialog(export).open(over: files.view, window: files.windowHandle())
+            await PasswordRecoveryKeyDialog(export).open(over: files.view, root: files.root, window: files.windowHandle())
             return nil
         }
     }
 
-    private func savePlace(_ title: String, _ name: String) -> URL? {
-        WindowsVaultFiles.chooseSavePlace(window: windowHandle(), title: title, name: name)
+    private func savePlace(_ title: String, _ name: String) async -> URL? {
+        await WindowsVaultFiles.chooseSavePlace(window: windowHandle(), title: title, name: name)
     }
 
     private func agrees(_ title: String, _ words: String, option: CheckBox? = nil, action: String) async -> Bool {
@@ -200,6 +202,6 @@ final class PasswordFiles {
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        return await PasswordParts.answer(to: dialog) == .primary
+        return await PasswordParts.answer(to: dialog, while: { view.isLoaded }) == .primary
     }
 }
