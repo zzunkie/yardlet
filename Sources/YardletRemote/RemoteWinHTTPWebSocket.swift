@@ -38,6 +38,8 @@ final class RemoteClientWebSocket: @unchecked Sendable {
 
     private static let closeLimit: TimeInterval = 5
     private static let pieceSize = 64 * 1024
+    static let heldMessageLimit = 1_024
+    static let heldByteLimit = 4 * 1024 * 1024
 
     private let url: URL
     private let headers: [String: String]
@@ -70,6 +72,8 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private let pieceKind = UnsafeMutablePointer<UInt32>.allocate(capacity: 1)
     private var joined = Data()
     private var messages: [Message] = []
+    private var heldBytes = 0
+    private var isPaused = false
     private var receivers: [@Sendable (Result<Message, Error>) -> Void] = []
 
     static func connecting(to url: URL, headers: [String: String] = [:], maximumMessageSize: Int,
@@ -139,6 +143,8 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         queue.async { [self] in
             if !messages.isEmpty {
                 let message = messages.removeFirst()
+                heldBytes -= Self.size(of: message)
+                resumeReceiving()
                 callbacks.async { completionHandler(.success(message)) }
             } else if let ending {
                 callbacks.async { completionHandler(.failure(ending)) }
@@ -290,7 +296,27 @@ final class RemoteClientWebSocket: @unchecked Sendable {
                 joined = Data()
             }
         }
+        guard ending != nil || !isHoldingEnough else {
+            isPaused = true
+            return
+        }
         receiveNext(http)
+    }
+
+    private var isHoldingEnough: Bool { messages.count >= Self.heldMessageLimit || heldBytes >= Self.heldByteLimit }
+
+    private func resumeReceiving() {
+        guard isPaused, phase == .open, ending != nil || !isHoldingEnough, let http = WinHTTP.shared else { return }
+        isPaused = false
+        receiveNext(http)
+    }
+
+    private static func size(of message: Message) -> Int {
+        switch message {
+        case let .data(data): data.count
+        case let .string(text): text.utf8.count
+        @unknown default: 0
+        }
     }
 
     private func peerClosed(_ http: WinHTTP) {
@@ -311,7 +337,11 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     private func deliver(_ message: Message) {
-        guard !receivers.isEmpty else { return messages.append(message) }
+        guard !receivers.isEmpty else {
+            messages.append(message)
+            heldBytes += Self.size(of: message)
+            return
+        }
         let receiver = receivers.removeFirst()
         callbacks.async { receiver(.success(message)) }
     }
@@ -348,6 +378,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         let waiting = receivers
         receivers = []
         if !waiting.isEmpty { callbacks.async { for receiver in waiting { receiver(.failure(first)) } } }
+        resumeReceiving()
         return first
     }
 
