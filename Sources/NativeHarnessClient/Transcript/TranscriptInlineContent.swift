@@ -175,7 +175,7 @@ enum TranscriptFileReference {
               let match = text.wholeMatch(of: pathAndLine)
         else { return nil }
         let path = String(match.1)
-        guard path.contains("/") || path.contains(".") else { return nil }
+        guard path.contains("/") || path.contains(".") || PathRules.current.isWindows && path.contains("\\") else { return nil }
         return (path, match.2 ?? match.4, match.3 ?? match.5)
     }
 

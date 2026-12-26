@@ -204,6 +204,38 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertNil(try? RemoteFileReader.writeTarget("Workspace/notes.txt", in: holdingHome, home: homePath).get())
     }
 
+    func testLinksToADriveServeOnlyTheFilesTheyName() throws {
+        let home = folder.appending(path: "Home", directoryHint: .isDirectory)
+        for name in [".ssh", "AppData"] {
+            try FileManager.default.createDirectory(at: home.appending(path: name, directoryHint: .isDirectory),
+                                                    withIntermediateDirectories: true)
+        }
+        for name in [".ssh/key.txt", "AppData/token.txt"] { try Data("secret".utf8).write(to: home.appending(path: name)) }
+        for name in ["a.txt", "b c.txt", "d.png", "Makefile"] {
+            try Data(name.utf8).write(to: outside.appending(path: name))
+        }
+        let homePath = PathRules.windows.nativePath(of: home), workspacePath = PathRules.windows.nativePath(of: workspace)
+        let native = PathRules.windows.nativePath(of: outside), slashed = native.replacingOccurrences(of: "\\", with: "/")
+        let homeSlashed = homePath.replacingOccurrences(of: "\\", with: "/")
+        let answer = """
+            [a](<\(slashed)/a.txt:3>) [b](<\(native)\\b%20c.txt#L2>) ![d](<\(slashed)/d.png>) `\(native)\\Makefile`
+            [key](<\(homeSlashed)/.ssh/key.txt>) [token](<\(homeSlashed)/AppData/token.txt>) [web](https://example.com/secret.txt)
+            """
+        let links = RemoteConversationFileNames.links(in: answer, harness: .claudeCode, folder: workspace)
+        let named = RemoteNamedFiles(links.compactMap { RemoteNamedFiles.path($0, folder: workspacePath, home: homePath) })
+        let scope = RemoteFileScope(folder: workspace, named: named)
+        for name in ["a.txt", "b c.txt", "d.png", "Makefile"] {
+            for path in [native + "\\" + name, slashed + "/" + name] {
+                XCTAssertEqual(try RemoteFileReader.read(path, offset: 0, in: scope, home: homePath).get().data, Data(name.utf8), path)
+            }
+        }
+        for path in [native + "\\secret.txt", native, homePath + "\\.ssh\\key.txt", homePath + "\\AppData\\token.txt"] {
+            XCTAssertNil(try? RemoteFileReader.read(path, offset: 0, in: scope, home: homePath).get(), path)
+        }
+        XCTAssertEqual(RemoteConversationFileNames.destinationPaths("D:notes.md"), [])
+        XCTAssertEqual(RemoteConversationFileNames.destinationPaths("mailto:dana@example.com"), [])
+    }
+
     func testOutputsThroughLinksSharesAndDriveRoots() throws {
         XCTAssertEqual(WindowsScopedFolder.child(#"\\?\D:\"#, "report.pdf"), #"\\?\D:\report.pdf"#)
         XCTAssertEqual(WindowsScopedFolder.child(#"\\?\C:\work"#, "a.txt"), #"\\?\C:\work\a.txt"#)

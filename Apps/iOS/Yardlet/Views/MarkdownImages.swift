@@ -39,6 +39,12 @@ enum MarkdownPictureTarget: Equatable, Sendable {
             return
         }
 
+        let decoded = trimmed.removingPercentEncoding ?? trimmed
+        if ConversationLinks.isOnADrive(decoded) {
+            self = Self.classifyLocalPath(decoded)
+            return
+        }
+
         let escaped = trimmed.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
         if let encoded = escaped.addingPercentEncoding(withAllowedCharacters: Self.linkCharacters),
            let url = URL(string: encoded),
@@ -64,7 +70,6 @@ enum MarkdownPictureTarget: Equatable, Sendable {
             }
         }
 
-        let decoded = trimmed.removingPercentEncoding ?? trimmed
         self = Self.classifyLocalPath(decoded)
     }
 
