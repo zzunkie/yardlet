@@ -120,9 +120,9 @@ final class ConversationTextSelection {
     }
 
     private func gotFocus(_ block: TextBlock?) {
-        focused = block
         watch?.dispose()
         watch = nil
+        focused = block
         guard let block, block.tag is ShownText else { return }
         watch = block.selectionChanged.addHandler { [weak self] _, _ in self?.nativeChanged() }
         if Self.isPressed, Self.isPointed(at: block) {
@@ -136,9 +136,9 @@ final class ConversationTextSelection {
     }
 
     private func lostFocus() {
-        focused = nil
         watch?.dispose()
         watch = nil
+        focused = nil
         if !isMenuOpen { draw(false) }
     }
 

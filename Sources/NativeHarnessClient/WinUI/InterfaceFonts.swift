@@ -46,13 +46,14 @@ final class InterfaceFonts {
     }
 
     func fill(_ flyout: Flyout, with content: UIElement) {
-        flyout.content = host(content)
+        let host = self.host(content)
+        flyout.content = host
         flyout.opening.addHandler { sender, _ in
             guard let host = (sender as? Flyout)?.content as? ContentControl else { return }
             InterfaceFonts.shared.give(to: host)
             InterfaceScale.shared.fit(host)
         }
-        (flyout.content as? ContentControl)?.sizeChanged.addHandler { sender, _ in
+        host.sizeChanged.addHandler { sender, _ in
             if let host = sender as? ContentControl { InterfaceScale.shared.fit(host) }
         }
     }

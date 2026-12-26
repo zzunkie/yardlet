@@ -661,7 +661,8 @@ final class SettingsGroup {
             guard let row = sender as? Grid, let change, change.newSize.width != change.previousSize.width else { return }
             placeControl(of: row, spacing: spacing, leastWords: leastWords)
         }
-        (row.children.getAt(1) as? FrameworkElement)?.sizeChanged.addHandler { sender, _ in
+        guard let control = row.children.getAt(1) as? FrameworkElement else { return }
+        control.sizeChanged.addHandler { sender, _ in
             guard let row = (sender as? FrameworkElement)?.parent as? Grid else { return }
             placeControl(of: row, spacing: spacing, leastWords: leastWords)
         }

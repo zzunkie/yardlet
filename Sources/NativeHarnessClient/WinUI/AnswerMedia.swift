@@ -119,9 +119,11 @@ final class AnswerMediaPlayer {
         if let playing = Self.playing { try? playing.element.mediaPlayer?.pause() }
         Self.playing = self
         element.source = source
-        element.mediaPlayer?.mediaFailed.addHandler { @Sendable [weak self] _, _ in
-            let player = self
-            Task { @MainActor in player?.end(hasFailed: true) }
+        if let opened = element.mediaPlayer {
+            opened.mediaFailed.addHandler { @Sendable [weak self] _, _ in
+                let player = self
+                Task { @MainActor in player?.end(hasFailed: true) }
+            }
         }
         QAEventLog.shared.write("answer media: playing \(QAEventLog.masked(url.lastPathComponent))")
     }

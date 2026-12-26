@@ -90,7 +90,7 @@ extension UIElement {
         _ = try? focus(state)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(200))
-            still.dispose()
+            withExtendedLifetime(self) { still.dispose() }
         }
     }
 }

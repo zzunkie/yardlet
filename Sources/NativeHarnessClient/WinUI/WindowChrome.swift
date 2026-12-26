@@ -153,7 +153,8 @@ final class WindowChrome {
         window.closed.addHandler { [weak self] _, _ in self?.isClosed = true }
         root.layoutUpdated.addHandler { [weak self] _, _ in self?.placeRegions() }
         root.loaded.addHandler { [weak self] sender, _ in
-            (sender as? UIElement)?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
+            guard let host = (sender as? UIElement)?.xamlRoot else { return }
+            host.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
         }
         WindowsTheme.follow(scaled.view)
         followTheme(of: root)

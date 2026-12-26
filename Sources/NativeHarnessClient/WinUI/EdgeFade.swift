@@ -57,8 +57,10 @@ enum EdgeFade {
         })
         scroller.viewChanged.addHandler { sender, _ in lines.fit(sender as? ScrollViewer) }
         scroller.sizeChanged.addHandler { sender, _ in lines.fit(sender as? ScrollViewer) }
-        (scroller.content as? FrameworkElement)?.sizeChanged.addHandler { sender, _ in
-            lines.fit((sender as? FrameworkElement)?.parent as? ScrollViewer)
+        if let content = scroller.content as? FrameworkElement {
+            content.sizeChanged.addHandler { sender, _ in
+                lines.fit((sender as? FrameworkElement)?.parent as? ScrollViewer)
+            }
         }
         return area
     }

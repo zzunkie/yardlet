@@ -75,10 +75,12 @@ final class BrowserWindow {
         window.content = scaled.view
         WindowsTheme.follow(scaled.view)
         window.followTitleBarTheme(of: root)
-        window.appWindow.closing.addHandler { [weak self] _, args in
-            guard let self, !isEnded else { return }
-            args?.cancel = true
-            Task { @MainActor in self.dock() }
+        if let appWindow = window.appWindow {
+            appWindow.closing.addHandler { [weak self] _, args in
+                guard let self, !isEnded else { return }
+                args?.cancel = true
+                Task { @MainActor in self.dock() }
+            }
         }
         window.closed.addHandler { [weak self] _, _ in
             guard let self else { return }
