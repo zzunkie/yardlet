@@ -32,6 +32,40 @@ private struct StillMailbox: MailAccountTransport {
     }
 }
 
+private actor ShakyMailbox: MailAccountTransport {
+    private let listed: [MailFolder]
+    private let threads: [MailThreadSummary]
+    private var isOffline = false
+
+    init(listed: [MailFolder], threads: [MailThreadSummary]) {
+        self.listed = listed
+        self.threads = threads
+    }
+
+    func goOffline(_ offline: Bool) { isOffline = offline }
+
+    private func page(_ token: String?) throws -> MailPage {
+        if isOffline { throw MailFailure(kind: .unavailable, message: "No connection.") }
+        return MailPage(threads: token == nil ? Array(threads.prefix(1)) : Array(threads.dropFirst()),
+                        nextPageToken: token == nil ? "2" : nil)
+    }
+
+    func folders() async throws -> [MailFolder] { listed }
+    func inbox(pageToken: String?) async throws -> MailPage { try page(pageToken) }
+    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { try page(pageToken) }
+    func search(_ query: String, pageToken: String?) async throws -> MailPage { try page(pageToken) }
+    func thread(_ threadID: String) async throws -> MailThread { throw OAuthAPISession.Failure.signInRequired }
+    func change(_ threadID: String, _ change: MailThreadChange) async throws {}
+    func saveDraft(_ composition: MailComposition) async throws -> String { "draft" }
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft { MailSentDraft(draftKept: false) }
+    func discardDraft(_ draftID: String) async throws {}
+    func draftID(forMessage messageID: String) async throws -> String { messageID }
+    func changeCursor() async throws -> String { "1" }
+    func changes(since cursor: String) async throws -> MailChanges {
+        MailChanges(cursor: cursor, changed: false, arrivedThreadIDs: [])
+    }
+}
+
 private actor WritingMailbox: MailAccountTransport {
     private(set) var drafts: [String: MailComposition] = [:]
     private(set) var sent: [String] = []
@@ -87,8 +121,8 @@ final class WindowsMailboxTests: XCTestCase {
         MailFolder(id: "Projects/Shop", name: "Shop", role: .label, unreadCount: nil, depth: 1),
     ]
 
-    private func thread(_ id: String, senders: [MailAddress] = [], minutesAgo: Double = 1) -> MailThreadSummary {
-        MailThreadSummary(id: MailThreadKey(accountID: first.id, threadID: id), subject: id, senders: senders, snippet: "",
+    private func thread(_ id: String, senders: [MailAddress] = [], minutesAgo: Double = 1, of account: MailAccount? = nil) -> MailThreadSummary {
+        MailThreadSummary(id: MailThreadKey(accountID: (account ?? first).id, threadID: id), subject: id, senders: senders, snippet: "",
                           date: Date(timeIntervalSince1970: 1_790_000_000 - minutesAgo * 60), messageCount: 1, isUnread: true,
                           isStarred: false, hasAttachments: false, hasDraft: false)
     }
@@ -181,6 +215,76 @@ final class WindowsMailboxTests: XCTestCase {
         let center = await center([(first, StillMailbox(failure: failure))])
         XCTAssertTrue(MailFolderLine.lines(in: center, window: MailWindowState())
             .contains(.failure(first, "The server did not answer.")))
+    }
+
+    func testAFolderThatCannotBeReadSaysWhyUntilItCan() async {
+        let mailbox = ShakyMailbox(listed: folders, threads: [thread("one"), thread("two", minutesAgo: 2)])
+        let center = await center([(first, mailbox)])
+        let window = MailWindowState(), junk = MailboxSelection.folder(accountID: first.id, folderID: "Junk")
+        window.mailbox = junk
+        await mailbox.goOffline(true)
+        await center.load(junk)
+        XCTAssertEqual(MailListText.failure(in: center, window: window), "No connection.")
+        XCTAssertNil(MailListText.empty(in: center, window: window))
+        await mailbox.goOffline(false)
+        await center.load(junk)
+        XCTAssertNil(MailListText.failure(in: center, window: window))
+        for selection in [junk, .allInboxes] {
+            window.mailbox = selection
+            await mailbox.goOffline(true)
+            await center.loadMore(selection)
+            XCTAssertEqual(MailListText.ending(in: center, window: window), "No connection.")
+            XCTAssertFalse(center.hasMore(selection))
+            await mailbox.goOffline(false)
+            await center.load(selection)
+            XCTAssertTrue(center.hasMore(selection))
+            await center.loadMore(selection)
+            XCTAssertNil(MailListText.ending(in: center, window: window))
+            XCTAssertEqual(center.threads(for: selection).map(\.subject), ["one", "two"])
+        }
+    }
+
+    func testOneAccountThatFailsDoesNotStopTheOthersOlderMail() async {
+        let away = ShakyMailbox(listed: folders, threads: [thread("one"), thread("lost", minutesAgo: 2)])
+        let answering = ShakyMailbox(listed: folders, threads: [thread("three", minutesAgo: 3, of: second),
+                                                                thread("four", minutesAgo: 4, of: second)])
+        let center = await center([(first, away), (second, answering)]), window = MailWindowState()
+        await away.goOffline(true)
+        await answering.goOffline(true)
+        await center.loadMore(.allInboxes)
+        XCTAssertFalse(center.hasMore(.allInboxes))
+        XCTAssertEqual(MailListText.ending(in: center, window: window), "No connection.")
+        await answering.goOffline(false)
+        await center.load(.folder(accountID: second.id, folderID: "INBOX"))
+        XCTAssertTrue(center.hasMore(.allInboxes))
+        await center.loadMore(.allInboxes)
+        XCTAssertEqual(center.threads.map(\.subject), ["one", "three", "four"])
+        XCTAssertEqual(MailListText.ending(in: center, window: window), "\(first.shortName): No connection.")
+        XCTAssertFalse(center.hasMore(.allInboxes))
+        await away.goOffline(false)
+        await center.load(.allInboxes)
+        await center.loadMore(.allInboxes)
+        XCTAssertNil(MailListText.ending(in: center, window: window))
+        XCTAssertEqual(center.threads.map(\.subject), ["one", "lost", "three", "four"])
+    }
+
+    func testASearchThatFailsNamesTheAccountAndKeepsWhatWasFound() async throws {
+        let mailbox = ShakyMailbox(listed: folders, threads: [thread("one")])
+        let center = await center([(first, StillMailbox(listed: folders)), (second, mailbox)])
+        await mailbox.goOffline(true)
+        let window = MailWindowState()
+        window.searchText = "one"
+        window.runSearch(in: center)
+        for _ in 0..<200 where window.isSearching { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(MailListText.failure(in: center, window: window), "\(second.shortName): No connection.")
+        window.clearSearch()
+        XCTAssertNil(MailListText.failure(in: center, window: window))
+    }
+
+    func testAnAccountThatWantsASignInSaysSo() {
+        let failure = MailboxCenter.failure(OAuthAPISession.Failure.signInRequired)
+        XCTAssertEqual(failure.kind, .signInRequired)
+        XCTAssertEqual(failure.message, L10n.string("Sign in to this account again in Settings › Connectors."))
     }
 
     func testTheListSaysWhatItHolds() async {

@@ -10,7 +10,7 @@ final class WindowsFeedbackTests: XCTestCase {
     private func client(answering status: Int, _ posted: @escaping @Sendable (URLRequest) -> Void = { _ in }) -> PrivateFeedbackClient {
         PrivateFeedbackClient(endpoint: URL(string: "https://relay.example.test/v1/feedback")) { request in
             posted(request)
-            return (Data(), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            return (Data(#"{"status":"accepted"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
         }
     }
 
@@ -45,6 +45,17 @@ final class WindowsFeedbackTests: XCTestCase {
         await accepted.send()
         XCTAssertEqual(accepted.state, .sent)
         XCTAssertTrue(accepted.mayClose())
+    }
+
+    func testAWebPageIsNoReceipt() async {
+        let form = PrivateFeedbackForm(context: .feedback(surface: .home), client: PrivateFeedbackClient(
+            endpoint: URL(string: "https://relay.example.test/v1/feedback")) { request in
+                (Data("<html>Sign in</html>".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            })
+        form.message = "Hi"
+        await form.send()
+        XCTAssertEqual(form.state, .failed(L10n.string("The note could not be sent. Check your connection and try again.")))
+        XCTAssertTrue(form.canSend)
     }
 
     func testABuildWithoutARelaySaysThatItCannotSend() async {

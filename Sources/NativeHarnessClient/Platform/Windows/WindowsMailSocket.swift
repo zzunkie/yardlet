@@ -158,7 +158,19 @@ final class WindowsMailSocket: MailSocket, @unchecked Sendable {
     }
 
     private static func words(_ code: HRESULT) -> String {
+        switch code {
+        case result(WSAHOST_NOT_FOUND), result(WSANO_DATA), result(WSATRY_AGAIN), result(WSAENETUNREACH), result(WSAENETDOWN):
+            return L10n.string("The server couldn't be found. Check your internet connection.")
+        case result(WSAECONNREFUSED), result(WSAEHOSTUNREACH): return L10n.string("Couldn't connect to the server.")
+        default: break
+        }
         let code = DWORD(bitPattern: code)
-        return WindowsErrorWords.of(code) ?? "0x" + String(code, radix: 16)
+        switch code {
+        case 0x800B_0101, 0x8009_0328:
+            return L10n.string("The server's certificate has expired, or the date and time of this PC are wrong.")
+        case 0x800B_0100...0x800B_01FF, 0x8009_0300...0x8009_03FF, 0x8009_2000...0x8009_20FF:
+            return L10n.string("A secure connection to the server couldn't be made.")
+        default: return L10n.format("The connection failed: %@", WindowsErrorWords.of(code) ?? "0x" + String(code, radix: 16))
+        }
     }
 }

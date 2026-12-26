@@ -154,6 +154,11 @@ struct PrivateFeedbackClient: Sendable {
         return url
     }
 
+    private static func isReceipt(_ data: Data) -> Bool {
+        struct Receipt: Decodable { var status: String }
+        return (try? JSONDecoder().decode(Receipt.self, from: data))?.status == "accepted"
+    }
+
     func send(_ submission: PrivateFeedbackSubmission) async -> Outcome {
         guard let endpoint else { return .failed(L10n.string("This build of Yardlet cannot send feedback.")) }
         guard let body = try? JSONEncoder().encode(submission) else {
@@ -164,9 +169,10 @@ struct PrivateFeedbackClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         do {
-            let (_, response) = try await post(request)
+            let (data, response) = try await post(request)
             switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
-            case 200..<300: return .accepted
+            case 200..<300 where Self.isReceipt(data): return .accepted
+            case 200..<300: return .failed(L10n.string("The note could not be sent. Check your connection and try again."))
             case 429: return .failed(L10n.string("Too many notes were sent just now. Try again in a minute."))
             case 400, 413, 415: return .failed(L10n.string("The note could not be read. Shorten it and try again."))
             default: return .failed(L10n.string("The note could not be sent. Try again later."))

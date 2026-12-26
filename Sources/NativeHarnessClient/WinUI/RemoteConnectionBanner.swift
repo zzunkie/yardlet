@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import UWP
 import WinUI
+import YardletRemote
 
 @MainActor
 final class RemoteConnectionBanner {
@@ -66,7 +67,7 @@ final class RemoteConnectionBanner {
         generation += 1
         let current = generation
         let (connection, reason) = withObservationTracking {
-            (model.connection, model.closingReason)
+            (model.connection, model.closingReason ?? model.connectionFailure)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -92,6 +93,7 @@ final class RemoteConnectionBanner {
             switch reason {
             case "disabled": return L10n.format("%@ turned off remote connections.", host)
             case "quitting": return L10n.format("Yardlet on %@ quit.", host)
+            case RemoteRelayClient.proxyWantsSignIn: return RemoteHostDirectory.PairingFailure.proxyWantsSignIn(host).message
             default: return L10n.format("Can't reach %@. It may be off or asleep.", host)
             }
         case .removed:

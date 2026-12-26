@@ -83,7 +83,9 @@ final class WindowsFileSaveTests: XCTestCase {
         }
         mark(FILE_ATTRIBUTE_READONLY)
         defer { mark(FILE_ATTRIBUTE_NORMAL) }
-        XCTAssertEqual(failure { try save("문서/a.txt", "two", over: "one") }, .notWritable)
+        XCTAssertThrowsError(try save("문서/a.txt", "two", over: "one")) {
+            XCTAssertEqual($0.localizedDescription, WindowsFileOpening.readOnly("a.txt").localizedDescription)
+        }
         XCTAssertEqual(try Data(contentsOf: file), Data("one".utf8))
         XCTAssertEqual(try names, ["a.txt"])
     }
@@ -107,7 +109,8 @@ final class WindowsFileSaveTests: XCTestCase {
 
     func testOnlyAFileOfTheFolderIsSaved() throws {
         try Data("one".utf8).write(to: root.appending(path: "문서/a.txt"))
-        for path in ["", "문서", "문서/", "문서/gone.txt", "없음/a.txt", "문서/a.txt:stream", "문서/a.txt.", "문서/a.txt ", "문서/NUL",
+        for path in ["문서", "문서/", "문서/gone.txt"] { XCTAssertThrowsError(try save(path, "two", over: "one"), path) }
+        for path in ["", "없음/a.txt", "문서/a.txt:stream", "문서/a.txt.", "문서/a.txt ", "문서/NUL",
                      root.appending(path: "문서/a.txt").nativePath] {
             XCTAssertEqual(failure { try save(path, "two", over: "one") }, .notWritable, path)
         }

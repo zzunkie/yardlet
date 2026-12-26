@@ -1,6 +1,7 @@
 import Foundation
 import WinSDK
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 final class WindowsScopedFilesTests: XCTestCase {
@@ -191,6 +192,13 @@ final class WindowsScopedFilesTests: XCTestCase {
         XCTAssertEqual(try accessList(file), ownList)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: sources.path(percentEncoded: false))),
                        ["App.swift", "Link.swift"])
+    }
+
+    func testOnlyAReparsePointThatLeadsElsewhereIsALink() {
+        let reparse = DWORD(FILE_ATTRIBUTE_REPARSE_POINT) | DWORD(FILE_ATTRIBUTE_ARCHIVE)
+        for tag: DWORD in [0xA000_0003, 0xA000_000C, 0xA000_001D] { XCTAssertTrue(WindowsScopedFolder.isLink(reparse, tag: tag)) }
+        for tag: DWORD in [0x9000_001A, 0x9000_601A, 0x8000_0013] { XCTAssertFalse(WindowsScopedFolder.isLink(reparse, tag: tag)) }
+        XCTAssertFalse(WindowsScopedFolder.isLink(DWORD(FILE_ATTRIBUTE_ARCHIVE), tag: 0xA000_0003))
     }
 
     func testASaveWhileAnotherProgramHasTheFileOpen() throws {

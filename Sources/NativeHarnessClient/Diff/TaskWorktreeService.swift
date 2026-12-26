@@ -391,6 +391,7 @@ actor TaskWorktreeService {
     }
 
     private func message(of output: Output) -> String {
+        if let words = GitLeftLock.words(in: output.errorText) { return words }
         let lines = output.errorText
             .split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -441,6 +442,9 @@ actor TaskWorktreeService {
         do {
             exit = try ProcessExit(running: process)
         } catch {
+            guard DiskLook.holdsFolder(directory) else {
+                throw TaskWorktreeError.gitFailed(UnreachableFolder(folder: directory).localizedDescription)
+            }
             let isMissing = GitExecutableLocator.isMissing(executableURL)
             throw TaskWorktreeError.gitFailed(isMissing ? HostWords.gitMissing : error.localizedDescription)
         }

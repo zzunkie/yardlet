@@ -97,8 +97,8 @@ final class CalendarListRail {
                           row: .calendar(calendar, color: CalendarParts.color(calendar.color), isOn: center.isShown(calendar)))
                 }
             }
-            if let failure = center.failures[account.id] {
-                entries.append(Entry(id: "failure " + account.id.uuidString, row: .failure(failure.message)))
+            if let failure = center.failure(of: account.id) {
+                entries.append(Entry(id: "failure " + account.id.uuidString, row: .failure(failure)))
             }
             return entries
         }

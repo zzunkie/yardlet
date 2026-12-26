@@ -129,8 +129,10 @@ enum WorkspaceFileError: LocalizedError {
         let failure = error as NSError
         if failure.domain == NSCocoaErrorDomain {
             let isMissing = [CocoaError.fileReadNoSuchFile, .fileNoSuchFile].contains { $0.rawValue == failure.code }
-            return isMissing ? L10n.string("This file doesn't exist.")
-                : L10n.string("This file can't be read now. Another program may have it open.")
+            if isMissing { return L10n.string("This file doesn't exist.") }
+            if failure.userInfo[NSUnderlyingErrorKey] == nil {
+                return L10n.string("This file can't be read now. Another program may have it open.")
+            }
         }
         #endif
         return error.localizedDescription
@@ -315,13 +317,20 @@ enum WorkspaceFileService {
             let verified = try WorkspaceFileLocation.resolve(url, in: root)
             guard verified.relativePath == location.relativePath else { throw WorkspaceFileError.outsideWorkspace }
         }
+        #if os(Windows)
+        let folder = location.isOutsideWorkspace ? nil : workspace
+        let content = try WindowsFileOpening.read(url, inside: folder) { $0 > wholeTextBytes ? partialBytes : wholeTextBytes + 1 }
+        let size = content.size
+        var data = content.data
+        #else
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard values.isRegularFile == true else { throw WorkspaceFileError.notAFile }
-        let handle = try FileHandle(forReadingFrom: url)
+        let handle = try FileHandle(forReadingFrom: url), size = values.fileSize ?? 0
         defer { try? handle.close() }
-        var data = try handle.read(upToCount: (values.fileSize ?? 0) > wholeTextBytes ? partialBytes : wholeTextBytes + 1) ?? Data()
+        var data = try handle.read(upToCount: size > wholeTextBytes ? partialBytes : wholeTextBytes + 1) ?? Data()
+        #endif
         try Task.checkCancellation()
-        let isPartial = (values.fileSize ?? 0) > wholeTextBytes || data.count > wholeTextBytes
+        let isPartial = size > wholeTextBytes || data.count > wholeTextBytes
         let encoding: WorkspaceFileEncoding = data.starts(with: [0xff, 0xfe]) ? .utf16LittleEndian
             : data.starts(with: [0xfe, 0xff]) ? .utf16BigEndian : .utf8
         let isBinary = encoding == .utf8 && data.withUnsafeBytes { bytes in
@@ -381,8 +390,13 @@ enum WorkspaceFileService {
         let file = root.appending(path: path).standardizedFileURL
         let verified = try WorkspaceFileLocation.resolve(file, in: root)
         guard verified.relativePath == path, file.resolvingSymlinksInPath() == file else { throw WorkspaceFileError.outsideWorkspace }
+        #if os(Windows)
+        try WindowsFileOpening.checkIsFile(file)
+        guard FileManager.default.isWritableFile(atPath: file.path) else { throw WindowsFileOpening.refusal(toChange: file) }
+        #else
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw WorkspaceFileError.notAFile }
+        #endif
         guard FileManager.default.isWritableFile(atPath: file.path), let data = encoding.data(text) else { throw WorkspaceFileError.notWritable }
         guard data.count <= editableBytes else { throw WorkspaceFileError.tooLarge }
         try WorkspaceFileReplacement.replace(path: path, in: root, with: data, expectedDigest: expectedDigest,

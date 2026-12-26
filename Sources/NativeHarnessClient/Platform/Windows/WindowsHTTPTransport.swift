@@ -84,6 +84,9 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
     }
 
     static func failure(_ code: DWORD, certificateFaults: DWORD = 0) -> URLError {
+        if [12166, 12167, 12178, 12180].contains(code) {
+            return URLError(.cannotConnectToHost, userInfo: [NSLocalizedDescriptionKey: ProxySignIn.settingsWords])
+        }
         let kind: URLError.Code = switch code {
         case 12002: .timedOut
         case 12005: .badURL

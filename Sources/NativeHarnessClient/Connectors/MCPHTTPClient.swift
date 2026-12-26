@@ -139,14 +139,17 @@ enum MCPHTTPError: Error, Equatable, LocalizedError {
     case http(status: Int, body: String)
     case rpc(code: Int64, message: String)
     case invalidResponse(String)
+    case webPage
     case sessionExpired
 
     var errorDescription: String? {
         switch self {
         case .unauthorized: L10n.string("The server asked for a new sign-in.")
-        case .http(let status, let body): body.isEmpty ? "HTTP \(status)" : "HTTP \(status): \(body)"
+        case .http(let status, let body): body.isEmpty ? ConnectionWords.status(status) : "HTTP \(status): \(body)"
         case .rpc(_, let message): message
         case .invalidResponse(let detail): L10n.format("The server sent a reply Yardlet could not read (%@).", detail)
+        case .webPage:
+            L10n.string("The server answered with a web page. Check the address, and whether this network wants a sign-in in the browser.")
         case .sessionExpired: L10n.string("The server ended the session.")
         }
     }
@@ -344,7 +347,7 @@ actor MCPHTTPClient {
             messages = eventStreamMessages(data)
         } else {
             guard let message = try? JSONDecoder().decode(ToolJSON.self, from: data) else {
-                throw MCPHTTPError.invalidResponse("not JSON")
+                throw ConnectionWords.isWebPage(data) ? MCPHTTPError.webPage : MCPHTTPError.invalidResponse("not JSON")
             }
             messages = message.arrayValue ?? [message]
         }
@@ -378,6 +381,7 @@ actor MCPHTTPClient {
     }
 
     static func excerpt(_ data: Data) -> String {
+        guard !ConnectionWords.isWebPage(data) else { return "" }
         let text = String(decoding: data.prefix(400), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return text.replacingOccurrences(of: "\n", with: " ")
     }

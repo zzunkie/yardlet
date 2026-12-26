@@ -1,6 +1,7 @@
 import Foundation
 #if os(Windows)
 import WinSDK
+import YardletRemote
 #endif
 
 struct WalkedItem {
@@ -58,7 +59,7 @@ final class FolderWalk {
             }
             guard name != ".", name != ".." else { continue }
             let isFolder = found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
-            let isLink = found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 && found.dwReserved0 & 0x2000_0000 != 0
+            let isLink = WindowsScopedFolder.isLink(found.dwFileAttributes, tag: found.dwReserved0)
             items.append(WalkedItem(url: folder.appending(path: name, directoryHint: isFolder ? .isDirectory : .notDirectory),
                                     isFolder: isFolder, isFile: !isFolder && !isLink, isLink: isLink))
         } while FindNextFileW(search, &found)

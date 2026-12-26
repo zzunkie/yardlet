@@ -4,8 +4,10 @@ import FoundationNetworking
 #endif
 
 actor OAuthAPISession {
-    enum Failure: Error, Equatable {
+    enum Failure: Error, Equatable, LocalizedError {
         case signInRequired
+
+        var errorDescription: String? { L10n.string("Sign in to this account again in Settings › Connectors.") }
     }
 
     private let id: UUID

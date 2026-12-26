@@ -2,7 +2,9 @@ import Foundation
 
 enum WindowsInstallConsole {
     static func open(_ option: CLIInstallOption) throws -> WindowsSignInConsole {
-        guard let shell = CLIInstallCatalog.localTool(named: "powershell") else { throw CocoaError(.fileNoSuchFile) }
+        guard let shell = CLIInstallCatalog.localTool(named: "powershell") else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "powershell.exe"])
+        }
         return try WindowsSignInConsole.open(AccountInteractiveCommand(
             executableURL: shell, arguments: CLIInstallRecipe.powerShellArguments(script(for: option)), initialInput: nil,
             operation: .install, interaction: .terminalRequired))

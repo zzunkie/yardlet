@@ -271,7 +271,8 @@ final class TaskTerminalPanel {
         return Drawing(
             tabs: sessions.map { session in
                 Drawing.Tab(id: session.id, title: titles[ObjectIdentifier(session)] ?? TerminalTabTitle.defaultTitle(of: session),
-                            status: session.actionError ?? session.hostStatus
+                            status: session.startFailure.map { _ in L10n.string("The terminal couldn't start.") }
+                                ?? session.actionError ?? session.hostStatus
                                 ?? (session.isRunning || !session.hasShell ? nil : session.statusText),
                             hasFailed: session.actionError != nil || session.terminationSignal != nil
                                 || session.exitCode.map { $0 != 0 } ?? false)
