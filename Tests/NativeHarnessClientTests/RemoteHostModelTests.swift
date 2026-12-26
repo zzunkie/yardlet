@@ -188,7 +188,9 @@ final class RemoteHostModelTests: XCTestCase {
         }
         XCTAssertNil(abandoned)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            client.requestInOrder(.ping) { _ in continuation.resume() }
+            client.requestInOrder(.terminalStatus(taskID: task.id.uuidString, terminalID: "none")) { _ in
+                continuation.resume()
+            }
         }
         try await waitUntil { bridge.terminals.sessions.isEmpty }
         let pane = RemoteTerminalPane(model: client, taskID: task.id.uuidString, isInSidePanel: true, onClose: {})
