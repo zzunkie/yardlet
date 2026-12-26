@@ -53,10 +53,12 @@ final class ComposerSendKeys {
         var keys: SendShortcut
         var followUp: FollowUpMode
         var symbols: [String]
+        var suggests: Bool
 
         static func current(in defaults: UserDefaults = .yardlet) -> Self {
             let keys = SendShortcut.current(in: defaults)
-            return Self(keys: keys, followUp: .current(in: defaults), symbols: [keys.sendSymbol, keys.alternateSymbol])
+            return Self(keys: keys, followUp: .current(in: defaults), symbols: [keys.sendSymbol, keys.alternateSymbol],
+                        suggests: NextMessageSuggestionPreference.isOn(in: defaults))
         }
     }
 
@@ -100,6 +102,7 @@ enum ComposerKeys {
 
     static func prepare(_ field: TextBox, isMarkdown: @escaping @MainActor () -> Bool = { true },
                         list: (@MainActor (ComposerListKey) -> Bool)? = nil,
+                        suggestion: (@MainActor () -> Bool)? = nil,
                         send: @escaping @MainActor () -> Void,
                         alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil) {
         field.textWrapping = .wrap
@@ -156,7 +159,10 @@ enum ComposerKeys {
                 args.handled = true
                 insertLine(in: field)
             case nil:
-                if markdown.take(chord, in: field) { args.handled = true }
+                let takes = suggestion != nil && ComposerSuggestionKey.takes(
+                    chord, text: field.text, isHeld: args.keyStatus.wasKeyDown, isComposing: markdown.isComposing,
+                    table: WindowsShortcutPreferences.shared.table)
+                if (takes && suggestion?() == true) || markdown.take(chord, in: field) { args.handled = true }
             }
         }
     }
@@ -166,7 +172,11 @@ enum ComposerKeys {
     }
 
     static func tell(_ field: TextBox, sending words: String, with keys: SendShortcut) {
-        tell(field, keys.sendKeyName.isEmpty ? "" : L10n.format(words, keys.sendKeyName))
+        tell(field, hint(sending: words, with: keys))
+    }
+
+    static func hint(sending words: String, with keys: SendShortcut) -> String {
+        keys.sendKeyName.isEmpty ? "" : L10n.format(words, keys.sendKeyName)
     }
 
     private static func insertLine(in field: TextBox) {

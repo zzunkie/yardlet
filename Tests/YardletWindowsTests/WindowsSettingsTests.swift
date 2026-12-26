@@ -19,8 +19,8 @@ final class WindowsSettingsTests: XCTestCase {
     func testGeneralShowsTheTaskSettingsWindowsFollows() {
         let context = YardletSettingsContext(defaults: defaults)
         XCTAssertEqual(GeneralSettings.taskSettings(in: context).map(\.id), [
-            "send_shortcut", "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "auto_fix_failing_ci",
-            "show_task_servers", "continue_after_restart", "keep_screen_unlocked"
+            "send_shortcut", "follow_up_behavior", "next_message_suggestions", "claude_code_context_limit", "idle_compaction",
+            "auto_fix_failing_ci", "show_task_servers", "continue_after_restart", "keep_screen_unlocked"
         ])
     }
 
@@ -80,7 +80,7 @@ final class WindowsSettingsTests: XCTestCase {
         ] {
             XCTAssertEqual(first(query), expected, query)
         }
-        for query in ["notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
+        for query in ["notification sound", "MCP code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
     }
 
     func testSettingsSearchListsSettingsFirstAndAFewCommandsAfterThem() {

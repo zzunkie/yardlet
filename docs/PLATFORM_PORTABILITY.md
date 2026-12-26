@@ -791,14 +791,16 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   to its row and tints it for two seconds; Windows' Animation effects setting off leaves out the scroll and the fade.
   Up and Down move through the results, or the sections while the search is empty, and Escape clears it.
 - **Task settings.** Settings › General › Tasks draws its rows from `YardletSettingCatalog`, as the Mac's does
-  (`WinUI/CatalogSettingRows.swift`): the send shortcut, messages sent while a task works, the context limit for Claude
-  Code tasks, idle compaction, whether a new pull request offers to fix its failing checks, whether the servers a task
-  starts are shown, continuing after a restart, and keeping the screen unlocked. The terminal's rows stand below them
+  (`WinUI/CatalogSettingRows.swift`): the send shortcut, messages sent while a task works, next message
+  suggestions, the context limit for Claude Code tasks, idle compaction, whether a new pull request offers to fix its
+  failing checks, whether the servers a task starts are shown, continuing after a restart, and keeping the screen unlocked. The terminal's rows stand below them
   in a group of their own. `YardletSettingCatalog.withoutEffectHere`
   names the settings nothing in the Windows app follows yet; they have no value there, so Settings, the agents'
-  `list_settings` and a paired phone leave them out. A setting leaves that list with the feature it belongs to. Next
-  message suggestions is off at first and has no row, since the Windows message box shows none; a paired phone, which
-  does, can turn it on.
+  `list_settings` and a paired phone leave them out. A setting leaves that list with the feature it belongs to.
+- **Next message suggestions.** The empty message box of a task, and of a paired computer's task, shows the suggestion
+  in place of its placeholder (`WinUI/ComposerSuggestion.swift`), on two lines at most. Tab or Right puts it in the box
+  with the caret at its end; neither sends it. The rules are the Mac's (`TaskComposerDraft.shownNextMessageSuggestion`).
+  A screen reader hears the box by its usual name, with the suggestion and its key as the help text.
 - **No console windows.** The release app is a windowed program with no console, and Foundation's `Process` passes
   `CreateProcessW` no `CREATE_NO_WINDOW` (confirmed in its source), so each console program the app started, a
   harness's node or Git, opened a console window of its own, in Windows Terminal where that is the default terminal

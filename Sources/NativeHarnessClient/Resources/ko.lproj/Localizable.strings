@@ -2416,6 +2416,8 @@
 "Project Yardlet instructions" = "프로젝트 Yardlet 지침";
 "Added after the global Yardlet instructions in this project's tasks. Turned off here, its tasks receive neither." = "이 프로젝트의 작업에는 전역 Yardlet 지침 뒤에 붙습니다. 여기서 끄면 둘 다 보내지 않습니다.";
 "Next message suggestions" = "다음 메시지 추천";
+"Suggested message: %@" = "추천 메시지: %@";
+"Press %1$@ to use the suggested message: %2$@" = "%1$@ 키를 누르면 추천 메시지를 입력합니다: %2$@";
 "Shows a suggested next message in the empty message box after a reply. Each one takes one more model request." = "응답이 끝나면 빈 입력창에 다음 메시지를 추천합니다. 추천마다 모델 요청이 한 번 더 듭니다.";
 "Codex tasks follow it from their next reply, Claude Code tasks from their next start or resume" = "Codex 작업은 다음 응답부터, Claude Code 작업은 다음에 시작하거나 다시 열 때부터 따릅니다";
 "Context limit for Claude Code tasks" = "Claude Code 작업의 컨텍스트 한도";

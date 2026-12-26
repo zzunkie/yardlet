@@ -264,6 +264,7 @@ final class ComposerCard {
     private let metrics: Metrics
     private let shellBadge = Border()
     private(set) var isShellMode = false
+    var prompt: ComposerPrompt?
     private var topHasKeyboard = false
     private static let shellFontSize: Double = 13
     var emphasis = Emphasis.alone {
@@ -374,6 +375,7 @@ final class ComposerCard {
         }
         frame.child = grid
 
+        field.loaded.addHandler { [weak self] _, _ in self?.cutSuggestion() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showFocus(true) }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showFocus(false) }
     }

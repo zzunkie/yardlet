@@ -32,7 +32,7 @@ final class ComposerMarkdownKeys {
     private static weak var typing: ComposerMarkdownKeys?
 
     private let isOn: @MainActor () -> Bool
-    private var isComposing = false
+    private(set) var isComposing = false
     private var continuesTypedLine = false
 
     init(isOn: @escaping @MainActor () -> Bool) {

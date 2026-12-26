@@ -106,7 +106,8 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     case splitRight, splitDown, closePane, maximizePane, focusLeft, focusRight, focusUp, focusDown
     case conversationFind, nextResult, previousResult, surfaceChat, surfaceReview, surfaceTerminal, surfaceBrowser
     case actualSize, zoomIn, zoomOut
-    case composerSend, composerAlternate, composerNewline, complete, previousSuggestion, nextSuggestion, leaveBash
+    case composerSend, composerAlternate, composerNewline, acceptSuggestion, complete, previousSuggestion, nextSuggestion
+    case leaveBash
     case attachSelection
     case browserNew, browserClose, browserReopen, browserNext, browserPrevious, browserFind, browserFindNext
     case browserFindPrevious, browserAddress, browserReload, browserHardReload, browserBack, browserForward
@@ -149,8 +150,8 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         .conversationFind, .nextResult, .previousResult, .surfaceChat, .surfaceReview, .surfaceTerminal, .surfaceBrowser,
         .actualSize, .zoomIn, .zoomOut
     ] + (1...9).map { .pinnedRow($0) } + [
-        .composerSend, .composerAlternate, .composerNewline, .complete, .previousSuggestion, .nextSuggestion, .leaveBash,
-        .attachSelection,
+        .composerSend, .composerAlternate, .composerNewline, .acceptSuggestion, .complete, .previousSuggestion, .nextSuggestion,
+        .leaveBash, .attachSelection,
         .browserNew, .browserClose, .browserReopen, .browserNext, .browserPrevious, .browserFind, .browserFindNext,
         .browserFindPrevious, .browserAddress, .browserReload, .browserHardReload, .browserBack, .browserForward,
         .browserZoomIn, .browserZoomOut, .browserReset, .browserPrint, .browserDevTools
@@ -232,6 +233,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .composerSend: .init(.composer, "Send or allow once", Chord(Chord.enter))
         case .composerAlternate: .init(.composer, "Send alternate follow-up", Chord(Chord.enter, control: true))
         case .composerNewline: .init(.composer, "Insert newline", Chord(Chord.enter, shift: true))
+        case .acceptSuggestion: .init(.composer, "Accept suggestion", Chord(0x27))
         case .complete: .init(.composer, "Complete selection", Chord(Chord.tab))
         case .previousSuggestion: .init(.composer, "Previous suggestion", Chord(0x26))
         case .nextSuggestion: .init(.composer, "Next suggestion", Chord(0x28))
