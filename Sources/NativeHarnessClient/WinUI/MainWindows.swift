@@ -60,6 +60,7 @@ final class MainWindows {
         externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
             ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
         }
+        model.resourceMonitor.mayRest = { [weak self] in self?.mayRestReadings ?? false }
         model.splitWindows.openSaved()
         for splits in model.splitWindows.stores.reversed() { add(splits) }
         Task {
@@ -141,6 +142,11 @@ final class MainWindows {
         if isActive { use(window) }
         if comesForward { Task { await model.refreshVisibleProviderTitles() } }
         tellActivity()
+    }
+
+    private var mayRestReadings: Bool {
+        !all.contains(where: \.isSeen) && !TaskResourceWindow.isOpen && !model.hasRunningWork
+            && !model.sessionTools.runs.values.contains { !$0.state.isFinished }
     }
 
     private func tellActivity() {

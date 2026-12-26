@@ -89,7 +89,7 @@ final class MainWindow {
     }
     private var windowID: UUID { splits.id }
     private let activity = WindowActivity()
-    private var isSeen = true
+    private(set) var isSeen = true
     private(set) var isInTray = false
     private(set) var isEnded = false
     private var isFront: Bool { splits === model.splits }
@@ -1498,6 +1498,7 @@ final class MainWindow {
         self.isSeen = isSeen
         activity.note(isSeen: isSeen)
         if isSeen, isInTray { cameForward() }
+        if isSeen { model.resourceMonitor.lookNow() }
         pauseUnseen()
     }
 
