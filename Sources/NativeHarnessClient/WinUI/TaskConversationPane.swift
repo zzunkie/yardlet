@@ -28,6 +28,7 @@ final class TaskConversationPane {
     private var drawnSessionID: SessionRecord.ID?
     private var followed: Followed?
     private var checkedPayment: String?
+    private var limitCheck = LimitCardCheck()
     private var loggedAnswer: String?
     private(set) var isPaused = false
     private var missedDrawing = false
@@ -214,6 +215,7 @@ final class TaskConversationPane {
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id
             checkedPayment = nil
+            limitCheck = LimitCardCheck()
             if let session { log.write("\(placeWord): \(QAEventLog.masked(session.title))") }
             composer.show(session?.id)
             timeline.signIn = session.map { ConversationSignInDoor(signIn: signIn, taskID: $0.id) }
@@ -233,6 +235,9 @@ final class TaskConversationPane {
         timeline.notices = notices
         timeline.paymentRefusal = refusal
         checkAccounts(refusal, notices)
+        if limitCheck.isDue(card: presentation?.limitCardEntryID, offersActions: notices?.canContinue == true), let notices {
+            Task { await notices.refreshAccounts() }
+        }
         errorCard.show(error, notices: notices)
         providerLines.show(notices)
         timeline.startsTurns = startsTurns
