@@ -213,6 +213,22 @@ read nothing in it, whatever mode the files inside have.
   intact. Local keyword search uses a portable SQLite B-tree bigram index with exact verification and surrounding
   snippets, scoped to a single task or a caller-specified set of allowed task IDs, supporting 1-2 character and longer
   Korean, CJK, and Latin queries identically across macOS, Linux, and Windows.
+- **Deterministic context bundle:** When handing off a conversation or opening a non-native side chat or continuation,
+  `ContextBundleBuilder` (`Domain/ContextBundle.swift`) builds a deterministic, local-only `ContextBundle` from
+  `ConversationArchiveItem` records (or the archive store), live `TranscriptEntry` lists, `CodexTaskState`, or legacy
+  `SideChatContext` messages with no model calls. `SideChatContext` builds on the same engine (`contextBundle` is
+  stored optionally alongside existing fields so earlier `inherited_context` rows keep decoding and rendering through
+  the same path). Each handoff bundle emits five ordered sections: the initial request, the person's follow-up
+  instructions and decisions in chronological order, recent conversation turns, modified file paths extracted from
+  successful file-modifying tool calls, and a short note pointing to local archive search. Additional ordered sections
+  can be plugged into the bundle through `ContextBundleAdditionalSection` placement slots. Person messages stay
+  verbatim after `CredentialText.scrub` and are never shortened or truncated; whenever a trimmed user message is at
+  most 20 characters, the last paragraph of the immediately preceding agent reply is attached above it so short
+  confirmations keep their referent. Reasoning blocks, raw tool outputs, and approval/permission state are excluded.
+  When a bundle exceeds its token budget (default 16,000 tokens via the portable UTF-8/scalar estimator), oldest agent
+  replies are dropped first and oldest follow-up person messages are dropped only if the bundle is still over budget,
+  preserving the initial request and recording omissions both in the rendered text and in the structured
+  `ContextBundleManifest` (section breakdown, included/omitted counts, omission records, and token estimates).
 - **Codex read cache entries:** Entry IDs are name-based
   UUIDs (v5) made from the thread, turn and item IDs, so they are the same at every checkpoint; the message that opened a
   turn is named from the turn ID alone. A reading position saved while the task was detached therefore connects to the
