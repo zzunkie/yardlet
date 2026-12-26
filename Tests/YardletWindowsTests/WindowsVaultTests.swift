@@ -188,6 +188,29 @@ final class WindowsVaultTests: XCTestCase {
     }
 
     @MainActor
+    func testSignInsMissingFromTheListCanStillBeDeletedAfterAHelloReset() async throws {
+        try WindowsVaultSecretStore(directory: directory, keys: FakeKeys()).save(VaultSecret(password: "old"), for: UUID())
+        let secrets = WindowsVaultSecretStore(directory: directory, keys: FakeKeys())
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: secrets, repository: InMemoryVaultRepository(), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            defaults: defaults, isClosed: { !secrets.isOpen }, holdsSignIns: { (try? secrets.holdsSignIns()) == true }))
+        let item = VaultItem(name: "Example", sites: ["example.com"], username: "dana")
+        do {
+            try await center.save(item, secret: VaultSecret(password: "new"))
+            XCTFail("saved beside a sign-in of another key")
+        } catch {
+            XCTAssertEqual(error as? WindowsVaultSecretStore.Failure, .otherKey)
+        }
+        XCTAssertTrue(center.holdsUnlistedSignIns)
+        _ = try await center.clear()
+        XCTAssertFalse(center.holdsUnlistedSignIns)
+        try await center.save(item, secret: VaultSecret(password: "new"))
+        let password = await center.secret(of: item.id)?.password
+        XCTAssertEqual(password, "new")
+    }
+
+    @MainActor
     func testWindowsHelloSetUpLaterTurnsTheVaultOn() async throws {
         let hello = Hello(), defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
         let center = VaultCenter(environment: VaultCenter.Environment(

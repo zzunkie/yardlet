@@ -279,6 +279,7 @@ final class VaultCenter: ObservableObject {
         var defaults: UserDefaults = .yardlet
         var isClosed: @Sendable () -> Bool = { false }
         var holdsWallet: @Sendable () -> Bool = { false }
+        var holdsSignIns: @Sendable () -> Bool = { false }
         var writeFile: @Sendable (Data, URL) throws -> Void = { try StateFile.write($0, to: $1, isPrivate: true) }
     }
 
@@ -376,6 +377,8 @@ final class VaultCenter: ObservableObject {
     }
 
     var isClosed: Bool { environment.isAllowedBuild && environment.isClosed() }
+
+    var holdsUnlistedSignIns: Bool { environment.isAllowedBuild && items.isEmpty && environment.holdsSignIns() }
 
     func open() async throws {
         if isClosed { try await store { try $0.unlock() } }

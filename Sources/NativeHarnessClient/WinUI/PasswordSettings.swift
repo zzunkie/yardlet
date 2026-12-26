@@ -28,6 +28,7 @@ final class PasswordSettings {
         var query: String
         var isAllowed: Bool
         var isClosed: Bool
+        var canDelete: Bool
     }
 
     init(vault: VaultCenter, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64,
@@ -100,7 +101,8 @@ final class PasswordSettings {
         switches.note(vault.isAllowedBuild ? nil : HostWords.passwordsUnavailable, for: .passwordManager)
         wallet.refresh()
         let now = Drawn(items: vault.items, query: search.text.trimmingCharacters(in: .whitespacesAndNewlines),
-                        isAllowed: vault.isAllowedBuild, isClosed: vault.isClosed)
+                        isAllowed: vault.isAllowedBuild, isClosed: vault.isClosed,
+                        canDelete: !vault.items.isEmpty || vault.holdsUnlistedSignIns)
         guard now != drawn else { return }
         let last = drawn
         drawn = now
@@ -108,7 +110,8 @@ final class PasswordSettings {
         if last?.isAllowed != now.isAllowed { ConnectorSetupParts.enable(addButton, now.isAllowed) }
         files.show(isAllowed: now.isAllowed, hasItems: !now.items.isEmpty)
         ConnectorSetupParts.show(locked.view, when: now.isClosed && !now.items.isEmpty)
-        for element in [searchRow, deleteButton] as [UIElement] { ConnectorSetupParts.show(element, when: !now.items.isEmpty) }
+        ConnectorSetupParts.show(searchRow, when: !now.items.isEmpty)
+        ConnectorSetupParts.show(deleteButton, when: now.canDelete)
         codes.show(now.items.filter(\.hasOneTimeCode), matching: now.query, isOpen: now.isAllowed && !now.isClosed)
         unlinked.show(vault.unlinkedCodes, matching: now.query, isAllowed: now.isAllowed)
         if last?.items != now.items || last?.query != now.query {
