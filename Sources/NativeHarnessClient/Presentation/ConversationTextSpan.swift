@@ -68,4 +68,9 @@ extension ConversationFindSegmentKey {
         case let .cell(path, row, column): path + [row.map { $0 + 1 } ?? 0, column]
         }
     }
+
+    func isInside(_ path: [Int], from index: Int) -> Bool {
+        let order = order
+        return order.count > path.count && order.starts(with: path) && order[path.count] >= index
+    }
 }

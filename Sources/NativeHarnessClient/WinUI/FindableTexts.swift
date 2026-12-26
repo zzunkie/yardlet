@@ -43,8 +43,8 @@ final class FindableTexts {
         draw(key)
     }
 
-    func removeBlocks(from index: Int) {
-        for key in entries.keys where key.block.map({ $0 >= index }) == true {
+    func remove(under path: [Int], from index: Int) {
+        for key in entries.keys where key.isInside(path, from: index) {
             entries[key] = nil
             marked.remove(key)
             marks.forget(key)
