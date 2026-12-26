@@ -10,7 +10,7 @@ enum StateFile {
             guard let saved = try KeptFile.read(file) else { return nil }
             data = saved
         } catch {
-            reportUnreadable(file)
+            reportUnreadable(file, isHeld: true)
             throw error
         }
         do {
@@ -36,7 +36,7 @@ enum StateFile {
             if value != nil { reportReadable(file) }
             return value
         } catch {
-            reportUnreadable(file)
+            reportUnreadable(file, isHeld: true)
             throw error
         }
     }
@@ -134,9 +134,9 @@ enum StateFile {
         }
     }
 
-    static func reportUnreadable(_ file: URL) {
+    static func reportUnreadable(_ file: URL, isHeld: Bool = false) {
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { StateFileFailures.shared.noteUnreadable(file) }
+            MainActor.assumeIsolated { StateFileFailures.shared.noteUnreadable(file, isHeld: isHeld) }
         }
     }
 }
@@ -149,14 +149,18 @@ final class StateFileFailures {
     private(set) var unreadable: [URL] = []
     private(set) var unsaved: [URL] = []
     @ObservationIgnored var isOn = NSClassFromString("XCTestCase") == nil
+    @ObservationIgnored private var held: Set<URL> = []
 
-    func noteUnreadable(_ file: URL) {
-        guard isOn, !unreadable.contains(file) else { return }
+    func noteUnreadable(_ file: URL, isHeld: Bool = false) {
+        guard isOn else { return }
+        if !isHeld { held.remove(file) }
+        guard !unreadable.contains(file) else { return }
         unreadable.append(file)
+        if isHeld { held.insert(file) }
     }
 
     func noteReadable(_ file: URL) {
-        guard unreadable.contains(file) else { return }
+        guard held.remove(file) != nil else { return }
         unreadable.removeAll { $0 == file }
     }
 
@@ -167,6 +171,7 @@ final class StateFileFailures {
 
     func reset() {
         unreadable = []
+        held = []
         unsaved = []
     }
 

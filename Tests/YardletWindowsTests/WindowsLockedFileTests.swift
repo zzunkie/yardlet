@@ -546,6 +546,19 @@ final class WindowsLockedFileTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyAHeldFilesNoticeGoesOnceItIsRead() {
+        let failures = StateFileFailures(), file = folder.appending(path: "state.json")
+        failures.isOn = true
+        failures.noteUnreadable(file, isHeld: true)
+        failures.noteReadable(file)
+        XCTAssertNil(failures.notice)
+        failures.noteUnreadable(file, isHeld: true)
+        failures.noteUnreadable(file)
+        failures.noteReadable(file)
+        XCTAssertEqual(failures.unreadable, [file], "what was set aside stays told")
+    }
+
+    @MainActor
     func testVisitsJoinedLaterKeepTheNewestDay() throws {
         let addresses = folder.appending(path: "addresses.json"), today = Date(), site = "https://one.test/"
         let earlier = BrowserAddressHistory(file: addresses, now: { today })
