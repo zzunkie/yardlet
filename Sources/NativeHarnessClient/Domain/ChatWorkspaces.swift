@@ -1,27 +1,47 @@
 import Foundation
 
 enum ChatWorkspaces {
-    static func yardletRoot(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: "Documents/Yardlet", directoryHint: .isDirectory)
+    static let appFolders = ["Yardlet", "Codex"]
+
+    static func yardletRoot(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                            moved: PersonalFolder.Places = PersonalFolder.movedPlaces) -> URL {
+        PersonalFolder.documents.places(home: home, moved: moved)[0].appending(path: "Yardlet", directoryHint: .isDirectory)
     }
 
-    static func roots(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
-        [yardletRoot(home: home),
-         home.appending(path: "Documents/Codex", directoryHint: .isDirectory)] + OtherAppFolders.claudeChats(home: home)
+    static func roots(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                      moved: PersonalFolder.Places = PersonalFolder.movedPlaces) -> [URL] {
+        PersonalFolder.documents.places(home: home, moved: moved).flatMap { documents in
+            appFolders.map { documents.appending(path: $0, directoryHint: .isDirectory) }
+        } + OtherAppFolders.claudeChats(home: home)
     }
 
     static func isChat(_ workspace: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         let key = home.path(percentEncoded: false) + "\u{0}" + workspace.path(percentEncoded: false)
         if let known = answers.value(for: key) { return known }
         let folder = workspace.standardizedFileURL
+#if os(Windows)
+        if isNamedAsChat(folder) {
+            answers.set(true, for: key)
+            return true
+        }
+#endif
         guard DiskLook.isQuick(folder) else { return roots(home: home).contains { contains($0.standardizedFileURL, folder) } }
         let resolved = folder.resolvingSymlinksInPath()
         let isChat = roots(home: home).contains { root in
             let root = root.standardizedFileURL
-            return contains(root, folder) || contains(root.resolvingSymlinksInPath(), resolved)
+            return contains(root, folder) || (DiskLook.isQuick(root) && contains(root.resolvingSymlinksInPath(), resolved))
         }
         answers.set(isChat, for: key)
         return isChat
+    }
+
+    static func isNamedAsChat(_ folder: URL) -> Bool {
+        let names = PathRules.current.names(PathRules.current.path(of: folder))
+        return names.indices.dropLast(2).contains { index in
+            appFolders.contains { $0.caseInsensitiveCompare(names[index]) == .orderedSame }
+                && names[index + 1].wholeMatch(of: /[0-9]{4}-[0-9]{2}-[0-9]{2}/) != nil
+                && names[index + 2].wholeMatch(of: /new-chat(-[0-9]+)?/) != nil
+        }
     }
 
     private static func contains(_ root: URL, _ folder: URL) -> Bool {

@@ -516,7 +516,7 @@ enum GmailAttachmentFiles {
 
     static func roots(taskFolders: [URL], home: URL = FileManager.default.homeDirectoryForCurrentUser,
                       temporary: URL = FileManager.default.temporaryDirectory) -> [URL] {
-        taskFolders + [URL(filePath: "/tmp"), temporary] + ["Desktop", "Documents", "Downloads"].map { home.appending(path: $0) }
+        taskFolders + [URL(filePath: "/tmp"), temporary] + PersonalFolder.allCases.flatMap { $0.places(home: home) }
     }
 
     struct Checked: Equatable {
