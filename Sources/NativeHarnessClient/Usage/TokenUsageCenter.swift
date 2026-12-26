@@ -26,7 +26,16 @@ final class TokenUsageCenter {
     @ObservationIgnored private var watcher: (any TokenUsageWatching)?
     @ObservationIgnored var watch: TokenUsageWatch?
     @ObservationIgnored private var midnight: Task<Void, Never>?
+    @ObservationIgnored private var lastLedgerRevision: UInt64 = 0
+    @ObservationIgnored private var ledgerSummaryMatches = false
+    @ObservationIgnored var releaseSummaryOffMain: @Sendable (@escaping @Sendable () -> Void) -> Void = TokenUsageCenter.defaultReleaseOffMain
     @ObservationIgnored let directory: URL
+
+    nonisolated static func defaultReleaseOffMain(_ work: @escaping @Sendable () -> Void) {
+        Task.detached(priority: .utility) {
+            work()
+        }
+    }
 
     var todayLine: String? {
         guard isEnabled, let today = summary?.days.last?.amount else { return nil }
@@ -53,16 +62,59 @@ final class TokenUsageCenter {
             start(roots: roots, resolve: resolve)
         } else {
             stop()
-            summary = nil
+            let previous = replaceSummary(with: nil)
+            releaseOffMain(consume previous)
             try? FileManager.default.removeItem(at: directory)
         }
     }
 
-    func receive(_ summary: TokenUsageSummary) {
-        guard isEnabled, summary.days != self.summary?.days || summary.groups != self.summary?.groups
-                || summary.schedules != self.summary?.schedules else { return }
+    func receive(_ summary: consuming TokenUsageSummary) {
+        guard isEnabled else {
+            releaseOffMain(consume summary)
+            return
+        }
+        if let current = self.summary, summary.hasSameCounts(as: current) {
+            releaseOffMain(consume summary)
+            return
+        }
         publications += 1
-        self.summary = summary
+        ledgerSummaryMatches = false
+        let previous = replaceSummary(with: consume summary)
+        releaseOffMain(consume previous)
+    }
+
+    private func receiveFromLedger(_ delivery: TokenUsageSummaryDelivery, from ledger: TokenUsageLedger, revision: UInt64) {
+        guard isEnabled, self.ledger === ledger, revision > lastLedgerRevision else {
+            delivery.releaseOffMain(using: releaseSummaryOffMain)
+            return
+        }
+        guard let incoming = delivery.take() else { return }
+        if !ledgerSummaryMatches, let current = summary, incoming.hasSameCounts(as: current) {
+            lastLedgerRevision = revision
+            ledgerSummaryMatches = true
+            releaseOffMain(consume incoming)
+            return
+        }
+        lastLedgerRevision = revision
+        ledgerSummaryMatches = true
+        publications += 1
+        let previous = replaceSummary(with: consume incoming)
+        releaseOffMain(consume previous)
+    }
+
+    private func replaceSummary(with next: consuming TokenUsageSummary?) -> TokenUsageSummary? {
+        let previous = summary
+        summary = consume next
+        return previous
+    }
+
+    private func releaseOffMain(_ summary: consuming TokenUsageSummary?) {
+        switch consume summary {
+        case .none:
+            return
+        case .some(let value):
+            TokenUsageSummaryDelivery(consume value).releaseOffMain(using: releaseSummaryOffMain)
+        }
     }
 
     func scheduledTurnsChanged() {
@@ -73,10 +125,19 @@ final class TokenUsageCenter {
     private func start(roots: TokenUsageLedger.Roots, resolve: @escaping TokenUsageLedger.Resolve) {
         let ledger = TokenUsageLedger(directory: directory, roots: roots, resolve: resolve)
         self.ledger = ledger
+        lastLedgerRevision = 0
+        ledgerSummaryMatches = false
         Task(priority: .utility) { [weak self] in
-            await ledger.start { summary in
-                Task { @MainActor in self?.receive(summary) }
-            }
+            await ledger.start(publishRevisioned: { summary, revision in
+                let delivery = TokenUsageSummaryDelivery(summary)
+                Task { @MainActor in
+                    guard let self else {
+                        delivery.releaseOffMain(using: TokenUsageCenter.defaultReleaseOffMain)
+                        return
+                    }
+                    self.receiveFromLedger(delivery, from: ledger, revision: revision)
+                }
+            })
         }
         watcher = watch?(roots.all) { paths, rescan in
             Task {
@@ -101,6 +162,26 @@ final class TokenUsageCenter {
         midnight = nil
         if let ledger { Task { await ledger.stop() } }
         ledger = nil
+        lastLedgerRevision = 0
+        ledgerSummaryMatches = false
+    }
+}
+
+private final class TokenUsageSummaryDelivery: @unchecked Sendable {
+    private var summary: TokenUsageSummary?
+
+    init(_ summary: consuming TokenUsageSummary) {
+        self.summary = consume summary
+    }
+
+    func take() -> TokenUsageSummary? {
+        summary.take()
+    }
+
+    func releaseOffMain(using schedule: @Sendable (@escaping @Sendable () -> Void) -> Void) {
+        schedule {
+            self.summary = nil
+        }
     }
 }
 

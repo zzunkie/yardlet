@@ -469,4 +469,93 @@ final class TokenUsageLedgerTests: XCTestCase {
         XCTAssertNil(center.summary)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "usage").path))
     }
+
+    @MainActor final class ReleaseLog {
+        var onMain: [Bool] = []
+    }
+
+    func testSummaryDeduplicationAndOffMainRelease() async throws {
+        let file = claudeRoot.appending(path: "-work-app/session-dedupe.jsonl")
+        try write(try claude("msg_1", session: "dedupe", output: 10), to: file)
+
+        let rawLedger = TokenUsageLedger(directory: root.appending(path: "usage-raw"), roots: roots)
+        let box = try await start(rawLedger)
+        XCTAssertEqual(box.summaries.count, 1)
+        await rawLedger.republish()
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(box.summaries.count, 1, "Unchanged republish should be deduplicated inside TokenUsageLedger")
+        await rawLedger.stop()
+
+        let center = TokenUsageCenter(directory: root.appending(path: "usage-center"))
+        let releases = ReleaseLog()
+        let defaultRelease = center.releaseSummaryOffMain
+        center.releaseSummaryOffMain = { work in
+            defaultRelease {
+                let onMain = Thread.isMainThread
+                work()
+                Task { @MainActor in releases.onMain.append(onMain) }
+            }
+        }
+        center.setEnabled(true, roots: roots)
+        try await waitUntil { center.publications == 1 }
+        let ledger = try XCTUnwrap(center.ledger)
+
+        await ledger.republish()
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(center.publications, 1)
+        XCTAssertEqual(releases.onMain.count, 0)
+
+        try write(try claude("msg_2", session: "dedupe", output: 20, minutesAgo: 1), to: file, appending: true)
+        await ledger.changed([file.path])
+        try await waitUntil { center.publications == 2 }
+        try await waitUntil { releases.onMain.count == 1 }
+        XCTAssertEqual(center.summary?.days.reduce(0) { $0 + $1.amount.requests }, 2)
+        XCTAssertEqual(releases.onMain, [false])
+
+        let now = Date()
+        func largeSummary(extraRequests: Int, updatedAt: Date) -> TokenUsageSummary {
+            var tasks: [TokenUsageSummary.Key: TokenUsageAmount] = [:]
+            tasks.reserveCapacity(4_000)
+            for index in 0..<4_000 {
+                let key = TokenUsageSummary.Key(harness: .claudeCode, value: "session-\(index)",
+                                                folder: "/work/project-\(index % 50)/workspace")
+                var amount = TokenUsageAmount(freshInput: 100, cacheWrite: 20, cacheRead: 1_000,
+                                              output: 50 + Int64(index == 0 ? extraRequests : 0),
+                                              requests: 1 + (index == 0 ? extraRequests : 0))
+                amount.kindCost = [.freshInput: 0.0004, .cacheRead: 0.0002, .output: 0.001]
+                tasks[key] = amount
+            }
+            let day = TokenUsageDay(start: Calendar.current.startOfDay(for: now),
+                                    amount: TokenUsageAmount(output: Int64(extraRequests), requests: 4_000 + extraRequests))
+            return TokenUsageSummary(days: [day], groups: [.month: [.task: tasks]], updatedAt: updatedAt)
+        }
+
+        center.receive(largeSummary(extraRequests: 0, updatedAt: now))
+        XCTAssertEqual(center.publications, 3)
+        try await waitUntil { releases.onMain.count == 2 }
+        XCTAssertEqual(releases.onMain, [false, false])
+
+        center.receive(largeSummary(extraRequests: 0, updatedAt: now.addingTimeInterval(30)))
+        XCTAssertEqual(center.publications, 3)
+        try await waitUntil { releases.onMain.count == 3 }
+        XCTAssertEqual(releases.onMain, [false, false, false])
+
+        let updated = largeSummary(extraRequests: 1, updatedAt: now.addingTimeInterval(60))
+        center.receive(updated)
+        XCTAssertEqual(center.publications, 4)
+        XCTAssertEqual(center.summary, updated)
+        try await waitUntil { releases.onMain.count == 4 }
+        XCTAssertEqual(releases.onMain, [false, false, false, false])
+
+        center.setEnabled(false, roots: roots)
+        XCTAssertNil(center.summary)
+        try await waitUntil { releases.onMain.count == 5 }
+        XCTAssertEqual(releases.onMain, [false, false, false, false, false])
+
+        center.receive(largeSummary(extraRequests: 2, updatedAt: now.addingTimeInterval(90)))
+        XCTAssertEqual(center.publications, 4)
+        XCTAssertNil(center.summary)
+        try await waitUntil { releases.onMain.count == 6 }
+        XCTAssertEqual(releases.onMain, [false, false, false, false, false, false])
+    }
 }
