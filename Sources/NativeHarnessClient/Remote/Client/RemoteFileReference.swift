@@ -101,6 +101,14 @@ enum RemoteFileReference {
         return names.joined(separator: isWindows ? "\\" : "/")
     }
 
+    static func rules(of path: String) -> PathRules {
+        isOnADrive(path.hasPrefix("/") ? String(path.dropFirst()) : path) ? .windows : .posix
+    }
+
+    static func folder(_ path: String) -> URL {
+        URL(filePath: isOnADrive(path) && !PathRules.current.isWindows ? "/" + path : path)
+    }
+
     static func file(_ link: URL) -> URL? {
         if isOnADrive(link) { return URL(string: "file:///" + link.absoluteString) }
         guard link.scheme == nil || link.isFileURL, ["", "localhost"].contains(link.host() ?? "") else { return nil }
@@ -115,7 +123,7 @@ enum RemoteFileReference {
         link.scheme?.count == 1 && link.absoluteString.removingPercentEncoding.map(isOnADrive) == true
     }
 
-    private static func isOnADrive(_ path: String) -> Bool {
+    static func isOnADrive(_ path: String) -> Bool {
         path.wholeMatch(of: /[A-Za-z]:[\/\\].*/) != nil
     }
 }

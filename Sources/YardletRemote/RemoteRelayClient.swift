@@ -40,6 +40,9 @@ public final class RemoteRelayClient: @unchecked Sendable {
     private var startedAt = Date()
     private var readyAt: Date?
     private var lastHeard = Date()
+    private var lastSent = DispatchTime.now()
+    private var questions = 0
+    private var openQuestion: Int?
     private var keepalive: DispatchSourceTimer?
     private var retry: DispatchWorkItem?
     private var running = false
@@ -50,6 +53,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
     public static let silenceLimit: TimeInterval = 45
     public static let proxyWantsSignIn = "The proxy wants a sign-in"
     static let stableAfter: TimeInterval = 10
+    static let answerLimit: TimeInterval = 5
 
     public init(server: RemoteServer, identity: RemoteIdentity, baseURL: URL, alternateURL: URL? = nil,
                 joinsPieces: Bool = RemoteFramePieces.platformSplitsFrames) {
@@ -86,13 +90,34 @@ public final class RemoteRelayClient: @unchecked Sendable {
         }
     }
 
-    public func reconnectSoon() {
+    public func reconnectSoon(asksOpenRoom: Bool = false) {
         queue.async { [self] in
-            guard running, state != .connected else { return }
+            guard running else { return }
+            guard state != .connected else {
+                if asksOpenRoom { askWhetherOpen() }
+                return
+            }
             retry?.cancel()
             attempt = 0
             RemoteLog.notice("Relay: the network changed; opening the room now")
             connect()
+        }
+    }
+
+    private func askWhetherOpen() {
+        guard let task, openQuestion == nil else { return }
+        questions += 1
+        openQuestion = questions
+        outbox.insert((.string("ping"), nil, 0), at: 0)
+        pump(task)
+        expectAnswer(to: questions)
+    }
+
+    private func expectAnswer(to question: Int) {
+        queue.asyncAfter(deadline: .now() + Self.answerLimit) { [weak self] in
+            guard let self, self.openQuestion == question else { return }
+            if self.isSending, self.lastSent + Self.answerLimit > .now() { return self.expectAnswer(to: question) }
+            self.fail("The relay stopped answering", detail: "no answer after the network changed or the computer woke")
         }
     }
 
@@ -154,6 +179,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
                 case let .success(message):
                     if task === self.task {
                         self.lastHeard = Date()
+                        self.openQuestion = nil
                         self.handle(message, on: task)
                     } else {
                         switch self.race(task, message) {
@@ -341,6 +367,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
     private func drop(reason: String?) {
         keepalive?.cancel()
         keepalive = nil
+        openQuestion = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         for entrant in racing { entrant.task.cancel(with: .goingAway, reason: nil) }
@@ -377,6 +404,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
             self.queue.async {
                 guard current == self.generation, task === self.task else { return }
                 self.isSending = false
+                self.lastSent = .now()
                 if let stream = next.stream, let left = self.unsent[stream] {
                     self.unsent[stream] = left > next.bytes ? left - next.bytes : nil
                 }

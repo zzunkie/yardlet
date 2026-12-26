@@ -65,12 +65,12 @@ struct RemoteGitDiffReading: GitDiffReading {
         })
     }
     func repositories(containing roots: [URL]) async throws -> [URL] {
-        try await request(.init(.repositories)).repositories?.map { URL(filePath: $0) } ?? []
+        try await request(.init(.repositories)).repositories?.map(RemoteFileReference.folder) ?? []
     }
     func repositoryRoot(workspaceURL: URL) async throws -> URL {
         let result = try await request(.init(.root, repository: workspaceURL.path))
         guard let root = result.root else { throw RemoteError(.unavailable) }
-        return URL(filePath: root)
+        return RemoteFileReference.folder(root)
     }
     func load(workspaceURL: URL, target: GitDiffTarget) async throws -> DiffSnapshot {
         var query = RemoteReviewQuery(.diff, repository: workspaceURL.path)

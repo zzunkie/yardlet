@@ -37,7 +37,8 @@ final class MacFileReading {
     static let revealDelay: Duration = .milliseconds(400)
 
     init(path: String, hostID: String) {
-        name = URL(filePath: path).lastPathComponent
+        let written = ConversationLinks.isOnADrive(path) ? path.replacingOccurrences(of: "\\", with: "/") : path
+        name = URL(filePath: written).lastPathComponent
         folder = MacFileStore.newFolder(hostID: hostID)
     }
 
@@ -136,6 +137,10 @@ enum ConversationLinks {
         return components.url
     }
 
+    static func isOnADrive(_ path: String) -> Bool {
+        path.firstMatch(of: /^[A-Za-z]:[\/\\]/) != nil
+    }
+
     static func path(_ raw: String, link: Bool = false) -> String? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("<"), text.hasSuffix(">"), text.count >= 2 {
@@ -149,17 +154,21 @@ enum ConversationLinks {
             }
             guard let decoded = text.removingPercentEncoding else { return nil }
             text = decoded
+            if text.hasPrefix("/"), isOnADrive(String(text.dropFirst())) { text.removeFirst() }
         }
         guard !text.isEmpty, text.count <= 1_024, text.firstMatch(of: /^[A-Za-z][A-Za-z0-9+.\-]*:\/\//) == nil else {
             return nil
         }
         text = text.replacing(/(:\d+(:\d+)?|#L\d+(C\d+)?(-L?\d+(C\d+)?)?)$/, with: "")
-        guard !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || "*?<>|\"`\\".unicodeScalars.contains($0) })
-        else { return nil }
-        let name = text.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? text
+        let onADrive = isOnADrive(text)
+        guard !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || "*?<>|\"`".unicodeScalars.contains($0) }),
+              onADrive || !text.contains("\\") else { return nil }
+        let names = text.split(omittingEmptySubsequences: false) { $0 == "/" || onADrive && $0 == "\\" }
+        let name = names.last.map(String.init) ?? text
         let hasExtension = hasExtension(name)
         let hasSpace = text.contains { $0.isWhitespace }
         if hasSpace && !hasExtension { return nil }
+        if onADrive { return hasExtension || (names.count > 2 && !name.isEmpty) ? text : nil }
         if text.hasPrefix("~/") { return text.count > 2 ? text : nil }
         if text.hasPrefix("/") {
             guard !text.hasPrefix("//"), text.count >= 2 else { return nil }

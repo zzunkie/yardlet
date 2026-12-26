@@ -32,6 +32,56 @@ final class WindowsWebSocketTests: XCTestCase {
         }
     }
 
+    func testAReceiverThatFallsBehindGetsEveryMessageInOrder() async throws {
+        let count = 40, size = 256 * 1024
+        let server = try LoopbackWebSocketServer { event, reply in
+            guard case .binary = event else { return }
+            for index in 0..<count { reply(RemoteWebSocket.frame(.binary, Data(repeating: UInt8(index), count: size))) }
+        }
+        defer { server.stop() }
+        let socket = Self.socket(to: server)
+        defer { socket.cancel(with: .goingAway, reason: nil) }
+        XCTAssertGreaterThan(count * size, RemoteClientWebSocket.heldByteLimit)
+        try await socket.send(.data(Data([1])))
+        try await Task.sleep(for: .milliseconds(500))
+        for index in 0..<count {
+            guard case let .data(data) = try await socket.receive() else { return XCTFail("Expected a binary message") }
+            XCTAssertEqual(data.count, size)
+            XCTAssertEqual(data.first, UInt8(index))
+        }
+    }
+
+    func testCancellingAPausedSocketStillHearsTheServersClose() async throws {
+        let server = try LoopbackWebSocketServer { event, reply in
+            switch event {
+            case .binary: for _ in 0..<40 { reply(RemoteWebSocket.frame(.binary, Data(count: 256 * 1024))) }
+            case .close: reply(RemoteWebSocket.closeFrame(1000))
+            default: break
+            }
+        }
+        defer { server.stop() }
+        weak var freed: RemoteClientWebSocket?
+        do {
+            let socket = Self.socket(to: server)
+            freed = socket
+            try await socket.send(.data(Data([1])))
+            try await Task.sleep(for: .milliseconds(500))
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+        let cancelled = Date()
+        try await server.waitForClose(1001)
+        while freed != nil, Date().timeIntervalSince(cancelled) < 10 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertLessThan(Date().timeIntervalSince(cancelled), 4)
+    }
+
+    func testAPeerThatOnlyPingsIsLetGoAtTheUnsentLimit() {
+        let channel = RemoteWinsockChannel(socket: INVALID_SOCKET, host: "192.0.2.1", path: .local, poke: {})
+        channel.queue(Data(count: RemoteProtocol.maxUnsentBytes))
+        XCTAssertFalse(channel.isClosing)
+        channel.queue(Data([0]))
+        XCTAssertTrue(channel.isClosing)
+    }
+
     func testAMessageInFragmentsAroundAPingIsOneMessage() async throws {
         let server = try LoopbackWebSocketServer { event, reply in
             guard case .binary = event else { return }

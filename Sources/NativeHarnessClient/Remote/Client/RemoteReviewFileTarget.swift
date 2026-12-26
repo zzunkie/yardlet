@@ -7,9 +7,12 @@ struct RemoteReviewFileTarget: Equatable {
     static func read(path: String, reader: RemoteGitDiffReading) async throws -> Self? {
         guard RemoteConversationFileLink.url(path) != nil,
               let workspace = try await reader.context().workspace else { return nil }
-        let root = try await reader.repositoryRoot(workspaceURL: URL(filePath: workspace)).standardizedFileURL.path
-        let file = URL(filePath: workspace).appendingPathComponent(path).standardizedFileURL.path
-        guard file.hasPrefix(root + "/") else { return nil }
-        return Self(repository: root, path: String(file.dropFirst(root.count + 1)))
+        let folder = RemoteFileReference.folder(workspace)
+        let root = try await reader.repositoryRoot(workspaceURL: folder).standardizedFileURL.path
+        let file = folder.appendingPathComponent(path).standardizedFileURL.path
+        guard let relative = RemoteFileReference.rules(of: root).relativePath(of: file, in: root), !relative.isEmpty else {
+            return nil
+        }
+        return Self(repository: root, path: relative)
     }
 }

@@ -792,6 +792,28 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(current.counts.auths, 0)
     }
 
+    func testARoomIsAskedAfterANetworkChangeAndKeptWhenItAnswers() async throws {
+        let relay = try FakeRelayHost()
+        defer { relay.stop() }
+        try await waitUntil { relay.url != nil }
+        let harness = try await SecureHarness()
+        let client = RemoteRelayClient(server: harness.server, identity: harness.identity, baseURL: try XCTUnwrap(relay.url))
+        client.start()
+        defer { client.stop() }
+        try await waitUntil { client.currentState == .connected }
+        client.reconnectSoon()
+        XCTAssertEqual(client.currentState, .connected)
+        XCTAssertEqual(relay.pings, 0)
+        for _ in 0..<5 { client.reconnectSoon(asksOpenRoom: true) }
+        try await waitUntil { relay.pings > 0 }
+        try await Task.sleep(for: .seconds(RemoteRelayClient.answerLimit + 1))
+        XCTAssertEqual(relay.counts.sockets, 1)
+
+        relay.goSilent()
+        for _ in 0..<5 { client.reconnectSoon(asksOpenRoom: true) }
+        try await waitUntil(timeout: .seconds(RemoteRelayClient.answerLimit + 5)) { relay.counts.sockets == 2 }
+    }
+
     func testNoRemoteSocketOffersCompression() async throws {
         let relay = try FakeRelayHost()
         defer { relay.stop() }
@@ -1306,6 +1328,8 @@ final class FakeRelayHost: @unchecked Sendable {
     private var sockets = 0
     private var auths = 0
     private var offers: [String] = []
+    private var pinged = 0
+    private var isSilent = false
 
     init(challengeDelay: TimeInterval = 0, challenge: [String] = [#"{"nonce":"n","t":"challenge"}"#],
          pieceDelay: TimeInterval = 0) throws {
@@ -1335,6 +1359,9 @@ final class FakeRelayHost: @unchecked Sendable {
     }
     var counts: (sockets: Int, auths: Int) { queue.sync { (sockets, auths) } }
     var offeredExtensions: [String] { queue.sync { offers } }
+    var pings: Int { queue.sync { pinged } }
+
+    func goSilent() { queue.sync { isSilent = true } }
 
     func closeAll() {
         queue.sync {
@@ -1365,7 +1392,8 @@ final class FakeRelayHost: @unchecked Sendable {
             guard let self, error == nil, let data else { return }
             let text = String(decoding: data, as: UTF8.self)
             if text == "ping" {
-                send("pong", on: connection)
+                pinged += 1
+                if !isSilent { send("pong", on: connection) }
             } else if text.contains(#""t":"auth""#) {
                 auths += 1
                 send(#"{"t":"ready"}"#, on: connection)

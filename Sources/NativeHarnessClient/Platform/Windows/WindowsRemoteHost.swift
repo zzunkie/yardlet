@@ -89,6 +89,7 @@ extension RemoteHostPlatform {
             holdAwake: { WindowsPower.holdAwake($0) },
             computerName: { ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows" },
             builtInRelay: { RemoteHostPlatform.relay(besides: Bundle.main.executableURL) },
+            asksOpenRelay: true,
             loadAccount: accountLoad)
     }
 

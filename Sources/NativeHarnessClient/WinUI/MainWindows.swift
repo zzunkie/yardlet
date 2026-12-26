@@ -51,7 +51,7 @@ final class MainWindows {
             self?.model.bringForwardFromMenuBar()
             self?.front?.openSettings(destination)
         }
-        model.remoteControl?.openSettings = { [weak self] in self?.front?.openSettings(SettingsDestination(.remote)) }
+        model.remoteControl?.openSettings = { [weak self] in self?.showRemoteSettings() }
         linkNotices = model.remoteControl.map { LinkRequestNotices(service: $0, center: model.systemNotificationCenter) }
         WebPageKeys.window = { [weak self] press, window in self?.take(press, in: window) ?? false }
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in
@@ -74,6 +74,14 @@ final class MainWindows {
             for window in all { window.follow() }
             await restoreLater()
         }
+    }
+
+    private func showRemoteSettings() {
+        if front?.showsDialog == true {
+            if let free = all.first(where: { !$0.showsDialog }) { use(free) } else { openWindow() }
+            model.bringForwardFromMenuBar()
+        }
+        front?.openSettings(SettingsDestination(.remote))
     }
 
     private func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
