@@ -58,7 +58,7 @@ final class BrowserLoginImportDialog {
         fields.isTabStop = false
         fields.content = content
         let scroller = ScrollViewer()
-        scroller.width = Self.width
+        scroller.width = ContentDialog.width(Self.width, over: root)
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.maxHeight = max(220, Double(root.size.height) - 260)

@@ -22,6 +22,12 @@ final class ConversationTimeline {
     private var hidesRows = false
     private var releasesRows = false
     private var drawn: [String: ConversationTurnElement] = [:]
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            for element in drawn.values { element.isPaused = isPaused }
+        }
+    }
     private var order: [String] = []
     private var placeholder: String?
     private var opensAtEnd = false
@@ -30,6 +36,7 @@ final class ConversationTimeline {
     private var requestNote: String?
     var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
+    var stillAsks: (@MainActor (_ conversationID: String, _ byRequest: Bool) -> Bool)?
     var loadEarlier: (() -> Void)?
     var loadMoreItems: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var loadLineDetail: (@MainActor (String) -> Void)?
@@ -48,6 +55,7 @@ final class ConversationTimeline {
     var startsTurns = true
     var offersRetry = true
     private var drawnOffers = [true, true]
+    private var drawnSkips: Set<String> = []
     var showHarnessSettings: (@MainActor () -> Void)?
     var links = ConversationLinks() { didSet { if links.doors != oldValue.doors { actionsChanged = true } } }
     private var placedLinks: ConversationLinks {
@@ -98,6 +106,9 @@ final class ConversationTimeline {
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
     private var news = ConversationNews()
+    var speaks = false
+    var problem: String?
+    private var speech = ConversationSpeech()
     private var dockedPlanTurnID: String?
     var docksPlan = false
 
@@ -191,6 +202,8 @@ final class ConversationTimeline {
     }
 
     private func useFind(of conversationID: String?) {
+        find.letSourceGo()
+        finds = finds.filter { $0.value.isPresented }
         find = conversationID.map { id in
             let find = finds[id] ?? ConversationFindModel()
             finds[id] = find
@@ -258,11 +271,14 @@ final class ConversationTimeline {
               isLoading: Bool = false, requestNote: String? = nil) {
         if conversationID != self.conversationID {
             rememberPlace()
+            keepAnswers()
+            keepQuestionAnswers()
             shown = nil
             rows = nil
             self.conversationID = conversationID
             opensAtEnd = true
             news = ConversationNews()
+            speech = ConversationSpeech()
             chosenTurn = nil
             returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
             planDock.show(nil, of: nil)
@@ -291,12 +307,14 @@ final class ConversationTimeline {
             planDock.show(nil, of: nil)
             marks.show([], hasMore: false)
             latest.isShown = false
+            if let presentation { say(presentation, request: nil) }
             let placeholder = isLoading ? L10n.string("Loading conversation")
                 : placeholder ?? (presentation == nil ? nil : L10n.string("Start a conversation"))
             guard self.placeholder != placeholder || !order.isEmpty else { return }
             turnsPanel.children.clear()
             drawn = [:]
             order = []
+            keepQuestionAnswers()
             questionCards = [:]
             self.placeholder = placeholder
             if let placeholder {
@@ -577,6 +595,8 @@ final class ConversationTimeline {
         let offers = [startsTurns, offersRetry]
         let latestChanged = limitChanged || offers != drawnOffers
         drawnOffers = offers
+        let skips = CodexQuestionSkips.shared.itemIDs, skipped = skips == drawnSkips ? [] : skips.subtracting(drawnSkips)
+        drawnSkips = skips
         if !followsEnd { hold.take() }
         let line = hold.line
         let focus = ids == order ? nil : MovedFocus(focused)
@@ -597,18 +617,21 @@ final class ConversationTimeline {
             if let element = drawn[turn.id] {
                 let latestRedraws = latestChanged && turn.id == presentation.turns.last?.id
                 let isSame = turn.isUnchanged(from: element.turn) || turn == element.turn
-                if redrawsAll || latestRedraws || undocked.contains(turn.id) || element.part != part || !isSame {
+                let losesQuestion = !skipped.isEmpty && turn.actions.questionsToAnswer.contains { skipped.contains($0.itemID) }
+                if redrawsAll || latestRedraws || losesQuestion || undocked.contains(turn.id) || element.part != part || !isSame {
                     element.update(turn, part: part, context: context)
                 }
                 next[turn.id] = element
             } else {
                 let element = ConversationTurnElement(turn: turn, part: part, memory: memory(of: rows.turnID(of: turn.id)),
                                                       context: context)
+                element.isPaused = isPaused
                 if let query = find.result?.query { element.mark(query, active: find.activeMatch) }
                 next[turn.id] = element
             }
         }
         questionCards = questionCards.filter { activeQuestionKeys.contains($0.key) }
+        if let conversationID { OpenAnswers.shared.retain(activeQuestionKeys, of: Self.questionPlace(conversationID)) }
         let front = asking.first.flatMap { turn in
             turn.requests.first.map {
                 card(for: $0, in: turn, composerKeys: answersFromComposer ? ComposerSendKeys.shared.choice.keys : nil)
@@ -619,6 +642,11 @@ final class ConversationTimeline {
                 turn.allRequests.map { Self.cardKey(for: $0, in: turn) }
             })
             cards = cards.filter { asked.contains($0.key) }
+        }
+        if let conversationID, OpenAnswers.shared.holds(conversationID) {
+            OpenAnswers.shared.retain(Set((presentation.turns + asking).flatMap { turn in
+                turn.allRequests.filter { $0.state == .pending }.map { Self.cardKey(for: $0, in: turn) }
+            }), of: conversationID)
         }
         if ends.isEmpty, ids.starts(with: order) {
             for id in ids.dropFirst(order.count) {
@@ -632,6 +660,7 @@ final class ConversationTimeline {
         for end in ends { memory(of: rows.turnID(of: end.id)).moving = nil }
         selection.contentChanged()
         dock.show(front, count: asking.reduce(0) { $0 + $1.requests.count })
+        say(presentation, request: front?.request)
         if !ends.isEmpty, let focus {
             try? view.updateLayout()
             focus.restore()
@@ -642,6 +671,14 @@ final class ConversationTimeline {
         if !hold.keep(line), earlierArrived {
             hold.scroll(to: max(0, history.scrollableHeight - belowTop))
         }
+    }
+
+    private func say(_ presentation: ConversationPresentation, request: ConversationRequest?) {
+        guard speaks else { return }
+        let words = speech.words(for: .init(presentation, request: request, notice: problem))
+        guard !words.isEmpty, ScreenReader.isInFront(history) else { return }
+        ScreenReader.say(words.joined(separator: "\n"), from: history, about: .conversation)
+        QAEventLog.shared.write("told the screen reader: \(words.count) in the conversation")
     }
 
     private func firstDrawn(in presentation: ConversationPresentation) -> String? {
@@ -748,6 +785,9 @@ final class ConversationTimeline {
             return card
         }
         let card = CodexQuestionCard(questions: questions, answers: answers, onAnswer: onAnswer)
+        if answers == nil, let conversationID, let draft = OpenAnswers.shared.take(key, of: Self.questionPlace(conversationID)) {
+            card.takeBack(draft)
+        }
         questionCards[key] = card
         return card
     }
@@ -768,9 +808,26 @@ final class ConversationTimeline {
         let card = RequestCard(request: request, respond: respond, note: requestNote, workspaceURL: workspaceURL, links: placedLinks,
                                composerKeys: composerKeys)
         card.confirm = confirmAnswer
+        if request.state == .pending, let conversationID, let draft = OpenAnswers.shared.take(key, of: conversationID) {
+            card.takeBack(draft)
+        }
         cards[key] = card
         return card
     }
+
+    private func keepAnswers() {
+        guard let conversationID, let stillAsks else { return }
+        OpenAnswers.shared.keep(cards.compactMapValues(\.openAnswer), of: conversationID) { stillAsks(conversationID, true) }
+    }
+
+    private func keepQuestionAnswers() {
+        guard let conversationID, let stillAsks else { return }
+        OpenAnswers.shared.keep(questionCards.compactMapValues(\.openAnswer), of: Self.questionPlace(conversationID)) {
+            stillAsks(conversationID, false)
+        }
+    }
+
+    private static func questionPlace(_ conversationID: String) -> String { conversationID + "\nquestions" }
 
     private static func cardKey(for request: ConversationRequest, in turn: ConversationTurn) -> String {
         turnID(ofRow: turn.id) + "\n" + request.id

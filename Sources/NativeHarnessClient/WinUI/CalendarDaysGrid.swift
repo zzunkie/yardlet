@@ -38,6 +38,7 @@ final class CalendarDaysGrid {
         var firstHour: Int
         var now: Double?
         var isRead = true
+        var scale = 1.0
     }
 
     static let gutter: Double = 60
@@ -45,6 +46,8 @@ final class CalendarDaysGrid {
     static let hourNameRoom: Double = 10
     static let shortest: Double = 18
     static let narrowDay: Double = 44
+    static let lineHeight: Double = 20
+    static let nameHeight: Double = 40
 
     let view = Grid()
     private let choose: @MainActor (Choice) -> Void
@@ -59,17 +62,17 @@ final class CalendarDaysGrid {
     private var pendingHour: Int?
     private var placedOffset: Double?
     private var hasPlacedHour = false
+    private var scale = 1.0
 
     init(choose: @escaping @MainActor (Choice) -> Void) {
         self.choose = choose
-        MailParts.rows(view, [SidebarStyle.pixels(40), SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        names.minHeight = Self.nameHeight
         let line = Border()
         line.height = 1
         line.background = WindowsTheme.strongSeparator.brush
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
-        hours.margin = Thickness(left: 0, top: Self.hourNameRoom, right: 0, bottom: 0)
-        hours.height = Self.perHour * 24
         scroller.content = hours
         for (index, part) in ([names, allDay, line, scroller] as [FrameworkElement]).enumerated() {
             try? Grid.setRow(part, Int32(index))
@@ -82,15 +85,18 @@ final class CalendarDaysGrid {
 
     func show(_ state: State) {
         guard state != drawn else { return }
-        if state.days.count != columns.count { make(state.days.count) }
+        let before = scale, offset = scroller.verticalOffset
+        scale = state.scale
+        if state.days.count != columns.count || scale != before { make(state.days.count) }
         if state.hours != drawn?.hours {
             for (block, words) in zip(hourNames, state.hours) { block.text = words }
         }
         showAllDay(rows: state.rows)
+        if scale != before { keepHour(offset * scale / before) }
         for (column, day) in zip(columns, state.days) { column.show(day) }
         if let now = state.now, let index = state.days.firstIndex(where: \.isToday) {
             try? Grid.setColumn(nowLine, Int32(index + 1))
-            nowLine.margin = Thickness(left: -3.5, top: now * Self.perHour - 3.5, right: 0, bottom: 0)
+            nowLine.margin = Thickness(left: -3.5, top: now * perHour - 3.5, right: 0, bottom: 0)
             nowLine.visibility = .visible
         } else {
             nowLine.visibility = .collapsed
@@ -103,8 +109,23 @@ final class CalendarDaysGrid {
         placeFirstHour()
     }
 
+    func focus(_ event: CalendarEventKey) -> Bool {
+        let id = DeskTodayItem.eventID(event)
+        return columns.contains { $0.focus(id) }
+    }
+
+    private var perHour: Double { Self.perHour * scale }
+
+    private func keepHour(_ offset: Double) {
+        guard hasPlacedHour, offset > 0 else { return }
+        try? view.updateLayout()
+        placedOffset = placedOffset.map { _ in min(offset, scroller.scrollableHeight) }
+        _ = try? scroller.changeView(nil, min(offset, scroller.scrollableHeight), nil, true)
+    }
+
     private func showAllDay(rows: Int) {
-        let height = max(26, Double(rows) * 22 + 6), before = allDay.height, offset = scroller.verticalOffset
+        let height = max(26 * scale, Double(rows) * (Self.lineHeight * scale + 2) + 6)
+        let before = allDay.height, offset = scroller.verticalOffset
         guard height != before else { return }
         allDay.height = height
         guard hasPlacedHour, offset > 0 else { return }
@@ -122,7 +143,7 @@ final class CalendarDaysGrid {
         try? view.updateLayout()
         guard scroller.scrollableHeight > 0 else { return }
         pendingHour = nil
-        let offset = min(Double(hour) * Self.perHour, scroller.scrollableHeight)
+        let offset = min(Double(hour) * perHour, scroller.scrollableHeight)
         placedOffset = offset
         _ = try? scroller.changeView(nil, offset, nil, true)
     }
@@ -147,17 +168,19 @@ final class CalendarDaysGrid {
     }
 
     private func make(_ count: Int) {
+        hours.margin = Thickness(left: 0, top: Self.hourNameRoom * scale, right: 0, bottom: 0)
+        hours.height = perHour * 24
         for grid in [names, allDay, hours] {
             grid.children.clear()
             grid.columnDefinitions.clear()
-            SidebarStyle.columns(grid, [SidebarStyle.pixels(Self.gutter)] + Array(repeating: SidebarStyle.star, count: count))
+            SidebarStyle.columns(grid, [SidebarStyle.pixels(Self.gutter * scale)] + Array(repeating: SidebarStyle.star, count: count))
         }
         let words = SidebarStyle.label(L10n.string("All day"), size: 10.5, color: WindowsTheme.tertiaryText)
         words.horizontalAlignment = .right
         words.verticalAlignment = .top
         words.margin = Thickness(left: 0, top: 6, right: 8, bottom: 0)
         allDay.children.append(words)
-        columns = (0..<count).map { _ in CalendarDayColumn(choose: choose) }
+        columns = (0..<count).map { _ in CalendarDayColumn(scale: scale, choose: choose) }
         for (index, column) in columns.enumerated() {
             let parts: [(Grid, FrameworkElement)] = [(names, column.name), (allDay, column.allDay), (hours, column.shade)]
             for (grid, part) in parts {
@@ -176,7 +199,7 @@ final class CalendarDaysGrid {
     private func makeHours(_ count: Int) {
         hourNames = []
         for hour in 0..<24 {
-            let top = Double(hour) * Self.perHour
+            let top = Double(hour) * perHour
             let line = Border()
             line.height = 1
             line.verticalAlignment = .top
@@ -189,7 +212,7 @@ final class CalendarDaysGrid {
             let words = SidebarStyle.label("", size: 11)
             words.horizontalAlignment = .right
             words.verticalAlignment = .top
-            words.margin = Thickness(left: 0, top: top - 7, right: 8, bottom: 0)
+            words.margin = Thickness(left: 0, top: top - 7 * scale, right: 8, bottom: 0)
             words.visibility = hour == 0 ? .collapsed : .visible
             try? AutomationProperties.setAccessibilityView(words, .raw)
             hourNames.append(words)
@@ -211,6 +234,7 @@ final class CalendarDayColumn {
     let allDay = Border()
     let shade = Border()
     let hours = Grid()
+    private let scale: Double
     private let choose: @MainActor (CalendarDaysGrid.Choice) -> Void
     private let weekday = SidebarStyle.label("", size: 12)
     private let number = SidebarStyle.label("", size: 15)
@@ -222,7 +246,8 @@ final class CalendarDayColumn {
     private var blocks: [String: CalendarBlock] = [:]
     private var drawn: CalendarDaysGrid.Day?
 
-    init(choose: @escaping @MainActor (CalendarDaysGrid.Choice) -> Void) {
+    init(scale: Double, choose: @escaping @MainActor (CalendarDaysGrid.Choice) -> Void) {
+        self.scale = scale
         self.choose = choose
         name.orientation = .horizontal
         name.spacing = 5
@@ -230,8 +255,8 @@ final class CalendarDayColumn {
         name.verticalAlignment = .center
         number.horizontalAlignment = .center
         circle.child = number
-        circle.cornerRadius = ConversationStyle.corners(12)
-        circle.height = 24
+        circle.cornerRadius = ConversationStyle.corners(12 * scale)
+        circle.height = 24 * scale
         name.children.append(weekday)
         name.children.append(circle)
         try? AutomationProperties.setHeadingLevel(weekday, .level3)
@@ -242,7 +267,7 @@ final class CalendarDayColumn {
         allDayList.spacing = 2
         allDayList.tabFocusNavigation = .local
         allDay.child = allDayList
-        more.height = 20
+        more.height = CalendarDaysGrid.lineHeight * scale
         more.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
         shade.borderBrush = WindowsTheme.separator.brush
         shade.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
@@ -262,7 +287,7 @@ final class CalendarDayColumn {
         number.fontWeight = UWP.FontWeight(weight: day.isToday ? 600 : 500)
         let ink = day.isToday ? WindowsTheme.onAccent : day.isWeekend ? WindowsTheme.secondaryText : WindowsTheme.text
         number.foreground = ink.brush
-        circle.minWidth = day.isToday ? 24 : 0
+        circle.minWidth = day.isToday ? 24 * scale : 0
         circle.background = day.isToday ? WindowsTheme.accent.brush : ComposerParts.clear
         shade.background = day.isToday ? CalendarParts.brush(day.accent, day.isDark ? 0.065 : 0.04)
             : day.isWeekend ? WindowsTheme.subtleFill.brush : ComposerParts.clear
@@ -271,10 +296,15 @@ final class CalendarDayColumn {
         showItems(day)
     }
 
+    func focus(_ id: String) -> Bool {
+        guard let block = blocks[id] ?? allDayBlocks[id] else { return false }
+        return (try? block.view.focus(.programmatic)) == true
+    }
+
     private func block(_ item: CalendarDaysGrid.Item, among kept: inout [String: CalendarBlock],
                        next: inout [String: CalendarBlock]) -> CalendarBlock? {
         guard next[item.id] == nil else { return nil }
-        let block = kept.removeValue(forKey: item.id) ?? CalendarBlock(kind: item.block.kind)
+        let block = kept.removeValue(forKey: item.id) ?? CalendarBlock(kind: item.block.kind, scale: scale)
         block.onChoose = { [choose] in choose(item.choice) }
         block.show(item.block)
         next[item.id] = block
@@ -317,14 +347,14 @@ final class CalendarDayColumn {
 
     private func place() {
         guard let day = drawn, hours.actualWidth > 0 else { return }
-        let isNarrow = hours.actualWidth < CalendarDaysGrid.narrowDay
+        let isNarrow = hours.actualWidth < CalendarDaysGrid.narrowDay * scale
         name.orientation = isNarrow ? .vertical : .horizontal
         name.spacing = isNarrow ? -2 : 5
         weekday.horizontalAlignment = isNarrow ? .center : .stretch
         for item in day.items {
             guard let place = item.place, let block = blocks[item.id] else { continue }
-            let frame = place.frame(width: hours.actualWidth, perHour: CalendarDaysGrid.perHour,
-                                    shortest: CalendarDaysGrid.shortest)
+            let frame = place.frame(width: hours.actualWidth, perHour: CalendarDaysGrid.perHour * scale,
+                                    shortest: CalendarDaysGrid.shortest * scale)
             block.view.width = frame.width
             block.view.height = frame.height
             block.view.margin = Thickness(left: frame.minX, top: frame.minY, right: 0, bottom: 0)

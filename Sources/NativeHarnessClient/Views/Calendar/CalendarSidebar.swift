@@ -90,9 +90,9 @@ struct CalendarListRail: View {
                     }
                 }
             }
-            if let failure = center.failures[account.id] {
+            if let failure = center.failure(of: account.id) {
                 Button(action: onOpenConnectors) {
-                    Text(failure.message)
+                    Text(failure)
                         .font(.system(size: 12 * scale))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)

@@ -87,13 +87,15 @@ final class AppStoreConnectPage: ConnectorServicePage {
     }
 
     private func chooseFile() {
-        guard let file = WindowsFolderPicker.chooseFile(window: windowHandle(),
-                                                        title: L10n.string("Choose the App Store Connect key"),
-                                                        kinds: ["p8"], inDownloads: true) else { return }
-        keyFile = file
-        work.show(nil)
-        if let id = AppStoreConnectKey.keyID(fromFileName: file.lastPathComponent) { keyID.text = id }
-        refresh()
+        Task {
+            guard let file = await WindowsFolderPicker.chooseFile(window: windowHandle(),
+                                                                  title: L10n.string("Choose the App Store Connect key"),
+                                                                  kinds: ["p8"], inDownloads: true), !work.isBusy else { return }
+            keyFile = file
+            work.show(nil)
+            if let id = AppStoreConnectKey.keyID(fromFileName: file.lastPathComponent) { keyID.text = id }
+            refresh()
+        }
     }
 
     private func addKey() {
@@ -114,10 +116,12 @@ final class AppStoreConnectPage: ConnectorServicePage {
         question.children.clear()
         let move = ConversationStyle.prominentButton(AppStoreConnectWords.moveToTrash) { [weak self] in
             self?.question.children.clear()
-            do {
-                try Trash.move(file)
-            } catch {
-                self?.work.show(AppStoreConnectWords.trashFailure(error.localizedDescription))
+            Task {
+                do {
+                    try await Task.detached(priority: .userInitiated) { try Trash.move(file) }.value
+                } catch {
+                    self?.work.show(AppStoreConnectWords.trashFailure(error.localizedDescription))
+                }
             }
         }
         question.children.append(ConnectorSetupParts.card([

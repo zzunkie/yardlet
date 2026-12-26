@@ -43,7 +43,7 @@ struct MailListRail: View {
                                 window.select(thread.id, in: center)
                             }
                         }
-                        if rows.isEmpty { emptyLine }
+                        if rows.isEmpty { emptyLine } else if let text = MailListText.ending(in: center, window: window) { line(text) }
                         if !rows.isEmpty, window.searchResults == nil, window.searchText.isEmpty,
                            center.hasMore(window.mailbox) {
                             HStack { Spacer(); ProgressView().controlSize(.mini); Spacer() }
@@ -128,6 +128,12 @@ struct MailListRail: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let failure = MailListText.failure(in: center, window: window) {
+                Text(failure)
+                    .font(.system(size: 12 * scale))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 13 - SidebarMetrics.rowInset)
         .padding(.bottom, 6)
@@ -145,9 +151,11 @@ struct MailListRail: View {
     }
 
     @ViewBuilder private var emptyLine: some View {
-        if let text = MailListText.empty(in: center, window: window) {
-            Text(text).font(.system(size: 12 * scale)).foregroundStyle(.secondary).padding(10)
-        }
+        if let text = MailListText.empty(in: center, window: window) { line(text) }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.system(size: 12 * scale)).foregroundStyle(.secondary).padding(10)
     }
 }
 

@@ -16,50 +16,112 @@ final class ConnectToMacSection {
     }
 
     private let directory: RemoteHostDirectory
+    private let service: RemoteControlService?
+    private let account: YardletAccountSettings?
     private let log: QAEventLog
     private let linkField = TextBox()
     private lazy var connectButton = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self] in self?.connect() }
     private let outcomeHolder = Border()
-    private let pairedMacs: PairedMacsList
-    private var isConnecting = false {
+    private let linkForm = StackPanel()
+    private var linkToggle: ToggleButton?
+    private var isLinkOpen = false
+    private var isSignedIn = false
+    private var isLinkingAccount = false {
         didSet { showButton() }
     }
+    private let pairedMacs: PairedMacsList
+    private var isConnecting = false {
+        didSet {
+            showButton()
+            account?.isHeld = isConnecting
+        }
+    }
 
-    init(directory: RemoteHostDirectory, log: QAEventLog) {
+    init(directory: RemoteHostDirectory, service: RemoteControlService?, log: QAEventLog) {
         self.directory = directory
+        self.service = service
+        account = service.flatMap { service in
+            service.relayURL == nil ? nil : YardletAccountSettings(service: service, directory: directory, log: log, isPart: true)
+        }
         self.log = log
         pairedMacs = PairedMacsList(directory: directory, log: log)
 
-        let content = StackPanel()
-        content.spacing = 12
-        content.children.append(SettingsGroup.text(L10n.string("Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")))
+        if let account {
+            account.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
+            account.onOpen = { [weak self] hostID in self?.onOpen(hostID) }
+            account.onBusy = { [weak self] isBusy in self?.isLinkingAccount = isBusy }
+            view.children.append(account.view)
+        }
+        linkForm.spacing = 12
+        linkForm.children.append(SettingsGroup.text(L10n.string("Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")))
         let entry = Grid()
         entry.columnSpacing = 8
         SidebarStyle.columns(entry, [SidebarStyle.star, SidebarStyle.auto])
         linkField.placeholderText = "yardlet-remote://pair?…"
         try? AutomationProperties.setName(linkField, L10n.string("Connection link"))
         linkField.textChanged.addHandler { [weak self] _, _ in self?.showButton() }
+        linkField.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .enter else { return }
+            args.handled = true
+            self.connect()
+        }
         entry.children.append(linkField)
         connectButton.verticalAlignment = .stretch
         try? Grid.setColumn(connectButton, 1)
         entry.children.append(connectButton)
-        content.children.append(entry)
-        content.children.append(outcomeHolder)
+        linkForm.children.append(entry)
+        linkForm.children.append(outcomeHolder)
         show(.none)
         showButton()
-        view.children.append(SettingsGroup([content]).view)
+        let title = L10n.string("Use a connection link")
+        let fold = ConnectorSetupParts.fold(SettingsGroup.text(title, isTitle: true), name: title, isOpen: false, linkForm) {
+            [weak self] isOpen in self?.isLinkOpen = isOpen
+        }
+        linkToggle = fold.children.getAt(0) as? ToggleButton
+        view.children.append(SettingsGroup([fold]).view)
 
         pairedMacs.onOpen = { [weak self] hostID in self?.onOpen(hostID) }
         pairedMacs.onRemove = { [weak self] hostID in self?.onRemove(hostID) }
         view.children.append(pairedMacs.view)
         followHosts()
+        showLinkForm()
+        followAccount()
     }
 
-    func focusLink() {
+    func focus() {
+        if isSignedIn, !isLinkOpen { _ = try? linkToggle?.focus(.programmatic) } else { focusLink() }
+    }
+
+    private func focusLink() {
         _ = try? linkField.focus(.programmatic)
     }
 
+    private func openLinkForm() {
+        isLinkOpen = true
+        linkToggle?.isChecked = true
+        showLinkForm()
+    }
+
+    private func showLinkForm() {
+        if let linkToggle { ConnectorSetupParts.show(linkToggle, when: isSignedIn) }
+        ConnectorSetupParts.show(linkForm, when: !isSignedIn || isLinkOpen)
+    }
+
+    private func followAccount() {
+        guard account != nil, let service else { return }
+        let signedIn = withObservationTracking {
+            service.account != nil
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followAccount() }
+        }
+        guard signedIn != isSignedIn else { return }
+        isSignedIn = signedIn
+        if signedIn, isConnecting || !linkField.text.isEmpty { openLinkForm() } else { showLinkForm() }
+    }
+
     func connect(link: URL) {
+        openLinkForm()
+        try? view.updateLayout()
         linkField.text = link.absoluteString
         show(.none)
         focusLink()
@@ -67,7 +129,11 @@ final class ConnectToMacSection {
 
     private func followHosts() {
         let hosts = withObservationTracking {
-            directory.hosts
+            directory.hosts.map { saved in
+                var host = saved
+                if let name = directory.liveModel(saved.id)?.name { host.name = name }
+                return host
+            }
         } onChange: { [weak self] in
             Task { @MainActor in self?.followHosts() }
         }
@@ -89,7 +155,8 @@ final class ConnectToMacSection {
     }
 
     private func showButton() {
-        connectButton.isEnabled = !isConnecting && !linkField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasLink = !linkField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        connectButton.isEnabled = hasLink && !isConnecting && !isLinkingAccount
     }
 
     private func connect() {

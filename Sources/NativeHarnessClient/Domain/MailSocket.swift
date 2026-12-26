@@ -24,8 +24,8 @@ enum MailSocketFailure: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .unreachable(reason): reason
-        case .closed: "The mail server closed the connection."
-        case .timedOut: "The mail server did not answer in time."
+        case .closed: L10n.string("The connection to the server was lost.")
+        case .timedOut: L10n.string("The server took too long to answer.")
         }
     }
 }

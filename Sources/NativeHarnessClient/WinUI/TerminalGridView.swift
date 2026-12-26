@@ -22,6 +22,7 @@ final class TerminalGridView {
     private static let longestRest: Duration = .milliseconds(200)
     private static let wheelLines = 3.0
     private static let edgePause: Duration = .milliseconds(50)
+    private static let quiet: Duration = .milliseconds(600)
 
     let view = Grid()
     let session: NativeTerminalSession
@@ -40,6 +41,7 @@ final class TerminalGridView {
     private let composingText = TextBlock()
     private let input = TextBox()
     private let thumb = Border()
+    private let failure = ComposerParts.label("", size: 12.5, color: TerminalColors.text, weight: 400)
     private var fontSize: Double { CodeFont.shared.size(12) }
     private(set) var cell: Cell?
     private var measuredScale = 1.0
@@ -70,6 +72,9 @@ final class TerminalGridView {
     private var findsLinks = false
     private var wheel = 0.0
     private var thumbDrag: (y: Double, top: Int)?
+    private var speech = TerminalSpeech()
+    private var quietAt = ContinuousClock.now
+    private var isWaitingForQuiet = false
 
     init(session: NativeTerminalSession) {
         self.session = session
@@ -85,6 +90,7 @@ final class TerminalGridView {
         makeInput()
         makeThumb()
         view.children.append(screen)
+        makeFailure()
         view.children.append(thumb)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         view.loaded.addHandler { [weak self] _, _ in
@@ -123,8 +129,9 @@ final class TerminalGridView {
     }
 
     func attach() {
-        session.show(on: self, .init(changed: { [weak self] in self?.setNeedsDraw() },
+        session.show(on: self, .init(changed: { [weak self] in self?.outputChanged() },
                                      copy: { _ = ConversationStyle.copy($0) }))
+        showFailure()
         fit()
         setNeedsDraw()
         #if DEBUG
@@ -196,9 +203,29 @@ final class TerminalGridView {
         composingText.foreground = TerminalColors.text.brush
     }
 
+    private func makeFailure() {
+        failure.textWrapping = .wrap
+        failure.maxLines = 0
+        failure.textAlignment = .center
+        failure.horizontalAlignment = .center
+        failure.maxWidth = 460
+        failure.margin = Thickness(left: 20, top: 8, right: 20, bottom: 8)
+        failure.isHitTestVisible = false
+        failure.visibility = .collapsed
+        view.children.append(failure)
+    }
+
+    private func showFailure() {
+        let words = session.startFailure.map { L10n.string("The terminal couldn't start.") + "\n" + $0 } ?? ""
+        guard failure.text != words else { return }
+        failure.text = words
+        failure.visibility = words.isEmpty ? .collapsed : .visible
+    }
+
     private func makeInput() {
         try? AutomationProperties.setAutomationId(input, Self.inputID)
         try? AutomationProperties.setName(input, L10n.string("Terminal"))
+        tellTheWayOut()
         input.fontFamily = ConversationStyle.codeFont()
         input.fontSize = fontSize
         input.width = 320
@@ -241,8 +268,16 @@ final class TerminalGridView {
         input.textChanged.addHandler { [weak self] _, _ in self?.sendTyped() }
     }
 
+    private func tellTheWayOut() {
+        let way = WindowsShortcut.toggleTerminal.keys.map {
+            L10n.format("Press %@ to hide the terminal and return to the message.", $0)
+        }
+        try? AutomationProperties.setHelpText(input, way ?? "")
+    }
+
     private func focusChanged(_ isFocused: Bool) {
         self.isFocused = isFocused
+        if isFocused { tellTheWayOut() }
         terminal.setTerminalFocus(isFocused)
         if !isFocused { typing.endComposition() }
         setNeedsDraw()
@@ -267,7 +302,48 @@ final class TerminalGridView {
         }
     }
 
+    private var cursorRow: Int { endTop + terminal.getCursorLocation().y }
+
+    private func outputChanged() {
+        showFailure()
+        setNeedsDraw()
+        guard speech.isFollowing else { return }
+        quietAt = .now + Self.quiet
+        guard !isWaitingForQuiet else { return }
+        isWaitingForQuiet = true
+        Task { [weak self] in
+            while let left = self.map({ ContinuousClock.now.duration(to: $0.quietAt) }), left > .zero {
+                try? await Task.sleep(for: left)
+            }
+            self?.sayOutput()
+        }
+    }
+
+    private func sayOutput() {
+        isWaitingForQuiet = false
+        guard ScreenReader.isListening, !terminal.isCurrentBufferAlternate else { return speech.stop() }
+        let cursor = cursorRow
+        guard let rows = speech.rows(upTo: cursor, isBlank: text(in: cursor...cursor).isEmpty),
+              isFocused, !isPaused, ScreenReader.isInFront(input) else { return }
+        ScreenReader.say(text(in: rows), from: input, about: .terminal)
+    }
+
+    private func text(in rows: ClosedRange<Int>) -> String {
+        let lines = TerminalSelection(TerminalSelection.Place(row: rows.lowerBound, column: 0)
+            ..< TerminalSelection.Place(row: rows.upperBound, column: terminal.cols))
+        return TerminalSpeech.words(lines.text { terminal.getScrollInvariantLine(row: $0) })
+    }
+
+    private func followOutput() {
+        if ScreenReader.isListening, !terminal.isCurrentBufferAlternate {
+            speech.entered(at: cursorRow)
+        } else {
+            speech.stop()
+        }
+    }
+
     private func send(_ bytes: [UInt8]) {
+        if bytes == [0x0D] { followOutput() }
         selection = nil
         followsEnd = true
         session.type(bytes)
@@ -392,7 +468,7 @@ final class TerminalGridView {
 
     private func rowHeight(_ textHeight: Double) -> Double {
         let bundledBlockHeight = 1.32
-        let height = CodeFont.shared.value.name.isEmpty ? fontSize * bundledBlockHeight : textHeight
+        let height = CodeFont.shared.value.name.isEmpty ? CodeFont.shared.shownSize(12) * bundledBlockHeight : textHeight
         return max(1, (height * measuredScale).rounded(.down) / measuredScale)
     }
 
@@ -401,7 +477,7 @@ final class TerminalGridView {
         block.text = String(repeating: "가", count: 80)
         try? block.measure(.init(width: .infinity, height: .infinity))
         let advance = Double(block.desiredSize.width) / 80
-        return Int32(((cellWidth * 2 - advance) / fontSize * 1_000).rounded())
+        return Int32(((cellWidth * 2 - advance) / CodeFont.shared.shownSize(12) * 1_000).rounded())
     }
 
     func fit() {

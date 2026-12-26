@@ -48,7 +48,6 @@ final class OtherAppImportPane {
 
     private func make() {
         stack.spacing = 12
-        stack.width = 660
         stack.children.append(ImportListParts.introduction(L10n.string(
             "Conversations from the Claude and Codex apps, Claude Code and Codex run elsewhere, and Antigravity CLI. Their history stays where it is.")))
 
@@ -84,6 +83,7 @@ final class OtherAppImportPane {
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .primary
         dialog.place(over: root)
+        stack.width = ContentDialog.width(660, over: root)
         scroller.height = min(360, max(160, Double(root.size.height) - 330))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 760.0)
         dialog.content = stack

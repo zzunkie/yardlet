@@ -217,7 +217,7 @@ extension AppModel: TaskSuggestionToolHandling {
     }
 
     func taskSuggestionOptions(_ suggestion: ConversationTaskSuggestion, from session: SessionRecord,
-                               askForFolder: @escaping () -> URL?) -> TaskSuggestionOptionsContext? {
+                               askForFolder: @escaping (@escaping (URL?) -> Void) -> Void) -> TaskSuggestionOptionsContext? {
         let source = store.sessions.first { $0.id == session.id } ?? session
         let start: SuggestedTaskStart
         switch suggestedTaskStart(for: suggestion, from: source) {
@@ -251,7 +251,7 @@ extension AppModel: TaskSuggestionToolHandling {
             })
     }
 
-    func taskSuggestionActions(for session: SessionRecord, askForFolder: @escaping () -> URL?,
+    func taskSuggestionActions(for session: SessionRecord, askForFolder: @escaping (@escaping (URL?) -> Void) -> Void,
                                openTask: @escaping @MainActor (UUID) -> Void) -> TaskSuggestionActions {
         TaskSuggestionActions(
             resolution: { self.taskSuggestions.resolution(of: $0, in: session.id) },

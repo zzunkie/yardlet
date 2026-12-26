@@ -31,6 +31,11 @@ struct KeptKeyboard {
         }
     }
 
+    static func pressed(_ sender: Any?) -> Bool {
+        let state = (sender as? WinUI.Control)?.focusState
+        return state == .keyboard || state == .programmatic
+    }
+
     static func name(_ control: WinUI.Control, _ key: String) {
         try? AutomationProperties.setAutomationId(control, key)
     }

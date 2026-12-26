@@ -30,23 +30,28 @@ struct ScheduleSource {
 
     static func local(_ model: AppModel, log: QAEventLog) -> ScheduleSource {
         let center = model.scheduledTasks
+        let context: @MainActor () -> ScheduledTaskContext = {
+            var context = model.scheduledTaskContext()
+            context.browserProfileName = { schedule in
+                guard AppBrowser.isAvailable, let stored = schedule.destination.browserProfile else { return nil }
+                let named = AppBrowser.shared.profiles.namedProfiles.map { (id: $0.id, name: $0.name) }
+                return ScheduleRunChoices.shownProfile(stored, among: ScheduleRunChoices.profiles(named))?.title
+            }
+            return context
+        }
         return ScheduleSource(
             read: {
-                State(schedules: center.schedules, starting: center.startingIDs, now: center.displayNow,
-                      jobs: model.scheduledSessionJobs,
-                      marks: model.store.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" })
+                let names = context()
+                let places = center.schedules.map {
+                    "\(names.projectName($0))|\(names.accountName($0) ?? "")|\(names.browserProfileName($0) ?? "")"
+                }
+                let tasks = model.store.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" }
+                return State(schedules: center.schedules, starting: center.startingIDs, now: center.displayNow,
+                             jobs: model.scheduledSessionJobs, marks: tasks + places)
             },
             nextRun: { center.nextRun(of: $0) },
             titles: { model.continuedTaskTitles($0) },
-            context: {
-                var context = model.scheduledTaskContext()
-                context.browserProfileName = { schedule in
-                    guard AppBrowser.isAvailable, let stored = schedule.destination.browserProfile else { return nil }
-                    let named = AppBrowser.shared.profiles.namedProfiles.map { (id: $0.id, name: $0.name) }
-                    return ScheduleRunChoices.shownProfile(stored, among: ScheduleRunChoices.profiles(named))?.title
-                }
-                return context
-            },
+            context: context,
             runNow: { id in Task { await center.runNow(id) } },
             setEnabled: { center.setEnabled($1, for: $0) },
             delete: { ids, _ in center.delete(ids) },

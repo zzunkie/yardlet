@@ -61,6 +61,9 @@ final class ColorThemeEditor {
         view.actualThemeChanged.addHandler { [weak self] _, _ in
             Task { @MainActor in self?.draw() }
         }
+        WindowsTheme.followColors(self) { [weak self] in
+            Task { @MainActor in self?.draw() }
+        }
         follow()
     }
 
@@ -182,6 +185,7 @@ final class ColorThemeEditor {
         if choice.flyout == nil || draft.selectedPreset != listedPreset {
             listedPreset = draft.selectedPreset
             choiceTitle.text = draft.selectedPreset?.title ?? L10n.string("Custom")
+            ComposerParts.showValue(choiceTitle.text, of: choice)
             choice.flyout = menu(draft)
         }
         if draft.font != listedFont {

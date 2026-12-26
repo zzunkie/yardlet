@@ -29,6 +29,10 @@ enum RemoteAttachments {
         }
     }
 
+    private static func read(_ url: URL) async -> Data? {
+        await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+    }
+
     static func prepare(_ attachments: [CodexUserInput], for model: RemoteHostModel, acceptsImages: Bool,
                         acceptsFiles: Bool) async -> (images: [RemoteImage], files: [String])? {
         var images: [RemoteImage] = []
@@ -40,7 +44,7 @@ enum RemoteAttachments {
             default: continue
             }
             if acceptsImages, images.count < RemoteProtocol.maxImages, imageTypes.contains(url.pathExtension.lowercased()),
-               let data = try? Data(contentsOf: url), data.count <= RemoteProtocol.maxImageBytes {
+               let data = await read(url), data.count <= RemoteProtocol.maxImageBytes {
                 let type = url.pathExtension.lowercased() == "png" ? "image/png" : "image/jpeg"
                 images.append(RemoteImage(type: type, data: data))
                 continue

@@ -17,6 +17,7 @@ final class CalendarCenter {
     private(set) var accounts: [CalendarAccount] = []
     private(set) var accountCalendars: [UUID: [CalendarInfo]] = [:]
     private(set) var failures: [UUID: CalendarFailure] = [:]
+    private(set) var eventFailures: [UUID: String] = [:]
     private(set) var calendars: [CalendarInfo] = []
     private(set) var shownEvents: [DateInterval: [CalendarEvent]] = [:]
     private(set) var loading: Set<DateInterval> = []
@@ -30,6 +31,7 @@ final class CalendarCenter {
     @ObservationIgnored private var refreshing: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var calendarsByKey: [CalendarKey: CalendarInfo] = [:]
+    @ObservationIgnored private var answered: [(event: CalendarEventKey, response: CalendarResponse)] = []
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored var refreshInterval: Duration = .seconds(300)
 
@@ -38,6 +40,7 @@ final class CalendarCenter {
     private struct RangeRead {
         var events: [CalendarKey: [CalendarEvent]] = [:]
         var failed: Set<CalendarKey> = []
+        var reasons: [CalendarKey: String] = [:]
         var readAt: ContinuousClock.Instant
     }
 
@@ -70,6 +73,8 @@ final class CalendarCenter {
         accountCalendars = accountCalendars.filter { kept.contains($0.key) }
         failures = failures.filter { kept.contains($0.key) }
         reads = [:]
+        answered = []
+        noteEventFailures()
         shownEvents = shownEvents.mapValues { events in events.filter { kept.contains($0.id.calendar.accountID) } }
         loading = []
         mergeCalendars()
@@ -108,6 +113,7 @@ final class CalendarCenter {
         guard isEnabled else { return }
         viewers[viewer] = range
         prune()
+        noteEventFailures()
         if !isFresh(range) { Task { await read([range]) } }
         startRefreshing()
     }
@@ -115,6 +121,7 @@ final class CalendarCenter {
     func stopShowing(for viewer: UUID) {
         guard viewers.removeValue(forKey: viewer) != nil else { return }
         prune()
+        noteEventFailures()
         if viewers.isEmpty {
             refreshing?.cancel()
             refreshing = nil
@@ -131,9 +138,10 @@ final class CalendarCenter {
 
     func refresh() async {
         guard isEnabled else { return }
-        await readCalendars()
+        await readCalendars(of: accounts.map(\.id))
         let shown = Set(viewers.values)
-        await read(shown.filter { range in !shown.contains { $0 != range && $0.contains(range) } }.sorted { $0.start < $1.start })
+        await read(shown.filter { range in !shown.contains { $0 != range && $0.contains(range) } }.sorted { $0.start < $1.start },
+                   asksAgain: false)
     }
 
     func isShown(_ calendar: CalendarInfo) -> Bool {
@@ -147,6 +155,7 @@ final class CalendarCenter {
         choices[Self.choiceKey(key)] = shown
         defaults?.set(choices, forKey: CalendarPreference.choicesKey)
         for range in Array(reads.keys) { mergeEvents(range) }
+        noteEventFailures()
         if shown { Task { await read(Array(reads.keys), only: [key] + copies.filter { $0.value == key }.map(\.key)) } }
     }
 
@@ -177,6 +186,7 @@ final class CalendarCenter {
             throw failure
         }
         guard generation == self.generation else { return }
+        answered.append((event.id, response))
         for range in Array(reads.keys) {
             guard var list = reads[range]?.events[event.id.calendar],
                   let index = list.firstIndex(where: { $0.id == event.id }) else { continue }
@@ -186,8 +196,9 @@ final class CalendarCenter {
         }
     }
 
-    private func readCalendars() async {
+    private func readCalendars(of accountIDs: [UUID]) async {
         let generation = generation
+        let transports = transports.filter { accountIDs.contains($0.key) }
         await withTaskGroup(of: (UUID, Result<[CalendarInfo], Error>).self) { group in
             for (id, transport) in transports {
                 group.addTask {
@@ -208,20 +219,27 @@ final class CalendarCenter {
         mergeCalendars()
     }
 
-    private func read(_ ranges: [DateInterval], only: [CalendarKey]? = nil) async {
+    private func read(_ ranges: [DateInterval], only: [CalendarKey]? = nil, asksAgain: Bool = true) async {
         let ranges = only == nil ? ranges.filter { !loading.contains($0) } : ranges
         guard isEnabled, !ranges.isEmpty else { return }
         let generation = generation
         if only == nil { loading.formUnion(ranges) }
         defer { if generation == self.generation, only == nil { loading.subtract(ranges) } }
-        if accounts.contains(where: { accountCalendars[$0.id] == nil && failures[$0.id] == nil }) { await readCalendars() }
+        let unlisted = accounts.map(\.id).filter {
+            guard let failure = failures[$0] else { return accountCalendars[$0] == nil }
+            return asksAgain && only == nil && failure.kind == .unavailable
+        }
+        if !unlisted.isEmpty { await readCalendars(of: unlisted) }
         guard generation == self.generation else { return }
         let targets = calendarsToRead().filter { only?.contains($0.0.id) ?? true }
         let unreadable = accounts.filter { failures[$0.id] != nil }
             .flatMap { accountCalendars[$0.id] ?? [] }.map(\.id)
         var refused = false
         for range in ranges {
-            var read = only.flatMap { _ in reads[range] } ?? RangeRead(failed: Set(unreadable), readAt: .now)
+            let startedAt = ContinuousClock.now, earlierAnswers = answered.count
+            var events: [CalendarKey: [CalendarEvent]] = [:]
+            var failed: Set<CalendarKey> = []
+            var reasons: [CalendarKey: String] = [:]
             await withTaskGroup(of: (CalendarKey, Result<[CalendarEvent], Error>).self) { group in
                 for (calendar, transport) in targets {
                     group.addTask {
@@ -234,13 +252,14 @@ final class CalendarCenter {
                 }
                 for await (key, result) in group {
                     switch result {
-                    case let .success(events):
-                        read.events[key] = events.filter { $0.overlaps(range) }
-                        read.failed.remove(key)
+                    case let .success(list):
+                        events[key] = list.filter { $0.overlaps(range) }
                     case let .failure(error):
-                        read.failed.insert(key)
+                        failed.insert(key)
                         let failure = Self.failure(error)
-                        if failure.kind == .signInRequired, generation == self.generation {
+                        if failure.kind != .signInRequired {
+                            reasons[key] = failure.message
+                        } else if generation == self.generation {
                             failures[key.accountID] = failure
                             refused = true
                         }
@@ -248,11 +267,52 @@ final class CalendarCenter {
                 }
             }
             guard generation == self.generation else { return }
-            if only != nil, reads[range] == nil { continue }
+            for (id, response) in answered.dropFirst(earlierAnswers) {
+                guard let index = events[id.calendar]?.firstIndex(where: { $0.id == id }) else { continue }
+                events[id.calendar]?[index].response = response
+            }
+            let present = reads[range]
+            if only != nil, present == nil { continue }
+            var read = present ?? RangeRead(readAt: startedAt)
+            if only == nil {
+                let missed = Set(missedCalendars(targets))
+                read = RangeRead(events: read.events.filter { missed.contains($0.key) },
+                                 failed: read.failed.intersection(missed).union(unreadable),
+                                 reasons: read.reasons.filter { missed.contains($0.key) }, readAt: startedAt)
+            }
+            read.events.merge(events) { $1 }
+            read.failed = read.failed.subtracting(events.keys).union(failed)
+            read.reasons = read.reasons.filter { events[$0.key] == nil && !failed.contains($0.key) }.merging(reasons) { $1 }
             reads[range] = read
             mergeEvents(range)
+            noteEventFailures()
         }
         if refused { mergeCalendars() }
+        let missed = missedCalendars(targets)
+        if only == nil, !missed.isEmpty { await self.read(ranges, only: missed) }
+    }
+
+    private func missedCalendars(_ asked: [(CalendarInfo, any CalendarAccountTransport)]) -> [CalendarKey] {
+        let asked = Set(asked.map(\.0.id))
+        return calendarsToRead().map(\.0.id).filter { !asked.contains($0) }
+    }
+
+    func failure(of accountID: UUID) -> String? { failures[accountID]?.message ?? eventFailures[accountID] }
+
+    private func noteEventFailures() {
+        let used = Set(viewers.values.compactMap { range in
+            reads.keys.filter { $0.contains(range) }.min { $0.duration < $1.duration }
+        })
+        let reasons = used.sorted { $0.start < $1.start }.compactMap { reads[$0]?.reasons }
+            .reduce(into: [CalendarKey: String]()) { all, reasons in all.merge(reasons) { first, _ in first } }
+        var next: [UUID: String] = [:]
+        for account in accounts {
+            let read = (accountCalendars[account.id] ?? []).filter(isShown)
+            let failed = read.filter { reasons[$0.id] != nil }
+            guard let first = failed.first, let reason = reasons[first.id] else { continue }
+            next[account.id] = failed.count == read.count ? reason : "\(first.name): \(reason)"
+        }
+        if next != eventFailures { eventFailures = next }
     }
 
     private func calendarsToRead() -> [(CalendarInfo, any CalendarAccountTransport)] {
@@ -316,7 +376,16 @@ final class CalendarCenter {
 
     private func isFresh(_ range: DateInterval) -> Bool {
         if loading.contains(where: { $0.contains(range) }) { return true }
-        return reads.contains { $0.key.contains(range) && $0.value.readAt.duration(to: .now) < refreshInterval }
+        return reads.contains {
+            $0.key.contains(range) && $0.value.reasons.isEmpty && $0.value.readAt.duration(to: .now) < refreshInterval && isWhole($0.value)
+        }
+    }
+
+    private func isWhole(_ read: RangeRead) -> Bool {
+        accounts.allSatisfy { account in
+            if failures[account.id]?.kind == .signInRequired { return true }
+            return accountCalendars[account.id]?.filter(isShown).allSatisfy { read.events[$0.id] != nil } ?? false
+        }
     }
 
     private func prune() {
@@ -349,6 +418,7 @@ final class CalendarCenter {
         transports = [:]
         accountCalendars = [:]
         failures = [:]
+        eventFailures = [:]
         calendars = []
         copies = [:]
         reads = [:]

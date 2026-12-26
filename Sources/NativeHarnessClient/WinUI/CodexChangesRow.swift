@@ -139,7 +139,7 @@ final class CodexChangesRow {
             waiting.show(isReady: false, reason: L10n.string("Path is outside the task workspace"))
             return waiting.view
         }
-        let help = L10n.string("Open in Files") + "\n" + PathRules.current.path(of: url)
+        let help = L10n.string("Open in Files") + "\n" + url.nativePath
         try? ToolTipService.setToolTip(content, help)
         try? AutomationProperties.setHelpText(button, help)
         return button

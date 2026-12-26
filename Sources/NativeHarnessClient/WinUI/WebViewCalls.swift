@@ -113,6 +113,19 @@ enum WebViewCalls {
         try abi.Accept()
     }
 
+    static func answer(_ args: CoreWebView2BasicAuthenticationRequestedEventArgs, name: String, password: String) throws {
+        let abi: WebViewABI.ICoreWebView2BasicAuthenticationRequestedEventArgs = try interface(of: args)
+        guard let response = try abi.get_Response() else { return try abi.put_Cancel(true) }
+        let words: WebViewABI.ICoreWebView2BasicAuthenticationResponse = try interface(of: response)
+        try words.put_UserName(name)
+        try words.put_Password(password)
+    }
+
+    static func cancel(_ args: CoreWebView2BasicAuthenticationRequestedEventArgs) throws {
+        let abi: WebViewABI.ICoreWebView2BasicAuthenticationRequestedEventArgs = try interface(of: args)
+        try abi.put_Cancel(true)
+    }
+
     static func cookies(of core: CoreWebView2) throws -> CoreWebView2CookieManager? {
         let abi: WebViewABI.ICoreWebView2_2 = try interface(of: core)
         return try abi.get_CookieManager()

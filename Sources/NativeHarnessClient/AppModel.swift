@@ -513,7 +513,9 @@ final class AppModel {
                 knownSessionIDs: Set(store.sessions.map(\.id)),
                 fallbackSessionID: store.selectedSessionID
             )
-            composerDrafts.retainSessions(Set(store.sessions.map(\.id)))
+            if let archived = store.archivedSessions {
+                composerDrafts.retainSessions(Set(store.sessions.map(\.id)).union(archived.map(\.id)))
+            }
             await loadPersistedTranscripts()
             await loadSavedContextUsage()
             await loadPersistedGrokSessionMetadata()
@@ -598,7 +600,8 @@ final class AppModel {
                 titleOrigin: submission.titleOrigin,
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, providerOptions: submission.providerOptions,
-                selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
+                selectsSession: submission.selectsTask, isStillShown: submission.isStillShown,
+                windowID: submission.windowID, parentTaskID: submission.parentTaskID,
                 takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit
             )
             if created == nil, !store.sessions.contains(where: { Project.isSamePath($0.workspaceURL, chatFolder) }),
@@ -616,7 +619,8 @@ final class AppModel {
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, projectID: submission.projectID,
                 providerOptions: submission.providerOptions,
-                selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
+                selectsSession: submission.selectsTask, isStillShown: submission.isStillShown,
+                windowID: submission.windowID, parentTaskID: submission.parentTaskID,
                 takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
                 registersProject: submission.registersProject
             )
@@ -630,7 +634,8 @@ final class AppModel {
             initialPrompt: submission.prompt, initialAttachments: submission.attachments,
             connection: submission.connection, projectID: submission.projectID,
             sourceFolder: folder, providerOptions: submission.providerOptions,
-            selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
+            selectsSession: submission.selectsTask, isStillShown: submission.isStillShown,
+            windowID: submission.windowID, parentTaskID: submission.parentTaskID,
             takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
             registersProject: submission.registersProject
         )
@@ -659,6 +664,7 @@ final class AppModel {
         sourceFolder: URL? = nil,
         providerOptions: [String: String] = [:],
         selectsSession: Bool = true,
+        isStillShown: @MainActor () -> Bool = { true },
         windowID: UUID? = nil,
         parentTaskID: UUID? = nil,
         takesDraftWorkspace: Bool = false,
@@ -715,7 +721,9 @@ final class AppModel {
             )
             createdSessionID = session.id
             noteConversationStarted(session)
-            if selectsSession, !splitWindows.takes(session.id, startedIn: windowID) { store.selectedSessionID = session.id }
+            if selectsSession, isStillShown(), !splitWindows.takes(session.id, startedIn: windowID) {
+                store.selectedSessionID = session.id
+            }
             let marked = sentByPerson && startsAskingForSuggestions.insert(session.id).inserted
             defer { if marked { startsAskingForSuggestions.remove(session.id) } }
             if takesDraftWorkspace { handOffDraftWorkspace(to: session.id) }
@@ -2907,6 +2915,7 @@ final class AppModel {
             }
             await restoreWorktree(for: session)
             guard let restored = try await store.unarchiveSession(id: session.id) else { return }
+            if FollowUpPolicy(harness: restored.harness) != nil { followUps.takeBack(restored.id) }
             if [.claudeCode, .codex].contains(restored.harness), restored.providerSessionID != nil {
                 keepListedWhileSourceArchives(restored.id)
             }
@@ -3194,13 +3203,15 @@ final class AppModel {
         splitWindows.removeSession(session.id)
         do {
             switch removal {
-            case let .archive(providerArchived):
+            case let .archive(providerArchived) where !store.isTemporary(session.id):
                 try await store.archiveSession(id: session.id, providerArchived: providerArchived)
-                taskWorkspaces.remove(for: session.id)
-            case .discard:
+                taskWorkspaces.setAside(session.id)
+                followUps.setAside(session.id)
+            case .archive, .discard:
                 try await discardSession(id: session.id)
+                composerDrafts.remove(for: session.id)
+                followUps.discard(session.id)
             }
-            composerDrafts.remove(for: session.id)
             simulators.taskRemoved(session.id)
             simulatorTools.taskRemoved(session.id)
             pullRequestDetails.forget(session.id)
@@ -3238,7 +3249,6 @@ final class AppModel {
             missingTaskFolders.removeValue(forKey: session.id)
             providerRetryBySessionID.removeValue(forKey: session.id)
             rateLimitWarningBySessionID.removeValue(forKey: session.id)
-            followUps.discard(session.id)
             codexPendingRequestRepository.remove(for: session.id)
             codexTimelineItemRepository.remove(for: session.id)
             codexHistorySelectionRepository.remove(for: session.id)
@@ -3404,37 +3414,46 @@ final class AppModel {
         state.errors = []
         state.actionMessage = nil
         codexCapabilitiesBySessionID[session.id] = state
+        var errors: [String] = []
 
         do {
             let (_, provider, _) = try await codexProvider(for: session)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
             do {
-                state.modes = try await provider.collaborationModes()
+                let modes = try await provider.collaborationModes()
                 guard let current = store.sessions.first(where: { $0.id == session.id }) else { return }
-                restoreCodexMode(in: &state, from: current)
+                codexCapabilitiesBySessionID[session.id, default: .empty].modes = modes
+                restoreCodexMode(in: &codexCapabilitiesBySessionID[session.id, default: .empty], from: current)
             } catch {
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return }
-                state.errors.append(L10n.format("Modes unavailable: %@", error.localizedDescription))
+                errors.append(L10n.format("Modes unavailable: %@", error.localizedDescription))
             }
             do {
-                state.skills = try await provider.skills(in: session.workspaceURL)
+                let known = codexCapabilitiesBySessionID[session.id]?.skills ?? []
+                let skills = try await provider.skills(in: session.workspaceURL)
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+                if codexCapabilitiesBySessionID[session.id]?.skills ?? [] == known {
+                    codexCapabilitiesBySessionID[session.id, default: .empty].skills = skills
+                }
             } catch {
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return }
-                state.errors.append(L10n.format("Skills unavailable: %@", error.localizedDescription))
+                errors.append(L10n.format("Skills unavailable: %@", error.localizedDescription))
             }
             do {
-                state.plugins = try await provider.plugins(in: session.workspaceURL)
+                let plugins = try await provider.plugins(in: session.workspaceURL)
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+                codexCapabilitiesBySessionID[session.id, default: .empty].plugins = plugins
             } catch {
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return }
-                state.errors.append(L10n.format("Plugins unavailable: %@", error.localizedDescription))
+                errors.append(L10n.format("Plugins unavailable: %@", error.localizedDescription))
             }
         } catch {
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
-            state.errors = [error.localizedDescription]
+            errors = [error.localizedDescription]
         }
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+        state = codexCapabilitiesBySessionID[session.id] ?? .empty
+        state.errors = errors
         state.isLoading = false
         state.hasListedCapabilities = true
         codexCapabilitiesBySessionID[session.id] = state
@@ -5147,6 +5166,7 @@ final class AppModel {
         } catch HarnessAdapterError.capabilityUnavailable {
             state = unsupportedProviderState(for: session.harness)
         } catch {
+            state = providerCapabilitiesBySessionID[session.id] ?? .empty
             state.errors = [error.localizedDescription]
         }
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
@@ -5159,23 +5179,30 @@ final class AppModel {
 
     func loadHarnessSwitches(for session: SessionRecord) async {
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+        let adapter = await registryAdapter(for: session)
+        guard store.sessions.contains(where: { $0.id == session.id }) else { return }
         var state = harnessSwitchesBySessionID[session.id] ?? HarnessSwitchState()
         state.reach = harnessSwitchReach(for: session)
-        let adapter = await registryAdapter(for: session)
         guard let switching = adapter as? any HarnessAccountPluginSwitching, switching.switchesAccountPlugins else {
             harnessSwitchesBySessionID[session.id] = state
             return
         }
         state.isLoading = true
+        state.errors = []
         harnessSwitchesBySessionID[session.id] = state
+        let known = state.accountPlugins
+        var plugins: [HarnessAccountPlugin]?
+        var errors: [String] = []
         do {
-            state.accountPlugins = try await switching.accountPlugins()
-            state.errors = []
+            plugins = try await switching.accountPlugins()
         } catch {
-            state.errors = [L10n.format("Plugins unavailable: %@", error.localizedDescription)]
+            errors = [L10n.format("Plugins unavailable: %@", error.localizedDescription)]
         }
-        state.isLoading = false
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+        state = harnessSwitchesBySessionID[session.id] ?? HarnessSwitchState()
+        if let plugins, state.accountPlugins == known { state.accountPlugins = plugins }
+        if !errors.isEmpty { state.errors = errors }
+        state.isLoading = false
         harnessSwitchesBySessionID[session.id] = state
     }
 
@@ -5275,17 +5302,15 @@ final class AppModel {
             let catalog = try? await provider.modelCatalog(for: handle)
             guard !Task.isCancelled, handlesBySessionID[session.id] == handle,
                   store.sessions.contains(where: { $0.id == session.id }) else { return }
+            if let catalog {
+                codexCapabilitiesBySessionID[session.id, default: .empty].modelCatalog = catalog
+                modelCatalogs.recordCodex(catalog, for: session)
+            }
             let skills = try? await provider.skills(in: session.workspaceURL)
             guard !Task.isCancelled, handlesBySessionID[session.id] == handle,
                   store.sessions.contains(where: { $0.id == session.id }),
                   catalog != nil || skills != nil else { return }
-            var state = codexCapabilitiesBySessionID[session.id] ?? .empty
-            if let catalog {
-                state.modelCatalog = catalog
-                modelCatalogs.recordCodex(catalog, for: session)
-            }
-            if let skills { state.skills = skills }
-            codexCapabilitiesBySessionID[session.id] = state
+            if let skills { codexCapabilitiesBySessionID[session.id, default: .empty].skills = skills }
             await refreshMCPServers(for: session)
             return
         }
@@ -5650,7 +5675,7 @@ final class AppModel {
                 .mapValues { CodexTranscriptSnapshotProjection.entries(from: $0) }
         }.value
         for (id, entries) in codexSnapshots {
-            if entries.isEmpty { transcriptSnapshots.removeSoon(for: id) } else { transcriptSnapshots.saveSoon(entries, for: id) }
+            if entries.isEmpty { transcriptSnapshots.remove(for: id) } else { transcriptSnapshots.saveSoon(entries, for: id) }
         }
         await transcriptSnapshots.flushed()
 

@@ -15,7 +15,7 @@ final class TaskSurfacePane {
         var openTask: @MainActor (SessionRecord.ID) -> Void
         var openSchedule: @MainActor (UUID) -> Void
         var manageConnectors: @MainActor (_ adding: Bool) -> Void
-        var askForFolder: @MainActor () -> URL?
+        var askForFolder: @MainActor (@escaping (URL?) -> Void) -> Void
         var startSuggestedTask: @MainActor (_ prompt: String, _ from: SessionRecord) -> Void
         var openSettings: @MainActor (SettingsDestination) -> Void
 
@@ -23,6 +23,14 @@ final class TaskSurfacePane {
         func offerResults(in links: inout ConversationLinks, of model: AppModel) {
             links.openSettings = openSettings
             links.schedules = ConversationScheduleDoors(center: model.scheduledTasks, open: openSchedule)
+        }
+
+        @MainActor
+        func openChanges(of task: SessionRecord, in workspaces: TaskWorkspaceStore) {
+            openTask(task.id)
+            let workspace = workspaces.state(for: task.id)
+            workspace.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: workspace.panels))
+            if workspace.sideDetail != nil { workspace.closePanelDetail() }
         }
     }
 
@@ -167,6 +175,9 @@ final class TaskSurfacePane {
                                           window: window, place: .sideChat)
         beside.timeline.links = timeline.links
         beside.timeline.links.pages.draft = { [weak beside] in beside?.composer.add($0) }
+        beside.timeline.links.openChanges = { [weak self, weak beside] _ in
+            if let task = beside?.session { self?.openChanges(of: task) }
+        }
         return SideChatPane(model: model, conversation: beside, screen: self.beside(beside), log: log)
     }
 
@@ -181,6 +192,9 @@ final class TaskSurfacePane {
                 if let task = beside?.session { self?.openFile(url, of: task) }
             },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            openChanges: { [weak self, weak beside] _ in
+                if let task = beside?.session { self?.openChanges(of: task) }
+            },
             startSuggestedTask: { [weak self, weak beside] prompt in
                 if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
             },
@@ -198,7 +212,7 @@ final class TaskSurfacePane {
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {
-        guard task.workspaceURL != session?.workspaceURL else { return sidePanel.openFile(url) }
+        guard !Self.sharesPanel(task, with: session) else { return sidePanel.openFile(url) }
         let shown = session?.id
         WorkspaceFilePlace.find(url, in: task.workspaceURL) { [weak self] place in
             guard let self, self.session?.id == shown else { return }
@@ -347,6 +361,16 @@ final class TaskSurfacePane {
 
     private func openChanges() {
         if sidePanel.state.mode != .review { sidePanel.toggle(.review) }
+    }
+
+    private func openChanges(of task: SessionRecord) {
+        guard !Self.sharesPanel(task, with: session) else { return openChanges() }
+        window.openChanges(of: task, in: model.taskWorkspaces)
+    }
+
+    nonisolated static func sharesPanel(_ task: SessionRecord, with owner: SessionRecord?) -> Bool {
+        guard let owner else { return false }
+        return task.id == owner.id || Project.isSamePath(task.workspaceURL, owner.workspaceURL)
     }
 
     private func railAnswers(_ session: SessionRecord) -> RailAnswers {

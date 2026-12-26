@@ -16,6 +16,7 @@ struct SettingRowSource {
 @MainActor
 final class CatalogSettingRows {
     let view: Border
+    private let group: SettingsGroup
     private let settings: [YardletSetting]
     private let source: SettingRowSource
     private let log: QAEventLog
@@ -38,6 +39,7 @@ final class CatalogSettingRows {
         self.settings = settings
         self.source = source
         self.log = log
+        self.group = group
         view = group.view
         let explained = settings.filter { Self.isExplained($0, in: settings) }
         for setting in settings where !explained.contains(where: { $0.id == setting.id }) {
@@ -46,6 +48,8 @@ final class CatalogSettingRows {
         }
         refresh()
     }
+
+    func append(_ content: UIElement) -> Border { group.append(content, padding: 0) }
 
     private static func isExplained(_ setting: YardletSetting, in settings: [YardletSetting]) -> Bool {
         guard !setting.isSwitch, let parent = setting.shownWhileOn, settings.contains(where: { $0.id == parent }) else { return false }

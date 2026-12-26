@@ -124,6 +124,32 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.loadError(.unknown, httpStatus: 0).code, -2)
     }
 
+    func testAServersSignInNamesItsSite() {
+        XCTAssertEqual(WebPageRules.signInRealm(#"Basic realm="Staff only", charset="UTF-8""#), "Staff only")
+        XCTAssertEqual(WebPageRules.signInRealm(#"Digest nonce="a1", Realm="Files""#), "Files")
+        XCTAssertEqual(WebPageRules.signInRealm("NTLM"), "")
+        XCTAssertEqual(WebPageRules.signInSite("https://example.com/a?b"), "example.com")
+        XCTAssertEqual(WebPageRules.signInSite("https://name@example.com:8443/a"), "example.com:8443")
+        XCTAssertEqual(WebPageRules.signInSite("http://127.0.0.1:8080/a"), "http://127.0.0.1:8080")
+    }
+
+    func testAPageWithABadCertificateSaysWhy() {
+        for status in [CoreWebView2WebErrorStatus.certificateCommonNameIsIncorrect, .certificateExpired, .certificateRevoked,
+                       .certificateIsInvalid] {
+            XCTAssertTrue(WebPageRules.isCertificateError(status))
+        }
+        XCTAssertFalse(WebPageRules.isCertificateError(.operationCanceled))
+        XCTAssertFalse(WebPageRules.isCertificateError(.hostNameNotResolved))
+
+        let address = "https://127.0.0.1:8443/"
+        XCTAssertEqual(WebPageRules.errorText("ERR_CERT_DATE_INVALID", code: -201, url: address),
+                       L10n.string("The server's certificate has expired, or the date and time of this PC are wrong.")
+                           + "\nERR_CERT_DATE_INVALID (-201)\n\(address)")
+        XCTAssertEqual(WebPageRules.errorText("ERR_CERT_INVALID", code: -207, url: address),
+                       L10n.string("A secure connection to the server couldn't be made.") + "\nERR_CERT_INVALID (-207)\n\(address)")
+        XCTAssertEqual(WebPageRules.errorText("ERR_TIMED_OUT", code: -118, url: address), "ERR_TIMED_OUT (-118)\n\(address)")
+    }
+
     func testTheHeadSaysHowThePageIsDoing() {
         func words(unresponsive: Bool = false, crashed: Bool = false, error: Bool = false, loading: Bool = false,
                    tab: Bool = true) -> String? {
@@ -356,6 +382,14 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.fileChooser(3, node: "").mode, .open)
     }
 
+    func testOnlyAFramesOwnSessionHoldsItsFileChooser() {
+        XCTAssertEqual(WebPageRules.frameSession(#"{"sessionId":"S1","targetInfo":{"type":"iframe","targetId":"F"}}"#), "S1")
+        XCTAssertNil(WebPageRules.frameSession(#"{"sessionId":"S2","targetInfo":{"type":"worker","targetId":"W"}}"#))
+        XCTAssertNil(WebPageRules.frameSession(""))
+        XCTAssertEqual(WebPageRules.session(#"{"sessionId":"S1","targetId":"F"}"#), "S1")
+        XCTAssertNil(WebPageRules.session("{}"))
+    }
+
     func testTheFileChooserOffersTheKindsThePageAccepts() {
         XCTAssertEqual(WindowsFolderPicker.filters(for: ["png", "tar.gz"], offersAll: false),
                        [.init(name: "PNG, TAR.GZ (*.png;*.tar.gz)", pattern: "*.png;*.tar.gz")])
@@ -419,6 +453,45 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(next.removeNamedProfile(id), [])
         let last = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
         XCTAssertEqual(last.namedProfiles.map(\.name), ["Work"], "a profile the person deleted doesn't come back")
+    }
+
+    func testADeletedProfilesFolderGoesOnceNothingUsesIt() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gone = "Profile-0E2B1A9C-0000-4000-8000-000000000001"
+        let folder = "WV2Profile_" + gone.lowercased(), half = folder + ".deleted"
+        let others = ["Default", "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002", "WV2Profile_temporary-3ee4"]
+        for name in others + [folder] {
+            let network = root.appending(path: name).appending(path: "Network", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: network, withIntermediateDirectories: true)
+            try Data("signed in".utf8).write(to: network.appending(path: "Cookies"))
+        }
+        var used: FileHandle? = try FileHandle(forReadingFrom: root.appending(path: folder + "/Network/Cookies"))
+        XCTAssertNotNil(used)
+        XCTAssertEqual(WebPageRules.removeFolders(of: [gone], in: root), [gone])
+        XCTAssertEqual(try used?.readToEnd(), Data("signed in".utf8))
+        try used?.close()
+        used = nil
+        XCTAssertEqual(WebPageRules.removeFolders(of: [gone], in: root), [])
+        XCTAssertEqual(Set(BrowserTaskProfiles.contents(of: root)), Set(others))
+
+        try FileManager.default.createDirectory(at: root.appending(path: half), withIntermediateDirectories: true)
+        XCTAssertEqual(WebPageRules.leftProfileFolders([half], keeping: []), [half], "a start removes what a quit cut off")
+        XCTAssertEqual(WebPageRules.namedProfiles(of: [half, "Default", "WV2Profile_temporary-3ee4"]),
+                       ["profile-0e2b1a9c-0000-4000-8000-000000000001.deleted"])
+        XCTAssertEqual(WebPageRules.removeFolders(of: [gone], in: root), [])
+        XCTAssertEqual(Set(BrowserTaskProfiles.contents(of: root)), Set(others))
+    }
+
+    func testATemporaryProfilesChoicesAreForgotten() {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+        let choices = WebPageSiteChoices(file: file), profile = BrowserTabProfile(key: UUID().uuidString, kind: .ephemeral)
+        choices.setPermission("camera", allowed: true, of: "https://example.test/", profile: profile)
+        choices.setPopups(allowed: true, from: "https://example.test/", profile: profile)
+        XCTAssertEqual(choices.permission("camera", of: "https://example.test/a", profile: profile), true)
+        choices.forget(profile: WebPageRules.profileName(of: profile))
+        XCTAssertNil(choices.permission("camera", of: "https://example.test/a", profile: profile))
+        XCTAssertFalse(choices.allowsPopups(from: "https://example.test/", profile: profile))
     }
 
     func testOnlyAnIdleProfilesCachesAreRemoved() throws {

@@ -3,6 +3,8 @@ import YardletRemote
 
 extension RemoteHostModel {
     func readMailCalendarState() async {
+        mailCalendarReads += 1
+        let read = mailCalendarReads
         guard offersHostCalendar || offersHostMail, isConnected else {
             if !offersHostCalendar && !offersHostMail {
                 mailCalendarState = nil
@@ -12,9 +14,10 @@ extension RemoteHostModel {
             return
         }
         let answer = await response(to: .mailCalendarState(watching: true))
-        guard answer.ok, let state = answer.mailCalendarState else { return }
+        guard answer.ok, let state = answer.mailCalendarState, read == mailCalendarReads else { return }
         mailCalendarState = state
         await followHostCalendar()
+        guard read == mailCalendarReads else { return }
         await followHostMail()
     }
 
@@ -23,16 +26,16 @@ extension RemoteHostModel {
             calendar.setEnabled(false)
             return
         }
-        let wasEnabled = calendar.isEnabled
         calendar.setEnabled(true)
         guard state.permitted else {
             if !calendar.accounts.isEmpty { calendar.setAccounts([]) }
             return
         }
+        let current = mailCalendarReads
         let answer = await response(to: .calendar(action: "accounts", data: nil))
         guard answer.ok, let read = try? RemoteCalendarWire.decode(RemoteCalendarWire.Accounts.self, answer.data),
-              calendar.isEnabled else { return }
-        if !wasEnabled { calendar.adopt(choices: read.choices, showsSchedules: read.showsSchedules) }
+              current == mailCalendarReads, calendar.isEnabled else { return }
+        if calendar.accounts.isEmpty { calendar.adopt(choices: read.choices, showsSchedules: read.showsSchedules) }
         guard read.accounts != calendar.accounts else { return }
         calendar.setAccounts(read.accounts.map { account in
             (account, RemoteCalendarTransport(accountID: account.id) { [weak self] action, data in

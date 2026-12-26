@@ -66,7 +66,7 @@ extension AppModelRemoteBridge {
                 return .failure(RemoteError(.notAllowed, HostWords.keepsKeysHidden))
             }
             guard context.vault?.isAllowedBuild == true else {
-                return .failure(RemoteError(.notAllowed, L10n.string("Always on in a build that is not team-signed.")))
+                return .failure(RemoteError(.notAllowed, HostWords.keyHidingFixed))
             }
         }
         if entry.id == YardletSetting.keepWorkingWithLidClosed.id, value == YardletSetting.on {

@@ -16,7 +16,7 @@ final class CalendarEventPane {
         var respond: @MainActor (CalendarEvent, CalendarResponse) async throws -> Void
         var askAgent: @MainActor (CalendarEvent, CalendarAccount) -> Void
         var openLink: @MainActor (URL) -> Void
-        var close: @MainActor () -> Void
+        var close: @MainActor (_ isByKeys: Bool) -> Void
     }
 
     let view = Border()
@@ -86,7 +86,8 @@ final class CalendarEventPane {
         title.textTrimming = .characterEllipsis
         try? AutomationProperties.setHeadingLevel(title, .level2)
         row.children.append(title)
-        let close = MailParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close"), size: 11, action: doors.close)
+        let close = MailParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close"), size: 11) {}
+        close.click.addHandler { [doors] sender, _ in doors.close(KeptKeyboard.pressed(sender)) }
         close.verticalAlignment = .top
         try? Grid.setColumn(close, 1)
         row.children.append(close)

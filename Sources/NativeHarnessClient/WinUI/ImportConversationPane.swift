@@ -62,7 +62,6 @@ final class ImportConversationPane {
 
     private func make() {
         stack.spacing = 14
-        stack.width = 612
         stack.children.append(ImportListParts.introduction(L10n.string(
             "Continue a conversation started in another app or CLI. Its history stays where it is.")))
         segments.background = WindowsTheme.subtleFill.brush
@@ -141,9 +140,13 @@ final class ImportConversationPane {
         dialog.title = L10n.string("Import conversation")
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: root)
+        stack.width = ContentDialog.width(612, over: root)
         scroller.height = min(300, max(140, Double(root.size.height) - 420))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 700.0)
         dialog.content = stack
+        dialog.closing.addHandler { [weak self] _, args in
+            if self?.importingID != nil { args?.cancel = true }
+        }
         dialog.closed.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.dialog?.content = nil
@@ -175,7 +178,7 @@ final class ImportConversationPane {
         lookedForRuntimes = true
         Task {
             await model.runtimeSelections.findNewest()
-            if !model.runtimeSelections.connectedDescriptors.isEmpty { show() }
+            if dialog != nil, importingID == nil, !model.runtimeSelections.connectedDescriptors.isEmpty { show() }
         }
     }
 
@@ -234,12 +237,14 @@ final class ImportConversationPane {
     }
 
     private func chooseFolder() {
-        guard let chosen = WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project"))
-        else { return }
-        chosenFolder = chosen
-        showFolders(choosing: ProjectSidebarPresentation.folderKey(for: chosen))
-        log.write("import folder: \(QAEventLog.masked(folder?.name ?? chosen.lastPathComponent))")
-        load()
+        Task {
+            guard let chosen = await WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project")),
+                  dialog != nil else { return }
+            chosenFolder = chosen
+            showFolders(choosing: ProjectSidebarPresentation.folderKey(for: chosen))
+            log.write("import folder: \(QAEventLog.masked(folder?.name ?? chosen.lastPathComponent))")
+            load()
+        }
     }
 
     private func selectAccount() {
@@ -269,7 +274,7 @@ final class ImportConversationPane {
         }
         if !folders.isEmpty { projectMenu.items.append(MenuFlyoutSeparator()) }
         projectMenu.items.append(ComposerParts.menuItem(L10n.string("Choose folder…")) { [weak self] in
-            Task { @MainActor in self?.chooseFolder() }
+            self?.chooseFolder()
         })
         pickers.children.append(picker(L10n.string("Project"), value: folder?.name ?? L10n.string("Choose project"),
                                        menu: projectMenu, id: "ImportProject"))
@@ -346,6 +351,8 @@ final class ImportConversationPane {
     private func load() {
         listGeneration += 1
         let generation = listGeneration
+        isLoadingMore = false
+        loadMoreButton.isEnabled = true
         arrival.startAgain()
         page = ImportableConversationPage(conversations: [])
         showProblem(nil)
@@ -386,9 +393,11 @@ final class ImportConversationPane {
         let connection = account?.connection
         Task {
             defer {
-                isLoadingMore = false
-                loadMoreButton.isEnabled = true
-                if generation == listGeneration { arrival.finish() }
+                if generation == listGeneration {
+                    isLoadingMore = false
+                    loadMoreButton.isEnabled = true
+                    arrival.finish()
+                }
             }
             do {
                 let next = try await model.importableConversations(harness: harness, workspaceURL: folder.url,

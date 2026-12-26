@@ -11,7 +11,7 @@ final class TaskPullRequestLiveTests: XCTestCase {
             value = try String(contentsOfFile: value, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let cli = LocalGitHubCLI()
-        try XCTSkipIf(cli.executableURL == nil, "gh is not installed")
+        try XCTSkipIf(LocalGitHubCLI.locate() == nil, "gh is not installed")
         let client = GitHubPullRequestClient(cli: cli)
         let answer: GitHubPullRequestClient.Answer
         if value.hasPrefix("https://"), let url = URL(string: value) {

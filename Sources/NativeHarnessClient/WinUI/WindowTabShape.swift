@@ -9,7 +9,10 @@ enum WindowTabShape {
     static let footRadius: Double = 6
     private static let steps = 6
 
-    static func points(width: Double) -> [CGPoint] {
+    @MainActor
+    static var shownHeight: Double { TextScale.shared.value.height(height, holding: 13) }
+
+    static func points(width: Double, height: Double = WindowTabShape.height) -> [CGPoint] {
         let left = footRadius + 0.5, right = footRadius + width - 0.5, top = 0.5, base = height - 0.5
         let foot = footRadius, corner = min(cornerRadius, max(0, right - left) / 2)
         var points = [CGPoint(x: left - foot, y: height)]
@@ -42,7 +45,7 @@ enum WindowTabShape {
 @MainActor
 final class WindowTabGround {
     let view = Polyline()
-    private var width: Double?
+    private var size: (width: Double, height: Double)?
 
     init() {
         view.margin = Thickness(left: -WindowTabShape.footRadius, top: 0, right: -WindowTabShape.footRadius, bottom: 0)
@@ -55,10 +58,13 @@ final class WindowTabGround {
         view.isHitTestVisible = false
     }
 
-    func show(width next: Double) {
-        guard next != width, next > 0 else { return }
-        width = next
+    func show(width: Double, height: Double) {
+        if let size, size == (width, height) { return }
+        guard width > 0 else { return }
+        size = (width, height)
         view.points.clear()
-        for point in WindowTabShape.points(width: next) { view.points.append(Point(x: Float(point.x), y: Float(point.y))) }
+        for point in WindowTabShape.points(width: width, height: height) {
+            view.points.append(Point(x: Float(point.x), y: Float(point.y)))
+        }
     }
 }

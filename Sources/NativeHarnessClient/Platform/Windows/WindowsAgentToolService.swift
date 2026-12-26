@@ -9,6 +9,7 @@ final class WindowsAgentToolService {
     let broker: AgentToolBroker
     private let tabs: BrowserAgentTabs
     let connectors: ConnectorCenter
+    let vault: VaultCenter?
     private(set) var externalAgents: ExternalAgentBridge?
     var confirmsSignIn: (@MainActor (ConnectorSignInConfirmation) async -> Bool)?
     var bringsForward: @MainActor () -> Void = {}
@@ -36,6 +37,7 @@ final class WindowsAgentToolService {
         let tools = BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs)
         tools.marksPicture = WindowsScreenshotMarks.marked
         tools.clipboardIsConcealed = { WindowsClipboard.holdsConcealed }
+        tools.setupsPictured = { OneTimeCodeSetup.setups(in: await VaultQRCodeReader.messages(in: $0)).setups }
         broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
         broker.showsWidgets = AppBrowser.isAvailable
@@ -55,6 +57,9 @@ final class WindowsAgentToolService {
             }
             broker?.toolsMayHaveChanged()
         }
+        vault = AppBrowser.isAvailable ? WindowsVault.makeCenter() : nil
+        broker.vault = vault
+        vault?.onToolsChanged = { [weak broker] in broker?.toolsMayHaveChanged() }
         broker.startEndpoint = { [unowned self] in try startListener() }
         preferenceChanges = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
@@ -98,6 +103,11 @@ final class WindowsAgentToolService {
         model.sessionTools.runDirectory = Self.runDirectory()
         if model.yardletInstructions == nil { model.yardletInstructions = Self.instructions() }
         model.connectorCenter = connectors
+        model.settingsVault = vault
+        vault?.describeTask = { [weak model] in model?.vaultTaskDescription($0) }
+        vault?.notify = { [weak model] title, body, sessionID in
+            Task { await model?.postVaultNotification(title: title, body: body, sessionID: sessionID) }
+        }
         connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
         connectors.setNativeHomes { [weak model] in
             NativeMCPHome.all(connections: model?.connections.connections ?? [])
@@ -187,6 +197,7 @@ final class WindowsAgentToolService {
     }
 
     func shutDown() {
+        WindowsPasswordClipboard.clearPending()
         externalAgents?.shutDown()
         connectors.finishSaving()
         listener?.stop()

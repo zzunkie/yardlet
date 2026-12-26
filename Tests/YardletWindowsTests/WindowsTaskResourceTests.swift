@@ -44,4 +44,60 @@ final class WindowsTaskResourceTests: XCTestCase {
         XCTAssertTrue(name.hasPrefix("Beta, Yardlet, \(L10n.string("CPU %")) 12"))
         XCTAssertTrue(name.hasSuffix("\(L10n.string("Processes")) 4"))
     }
+
+    private final class CountedTable: ProcessTableReading, @unchecked Sendable {
+        let mayHoldLeftBehind: Bool
+        private let lock = NSLock()
+        private var count = 0
+
+        init(mayHoldLeftBehind: Bool) { self.mayHoldLeftBehind = mayHoldLeftBehind }
+
+        var looks: Int { lock.withLock { count } }
+
+        func entries() -> [ProcessTableEntry] {
+            lock.withLock { count += 1 }
+            return []
+        }
+
+        func usage(of processID: Int32) -> ProcessUsageReading? { nil }
+    }
+
+    func testAllProcessesAreLookedAtOnlyWhereOneOfOursMayBeLeft() async {
+        for mayHold in [false, true] {
+            let table = CountedTable(mayHoldLeftBehind: mayHold)
+            let engine = TaskResourceEngine(table: table, registry: TaskProcessRegistry())
+            _ = await engine.takeSample(TaskResourceRequest(findsServers: true))
+            XCTAssertEqual(table.looks, mayHold ? 1 : 0)
+        }
+    }
+
+    func testTheMonitorRestsWhileNobodyLooksAndIsFreshOnReturn() async throws {
+        let table = CountedTable(mayHoldLeftBehind: true)
+        let monitor = TaskResourceMonitor(table: table, registry: TaskProcessRegistry())
+        monitor.activeInterval = .milliseconds(20)
+        monitor.restingInterval = .seconds(600)
+        monitor.request = { TaskResourceRequest(findsServers: true) }
+        monitor.mayRest = { true }
+        monitor.start()
+        defer { monitor.stop() }
+        for _ in 0..<500 where table.looks < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(table.looks, 1)
+        monitor.lookNow()
+        for _ in 0..<500 where table.looks < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(table.looks, 2)
+    }
+
+    func testALongLookCountsNoMoreThanTheWindow() {
+        let owner = TaskResourceOwner.task(UUID())
+        func measured(_ cpu: UInt64, over length: UInt64) -> TaskResourceMeasurement {
+            TaskResourceMeasurement(owner: owner, locations: [], processCount: 1, memoryBytes: 0,
+                                    cpuNanoseconds: cpu * 1_000_000_000, intervalNanoseconds: length * 1_000_000_000)
+        }
+        var averager = TaskResourceAverager()
+        XCTAssertEqual(averager.update([measured(60, over: 60)])[0].cpuPercent, 100)
+        XCTAssertEqual(averager.update([measured(0, over: 10)])[0].cpuPercent, 0)
+        _ = averager.update([measured(60, over: 60)])
+        XCTAssertEqual(averager.update([measured(0, over: 5)])[0].cpuPercent ?? 0, 100 * 10 / 15, accuracy: 0.01)
+    }
 }

@@ -146,10 +146,10 @@ final class TaskComposer {
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).diffComments = []
         }
-        attachments.canStartCommand = { [weak self] in
-            guard let self, self.commandSource != nil else { return nil }
-            return !ComposerKeys.canSend(self.card.field.text)
-        }
+        attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.prepare = { [weak self] in self?.prepareListedCommands() }
+        attachments.commandSearch.choose = { [weak self] in self?.insert($0) }
         attachments.onStartCommand = { [weak self] in self?.startCommand() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
@@ -233,6 +233,7 @@ final class TaskComposer {
         shown = nil
         shownDraftNotice = nil
         isPreparingCommands = false
+        attachments.leaveCommands()
         chips.leaveTask()
         status.show(place == .home ? nil : id)
         card.showNotice(nil)
@@ -242,6 +243,7 @@ final class TaskComposer {
     }
 
     func leaveTask() {
+        attachments.leaveCommands()
         if chips.leaveTask() { redrawControls() }
     }
 
@@ -280,9 +282,10 @@ final class TaskComposer {
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, comments, reviewed, edit, limit) = withObservationTracking {
-            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments, draft.editState,
-             draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0, action: draft.blockedAction) })
+        let (state, text, notice, carried, comments, reviewed, edit, limit, offersAccount) = withObservationTracking {
+            let limit = draft.blockedAction.flatMap { action in session.flatMap { model.planLimit(for: $0, action: action) } }
+            return (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments,
+                    draft.editState, limit, limit != nil && session.flatMap { model.alternativeAccount(for: $0) } != nil)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -296,7 +299,7 @@ final class TaskComposer {
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
-            if model.alternativeAccount(for: session) != nil {
+            if offersAccount {
                 switchAccount = { [weak self] in self?.onChooseAccount?(session.id) }
             }
             card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.submit(action, allowing: limit) }
@@ -409,9 +412,12 @@ final class TaskComposer {
         guard let session, let state = shown?.missingFolder else { return missingFolder.show(nil) }
         missingFolder.show(.local(state.missing, for: session, model: model,
                                   openTask: { [weak self] in self?.onContinueElsewhere?($0) },
-                                  pickFolder: { [weak self] in
-            self.flatMap { WindowsFolderPicker.chooseFolder(window: $0.windowHandle(), title: L10n.string("Choose project")) }?
-                .standardizedFileURL
+                                  pickFolder: { [weak self] use in
+            guard let window = self?.windowHandle() else { return }
+            Task {
+                let folder = await WindowsFolderPicker.chooseFolder(window: window, title: L10n.string("Choose project"))
+                if let folder { use(folder.standardizedFileURL) }
+            }
         }))
         log.write("task folder missing: \(QAEventLog.masked(state.missing.path))")
     }
@@ -635,10 +641,16 @@ final class TaskComposer {
     private func showCommands() {
         let before = commandList.query
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
-        guard let query = commandList.query, query != before, let commands = shown?.options.commands else { return }
+        attachments.commandSearch.refresh()
+        guard let query = commandList.query, query != before else { return }
         if before == nil { log.write("commands: open") }
-        if (before == nil && commands.preparesWhenListOpens)
-            || (commands.readsCatalogWhenTypedDetached && shown?.isAttached == false && (before == nil || listsNoCommands)) {
+        prepareListedCommands(isOpening: before == nil)
+    }
+
+    private func prepareListedCommands(isOpening: Bool = true) {
+        guard let commands = shown?.options.commands else { return }
+        if (isOpening && commands.preparesWhenListOpens)
+            || (commands.readsCatalogWhenTypedDetached && shown?.isAttached == false && (isOpening || listsNoCommands)) {
             prepareCommands()
         }
     }
@@ -693,7 +705,8 @@ final class TaskComposer {
             run(codexCommand, in: session)
             return
         }
-        write(ComposerCommands.inserting(command, in: card.field.text))
+        card.insert(command)
+        textChanged()
         focus()
     }
 

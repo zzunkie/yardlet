@@ -5,13 +5,6 @@ enum ConversationFindSegmentKey: Hashable, Sendable {
     case text
     case block([Int])
     case cell([Int], row: Int?, column: Int)
-
-    var block: Int? {
-        switch self {
-        case .text: nil
-        case let .block(path), let .cell(path, _, _): path.first
-        }
-    }
 }
 
 struct ConversationFindSegment: Equatable, Sendable {
@@ -273,6 +266,7 @@ final class ConversationFindModel {
 
     @ObservationIgnored var debounce: Duration = .milliseconds(150)
     @ObservationIgnored private var source: ConversationFindSource?
+    @ObservationIgnored private var hasLetSourceGo = false
     @ObservationIgnored private var cache = ConversationFindSegmentCache()
     @ObservationIgnored private var slots: [ConversationFindSlot.Key: ConversationFindSlot] = [:]
     @ObservationIgnored private var markedUnits: Set<String> = []
@@ -331,6 +325,7 @@ final class ConversationFindModel {
         activeIndex = nil
         scrollRequest = nil
         source = nil
+        hasLetSourceGo = false
         cache = ConversationFindSegmentCache()
         updateMarks()
         for slot in slots.values where slot.revealToken != 0 { slot.revealToken = 0 }
@@ -353,10 +348,19 @@ final class ConversationFindModel {
     }
 
     func updateSource(_ source: ConversationFindSource) {
-        let isFirst = self.source == nil
+        let isFirst = self.source == nil && !hasLetSourceGo
+        hasLetSourceGo = false
         self.source = source
         guard isPresented, !normalizedQuery.isEmpty else { return }
         scheduleSearch(isFirst || currentResult == nil ? .typing : .contentChanged)
+    }
+
+    func letSourceGo() {
+        guard source != nil else { return }
+        cancelSearch()
+        source = nil
+        hasLetSourceGo = true
+        cache = ConversationFindSegmentCache()
     }
 
     func claimCentering(_ token: Int) -> Bool {

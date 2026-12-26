@@ -339,6 +339,7 @@ final class SidebarTaskRow {
     }
 
     let entry: SidebarItem
+    private static let nameDelay: Swift.Duration = .milliseconds(500)
     private let grid = Grid()
     private let guides = Grid()
     private let mark = Border()
@@ -356,6 +357,8 @@ final class SidebarTaskRow {
     private var drawn: State?
     private(set) weak var actions: TaskActions?
     private var readingAhead: Task<Void, Never>?
+    private var naming: Task<Void, Never>?
+    private var isNamedByKeys = false
     let id: UUID
     let isSplit: Bool
 
@@ -399,6 +402,8 @@ final class SidebarTaskRow {
         }
         item.pointerExited.addHandler { [weak self] _, _ in self?.leave() }
         item.unloaded.addHandler { [weak self] _, _ in self?.leave() }
+        item.gotFocus.addHandler { [weak self] _, _ in self?.nameByKeys() }
+        item.lostFocus.addHandler { [weak self] _, _ in self?.leaveName() }
         item.contextRequested.addHandler { [weak self] _, _ in self?.actions?.hoverCard?.dismiss() }
         grid.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let open = isSplit ? self.actions?.openSplitInNewTab : self.actions?.openInNewTab,
@@ -443,7 +448,30 @@ final class SidebarTaskRow {
         card.pointed(at: entry.view, content: content, atEnd: atEnd)
     }
 
+    private var showsCutTitle: Bool { entry.view.focusState == .keyboard && title.isTextTrimmed }
+
+    private func nameByKeys() {
+        guard !isSplit, showsCutTitle else { return }
+        naming?.cancel()
+        naming = Task { [weak self] in
+            try? await Task.sleep(for: Self.nameDelay)
+            guard !Task.isCancelled, let self, self.showsCutTitle, ScreenReader.isInFront(self.entry.view),
+                  let card = self.actions?.hoverCard, let content = self.hoverContent else { return }
+            self.isNamedByKeys = true
+            card.focused(self.entry.view, content: content)
+        }
+    }
+
+    private func leaveName() {
+        naming?.cancel()
+        naming = nil
+        guard isNamedByKeys else { return }
+        isNamedByKeys = false
+        actions?.hoverCard?.left(id)
+    }
+
     func leave() {
+        leaveName()
         hover(false)
         actions?.hoverCard?.left(id)
     }

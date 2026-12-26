@@ -66,8 +66,32 @@ enum MailListText {
     }
 
     @MainActor
+    static func failure(in center: MailboxCenter, window: MailWindowState) -> String? {
+        if window.searchResults != nil { return words(window.searchFailures, of: center.accounts) }
+        guard window.searchText.isEmpty, !center.loadingFolders.contains(window.mailbox) else { return nil }
+        guard let accountID = window.mailbox.accountID else { return center.isLoading ? nil : words(center.failures, of: center.accounts) }
+        if center.folder(window.mailbox)?.role == .inbox { return center.isLoading ? nil : center.failures[accountID]?.message }
+        return center.listFailures[window.mailbox]?.message
+    }
+
+    private static func words(_ failures: [UUID: MailFailure], of accounts: [MailAccount]) -> String? {
+        let failed = accounts.compactMap { account in failures[account.id].map { (account.shortName, $0.message) } }
+        guard let first = failed.first else { return nil }
+        if failed.count == accounts.count, failed.allSatisfy({ $0.1 == first.1 }) { return first.1 }
+        return failed.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
+    }
+
+    @MainActor
+    static func ending(in center: MailboxCenter, window: MailWindowState) -> String? {
+        guard window.searchResults == nil, window.searchText.isEmpty else { return nil }
+        let failures = center.moreFailures(in: window.mailbox)
+        return window.mailbox == .allInboxes ? words(failures, of: center.accounts) : failures.values.first?.message
+    }
+
+    @MainActor
     static func empty(in center: MailboxCenter, window: MailWindowState) -> String? {
         if window.isSearching { return L10n.string("Searching…") }
+        if failure(in: center, window: window) != nil { return nil }
         if window.searchResults != nil || !window.searchText.isEmpty { return L10n.string("No messages found") }
         if center.accounts.isEmpty { return nil }
         if center.isLoading || center.loadingFolders.contains(window.mailbox) { return L10n.string("Loading mail…") }

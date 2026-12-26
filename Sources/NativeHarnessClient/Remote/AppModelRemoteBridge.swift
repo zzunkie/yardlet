@@ -301,10 +301,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         if Self.codexState(of: session, in: model) == nil, model.hasEarlierClaudeHistory(session) {
             presentation.earlier = .providerFile
         }
-        if let retry = model.providerRetryBySessionID[session.id], let last = presentation.turns.indices.last,
-           presentation.turns[last].status == .running {
-            presentation.turns[last].progress = .reconnecting(ProviderNoticeText.retry(retry))
-        }
+        presentation.showProviderRetry(model.providerRetryBySessionID[session.id])
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
         let key = ConversationKey(id: session.id, detail: detail)
         var memos = turnMemos[key] ?? [:]

@@ -111,9 +111,10 @@ enum WindowsTheme {
             for color in shown { color.contrast = tone.map { UWP.Color($0) } }
         }
         show(colors?.window, in: [canvas, ground, canvasShade, blockShade, elevated, raisedTab, searchFill, input,
-                                  requestPanelFill, innerRail, raisedCardFill, TerminalColors.background])
+                                  requestPanelFill, innerRail, raisedCardFill, TerminalColors.background,
+                                  CalendarParts.quietCheck, MailBodyPage.paper])
         show(colors?.text, in: [text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
-                                TerminalColors.text, TerminalColors.dimText])
+                                TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink])
         show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])
         show(colors?.disabledText, in: [tertiaryText])
         show(colors?.link, in: [accentText])
@@ -289,6 +290,10 @@ extension ContentDialog {
     func place(over root: XamlRoot?) {
         xamlRoot = root
         requestedTheme = WindowsTheme.requested
+    }
+
+    static func width(_ width: Double, over root: XamlRoot?) -> Double {
+        DesktopDialogWidth.fitting(width, windowWidth: Double(root?.size.width ?? 0))
     }
 }
 

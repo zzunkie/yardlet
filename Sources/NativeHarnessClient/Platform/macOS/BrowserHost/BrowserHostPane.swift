@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 @Observable
-final class BrowserHostPaneController {
+final class BrowserHostPaneController: BrowserVaultPanel {
     let session: UUID
     @ObservationIgnored let workspace: TaskWorkspaceState
     private(set) var key: UUID
@@ -70,6 +70,7 @@ final class BrowserHostPaneController {
     var isVaultPickerShown = false
     var vaultPickerKind: VaultPickerKind?
     var vaultPickerQuery = ""
+    var vaultPickerOrigin: String?
     var vaultLinkOffer: BrowserVaultLinkOffer?
     @ObservationIgnored var vaultPasteboard: NSPasteboard = .general
     @ObservationIgnored var dismissedSetups: Set<Data> = []
@@ -666,7 +667,7 @@ final class BrowserHostPaneController {
     private func perform(_ action: BrowserPageMenuAction) {
         guard let tab, action.mayRun(from: tab.currentURL) else { return }
         guard !client.carriesFilledValue(action.value) else {
-            return showNotice(L10n.string("The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move."))
+            return showNotice(BrowserPanelText.filledValueBlocked)
         }
         tab.notePersonInput()
         switch action {
@@ -875,7 +876,7 @@ final class BrowserHostPaneController {
         case .navigationBlocked(_, let url):
             showNotice(L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url))
         case .filledValueBlocked:
-            showNotice(L10n.string("The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move."))
+            showNotice(BrowserPanelText.filledValueBlocked)
         case .pageCrashed:
             statusText = nil
             blockedPopupRequests = []
@@ -1462,7 +1463,7 @@ struct BrowserHostPane: View {
             VaultPickerView(vault: vault, origin: controller.tab?.currentURL.flatMap(VaultSite.origin(of:)),
                             kind: controller.vaultPickerKind,
                             first: controller.vaultItemFromEarlierStep(on: controller.tab?.currentURL),
-                            query: $controller.vaultPickerQuery, onPick: controller.fillForPerson,
+                            query: $controller.vaultPickerQuery, onPick: controller.fillFromPicker,
                             onCopyPassword: controller.copyPasswordForPerson)
         }
     }
@@ -1566,15 +1567,7 @@ struct BrowserHostPane: View {
 
     private func vaultCodeBar(_ offer: BrowserVaultCodeOffer) -> some View {
         vaultBar(systemName: "number") {
-            if let site = offer.newSite {
-                Text(offer.items.count == 1
-                     ? L10n.format("Fill the two-factor code from “%@” and link it to %@?", offer.items[0].name, site)
-                     : L10n.format("Fill a two-factor code and link it to %@?", site))
-            } else {
-                Text(offer.items.count == 1
-                     ? L10n.format("Fill the two-factor code from “%@”?", offer.items[0].name)
-                     : L10n.format("Fill a two-factor code for %@?", VaultSite.host(of: offer.origin)))
-            }
+            Text(offer.question)
         } actions: {
             Button(L10n.string("Not Now")) { controller.vaultCodeOffer = nil }
                 .controlSize(.small)
@@ -1591,7 +1584,7 @@ struct BrowserHostPane: View {
             } else {
                 Menu(L10n.string("Fill Code")) {
                     ForEach(offer.items) { item in
-                        Button([item.accountTitle, item.accountDetail].filter { !$0.isEmpty }.joined(separator: " · ")) {
+                        Button(item.menuTitle) {
                             controller.fillCodeForPerson(item)
                         }
                     }
@@ -1606,9 +1599,7 @@ struct BrowserHostPane: View {
 
     private func vaultLinkBar(_ offer: BrowserVaultLinkOffer) -> some View {
         vaultBar(systemName: "key") {
-            Text(offer.item.sites.isEmpty
-                 ? L10n.format("Save %@ as the site of “%@”?", offer.site, offer.item.name)
-                 : L10n.format("Also save %@ in “%@”?", offer.site, offer.item.name))
+            Text(offer.question)
         } actions: {
             Button(L10n.string("Not Now")) { controller.vaultLinkOffer = nil }
                 .controlSize(.small)
@@ -1618,19 +1609,8 @@ struct BrowserHostPane: View {
     }
 
     private func vaultSignInBar(_ offer: BrowserVaultSignInOffer) -> some View {
-        let host = VaultSite.host(of: offer.origin)
-        return vaultBar(systemName: "person.crop.circle") {
-            if offer.items.count == 1 {
-                let item = offer.items[0]
-                let name = item.username.isEmpty ? item.name : item.username
-                Text(offer.step == .password
-                     ? L10n.format("Fill the password for “%@” on %@?", name, host)
-                     : L10n.format("Sign in as %@ on %@?", name, host))
-            } else {
-                Text(offer.step == .password
-                     ? L10n.format("Fill a password for %@?", host)
-                     : L10n.format("Sign in on %@ with a saved account?", host))
-            }
+        vaultBar(systemName: "person.crop.circle") {
+            Text(offer.question)
         } actions: {
             Button(L10n.string("Not Now")) { controller.dismissSignInOffer() }
                 .controlSize(.small)
@@ -1640,7 +1620,7 @@ struct BrowserHostPane: View {
             } else {
                 Menu(L10n.string("Fill")) {
                     ForEach(offer.items) { item in
-                        Button([item.accountTitle, item.accountDetail].filter { !$0.isEmpty }.joined(separator: " · ")) {
+                        Button(item.menuTitle) {
                             controller.fillFromSignInOffer(item)
                         }
                     }
@@ -1653,7 +1633,7 @@ struct BrowserHostPane: View {
 
     private func vaultPasswordBar(_ offer: BrowserVaultPasswordOffer) -> some View {
         vaultBar(systemName: "key") {
-            Text(L10n.format("Use a strong password for %@? The password manager saves it.", VaultSite.host(of: offer.origin)))
+            Text(offer.question)
         } actions: {
             Button(L10n.string("Not Now")) { controller.vaultPasswordOffer = nil }
                 .controlSize(.small)
@@ -1834,33 +1814,28 @@ struct BrowserVaultSaveBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "key").foregroundStyle(.secondary)
-            let host = VaultSite.host(of: offer.origin)
-            Text(offer.updates == nil
-                 ? (offer.username.isEmpty ? L10n.format("Save the password for %@?", host)
-                    : L10n.format("Save the password for %@ on %@?", offer.username, host))
-                 : offer.addsAccount ? L10n.format("Add %@ to the saved password for %@?", offer.account, host)
-                 : L10n.format("Update the saved password of %@ for %@?", offer.account, host))
+            Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
             Spacer(minLength: 8)
             Button(L10n.string("Not for This Site"), action: neverSave)
                 .controlSize(.small)
-            if offer.updates != nil, !offer.addsAccount, offer.choices.count > 1 {
+            if offer.offersChoice {
                 Menu {
                     ForEach(offer.choices) { item in
-                        Button(item.identity.isEmpty ? item.name : "\(item.name) · \(item.identity)") { accept(.item(item)) }
+                        Button(BrowserVaultSaveOffer.title(of: item)) { accept(.item(item)) }
                     }
                     Divider()
                     Button(L10n.string("New Item")) { accept(.newItem) }
                 } label: {
-                    Text(L10n.string("Update"))
+                    Text(offer.actionTitle)
                 } primaryAction: {
                     accept(nil)
                 }
                 .controlSize(.small)
                 .fixedSize()
             } else {
-                Button(offer.updates == nil || offer.addsAccount ? L10n.string("Save") : L10n.string("Update")) { accept(nil) }
+                Button(offer.actionTitle) { accept(nil) }
                     .controlSize(.small)
             }
             ParityIconButton(systemName: "xmark", help: L10n.string("Close"), action: close)
@@ -1882,7 +1857,7 @@ struct BrowserVaultSetupBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "qrcode").foregroundStyle(.secondary)
-            Text(question)
+            Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
             Spacer(minLength: 8)
@@ -1894,7 +1869,7 @@ struct BrowserVaultSetupBar: View {
             } else if !offer.choices.isEmpty {
                 Menu {
                     ForEach(offer.choices) { item in
-                        Button(item.username.isEmpty ? item.name : "\(item.name) · \(item.username)") { accept(.item(item)) }
+                        Button(BrowserVaultSetupOffer.title(of: item)) { accept(.item(item)) }
                     }
                     Divider()
                     Button(L10n.string("New Item")) { accept(.newItem) }
@@ -1917,31 +1892,6 @@ struct BrowserVaultSetupBar: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
         .accessibilityElement(children: .contain)
     }
-
-    private var question: String {
-        if offer.isImport {
-            return offer.setups.count == 1
-                ? L10n.format("Save the two-factor code for “%@”?", offer.setups[0].itemName)
-                : L10n.format("Import %lld two-factor codes?", Int64(offer.setups.count))
-        }
-        let host = VaultSite.host(of: offer.origin)
-        let account = offer.setups.first?.account ?? ""
-        guard let target = offer.target else {
-            if !account.isEmpty {
-                return offer.ask == nil ? L10n.format("Save the two-factor code for %@ on %@?", account, host)
-                    : L10n.format("Save the two-factor code the agent set up for %@ on %@?", account, host)
-            }
-            return offer.ask == nil ? L10n.format("Save the two-factor code for %@?", host)
-                : L10n.format("Save the two-factor code the agent set up for %@?", host)
-        }
-        let targetLabel = target.username.isEmpty ? target.name : "\(target.name) \u{00B7} \(target.username)"
-        if target.hasOneTimeCode {
-            return offer.ask == nil ? L10n.format("Replace the two-factor code in “%@” with this one?", targetLabel)
-                : L10n.format("Replace the two-factor code in “%@” with the one the agent set up?", targetLabel)
-        }
-        return offer.ask == nil ? L10n.format("Save the two-factor code for %@ in “%@”?", host, targetLabel)
-            : L10n.format("Save the two-factor code the agent set up for %@ in “%@”?", host, targetLabel)
-    }
 }
 
 struct BrowserWalletSaveBar: View {
@@ -1952,9 +1902,7 @@ struct BrowserWalletSaveBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: offer.card == nil ? "house" : "creditcard").foregroundStyle(.secondary)
-            Text(offer.card.map { offer.updates ? L10n.format("Update the saved card %@?", $0.label)
-                                                : L10n.format("Save the card %@?", $0.label) }
-                 ?? L10n.format("Save the address %@?", offer.address?.summary ?? ""))
+            Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
             Spacer(minLength: 8)
@@ -1991,10 +1939,7 @@ struct BrowserWalletFillBar: View {
             : wallet.addresses.map { address in (address.summary, { fillAddress(address) }) }
         HStack(spacing: 10) {
             Image(systemName: offer.which == .card ? "creditcard" : "house").foregroundStyle(.secondary)
-            Text(entries.count == 1
-                 ? (offer.which == .card ? L10n.format("Fill the card %@?", entries[0].label)
-                                         : L10n.format("Fill the address %@?", entries[0].label))
-                 : (offer.which == .card ? L10n.string("Fill a saved card?") : L10n.string("Fill a saved address?")))
+            Text(offer.question(offer.labels(in: wallet)))
                 .font(.callout)
                 .lineLimit(2)
             Spacer(minLength: 8)

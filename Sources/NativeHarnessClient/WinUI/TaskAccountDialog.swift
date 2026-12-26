@@ -51,8 +51,7 @@ final class TaskAccountDialog {
     }
 
     func show(in owner: FrameworkElement) {
-        let room = Double(owner.xamlRoot?.size.width ?? 0) - 96
-        let width = min(Self.width, max(280, room))
+        let width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         let content = StackPanel()
         content.spacing = 12
         content.width = width

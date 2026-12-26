@@ -3,11 +3,9 @@ import WinUI
 
 @MainActor
 final class AgentTitle {
-    private static let heightBelowTabs: Double = 36
-
     let view = Border()
     var isBelowTabs = false {
-        didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
+        didSet { fitHeight() }
     }
     private var screen: AgentScreen?
 
@@ -17,6 +15,11 @@ final class AgentTitle {
         view.height = WindowChrome.titleBarHeight
         view.padding = Thickness(left: 0, top: 0, right: 12, bottom: 0)
         view.visibility = .collapsed
+        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
+    }
+
+    private func fitHeight() {
+        view.height = isBelowTabs ? TaskHeader.heightBelowTabs : WindowChrome.titleBarHeight
     }
 
     func show(_ next: AgentScreen?) {

@@ -27,6 +27,7 @@ final class MainWindows {
     private var linkNotices: LinkRequestNotices?
     private var isFollowing = false
     private var hasSavedForQuit = false
+    var shownArchiveRequest = 0
     var onRestored: @MainActor () -> Void = {}
     var onOpen: @MainActor (MainWindow) -> Void = { _ in }
     var onChange: @MainActor () -> Void = {}
@@ -60,6 +61,7 @@ final class MainWindows {
         externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
             ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
         }
+        model.resourceMonitor.mayRest = { [weak self] in self?.mayRestReadings ?? false }
         model.splitWindows.openSaved()
         for splits in model.splitWindows.stores.reversed() { add(splits) }
         Task {
@@ -151,6 +153,11 @@ final class MainWindows {
         tellActivity()
     }
 
+    private var mayRestReadings: Bool {
+        !all.contains(where: \.isSeen) && !TaskResourceWindow.isOpen && !model.hasRunningWork
+            && !model.sessionTools.runs.values.contains { !$0.state.isFinished }
+    }
+
     private func tellActivity() {
         model.resourceMonitor.setApplicationActive(!active.isEmpty)
         model.pullRequests.setApplicationActive(!active.isEmpty)
@@ -224,6 +231,7 @@ final class MainWindows {
     }
 
     func hideForQuit() {
+        WindowsDialogThread.cancelAll()
         saveBeforeQuit()
         for hostWindow in Array(hostWindows.values) { hostWindow.close() }
         TaskResourceWindow.close()

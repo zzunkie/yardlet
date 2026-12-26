@@ -69,6 +69,7 @@ final class ChildConversationPane {
         guard paused != isPaused else { return }
         isPaused = paused
         if paused { generation += 1 } else { follow() }
+        timeline.isPaused = paused
     }
 
     private func follow() {

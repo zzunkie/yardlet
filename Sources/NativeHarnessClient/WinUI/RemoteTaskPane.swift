@@ -129,7 +129,13 @@ final class RemoteTaskPane {
         view.children.append(composer.view)
 
         timeline.docksPlan = true
+        timeline.speaks = true
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
+        timeline.stillAsks = { [model] id, byRequest in
+            guard let task = model.task(id) else { return false }
+            return !byRequest || task.attention == .waiting
+                || task.indicator == .awaitingApproval || task.indicator == .needsInput
+        }
         timeline.confirmAnswer = { [weak self] _, response in await self?.confirm(response) ?? false }
         timeline.loadLineDetail = { [weak self] itemID in
             guard let self, let taskID = self.taskID else { return }
@@ -153,6 +159,7 @@ final class RemoteTaskPane {
         guard paused != isPaused else { return }
         isPaused = paused
         if !paused, missedDrawing { follow() }
+        timeline.isPaused = paused
         composer.isPaused = paused
     }
 
@@ -193,7 +200,8 @@ final class RemoteTaskPane {
             return
         }
         let shown = withObservationTracking {
-            model.conversations[taskID].map { conversation in
+            _ = CodexQuestionSkips.shared.itemIDs
+            return model.conversations[taskID].map { conversation in
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
                       error: model.commandError,
                       reading: model.files.reading.map { L10n.format("Reading %@ from %@…", $0, model.name) },
@@ -279,6 +287,7 @@ final class RemoteTaskPane {
             }
         }
         timeline.notices = shown.limit
+        timeline.problem = task?.notices?.error ?? error
         timeline.show(presentation.withoutShowTab(), conversationID: taskID,
                       isLoading: !conversation.isLoaded)
         showNotices(task?.notices, harness: conversation.harness)

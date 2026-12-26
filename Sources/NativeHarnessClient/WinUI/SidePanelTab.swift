@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class SidePanelTabView {
-    static let height: Double = 28
+    private static let height: Double = 28
 
     let view = Grid()
     var perform: @MainActor (SidePanelStrip.Action) -> Void = { _ in }
@@ -35,7 +35,7 @@ final class SidePanelTabView {
         self.kind = kind
         close = Self.button("\u{E711}", L10n.string("Close tab"), size: 9)
         mute = Self.button("\u{E767}", L10n.string("Mute Tab"), size: 11)
-        view.height = Self.height
+        view.minHeight = Self.height
         view.cornerRadius = ComposerParts.corners(7)
         view.borderThickness = Thickness(left: Self.line, top: Self.line, right: Self.line, bottom: Self.line)
         let words = Grid()

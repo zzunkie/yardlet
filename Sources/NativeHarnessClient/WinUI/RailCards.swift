@@ -210,7 +210,8 @@ struct RailCards {
             let row = Self.row(Glyph.moreFolders, L10n.string("Additional folders"), trailing: [
                 Self.words(String(environment.additionalRoots.count), color: WindowsTheme.secondaryText)
             ])
-            try? ToolTipService.setToolTip(row, environment.additionalRoots.joined(separator: "\n"))
+            let folders = environment.additionalRoots.map { actions.isOnHost ? $0 : PathRules.current.nativePath($0) }
+            try? ToolTipService.setToolTip(row, folders.joined(separator: "\n"))
             list.children.append(row)
         }
         if let branch = environment.branch { list.children.append(self.branch(branch, environment.branchURL)) }
@@ -364,8 +365,7 @@ struct RailCards {
         let named = ConnectorIcon.leading(ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 20),
                                           words, spacing: 8)
         var trailing: [FrameworkElement] = []
-        if row.canReconnect, let id = row.connectorID {
-            let signIn = actions.signInConnector
+        if row.canReconnect, let id = row.connectorID, let signIn = actions.signInConnector {
             let button = ConversationStyle.grayButton(row.reconnectTitle) { signIn(id) }
             KeptKeyboard.name(button, "sign in \(id)")
             Self.shrink(button)
@@ -432,8 +432,12 @@ struct RailCards {
 
     private func outputs(_ outputs: [SessionRailContent.Output]) -> UIElement {
         limited(outputs, to: 5) { output in
-            let date = output.writtenAt.map {
-                Self.words(RelativeTime.ago($0, relativeTo: Date(), named: true), color: WindowsTheme.tertiaryText)
+            let date = output.writtenAt.map { writtenAt in
+                let label = Self.words("", color: WindowsTheme.tertiaryText)
+                let update = { label.text = RelativeTime.ago(writtenAt, relativeTo: Date(), named: true) }
+                update()
+                ticks.add(eachSecond: false, update)
+                return label
             }
             let openFile = actions.openFile, reveal = actions.reveal
             let path = actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath

@@ -74,7 +74,7 @@ final class ConnectorAddDialog {
         directory.children.append(scroller)
         list.spacing = 22
         list.padding = Thickness(left: 0, top: 12, right: 0, bottom: 0)
-        stage.width = Self.width
+        stage.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         stage.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .escape, self.goBack() else { return }
             args.handled = true

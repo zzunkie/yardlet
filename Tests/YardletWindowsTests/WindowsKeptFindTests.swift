@@ -1,0 +1,49 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsKeptFindTests: XCTestCase {
+    private func source(_ words: [String]) -> ConversationFindSource {
+        .conversation(ConversationPresentation(harness: .codex, turns: words.enumerated().map { index, text in
+            ConversationTurn(id: "turn \(index)", status: .completed, timing: ConversationTurnTiming(), answers: [
+                ConversationItem(id: "answer \(index)", kind: .answer(text: text, isStreaming: false), phase: .completed,
+                                 source: .transcript(TranscriptEntry(content: .plan(text))))
+            ])
+        }))
+    }
+
+    func testAnOpenFindComesBackAtItsMatchAfterItsConversationWasLetGo() async {
+        let find = ConversationFindModel(), found = source(["one apple", "two apple", "three apple"])
+        find.debounce = .zero
+        find.open()
+        find.updateSource(found)
+        find.query = "apple"
+        await find.waitForSearch()
+        find.next()
+        XCTAssertEqual(find.activeIndex, 1)
+        let scroll = find.scrollRequest
+
+        find.letSourceGo()
+        XCTAssertTrue(find.isPresented)
+        find.updateSource(found)
+        await find.waitForSearch()
+        XCTAssertEqual(find.result?.matches.count, 3)
+        XCTAssertEqual(find.activeIndex, 1)
+        XCTAssertEqual(find.scrollRequest, scroll)
+    }
+
+    func testASearchCutOffByLeavingRunsOnReturn() async {
+        let find = ConversationFindModel(), found = source(["one apple"])
+        find.debounce = .seconds(60)
+        find.open()
+        find.updateSource(found)
+        find.query = "apple"
+        find.letSourceGo()
+        XCTAssertFalse(find.isSearching)
+        find.debounce = .zero
+        find.updateSource(found)
+        await find.waitForSearch()
+        XCTAssertEqual(find.result?.matches.count, 1)
+    }
+}

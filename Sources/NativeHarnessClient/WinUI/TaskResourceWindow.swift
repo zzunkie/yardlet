@@ -59,10 +59,13 @@ struct TaskResourceOrder: Equatable {
 
 @MainActor
 final class TaskResourceTable {
-    let view = Grid()
+    let view = ScrollViewer()
+    private static let leastTaskWidth: Double = 100
     private static let widths: [TaskResourceOrder.Column: Double] = [.place: 110, .cpu: 72, .memory: 80, .processes: 84]
+    private static let spacing: Double = 12
     private let monitor: TaskResourceMonitor
     private let onOpen: @MainActor (UUID) -> Void
+    private let body = Grid()
     private let head = Grid()
     private let list = StackPanel()
     private let nothing = StackPanel()
@@ -78,12 +81,19 @@ final class TaskResourceTable {
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
-            view.rowDefinitions.append(row)
+            body.rowDefinitions.append(row)
         }
-        view.padding = Thickness(left: 12, top: 8, right: 12, bottom: 12)
+        body.padding = Thickness(left: 12, top: 8, right: 12, bottom: 12)
+        view.horizontalScrollBarVisibility = .auto
+        view.horizontalScrollMode = .enabled
+        view.verticalScrollBarVisibility = .disabled
+        view.verticalScrollMode = .disabled
+        view.content = body
+        view.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
         Self.layOut(head)
+        fitWidth()
         for column in TaskResourceOrder.Column.allCases { addHead(column) }
-        view.children.append(head)
+        body.children.append(head)
 
         list.spacing = 1
         list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
@@ -92,7 +102,7 @@ final class TaskResourceTable {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = list
         try? Grid.setRow(scroller, 1)
-        view.children.append(scroller)
+        body.children.append(scroller)
 
         let icon = ConversationStyle.icon("\u{E950}", size: 36)
         icon.horizontalAlignment = .center
@@ -103,7 +113,29 @@ final class TaskResourceTable {
         nothing.children.append(ConversationStyle.text(L10n.string("No running task processes"), size: 17, semibold: true,
                                                        selectable: false))
         try? Grid.setRowSpan(nothing, 2)
-        view.children.append(nothing)
+        body.children.append(nothing)
+        TextScale.shared.follow(self) { [weak self] in self?.fitColumns() }
+    }
+
+    private func fitColumns() {
+        for grid in [head] + lines.map(\.cells) { Self.fit(grid) }
+        fitWidth()
+    }
+
+    private func fitWidth() {
+        let numbers = Self.widths.values.reduce(0) { $0 + Self.scaled($1) }
+        body.width = max(view.actualWidth, Self.scaled(Self.leastTaskWidth) + numbers + 4 * Self.spacing + 40)
+    }
+
+    private static func scaled(_ width: Double) -> Double {
+        (width * TextScale.shared.value.ratio(ConversationStyle.calloutSize)).rounded()
+    }
+
+    private static func fit(_ grid: Grid) {
+        for column in TaskResourceOrder.Column.allCases {
+            guard let width = widths[column] else { continue }
+            grid.columnDefinitions.getAt(UInt32(column.rawValue))?.width = SidebarStyle.pixels(scaled(width))
+        }
     }
 
     func start() {
@@ -117,9 +149,9 @@ final class TaskResourceTable {
     }
 
     static func layOut(_ grid: Grid) {
-        grid.columnSpacing = 12
+        grid.columnSpacing = spacing
         SidebarStyle.columns(grid, TaskResourceOrder.Column.allCases.map { column in
-            widths[column].map(SidebarStyle.pixels) ?? SidebarStyle.star
+            widths[column].map { SidebarStyle.pixels(scaled($0)) } ?? SidebarStyle.star
         })
     }
 
@@ -172,6 +204,7 @@ final class TaskResourceTable {
 @MainActor
 final class TaskResourceLine {
     let view = Button()
+    let cells = Grid()
     private let harness = Border()
     private let texts: [TaskResourceOrder.Column: TextBlock]
     private var shown: TaskResourceMonitor.Row?
@@ -179,7 +212,6 @@ final class TaskResourceLine {
 
     init(onOpen: @escaping @MainActor (UUID) -> Void) {
         var texts: [TaskResourceOrder.Column: TextBlock] = [:]
-        let cells = Grid()
         TaskResourceTable.layOut(cells)
         for column in TaskResourceOrder.Column.allCases {
             let text = ConversationStyle.text("", size: ConversationStyle.calloutSize, tone: column == .place ? .secondary : .primary,
@@ -246,6 +278,7 @@ final class TaskResourceWindow {
     static let size = (width: 720.0, height: 360.0)
     static let minimumSize = (width: 560.0, height: 220.0)
     private static var opened: TaskResourceWindow?
+    static var isOpen: Bool { opened != nil }
 
     private let window = Window()
     private let root = Grid()
@@ -293,6 +326,7 @@ final class TaskResourceWindow {
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
         WindowPlacement.place(window, size: Self.size, minimum: Self.minimumSize, over: source)
+        WindowsHeldTitleBar.follow(window.appWindow.id.value)
         QABackground.open(window)
         table.start()
     }

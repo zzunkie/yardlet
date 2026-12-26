@@ -75,6 +75,8 @@ final class MailPane {
         isShown = false
         generation += 1
         list.stop()
+        if let writing, writing.id == window.composition?.id { writing.pane.takeTyped() }
+        window.rest(in: center)
         clear()
         drawn = nil
         placeBrowser(nil)

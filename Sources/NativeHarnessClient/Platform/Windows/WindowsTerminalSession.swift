@@ -18,6 +18,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     private(set) var exitCode: Int32?
     private(set) var terminationSignal: Int32?
     private(set) var actionError: String?
+    private(set) var startFailure: String?
     private(set) var generation = 0
     @ObservationIgnored var focusesWhenShown = false
     @ObservationIgnored var onEnd: (() -> Void)?
@@ -47,6 +48,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var typing: Task<Bool, Never>?
     @ObservationIgnored private var registeredShell: Int32?
     @ObservationIgnored private var typedEarly: [UInt8] = []
+    @ObservationIgnored private var startWaits: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private let isQuick: (URL) -> Bool
 
     private static let keyRecordRequest = Array("\u{1B}[?9001h".utf8)
@@ -168,6 +170,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         exitCode = nil
         terminationSignal = nil
         actionError = nil
+        startFailure = nil
         lastOutputAt = nil
         commandSentAt = nil
         takesKeyRecords = false
@@ -186,11 +189,16 @@ final class NativeTerminalSession: NativeSurfaceResource {
         let launch = launch, environment = launch.windowsEnvironment(), size = size, place = workspaceURL
         let open: @Sendable () -> Result<WindowsPseudoConsole, any Error> = {
             Result {
-                try WindowsPseudoConsole(program: launch.executable, arguments: launch.arguments, environment: environment,
-                                         folder: ExecutableLookup.current.nativePath(place), size: size)
+                do {
+                    return try WindowsPseudoConsole(program: launch.executable, arguments: launch.arguments, environment: environment,
+                                                    folder: ExecutableLookup.current.nativePath(place), size: size)
+                } catch {
+                    guard DiskLook.holdsFolder(place) else { throw UnreachableFolder(folder: place) }
+                    throw error
+                }
             }
         }
-        guard !isRemoteOrigin, !isQuick(place) else { return take(open()) }
+        guard !isQuick(place) else { return take(open()) }
         let key = UUID()
         starting = key
         Task {
@@ -199,13 +207,25 @@ final class NativeTerminalSession: NativeSurfaceResource {
                 if case let .success(console) = opened { console.discard() }
                 return
             }
-            starting = nil
+            endStarting()
             take(opened)
             if self.size != size { console?.resize(self.size) }
             send(typedEarly)
             typedEarly = []
             screenChanged()
         }
+    }
+
+    func finishStarting() async {
+        guard isStarting else { return }
+        await withCheckedContinuation { startWaits.append($0) }
+    }
+
+    private func endStarting() {
+        starting = nil
+        let waits = startWaits
+        startWaits = []
+        for wait in waits { wait.resume() }
     }
 
     private func take(_ opened: Result<WindowsPseudoConsole, any Error>) {
@@ -224,7 +244,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
                 Task { @MainActor in self?.shellEnded(output, code: code) }
             }
         case let .failure(error):
-            actionError = error.localizedDescription
+            startFailure = error.localizedDescription
+            actionError = startFailure
         }
     }
 
@@ -357,7 +378,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         console?.stop()
         console = nil
         started = false
-        starting = nil
+        endStarting()
         typedEarly = []
         isRunning = false
     }

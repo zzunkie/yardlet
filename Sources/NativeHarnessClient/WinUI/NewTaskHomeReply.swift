@@ -19,12 +19,12 @@ final class NewTaskHomeReplyPane {
     private lazy var beside = BesideConversation(conversation: conversation, agents: makeAgents(), log: log)
     private var generation = 0
     private var shownHeader: Header?
-    private var place = ""
 
     private struct Header: Equatable {
         var title: String
         var harness: HarnessKind
         var status: String?
+        var place: String
     }
 
     init(model: AppModel, conversation: TaskConversationPane, log: QAEventLog) {
@@ -77,7 +77,7 @@ final class NewTaskHomeReplyPane {
     }
 
     func setPaused(_ paused: Bool) {
-        conversation.setPaused(paused)
+        beside.setPaused(paused)
     }
 
     func end() {
@@ -91,8 +91,7 @@ final class NewTaskHomeReplyPane {
         generation += 1
         shownHeader = nil
         conversation.show(id)
-        guard let id, let session = model.store.sessions.first(where: { $0.id == id }) else { return }
-        place = model.taskPlaceNames()(session)
+        guard id != nil else { return }
         follow()
     }
 
@@ -107,7 +106,8 @@ final class NewTaskHomeReplyPane {
             model.store.sessions.first { $0.id == id }.map { session in
                 Header(title: session.title, harness: session.harness, status: SidebarTaskIndicatorProjection.status(
                     of: session, detail: model.taskAttentionDetails[id],
-                    isShellBusy: model.shellBusySessionIDs.contains(id))?.accessibilityName)
+                    isShellBusy: model.shellBusySessionIDs.contains(id))?.accessibilityName,
+                    place: model.taskPlaceNames()(session))
             }
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -135,7 +135,7 @@ final class NewTaskHomeReplyPane {
         HomeRows.shareRoom(of: header, name: title, column: 2)
         try? Grid.setColumn(title, 2)
         header.children.append(title)
-        let facts = ComposerParts.label(([place] + (line.status.map { [$0] } ?? [])).joined(separator: " · "),
+        let facts = ComposerParts.label(([line.place] + (line.status.map { [$0] } ?? [])).joined(separator: " · "),
                                         size: 12, weight: 400)
         try? Grid.setColumn(facts, 3)
         header.children.append(facts)

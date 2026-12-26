@@ -15,8 +15,8 @@ struct GmailAPI: Sendable {
 
         var errorDescription: String? {
             switch self {
-            case .http(let status, let message): message.isEmpty ? "HTTP \(status)" : "\(message) (HTTP \(status))"
-            case .unreadableAnswer: "Gmail's answer could not be read."
+            case .http(let status, let message): message.isEmpty ? ConnectionWords.status(status) : "\(message) (HTTP \(status))"
+            case .unreadableAnswer: L10n.string("The server's answer couldn't be read.")
             case .invalidID(let id): "Not a Gmail ID: \(id)"
             }
         }

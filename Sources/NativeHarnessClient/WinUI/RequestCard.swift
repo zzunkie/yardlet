@@ -14,6 +14,7 @@ final class RequestCard {
     private let workspaceURL: URL?
     private let links: ConversationLinks
     private var input = ConversationRequestFormInput()
+    private var untouched = ConversationRequestFormInput()
     private var questionIndex = 0
     private var sent: ConversationRequestFormInput?
     private var customChosen: Set<String> = []
@@ -40,6 +41,7 @@ final class RequestCard {
         self.links = links
         self.composerKeys = composerKeys
         if request.state == .pending, let form = request.form { input.preselect(form.questionSteps) }
+        untouched = input
         view.child = content
         draw()
     }
@@ -66,6 +68,21 @@ final class RequestCard {
     }
 
     var heldFocus: HeldFocus? { HeldFocus(fields) }
+
+    var openAnswer: OpenAnswers.Draft? {
+        guard request.state == .pending else { return nil }
+        typing.take()
+        mcpFields?.takeTyped()
+        guard input != untouched || questionIndex > 0 || !customChosen.isEmpty else { return nil }
+        return .init(input: input, index: questionIndex, customChosen: customChosen)
+    }
+
+    func takeBack(_ draft: OpenAnswers.Draft) {
+        input = draft.input
+        questionIndex = draft.index
+        customChosen = draft.customChosen
+        draw()
+    }
 
     private var responses: [ConversationRequestResponse] {
         respond != nil && request.state == .pending ? request.responses : []
@@ -166,8 +183,9 @@ final class RequestCard {
         showBehind()
         if let steps = request.form?.questionSteps, !steps.isEmpty {
             headerContent = Self.questionBand(title: request.title, steps: steps, index: questionIndex,
-                                              behind: behind) { [weak self] next in
+                                              behind: behind) { [weak self] next, isByKeys in
                 self?.move(to: next)
+                if isByKeys { self?.focusQuestion() }
             }
         } else {
             let title = Self.bandTitle(symbol: waitingSymbol, title: request.title)
@@ -354,7 +372,7 @@ final class RequestCard {
     }
 
     static func questionBand(title: String, steps: [ConversationQuestionStep], index: Int, behind: TextBlock? = nil,
-                             onMove: @escaping @MainActor (Int) -> Void) -> Grid {
+                             onMove: @escaping @MainActor (_ index: Int, _ isByKeys: Bool) -> Void) -> Grid {
         let stepper = ConversationQuestionStepper(steps: steps, index: index)
         let row = Grid()
         row.columnSpacing = 8
@@ -410,10 +428,10 @@ final class RequestCard {
             place.verticalAlignment = .center
             let pager = ConversationStyle.row([
                 pagerButton(ConversationStyle.Glyph.chevronLeft, label: L10n.string("Previous question"),
-                            isEnabled: stepper.hasPrevious) { onMove(stepper.index - 1) },
+                            isEnabled: stepper.hasPrevious) { onMove(stepper.index - 1, $0) },
                 place,
                 pagerButton(ConversationStyle.Glyph.chevronRight, label: L10n.string("Next question"),
-                            isEnabled: !stepper.isLast) { onMove(stepper.index + 1) }
+                            isEnabled: !stepper.isLast) { onMove(stepper.index + 1, $0) }
             ], spacing: 2)
             pager.verticalAlignment = .center
             try? Grid.setColumn(pager, 2)
@@ -423,14 +441,15 @@ final class RequestCard {
     }
 
     private static func pagerButton(_ glyph: String, label: String, isEnabled: Bool,
-                                    action: @escaping @MainActor () -> Void) -> Button {
+                                    action: @escaping @MainActor (_ isByKeys: Bool) -> Void) -> Button {
         let mark = ConversationStyle.icon(glyph, size: 10, brush: WindowsTheme.secondaryText.brush)
         mark.horizontalAlignment = .center
         let frame = Border()
         frame.width = 20
         frame.height = 20
         frame.child = mark
-        let button = ConversationStyle.plainButton(frame, name: label, action: action)
+        let button = ConversationStyle.plainButton(frame, name: label) {}
+        button.click.addHandler { sender, _ in action(KeptKeyboard.pressed(sender)) }
         suppressFocusVisual(button)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.isEnabled = isEnabled
@@ -468,6 +487,7 @@ final class RequestCard {
             box.minWidth = 0
             box.horizontalAlignment = .stretch
             try? AutomationProperties.setName(box, option.label)
+            try? AutomationProperties.setHelpText(box, option.description ?? "")
             box.click.addHandler { _, _ in pick() }
             refreshers.append { box.isChecked = isPicked() }
             row.child = isAnswerable ? keys.row(box, pick: pick) : box
@@ -481,6 +501,7 @@ final class RequestCard {
         radio.minWidth = 0
         radio.horizontalAlignment = .stretch
         try? AutomationProperties.setName(radio, option.label)
+        try? AutomationProperties.setHelpText(radio, option.description ?? "")
         radio.click.addHandler { _, _ in pick() }
         refreshers.append { radio.isChecked = isPicked() }
         row.child = isAnswerable ? keys.row(radio, pick: pick) : radio
@@ -882,6 +903,7 @@ final class CodexQuestionCard {
     private var answers: [String: ConversationQuestionAnswer]?
     private var onAnswer: (@MainActor (String) -> Void)?
     private var input = ConversationRequestFormInput()
+    private var untouched = ConversationRequestFormInput()
     private var questionIndex = 0
     private var sent: ConversationRequestFormInput?
     private var customChosen: Set<String> = []
@@ -897,6 +919,7 @@ final class CodexQuestionCard {
         self.answers = answers
         self.onAnswer = onAnswer
         if answers == nil { input.preselect(questions.map(ConversationQuestionStep.init)) }
+        untouched = input
         view.child = content
         draw()
     }
@@ -913,6 +936,7 @@ final class CodexQuestionCard {
             customChosen = []
             input = ConversationRequestFormInput()
             if answers == nil { input.preselect(questions.map(ConversationQuestionStep.init)) }
+            untouched = input
         }
         self.answers = answers
         draw()
@@ -928,6 +952,20 @@ final class CodexQuestionCard {
     }
 
     var heldFocus: HeldFocus? { HeldFocus(fields) }
+
+    var openAnswer: OpenAnswers.Draft? {
+        guard answers == nil, sent == nil else { return nil }
+        typing.take()
+        guard input != untouched || questionIndex > 0 || !customChosen.isEmpty else { return nil }
+        return .init(input: input, index: questionIndex, customChosen: customChosen)
+    }
+
+    func takeBack(_ draft: OpenAnswers.Draft) {
+        input = draft.input
+        questionIndex = draft.index
+        customChosen = draft.customChosen
+        draw()
+    }
 
     private var steps: [ConversationQuestionStep] { questions.map(ConversationQuestionStep.init) }
 
@@ -956,8 +994,9 @@ final class CodexQuestionCard {
         RequestParts.dress(view, as: .waiting)
 
         let band = RequestCard.questionBand(title: L10n.string("Questions"), steps: steps,
-                                            index: questionIndex) { [weak self] next in
+                                            index: questionIndex) { [weak self] next, isByKeys in
             self?.move(to: next)
+            if isByKeys { self?.focusQuestion() }
         }
         content.children.append(RequestCard.panelHeaderBand(band))
 
@@ -1009,6 +1048,7 @@ final class CodexQuestionCard {
         radio.minWidth = 0
         radio.horizontalAlignment = .stretch
         try? AutomationProperties.setName(radio, option.label)
+        try? AutomationProperties.setHelpText(radio, option.description ?? "")
         let pick: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.input.toggle(option.label, for: step)

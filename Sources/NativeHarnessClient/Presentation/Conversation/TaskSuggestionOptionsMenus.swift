@@ -37,7 +37,7 @@ struct TaskSuggestionOptionsMenus {
     var chooseAccount: (String) -> Void = { _ in }
     var place: Place
     var choosePlace: (String?) -> Void
-    var chooseFolder: (() -> Void)? = nil
+    var chooseFolder: ((_ done: @escaping () -> Void) -> Void)? = nil
     var run: Run?
     var chooseWorktree: (Bool) -> Void = { _ in }
     var options: ComposerSessionOptions

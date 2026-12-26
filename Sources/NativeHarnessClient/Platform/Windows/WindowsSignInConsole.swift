@@ -4,7 +4,8 @@ import WinSDK
 final class WindowsSignInConsole {
     struct Failure: LocalizedError {
         let code: DWORD
-        var errorDescription: String? { WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code)) }
+        let program: String?
+        var errorDescription: String? { WindowsErrorWords.sentence(code, about: program) }
     }
 
     private let process: HANDLE
@@ -76,7 +77,9 @@ final class WindowsSignInConsole {
                 }
             }
         }
-        guard started, let process = information.hProcess else { throw Failure(code: GetLastError()) }
+        guard started, let process = information.hProcess else {
+            throw Failure(code: GetLastError(), program: PathRules.windows.names(program).last)
+        }
         let job = isClosedByApp ? makeJob(holding: process) : nil
         if let thread = information.hThread {
             if isClosedByApp { ResumeThread(thread) }

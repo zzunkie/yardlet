@@ -26,6 +26,7 @@ extension AppModel {
             startPersonalAgentWatch()
         }
         startRoutingEvaluationLoop()
+        WindowsLeftMailFiles.removeLater()
         Task {
             await newestRuntimes.value
             startScheduledTasks()

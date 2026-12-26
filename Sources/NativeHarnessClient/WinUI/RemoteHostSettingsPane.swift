@@ -108,8 +108,8 @@ final class RemoteHostSettingsPane {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let (settings, refusal, sections) = withObservationTracking {
-            (model.hostSettings, model.commandError, Self.sections(of: model))
+        let (settings, refusal, sections, _) = withObservationTracking {
+            (model.hostSettings, model.commandError, Self.sections(of: model), model.name)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -315,7 +315,9 @@ final class RemoteHostSettingsPane {
     }
 
     private var usage: TokenUsageSettings.Source {
-        TokenUsageSettings.Source(countingWords: L10n.format("Counting the transcripts on %@…", model.name), state: { [model] in
+        TokenUsageSettings.Source(countingWords: { [model] in
+            L10n.format("Counting the transcripts on %@…", model.name)
+        }, state: { [model] in
             let overview = model.hostUsageOverview, usage = model.hostSettings?.usage
             return TokenUsageSettings.State(
                 isCounting: usage?.isCounting == true, days: overview?.days ?? [], limits: overview?.limits ?? [],

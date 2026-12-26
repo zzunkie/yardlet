@@ -17,7 +17,7 @@ struct TaskFolderMissingNotice {
     @MainActor
     static func local(_ missing: TaskFolderMissing, for session: SessionRecord, model: AppModel,
                       openTask: @escaping @MainActor (SessionRecord.ID) -> Void = { _ in },
-                      pickFolder: @escaping @MainActor () -> URL?) -> Self {
+                      pickFolder: @escaping @MainActor (@escaping @MainActor (URL) -> Void) -> Void) -> Self {
         let id = session.id
         var notice = Self(missing: missing, isRecreating: model.recoveringTaskFolders.contains(id),
                           recreateWorktree: { Task { await model.recreateTaskWorktree(id) } })
@@ -33,9 +33,7 @@ struct TaskFolderMissingNotice {
             }
         }
         if let origin = missing.availableOrigin { notice.continueInOrigin = { continueTask(origin) } }
-        notice.chooseFolder = {
-            if let folder = pickFolder() { continueTask(folder) }
-        }
+        notice.chooseFolder = { pickFolder(continueTask) }
         if !AppModel.isWorking(session) {
             notice.archiveTask = { Task { await model.archiveTaskWithMissingFolder(id) } }
         }

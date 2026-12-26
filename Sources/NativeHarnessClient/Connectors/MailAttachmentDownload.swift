@@ -4,6 +4,18 @@ import YardletRemote
 
 enum MailAttachmentDownload {
     static let maximumBytes = 25 * 1024 * 1024
+    private static let folderPrefix = "yardlet-mail-"
+
+    static func folderName(taskID: UUID, id: UUID = UUID()) -> String { "\(folderPrefix)\(taskID.uuidString)-\(id.uuidString)" }
+
+    static func isFolderName(_ name: String) -> Bool {
+        guard name.hasPrefix(folderPrefix) else { return false }
+        let ids = name.dropFirst(folderPrefix.count)
+        guard let task = UUID(uuidString: String(ids.prefix(36))), let id = UUID(uuidString: String(ids.suffix(36))) else {
+            return false
+        }
+        return name == folderName(taskID: task, id: id)
+    }
 
     static func safeName(_ filename: String) -> String {
         let leaf = filename.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? ""
@@ -20,8 +32,7 @@ enum MailAttachmentDownload {
         }
         try Task.checkCancellation()
         let manager = FileManager.default
-        let folder = manager.temporaryDirectory.appending(component: "yardlet-mail-\(taskID.uuidString)-\(UUID().uuidString)",
-                                                          directoryHint: .isDirectory)
+        let folder = manager.temporaryDirectory.appending(component: folderName(taskID: taskID), directoryHint: .isDirectory)
         #if os(Windows)
         try manager.createDirectory(at: folder, withIntermediateDirectories: false)
         #else

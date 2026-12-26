@@ -118,13 +118,13 @@ extension VaultCenter {
         var passkeys: [String]
     }
 
-    func exportBackup(choosingFile chooseFile: (_ offersWallet: Bool) -> (file: URL, includesWallet: Bool)?)
+    func exportBackup(choosingFile chooseFile: @MainActor (_ offersWallet: Bool) async -> (file: URL, includesWallet: Bool)?)
         async throws -> BackupExport? {
         guard isAllowedBuild, await confirmPerson(L10n.string("back up all saved passwords to an encrypted file")) else {
             return nil
         }
         let wallet = await loadWallet()
-        guard let choice = chooseFile(!wallet.isEmpty) else { return nil }
+        guard let choice = await chooseFile(!wallet.isEmpty) else { return nil }
         var contents = VaultBackup.Contents(items: [], wallet: nil)
         var unreadable = 0
         await beginChange()
@@ -149,7 +149,7 @@ extension VaultCenter {
         guard let key = VaultBackup.makeRecoveryKey(randomBytes: randomBytes),
               let salt = randomBytes(32) else { throw VaultBackup.Failure.noRandomKey }
         let data = try VaultBackup.seal(contents, recoveryKey: key, salt: Data(salt))
-        try StateFile.write(data, to: choice.file, isPrivate: true)
+        try writeFile(data, to: choice.file)
         let count = contents.items.filter { !($0.password ?? "").isEmpty || $0.oneTimeCode != nil || $0.secretFields != nil }.count
         return BackupExport(recoveryKey: key, count: count, unreadable: unreadable)
     }

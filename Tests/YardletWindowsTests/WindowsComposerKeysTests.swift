@@ -33,6 +33,25 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(ComposerCard.selection(in: "", remembered: nil), NSRange(location: 0, length: 0))
     }
 
+    func testAChosenCommandChangesOnlyItsOwnPlaceInTheDraft() {
+        let review = ProviderComposerCommand(name: "review", description: "", argumentHint: "")
+        func change(_ draft: String) -> (range: NSRange, replacement: String, result: String) {
+            let text = ComposerCommands.inserting(review, in: draft), edit = ComposerCard.edit(from: draft, to: text)
+            let result = (draft as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+            XCTAssertEqual(result, text)
+            return (edit.range, edit.replacement, result)
+        }
+        let draft = change("가나 \u{1F600}\rnext")
+        XCTAssertEqual(draft.range, NSRange(location: 0, length: 0))
+        XCTAssertEqual(draft.replacement, "/review ")
+        XCTAssertEqual(draft.result, "/review 가나 \u{1F600}\rnext")
+        XCTAssertEqual(change("/re").result, "/review ")
+        XCTAssertEqual(change("/old \u{1F600} args").result, "/review \u{1F600} args")
+        XCTAssertEqual(change("").result, "/review ")
+        XCTAssertEqual(change("/tmp/file.swift").result, "/review /tmp/file.swift")
+        XCTAssertEqual(ComposerCard.edit(from: "same", to: "same").replacement, "")
+    }
+
     @MainActor
     func testAMessageLeavesTheBoxWithTheMacsLineEndsAndTheSamePlaces() {
         let typed = "가나\r- \u{1F600}\r\r@a", sent = YardletInstructionsSettings.normalizedNewlines(typed)
@@ -105,5 +124,8 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(ComposerSendKeys.Choice.current(in: defaults).keys, .return)
         defaults.set(SendShortcut.commandReturn.rawValue, forKey: SendShortcut.preferenceKey)
         XCTAssertEqual(ComposerSendKeys.Choice.current(in: defaults).keys, .commandReturn)
+        let steers = ComposerSendKeys.Choice.current(in: defaults)
+        defaults.set(FollowUpMode.queue.rawValue, forKey: FollowUpMode.preferenceKey)
+        XCTAssertNotEqual(ComposerSendKeys.Choice.current(in: defaults), steers)
     }
 }

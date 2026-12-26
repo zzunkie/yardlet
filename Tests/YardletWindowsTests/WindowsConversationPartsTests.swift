@@ -18,6 +18,28 @@ final class WindowsConversationPartsTests: XCTestCase {
         ConversationTurnRowCache().rows(of: ConversationPresentation(harness: .codex, turns: turns))
     }
 
+    func testATaskThatWaitsForItsProviderSaysSoAndStopsSayingSo() throws {
+        let retry = HarnessProviderRetry(attempt: 2, maxRetries: 10, cause: .overloaded)
+        let plain = ConversationPresentation(harness: .claudeCode, turns: [
+            turn("one", messages: 1, status: .completed), turn("two", messages: 60)])
+        var waiting = plain
+        waiting.showProviderRetry(retry)
+        let words = ProviderNoticeText.retry(retry)
+        XCTAssertEqual(waiting.turns.map(\.progress), [plain.turns[0].progress, .reconnecting(words)])
+        let tail = try XCTUnwrap(ConversationTurnRowCache().rows(of: waiting).presentation.turns.last)
+        XCTAssertEqual(ConversationLiveWork.make(tail, harness: .claudeCode, workspaceURL: nil)?.activity, .reconnecting(words))
+        var going = plain
+        going.showProviderRetry(nil)
+        XCTAssertEqual(going, plain)
+    }
+
+    func testAFinishedTurnNeverWaitsForItsProvider() {
+        let done = ConversationPresentation(harness: .claudeCode, turns: [turn("one", messages: 1, status: .completed)])
+        var presentation = done
+        presentation.showProviderRetry(HarnessProviderRetry(attempt: 1, maxRetries: 10, cause: .rateLimited))
+        XCTAssertEqual(presentation, done)
+    }
+
     func testAVeryLongTurnOpensWithItsLastRowsOnly() {
         let rows = rows(turn("one", messages: 1), turn("two", messages: 300))
         let shown = ConversationTurnWindow().apply(to: rows.presentation)

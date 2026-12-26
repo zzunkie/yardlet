@@ -2,6 +2,7 @@
 import Dispatch
 import Foundation
 import WinSDK
+import YardletRemote
 
 enum UndeletableFiles {
     private static let attempts = 4
@@ -47,7 +48,7 @@ enum UndeletableFiles {
                 let path = folder + "\\" + name
                 let isFolder = found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
                 guard canDelete(path, isFolder: isFolder) else { return shown(path, in: root) }
-                if isFolder, found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 { folders.append(path) }
+                if isFolder, !WindowsScopedFolder.isLink(found.dwFileAttributes, tag: found.dwReserved0) { folders.append(path) }
             } while FindNextFileW(search, &found)
         }
         return nil

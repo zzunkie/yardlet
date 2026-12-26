@@ -60,7 +60,7 @@ final class RemoteHostDetail {
         var openLink: @MainActor (URL, String) -> Void = { _, _ in }
     }
 
-    private enum Showing: Equatable { case task, newTask, placeholder, unpaired, place(Place), refused(Place) }
+    private enum Showing: Equatable { case task, newTask, placeholder, unpaired, place(Place), refused(Place, host: String) }
 
     enum Place: Equatable {
         case mail
@@ -83,6 +83,7 @@ final class RemoteHostDetail {
     struct Shown {
         var selection: RemoteHostModel.Selection
         var session: SessionRecord?
+        var hostName: String
         var connection: DesktopHostConnectionState
         var place: Place?
     }
@@ -125,6 +126,7 @@ final class RemoteHostDetail {
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
         newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }
         newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0) }
+        newTask.onOpenUsage = { [weak self] in self?.openHostSettings(.usage) }
         newTask.onOpenTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
@@ -199,6 +201,12 @@ final class RemoteHostDetail {
         return model.sidebar.sessions.first { $0.id == id }
     }
 
+    var openSession: SessionRecord? { showing == .task ? shownSession : nil }
+
+    var openPanel: TaskSidePanel? { openSession == nil ? nil : panel }
+
+    var openRail: RailFrame? { openSession == nil ? nil : rail.frame }
+
     func choose(_ selection: RemoteHostModel.Selection) {
         let leavesPlace = over != nil
         over = nil
@@ -224,6 +232,12 @@ final class RemoteHostDetail {
 
     private func go(to next: RemoteHostModel.Selection) {
         if let openElsewhere, next != selection { openElsewhere(next) } else { choose(next) }
+    }
+
+    func returnToConversation() {
+        if isShown { follow() }
+        panel.returnToConversation()
+        focus()
     }
 
     func followsBrowser() {
@@ -264,6 +278,11 @@ final class RemoteHostDetail {
         if let section { settingsPane.open(section) }
         show(.settings)
         if showing == .place(.settings) { settings?.focusSearch() }
+    }
+
+    private func openHostSettings(_ section: SettingsSection) {
+        guard let openHostWindow else { return showSettings(section) }
+        openHostWindow()?.showSettings(section)
     }
 
     func showAccounts(of harness: HarnessKind?) {
@@ -405,7 +424,7 @@ final class RemoteHostDetail {
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
                     model.hasSnapshot && model.newTask != nil, model.commandError,
-                    Shown(selection: selection, session: place == nil ? shownSession : nil,
+                    Shown(selection: selection, session: place == nil ? shownSession : nil, hostName: model.name,
                           connection: DesktopHostConnectionState(model.connection), place: place),
                     !model.needsMailCalendarPermission, model.offersTerminals)
         } onChange: { [weak self] in
@@ -432,7 +451,7 @@ final class RemoteHostDetail {
         if let place = shown.place {
             pane.show(nil)
             showPanels(of: nil)
-            show(place, allowed: isAllowed || !place.needsMailAndCalendar)
+            show(place, allowed: isAllowed || !place.needsMailAndCalendar, host: shown.hostName)
             return
         }
         over = nil
@@ -495,15 +514,15 @@ final class RemoteHostDetail {
         }
     }
 
-    private func show(_ place: Place, allowed: Bool) {
-        let next: Showing = allowed ? .place(place) : .refused(place)
+    private func show(_ place: Place, allowed: Bool, host: String) {
+        let next: Showing = allowed ? .place(place) : .refused(place, host: host)
         guard showing != next else { return }
         leave()
         showing = next
         guard allowed else {
             refusal.child = MailParts.placeholder(
                 glyph: "\u{E72E}", title: place.title,
-                detail: RemoteHostModel.message(for: RemoteError(.notAllowed, reason: .mailCalendar), host: model.name))
+                detail: RemoteHostModel.message(for: RemoteError(.notAllowed, reason: .mailCalendar), host: host))
             body.child = refusal
             return
         }
@@ -575,10 +594,7 @@ final class RemoteHostDetail {
 
     private var connectorsDoor: (@MainActor () -> Void)? {
         guard offers(.settings) else { return nil }
-        return { [weak self] in
-            guard let openHostWindow = self?.openHostWindow else { return self?.showSettings(.connectors) ?? () }
-            openHostWindow()?.showSettings(.connectors)
-        }
+        return { [weak self] in self?.openHostSettings(.connectors) }
     }
 
     private func ask(_ reference: String) {

@@ -81,7 +81,11 @@ final class MCPRegistryDirectory {
             searchPhase = .idle
             return
         }
-        guard searched?.query != words, let client else { return }
+        guard searched?.query != words else {
+            searchPhase = .loaded
+            return
+        }
+        guard let client else { return }
         searchPhase = .loading
         do {
             let lists = try await client.search(words)
@@ -90,7 +94,7 @@ final class MCPRegistryDirectory {
             searchPhase = .loaded
         } catch {
             guard !Task.isCancelled else { return }
-            searched = (words, [])
+            searched = nil
             searchPhase = .failed(error.localizedDescription)
         }
     }

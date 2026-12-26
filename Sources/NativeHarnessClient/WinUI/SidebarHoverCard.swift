@@ -38,9 +38,16 @@ final class SidebarHoverCard {
     }
 
     func pointed(at row: FrameworkElement, content: SidebarHoverCardContent, atEnd: Bool) {
-        guard let root = root(), let corner = try? row.transformToVisual(root)?.transformPoint(Point(x: 0, y: 0)) else { return }
-        state.rowHovered(content, frame: CGRect(x: Double(corner.x), y: Double(corner.y), width: row.actualWidth,
-                                                height: row.actualHeight), atEnd: atEnd)
+        if let frame = frame(of: row) { state.rowHovered(content, frame: frame, atEnd: atEnd) }
+    }
+
+    func focused(_ row: FrameworkElement, content: SidebarHoverCardContent) {
+        if let frame = frame(of: row) { state.rowFocused(content, frame: frame) }
+    }
+
+    private func frame(of row: FrameworkElement) -> CGRect? {
+        guard let root = root(), let corner = try? row.transformToVisual(root)?.transformPoint(Point(x: 0, y: 0)) else { return nil }
+        return CGRect(x: Double(corner.x), y: Double(corner.y), width: row.actualWidth, height: row.actualHeight)
     }
 
     func left(_ task: Foundation.UUID) { state.rowLeft(task) }

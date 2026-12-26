@@ -686,6 +686,7 @@
 "This file changed on disk. Your edits are preserved." = "このファイルはディスク上で変更されました。編集内容は保持されています。";
 "This file cannot be saved." = "このファイルは保存できません。";
 "Discard unsaved changes?" = "保存されていない変更を破棄しますか？";
+"What you typed here is not saved yet." = "ここに入力した内容はまだ保存されていません。";
 "Discard changes" = "変更を破棄";
 "Stage all" = "すべてステージ";
 "Unstage all" = "すべてアンステージ";
@@ -1065,6 +1066,7 @@
 "Hide side panel" = "サイドパネルを非表示";
 "Show terminal" = "ターミナルを表示";
 "Hide terminal" = "ターミナルを非表示";
+"Press %@ to hide the terminal and return to the message." = "%@ を押すとターミナルを隠してメッセージ欄に戻ります。";
 "Review, browser, files and side chat beside the conversation." = "会話の横にレビュー、ブラウザ、ファイル、サイドチャットを表示します。";
 "A shell in the task's folder below the conversation." = "会話の下にあるタスクフォルダ内のシェルです。";
 "Environment" = "環境";
@@ -1080,6 +1082,17 @@
 "The operation couldn't be completed (%@ %lld)." = "操作を完了できませんでした（%@ %lld）。";
 "Windows can't read or change “%@” now." = "今は「%@」を読み取ったり変更したりできません。";
 "Windows can't use the name “%@”." = "「%@」は Windows で使えない名前です。";
+"A security policy of this PC blocks this program. Ask whoever manages this PC to allow it." = "この PC のセキュリティポリシーがこのプログラムをブロックしています。PC の管理者に許可を依頼してください。";
+"A security policy of this PC blocks “%@”. Ask whoever manages this PC to allow it." = "この PC のセキュリティポリシーが「%@」をブロックしています。PC の管理者に許可を依頼してください。";
+"Virus protection blocked this file. If you trust it, allow it in Windows Security or your antivirus app." = "ウイルス対策機能がこのファイルをブロックしました。信頼できるファイルなら、Windows セキュリティかお使いのウイルス対策アプリで許可してください。";
+"Virus protection blocked “%@”. If you trust it, allow it in Windows Security or your antivirus app." = "ウイルス対策機能が「%@」をブロックしました。信頼できるファイルなら、Windows セキュリティかお使いのウイルス対策アプリで許可してください。";
+"This program can't run on this PC. It is damaged or made for another kind of processor." = "このプログラムはこの PC では実行できません。ファイルが壊れているか、別の種類のプロセッサ用です。";
+"“%@” can't run on this PC. It is damaged or made for another kind of processor." = "「%@」はこの PC では実行できません。ファイルが壊れているか、別の種類のプロセッサ用です。";
+"“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again." = "「%@」は読み取り専用です。エクスプローラーのプロパティで読み取り専用をオフにしてから、もう一度保存してください。";
+"“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive." = "クラウドにある「%@」をダウンロードできませんでした。インターネット接続と、OneDrive などの同期アプリを確認してください。";
+"“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again." = "「%@」はクラウドにしかなく、OneDrive などの同期アプリが動いていません。そのアプリを起動してから、もう一度お試しください。";
+"The path of “%@” is too long for Windows. Move it to a folder with a shorter path." = "「%@」のパスは Windows には長すぎます。パスの短いフォルダに移動してください。";
+"Another program has “%@” open. Close it there, then try again." = "「%@」はほかのプログラムで開かれています。そのプログラムで閉じてから、もう一度お試しください。";
 "The content can't be read." = "内容を読み取れません。";
 "The content of “%@” can't be read." = "「%@」の内容を読み取れません。";
 "There isn't enough space on the disk." = "ディスクの空き容量が足りません。";
@@ -1306,14 +1319,16 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "エージェントが読み取る内容から、API キー、トークン、秘密鍵のような値を隠します。オフにすると、それらはタスクの履歴にも残ります。";
 "turn off hiding keys and tokens from agents" = "エージェントからキーとトークンを隠す機能をオフにする";
 "Always on in a build that is not team-signed." = "チーム署名のないビルドでは常にオンになります。";
+"Always on until Windows Hello is set up." = "Windows Hello を設定するまでは常にオンになります。";
 "Web content" = "Web コンテンツ";
 "Download finished" = "ダウンロード完了";
 "Chromium could not start: %@" = "Chromium を起動できませんでした: %@";
+"The browser could not start: %@" = "ブラウザを起動できませんでした: %@";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Yardlet を使うための準備をしています。初回のみで、数分かかることがあります。";
 "Get WebView2 Runtime" = "WebView2 ランタイムを入手";
 "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet のブラウザには Microsoft の WebView2 ランタイムが必要ですが、この PC にないか、バージョンが古すぎます。";
 "WebView2 gave no page" = "WebView2 がページを作成できませんでした";
-"Windows error %lld" = "Windows エラー %lld";
+"Windows couldn't do this (error %lld)." = "Windows でこの操作を実行できませんでした（エラー %lld）。";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ をブロックしました: ここでは http、https、file、about、data のアドレスのみ開けます。";
 "Blocked %@: a page can't open another computer's files by itself. Enter the address to open it." = "%@ をブロックしました: ページがほかのコンピュータのファイルを自動的に開くことはできません。開くにはアドレスを入力してください。";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "ページが入力されたパスワードをアドレスに含めようとしました。Yardlet が阻止したため、ページは移動しませんでした。";
@@ -1580,6 +1595,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "「今すぐ送信」は実行中のターンを止めずにメッセージを届けます。「ターンの終了後」はターンが終わるまで待ってから送信します。";
 "After the turn" = "ターンの終了後";
 "Send or clear the current draft before editing a queued message." = "キュー内のメッセージを編集する前に、現在の下書きを送信または消去してください。";
+"Send or clear the current draft before editing this message." = "このメッセージを編集する前に、現在の下書きを送信するか消去してください。";
 "Session limit reached" = "セッションの上限に達しました";
 "Weekly limit reached" = "週間の上限に達しました";
 "%@ limit reached" = "%@ の上限に達しました";
@@ -2451,6 +2467,7 @@
 "Checks that aren't required failed" = "必須ではないチェックが失敗しました";
 "Draft" = "下書き";
 "Sign in with gh to see checks and reviews." = "チェックとレビューを表示するには gh でサインインしてください。";
+"Install GitHub CLI (gh) to see checks and reviews." = "GitHub CLI（gh）をインストールすると、チェックとレビューが表示されます。";
 "GitHub rate limit reached." = "GitHub のレート制限に達しました。";
 "GitHub didn't answer in time." = "GitHub からの応答がタイムアウトしました。";
 "gh exited with status %lld." = "gh が終了ステータス %lld で終了しました。";
@@ -2506,7 +2523,7 @@
 "Changes requested by %@" = "%@ が変更をリクエスト";
 "autoFix.prompt.ask" = "確認する";
 "autoFix.prompt.never" = "確認しない";
-"Open in its app" = "元のアプリで開く";
+"Open in its app" = "既定のアプリで開く";
 "Scheduled tasks" = "スケジュールタスク";
 "New scheduled task" = "新規スケジュールタスク";
 "Edit scheduled task" = "スケジュールタスクを編集";
@@ -2587,7 +2604,7 @@
 "Create" = "作成";
 "Delete scheduled task?" = "スケジュールタスクを削除しますか？";
 "“%@” will not run again. The tasks its runs started stay in the sidebar." = "「%@」は今後実行されません。これまでの実行で開始されたタスクはサイドバーに残ります。";
-"Every %@" = "%@ごと";
+"Every %@" = "毎週 %@";
 "Ran %@" = "%@に実行";
 "No scheduled task will run." = "実行されるスケジュールタスクはありません。";
 "Off scheduled tasks group" = "オフ";
@@ -2626,7 +2643,7 @@
 "%@ is not available in Yardlet." = "%@ は Yardlet で利用できません。";
 "The schedule's account is no longer in Yardlet." = "このスケジュールのアカウントは Yardlet に存在しません。";
 "The folder %@ is no longer there." = "フォルダ「%@」が存在しません。";
-"The folder %@ can't be reached now." = "フォルダ「%@」に今は接続できません。";
+"The folder %@ can't be reached now." = "フォルダ「%@」に今はアクセスできません。";
 "Scheduled task “%@” missed at %@. Running now." = "スケジュールタスク「%@」は %@ の予定時刻に実行されませんでした。今すぐ実行します。";
 "%lld scheduled tasks do not run while Yardlet is closed." = "Yardlet の終了中は %lld 件のスケジュールタスクが実行されません。";
 "Weekly schedule" = "毎週";
@@ -2919,6 +2936,8 @@
 "Background terminal" = "バックグラウンドターミナル";
 "Changes need a Git repository" = "変更の表示には Git リポジトリが必要です";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "この PC に Git がインストールされていません。git-scm.com から Git for Windows をインストールして、もう一度お試しください。";
+"The terminal couldn't start." = "ターミナルを起動できませんでした。";
+"Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again." = "このリポジトリで別の Git コマンドが動作中か、中断した Git コマンドが「%@」を残しています。動作中の Git コマンドがなければ、このファイルを削除してからもう一度お試しください。";
 "Git isn't installed on this computer. Install it, then try again." = "このコンピュータに Git がインストールされていません。インストールして、もう一度お試しください。";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するには次を実行してください。\n%@";
 "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するコマンドは、そのコンピュータのレビューに表示されます。";
@@ -2977,11 +2996,15 @@
 "Passwords" = "パスワード";
 "Password manager for agents" = "エージェント用パスワードマネージャ";
 "Available in team-signed builds of Yardlet." = "チーム署名された Yardlet ビルドで利用できます。";
+"Set up Windows Hello in Windows' settings to save passwords." = "パスワードを保存するには、Windows の設定で Windows Hello を設定してください。";
 "Import File…" = "ファイルを読み込む…";
 "Add sign-in" = "サインイン情報を追加";
 "Imported %lld sign-ins." = "%lld 件のサインイン情報を読み込みました。";
 "Encrypted Backup…" = "暗号化バックアップ…";
 "CSV for Another Password Manager…" = "他のパスワードマネージャ用 CSV…";
+"Yardlet couldn't write the file: %@" = "ファイルを保存できませんでした: %@";
+"Back up passwords to an encrypted file" = "パスワードを暗号化ファイルにバックアップする";
+"Export passwords to a CSV file" = "パスワードを CSV ファイルに書き出す";
 "export all saved passwords to a file" = "保存済みのパスワードをすべてファイルに書き出す";
 "Yardlet Passwords.csv" = "Yardlet パスワード.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "パスキーは含まれません。ファイルを開ける人は誰でも、中のパスワードを読むことができます。";
@@ -2996,11 +3019,13 @@
 "Imported %lld items from the backup." = "バックアップから %lld 件の項目を読み込みました。";
 "%lld addresses and cards were added." = "%lld 件の住所とカードを追加しました。";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "パスキーは作成した Mac にのみ残ります。次の各サイトで新しい Yardlet パスキーを作成してください:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "パスキーは作成したコンピュータにのみ残ります。次の各サイトで新しい Yardlet パスキーを作成してください:";
 "Save the recovery key" = "復旧キーを保存";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "バックアップはこのキーでのみ開けます。Yardlet はこのキーを保管しません。今すぐ、バックアップファイルとは別の場所に保存してください。";
 "Recovery key" = "復旧キー";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "コピーしました。90秒後にクリップボードから消去されます。";
 "Backed up %lld items. Passkeys stay on this Mac." = "%lld 件の項目をバックアップしました。パスキーはこの Mac に残ります。";
+"Backed up %lld items. Passkeys stay on this PC." = "%lld 件の項目をバックアップしました。パスキーはこの PC に残ります。";
 "%lld could not be read and were left out." = "%lld 件は読み取れなかったため除外されました。";
 "Import “%@”" = "「%@」を読み込む";
 "Enter the recovery key Yardlet showed when it made this backup." = "このバックアップの作成時に Yardlet が表示した復旧キーを入力してください。";
@@ -3009,10 +3034,12 @@
 "This recovery key does not open the backup." = "この復旧キーではバックアップを開けません。";
 "Yardlet could not make a recovery key. Try again." = "Yardlet は復旧キーを作成できませんでした。もう一度お試しください。";
 "Move the file to the Trash" = "ファイルをゴミ箱に入れる";
+"Move the file to the Recycle Bin" = "ファイルをごみ箱に入れる";
 "Keep" = "残す";
 "Delete all passwords…" = "すべてのパスワードを削除…";
 "Delete all saved passwords?" = "保存されているすべてのパスワードを削除しますか？";
 "Every saved sign-in and its history is deleted from this Mac." = "保存済みのすべてのサインイン情報とその履歴がこの Mac から削除されます。";
+"Every saved sign-in and its history is deleted from this PC." = "保存済みのすべてのサインイン情報とその履歴がこの PC から削除されます。";
 "Delete All" = "すべて削除";
 "Remove Yardlet's passkey on these sites too" = "これらのサイトにある Yardlet のパスキーも削除";
 "New sign-in" = "新規サインイン";
@@ -3023,6 +3050,8 @@
 "show the saved password" = "保存済みのパスワードを表示";
 "Add Secret Field" = "シークレットフィールドを追加";
 "Field name" = "フィールド名";
+"Separate sites with commas, such as example.com, mail.example.com." = "サイトは example.com, mail.example.com のようにカンマで区切ってください。";
+"Secret field" = "シークレットフィールド";
 "show a saved secret field" = "保存済みのシークレットフィールドを表示";
 "Two-factor setup key" = "2要素認証のセットアップキー";
 "Setup key or otpauth:// address" = "セットアップキーまたは otpauth:// アドレス";
@@ -3040,6 +3069,10 @@
 "Refused" = "拒否";
 "Delete “%@”?" = "「%@」を削除しますか？";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet はこのサインイン情報を Keychain から読み取れませんでした。";
+"Yardlet could not read this saved password." = "保存済みのこのパスワードを読み取れませんでした。";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello が再設定されたため、保存済みのパスワードを開けません。すべてのパスワードを削除して、最初からやり直してください。";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello で確認できなかったため、パスワードはロックされたままです。";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "このサインイン情報を開けませんでした。もう一度試して、Windows Hello で確認してください。";
 "Update" = "更新";
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet のパスワードマネージャがエージェントの代わりにサインイン情報を入力しました";
 "Fill a saved sign-in" = "保存済みのサインイン情報を入力";
@@ -3054,6 +3087,7 @@
 "The next passkey this site makes is saved in the password manager." = "このサイトで次に作成されるパスキーはパスワードマネージャに保存されます。";
 "Saved the passkey in “%@”." = "パスキーを「%@」に保存しました。";
 "No passkey was made, so none was saved." = "パスキーが作成されなかったため、保存されませんでした。";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Windows では、保存したパスキーでのサインインにまだ対応していません。";
 "Passkeys can be made only on https sites." = "パスキーは https サイトでのみ作成できます。";
 "The browser did not make an authenticator for the passkey." = "ブラウザがパスキー用の認証器を作成できませんでした。";
 "The browser did not hand over the new passkey." = "ブラウザが新しいパスキーを引き渡せませんでした。";
@@ -3124,6 +3158,11 @@
 "Other passwords" = "その他のパスワード";
 "No matching passwords" = "一致するパスワードがありません";
 "No saved passwords" = "保存済みのパスワードはありません";
+"Saved passwords are locked" = "保存したパスワードはロックされています";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello が再設定されたため、保存済みの住所とカードを開けません。すべて削除して、最初からやり直してください。";
+"Saved addresses and cards are locked" = "保存した住所とカードはロックされています";
+"Unlock" = "ロックを解除";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet の起動後に Windows Hello で一度開くと、Yardlet を終了するまで開いたままです。";
 "No site" = "サイトなし";
 "Passwords for %@" = "%@ のパスワード";
 "Two-factor codes for %@" = "%@ の2要素認証コード";
@@ -3226,7 +3265,7 @@
 "Import visit history" = "閲覧履歴を読み込む";
 "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it." = "上記のサイトだけでなく、過去 %lld 日間（最大 %lld ページ）のプロファイル全体の履歴です。アドレス欄にこの履歴から候補が表示されます。";
 "Imported 1 page of visit history from %@." = "%@ から 1 ページの閲覧履歴を読み込みました。";
-"Imported %lld pages of visit history from %@." = "%2$@ から %1$lld ページの閲覧履歴をインポートしました。";
+"Imported %lld pages of visit history from %@." = "%2$@ から %1$lld ページの閲覧履歴を読み込みました。";
 "%@ had no new visit history." = "%@ に新しい閲覧履歴はありませんでした。";
 "The browser's visit history could not be read. Try again in a moment." = "ブラウザの閲覧履歴を読み取れませんでした。しばらくしてからもう一度お試しください。";
 "App Store Connect refused the key." = "App Store Connect がキーを拒否しました。";
@@ -3720,6 +3759,7 @@
 "Add Card…" = "カードを追加…";
 "Delete all saved addresses and cards?" = "保存されているすべての住所とカードを削除しますか？";
 "They are deleted from this Mac's keychain." = "この Mac の Keychain から削除されます。";
+"They are deleted from this PC." = "この PC から削除されます。";
 "New address" = "新規住所";
 "Address" = "住所";
 "Organization" = "組織";
@@ -3733,6 +3773,7 @@
 "New card" = "新規カード";
 "Name on card" = "カード名義";
 "Card number" = "カード番号";
+"This isn't a card number." = "カード番号ではありません。";
 "Expires" = "有効期限";
 "Month" = "月";
 "Year" = "年";
@@ -3863,6 +3904,8 @@
 "Saved to Drafts" = "下書きに保存済み";
 "Attach files…" = "ファイルを添付…";
 "Discard message" = "メッセージを破棄";
+"Discard this message?" = "このメッセージを破棄しますか？";
+"What you wrote is deleted, also from Drafts." = "書いた内容は下書きからも削除されます。";
 "Close and keep as draft" = "閉じて下書きとして保存";
 "This message has not been sent yet. Check it and send it again." = "このメールはまだ送信されていません。内容を確認して、もう一度送信してください。";
 "This message may already have been sent. Check your sent mail before you send it again." = "このメールはすでに送信されている可能性があります。もう一度送信する前に送信済みメールを確認してください。";
@@ -4425,7 +4468,7 @@
 "new password, save password" = "新しいパスワード, パスワードを保存";
 "2FA, OTP, verification code, authenticator" = "2FA, OTP, 確認コード, 認証アプリ";
 "QR code, phone, pairing link" = "QR コード, スマートフォン, ペアリングリンク";
-"another computer, connection link, paired Macs" = "別のコンピュータ, 接続リンク, ペアリング済みの Mac";
+"another computer, connection link, paired computers" = "別のコンピュータ, 接続リンク, ペアリング済みのコンピュータ";
 "remove device, device permissions" = "デバイスを削除, デバイス権限";
 "sign in, log in, another account" = "サインイン, ログイン, 別のアカウント";
 "CLI version, update now, use newest version" = "CLI バージョン, 今すぐアップデート, 最新バージョンを使用";
@@ -4463,6 +4506,7 @@
 "Client ID" = "クライアント ID";
 "Connect a service on %@." = "%@ でサービスを接続します。";
 "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@." = "%@ でローカルアプリ、Mac のデータ、メールのパスワード、App Store Connect キーを接続します。";
+"Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@." = "%@ でローカルアプリ、そのコンピュータのデータ、メールのパスワード、App Store Connect キーを接続します。";
 "Connect services on %@ and sign in with this computer's browser." = "%@ でサービスを接続し、このコンピュータのブラウザでサインインします。";
 "Connector name" = "コネクタ名";
 "Could not complete sign-in in this computer's browser. Try connecting again." = "このコンピュータのブラウザでサインインを完了できませんでした。もう一度接続をお試しください。";
@@ -4511,6 +4555,12 @@
 "The connection failed: %@" = "接続できませんでした: %@";
 "This address can't be opened." = "このアドレスは開けません。";
 "The server's answer couldn't be read." = "サーバーの応答を読み取れませんでした。";
+"Yardlet's task list couldn't be read or saved (%@)." = "Yardlet のタスク一覧を読み込みまたは保存できませんでした（%@）。";
+"Can't reach %@." = "%@に接続できません。";
+"This PC's proxy settings couldn't be used. Check them in Windows' settings." = "この PC のプロキシ設定を使用できませんでした。Windows の設定で確認してください。";
+"The server answered with a web page. Check the address, and whether this network wants a sign-in in the browser." = "サーバーが Web ページを返しました。アドレスが正しいか、このネットワークでブラウザからのサインインが必要かを確認してください。";
+"The server refused the request (HTTP %lld)." = "サーバーがリクエストを拒否しました（HTTP %lld）。";
+"The server can't answer right now (HTTP %lld). Try again later." = "サーバーは現在応答できません（HTTP %lld）。しばらくしてからもう一度お試しください。";
 "A secure connection to the server couldn't be made." = "サーバーに安全に接続できませんでした。";
 "The server's certificate has expired, or the date and time of this PC are wrong." = "サーバーの証明書の有効期限が切れているか、この PC の日付と時刻が正しくありません。";
 "The connection to the server was lost." = "サーバーとの接続が切れました。";
@@ -4805,3 +4855,4 @@
 "Another process is using this Codex conversation. Try again when it finishes." = "別のプロセスがこの Codex の会話を使用しています。終了してからもう一度お試しください。";
 "Press Enter to close this window" = "Enter キーを押すとウインドウを閉じます";
 "Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet はこの公式コマンドをターミナルウインドウで実行します。インストーラーの質問にはそのウインドウで答えられ、ウインドウを閉じると停止します。";
+"Claude Code could not find this saved conversation, so it cannot continue here. Start a new task to continue." = "Claude Code が保存されたこの会話を見つけられないため、ここでは続けられません。続けるには新しいタスクを開始してください。";

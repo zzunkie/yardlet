@@ -16,6 +16,11 @@ final class InstalledRuntime: @unchecked Sendable {
     }
 }
 
+struct WebPageSignIn: Equatable, Sendable {
+    let id: Int
+    let address: String
+}
+
 enum WebPageRules {
     private static let refusedSchemes: Set<String> = [
         "blob", "filesystem", "ws", "wss", "chrome", "chrome-extension", "chrome-untrusted", "chrome-error",
@@ -84,6 +89,29 @@ enum WebPageRules {
         }
     }
 
+    static func namedProfiles(of folders: Set<String>) -> Set<String> {
+        let prefix = folderPrefix + BrowserTaskProfiles.namedFolderPrefix.lowercased()
+        return Set(folders.filter { $0.lowercased().hasPrefix(prefix) }.map { String($0.dropFirst(folderPrefix.count)) })
+    }
+
+    private static let deletedSuffix = ".deleted"
+
+    static func removeFolders(of profiles: Set<String>, in folder: URL) -> Set<String> {
+        func folders(of profile: String) -> [String] {
+            BrowserTaskProfiles.contents(of: folder).filter { $0.lowercased().hasPrefix((folderPrefix + profile).lowercased()) }
+        }
+        return profiles.filter { profile in
+            for name in folders(of: profile) {
+                let isMoved = name.hasSuffix(deletedSuffix), moved = folder.appending(path: isMoved ? name : name + deletedSuffix)
+                if !isMoved {
+                    guard (try? FileManager.default.moveItem(at: folder.appending(path: name), to: moved)) != nil else { continue }
+                }
+                try? FileManager.default.removeItem(at: moved)
+            }
+            return !folders(of: profile).isEmpty
+        }
+    }
+
     static func keptProfileFolders(_ names: [String]) -> [String] {
         names.filter { name in
             name == BrowserTaskProfiles.defaultFolderName
@@ -120,6 +148,29 @@ enum WebPageRules {
         case .validProxyAuthenticationRequired: return (-127, "ERR_PROXY_AUTH_REQUESTED")
         default: return (-2, "ERR_FAILED")
         }
+    }
+
+    static func isCertificateError(_ status: CoreWebView2WebErrorStatus) -> Bool {
+        BrowserPanelText.isCertificateError(loadError(status, httpStatus: 0).code)
+    }
+
+    static func errorText(_ message: String, code: Int, url: String) -> String {
+        let text = "\(message) (\(code))\n\(url)"
+        guard BrowserPanelText.isCertificateError(code) else { return text }
+        let reason = code == -201 ? "The server's certificate has expired, or the date and time of this PC are wrong."
+            : "A secure connection to the server couldn't be made."
+        return L10n.string(reason) + "\n" + text
+    }
+
+    static func signInRealm(_ challenge: String) -> String {
+        guard let start = challenge.range(of: "realm=\"", options: .caseInsensitive) else { return "" }
+        return String(challenge[start.upperBound...].prefix { $0 != "\"" })
+    }
+
+    static func signInSite(_ address: String) -> String {
+        guard let url = URL(string: address), let host = url.host(), !host.isEmpty else { return address }
+        let scheme = url.scheme?.lowercased() == "https" ? "" : (url.scheme ?? "") + "://"
+        return scheme + host + (url.port.map { ":\($0)" } ?? "")
     }
 
     static func permission(_ kind: CoreWebView2PermissionKind) -> String? {
@@ -172,6 +223,15 @@ enum WebPageRules {
 
     static func fileChooserNode(_ params: String) -> Int64? {
         (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["backendNodeId"]?.integerValue
+    }
+
+    static func session(_ params: String) -> String? {
+        (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["sessionId"]?.stringValue
+    }
+
+    static func frameSession(_ params: String) -> String? {
+        let value = try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8))
+        return value?["targetInfo"]?["type"]?.stringValue == "iframe" ? value?["sessionId"]?.stringValue : nil
     }
 
     static func fileChooser(_ id: Int, node: String) -> BrowserFileDialog {
@@ -282,7 +342,7 @@ extension BrowserHostCommand {
              .permissionResult(let tab, _, _), .cancelDownload(let tab, _), .refuseDownloads(let tab, _),
              .devTools(let tab, _), .showDevTools(let tab, _, _), .prepareDemotion(let tab, _, _), .discard(let tab, _),
              .requestClose(let tab), .allowExternalApp(let tab, _, _), .drivenByAgent(let tab, _),
-             .fileDialogResult(let tab, _, _):
+             .fileDialogResult(let tab, _, _), .guardFilledValues(let tab, _):
             tab
         default:
             nil

@@ -68,7 +68,7 @@ final class PrivateFeedbackTests: XCTestCase {
         let posted = Posted()
         let client = PrivateFeedbackClient(endpoint: URL(string: "https://relay.example.test/v1/feedback")) { request in
             let status = await posted.record(request)
-            return (Data(), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            return (Data(#"{"status":"accepted"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
         }
         let context = PrivateFeedbackContext.problem(surface: .localTask, harness: .codex, failure: .init(kind: "actionFailed"),
                                                     message: "Cannot read /tmp/private")
@@ -122,7 +122,7 @@ final class PrivateFeedbackTests: XCTestCase {
         let posted = Posted()
         let client = PrivateFeedbackClient(endpoint: URL(string: "https://relay.example.test/v1/feedback")) { request in
             let status = await posted.record(request)
-            return (Data(), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            return (Data(#"{"status":"accepted"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
         }
         let form = PrivateFeedbackForm(context: problem, client: client)
         XCTAssertFalse(form.canSend)
@@ -293,6 +293,6 @@ private extension PrivateFeedbackClient {
         throw URLError(.notConnectedToInternet)
     }
     static let accepting = PrivateFeedbackClient(endpoint: URL(string: "https://relay.example.test/v1/feedback")) { request in
-        (Data(), HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!)
+        (Data(#"{"status":"accepted"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!)
     }
 }

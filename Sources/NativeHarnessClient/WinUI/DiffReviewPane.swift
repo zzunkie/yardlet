@@ -81,12 +81,14 @@ final class DiffReviewPane {
     private var remoteLastTurn: ReviewLastTurn?
     private var isLoading = false
     private var isMutating = false
+    private var missedProblem: (scope: GitDiffScope, repository: String?, words: String)?
     private var isStopped = false
     var isBeside: Bool?
     private var loadTask: Task<Void, Never>?
     private var ticket = 0
     private var generation = 0
     private var connected: Bool?
+    private var isNotRepository = false
 
     init(source: Source, context: Context, log: QAEventLog) {
         self.source = source
@@ -314,7 +316,13 @@ final class DiffReviewPane {
         load()
     }
 
+    nonisolated static func showsBar(isConnected: Bool, isNotRepository: Bool, offersLastTurn: @autoclosure () -> Bool) -> Bool {
+        isConnected && (!isNotRepository || offersLastTurn())
+    }
+
     private func drawBar() {
+        bar.visibility = Self.showsBar(isConnected: connected != false, isNotRepository: isNotRepository,
+                                       offersLastTurn: lastTurn.isOffered) ? .visible : .collapsed
         let isLastTurn = review.scope == .lastTurn
         let repository = isLastTurn ? nil : chosenRepository
         repositoryPicker.show(repository?.lastPathComponent, help: repository?.nativePath)
@@ -354,7 +362,6 @@ final class DiffReviewPane {
         }
         guard isConnected != connected else { return }
         connected = isConnected
-        bar.visibility = isConnected ? .visible : .collapsed
         if isConnected {
             load()
         } else {
@@ -487,8 +494,10 @@ final class DiffReviewPane {
         let expected = frozen?.snapshot ?? snapshot
         if hadKeyboard || changeHasKeyboard { _ = try? refresh.focus(.programmatic) }
         isMutating = true
+        missedProblem = nil
         showProblem(nil)
         drawBar()
+        let scope = review.scope, repository = review.repositoryPath
         Task { [reading, log] in
             var words: String?
             do {
@@ -498,12 +507,18 @@ final class DiffReviewPane {
             }
             log.write("review: \(action) \(words.map { QAEventLog.masked($0) } ?? "done")")
             isMutating = false
+            guard !isStopped else { return }
+            let isSameRepository = review.repositoryPath == repository
             if let words {
-                showProblem(words)
-                drawBar()
-            } else {
-                load()
+                if isSameRepository, review.scope == scope, !isLoading {
+                    showProblem(words)
+                } else {
+                    missedProblem = (scope, repository, words)
+                }
+            } else if isSameRepository, review.scope != .commit, review.scope != .lastTurn {
+                return load()
             }
+            drawBar()
         }
     }
 
@@ -516,12 +531,26 @@ final class DiffReviewPane {
         }
     }
 
+    private func followLastTurnOffer() {
+        let current = ticket
+        _ = withObservationTracking { lastTurn.isOffered } onChange: { [weak self] in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, self.ticket == current else { return }
+                self.followLastTurnOffer()
+            }
+        }
+        drawBar()
+    }
+
     private func show(_ error: any Error) {
         shown = nil
         snapshot = DiffSnapshot(lines: [], isTruncated: false)
         isLoading = false
+        isNotRepository = (error as? GitDiffServiceError) == .notARepository
         drawBar()
-        if (error as? GitDiffServiceError) == .notARepository {
+        if isNotRepository {
+            followLastTurnOffer()
             log.write("review: not a repository")
             showMessage(SidePanelParts.emptyState(
                 title: L10n.string("Changes need a Git repository"),
@@ -546,9 +575,14 @@ final class DiffReviewPane {
 
     private func show(_ read: DiffReviewReading, as shown: Shown) {
         let isNew = isLoading
+        if shown.scope != .lastTurn { isNotRepository = false }
         self.shown = shown
         snapshot = read.snapshot
         isLoading = false
+        if let missed = missedProblem, missed.scope == review.scope, missed.repository == review.repositoryPath {
+            missedProblem = nil
+            showProblem(missed.words)
+        }
         log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
         drawBar()
         guard !snapshot.isEmpty else {

@@ -208,8 +208,7 @@ final class MailComposePane {
         for entry in entries.dropLast() { entry.takeLists(window: windowHandle) }
         attach.click.addHandler { [weak self] _, _ in self?.chooseFiles() }
         discard.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.window.discard(in: self.center)
+            self?.askToDiscard()
         }
         close.click.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -247,7 +246,17 @@ final class MailComposePane {
         window.send(in: center)
     }
 
-    private func takeTyped() {
+    private func askToDiscard() {
+        takeTyped()
+        guard let id = window.composition?.id else { return }
+        guard window.losesByDiscarding else { return window.discard(in: center) }
+        AgentParts.confirm(L10n.string("Discard this message?"), L10n.string("What you wrote is deleted, also from Drafts."),
+                           action: L10n.string("Discard message"), over: view) { [window, center] in
+            if window.composition?.id == id { window.discard(in: center) }
+        }
+    }
+
+    func takeTyped() {
         for field in entries + [body] { field.typed() }
     }
 
@@ -315,8 +324,8 @@ final class MailComposePane {
     }
 
     private func showBcc() {
-        let isShown = showsBcc || drawn?.composition.bcc.isEmpty == false
-        ConnectorSetupParts.show(bccRow, when: isShown)
+        if drawn?.composition.bcc.isEmpty == false { showsBcc = true }
+        ConnectorSetupParts.show(bccRow, when: showsBcc)
         ConnectorSetupParts.show(addBcc, when: !showsBcc)
     }
 
@@ -370,12 +379,13 @@ final class MailComposePane {
     }
 
     private func chooseFiles() {
-        Task { @MainActor [weak self] in
-            guard let self, let urls = WindowsFolderPicker.chooseItems(window: self.windowHandle(),
-                                                                       title: L10n.string("Attach files…"), folders: false)
-            else { return }
-            let chosen = self.window.composition?.attachments ?? []
-            self.window.composition?.attachments = chosen + urls.filter { !chosen.contains($0) }
+        guard let id = window.composition?.id else { return }
+        Task { [window, windowHandle] in
+            guard let urls = await WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Attach files…"),
+                                                                   folders: false),
+                  let composition = window.composition, composition.id == id else { return }
+            let chosen = composition.attachments
+            window.composition?.attachments = chosen + urls.filter { !chosen.contains($0) }
         }
     }
 }

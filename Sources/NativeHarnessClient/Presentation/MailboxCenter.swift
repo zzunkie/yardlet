@@ -25,6 +25,9 @@ final class MailboxCenter {
     private(set) var folders: [UUID: [MailFolder]] = [:]
     private(set) var folderLists: [MailboxSelection: [MailThreadSummary]] = [:]
     private(set) var loadingFolders: Set<MailboxSelection> = []
+    private(set) var listFailures: [MailboxSelection: MailFailure] = [:]
+    private(set) var moreFailures: [MailboxSelection: MailFailure] = [:]
+    private(set) var moreInboxFailures: [UUID: MailFailure] = [:]
     private(set) var hasUnseenMail = false
 
     private(set) var inboxNextPages: [UUID: String] = [:]
@@ -92,7 +95,11 @@ final class MailboxCenter {
         folderLists = folderLists.filter { $0.key.accountID.map(kept.contains) ?? false }
         inboxNextPages = inboxNextPages.filter { kept.contains($0.key) }
         folderNextPages = folderNextPages.filter { $0.key.accountID.map(kept.contains) ?? false }
+        listFailures = listFailures.filter { $0.key.accountID.map(kept.contains) ?? false }
+        moreFailures = [:]
+        moreInboxFailures = [:]
         loadingFolders = []
+        isLoading = false
         for key in openedOrder where !kept.contains(key.accountID) { opened[key] = nil }
         openedOrder.removeAll { !kept.contains($0.accountID) }
         for (id, watch) in watches { watch.cancel(); watches[id] = nil }
@@ -142,50 +149,81 @@ final class MailboxCenter {
     }
 
     func load(_ selection: MailboxSelection) async {
+        moreFailures[selection] = nil
+        for id in inboxAccounts(of: selection) ?? [] { moreInboxFailures[id] = nil }
         guard let folder = folder(selection), folder.role != .inbox, let accountID = selection.accountID,
               let transport = transports[accountID] else { return }
         let generation = generation
         loadingFolders.insert(selection)
         defer { if generation == self.generation { loadingFolders.remove(selection) } }
-        guard let page = try? await transport.list(folder, pageToken: nil), generation == self.generation else { return }
-        folderLists[selection] = page.threads
-        folderNextPages[selection] = page.nextPageToken
+        do {
+            let page = try await transport.list(folder, pageToken: nil)
+            guard generation == self.generation else { return }
+            folderLists[selection] = page.threads
+            folderNextPages[selection] = page.nextPageToken
+            listFailures[selection] = nil
+        } catch {
+            guard generation == self.generation else { return }
+            listFailures[selection] = Self.failure(error)
+        }
     }
 
     func hasMore(_ selection: MailboxSelection) -> Bool {
+        if let ids = inboxAccounts(of: selection) { return ids.contains(where: hasMoreInbox) }
+        return moreFailures[selection] == nil && folderNextPages[selection] != nil
+    }
+
+    func moreFailures(in selection: MailboxSelection) -> [UUID: MailFailure] {
+        if let ids = inboxAccounts(of: selection) { return moreInboxFailures.filter { ids.contains($0.key) } }
+        guard let accountID = selection.accountID, let failure = moreFailures[selection] else { return [:] }
+        return [accountID: failure]
+    }
+
+    private func inboxAccounts(of selection: MailboxSelection) -> [UUID]? {
         switch selection {
-        case .allInboxes: !inboxNextPages.isEmpty
-        case let .folder(accountID, _):
-            folder(selection)?.role == .inbox ? inboxNextPages[accountID] != nil : folderNextPages[selection] != nil
+        case .allInboxes: accounts.map(\.id)
+        case let .folder(accountID, _): folder(selection)?.role == .inbox ? [accountID] : nil
         }
     }
 
+    private func hasMoreInbox(_ id: UUID) -> Bool {
+        inboxNextPages[id] != nil && moreInboxFailures[id] == nil
+    }
+
     func loadMore(_ selection: MailboxSelection) async {
-        guard !loadingMore.contains(selection) else { return }
+        guard !loadingMore.contains(selection), hasMore(selection) else { return }
         loadingMore.insert(selection)
         defer { loadingMore.remove(selection) }
         let generation = generation
-        let inboxAccounts: [UUID]? = switch selection {
-        case .allInboxes: Array(inboxNextPages.keys)
-        case let .folder(accountID, _): folder(selection)?.role == .inbox ? [accountID] : nil
-        }
-        if let inboxAccounts {
-            for id in inboxAccounts {
-                guard let token = inboxNextPages[id], let transport = transports[id],
-                      let page = try? await transport.inbox(pageToken: token), generation == self.generation else { continue }
-                let known = Set((inboxes[id] ?? []).map(\.id))
-                inboxes[id, default: []] += page.threads.filter { !known.contains($0.id) }
-                inboxNextPages[id] = page.nextPageToken
+        if let inboxAccounts = inboxAccounts(of: selection) {
+            for id in inboxAccounts where hasMoreInbox(id) {
+                guard generation == self.generation, let token = inboxNextPages[id], let transport = transports[id] else { continue }
+                do {
+                    let page = try await transport.inbox(pageToken: token)
+                    guard generation == self.generation else { return }
+                    let known = Set((inboxes[id] ?? []).map(\.id))
+                    inboxes[id, default: []] += page.threads.filter { !known.contains($0.id) }
+                    inboxNextPages[id] = page.nextPageToken
+                } catch {
+                    guard generation == self.generation else { return }
+                    moreInboxFailures[id] = Self.failure(error)
+                }
             }
             merge()
             return
         }
         guard let folder = folder(selection), let accountID = selection.accountID, let transport = transports[accountID],
-              let token = folderNextPages[selection],
-              let page = try? await transport.list(folder, pageToken: token), generation == self.generation else { return }
-        let known = Set((folderLists[selection] ?? []).map(\.id))
-        folderLists[selection, default: []] += page.threads.filter { !known.contains($0.id) }
-        folderNextPages[selection] = page.nextPageToken
+              let token = folderNextPages[selection] else { return }
+        do {
+            let page = try await transport.list(folder, pageToken: token)
+            guard generation == self.generation else { return }
+            let known = Set((folderLists[selection] ?? []).map(\.id))
+            folderLists[selection, default: []] += page.threads.filter { !known.contains($0.id) }
+            folderNextPages[selection] = page.nextPageToken
+        } catch {
+            guard generation == self.generation else { return }
+            moreFailures[selection] = Self.failure(error)
+        }
     }
 
     func refresh() async {
@@ -225,6 +263,8 @@ final class MailboxCenter {
     }
 
     private func takeFirstPage(_ page: MailPage, for id: UUID) {
+        moreInboxFailures[id] = nil
+        for selection in moreFailures.keys where selection.accountID == id { moreFailures[selection] = nil }
         let existing = inboxes[id] ?? []
         guard existing.count > page.threads.count, page.nextPageToken != nil, inboxNextPages[id] != page.nextPageToken,
               let oldest = page.threads.last?.date else {
@@ -236,16 +276,23 @@ final class MailboxCenter {
         inboxes[id] = page.threads + existing.filter { !fresh.contains($0.id) && $0.date < oldest }
     }
 
-    func search(_ query: String, accountID: UUID? = nil) async -> [MailThreadSummary] {
+    func search(_ query: String, accountID: UUID? = nil) async -> (threads: [MailThreadSummary], failures: [UUID: MailFailure]) {
         let targets = transports.filter { accountID == nil || $0.key == accountID }
-        var found: [MailThreadSummary] = []
-        await withTaskGroup(of: [MailThreadSummary].self) { group in
-            for (_, transport) in targets {
-                group.addTask { (try? await transport.search(query, pageToken: nil).threads) ?? [] }
+        var found: [MailThreadSummary] = [], failures: [UUID: MailFailure] = [:]
+        await withTaskGroup(of: (UUID, Result<[MailThreadSummary], Error>).self) { group in
+            for (id, transport) in targets {
+                group.addTask {
+                    do { return (id, .success(try await transport.search(query, pageToken: nil).threads)) } catch { return (id, .failure(error)) }
+                }
             }
-            for await threads in group { found += threads }
+            for await (id, result) in group {
+                switch result {
+                case let .success(threads): found += threads
+                case let .failure(error): failures[id] = Self.failure(error)
+                }
+            }
         }
-        return found.sorted { $0.date > $1.date }
+        return (found.sorted { $0.date > $1.date }, failures)
     }
 
     func openedThread(_ key: MailThreadKey) -> MailThread? { opened[key] }
@@ -410,8 +457,7 @@ final class MailboxCenter {
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     if Self.isSignInRefusal(error) {
-                        self.failures[id] = MailFailure(kind: .signInRequired,
-                                                        message: L10n.string("Sign in to this account again in Settings › Connectors."))
+                        self.failures[id] = Self.failure(OAuthAPISession.Failure.signInRequired)
                         self.watches[id] = nil
                         return
                     }
@@ -527,7 +573,7 @@ final class MailboxCenter {
 
     private func merge() {
         var merged = accounts.flatMap { inboxes[$0.id] ?? [] }.sorted { $0.date > $1.date }
-        let readTo = accounts.compactMap { inboxNextPages[$0.id] != nil ? inboxes[$0.id]?.last?.date : nil }.max()
+        let readTo = accounts.compactMap { hasMoreInbox($0.id) ? inboxes[$0.id]?.last?.date : nil }.max()
         if let readTo { merged.removeAll { $0.date < readTo } }
         if merged != threads { threads = merged }
     }
@@ -538,7 +584,8 @@ final class MailboxCenter {
     }
 
     static func failure(_ error: Error) -> MailFailure {
-        error as? MailFailure ?? MailFailure(kind: .unavailable, message: error.localizedDescription)
+        error as? MailFailure ?? MailFailure(kind: isSignInRefusal(error) ? .signInRequired : .unavailable,
+                                             message: error.localizedDescription)
     }
 }
 
@@ -551,6 +598,7 @@ final class MailWindowState {
     var selection: MailThreadKey?
     var searchText = ""
     private(set) var searchResults: [MailThreadSummary]?
+    private(set) var searchFailures: [UUID: MailFailure] = [:]
     private(set) var isSearching = false
     private(set) var thread: MailThread?
     private(set) var isOpening = false
@@ -571,6 +619,7 @@ final class MailWindowState {
     @ObservationIgnored private var saves: [UUID: (accountID: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var sendingAccount: UUID?
     @ObservationIgnored private var isAway = false
+    @ObservationIgnored private var isResting = false
     @ObservationIgnored private var unsentNote: String?
     private struct DraftState {
         var openedContent: [String]?
@@ -609,6 +658,7 @@ final class MailWindowState {
 
     func resume(in center: MailboxCenter) {
         isAway = false
+        isResting = false
         guard composition == nil, !isLeaving, let kept = center.writing.take(for: Set(center.accounts.map(\.id))) else { return }
         let started = kept.composition
         drafts[started.accountID, default: [:]][started.id] = DraftState(draftID: started.draftID)
@@ -623,13 +673,20 @@ final class MailWindowState {
         if !isLeaving, let composition, isChanged(composition) { putAside(in: center) }
     }
 
+    func rest(in center: MailboxCenter) {
+        isResting = true
+        guard !isLeaving, let composition else { return }
+        guard isChanged(composition) else { return center.writing.forget(composition.id) }
+        center.writing.keep(composition, failure: unsentNote, wasLeaving: unsentNote != nil, isOpen: true)
+    }
+
     func putAside(in center: MailboxCenter, exceptFor staying: Set<UUID> = []) {
         guard let current = composition, !staying.contains(current.accountID) else { return }
         let waits = sendsAt != nil
         undoSend()
         composition = nil
         writingFailure = nil
-        guard waits || isChanged(current) else { return }
+        guard waits || isChanged(current) else { return center.writing.forget(current.id) }
         let doubt = L10n.string("This message may already have been sent. Check your sent mail before you send it again.")
         center.writing.keep(current, failure: isSending ? doubt : unsentNote, wasLeaving: waits || isSending || unsentNote != nil)
     }
@@ -638,11 +695,16 @@ final class MailWindowState {
         let isOpen = composition?.id == written.id
         if isOpen, !isAway {
             writingFailure = error.localizedDescription
+            if isResting { rest(in: center) }
             return
         }
         if isOpen { composition = nil }
         center.writing.keep(written, failure: error.localizedDescription)
         if !isAway { resume(in: center) } else if !center.isShown { center.noteNewMail() }
+    }
+
+    var losesByDiscarding: Bool {
+        composition.map { $0.draftID != nil || isChanged($0) } ?? false
     }
 
     func isChanged(_ composition: MailComposition) -> Bool {
@@ -665,7 +727,7 @@ final class MailWindowState {
                 try await act(draft)
             } catch {
                 guard selection == chosen else { return }
-                failure = error as? MailFailure ?? MailFailure(kind: .unavailable, message: error.localizedDescription)
+                failure = MailboxCenter.failure(error)
             }
         }
     }
@@ -708,6 +770,7 @@ final class MailWindowState {
                    self.composition?.draftID != saved.draftID {
                     self.composition?.draftID = saved.draftID
                 }
+                if self.isResting { self.rest(in: center) }
                 if self.composition?.id == snapshot.id, self.unsentNote == nil { self.writingFailure = nil }
                 await center.afterWriting(saved)
                 if let thread = saved.threadID, self.selection == MailThreadKey(accountID: saved.accountID, threadID: thread) {
@@ -734,7 +797,7 @@ final class MailWindowState {
         guard let current = composition else { return }
         composition = nil
         writingFailure = nil
-        guard isChanged(current) else { return }
+        guard isChanged(current) else { return center.writing.forget(current.id) }
         center.writing.keep(current, isClosing: true)
         enqueueSave(current, in: center, closes: true)
     }
@@ -860,6 +923,7 @@ final class MailWindowState {
             clearSearch()
         }
         searchResults = searchResults?.filter { kept.contains($0.id.accountID) }
+        searchFailures = searchFailures.filter { kept.contains($0.key) }
         toggledAccounts.formIntersection(kept)
         foldedLabels.formIntersection(kept)
         drafts = drafts.filter { kept.contains($0.key) }
@@ -889,6 +953,7 @@ final class MailWindowState {
         failure = nil
         searchText = ""
         searchResults = nil
+        searchFailures = [:]
         isSearching = false
         composition = nil
         sendsAt = nil
@@ -911,7 +976,7 @@ final class MailWindowState {
                 self.thread = thread
             } catch {
                 guard let self, !Task.isCancelled, self.selection == key else { return }
-                self.failure = error as? MailFailure ?? MailFailure(kind: .unavailable, message: error.localizedDescription)
+                self.failure = MailboxCenter.failure(error)
             }
             if let self, self.selection == key { self.isOpening = false }
         }
@@ -935,7 +1000,7 @@ final class MailWindowState {
                 }
             } catch {
                 guard selection == key else { return }
-                failure = error as? MailFailure ?? MailFailure(kind: .unavailable, message: error.localizedDescription)
+                failure = MailboxCenter.failure(error)
             }
         }
     }
@@ -949,7 +1014,8 @@ final class MailWindowState {
         searching = Task { [weak self] in
             let found = await center.search(query, accountID: account)
             guard let self, !Task.isCancelled, self.searchText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
-            self.searchResults = found.filter { center.account($0.id.accountID) != nil }
+            self.searchResults = found.threads.filter { center.account($0.id.accountID) != nil }
+            self.searchFailures = found.failures.filter { center.account($0.key) != nil }
             self.isSearching = false
         }
     }
@@ -957,6 +1023,7 @@ final class MailWindowState {
     func clearSearch() {
         searching?.cancel()
         searchResults = nil
+        searchFailures = [:]
         isSearching = false
     }
 }

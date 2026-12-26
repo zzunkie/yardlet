@@ -28,6 +28,7 @@ final class TaskConversationPane {
     private var drawnSessionID: SessionRecord.ID?
     private var followed: Followed?
     private var checkedPayment: String?
+    private var limitCheck = LimitCardCheck()
     private var loggedAnswer: String?
     private(set) var isPaused = false
     private var missedDrawing = false
@@ -69,9 +70,11 @@ final class TaskConversationPane {
         guard !paused else {
             composer.keepTyped()
             composer.isPaused = true
+            timeline.isPaused = true
             return follow(nil)
         }
         if missedDrawing { read() } else { follow(session) }
+        timeline.isPaused = false
         composer.isPaused = false
         onResume()
     }
@@ -124,8 +127,14 @@ final class TaskConversationPane {
 
     private func connectTimeline() {
         timeline.docksPlan = true
+        timeline.speaks = true
         timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
+        timeline.stillAsks = { [model] id, byRequest in
+            guard let id = UUID(uuidString: id) else { return false }
+            return byRequest ? model.taskAttentionDetails[id]?.pendingRequest != nil
+                : model.store.sessions.contains { $0.id == id }
+        }
         timeline.retry = { [weak self] turnID in self?.retry(turnID) }
         timeline.restoreRequest = { [weak self] draft in self?.restoreRequest(draft) }
         timeline.editMessage = { [weak self] turn in self?.editMessage(turn) }
@@ -194,6 +203,7 @@ final class TaskConversationPane {
             let error = session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) }
             _ = session.map { model.isAttached($0.id) }
             _ = LimitState(notices, card: presentation?.limitCardEntryID, refusal: nil)
+            _ = (ComposerSendKeys.shared.choice, CodexQuestionSkips.shared.itemIDs)
             return (session, presentation, error,
                     session.flatMap { PaymentRefusal([presentation?.turns.last?.outcome?.error?.message, error?.message],
                                                      harness: $0.harness, notices: notices) },
@@ -214,6 +224,7 @@ final class TaskConversationPane {
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id
             checkedPayment = nil
+            limitCheck = LimitCardCheck()
             if let session { log.write("\(placeWord): \(QAEventLog.masked(session.title))") }
             composer.show(session?.id)
             timeline.signIn = session.map { ConversationSignInDoor(signIn: signIn, taskID: $0.id) }
@@ -233,8 +244,12 @@ final class TaskConversationPane {
         timeline.notices = notices
         timeline.paymentRefusal = refusal
         checkAccounts(refusal, notices)
+        if limitCheck.isDue(card: presentation?.limitCardEntryID, offersActions: notices?.canContinue == true), let notices {
+            Task { await notices.refreshAccounts() }
+        }
         errorCard.show(error, notices: notices)
         providerLines.show(notices)
+        timeline.problem = error?.message
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
         timeline.threadID = session?.providerSessionID
@@ -313,8 +328,15 @@ final class TaskConversationPane {
 
     private func restoreRequest(_ draft: CodexComposerDraft) {
         guard let session = session else { return }
+        composer.keepTyped()
+        let current = model.composerDrafts.tasks.draft(for: session.id)
+        guard current.editState == nil, current.isMessageEmpty else {
+            guard current.editState != nil || current.text != draft.text else { return composer.focus() }
+            current.notice = L10n.string("Send or clear the current draft before editing this message.")
+            return
+        }
         log.write("edit request")
-        model.composerDrafts.tasks.draft(for: session.id).restore(draft)
+        current.restore(draft)
         model.composerDrafts.persistNow()
     }
 

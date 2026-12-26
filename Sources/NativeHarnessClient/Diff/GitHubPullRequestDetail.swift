@@ -264,7 +264,7 @@ enum PullRequestCLIProblem: Error, Equatable, Sendable {
 
     var message: String {
         switch self {
-        case .notInstalled: L10n.string("Sign in with gh to see checks and reviews.")
+        case .notInstalled: L10n.string("Install GitHub CLI (gh) to see checks and reviews.")
         case .signedOut: L10n.string("Sign in with gh to see checks and reviews.")
         case .rateLimited: L10n.string("GitHub rate limit reached.")
         case .timedOut: L10n.string("GitHub didn't answer in time.")
@@ -279,6 +279,7 @@ enum PullRequestCLIProblem: Error, Equatable, Sendable {
             return .signedOut
         }
         if lowered.contains("rate limit") { return .rateLimited }
+        if !lowered.contains("graphql: "), let words = ConnectionWords.of(text) { return .failed(words) }
         let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         return .failed(first.isEmpty ? L10n.format("gh exited with status %lld.", Int64(output.status)) : first)
     }

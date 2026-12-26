@@ -8,6 +8,11 @@ final class AgentFiles {
         case reading, opened, failed(PersonalAgentFailure)
     }
 
+    private enum Opened {
+        case image(Data)
+        case file(PersonalAgentPreviewFile)
+    }
+
     private(set) var isOpening = false
     @ObservationIgnored private let windowHandle: @MainActor () -> UInt64
     @ObservationIgnored private var opening: Task<Void, Never>?
@@ -19,15 +24,15 @@ final class AgentFiles {
               read: @escaping @MainActor () async throws -> PersonalAgentDownload,
               report: @escaping @MainActor (State) -> Void) {
         guard !isOpening else { return }
-        if isImage { return ImageViewer.open([.init(name: name) { try? await read().data }], over: view.xamlRoot) }
         openings += 1
         let current = openings
         isOpening = true
         report(.reading)
         opening = Task { [weak self] in
-            let file: Result<PersonalAgentPreviewFile, any Swift.Error>
+            let file: Result<Opened, any Swift.Error>
             do {
-                file = .success(try PersonalAgentPreviewFile(download: try await read()))
+                let download = try await read()
+                file = .success(isImage ? .image(download.data) : .file(try PersonalAgentPreviewFile(download: download)))
             } catch {
                 file = .failure(error)
             }
@@ -35,7 +40,10 @@ final class AgentFiles {
             self.opening = nil
             self.isOpening = false
             switch file {
-            case let .success(file):
+            case let .success(.image(data)):
+                report(.opened)
+                ImageViewer.open([.init(name: name) { data }], over: view.xamlRoot)
+            case let .success(.file(file)):
                 report(.opened)
                 await AgentFileDialog.open(file, over: view, windowHandle: self.windowHandle)
             case let .failure(error):

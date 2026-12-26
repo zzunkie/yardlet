@@ -21,11 +21,13 @@ final class TaskHarnessSettingsDialog {
     private let page = StackPanel()
     private let question = Border()
     private let messages = StackPanel()
+    private let place = SettingsGroup.text("")
     private var section: HarnessSettingsSection
     private var content = HarnessSettingsSheetContent()
     private var drawn: Page?
     private var drawnSections: Sections?
-    private var labels: [String: TextBlock] = [:]
+    private var drawnMessages: [String] = []
+    private var selectors: [String: (button: Button, title: TextBlock)] = [:]
     private var switches: [HarnessSwitchRow] = []
     private var isOpen = true
     private var generation = 0
@@ -60,7 +62,7 @@ final class TaskHarnessSettingsDialog {
 
     func show(in owner: FrameworkElement) {
         let window = owner.xamlRoot?.size
-        let width = min(Self.width, max(280, Double(window?.width ?? 0) - 96))
+        let width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         let frame = StackPanel()
         frame.spacing = 12
         frame.width = width
@@ -108,7 +110,6 @@ final class TaskHarnessSettingsDialog {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(SettingsGroup.text(task.harness.displayName, isTitle: true))
-        let place = SettingsGroup.text("\(task.title) · \(task.workspaceURL.lastPathComponent)")
         place.textWrapping = .noWrap
         place.textTrimming = .characterEllipsis
         words.children.append(place)
@@ -128,13 +129,17 @@ final class TaskHarnessSettingsDialog {
     private func follow() {
         guard isOpen else { return }
         generation += 1
-        let current = generation
-        content = withObservationTracking { model.harnessSettings(for: task) } onChange: { [weak self] in
+        let reading = generation
+        let current: SessionRecord
+        (content, current) = withObservationTracking {
+            (model.harnessSettings(for: task), model.current(task))
+        } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.generation == current else { return }
+                guard let self, self.generation == reading else { return }
                 self.follow()
             }
         }
+        place.text = "\(current.title) · \(current.workspaceURL.lastPathComponent)"
         draw()
     }
 
@@ -183,15 +188,16 @@ final class TaskHarnessSettingsDialog {
             let isNewSection = drawn?.section != visible
             drawn = next
             page.children.clear()
-            labels = [:]
+            selectors = [:]
             switches = []
             if visible == .controls { addControls(next) } else { addItems(items, in: next) }
             if isNewSection { _ = try? scroller.changeView(nil, 0, nil, true) }
             write(visible, items: items)
         }
         for control in content.controls {
-            guard case let .selector(currentTitle, _) = control.kind, let label = labels[control.id] else { continue }
-            label.text = currentTitle
+            guard case let .selector(currentTitle, _) = control.kind, let selector = selectors[control.id] else { continue }
+            selector.title.text = currentTitle
+            ComposerParts.showValue(currentTitle, of: selector.button)
         }
         for (row, item) in zip(switches, items.filter { $0.switchState != nil }) { row.show(item.switchState?.isOn == true) }
     }
@@ -229,7 +235,7 @@ final class TaskHarnessSettingsDialog {
         button.background = WindowsTheme.subtleFill.brush
         _ = button.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
         label?.title.maxWidth = 220
-        labels[control.id] = label?.title
+        selectors[control.id] = label.map { (button, $0.title) }
         let menu = MenuFlyout()
         fill(menu, for: control.id)
         menu.opening.addHandler { [weak self] sender, _ in
@@ -350,6 +356,9 @@ final class TaskHarnessSettingsDialog {
     }
 
     private func drawMessages() {
+        let shown = content.errors + [content.actionMessage ?? ""]
+        guard shown != drawnMessages else { return }
+        drawnMessages = shown
         messages.children.clear()
         for error in content.errors {
             messages.children.append(Self.note(error, glyph: ConversationStyle.Glyph.warning, isWarning: true))

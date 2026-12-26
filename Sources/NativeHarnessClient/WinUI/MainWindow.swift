@@ -89,7 +89,7 @@ final class MainWindow {
     }
     private var windowID: UUID { splits.id }
     private let activity = WindowActivity()
-    private var isSeen = true
+    private(set) var isSeen = true
     private(set) var isInTray = false
     private(set) var isEnded = false
     private var isFront: Bool { splits === model.splits }
@@ -111,7 +111,7 @@ final class MainWindow {
         window.closed.addHandler { [weak self] _, _ in self?.closed() }
 
         let newTask = NewTaskPane(model: model, splits: splits, log: log, signIn: signIn) { [weak self] in self?.windowHandle ?? 0 }
-        newTask.onStarted = { [weak self] in self?.showSelectedTask() }
+        newTask.onStarted = { [weak self] in self?.showStartedTask($0) }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
         newTask.onOpenEvent = { [weak self] event in self?.showEvent(event) }
@@ -178,7 +178,7 @@ final class MainWindow {
         actions.onBackToConversation = { [weak self] id in
             guard let self else { return }
             self.show(.task(id))
-            self.surface.sidePanel.close()
+            self.surface.sidePanel.returnToConversation()
             self.surface.composer.focus()
         }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
@@ -327,13 +327,13 @@ final class MainWindow {
 
     func follow() {
         followRevealRequests()
-        followArchiveRequests()
         followReviewRequests()
         followMail()
         followCalendar()
         followAgents()
         followTabs()
         if shown != .other { showItem(splits.selection) }
+        followArchiveRequests()
     }
 
     private func comeToFront() {
@@ -803,7 +803,7 @@ final class MainWindow {
         homeWorkspace.show()
         header?.showHome(homeWorkspace.sidePanel)
         setBody(homeWorkspace.view)
-        if directory.hosts.isEmpty { stopPicker() } else { followPicker(chosen: .local) }
+        followPicker(chosen: .local)
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
@@ -811,6 +811,7 @@ final class MainWindow {
 
     private func startNewTask() {
         showHome()
+        newTask?.closeReply()
         newTask?.focus()
     }
 
@@ -911,8 +912,8 @@ final class MainWindow {
                                               sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = shown == .task ? selectedSession : nil
-        commands.panel = shownPanel
-        commands.rail = shown == .task ? surface.rail : nil
+        commands.panel = shown == .remote ? shownDetail?.openPanel : shownPanel
+        commands.rail = commands.shown == nil ? shownDetail?.openRail : surface.rail
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.startNewTask() }
         commands.newWindow = { [weak self] in self?.windows.openWindow() }
@@ -1035,9 +1036,14 @@ final class MainWindow {
     }
 
     private func showCalendar(_ shows: Bool) {
-        guard shows != isShowingCalendar, let calendar else { return }
+        guard shows != isShowingCalendar, calendar != nil else { return }
         isShowingCalendar = shows
-        if shows, !isInTray { calendar.show() } else { calendar.hide() }
+        runCalendar()
+    }
+
+    private func runCalendar() {
+        guard let calendar else { return }
+        if isShowingCalendar, isSeen, !isInTray, !isEnded { calendar.show() } else { calendar.hide() }
     }
 
     private func showSchedules(_ shows: Bool) {
@@ -1277,9 +1283,9 @@ final class MainWindow {
     }
 
     private func remoteUpdated(_ hostID: String, _ shown: RemoteHostDetail.Shown) {
-        guard shownHost == hostID, let hostModel = hostDetails[hostID]?.model else { return }
+        guard shownHost == hostID, hostDetails[hostID] != nil else { return }
         header?.show(shown.session, actions: hostTaskActions(hostID),
-                     host: TaskHeader.Host(name: hostModel.name, connection: shown.connection),
+                     host: TaskHeader.Host(name: shown.hostName, connection: shown.connection),
                      panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame,
                      find: hostDetails[hostID]?.findDoor)
         if shown.selection == .newTask {
@@ -1336,6 +1342,13 @@ final class MainWindow {
         actions.canOpenInSplitView = { [weak self] in
             self?.canOpenInSplitView(RemoteTaskRef(hostID: hostID, taskID: $0)) ?? false
         }
+        actions.onOpenRemoteTask = { [weak self] in
+            self?.show(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: $0)))
+        }
+        actions.onBackToConversation = { [weak self] in
+            self?.show(.remoteTask(hostID, $0))
+            self?.shownDetail?.returnToConversation()
+        }
         hostActions[hostID] = actions
         return actions
     }
@@ -1378,17 +1391,19 @@ final class MainWindow {
     private func showNewTask(in folder: URL) {
         guard let project = model.projects.project(containingRoot: folder) else { return }
         model.composerDrafts.home.choose(project)
-        showHome()
+        startNewTask()
     }
 
-    private func askForTaskFolder() -> URL? {
-        WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Choose project"))?.standardizedFileURL
+    private func askForTaskFolder(_ use: @escaping (URL?) -> Void) {
+        Task {
+            use(await WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Choose project"))?.standardizedFileURL)
+        }
     }
 
     private func addProject() {
-        Task { @MainActor in
-            guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Add project"))
-            else { return }
+        Task {
+            guard let folder = await WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Add project")),
+                  !isEnded else { return }
             let root = folder.standardizedFileURL, draft = model.composerDrafts.home
             draft.choose(model.projects.ensureProject(forRoot: root))
             draft.workspaceURL = root
@@ -1427,7 +1442,7 @@ final class MainWindow {
             self?.showSettings()
             self?.settings?.revealConnectors(adding: adding)
         },
-        askForFolder: { [weak self] in self?.askForTaskFolder() },
+        askForFolder: { [weak self] use in self?.askForTaskFolder(use) },
         startSuggestedTask: { [weak self] in self?.startSuggestedTask($0, from: $1) },
         openSettings: { [weak self] destination in
             self?.showSettings()
@@ -1474,12 +1489,18 @@ final class MainWindow {
 
     private(set) lazy var windowHandle: UInt64 = window.appWindow.id.value
 
+    private func showStartedTask(_ id: SessionRecord.ID) {
+        guard shown == .task || shown == .newTask, splits.focusedSessionID == id else { return }
+        show(.task(id))
+    }
+
     func showSelectedTask() {
         guard let id = splits.focusedSessionID else { return showHome() }
         show(.task(id))
     }
 
     func hiddenToTray() {
+        WindowsDialogThread.cancel(over: windowHandle)
         goneToTray()
         windows.saveWindowState()
     }
@@ -1488,7 +1509,7 @@ final class MainWindow {
         isInTray = true
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
-        if isShowingCalendar { calendar?.hide() }
+        runCalendar()
         newTask?.isInTray = true
     }
 
@@ -1498,6 +1519,7 @@ final class MainWindow {
         self.isSeen = isSeen
         activity.note(isSeen: isSeen)
         if isSeen, isInTray { cameForward() }
+        if isSeen { model.resourceMonitor.lookNow() }
         pauseUnseen()
     }
 
@@ -1507,6 +1529,7 @@ final class MainWindow {
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)
         newTask?.isUnseen = !isSeen
+        runCalendar()
     }
 
     var dialogOwner: FrameworkElement { root }
@@ -1545,6 +1568,7 @@ final class MainWindow {
     var showsDialog: Bool { !openDialogs.isEmpty }
 
     func closeDialogs() async -> Bool {
+        WindowsDialogThread.cancel(over: windowHandle)
         for dialog in openDialogs { try? dialog.hide() }
         for _ in 0..<10 where !openDialogs.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
         return openDialogs.isEmpty
@@ -1564,6 +1588,7 @@ final class MainWindow {
         tabsGeneration += 1
         model.setShowsTasks(false, inWindow: windowID)
         actions.hoverCard?.dismiss()
+        WindowsDialogThread.cancel(over: windowHandle)
         for dialog in openDialogs { try? dialog.hide() }
         stopPicker()
         sidebar?.end()
@@ -1611,7 +1636,7 @@ final class MainWindow {
         isInTray = false
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
-        if isShowingCalendar { calendar?.show() }
+        runCalendar()
         newTask?.isInTray = false
     }
 
@@ -1640,15 +1665,13 @@ final class MainWindow {
     }
 
     private func followArchiveRequests() {
-        _ = withObservationTracking { model.archivedTasksRevealRequest } onChange: { [weak self] in
-            Task { @MainActor in self?.archiveRequested() }
-        }
-    }
-
-    private func archiveRequested() {
         guard !isEnded else { return }
-        followArchiveRequests()
-        if isFront { showArchived() }
+        let request = withObservationTracking { model.archivedTasksRevealRequest } onChange: { [weak self] in
+            Task { @MainActor in self?.followArchiveRequests() }
+        }
+        guard isFront, request != windows.shownArchiveRequest else { return }
+        windows.shownArchiveRequest = request
+        showArchived()
     }
 
     func receive(_ link: URL) {
@@ -1656,7 +1679,7 @@ final class MainWindow {
             let accepted = model.remoteControl?.receiveSignInCallback(link) ?? false
             log.write("yardlet account callback: \(accepted ? "accepted" : "ignored")")
             showSettings()
-            settings?.show(.yardletAccount)
+            if settings?.section != .remote { settings?.show(.yardletAccount) }
         } else if link.host?.lowercased() == "pair" {
             showSettings()
             settings?.connect(link: link)

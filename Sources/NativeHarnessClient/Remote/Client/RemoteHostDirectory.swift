@@ -38,6 +38,7 @@ final class RemoteHostDirectory {
         case linkSpent
         case keyUnavailable
         case unreachable(String)
+        case proxyWantsSignIn(String)
         case refused(String)
 
         var message: String {
@@ -46,6 +47,7 @@ final class RemoteHostDirectory {
             case .linkSpent: HostWords.pairingLinkSpent
             case .keyUnavailable: HostWords.pairingKeyUnavailable
             case let .unreachable(name): L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", name)
+            case let .proxyWantsSignIn(name): L10n.format("Can't reach %@.", name) + " " + ProxySignIn.words
             case let .refused(name): L10n.format("%@ didn't accept the connection.", name)
             }
         }
@@ -285,6 +287,7 @@ final class RemoteHostDirectory {
         } catch let failure as RemoteClientSocket.Failure {
             switch failure.error?.code {
             case .pairingUnavailable?, .pairingInvalid?: throw PairingFailure.linkSpent
+            case nil where failure.reason == RemoteRelayClient.proxyWantsSignIn: throw PairingFailure.proxyWantsSignIn(link.name)
             case nil: throw PairingFailure.unreachable(link.name)
             default: throw PairingFailure.refused(link.name)
             }

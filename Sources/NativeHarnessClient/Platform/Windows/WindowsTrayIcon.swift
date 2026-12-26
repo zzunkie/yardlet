@@ -53,6 +53,16 @@ enum WindowsTrayMenu {
         }
     }
 
+    static func newUsageStart(in entries: [Entry]) -> Int? {
+        entries.firstIndex { if case .command(_, .newTask) = $0 { true } else { false } }
+    }
+
+    static func top(ofMenu before: ClosedRange<Int>, now height: Int, openedAt y: Int, screen: ClosedRange<Int>) -> Int {
+        let opensUp = abs(before.upperBound - y) <= abs(before.lowerBound - y)
+        let top = opensUp ? before.upperBound - height : before.lowerBound
+        return max(screen.lowerBound, min(top, screen.upperBound - height))
+    }
+
     private static func task(_ row: MenuBarMenu.TaskRow, in section: MenuBarMenu.SectionKind) -> Entry {
         let state = says(row.status, in: section) ? row.status?.accessibilityName ?? "" : ""
         let detail = [state, row.subtitle].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -114,6 +124,8 @@ final class WindowsTrayIcon {
     private static let separatorItem: UINT = 0x800
     private static let menuFlags: UINT = 0x2 | 0x20
     private static let byPosition: UINT = 0x400
+    private static let menuClass = "#32768"
+    private static let menuOfWindow: UINT = 0x1E1
     private static let menuTimer: UINT_PTR = 1
     private static let menuTick: UINT = 100
     private static let allowMessage: DWORD = 1
@@ -132,7 +144,15 @@ final class WindowsTrayIcon {
     private var ownsIcon = false
     private var taskbarCreated: UINT = 0
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
-    private var openUsage: (menu: HMENU, first: Int, rows: [String])?
+    private struct OpenUsage {
+        let menu: HMENU
+        let y: Int32
+        var hasTitle: Bool
+        var first: Int
+        var rows: [String]
+    }
+
+    private var openUsage: OpenUsage?
     private(set) var isShown = false
     private var wasShown = false
     private var triesLeft = WindowsTrayIcon.mostTries
@@ -350,7 +370,10 @@ final class WindowsTrayIcon {
         var next = Self.firstTaskCommand
         let shown = content(), entries = WindowsTrayMenu.entries(for: shown)
         append(entries, to: menu, next: &next)
-        openUsage = entries.firstIndex(of: WindowsTrayMenu.usageTitle).map { (menu, $0 + 1, WindowsTrayMenu.usage(shown)) }
+        let title = entries.firstIndex(of: WindowsTrayMenu.usageTitle)
+        openUsage = (title.map { $0 + 1 } ?? WindowsTrayMenu.newUsageStart(in: entries)).map {
+            OpenUsage(menu: menu, y: y, hasTitle: title != nil, first: $0, rows: WindowsTrayMenu.usage(shown))
+        }
         Task { [weak self, checkUsage] in
             await checkUsage()
             self?.showCheckedUsage()
@@ -364,21 +387,65 @@ final class WindowsTrayIcon {
     }
 
     private func showCheckedUsage() {
-        guard let (menu, first, rows) = openUsage else { return }
+        guard var usage = openUsage else { return }
         let checked = WindowsTrayMenu.usage(content())
-        guard !checked.isEmpty, checked != rows else { return }
+        guard !checked.isEmpty, checked != usage.rows else { return }
+        let window = Self.shownWindow(of: usage.menu), before = window.flatMap(Self.frame)
+        if !usage.hasTitle {
+            guard Self.insert(L10n.string("Usage"), in: usage.menu, at: usage.first) else { return }
+            usage.first += 1
+            usage.hasTitle = true
+            _ = InsertMenuW(usage.menu, UINT(usage.first), Self.byPosition | Self.separatorItem, 0, nil)
+        }
+        let (menu, first, rows) = (usage.menu, usage.first, usage.rows)
         for (index, title) in checked.enumerated() where index >= rows.count || title != rows[index] {
-            let position = UINT(first + index)
-            _ = Self.escaped(title).withCString(encodedAs: UTF16.self) { words in
-                index < rows.count ? ModifyMenuW(menu, position, Self.byPosition | Self.grayedItem, 0, words)
-                    : InsertMenuW(menu, position, Self.byPosition | Self.grayedItem, 0, words)
+            if index < rows.count {
+                _ = Self.escaped(title).withCString(encodedAs: UTF16.self) {
+                    ModifyMenuW(menu, UINT(first + index), Self.byPosition | Self.grayedItem, 0, $0)
+                }
+            } else {
+                _ = Self.insert(title, in: menu, at: first + index)
             }
         }
         for _ in 0..<max(0, rows.count - checked.count) {
             _ = DeleteMenu(menu, UINT(first + checked.count), Self.byPosition)
         }
-        openUsage?.rows = checked
+        usage.rows = checked
+        openUsage = usage
+        if let window, let before { Self.keepPlace(of: window, from: before, openedAt: usage.y) }
         log.write("tray: checked usage shown in the open menu")
+    }
+
+    private static func insert(_ title: String, in menu: HMENU, at position: Int) -> Bool {
+        escaped(title).withCString(encodedAs: UTF16.self) {
+            InsertMenuW(menu, UINT(position), byPosition | grayedItem, 0, $0)
+        }
+    }
+
+    private static func shownWindow(of menu: HMENU) -> HWND? {
+        var found: HWND?
+        while let next = menuClass.withCString(encodedAs: UTF16.self, { FindWindowExW(nil, found, $0, nil) }) {
+            found = next
+            guard GetWindowThreadProcessId(next, nil) == GetCurrentThreadId() else { continue }
+            if SendMessageW(next, menuOfWindow, 0, 0) == LRESULT(Int(bitPattern: menu)) { return next }
+        }
+        return nil
+    }
+
+    private static func frame(_ window: HWND) -> RECT? {
+        var frame = RECT()
+        return GetWindowRect(window, &frame) ? frame : nil
+    }
+
+    private static func keepPlace(of window: HWND, from before: RECT, openedAt y: Int32) {
+        var info = MONITORINFO()
+        info.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+        guard let now = frame(window), now.bottom > now.top, before.bottom > before.top,
+              GetMonitorInfoW(MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTONEAREST)), &info) else { return }
+        let top = WindowsTrayMenu.top(ofMenu: Int(before.top)...Int(before.bottom), now: Int(now.bottom - now.top),
+                                      openedAt: Int(y), screen: Int(info.rcMonitor.top)...Int(info.rcMonitor.bottom))
+        guard top != Int(now.top) else { return }
+        _ = SetWindowPos(window, nil, now.left, Int32(top), 0, 0, UINT(SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE))
     }
 
     private func append(_ entries: [WindowsTrayMenu.Entry], to menu: HMENU, next: inout UINT) {
@@ -475,6 +542,7 @@ final class WindowsCloseToTray {
     private var isSeen = true
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
+    private let onLock: @MainActor () -> Void
     private let onPowerChange: @MainActor () -> Void
     private let onColorsChange: @MainActor () -> Void
     private let onTaskbarButton: @MainActor () -> Void
@@ -482,7 +550,7 @@ final class WindowsCloseToTray {
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
-         onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
+         onSleep: @escaping @MainActor (Bool) -> Void = { _ in }, onLock: @escaping @MainActor () -> Void = {},
          onPowerChange: @escaping @MainActor () -> Void = {},
          onColorsChange: @escaping @MainActor () -> Void = {},
          onTaskbarButton: @escaping @MainActor () -> Void = {}) {
@@ -492,10 +560,12 @@ final class WindowsCloseToTray {
         self.onSeen = onSeen
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
+        self.onLock = onLock
         self.onPowerChange = onPowerChange
         self.onColorsChange = onColorsChange
         self.onTaskbarButton = onTaskbarButton
         Self.all.append(self)
+        Self.followLock(of: window)
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
@@ -510,6 +580,13 @@ final class WindowsCloseToTray {
         isSeen = seen
         QAEventLog.shared.write("window: \(seen ? "seen" : "not seen")")
         onSeen(seen)
+    }
+
+    private static func followLock(of window: HWND) {
+        typealias Register = @convention(c) (HWND?, DWORD) -> WindowsBool
+        guard let library = "wtsapi32.dll".withCString(encodedAs: UTF16.self, { LoadLibraryW($0) }),
+              let address = GetProcAddress(library, "WTSRegisterSessionNotification") else { return }
+        _ = unsafeBitCast(address, to: Register.self)(window, 0)
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
@@ -555,8 +632,12 @@ final class WindowsCloseToTray {
         switch message {
         case UINT(WM_ENDSESSION) where wParam != 0:
             onSessionEnd()
+        case UINT(WM_WTSSESSION_CHANGE)
+            where [WTS_SESSION_LOCK, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT].contains { wParam == WPARAM($0) }:
+            onLock()
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
             QAEventLog.shared.write("power: suspend")
+            onLock()
             onSleep(true)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
             QAEventLog.shared.write("power: resume")

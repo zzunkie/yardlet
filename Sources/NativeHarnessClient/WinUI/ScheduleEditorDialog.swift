@@ -11,7 +11,9 @@ final class ScheduleEditorDialog {
     private let existing: ScheduledTask?
     private let log: QAEventLog
     private var draft: ScheduleDraft
+    private var start: ScheduleDraft
     private let dialog = ContentDialog()
+    private lazy var leaving = DialogLeaving(dialog)
     private let scroller = ScrollViewer()
     private let name = TextBox()
     private let prompt = TextBox()
@@ -41,6 +43,7 @@ final class ScheduleEditorDialog {
     init(desk: any ScheduleEditorDesk, draft: ScheduleDraft, existing: ScheduledTask?, log: QAEventLog) {
         self.desk = desk
         self.draft = draft
+        start = draft
         self.existing = existing
         self.log = log
         dialog.title = existing == nil ? L10n.string("New scheduled task") : L10n.string("Edit scheduled task")
@@ -49,8 +52,20 @@ final class ScheduleEditorDialog {
         dialog.defaultButton = .primary
         dialog.content = makeContent()
         dialog.primaryButtonClick.addHandler { [weak self] _, args in
+            if self?.leaving.discards() == true { return }
             args?.cancel = true
             self?.save(confirmed: false)
+        }
+        start.name = name.text
+        start.prompt = instructions
+        leaving.hasTyped = { [weak self] in
+            guard let self else { return false }
+            self.takeTyped()
+            return self.draft.isWritten(over: self.start)
+        }
+        leaving.goBack = { [weak self] in self?.check() }
+        dialog.closing.addHandler { [weak self] _, args in
+            if self?.leaving.mayClose() == false { args?.cancel = true }
         }
         desk.rows.onPick = { [weak self] picks in
             guard let self else { return }
@@ -73,6 +88,7 @@ final class ScheduleEditorDialog {
 
     func show(in root: XamlRoot?) {
         dialog.place(over: root)
+        (scroller.content as? StackPanel)?.width = ContentDialog.width(480, over: root)
         scroller.maxHeight = root.map { min(560, max(220, Double($0.size.height) - 280)) } ?? 560
         log.write("schedule editor: shown")
         Task { [weak self] in
@@ -86,10 +102,14 @@ final class ScheduleEditorDialog {
 
     private var instructions: String { YardletInstructionsSettings.normalizedNewlines(prompt.text) }
 
-    private func save(confirmed: Bool) {
+    private func takeTyped() {
         draft.name = name.text
         draft.prompt = instructions
         for field in timeFields { field.read() }
+    }
+
+    private func save(confirmed: Bool) {
+        takeTyped()
         guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
         isSaving = true
         changed()
@@ -103,7 +123,7 @@ final class ScheduleEditorDialog {
             switch outcome {
             case let .saved(id):
                 self.log.write("scheduled task: \(self.existing == nil ? "created" : "saved") \(schedule.trigger)")
-                try? self.dialog.hide()
+                self.leaving.finish()
                 self.onSaved(id)
             case let .asks(confirmation):
                 self.ask(ScheduleRunChoices.question(confirmation) { [weak self] accepts in
@@ -133,7 +153,6 @@ final class ScheduleEditorDialog {
         scroller.horizontalScrollBarVisibility = .disabled
         let stack = StackPanel()
         stack.spacing = 16
-        stack.width = 480
         stack.padding = Thickness(left: 0, top: 0, right: 12, bottom: 0)
 
         name.text = draft.name
@@ -451,7 +470,9 @@ final class ScheduleEditorDialog {
         problem.foreground = (problemText() == nil ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         problem.margin = Thickness(left: 0, top: issue == nil ? 0 : 12, right: 0, bottom: 0)
         problem.visibility = issue == nil ? .collapsed : .visible
-        dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
+        if !leaving.isAsking {
+            dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
+        }
         let next = problemText() == nil ? draft.nextRun(now: now, calendar: calendar) : nil
         nextRun.text = next.map { L10n.format("Next run %@", ScheduleText.moment($0, relativeTo: now, calendar: calendar)) }
             ?? L10n.string("Yardlet runs scheduled tasks only while it is open.")

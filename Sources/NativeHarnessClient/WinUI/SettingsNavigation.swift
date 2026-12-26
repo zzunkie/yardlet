@@ -46,6 +46,7 @@ enum SettingsStyle {
         case .browser: "\u{E774}"
         case .instructions: "\u{E8E4}"
         case .remote: "\u{E703}"
+        case .vault: "\u{E8D7}"
         default: "\u{E713}"
         }
     }
@@ -89,7 +90,7 @@ final class SettingsNavigation {
         let heading = SidebarStyle.label(L10n.string("Settings"), size: SettingsStyle.controlFontSize,
                                          color: WindowsTheme.text, semibold: true)
         let head = Border()
-        head.height = SettingsStyle.titleHeight
+        head.minHeight = SettingsStyle.titleHeight
         head.margin = Thickness(left: SettingsStyle.listInset + SettingsStyle.listRowInset, top: SettingsStyle.pageInset,
                                 right: SettingsStyle.listInset, bottom: 0)
         head.child = heading
@@ -358,7 +359,7 @@ enum WindowsSettingsSearch {
     static let pageItems = SettingsSearch.pageItems + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
         .pageItem(connectToMac, in: .remote, title: "Connect to another computer",
-                  keywords: "another computer, connection link, paired Macs"),
+                  keywords: "another computer, connection link, paired computers"),
         .pageItem(windowsNotifications, in: .notifications, title: "Windows notifications",
                   keywords: "allow notifications, notification permission, Windows Settings"),
         .pageItem(externalAgents, in: .connectors, title: "Let agents on this PC use Yardlet",

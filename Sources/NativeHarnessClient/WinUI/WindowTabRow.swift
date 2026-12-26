@@ -45,6 +45,7 @@ final class WindowTabRow {
     private let tailLine = WindowTabShape.line()
     private let add = ComposerParts.iconButton("\u{E710}", name: L10n.string("New Tab"), size: 11,
                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    private var ends: [Border] = []
     private var elements: [WindowItem: WindowTabElement] = [:]
     private var placed: [WindowItem] = []
     private var drawing = Drawing()
@@ -64,22 +65,21 @@ final class WindowTabRow {
         let strip = StackPanel()
         strip.orientation = .horizontal
         row.orientation = .horizontal
-        strip.children.append(Self.end(headLine))
+        ends = [headLine, tailLine].map(Self.end)
+        strip.children.append(ends[0])
         strip.children.append(row)
-        strip.children.append(Self.end(tailLine))
+        strip.children.append(ends[1])
         scroller.content = strip
         scroller.horizontalScrollMode = .enabled
         scroller.horizontalScrollBarVisibility = .hidden
         scroller.verticalScrollMode = .disabled
         scroller.verticalScrollBarVisibility = .disabled
-        scroller.height = WindowTabShape.height
         scroller.verticalAlignment = .bottom
         try? Grid.setColumn(scroller, 1)
         view.children.append(scroller)
         let rest = WindowTabShape.line()
         try? Grid.setColumn(rest, 2)
         view.children.append(rest)
-        add.margin = Thickness(left: 4, top: 0, right: 0, bottom: (WindowTabShape.height - add.height) / 2)
         add.horizontalAlignment = .left
         add.verticalAlignment = .bottom
         WindowsShortcutPreferences.follow { [weak self] in
@@ -93,12 +93,21 @@ final class WindowTabRow {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.bringShownIntoView() }
         try? AutomationProperties.setName(row, L10n.string("Tabs"))
+        fitHeight()
+        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
+    }
+
+    private func fitHeight() {
+        let height = WindowTabShape.shownHeight
+        scroller.height = height
+        for end in ends { end.height = height }
+        add.margin = Thickness(left: 4, top: 0, right: 0, bottom: (height - add.height) / 2)
+        for element in elements.values { element.show(height: height) }
     }
 
     private static func end(_ line: Border) -> Border {
         let end = Border()
         end.width = inset
-        end.height = WindowTabShape.height
         end.child = line
         return end
     }
@@ -348,7 +357,7 @@ private final class WindowTabElement {
 
     init(makeMenu: @escaping @MainActor () -> MenuFlyout?) {
         self.makeMenu = makeMenu
-        view.height = WindowTabShape.height
+        view.height = WindowTabShape.shownHeight
         view.background = SidebarStyle.clear
         plate.isHitTestVisible = false
         plate.margin = Thickness(left: 2, top: 3, right: 2, bottom: 3)
@@ -434,13 +443,18 @@ private final class WindowTabElement {
         drawPlate()
     }
 
+    func show(height: Double) {
+        view.height = height
+        if ground != nil { showGround(width: view.width) }
+    }
+
     private func showGround(width: Double) {
         let shape = ground ?? WindowTabGround()
         if ground == nil {
             ground = shape
             view.children.insertAt(0, shape.view)
         }
-        shape.show(width: width)
+        shape.show(width: width, height: view.height)
     }
 
     private func showMenu(_ state: State) -> Bool {

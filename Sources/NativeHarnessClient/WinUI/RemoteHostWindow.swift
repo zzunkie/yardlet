@@ -69,6 +69,11 @@ final class RemoteHostWindow {
                                   windowHandle: windowHandle)
         actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
         actions.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
+        actions.onOpenRemoteTask = { [weak self] in self?.show(.task(RemoteSidebarMirror.sessionID(for: $0))) }
+        actions.onBackToConversation = { [weak self] in
+            self?.show(.task($0))
+            self?.detail?.returnToConversation()
+        }
         actions.drag = drag
         footer.onRemove = { [weak self] in
             guard let self else { return }
@@ -135,6 +140,7 @@ final class RemoteHostWindow {
             log.write("remote window: \(isSeen ? "seen" : "not seen")")
             activity.note(isSeen: isSeen)
         }
+        WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)
         placement.finishOpening()
 
@@ -205,6 +211,7 @@ final class RemoteHostWindow {
     }
 
     private func prepareToClose() {
+        if windowHandle != 0 { WindowsDialogThread.cancel(over: windowHandle) }
         placement.save()
         chrome?.returnTitleBar()
     }
@@ -216,7 +223,7 @@ final class RemoteHostWindow {
     private func installKeys(sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
         let keys = TaskKeys(source: .remote(model), sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
-            guard let self, let session = self.detail?.shownSession else { return (.home, nil) }
+            guard let self, let session = self.detail?.openSession else { return (.home, nil) }
             return (.session(session.id), session)
         }
         keys.activate = { [weak self] in self?.show($0) }
@@ -232,10 +239,10 @@ final class RemoteHostWindow {
         keys.goForward = { [tabs] in tabs.goForward() }
         keys.openSettings = { [weak self] in self?.showSettings() }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
-        keys.panel = { [weak self] in self?.detail?.panel }
+        keys.panel = { [weak self] in self?.detail?.openPanel }
         keys.focusMessage = { [weak self] in self?.detail?.focus() }
         keys.toggleRail = { [weak self] in
-            if self?.detail?.shownSession != nil { self?.detail?.railFrame.toggle() }
+            if self?.detail?.openSession != nil { self?.detail?.railFrame.toggle() }
         }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
@@ -244,13 +251,13 @@ final class RemoteHostWindow {
     }
 
     private func showPalette(actions: TaskActions, splitter: SidebarSplitter, from focused: Control?) {
-        guard let sidebar else { return }
+        guard let sidebar, directory.host(model.id) != nil else { return }
         var commands = CommandPaletteCommands(source: .remote(model), actions: actions, splitter: splitter,
                                               sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
-        commands.shown = detail?.shownSession
-        commands.panel = detail?.panel
-        commands.rail = detail?.railFrame
+        commands.shown = detail?.openSession
+        commands.panel = detail?.openPanel
+        commands.rail = detail?.openRail
         if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
@@ -297,11 +304,12 @@ final class RemoteHostWindow {
     }
 
     private func followConnection() {
-        let connection = withObservationTracking {
-            model.connection
+        let (connection, name) = withObservationTracking {
+            (model.connection, model.name)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followConnection() }
         }
+        chrome?.rename(name)
         let line = RemoteConnectionText.line(connection)
         connectionLine.text = line
         log.write("remote connection: \(line)")

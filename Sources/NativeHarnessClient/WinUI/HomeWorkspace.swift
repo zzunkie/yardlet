@@ -41,6 +41,9 @@ final class HomeWorkspace {
             },
             openFile: { [weak self] url in self?.openReplyFile(url) },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            openChanges: { [weak self] _ in
+                if let self, let task = self.replyTask { self.window.openChanges(of: task, in: self.model.taskWorkspaces) }
+            },
             startSuggestedTask: { [weak self] prompt in
                 guard let self, let task = self.replyTask else { return }
                 self.home.reply?.onClose()
@@ -114,6 +117,9 @@ final class HomeWorkspace {
                 if let task = beside?.session { self?.openFile(url, of: task) }
             },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            openChanges: { [weak self, weak beside] _ in
+                if let self, let task = beside?.session { self.window.openChanges(of: task, in: self.model.taskWorkspaces) }
+            },
             startSuggestedTask: { [weak self, weak beside] prompt in
                 if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
             },

@@ -19,6 +19,34 @@ final class WindowsReviewTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: root) }
 
+    func testAFileWithALongPathIsStaged() async throws {
+        let folders = Array(repeating: String(repeating: "a", count: 60), count: 5).joined(separator: "/")
+        try FileManager.default.createDirectory(at: root.appending(path: folders), withIntermediateDirectories: true)
+        try write("새 글\n", to: folders + "/new.txt")
+        let unstaged = try await read(.unstaged)
+        XCTAssertEqual(unstaged.snapshot.files.map(\.path), [folders + "/new.txt"])
+        try await service.mutate(.stage, workspaceURL: root, expected: unstaged.snapshot)
+        let staged = try await read(.staged)
+        XCTAssertEqual(staged.snapshot.files.map(\.path), [folders + "/new.txt"])
+    }
+
+    func testALeftLockFileIsNamedAndLeftAlone() async throws {
+        try write("하나\n2\n셋\n", to: "글 하나.txt")
+        let unstaged = try await read(.unstaged)
+        try write("", to: ".git/index.lock")
+        let lock = try XCTUnwrap(unstaged.root).appending(path: ".git/index.lock").nativePath
+        do {
+            try await service.mutate(.stage, workspaceURL: root, expected: unstaged.snapshot)
+            XCTFail("Git must not change an index somebody else has locked")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, L10n.format(
+                "Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again.",
+                lock))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lock))
+        XCTAssertNil(GitLeftLock.words(in: "fatal: Unable to create 'C:/a/new.txt': Permission denied"))
+    }
+
     func testStagingAndUnstagingWhatWasReviewed() async throws {
         try write("하나\n2\n셋\n", to: "글 하나.txt")
         try write("새 글\n", to: "새 파일.txt")
@@ -363,6 +391,16 @@ final class WindowsReviewTests: XCTestCase {
         let gone = try await read(.commit, commit: "0123")
         XCTAssertNil(gone.commit)
         XCTAssertEqual(gone.snapshot, latest.snapshot)
+    }
+
+    func testTheScopesAreOfferedOnlyWhereOneOfThemCanBeShown() {
+        func shows(_ isConnected: Bool, _ isNotRepository: Bool, _ offersLastTurn: Bool) -> Bool {
+            DiffReviewPane.showsBar(isConnected: isConnected, isNotRepository: isNotRepository, offersLastTurn: offersLastTurn)
+        }
+        XCTAssertTrue(shows(true, false, false))
+        XCTAssertFalse(shows(true, true, false))
+        XCTAssertTrue(shows(true, true, true))
+        XCTAssertFalse(shows(false, false, true))
     }
 
     func testTheLastTurn() async {

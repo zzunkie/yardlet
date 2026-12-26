@@ -686,6 +686,7 @@
 "This file changed on disk. Your edits are preserved." = "This file changed on disk. Your edits are preserved.";
 "This file cannot be saved." = "This file cannot be saved.";
 "Discard unsaved changes?" = "Discard unsaved changes?";
+"What you typed here is not saved yet." = "What you typed here is not saved yet.";
 "Discard changes" = "Discard changes";
 "Stage all" = "Stage all";
 "Unstage all" = "Unstage all";
@@ -1087,6 +1088,7 @@
 "Hide side panel" = "Hide side panel";
 "Show terminal" = "Show terminal";
 "Hide terminal" = "Hide terminal";
+"Press %@ to hide the terminal and return to the message." = "Press %@ to hide the terminal and return to the message.";
 "Review, browser, files and side chat beside the conversation." = "Review, browser, files and side chat beside the conversation.";
 "A shell in the task's folder below the conversation." = "A shell in the task's folder below the conversation.";
 
@@ -1105,6 +1107,17 @@
 "The operation couldn't be completed (%@ %lld)." = "The operation couldn't be completed (%@ %lld).";
 "Windows can't read or change “%@” now." = "Windows can't read or change “%@” now.";
 "Windows can't use the name “%@”." = "Windows can't use the name “%@”.";
+"A security policy of this PC blocks this program. Ask whoever manages this PC to allow it." = "A security policy of this PC blocks this program. Ask whoever manages this PC to allow it.";
+"A security policy of this PC blocks “%@”. Ask whoever manages this PC to allow it." = "A security policy of this PC blocks “%@”. Ask whoever manages this PC to allow it.";
+"Virus protection blocked this file. If you trust it, allow it in Windows Security or your antivirus app." = "Virus protection blocked this file. If you trust it, allow it in Windows Security or your antivirus app.";
+"Virus protection blocked “%@”. If you trust it, allow it in Windows Security or your antivirus app." = "Virus protection blocked “%@”. If you trust it, allow it in Windows Security or your antivirus app.";
+"This program can't run on this PC. It is damaged or made for another kind of processor." = "This program can't run on this PC. It is damaged or made for another kind of processor.";
+"“%@” can't run on this PC. It is damaged or made for another kind of processor." = "“%@” can't run on this PC. It is damaged or made for another kind of processor.";
+"“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again." = "“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again.";
+"“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive." = "“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive.";
+"“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again." = "“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again.";
+"The path of “%@” is too long for Windows. Move it to a folder with a shorter path." = "The path of “%@” is too long for Windows. Move it to a folder with a shorter path.";
+"Another program has “%@” open. Close it there, then try again." = "Another program has “%@” open. Close it there, then try again.";
 "The content can't be read." = "The content can't be read.";
 "The content of “%@” can't be read." = "The content of “%@” can't be read.";
 "There isn't enough space on the disk." = "There isn't enough space on the disk.";
@@ -1355,16 +1368,18 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history.";
 "turn off hiding keys and tokens from agents" = "turn off hiding keys and tokens from agents";
 "Always on in a build that is not team-signed." = "Always on in a build that is not team-signed.";
+"Always on until Windows Hello is set up." = "Always on until Windows Hello is set up.";
 
 /* In-window browser */
 "Web content" = "Web content";
 "Download finished" = "Download finished";
 "Chromium could not start: %@" = "Chromium could not start: %@";
+"The browser could not start: %@" = "The browser could not start: %@";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Getting Windows ready for Yardlet. This happens once and can take a few minutes.";
 "Get WebView2 Runtime" = "Get WebView2 Runtime";
 "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC.";
 "WebView2 gave no page" = "WebView2 gave no page";
-"Windows error %lld" = "Windows error %lld";
+"Windows couldn't do this (error %lld)." = "Windows couldn't do this (error %lld).";
 "Blocked %@: only http, https, file, about and data addresses open here." = "Blocked %@: only http, https, file, about and data addresses open here.";
 "Blocked %@: a page can't open another computer's files by itself. Enter the address to open it." = "Blocked %@: a page can't open another computer's files by itself. Enter the address to open it.";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move.";
@@ -1645,6 +1660,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "Send now reaches the running turn without stopping it. After the turn waits until it ends.";
 "After the turn" = "After the turn";
 "Send or clear the current draft before editing a queued message." = "Send or clear the current draft before editing a queued message.";
+"Send or clear the current draft before editing this message." = "Send or clear the current draft before editing this message.";
 "Session limit reached" = "Session limit reached";
 "Weekly limit reached" = "Weekly limit reached";
 "%@ limit reached" = "%@ limit reached";
@@ -2536,6 +2552,7 @@
 "Checks that aren't required failed" = "Checks that aren't required failed";
 "Draft" = "Draft";
 "Sign in with gh to see checks and reviews." = "Sign in with gh to see checks and reviews.";
+"Install GitHub CLI (gh) to see checks and reviews." = "Install GitHub CLI (gh) to see checks and reviews.";
 "GitHub rate limit reached." = "GitHub rate limit reached.";
 "GitHub didn't answer in time." = "GitHub didn't answer in time.";
 "gh exited with status %lld." = "gh exited with status %lld.";
@@ -3016,6 +3033,8 @@
 "Background terminal" = "Background terminal";
 "Changes need a Git repository" = "Changes need a Git repository";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again.";
+"The terminal couldn't start." = "The terminal couldn't start.";
+"Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again." = "Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again.";
 "Git isn't installed on this computer. Install it, then try again." = "Git isn't installed on this computer. Install it, then try again.";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@";
 "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it.";
@@ -3078,11 +3097,15 @@
 "Passwords" = "Passwords";
 "Password manager for agents" = "Password manager for agents";
 "Available in team-signed builds of Yardlet." = "Available in team-signed builds of Yardlet.";
+"Set up Windows Hello in Windows' settings to save passwords." = "Set up Windows Hello in Windows' settings to save passwords.";
 "Import File…" = "Import File…";
 "Add sign-in" = "Add sign-in";
 "Imported %lld sign-ins." = "Imported %lld sign-ins.";
 "Encrypted Backup…" = "Encrypted Backup…";
 "CSV for Another Password Manager…" = "CSV for Another Password Manager…";
+"Yardlet couldn't write the file: %@" = "Yardlet couldn't write the file: %@";
+"Back up passwords to an encrypted file" = "Back up passwords to an encrypted file";
+"Export passwords to a CSV file" = "Export passwords to a CSV file";
 "export all saved passwords to a file" = "export all saved passwords to a file";
 "Yardlet Passwords.csv" = "Yardlet Passwords.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "Passkeys are not included. Anyone who can open the file can read the passwords in it.";
@@ -3097,11 +3120,13 @@
 "Imported %lld items from the backup." = "Imported %lld items from the backup.";
 "%lld addresses and cards were added." = "%lld addresses and cards were added.";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:";
 "Save the recovery key" = "Save the recovery key";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file.";
 "Recovery key" = "Recovery key";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "Copied. It will be cleared from the clipboard in 90 seconds.";
 "Backed up %lld items. Passkeys stay on this Mac." = "Backed up %lld items. Passkeys stay on this Mac.";
+"Backed up %lld items. Passkeys stay on this PC." = "Backed up %lld items. Passkeys stay on this PC.";
 "%lld could not be read and were left out." = "%lld could not be read and were left out.";
 "Import “%@”" = "Import “%@”";
 "Enter the recovery key Yardlet showed when it made this backup." = "Enter the recovery key Yardlet showed when it made this backup.";
@@ -3110,10 +3135,12 @@
 "This recovery key does not open the backup." = "This recovery key does not open the backup.";
 "Yardlet could not make a recovery key. Try again." = "Yardlet could not make a recovery key. Try again.";
 "Move the file to the Trash" = "Move the file to the Trash";
+"Move the file to the Recycle Bin" = "Move the file to the Recycle Bin";
 "Keep" = "Keep";
 "Delete all passwords…" = "Delete all passwords…";
 "Delete all saved passwords?" = "Delete all saved passwords?";
 "Every saved sign-in and its history is deleted from this Mac." = "Every saved sign-in and its history is deleted from this Mac.";
+"Every saved sign-in and its history is deleted from this PC." = "Every saved sign-in and its history is deleted from this PC.";
 "Delete All" = "Delete All";
 "Remove Yardlet's passkey on these sites too" = "Remove Yardlet's passkey on these sites too";
 "New sign-in" = "New sign-in";
@@ -3124,6 +3151,8 @@
 "show the saved password" = "show the saved password";
 "Add Secret Field" = "Add Secret Field";
 "Field name" = "Field name";
+"Separate sites with commas, such as example.com, mail.example.com." = "Separate sites with commas, such as example.com, mail.example.com.";
+"Secret field" = "Secret field";
 "show a saved secret field" = "show a saved secret field";
 "Two-factor setup key" = "Two-factor setup key";
 "Setup key or otpauth:// address" = "Setup key or otpauth:// address";
@@ -3141,6 +3170,10 @@
 "Refused" = "Refused";
 "Delete “%@”?" = "Delete “%@”?";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet could not read this sign-in from the keychain.";
+"Yardlet could not read this saved password." = "Yardlet could not read this saved password.";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over.";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello didn't confirm, so your passwords stay locked.";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "Yardlet could not open this sign-in. Try again and confirm with Windows Hello.";
 
 /* Vault in the browser panel */
 "Update" = "Update";
@@ -3157,6 +3190,7 @@
 "The next passkey this site makes is saved in the password manager." = "The next passkey this site makes is saved in the password manager.";
 "Saved the passkey in “%@”." = "Saved the passkey in “%@”.";
 "No passkey was made, so none was saved." = "No passkey was made, so none was saved.";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Yardlet can't sign in with saved passkeys on Windows yet.";
 "Passkeys can be made only on https sites." = "Passkeys can be made only on https sites.";
 "The browser did not make an authenticator for the passkey." = "The browser did not make an authenticator for the passkey.";
 "The browser did not hand over the new passkey." = "The browser did not hand over the new passkey.";
@@ -3233,6 +3267,11 @@
 "Other passwords" = "Other passwords";
 "No matching passwords" = "No matching passwords";
 "No saved passwords" = "No saved passwords";
+"Saved passwords are locked" = "Saved passwords are locked";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over.";
+"Saved addresses and cards are locked" = "Saved addresses and cards are locked";
+"Unlock" = "Unlock";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits.";
 "No site" = "No site";
 "Passwords for %@" = "Passwords for %@";
 "Two-factor codes for %@" = "Two-factor codes for %@";
@@ -3863,6 +3902,7 @@
 "Add Card…" = "Add Card…";
 "Delete all saved addresses and cards?" = "Delete all saved addresses and cards?";
 "They are deleted from this Mac's keychain." = "They are deleted from this Mac's keychain.";
+"They are deleted from this PC." = "They are deleted from this PC.";
 "New address" = "New address";
 "Address" = "Address";
 "Organization" = "Organization";
@@ -3876,6 +3916,7 @@
 "New card" = "New card";
 "Name on card" = "Name on card";
 "Card number" = "Card number";
+"This isn't a card number." = "This isn't a card number.";
 "Expires" = "Expires";
 "Month" = "Month";
 "Year" = "Year";
@@ -4006,6 +4047,8 @@
 "Saved to Drafts" = "Saved to Drafts";
 "Attach files…" = "Attach files…";
 "Discard message" = "Discard message";
+"Discard this message?" = "Discard this message?";
+"What you wrote is deleted, also from Drafts." = "What you wrote is deleted, also from Drafts.";
 "Close and keep as draft" = "Close and keep as draft";
 "This message has not been sent yet. Check it and send it again." = "This message has not been sent yet. Check it and send it again.";
 "This message may already have been sent. Check your sent mail before you send it again." = "This message may already have been sent. Check your sent mail before you send it again.";
@@ -4610,7 +4653,7 @@
 "new password, save password" = "new password, save password";
 "2FA, OTP, verification code, authenticator" = "2FA, OTP, verification code, authenticator";
 "QR code, phone, pairing link" = "QR code, phone, pairing link";
-"another computer, connection link, paired Macs" = "another computer, connection link, paired Macs";
+"another computer, connection link, paired computers" = "another computer, connection link, paired computers";
 "remove device, device permissions" = "remove device, device permissions";
 "sign in, log in, another account" = "sign in, log in, another account";
 "CLI version, update now, use newest version" = "CLI version, update now, use newest version";
@@ -4650,6 +4693,7 @@
 "Client ID" = "Client ID";
 "Connect a service on %@." = "Connect a service on %@.";
 "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@." = "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@.";
+"Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@." = "Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@.";
 "Connect services on %@ and sign in with this computer's browser." = "Connect services on %@ and sign in with this computer's browser.";
 "Connector name" = "Connector name";
 "Could not complete sign-in in this computer's browser. Try connecting again." = "Could not complete sign-in in this computer's browser. Try connecting again.";
@@ -4700,6 +4744,12 @@
 "The connection failed: %@" = "The connection failed: %@";
 "This address can't be opened." = "This address can't be opened.";
 "The server's answer couldn't be read." = "The server's answer couldn't be read.";
+"Yardlet's task list couldn't be read or saved (%@)." = "Yardlet's task list couldn't be read or saved (%@).";
+"Can't reach %@." = "Can't reach %@.";
+"This PC's proxy settings couldn't be used. Check them in Windows' settings." = "This PC's proxy settings couldn't be used. Check them in Windows' settings.";
+"The server answered with a web page. Check the address, and whether this network wants a sign-in in the browser." = "The server answered with a web page. Check the address, and whether this network wants a sign-in in the browser.";
+"The server refused the request (HTTP %lld)." = "The server refused the request (HTTP %lld).";
+"The server can't answer right now (HTTP %lld). Try again later." = "The server can't answer right now (HTTP %lld). Try again later.";
 "A secure connection to the server couldn't be made." = "A secure connection to the server couldn't be made.";
 "The server's certificate has expired, or the date and time of this PC are wrong." = "The server's certificate has expired, or the date and time of this PC are wrong.";
 "The connection to the server was lost." = "The connection to the server was lost.";

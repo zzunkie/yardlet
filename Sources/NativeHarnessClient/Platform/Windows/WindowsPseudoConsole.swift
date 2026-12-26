@@ -4,7 +4,8 @@ import WinSDK
 final class WindowsPseudoConsole: @unchecked Sendable {
     struct Failure: LocalizedError {
         let code: DWORD
-        var errorDescription: String? { WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code)) }
+        var program: String?
+        var errorDescription: String? { WindowsErrorWords.sentence(code, about: program) }
     }
 
     private static let consoleAttribute: DWORD_PTR = 0x0002_0016
@@ -153,7 +154,9 @@ final class WindowsPseudoConsole: @unchecked Sendable {
                 }
             }
         }
-        guard started, let process = information.hProcess else { throw Failure(code: GetLastError()) }
+        guard started, let process = information.hProcess else {
+            throw Failure(code: GetLastError(), program: PathRules.windows.names(program).last)
+        }
         if let thread = information.hThread { CloseHandle(thread) }
         return (process, Int32(bitPattern: information.dwProcessId))
     }

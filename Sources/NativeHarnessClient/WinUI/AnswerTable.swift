@@ -4,10 +4,21 @@ import UWP
 import WinUI
 
 @MainActor
+final class ShownAnswerTable {
+    var now: AnswerTable
+
+    init(_ table: AnswerTable) {
+        now = table
+    }
+}
+
+@MainActor
 struct AnswerTable {
     let headers: [TranscriptInlineContent]
     let rows: [[TranscriptInlineContent]]
     let alignments: [TranscriptTableAlignment]
+
+    var columnCount: Int { max(headers.count, rows.map(\.count).max() ?? 0) }
 
     @discardableResult
     func copy() -> Bool {
@@ -15,17 +26,17 @@ struct AnswerTable {
                                html: TranscriptTableCopy.html(headers: headers, rows: rows))
     }
 
-    func actions(on card: Border, links: ConversationLinks) -> UIElement {
+    static func actions(of table: ShownAnswerTable, on card: Border, links: ConversationLinks) -> UIElement {
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(card)
         let copyMark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 11)
         let copy = Self.button(copyMark, L10n.string("Copy table"))
         let copied = CopyFeedback(L10n.string("Copy table"), mark: copyMark)
-        copy.click.addHandler { sender, _ in copied.show(self.copy(), on: sender as? Button) }
+        copy.click.addHandler { sender, _ in copied.show(table.now.copy(), on: sender as? Button) }
         let expand = Self.button(ConversationStyle.icon("\u{E740}", size: 11), L10n.string("Expand table"))
         expand.click.addHandler { sender, _ in
-            if let button = sender as? FrameworkElement { self.expand(over: button, links: links) }
+            if let button = sender as? FrameworkElement { table.now.expand(over: button, links: links) }
         }
         let buttons = Border()
         buttons.background = WindowsTheme.elevated.brush
@@ -43,8 +54,8 @@ struct AnswerTable {
             guard let card = sender as? Border, let args else { return }
             args.handled = true
             let menu = MenuFlyout()
-            menu.items.append(TaskActions.item(L10n.string("Copy table")) { self.copy() })
-            menu.items.append(TaskActions.item(L10n.string("Expand table")) { self.expand(over: card, links: links) })
+            menu.items.append(TaskActions.item(L10n.string("Copy table")) { table.now.copy() })
+            menu.items.append(TaskActions.item(L10n.string("Expand table")) { table.now.expand(over: card, links: links) })
             let options = FlyoutShowOptions()
             var point = Point(x: 0, y: 0)
             if (try? args.tryGetPosition(card, &point)) == true { options.position = point }
@@ -53,9 +64,9 @@ struct AnswerTable {
         return area
     }
 
-    func menuActions(links: ConversationLinks) -> [TextMenu.Action] {
-        [.init(title: L10n.string("Copy table")) { _ in self.copy() },
-         .init(title: L10n.string("Expand table")) { self.expand(over: $0, links: links) }]
+    static func menuActions(of table: ShownAnswerTable, links: ConversationLinks) -> [TextMenu.Action] {
+        [.init(title: L10n.string("Copy table")) { _ in table.now.copy() },
+         .init(title: L10n.string("Expand table")) { table.now.expand(over: $0, links: links) }]
     }
 
     private static func button(_ mark: FontIcon, _ name: String) -> Button {

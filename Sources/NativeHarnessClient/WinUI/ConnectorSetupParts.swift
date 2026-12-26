@@ -108,6 +108,12 @@ enum ConnectorSetupParts {
         block.visibility = (words ?? "").isEmpty ? .collapsed : .visible
     }
 
+    static func tell(_ words: String, in block: TextBlock) {
+        show(words, in: block)
+        try? block.updateLayout()
+        try? block.startBringIntoView()
+    }
+
     static let outside = "\u{E8A7}"
 
     static func titled(_ title: String, glyph: String) -> StackPanel {

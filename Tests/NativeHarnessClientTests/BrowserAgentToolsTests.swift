@@ -569,6 +569,11 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(hostCommands.count, sent + 1, "The chooser is not answered")
         _ = await run(AgentToolCatalog.fileUpload, ["paths": .array([])])
 
+        page.receive(.fileDialog(tab: 4, dialog: BrowserFileDialog(id: 8, mode: .open, title: "", defaultPath: "", extensions: [])))
+        page.tookFiles = { $0 == 8 ? false : true }
+        let gone = await run(AgentToolCatalog.fileUpload, ["paths": .array([.string("b.txt")])])
+        XCTAssertTrue(gone.isError && gone.text.contains("did not take the files"), gone.text)
+
         tools.fileChooserWait = .seconds(10)
         let page = page!
         Task { @MainActor in
@@ -1184,6 +1189,29 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(mouse[1]["buttons"], .integer(1))
     }
 
+    func testAClickOnACoveredElementSaysWhatCoversIt() async {
+        tools.coverSettleTime = .milliseconds(10)
+        _ = await loadSnapshot()
+        cdp.responders["DOM.getContentQuads"] = { _ in
+            .object(["quads": .array([.array([10, 20, 110, 20, 110, 60, 10, 60].map { .number($0) })])])
+        }
+        cdp.responders["DOM.resolveNode"] = { _ in .object(["object": .object(["objectId": .string("obj")])]) }
+        cdp.responders["Runtime.callFunctionOn"] = { _ in ScriptedCDP.value(.object(["cover": .string("<div id=\"veil\">")])) }
+        let covered = await run(AgentToolCatalog.click, ["ref": .string("@e3")])
+        XCTAssertTrue(covered.isError)
+        XCTAssertTrue(covered.text.hasPrefix("@e3 was not clicked: <div id=\"veil\"> covers it at (60, 40)"), covered.text)
+        XCTAssertFalse(cdp.methods.contains("Input.dispatchMouseEvent"))
+        XCTAssertEqual(cdp.params(of: "Runtime.callFunctionOn").count, 2, "it looks once more before it refuses")
+
+        var looks = 0
+        cdp.responders["Runtime.callFunctionOn"] = { _ in
+            looks += 1
+            return ScriptedCDP.value(looks == 1 ? .object(["cover": .string("<header>")]) : .null)
+        }
+        let settled = await run(AgentToolCatalog.click, ["ref": .string("@e3")])
+        XCTAssertEqual(settled.text, "Clicked @e3 at (60, 40).")
+    }
+
     func testClickAtAPointCanDoubleClickWithAnotherButtonAndModifiers() async {
         let result = await run(AgentToolCatalog.click, [
             "x": .number(5), "y": .number(6), "doubleClick": .bool(true), "button": .string("right"),
@@ -1214,6 +1242,21 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(keys[0]["key"], .string("Enter"))
         XCTAssertEqual(keys[0]["text"], .string("\r"))
         XCTAssertEqual(keys[0]["windowsVirtualKeyCode"], .integer(13))
+    }
+
+    func testTypingFollowsTheKeyboardFocusOrSaysThatItIsLost() async {
+        _ = await loadSnapshot()
+        cdp.responders["DOM.resolveNode"] = { _ in .object(["object": .object(["objectId": .string("obj-12")])]) }
+        cdp.responders["Runtime.callFunctionOn"] = { _ in ScriptedCDP.value(.object(["moved": .string("<input id=\"search\">")])) }
+        let moved = await run(AgentToolCatalog.type, ["ref": .string("@e2"), "text": .string("Grace")])
+        XCTAssertEqual(moved.text, "Typed 5 characters into <input id=\"search\">, which took the keyboard focus from @e2.")
+
+        cdp.sent = []
+        cdp.responders["Runtime.callFunctionOn"] = { _ in ScriptedCDP.value(.object(["lost": .string("")])) }
+        let lost = await run(AgentToolCatalog.type, ["ref": .string("@e2"), "text": .string("Grace")])
+        XCTAssertTrue(lost.isError)
+        XCTAssertTrue(lost.text.hasPrefix("Nothing was typed: @e2 did not keep the keyboard focus"), lost.text)
+        XCTAssertFalse(cdp.methods.contains("Input.insertText"))
     }
 
     func testTypeRefusesAnElementThatIsNotATextField() async {
@@ -1260,6 +1303,8 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(BrowserAgentKeyPress.parse("Alt+ArrowLeft")?.macEditingCommands, ["moveWordLeft"])
         XCTAssertNil(BrowserAgentKeyPress.parse(""))
         XCTAssertNil(BrowserAgentKeyPress.parse("Enterprise"))
+        XCTAssertEqual(BrowserAgentKeyPress.parse("ControlOrMeta+a")?.modifiers, [.meta])
+        XCTAssertEqual(BrowserAgentKeyPress.parse("ControlOrMeta+a", usesMacEditingCommands: false)?.modifiers, [.control])
     }
 
     func testScrollSendsAWheelEventAtThePageCentreAndReportsThePosition() async throws {
@@ -1505,6 +1550,19 @@ final class BrowserAgentToolsTests: XCTestCase {
         cancelled.cancel()
         _ = await cancelled.value
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(5), "A cancelled wait stops instead of polling until its timeout")
+
+        var hasPage = false
+        page.crash = { hasPage ? nil : BrowserTabCrash(status: "crashed", code: 1, errorCode: "CRASHED") }
+        let crashed = await run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true), "timeout": .number(60)])
+        XCTAssertTrue(crashed.isError)
+        XCTAssertTrue(crashed.text.contains("This tab's page crashed"), crashed.text)
+        hasPage = true
+        page.isClosed = { true }
+        let closed = await run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true), "timeout": .number(60)])
+        XCTAssertTrue(closed.isError)
+        XCTAssertTrue(closed.text.hasPrefix("The browser tab closed."), closed.text)
+        page.isClosed = { false }
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(5), "a wait ends with its tab, not at its timeout")
 
         let waiting = Task { await self.run(AgentToolCatalog.waitFor, ["networkIdle": .bool(true)]) }
         await Task.yield()
@@ -1973,9 +2031,12 @@ final class BrowserAgentToolsTests: XCTestCase {
             var focusChain: Set<String> = []
             func owner(of frame: String) -> Int64 { Int64(500 + frames.firstIndex { $0.id == frame }!) }
             var secretsReadIn: [String] = []
-            func frame(ofContext params: [String: JSONValue]) -> String {
-                frames[Int((params["contextId"] ?? params["executionContextId"])?.integerValue ?? 100) - 100].id
+            var worlds: [String] = []
+            var wrappedIn: [String: String] = [:]
+            func context(_ params: [String: JSONValue]) -> Int {
+                Int((params["contextId"] ?? params["executionContextId"])?.integerValue ?? 100) - 100
             }
+            func frame(ofContext params: [String: JSONValue]) -> String { frames[context(params) % 100].id }
             func answer(_ session: String?, _ method: String, _ params: [String: JSONValue]) throws -> JSONValue {
                 switch method {
                 case "Page.getFrameTree":
@@ -1987,9 +2048,14 @@ final class BrowserAgentToolsTests: XCTestCase {
                 case "Page.createIsolatedWorld":
                     let index = frames.firstIndex { $0.id == params["frameId"]?.stringValue && $0.session == session }
                     guard let index else { throw BrowserDevToolsError.protocolError(method, .object(["message": .string("No frame")])) }
-                    return .object(["executionContextId": .integer(Int64(100 + index))])
+                    let name = "\(session ?? "") \(params["worldName"]?.stringValue ?? "")"
+                    if !worlds.contains(name) { worlds.append(name) }
+                    return .object(["executionContextId": .integer(Int64(100 + worlds.firstIndex(of: name)! * 100 + index))])
                 case "DOM.resolveNode":
-                    return .object(["object": .object(["objectId": .string("field@\(frame(ofContext: params))")])])
+                    let here = frame(ofContext: params), world = worlds[context(params) / 100]
+                    let first = wrappedIn[world] ?? here
+                    wrappedIn[world] = first
+                    return .object(["object": .object(["objectId": .string(first == here ? "field@\(here)" : "stale@\(here)")])])
                 case "Runtime.evaluate":
                     guard params["contextId"] != nil else { return ScriptedCDP.value(.array([.string(url(frames[0])), .string("Sign in")])) }
                     let here = frame(ofContext: params)
@@ -2726,8 +2792,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertFalse(agentSource.contains("try? await frames(cdp, sessions: [], timeout: timeout)"),
                        "showing no longer limits itself to the tab's own process")
 
-        let vaultPane = try String(contentsOf: Self.sourceURL(for: "Platform/macOS/BrowserHost/BrowserHostPaneVault.swift"),
-                                   encoding: .utf8)
+        let vaultPane = try String(contentsOf: Self.sourceURL(for: "Vault/BrowserVaultPanel.swift"), encoding: .utf8)
         XCTAssertTrue(vaultPane.contains("isSameSiteOOPIF(session:"),
                       "pageSaid routes OOPIF events through the cross-site guard")
         XCTAssertTrue(vaultPane.contains("VaultSite.matches([site], origins: [sessionFrame.origin] + around)"),

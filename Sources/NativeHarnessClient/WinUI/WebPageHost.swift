@@ -61,8 +61,32 @@ final class WebPageHost: BrowserHostConnection {
         pages[tab]?.show(in: panel, use: use)
     }
 
+    func signIn(of tab: BrowserTabID) -> WebPageSignIn? { pages[tab]?.signIn }
+
+    func answerSignIn(_ id: Int, of tab: BrowserTabID, name: String, password: String) {
+        pages[tab]?.answerSignIn(id, name: name, password: password)
+    }
+
     func deleteProfile(_ name: String) {
-        pages.values.first { WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
+        pages.values.first { $0.core != nil && WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
+    }
+
+    func forgetZoom(of profile: String) {
+        zooms = zooms.filter { !$0.key.hasPrefix(profile + " ") }
+    }
+
+    private func remove(_ tab: BrowserTabID) {
+        guard let page = pages.removeValue(forKey: tab) else { return }
+        page.close()
+        forgetTemporary(of: page)
+    }
+
+    private func forgetTemporary(of page: WebPage) {
+        let name = WebPageRules.profileName(of: page.profile)
+        guard page.profile?.kind == .ephemeral,
+              !pages.values.contains(where: { WebPageRules.profileName(of: $0.profile) == name }) else { return }
+        choices.forget(profile: name)
+        forgetZoom(of: name)
     }
 
     func park(_ tab: BrowserTabID, from panel: WinUI.Panel) {
@@ -89,9 +113,11 @@ final class WebPageHost: BrowserHostConnection {
                 received(.cookiesImported(request: request, count: count ?? -1))
             }
         case .close(let tab), .releaseBrowser(let tab):
-            pages.removeValue(forKey: tab)?.close()
+            remove(tab)
             opening.removeAll { $0.page.tab == tab }
             if case .releaseBrowser = command { received(.browserReleased(tab: tab)) }
+        case .closeChromiumWindows(let tabs):
+            for page in pages.values where tabs?.contains(page.tab) ?? true { page.forgetSignIns() }
         case .shutdown:
             end("shutdown")
         default:
@@ -105,6 +131,11 @@ final class WebPageHost: BrowserHostConnection {
         pages[tab]?.isWatched = isWatched
     }
 
+    func tookFiles(_ dialog: Int, in tab: BrowserTabID) -> Bool? {
+        guard let page = pages[tab] else { return false }
+        return page.tookFiles(dialog)
+    }
+
     func terminate() { end("terminated") }
 
     func waitUntilExit(timeout: Duration) -> Bool { hasEnded }
@@ -116,9 +147,14 @@ final class WebPageHost: BrowserHostConnection {
         let closing = pages.values
         pages = [:]
         closing.forEach { $0.close() }
+        closing.forEach(forgetTemporary)
         parking.close()
         environment = nil
         eventHandler?(.terminated(reason: reason))
+    }
+
+    private static func words(_ error: any Swift.Error) -> String {
+        (error as? WindowsFoundation.Error).map { "\($0)" } ?? error.localizedDescription
     }
 
     static func environment(in folder: URL) async throws -> CoreWebView2Environment {
@@ -136,7 +172,7 @@ final class WebPageHost: BrowserHostConnection {
         do {
             environment = try await Self.environment(in: folder)
         } catch {
-            environmentFailure = (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
+            environmentFailure = Self.words(error)
         }
         guard !hasEnded else { return }
         let waiting = opening
@@ -182,7 +218,8 @@ final class WebPageHost: BrowserHostConnection {
             }
         } catch {
             guard pages[page.tab] === page else { return false }
-            let message = environmentFailure ?? (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
+            let message = environmentFailure ?? Self.words(error)
+            remove(page.tab)
             received(.failed(message: message, tab: page.tab))
             return false
         }
@@ -206,12 +243,12 @@ final class WebPageHost: BrowserHostConnection {
         do {
             try await page.prepare(in: environment)
         } catch {
-            pages.removeValue(forKey: tab)?.close()
+            remove(tab)
             throw error
         }
         Task { [weak self] in
             try? await Task.sleep(for: Self.cookieWriteTime)
-            self?.pages.removeValue(forKey: tab)?.close()
+            self?.remove(tab)
         }
         return page
     }
@@ -273,6 +310,14 @@ extension WebPageHost: WebPageOwner {
     func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?) {
         zooms[Self.zoomKey(address, profile)] = percent == 100 ? nil : percent
         pages.values.forEach { $0.applySiteZoom() }
+    }
+
+    func signInsChanged() {
+        guard !hasEnded else { return }
+        let asked = pages.values.compactMap { page in page.signIn.map { (tab: page.tab, id: $0.id) } }.sorted { $0.id < $1.id }
+        received(.chromiumWindow(isShown: !asked.isEmpty, titles: asked.map { _ in L10n.string("Sign in") },
+                                 kinds: asked.map { _ in BrowserChromiumWindow.Kind.signIn.rawValue },
+                                 ids: asked.map(\.id), tabs: asked.map(\.tab)))
     }
 
     func browserEnded(_ reason: String) { end(reason) }

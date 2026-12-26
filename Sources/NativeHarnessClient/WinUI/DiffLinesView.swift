@@ -247,7 +247,7 @@ final class DiffLinesView {
 
     private func measureGutter() {
         let numbers = lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) }
-        gutter = max(38, Double(String(numbers).count) * CodeFont.shared.size(7.5) + 12)
+        gutter = max(38, Double(String(numbers).count) * CodeFont.shared.height(7.5) + 12)
         head.fit(gutter)
     }
 
@@ -490,7 +490,7 @@ final class DiffLinesView {
         drawChosen(block)
     }
 
-    private static var lineHeight: Double { CodeFont.shared.size(20).rounded() }
+    private static var lineHeight: Double { CodeFont.shared.height(20).rounded() }
     private static var textTop: Double { -lineHeight / 10 }
 
     private static func words(_ string: String, tone: ConversationStyle.Tone) -> TextBlock {

@@ -13,7 +13,7 @@ struct RailActions {
     var chooseOption: @MainActor (_ id: String, _ value: String, _ apply: ComposerApplyPath) -> Void = { _, _, _ in }
     var compact: ContextUsageDetails.Compact?
     var setConnector: @MainActor (UUID, Bool) -> Void = { _, _ in }
-    var signInConnector: @MainActor (UUID) -> Void = { _ in }
+    var signInConnector: (@MainActor (UUID) -> Void)?
     var refreshConnectors: (@MainActor () async -> Void)?
     var manageConnectors: (@MainActor (_ adding: Bool) -> Void)?
     var suggestions: TaskSuggestionActions?

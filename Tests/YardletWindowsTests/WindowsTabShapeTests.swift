@@ -14,6 +14,13 @@ final class WindowsTabShapeTests: XCTestCase {
         XCTAssertEqual(points.map(\.y).min() ?? 0, 0.5, accuracy: 0.001)
     }
 
+    func testATallerTabKeepsItsFeetOnTheLine() {
+        let points = WindowTabShape.points(width: 200, height: 40)
+        XCTAssertEqual(points.first?.y, 40)
+        XCTAssertEqual(points.last?.y, 40)
+        XCTAssertEqual(points.map(\.y).min() ?? 0, 0.5, accuracy: 0.001)
+    }
+
     func testTheOutlineRunsFromLeftToRight() {
         for width in [WindowTabWidths.pinned, WindowTabWidths.shownFloor, WindowTabWidths.most, 4] {
             let across = WindowTabShape.points(width: width).map(\.x)
