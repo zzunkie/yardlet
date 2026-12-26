@@ -28,16 +28,13 @@ struct VaultWalletSection: View {
                     switchRow
                     ForEach(wallet.addresses) { address in
                         Divider()
-                        row(systemName: "house", title: address.name.isEmpty ? address.place : address.name,
-                            detail: address.name.isEmpty ? "" : address.place) {
+                        row(systemName: "house", title: address.title, detail: address.detail) {
                             editing = .address(address)
                         }
                     }
                     ForEach(wallet.cards) { card in
                         Divider()
-                        row(systemName: "creditcard", title: card.label,
-                            detail: [L10n.format("Expires %@", card.expiry), card.name].filter { !$0.isEmpty }
-                                .joined(separator: " · ")) {
+                        row(systemName: "creditcard", title: card.label, detail: card.detail) {
                             editing = .card(card)
                         }
                     }
@@ -70,7 +67,7 @@ struct VaultWalletSection: View {
             }
             Button(L10n.string("Cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.string("They are deleted from this Mac's keychain."))
+            Text(HostWords.walletDeletion)
         }
         .sheet(item: $editing) { editing in
             switch editing {
@@ -177,42 +174,38 @@ private func walletLabel(_ text: String) -> some View {
 
 struct VaultAddressSheet: View {
     @ObservedObject var vault: VaultCenter
-    private let original: VaultAddress?
     private let onDone: () -> Void
-    @State private var address: VaultAddress
+    @State private var draft: VaultAddressDraft
     @State private var failure: String?
     @FocusState private var isNameFocused: Bool
 
     init(vault: VaultCenter, address: VaultAddress?, onDone: @escaping () -> Void) {
         self.vault = vault
-        original = address
         self.onDone = onDone
-        _address = State(initialValue: address ?? VaultAddress())
+        _draft = State(initialValue: VaultAddressDraft(address))
     }
 
     var body: some View {
-        VaultWalletSheetFrame(title: original == nil ? L10n.string("New address") : L10n.string("Address"),
-                              canDelete: original != nil,
-                              canSave: !address.street.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        VaultWalletSheetFrame(title: draft.title, canDelete: draft.original != nil, canSave: draft.canSave,
                               failure: failure, onDelete: delete, onCancel: onDone, onSave: save) {
             GridRow {
                 walletLabel(L10n.string("Name"))
-                TextField(L10n.string("Name"), text: $address.name)
+                TextField(L10n.string("Name"), text: $draft.address.name)
                     .focused($isNameFocused)
                     .modalInitialFocus($isNameFocused)
             }
-            row(L10n.string("Organization"), $address.organization)
+            row(L10n.string("Organization"), $draft.address.organization)
             GridRow {
                 walletLabel(L10n.string("Street"))
-                TextField(L10n.string("Street"), text: $address.street, axis: .vertical).lineLimit(2...4)
+                TextField(L10n.string("Street"), text: $draft.address.street, axis: .vertical).lineLimit(2...4)
                     .wrapsBetweenWords()
             }
-            row(L10n.string("City"), $address.city)
-            row(L10n.string("State or province"), $address.region)
-            row(L10n.string("Postal code"), $address.postalCode)
-            row(L10n.string("Country"), $address.country)
-            row(L10n.string("Phone"), $address.phone)
-            row(L10n.string("Email"), $address.email)
+            row(L10n.string("City"), $draft.address.city)
+            row(L10n.string("State or province"), $draft.address.region)
+            row(L10n.string("Postal code"), $draft.address.postalCode)
+            row(L10n.string("Country"), $draft.address.country)
+            row(L10n.string("Phone"), $draft.address.phone)
+            row(L10n.string("Email"), $draft.address.email)
         }
     }
 
@@ -225,7 +218,7 @@ struct VaultAddressSheet: View {
 
     private func save() async {
         do {
-            try await vault.saveAddress(address)
+            try await draft.save(in: vault)
             onDone()
         } catch {
             failure = error.localizedDescription
@@ -234,7 +227,7 @@ struct VaultAddressSheet: View {
 
     private func delete() async {
         do {
-            try await vault.deleteWalletEntry(address.id)
+            try await vault.deleteWalletEntry(draft.address.id)
             onDone()
         } catch {
             failure = error.localizedDescription
@@ -244,70 +237,51 @@ struct VaultAddressSheet: View {
 
 struct VaultCardSheet: View {
     @ObservedObject var vault: VaultCenter
-    private let original: VaultCard?
     private let onDone: () -> Void
-    @State private var name: String
-    @State private var number = ""
-    @State private var month: String
-    @State private var year: String
-    @State private var nickname: String
+    @State private var draft: VaultCardDraft
     @State private var failure: String?
     @FocusState private var isNameFocused: Bool
 
     init(vault: VaultCenter, card: VaultCard?, onDone: @escaping () -> Void) {
         self.vault = vault
-        original = card
         self.onDone = onDone
-        _name = State(initialValue: card?.name ?? "")
-        _month = State(initialValue: card.map { String(format: "%02d", $0.expiryMonth) } ?? "")
-        _year = State(initialValue: card.map { String($0.expiryYear) } ?? "")
-        _nickname = State(initialValue: card?.nickname ?? "")
-    }
-
-    private var card: VaultCard? {
-        let digits = number.isEmpty ? original?.number ?? "" : VaultCard.digits(number)
-        guard VaultCard.isCardNumber(digits), let month = Int(month), (1...12).contains(month),
-              let year = Int(year), (0...2099).contains(year) else { return nil }
-        var card = VaultCard(name: name.trimmingCharacters(in: .whitespaces), number: digits, expiryMonth: month,
-                             expiryYear: year, nickname: nickname.trimmingCharacters(in: .whitespaces))
-        card.id = original?.id ?? card.id
-        return card
+        _draft = State(initialValue: VaultCardDraft(card))
     }
 
     var body: some View {
-        VaultWalletSheetFrame(title: original?.label ?? L10n.string("New card"), canDelete: original != nil,
-                              canSave: card != nil, failure: failure, onDelete: delete, onCancel: onDone, onSave: save) {
+        VaultWalletSheetFrame(title: draft.title, canDelete: draft.original != nil, canSave: draft.card != nil,
+                              failure: failure, onDelete: delete, onCancel: onDone, onSave: save) {
             GridRow {
                 walletLabel(L10n.string("Name on card"))
-                TextField(L10n.string("Name on card"), text: $name)
+                TextField(L10n.string("Name on card"), text: $draft.name)
                     .focused($isNameFocused)
                     .modalInitialFocus($isNameFocused)
             }
             GridRow {
                 walletLabel(L10n.string("Card number"))
-                SecureField(L10n.string("Card number"), text: $number,
-                            prompt: original.map { _ in Text(L10n.string("Unchanged")) })
-                    .foregroundColor(!number.isEmpty && !VaultCard.isCardNumber(number) ? .red : nil)
+                SecureField(L10n.string("Card number"), text: $draft.number,
+                            prompt: draft.original.map { _ in Text(L10n.string("Unchanged")) })
+                    .foregroundColor(draft.isNumberWrong ? .red : nil)
             }
             GridRow {
                 walletLabel(L10n.string("Expires"))
                 HStack(spacing: 6) {
-                    TextField(L10n.string("Month"), text: $month, prompt: Text(verbatim: "MM")).frame(width: 56)
+                    TextField(L10n.string("Month"), text: $draft.month, prompt: Text(verbatim: "MM")).frame(width: 56)
                     Text(verbatim: "/").foregroundStyle(.secondary)
-                    TextField(L10n.string("Year"), text: $year, prompt: Text(verbatim: "YYYY")).frame(width: 72)
+                    TextField(L10n.string("Year"), text: $draft.year, prompt: Text(verbatim: "YYYY")).frame(width: 72)
                 }
             }
             GridRow {
                 walletLabel(L10n.string("Nickname"))
-                TextField(L10n.string("Nickname"), text: $nickname)
+                TextField(L10n.string("Nickname"), text: $draft.nickname)
             }
         }
     }
 
     private func save() async {
-        guard let card else { return }
+        guard draft.card != nil else { return }
         do {
-            try await vault.saveCard(card)
+            try await draft.save(in: vault)
             onDone()
         } catch {
             failure = error.localizedDescription
@@ -315,7 +289,7 @@ struct VaultCardSheet: View {
     }
 
     private func delete() async {
-        guard let original else { return }
+        guard let original = draft.original else { return }
         do {
             try await vault.deleteWalletEntry(original.id)
             onDone()

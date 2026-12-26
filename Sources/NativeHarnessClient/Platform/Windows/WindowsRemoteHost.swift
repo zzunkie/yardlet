@@ -115,7 +115,11 @@ extension RemoteControlService {
                 model: model, makePreview: WindowsImagePreviews.make,
                 browser: RemoteTabBridge.Environment(
                     client: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil }, usesMacEditingCommands: true,
-                    commandClick: .control)),
+                    commandClick: .control,
+                    marksTypedSecrets: {
+                        guard let vault = WindowsAgentToolService.shared.vault else { return false }
+                        return vault.isAllowedBuild && (vault.isEnabled || vault.isWalletEnabled)
+                    })),
             deviceStore: RemoteDeviceStore(fileURL: folder.appending(path: "devices.json")),
             audit: RemoteAuditLog(fileURL: folder.appending(path: "audit.log")),
             identityStore: identityStore,

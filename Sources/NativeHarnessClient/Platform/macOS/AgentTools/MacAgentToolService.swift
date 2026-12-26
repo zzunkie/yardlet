@@ -89,7 +89,7 @@ final class MacAgentToolService: NativeSurfaceResource {
         let tools = BrowserAgentTools(usesMacEditingCommands: true, tabs: tabs)
         tools.setupsPictured = { image in
             await Task.detached(priority: .userInitiated) {
-                VaultQRCodeReader.setups(in: VaultQRCodeReader.messages(in: image)).setups
+                OneTimeCodeSetup.setups(in: VaultQRCodeReader.messages(in: image)).setups
             }.value
         }
         tools.marksPicture = { image, format, marks, width in

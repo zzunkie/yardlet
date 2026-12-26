@@ -282,7 +282,7 @@ extension BrowserHostCommand {
              .permissionResult(let tab, _, _), .cancelDownload(let tab, _), .refuseDownloads(let tab, _),
              .devTools(let tab, _), .showDevTools(let tab, _, _), .prepareDemotion(let tab, _, _), .discard(let tab, _),
              .requestClose(let tab), .allowExternalApp(let tab, _, _), .drivenByAgent(let tab, _),
-             .fileDialogResult(let tab, _, _):
+             .fileDialogResult(let tab, _, _), .guardFilledValues(let tab, _):
             tab
         default:
             nil

@@ -122,6 +122,51 @@ in-memory one), so another store could sit under the same protocol.
   they need a `keychain-access-groups` entitlement and a provisioning profile on the app itself. "Every time" is an
   app-side gate that confirms the person with LocalAuthentication before reading.
 
+### 4.4 On Windows
+
+Windows has no store that opens only to one program: what is sealed for the user's account (DPAPI, the Credential
+Manager) opens to every program of that user, an agent's shell included. The secrets are therefore sealed with a key that
+only the person can bring back.
+
+- Each secret is a file in `~/.yardlet/vault/`, sealed with AES-GCM under one random key and bound to its own name, so one
+  item's file cannot stand in for another's. `key.json` holds that key, sealed with a second key derived (HKDF-SHA256) from
+  the answer of a Windows Hello key to a random challenge. Without the person's PIN, face or finger there is no answer.
+- **Opening:** the first use after Yardlet starts asks for Windows Hello once. The vault then stays open until Yardlet
+  quits, so "Always" works while the person is away. An agent's fill that finds the vault closed notifies the person and
+  waits up to two minutes.
+- While the vault is open, the key is kept encrypted for this process (`CryptProtectMemory`) and is put together only for
+  the moment it is used.
+- The question for that key belongs to the Yardlet window in front, or else to the main window, from Windows 11 24H2 on
+  (`RequestCreateForWindowAsync` and `RequestSignForWindowAsync`, called by hand in `WindowsHelloWindow` since the
+  projection doesn't have them). Earlier Windows takes no window for it, so there it may open behind Yardlet.
+- "Every time" and showing a saved password ask with Windows Hello's own question (`UserConsentVerifier`), which names the
+  reason. It belongs to the Yardlet window in front, or else to the main window. Yardlet lets it come to the front only
+  while Yardlet is there itself. "While unlocked" ends when the PC locks or sleeps. Two such questions come one after the
+  other. When the vault is still closed and the person shows, copies or exports something, opening it is the answer to
+  that too; an agent's "Every time" asks both, since only its own question names what will be filled.
+- Where Windows Hello isn't set up, the vault stays off and Settings says so. The Passwords page asks again when it is
+  shown and when the person comes back to it.
+- Setting Windows Hello up again (a new PIN after a reset) makes a new key: the saved passwords can't be opened any more,
+  and Settings says that they have to be deleted. An encrypted backup is the way back. Once no sign-in is left, the next
+  thing that is saved starts over with a new key. Yardlet notices it at its next start: what is saved between the reset
+  and then goes with the rest.
+- The addresses and cards are one more sealed file, `wallet.sealed`, under the same key: "Delete all passwords…" leaves it
+  (section 18.2), except when Windows Hello was set up again: then nothing can open it any more, and it goes too.
+- A copied password is left out of the clipboard's history and of its sync, and is cleared after 90 seconds. Agents' keys
+  that paste are refused while the clipboard holds one.
+- **In the browser panel:** the key button, the picker and the bars follow section 8.3 on both systems; their rules live in
+  `BrowserVaultPanel`, and each app draws them. While the vault is closed, nothing a page does asks for Windows Hello: the
+  save bar comes without a comparison with the saved password, and the question comes when the person presses a button. A
+  bar whose question was refused stays. Saved passkeys don't sign in on Windows yet.
+- Importing, exporting and backing up (section 8.1) work as on the Mac, after Windows Hello. A CSV or a backup is written
+  with an access list that names the person's account alone, next to where it was asked for and then renamed into place, so
+  no part of it is left in a temporary folder. The window stays out of screenshots and screen sharing while a recovery key
+  is shown or typed. The export's warning comes before the save dialog, which has no room for it.
+- Windows has no QR reader for programs, so Yardlet reads the pictures of "Import QR Code…" itself (`QRCodeReader`).
+- "Import from Another Browser…" is there too. It brings cookies from Firefox alone (`docs/BROWSER_SESSION_ISOLATION.md`).
+- What this does not stop: a program of the same user that reads the memory of the running app, or that takes Yardlet's
+  place and asks for Windows Hello itself.
+
 ## 5. Paths that keep values away from the model
 
 ### 5.1 Tools
@@ -525,7 +570,7 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
   `signInFocus` from an iframe in another process also reaches the panel; the chain is still refused for cross-site
   OOPIFs. A new-password field (strong-password bar) and a one-time code field (code bar) never send `signInFocus`,
   so the bars do not compete at the same field. See `BrowserVaultSignInOffer` and
-  `BrowserHostPaneController.signInFieldFocused` in `BrowserHostPaneVault.swift`, and the watch's `signInFocus`
+  `BrowserVaultPanel.signInFieldFocused` in `BrowserVaultPanelFill.swift`, and the watch's `signInFocus`
   event in `BrowserAgentVault.swift` (`VaultPageScripts.watchScript`'s `focusin` handler).
 
 ### 8.4 When it is used
@@ -1071,6 +1116,12 @@ filled-document rules of section 5.3.
   the agent's scripts and screenshots are refused there and its snapshot leaves out the filled fields (section 5.3). A
   card number, expiry or code the person types in closes the page to the agent's scripts the same way, as a typed
   password does.
+- **On Windows** they are locked with the passwords until Windows Hello opens the vault once (section 4.4), and a page
+  never causes that question: focusing a field shows "Saved addresses and cards are locked" with Unlock, and Settings has
+  the same row. A card a form sent while they are locked is offered for saving and compared with the saved ones once the
+  person accepts; an address isn't offered then, since most sent addresses are already saved. Filling a card asks with
+  Windows Hello every time, naming the card, also right after Unlock. When Windows Hello was set up again, Settings says
+  that the addresses and cards can't be opened, and saves nothing over them until they are deleted.
 
 ### 18.3 Rules shared with the vault
 

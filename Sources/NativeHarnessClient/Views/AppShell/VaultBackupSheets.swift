@@ -25,7 +25,7 @@ struct VaultRecoveryKeySheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(L10n.string("Recovery key"))
-                Text(summary)
+                Text(export.summary)
                     .font(SettingsMetrics.detailFont)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -53,14 +53,6 @@ struct VaultRecoveryKeySheet: View {
         .background(ParityTheme.canvas)
         .background(ScreenCaptureExclusion())
         .modalKeyboardScope(dismiss: onDone)
-    }
-
-    private var summary: String {
-        var lines = [L10n.format("Backed up %lld items. Passkeys stay on this Mac.", Int64(export.count))]
-        if export.unreadable > 0 {
-            lines.append(L10n.format("%lld could not be read and were left out.", Int64(export.unreadable)))
-        }
-        return lines.joined(separator: " ")
     }
 }
 

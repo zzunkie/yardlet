@@ -1306,6 +1306,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "エージェントが読み取る内容から、API キー、トークン、秘密鍵のような値を隠します。オフにすると、それらはタスクの履歴にも残ります。";
 "turn off hiding keys and tokens from agents" = "エージェントからキーとトークンを隠す機能をオフにする";
 "Always on in a build that is not team-signed." = "チーム署名のないビルドでは常にオンになります。";
+"Always on until Windows Hello is set up." = "Windows Hello を設定するまでは常にオンになります。";
 "Web content" = "Web コンテンツ";
 "Download finished" = "ダウンロード完了";
 "Chromium could not start: %@" = "Chromium を起動できませんでした: %@";
@@ -2977,11 +2978,15 @@
 "Passwords" = "パスワード";
 "Password manager for agents" = "エージェント用パスワードマネージャ";
 "Available in team-signed builds of Yardlet." = "チーム署名された Yardlet ビルドで利用できます。";
+"Set up Windows Hello in Windows' settings to save passwords." = "パスワードを保存するには、Windows の設定で Windows Hello を設定してください。";
 "Import File…" = "ファイルを読み込む…";
 "Add sign-in" = "サインイン情報を追加";
 "Imported %lld sign-ins." = "%lld 件のサインイン情報を読み込みました。";
 "Encrypted Backup…" = "暗号化バックアップ…";
 "CSV for Another Password Manager…" = "他のパスワードマネージャ用 CSV…";
+"Yardlet couldn't write the file: %@" = "ファイルを保存できませんでした: %@";
+"Back up passwords to an encrypted file" = "パスワードを暗号化ファイルにバックアップする";
+"Export passwords to a CSV file" = "パスワードを CSV ファイルに書き出す";
 "export all saved passwords to a file" = "保存済みのパスワードをすべてファイルに書き出す";
 "Yardlet Passwords.csv" = "Yardlet パスワード.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "パスキーは含まれません。ファイルを開ける人は誰でも、中のパスワードを読むことができます。";
@@ -2996,11 +3001,13 @@
 "Imported %lld items from the backup." = "バックアップから %lld 件の項目を読み込みました。";
 "%lld addresses and cards were added." = "%lld 件の住所とカードを追加しました。";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "パスキーは作成した Mac にのみ残ります。次の各サイトで新しい Yardlet パスキーを作成してください:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "パスキーは作成したコンピュータにのみ残ります。次の各サイトで新しい Yardlet パスキーを作成してください:";
 "Save the recovery key" = "復旧キーを保存";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "バックアップはこのキーでのみ開けます。Yardlet はこのキーを保管しません。今すぐ、バックアップファイルとは別の場所に保存してください。";
 "Recovery key" = "復旧キー";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "コピーしました。90秒後にクリップボードから消去されます。";
 "Backed up %lld items. Passkeys stay on this Mac." = "%lld 件の項目をバックアップしました。パスキーはこの Mac に残ります。";
+"Backed up %lld items. Passkeys stay on this PC." = "%lld 件の項目をバックアップしました。パスキーはこの PC に残ります。";
 "%lld could not be read and were left out." = "%lld 件は読み取れなかったため除外されました。";
 "Import “%@”" = "「%@」を読み込む";
 "Enter the recovery key Yardlet showed when it made this backup." = "このバックアップの作成時に Yardlet が表示した復旧キーを入力してください。";
@@ -3009,10 +3016,12 @@
 "This recovery key does not open the backup." = "この復旧キーではバックアップを開けません。";
 "Yardlet could not make a recovery key. Try again." = "Yardlet は復旧キーを作成できませんでした。もう一度お試しください。";
 "Move the file to the Trash" = "ファイルをゴミ箱に入れる";
+"Move the file to the Recycle Bin" = "ファイルをごみ箱に入れる";
 "Keep" = "残す";
 "Delete all passwords…" = "すべてのパスワードを削除…";
 "Delete all saved passwords?" = "保存されているすべてのパスワードを削除しますか？";
 "Every saved sign-in and its history is deleted from this Mac." = "保存済みのすべてのサインイン情報とその履歴がこの Mac から削除されます。";
+"Every saved sign-in and its history is deleted from this PC." = "保存済みのすべてのサインイン情報とその履歴がこの PC から削除されます。";
 "Delete All" = "すべて削除";
 "Remove Yardlet's passkey on these sites too" = "これらのサイトにある Yardlet のパスキーも削除";
 "New sign-in" = "新規サインイン";
@@ -3023,6 +3032,8 @@
 "show the saved password" = "保存済みのパスワードを表示";
 "Add Secret Field" = "シークレットフィールドを追加";
 "Field name" = "フィールド名";
+"Separate sites with commas, such as example.com, mail.example.com." = "サイトは example.com, mail.example.com のようにカンマで区切ってください。";
+"Secret field" = "シークレットフィールド";
 "show a saved secret field" = "保存済みのシークレットフィールドを表示";
 "Two-factor setup key" = "2要素認証のセットアップキー";
 "Setup key or otpauth:// address" = "セットアップキーまたは otpauth:// アドレス";
@@ -3040,6 +3051,10 @@
 "Refused" = "拒否";
 "Delete “%@”?" = "「%@」を削除しますか？";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet はこのサインイン情報を Keychain から読み取れませんでした。";
+"Yardlet could not read this saved password." = "保存済みのこのパスワードを読み取れませんでした。";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello が再設定されたため、保存済みのパスワードを開けません。すべてのパスワードを削除して、最初からやり直してください。";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello で確認できなかったため、パスワードはロックされたままです。";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "このサインイン情報を開けませんでした。もう一度試して、Windows Hello で確認してください。";
 "Update" = "更新";
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet のパスワードマネージャがエージェントの代わりにサインイン情報を入力しました";
 "Fill a saved sign-in" = "保存済みのサインイン情報を入力";
@@ -3054,6 +3069,7 @@
 "The next passkey this site makes is saved in the password manager." = "このサイトで次に作成されるパスキーはパスワードマネージャに保存されます。";
 "Saved the passkey in “%@”." = "パスキーを「%@」に保存しました。";
 "No passkey was made, so none was saved." = "パスキーが作成されなかったため、保存されませんでした。";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Windows では、保存したパスキーでのサインインにまだ対応していません。";
 "Passkeys can be made only on https sites." = "パスキーは https サイトでのみ作成できます。";
 "The browser did not make an authenticator for the passkey." = "ブラウザがパスキー用の認証器を作成できませんでした。";
 "The browser did not hand over the new passkey." = "ブラウザが新しいパスキーを引き渡せませんでした。";
@@ -3124,6 +3140,11 @@
 "Other passwords" = "その他のパスワード";
 "No matching passwords" = "一致するパスワードがありません";
 "No saved passwords" = "保存済みのパスワードはありません";
+"Saved passwords are locked" = "保存したパスワードはロックされています";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello が再設定されたため、保存済みの住所とカードを開けません。すべて削除して、最初からやり直してください。";
+"Saved addresses and cards are locked" = "保存した住所とカードはロックされています";
+"Unlock" = "ロックを解除";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet の起動後に Windows Hello で一度開くと、Yardlet を終了するまで開いたままです。";
 "No site" = "サイトなし";
 "Passwords for %@" = "%@ のパスワード";
 "Two-factor codes for %@" = "%@ の2要素認証コード";
@@ -3720,6 +3741,7 @@
 "Add Card…" = "カードを追加…";
 "Delete all saved addresses and cards?" = "保存されているすべての住所とカードを削除しますか？";
 "They are deleted from this Mac's keychain." = "この Mac の Keychain から削除されます。";
+"They are deleted from this PC." = "この PC から削除されます。";
 "New address" = "新規住所";
 "Address" = "住所";
 "Organization" = "組織";
@@ -3733,6 +3755,7 @@
 "New card" = "新規カード";
 "Name on card" = "カード名義";
 "Card number" = "カード番号";
+"This isn't a card number." = "カード番号ではありません。";
 "Expires" = "有効期限";
 "Month" = "月";
 "Year" = "年";

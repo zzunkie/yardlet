@@ -3,18 +3,9 @@ import SwiftUI
 
 struct VaultItemSheet: View {
     let vault: VaultCenter
-    private let original: VaultItem?
     private let onDone: () -> Void
     private let uses: [VaultUse]
-    @State private var name: String
-    @State private var sitesText: String
-    @State private var username: String
-    @State private var formFields: [VaultFormField]
-    @State private var password = ""
-    @State private var secretFields: [SecretFieldRow] = []
-    @State private var originalFieldNames: [VaultFormField] = []
-    @State private var setupKey = ""
-    @State private var policy: VaultItem.Policy
+    @State private var draft: VaultItemDraft
     @State private var showsPassword = false
     @State private var confirmsDeleting = false
     @State private var deletedPasskeySites: [String] = []
@@ -22,25 +13,20 @@ struct VaultItemSheet: View {
     @State private var submitting = false
     private enum SecretLoad { case loading, ready, failed }
     @State private var secretLoad: SecretLoad
-    @State private var savedCode: OneTimeCodeSecret?
-    @State private var removesCode = false
-    @State private var previousCount = 0
     @State private var previousPasswords: [VaultPreviousPassword]?
     @FocusState private var isNameFocused: Bool
 
     init(vault: VaultCenter, item: VaultItem?, draftSites: [String] = [], draftUsername: String = "",
          onDone: @escaping () -> Void) {
         self.vault = vault
-        original = item
         _secretLoad = State(initialValue: item == nil ? .ready : .loading)
         self.onDone = onDone
         uses = item.map { vault.uses(of: $0.id, limit: 20) } ?? []
-        _name = State(initialValue: item?.name ?? draftSites.first ?? "")
-        _sitesText = State(initialValue: (item?.sites ?? draftSites).joined(separator: ", "))
-        _username = State(initialValue: item?.username ?? draftUsername)
-        _formFields = State(initialValue: item?.fields ?? [])
-        _policy = State(initialValue: item?.policy ?? .always)
+        _draft = State(initialValue: VaultItemDraft(item, sites: draftSites, username: draftUsername))
     }
+
+    private var original: VaultItem? { draft.original }
+    private var sites: [String]? { draft.sites(suffixes: vault.suffixes) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,19 +55,16 @@ struct VaultItemSheet: View {
             guard !Task.isCancelled else { return }
             guard let secret = loaded else {
                 secretLoad = .failed
-                failure = L10n.string("Yardlet could not read this sign-in from the keychain.")
+                failure = HostWords.passwordUnreadable
                 return
             }
+            draft.read(secret)
             secretLoad = .ready
-            savedCode = secret.oneTimeCode
-            previousCount = secret.previousPasswords?.count ?? 0
-            secretFields = (secret.fields ?? []).enumerated().map { SecretFieldRow(saved: $0.offset, field: $0.element) }
-            originalFieldNames = secretFields.map(\.field)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSMenu.didSendActionNotification)) { note in
             let action = (note.userInfo?["MenuItem"] as? NSMenuItem)?.action
             guard action == #selector(NSText.copy(_:)) || action == #selector(NSText.cut(_:)) else { return }
-            VaultClipboard.conceal(ifPartOf: [password, setupKey] + secretFields.map(\.field.value)
+            VaultClipboard.conceal(ifPartOf: [draft.password, draft.setupKey] + draft.secretFields.map(\.field.value)
                 + (previousPasswords ?? []).map(\.password))
         }
         .alert(L10n.format("Delete “%@”?", original?.name ?? ""), isPresented: $confirmsDeleting) {
@@ -105,13 +88,13 @@ struct VaultItemSheet: View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             GridRow {
                 label(L10n.string("Name"))
-                TextField(L10n.string("Name"), text: $name)
+                TextField(L10n.string("Name"), text: $draft.name)
                     .focused($isNameFocused)
                     .modalInitialFocus(secretLoad == .ready ? $isNameFocused : nil)
             }
             GridRow {
                 label(L10n.string("Sites"))
-                TextField(L10n.string("Sites"), text: $sitesText, prompt: Text(verbatim: "example.com"))
+                TextField(L10n.string("Sites"), text: $draft.sitesText, prompt: Text(verbatim: "example.com"))
                     .foregroundColor(sites == nil ? .red : nil)
                     .overlay {
                         if sites == nil {
@@ -121,15 +104,15 @@ struct VaultItemSheet: View {
             }
             GridRow {
                 label(L10n.string("Username"))
-                TextField(L10n.string("Username"), text: $username)
+                TextField(L10n.string("Username"), text: $draft.username)
             }
-            ForEach(formFields.indices, id: \.self) { index in
+            ForEach(draft.formFields.indices, id: \.self) { index in
                 GridRow {
-                    label(formFields[index].title)
+                    label(draft.formFields[index].title)
                         .lineLimit(2)
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 150, alignment: .trailing)
-                    TextField(formFields[index].title, text: $formFields[index].value)
+                    TextField(draft.formFields[index].title, text: $draft.formFields[index].value)
                 }
             }
             GridRow {
@@ -137,9 +120,9 @@ struct VaultItemSheet: View {
                 HStack(spacing: 6) {
                     Group {
                         if showsPassword {
-                            TextField(L10n.string("Password"), text: $password, prompt: unchangedPrompt(original?.hasPassword))
+                            TextField(L10n.string("Password"), text: $draft.password, prompt: unchangedPrompt(original?.hasPassword))
                         } else {
-                            SecureField(L10n.string("Password"), text: $password, prompt: unchangedPrompt(original?.hasPassword))
+                            SecureField(L10n.string("Password"), text: $draft.password, prompt: unchangedPrompt(original?.hasPassword))
                         }
                     }
                     if original?.hasPassword == true {
@@ -147,11 +130,11 @@ struct VaultItemSheet: View {
                                action: togglePassword)
                     }
                     rowButton("plus", L10n.string("Add Secret Field")) {
-                        secretFields.append(SecretFieldRow(saved: nil, field: VaultFormField(id: "", name: "", label: "", value: "")))
+                        draft.secretFields.append(VaultItemDraft.SecretField(saved: nil))
                     }
                 }
             }
-            ForEach($secretFields) { $row in
+            ForEach($draft.secretFields) { $row in
                 GridRow {
                     if row.saved == nil {
                         TextField(L10n.string("Field name"), text: $row.field.label, prompt: Text(L10n.string("Field name")))
@@ -176,12 +159,12 @@ struct VaultItemSheet: View {
                             Button(row.shows ? L10n.string("Hide") : L10n.string("Show a saved password")) { toggle(row.id) }
                         }
                         rowButton("minus", L10n.string("Remove")) {
-                            secretFields.removeAll { $0.id == row.id }
+                            draft.secretFields.removeAll { $0.id == row.id }
                         }
                     }
                 }
             }
-            if previousCount > 0 {
+            if draft.previousCount > 0 {
                 GridRow {
                     label(L10n.string("Previous passwords"))
                     previousPasswordsView
@@ -189,31 +172,31 @@ struct VaultItemSheet: View {
             }
             GridRow {
                 label(L10n.string("Two-factor setup key"))
-                TextField(L10n.string("Two-factor setup key"), text: $setupKey,
-                          prompt: unchangedPrompt(original?.hasOneTimeCode == true && !removesCode)
+                TextField(L10n.string("Two-factor setup key"), text: $draft.setupKey,
+                          prompt: unchangedPrompt(original?.hasOneTimeCode == true && !draft.removesCode)
                             ?? Text(L10n.string("Setup key or otpauth:// address")))
-                    .foregroundColor(oneTimeCode == nil ? .red : nil)
+                    .foregroundColor(draft.oneTimeCode == nil ? .red : nil)
             }
-            if let savedCode, setupKey.isEmpty {
+            if let savedCode = draft.savedCode, draft.setupKey.isEmpty {
                 GridRow {
                     label(L10n.string("Code"))
                     HStack(spacing: 10) {
-                        if removesCode {
-                            Text(holdsMoreThanCode ? L10n.string("Removed when you save")
+                        if draft.removesCode {
+                            Text(draft.holdsMoreThanCode ? L10n.string("Removed when you save")
                                  : L10n.string("This item has only its code. Delete it instead."))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                            Button(L10n.string("Undo")) { removesCode = false }
+                            Button(L10n.string("Undo")) { draft.removesCode = false }
                         } else {
                             VaultLiveCode(vault: vault, secret: savedCode)
-                            Button(L10n.string("Remove")) { removesCode = true }
+                            Button(L10n.string("Remove")) { draft.removesCode = true }
                         }
                     }
                 }
             }
             GridRow {
                 label(L10n.string("Agent use"))
-                Picker(L10n.string("Agent use"), selection: $policy) {
+                Picker(L10n.string("Agent use"), selection: $draft.policy) {
                     ForEach(VaultItem.Policy.allCases, id: \.self) { policy in
                         Text(policy.title).tag(policy)
                     }
@@ -255,7 +238,7 @@ struct VaultItemSheet: View {
             }
         } else {
             HStack(spacing: 6) {
-                Text(L10n.format("%lld kept", Int64(previousCount)))
+                Text(L10n.format("%lld kept", Int64(draft.previousCount)))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Button(L10n.string("Show a saved password"), action: showPreviousPasswords)
@@ -339,43 +322,10 @@ struct VaultItemSheet: View {
             Button(L10n.string("Cancel"), action: onDone)
             Button(L10n.string("Save"), action: { submit(save) })
                 .modalConfirm()
-                .disabled(secretLoad != .ready || !canSave)
+                .disabled(secretLoad != .ready || !draft.canSave(suffixes: vault.suffixes))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-    }
-
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var sites: [String]? {
-        let suffixes = vault.suffixes
-        var sites: [String] = []
-        for part in sitesText.split(separator: ",") {
-            let text = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { continue }
-            guard let site = VaultSite.normalize(text, suffixes: suffixes) else { return nil }
-            if !sites.contains(site) { sites.append(site) }
-        }
-        return sites
-    }
-
-    private var oneTimeCode: OneTimeCodeSecret?? {
-        let text = setupKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return .some(nil) }
-        return OneTimeCodeSecret(setupText: text).map { .some($0) }
-    }
-
-    private var holdsMoreThanCode: Bool {
-        !password.isEmpty || original?.hasPassword == true || original?.hasPasskey == true
-    }
-
-    private var canSave: Bool {
-        guard !trimmedName.isEmpty, let sites, let code = oneTimeCode else { return false }
-        guard !secretFields.contains(where: { $0.saved == nil && !$0.field.value.isEmpty
-            && $0.field.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return false }
-        let keepsCode = code != nil || (original?.hasOneTimeCode == true && !removesCode)
-        guard keepsCode || !removesCode || holdsMoreThanCode else { return false }
-        return !sites.isEmpty || keepsCode
     }
 
     private func togglePassword() {
@@ -386,43 +336,27 @@ struct VaultItemSheet: View {
         guard let id = original?.id else { return }
         Task { @MainActor in
             guard await vault.confirmPerson(L10n.string("show the saved password")) else { return }
-            if let saved = await vault.secret(of: id)?.password, password.isEmpty { password = saved }
+            if let saved = await vault.secret(of: id)?.password, draft.password.isEmpty { draft.password = saved }
             showsPassword = true
         }
     }
 
     private func toggle(_ row: UUID) {
-        guard let index = secretFields.firstIndex(where: { $0.id == row }) else { return }
-        if secretFields[index].shows {
-            secretFields[index].shows = false
+        guard let index = draft.secretFields.firstIndex(where: { $0.id == row }) else { return }
+        if draft.secretFields[index].shows {
+            draft.secretFields[index].shows = false
             return
         }
-        guard let id = original?.id, let saved = secretFields[index].saved else { return }
+        guard let id = original?.id, let saved = draft.secretFields[index].saved else { return }
         Task { @MainActor in
             guard await vault.confirmPerson(L10n.string("show a saved secret field")),
                   let fields = await vault.secret(of: id)?.fields,
-                  let index = secretFields.firstIndex(where: { $0.id == row }) else { return }
-            if secretFields[index].field.value.isEmpty, fields.indices.contains(saved) {
-                secretFields[index].field.value = fields[saved].value
+                  let index = draft.secretFields.firstIndex(where: { $0.id == row }) else { return }
+            if draft.secretFields[index].field.value.isEmpty, fields.indices.contains(saved) {
+                draft.secretFields[index].field.value = fields[saved].value
             }
-            secretFields[index].shows = true
+            draft.secretFields[index].shows = true
         }
-    }
-
-    private func keptSecretFields(from saved: [VaultFormField]) -> [VaultFormField]? {
-        let kept = secretFields.compactMap { row -> VaultFormField? in
-            let value = row.field.value
-            if let index = row.saved, saved.indices.contains(index) {
-                guard !value.isEmpty else { return saved[index] }
-                var field = saved[index]
-                field.value = value
-                return field
-            }
-            let name = row.field.label.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty, !value.isEmpty else { return nil }
-            return VaultFormField(id: name, name: name, label: name, value: value)
-        }
-        return kept.isEmpty ? nil : kept
     }
 
     private func showPreviousPasswords() {
@@ -443,49 +377,9 @@ struct VaultItemSheet: View {
     }
 
     private func save() async {
-        guard secretLoad == .ready, canSave, let sites, let code = oneTimeCode else { return }
-        await vault.beginChange()
-        defer { vault.endChange() }
-        var item = original ?? VaultItem(name: trimmedName, sites: sites, username: "", policy: .always)
-        var secret = VaultSecret()
-        if var original {
-            guard let current = vault.items.first(where: { $0.id == original.id }),
-                  let saved = await vault.secret(of: original.id) else {
-                failure = L10n.string("Yardlet could not read this sign-in from the keychain.")
-                return
-            }
-            original.lastUsedAt = current.lastUsedAt
-            let fieldNames = (saved.fields ?? []).map { field in
-                var name = field
-                name.value = ""
-                return name
-            }
-            guard current == original, fieldNames == originalFieldNames else {
-                failure = L10n.string("Nothing was changed.")
-                return
-            }
-            item = current
-            secret = saved
-        }
-        if !password.isEmpty { secret.password = password }
-        secret.fields = keptSecretFields(from: secret.fields ?? [])
-        if let code {
-            secret.oneTimeCode = code
-        } else if removesCode {
-            secret.oneTimeCode = nil
-        }
-        item.name = trimmedName
-        item.sites = sites
-        item.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        let kept = formFields.map { field in
-            var field = field
-            field.value = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
-            return field
-        }.filter { !$0.value.isEmpty }
-        item.fields = kept.isEmpty ? nil : kept
-        item.policy = policy
+        guard secretLoad == .ready, draft.canSave(suffixes: vault.suffixes) else { return }
         do {
-            try await vault.saveItem(item, secret: secret)
+            try await draft.save(in: vault)
             onDone()
         } catch {
             failure = error.localizedDescription
@@ -502,38 +396,5 @@ struct VaultItemSheet: View {
         }
         guard original.hasPasskey, !original.sites.isEmpty else { return onDone() }
         Task { @MainActor in deletedPasskeySites = original.sites }
-    }
-}
-
-private struct SecretFieldRow: Identifiable {
-    let id = UUID()
-    var saved: Int?
-    var field: VaultFormField
-    var shows = false
-
-    init(saved: Int?, field: VaultFormField) {
-        self.saved = saved
-        self.field = field
-        self.field.value = ""
-    }
-}
-
-extension VaultItem.Policy {
-    var title: String {
-        switch self {
-        case .always: L10n.string("Always")
-        case .whileUnlocked: L10n.string("While unlocked")
-        case .everyTime: L10n.string("Every time")
-        }
-    }
-}
-
-extension VaultItem {
-    var kindsTitle: String {
-        [hasPassword ? L10n.string("Password") : nil,
-         hasOneTimeCode ? L10n.string("Code") : nil,
-         hasPasskey ? L10n.string("Passkey") : nil]
-            .compactMap { $0 }
-            .joined(separator: " · ")
     }
 }

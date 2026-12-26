@@ -375,7 +375,7 @@ extension YardletSetting {
         values: .onOff,
         storage: appSwitch({ $0.vault?.hidesCredentials }, { context, hides in
             guard let vault = context.vault, vault.isAllowedBuild else {
-                return L10n.string("Always on in a build that is not team-signed.")
+                return HostWords.keyHidingFixed
             }
             await vault.setHidesCredentials(hides)
             return nil
@@ -702,7 +702,7 @@ extension YardletSetting {
         values: .onOff,
         storage: appSwitch({ context in context.vault.map { $0.isAllowedBuild && $0.isEnabled } }, { context, isOn in
             guard let vault = context.vault, vault.isAllowedBuild else {
-                return L10n.string("Available in team-signed builds of Yardlet.")
+                return HostWords.passwordsUnavailable
             }
             vault.isEnabled = isOn
             return nil
@@ -717,7 +717,7 @@ extension YardletSetting {
         values: .onOff,
         storage: appSwitch({ $0.vault?.offersWallet }, { context, isOn in
             guard let vault = context.vault, vault.isAllowedBuild else {
-                return L10n.string("Available in team-signed builds of Yardlet.")
+                return HostWords.passwordsUnavailable
             }
             vault.isWalletEnabled = isOn
             return nil
