@@ -42,9 +42,13 @@ final class SplitWindows {
     }
 
     func openSaved() {
-        while repository.window(stores.count + 1).load() != nil {
+        while hasSaved(stores.count + 1) {
             add(SplitStore(repository: repository.window(stores.count + 1)))
         }
+    }
+
+    private func hasSaved(_ number: Int) -> Bool {
+        do { return try repository.window(number).load() != nil } catch { return true }
     }
 
     func open() -> SplitStore {

@@ -40,12 +40,37 @@ final class ScheduledTaskCenter {
     @ObservationIgnored private var runningTurns: [UUID: RunningTurn] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var sleeper: Task<Void, Never>?
+    @ObservationIgnored private var isUnread = false
 
     init(repository: any ScheduledTaskRepository = InMemoryScheduledTaskRepository()) {
         self.repository = repository
-        schedules = repository.load()?.schedules ?? []
+        let read = Result { try repository.load()?.schedules ?? [] }
+        schedules = (try? read.get()) ?? []
         ScheduleNameDirectory.shared.update(schedules)
         indexContinuing()
+        if case .failure = read {
+            isUnread = true
+            takeSavedLater()
+        }
+    }
+
+    private func takeSavedLater() {
+        let repository = repository
+        Task { [weak self] in
+            await repository.waitUntilReadable()
+            self?.takeSaved()
+        }
+    }
+
+    private func takeSaved() {
+        guard isUnread else { return }
+        guard let saved = try? Result(catching: { try repository.load()?.schedules ?? [] }).get() else {
+            return takeSavedLater()
+        }
+        isUnread = false
+        let added = schedules
+        schedules = saved + added
+        if added.isEmpty { schedulesChanged() } else { persist() }
     }
 
     func isRunningScheduledTurn(in taskID: UUID) -> Bool {
@@ -281,7 +306,11 @@ final class ScheduledTaskCenter {
     }
 
     private func persist() {
-        repository.save(ScheduleSnapshot(schedules: schedules))
+        if !isUnread { repository.save(ScheduleSnapshot(schedules: schedules)) }
+        schedulesChanged()
+    }
+
+    private func schedulesChanged() {
         ScheduleNameDirectory.shared.update(schedules)
         indexContinuing()
         sleeper?.cancel()

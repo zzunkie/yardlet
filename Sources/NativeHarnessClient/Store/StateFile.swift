@@ -29,6 +29,24 @@ enum StateFile {
         }
     }
 
+    static func readUnlessHeld<Value>(_ file: URL, _ decode: (Data) throws -> Value) throws -> Value? {
+        StateFileWriter.shared.flush()
+        do { return try readOrSetAside(file, decode) } catch {
+            reportUnreadable(file)
+            throw error
+        }
+    }
+
+    static func waitUntilReadable(_ file: URL, first: Duration = .seconds(5), longest: Duration = .seconds(60)) async {
+        var delay = first
+        while !(await Task.detached { !exists(file) || (try? Data(contentsOf: file)) != nil }.value) {
+            do { try await Task.sleep(for: delay) } catch { return }
+            delay = min(delay * 2, longest)
+        }
+        settle(file)
+        await StateFileFailures.shared.noteReadable(file)
+    }
+
     static func setAside(_ file: URL) {
         KeptFile.setAside(file)
         reportUnreadable(file)
@@ -123,6 +141,11 @@ final class StateFileFailures {
     func noteUnreadable(_ file: URL) {
         guard isOn, !unreadable.contains(file) else { return }
         unreadable.append(file)
+    }
+
+    func noteReadable(_ file: URL) {
+        guard unreadable.contains(file) else { return }
+        unreadable.removeAll { $0 == file }
     }
 
     func note(_ file: URL, saved: Bool) {

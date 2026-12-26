@@ -332,6 +332,75 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertTrue(waits { repository.load().map(\.name) == ["second"] })
     }
 
+    @MainActor
+    private func comes(_ isDone: () -> Bool) async throws -> Bool {
+        for _ in 0..<600 {
+            if isDone() { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
+    @MainActor
+    func testProjectsHeldAtTheStartComeBackWithTheirNames() async throws {
+        let file = folder.appending(path: "projects.json"), repository = FileProjectRepository(fileURL: file)
+        let first = Project(name: "하나", primaryRoot: folder.appending(path: "a"))
+        repository.save(ProjectSnapshot(projects: [first], didImportFolderPreferences: true))
+        StateFileWriter.shared.flush()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let store = ProjectStore(repository: repository)
+        store.importFolderPreferences(LegacyProjectFolderPreferences(), sessionWorkspaceURLs: [folder.appending(path: "a")])
+        XCTAssertTrue(store.projects.isEmpty)
+        store.ensureProject(forRoot: folder.appending(path: "a"))
+        let second = store.ensureProject(forRoot: folder.appending(path: "b"))
+        store.persistNow()
+        StateFileWriter.shared.flush()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { store.projects.map(\.id) == [first.id, second.id] }
+        XCTAssertTrue(isBack)
+        XCTAssertEqual(store.projects.first?.name, "하나")
+        XCTAssertTrue(store.didImportFolderPreferences)
+        store.persistNow()
+        XCTAssertEqual(ProjectStore(repository: repository).projects.map(\.id), [first.id, second.id])
+        XCTAssertFalse(names.contains { $0.contains("unreadable") })
+    }
+
+    @MainActor
+    func testSchedulesHeldAtTheStartAreJoinedWithNewOnes() async throws {
+        let file = folder.appending(path: "schedules.json"), repository = FileScheduledTaskRepository(fileURL: file)
+        func schedule(_ name: String) -> ScheduledTask {
+            ScheduledTask(name: name, prompt: "-", trigger: .daily([ScheduleTime(hour: 9, minute: 0)]),
+                          destination: ScheduleDestination(harness: .codex))
+        }
+        repository.save(ScheduleSnapshot(schedules: [schedule("하나")]))
+        StateFileWriter.shared.flush()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let center = ScheduledTaskCenter(repository: repository)
+        center.create(schedule("둘"))
+        StateFileWriter.shared.flush()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { center.schedules.map(\.name) == ["하나", "둘"] }
+        XCTAssertTrue(isBack)
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(ScheduledTaskCenter(repository: repository).schedules.map(\.name), ["하나", "둘"])
+    }
+
+    @MainActor
+    func testTabsHeldAtTheStartAreLeftAsTheyAre() throws {
+        let file = folder.appending(path: "splits.json"), repository = FileSplitRepository(fileURL: file)
+        repository.save(SplitSnapshot(tabs: [.session(Foundation.UUID())]))
+        StateFileWriter.shared.flush()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let store = SplitStore(repository: repository)
+        CloseHandle(holder.handle)
+        store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        store.persistNow()
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(try Data(contentsOf: file), written)
+    }
+
     func testTheLastSettingsAreWrittenWhenTheirFileIsFreeAgain() throws {
         let earlier = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "earlier").nativePath))
         let opened = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: earlier) as? WindowsPreferences)

@@ -7,8 +7,13 @@ struct ScheduleSnapshot: Codable, Equatable, Sendable {
 
 @MainActor
 protocol ScheduledTaskRepository {
-    func load() -> ScheduleSnapshot?
+    func load() throws -> ScheduleSnapshot?
     func save(_ snapshot: ScheduleSnapshot)
+    func waitUntilReadable() async
+}
+
+extension ScheduledTaskRepository {
+    func waitUntilReadable() async {}
 }
 
 @MainActor
@@ -34,13 +39,15 @@ struct FileScheduledTaskRepository: ScheduledTaskRepository {
         )
     }
 
-    func load() -> ScheduleSnapshot? {
-        try? StateFile.read(fileURL) { data in
+    func load() throws -> ScheduleSnapshot? {
+        try StateFile.readUnlessHeld(fileURL) { data in
             let snapshot = try JSONDecoder().decode(ScheduleSnapshot.self, from: data)
             guard snapshot.version == 1 else { throw CocoaError(.coderReadCorrupt) }
             return snapshot
         }
     }
+
+    func waitUntilReadable() async { await StateFile.waitUntilReadable(fileURL) }
 
     func save(_ snapshot: ScheduleSnapshot) {
         StateFile.save(fileURL) {

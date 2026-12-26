@@ -35,8 +35,13 @@ struct ProjectSnapshot: Codable, Equatable, Sendable {
 
 @MainActor
 protocol ProjectRepository {
-    func load() -> ProjectSnapshot?
+    func load() throws -> ProjectSnapshot?
     func save(_ snapshot: ProjectSnapshot)
+    func waitUntilReadable() async
+}
+
+extension ProjectRepository {
+    func waitUntilReadable() async {}
 }
 
 @MainActor
@@ -64,8 +69,8 @@ struct FileProjectRepository: ProjectRepository {
         )
     }
 
-    func load() -> ProjectSnapshot? {
-        try? StateFile.read(fileURL) { data in
+    func load() throws -> ProjectSnapshot? {
+        try StateFile.readUnlessHeld(fileURL) { data in
             let snapshot = try JSONDecoder().decode(ProjectSnapshot.self, from: data)
             guard snapshot.version == 1 else { throw CocoaError(.coderReadCorrupt) }
             return snapshot
@@ -75,6 +80,8 @@ struct FileProjectRepository: ProjectRepository {
     func save(_ snapshot: ProjectSnapshot) {
         StateFile.save(fileURL) { try JSONEncoder().encode(snapshot) }
     }
+
+    func waitUntilReadable() async { await StateFile.waitUntilReadable(fileURL) }
 }
 
 struct LegacyProjectFolderPreferences: Equatable, Sendable {
@@ -145,14 +152,42 @@ final class ProjectStore {
 
     @ObservationIgnored private let repository: any ProjectRepository
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var isUnread = false
 
     init(repository: any ProjectRepository = InMemoryProjectRepository(),
          chatWorkspaceHome: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.repository = repository
         self.chatWorkspaceHome = chatWorkspaceHome
-        let snapshot = repository.load() ?? ProjectSnapshot()
+        let read = Result { try repository.load() ?? ProjectSnapshot() }
+        let snapshot = (try? read.get()) ?? ProjectSnapshot()
         projects = snapshot.projects
         didImportFolderPreferences = snapshot.didImportFolderPreferences
+        if case .failure = read {
+            isUnread = true
+            takeSavedLater()
+        }
+    }
+
+    private func takeSavedLater() {
+        let repository = repository
+        Task { [weak self] in
+            await repository.waitUntilReadable()
+            self?.takeSaved()
+        }
+    }
+
+    private func takeSaved() {
+        guard isUnread else { return }
+        guard let read = try? Result(catching: { try repository.load() ?? ProjectSnapshot() }).get() else {
+            return takeSavedLater()
+        }
+        isUnread = false
+        let added = projects.filter { project in
+            !project.roots.contains { ProjectProjection.project(containingRoot: $0, in: read.projects) != nil }
+        }
+        projects = read.projects + added
+        didImportFolderPreferences = read.didImportFolderPreferences
+        if added.isEmpty { pendingSave?.cancel() } else { schedulePersist() }
     }
 
     func project(id: UUID?) -> Project? {
@@ -230,7 +265,7 @@ final class ProjectStore {
         sessionWorkspaceURLs: [URL] = [],
         now: Date = Date()
     ) {
-        guard !didImportFolderPreferences else { return }
+        guard !isUnread, !didImportFolderPreferences else { return }
         var candidates: [String] = preferences.registeredPaths
         var tail = Set(preferences.aliasesByPath.keys)
         tail.formUnion(preferences.pinnedPaths)
@@ -346,6 +381,7 @@ final class ProjectStore {
     func persistNow() {
         pendingSave?.cancel()
         pendingSave = nil
+        guard !isUnread else { return }
         repository.save(
             ProjectSnapshot(
                 projects: projects,
