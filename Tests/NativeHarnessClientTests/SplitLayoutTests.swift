@@ -350,9 +350,9 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(restored.selection, store.selection)
 
         try Data("not json".utf8).write(to: repository.fileURL)
-        XCTAssertNil(repository.load())
+        XCTAssertNil(try repository.load())
         repository.save(SplitSnapshot(version: 2))
-        XCTAssertNil(repository.load())
+        XCTAssertNil(try repository.load())
         XCTAssertTrue(SplitStore(repository: repository).splits.isEmpty)
     }
 
@@ -590,7 +590,7 @@ final class SplitLayoutTests: XCTestCase {
         try Data(desks.utf8).write(to: desksURL)
         let repository = FileSplitRepository(fileURL: directory.appending(path: "splits.json"), legacyDeskFileURL: desksURL)
 
-        let snapshot = try XCTUnwrap(repository.load())
+        let snapshot = try XCTUnwrap(try repository.load())
         XCTAssertEqual(snapshot.splits.count, 1)
         let split = try XCTUnwrap(snapshot.splits.first)
         XCTAssertEqual(split.customName, "Review")

@@ -42,17 +42,48 @@ final class BrowserAddressHistory {
     static let maxIcons = 1000
     private var saveTask: Task<Void, Never>?
     private var isChanged = false
+    private var isUnread = false
 
     init(file: URL?, now: @escaping () -> Date = Date.init) {
         self.file = file
         self.now = now
+        takeSaved()
+    }
+
+    private func takeSaved() {
         guard let file else { return }
         StateFileWriter.shared.flush()
-        guard let saved = try? StateFile.readOrSetAside(file, { try JSONDecoder().decode(Saved.self, from: $0) }) else { return }
+        let read = Result { try StateFile.readOrSetAside(file) { try JSONDecoder().decode(Saved.self, from: $0) } }
+        guard case let .success(found) = read else {
+            isUnread = true
+            return
+        }
+        isUnread = false
+        guard let saved = found else { return }
         let oldest = now().addingTimeInterval(-Double(Self.keptDays) * 86_400)
-        for page in saved.pages where page.lastVisit >= oldest { pages[page.url] = page }
-        for search in saved.searches where search.lastVisit >= oldest { searches[search.terms.lowercased()] = search }
-        imports = saved.imports ?? [:]
+        for page in saved.pages where page.lastVisit >= oldest {
+            guard var known = pages[page.url] else {
+                pages[page.url] = page
+                continue
+            }
+            known.visitCount += page.visitCount
+            known.typedCount += page.typedCount
+            known.lastVisit = max(known.lastVisit, page.lastVisit)
+            known.visits = Array((known.visits + page.visits).sorted { $0.date > $1.date }.prefix(Self.maxVisitsToScore))
+            if known.title.isEmpty { known.title = page.title }
+            pages[page.url] = known
+        }
+        for search in saved.searches where search.lastVisit >= oldest {
+            let key = search.terms.lowercased()
+            guard var known = searches[key] else {
+                searches[key] = search
+                continue
+            }
+            known.count += search.count
+            known.lastVisit = max(known.lastVisit, search.lastVisit)
+            searches[key] = known
+        }
+        imports.merge(saved.imports ?? [:]) { max($0, $1) }
     }
 
     func noteVisit(_ address: String, typed: Bool) {
@@ -245,6 +276,8 @@ final class BrowserAddressHistory {
 
     func save(waiting: Bool = false) {
         guard let file else { return }
+        if isUnread, !StateFile.isHeld(file) { takeSaved() }
+        guard !isUnread else { return }
         isChanged = false
         let oldest = now().addingTimeInterval(-Double(Self.keptDays) * 86_400)
         if pages.values.contains(where: { $0.lastVisit < oldest }) { pages = pages.filter { $0.value.lastVisit >= oldest } }

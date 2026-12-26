@@ -15,16 +15,42 @@ final class WebPageSiteChoices {
             apps = try values.decodeIfPresent([String: Set<String>].self, forKey: .apps) ?? [:]
             permissions = try values.decodeIfPresent([String: [String: Bool]].self, forKey: .permissions) ?? [:]
         }
+
+        func joined(with earlier: Choices) -> Choices {
+            var all = self
+            all.popups.formUnion(earlier.popups)
+            all.apps.merge(earlier.apps) { $0.union($1) }
+            all.permissions.merge(earlier.permissions) { current, old in current.merging(old) { kept, _ in kept } }
+            return all
+        }
     }
 
     private let file: URL
-    private var saved: [String: Choices]
+    private var saved: [String: Choices] = [:]
     private var temporary: [String: Choices] = [:]
+    private var isUnread = false
 
     init(file: URL) {
         self.file = file
+        takeSaved()
+        guard isUnread else { return }
+        Task { [weak self] in
+            while self?.isUnread == true {
+                await StateFile.waitUntilReadable(file)
+                self?.save()
+            }
+        }
+    }
+
+    private func takeSaved() {
         StateFileWriter.shared.flush()
-        saved = (try? StateFile.readOrSetAside(file) { try JSONDecoder().decode([String: Choices].self, from: $0) }) ?? [:]
+        do {
+            let read = try StateFile.readOrSetAside(file) { try JSONDecoder().decode([String: Choices].self, from: $0) } ?? [:]
+            isUnread = false
+            saved.merge(read) { current, earlier in current.joined(with: earlier) }
+        } catch {
+            isUnread = true
+        }
     }
 
     static func origin(of address: String) -> String? {
@@ -91,6 +117,8 @@ final class WebPageSiteChoices {
     }
 
     private func save() {
+        if isUnread, !StateFile.isHeld(file) { takeSaved() }
+        guard !isUnread else { return }
         let saved = saved, file = file
         StateFileWriter.shared.write(file) { try StateFile.write(JSONEncoder().encode(saved), to: file) }
     }

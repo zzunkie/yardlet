@@ -46,6 +46,7 @@ protocol ConnectorRepository {
     func loadSettings() -> ConnectorSavedSettings
     var onKept: (@MainActor (Bool) -> Void)? { get set }
     func finishSaving()
+    func waitUntilReadable() async
 }
 
 extension ConnectorRepository {
@@ -56,6 +57,7 @@ extension ConnectorRepository {
     }
 
     func finishSaving() {}
+    func waitUntilReadable() async {}
 }
 
 @MainActor
@@ -187,6 +189,8 @@ struct FileConnectorRepository: ConnectorRepository {
     func finishSaving() {
         writer.finish()
     }
+
+    func waitUntilReadable() async { await StateFile.waitUntilReadable(fileURL) }
 
     private final class Writer: @unchecked Sendable {
         typealias Change = @Sendable (inout Snapshot) -> Void
@@ -359,24 +363,26 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     private(set) var connectors: [ConnectorRecord] {
         didSet {
-            environment.repository.save(connectors)
+            keep { $0.save(connectors) }
             ConnectorToolLabels.shared.update(connectors)
             onToolsChanged?()
         }
     }
     private(set) var cannotReadSavedSettings = false
+    @ObservationIgnored private var isUnread = false
+    @ObservationIgnored private var takingSaved: Task<Void, Never>?
     private(set) var activity: [UUID: Activity] = [:]
     private(set) var failures: [UUID: String] = [:]
     private(set) var offInTasks: ConnectorTaskChoices {
         didSet {
-            environment.repository.saveTaskChoices(offInTasks)
+            keep { $0.saveTaskChoices(offInTasks) }
             onToolsChanged?()
         }
     }
     @ObservationIgnored var onToolsChanged: (@MainActor () -> Void)?
     private(set) var nativeInventory: [NativeMCPInventoryEntry] = []
     private(set) var googleAppClientID: String? {
-        didSet { environment.repository.saveGoogleAppClientID(googleAppClientID) }
+        didSet { keep { $0.saveGoogleAppClientID(googleAppClientID) } }
     }
 
     var googleBuiltInApp: GoogleOAuth.BuiltInApp? { environment.googleBuiltInApp }
@@ -386,7 +392,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     var canSignInWithGoogle: Bool { googleAppClientID != nil }
 
     private(set) var microsoftApp: MicrosoftOAuth.App? {
-        didSet { environment.repository.saveMicrosoftApp(microsoftApp) }
+        didSet { keep { $0.saveMicrosoftApp(microsoftApp) } }
     }
 
     var microsoftBuiltInApp: MicrosoftOAuth.BuiltInApp? { environment.microsoftBuiltInApp }
@@ -454,6 +460,50 @@ final class ConnectorCenter: ConnectorToolProviding {
         MailDraftReader.shared.set { [weak self] tool, arguments in
             await self?.mailDraftPreview(tool: tool, arguments: arguments)
         }
+        if saved.canRead {
+            settle(saved)
+        } else {
+            isUnread = true
+            takeSavedLater()
+        }
+    }
+
+    private func keep(_ save: (any ConnectorRepository) -> Void) {
+        if isUnread { takeSavedLater() } else { save(environment.repository) }
+    }
+
+    private func takeSavedLater() {
+        guard takingSaved == nil else { return }
+        let repository = environment.repository
+        takingSaved = Task { [weak self] in
+            await repository.waitUntilReadable()
+            self?.takingSaved = nil
+            self?.takeSaved()
+        }
+    }
+
+    private func takeSaved() {
+        guard isUnread else { return }
+        let saved = environment.repository.loadSettings()
+        guard saved.canRead else { return }
+        isUnread = false
+        cannotReadSavedSettings = false
+        var all = saved.connectors
+        for var record in connectors {
+            if let service = record.localService, service == .xcode || service.isMac,
+               all.contains(where: { $0.localService == service }) { continue }
+            let taken = Set(all.map(\.slug))
+            if taken.contains(record.slug) { record.slug = ConnectorToolNaming.slug(for: record.slug, taken: taken) }
+            all.append(record)
+        }
+        connectors = all
+        offInTasks = saved.taskChoices.merging(offInTasks) { $0.union($1) }
+        googleAppClientID = googleAppClientID ?? saved.googleAppClientID
+        microsoftApp = microsoftApp ?? saved.microsoftApp
+        settle(saved)
+    }
+
+    private func settle(_ saved: ConnectorSavedSettings) {
         if let builtIn = environment.googleBuiltInApp, googleAppClientID == builtIn.clientID {
             googleAppClientID = nil
             environment.repository.saveGoogleAppClientID(nil)

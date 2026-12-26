@@ -371,6 +371,29 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAQuitKeepsTheWordsThatCameLast() async throws {
+        let adapter = FakeHarnessAdapter(kind: .claudeCode)
+        let cache = CountingTranscriptCache()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+                             registry: HarnessRegistry { _, _ in adapter }, transcriptRepository: cache)
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/quit-words"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Quit")
+        let session = try XCTUnwrap(created)
+        func saved() -> String {
+            cache.load(for: session.id).map { entry in
+                if case let .assistant(text, _) = entry.content { text } else { "" }
+            }.joined()
+        }
+        await model.accept(HarnessEventEnvelope(localSessionID: session.id, sequence: 1_000, payload: .assistantDelta("last words")))
+        model.finishStreamedAnswers()
+        XCTAssertEqual(saved(), "last words")
+        await model.accept(HarnessEventEnvelope(localSessionID: session.id, sequence: 1_001, payload: .assistantDelta(" of all")))
+        await model.shutdown()
+        XCTAssertEqual(saved(), "last words of all")
+    }
+
     func testLettingARuntimeGoLeavesNoScheduledPublicationBehind() async throws {
         let adapter = FakeHarnessAdapter(kind: .claudeCode)
         let cache = CountingTranscriptCache()

@@ -186,6 +186,7 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(StubRelay.registered?.room, identity.room)
         let asking = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
         XCTAssertEqual(asking.reveal?.ok, true)
+        try await waitUntil { service.linkRequest != nil }
         await service.answerLink(approve: false)
     }
 
@@ -255,6 +256,7 @@ final class RemoteAccountTests: XCTestCase {
         await service.refreshAccount()
         let asking = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
         XCTAssertEqual(asking.reveal?.ok, true)
+        try await waitUntil { service.linkRequest != nil }
         await service.answerLink(approve: false)
 
         let peer = RemoteKeyPair.generate()

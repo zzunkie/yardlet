@@ -74,8 +74,11 @@ package enum KeptFile {
 
     package static func read(_ file: URL) throws -> Data? {
         do {
-            return try patiently(readWaits) { try Data(contentsOf: file) }
+            let data = try patiently(readWaits) { try Data(contentsOf: file) }
+            unread.remove(file)
+            return data
         } catch CocoaError.fileReadNoSuchFile {
+            unread.remove(file)
             return nil
         } catch {
             unread.insert(file)

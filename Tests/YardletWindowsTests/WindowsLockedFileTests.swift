@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import WinSDK
 import XCTest
 @testable import NativeHarnessClient
@@ -217,6 +220,66 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
     }
 
+    private func settings(_ values: [String: Any], in names: [String]) throws -> [URL] {
+        let data = try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0)
+        return try names.map {
+            let file = folder.appending(path: "\($0).plist")
+            try data.write(to: file)
+            return file
+        }
+    }
+
+    private func openedSettings() throws -> WindowsPreferences {
+        let earlier = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "earlier").nativePath))
+        return try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: earlier) as? WindowsPreferences)
+    }
+
+    private func saved(_ file: URL) throws -> NSDictionary? {
+        try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? NSDictionary
+    }
+
+    func testHeldSettingsAreTakenFromTheirCopyAndKeepEveryValue() throws {
+        let files = try settings(["theme": "dark", "size": 240, "zoom": 1.25],
+                                 in: [WindowsPreferences.fileName, WindowsPreferences.copyName])
+        let holder = try hold(files[0])
+        let preferences = try openedSettings()
+        XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
+        XCTAssertEqual(preferences.integer(forKey: "size"), 240)
+        preferences.set("light", forKey: "theme")
+        preferences.removeObject(forKey: "size")
+        XCTAssertFalse(preferences.writeNow())
+        XCTAssertNil(preferences.object(forKey: "size"))
+        CloseHandle(holder.handle)
+        XCTAssertTrue(preferences.writeNow())
+        XCTAssertNil(preferences.object(forKey: "size"))
+        for file in files { XCTAssertEqual(try saved(file), ["theme": "light", "zoom": 1.25]) }
+    }
+
+    func testSettingsNobodyCanReadAreLeftAsTheyAre() throws {
+        let files = try settings(["theme": "dark"], in: [WindowsPreferences.fileName, WindowsPreferences.copyName])
+        let holders = try files.map { try hold($0) }
+        let preferences = try openedSettings()
+        preferences.set("light", forKey: "theme")
+        for holder in holders { CloseHandle(holder.handle) }
+        XCTAssertFalse(preferences.writeNow())
+        XCTAssertFalse(preferences.synchronize())
+        for file in files { XCTAssertEqual(try saved(file), ["theme": "dark"]) }
+    }
+
+    func testSettingsStayKnownWhileTheirFileIsHeldLater() throws {
+        let files = try settings(["theme": "dark", "size": 240], in: [WindowsPreferences.fileName])
+        let preferences = try openedSettings()
+        for sharing in [Int32(0), FILE_SHARE_WRITE | FILE_SHARE_DELETE] {
+            let holder = try hold(files[0], sharing: sharing)
+            preferences.set(Int(sharing), forKey: "size")
+            XCTAssertFalse(preferences.writeNow())
+            XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
+            CloseHandle(holder.handle)
+            XCTAssertTrue(preferences.writeNow())
+            XCTAssertEqual(try saved(files[0]), ["theme": "dark", "size": Int(sharing)])
+        }
+    }
+
     func testTheCopyOfTheSettingsStaysWhileTheyCannotBeRead() throws {
         let whole = try PropertyListSerialization.data(fromPropertyList: ["size": 1], format: .xml, options: 0)
         let file = folder.appending(path: "a.plist"), kept = folder.appending(path: "b.plist")
@@ -270,6 +333,268 @@ final class WindowsLockedFileTests: XCTestCase {
         repository.finishSaving()
         CloseHandle(holder.handle)
         XCTAssertTrue(waits { repository.load().map(\.name) == ["second"] })
+    }
+
+    @MainActor
+    private func comes(_ isDone: () -> Bool) async throws -> Bool {
+        for _ in 0..<600 {
+            if isDone() { return true }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
+    @MainActor
+    func testProjectsHeldAtTheStartComeBackWithTheirNames() async throws {
+        let file = folder.appending(path: "projects.json"), repository = FileProjectRepository(fileURL: file)
+        let first = Project(name: "하나", primaryRoot: folder.appending(path: "a"))
+        repository.save(ProjectSnapshot(projects: [first], didImportFolderPreferences: true))
+        StateFileWriter.shared.flush()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let store = ProjectStore(repository: repository)
+        store.importFolderPreferences(LegacyProjectFolderPreferences(), sessionWorkspaceURLs: [folder.appending(path: "a")])
+        XCTAssertTrue(store.projects.isEmpty)
+        store.ensureProject(forRoot: folder.appending(path: "a"))
+        let second = store.ensureProject(forRoot: folder.appending(path: "b"))
+        store.persistNow()
+        StateFileWriter.shared.flush()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { store.projects.map(\.id) == [first.id, second.id] }
+        XCTAssertTrue(isBack)
+        XCTAssertEqual(store.projects.first?.name, "하나")
+        XCTAssertTrue(store.didImportFolderPreferences)
+        store.persistNow()
+        XCTAssertEqual(ProjectStore(repository: repository).projects.map(\.id), [first.id, second.id])
+        XCTAssertFalse(names.contains { $0.contains("unreadable") })
+    }
+
+    @MainActor
+    func testSchedulesHeldAtTheStartAreJoinedWithNewOnes() async throws {
+        let file = folder.appending(path: "schedules.json"), repository = FileScheduledTaskRepository(fileURL: file)
+        func schedule(_ name: String) -> ScheduledTask {
+            ScheduledTask(name: name, prompt: "-", trigger: .daily([ScheduleTime(hour: 9, minute: 0)]),
+                          destination: ScheduleDestination(harness: .codex))
+        }
+        repository.save(ScheduleSnapshot(schedules: [schedule("하나")]))
+        StateFileWriter.shared.flush()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let center = ScheduledTaskCenter(repository: repository)
+        center.create(schedule("둘"))
+        StateFileWriter.shared.flush()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { center.schedules.map(\.name) == ["하나", "둘"] }
+        XCTAssertTrue(isBack)
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(ScheduledTaskCenter(repository: repository).schedules.map(\.name), ["하나", "둘"])
+    }
+
+    @MainActor
+    func testTabsHeldAtTheStartAreLeftAsTheyAre() throws {
+        let file = folder.appending(path: "splits.json"), repository = FileSplitRepository(fileURL: file)
+        repository.save(SplitSnapshot(tabs: [.session(Foundation.UUID())]))
+        StateFileWriter.shared.flush()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let store = SplitStore(repository: repository)
+        CloseHandle(holder.handle)
+        store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        store.persistNow()
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(try Data(contentsOf: file), written)
+    }
+
+    @MainActor
+    func testClosingAWindowLeavesTabsThatAreHeldAsTheyAre() throws {
+        let file = folder.appending(path: "splits.json"), repository = FileSplitRepository(fileURL: file)
+        repository.save(SplitSnapshot(tabs: [.session(Foundation.UUID())]))
+        repository.window(2).save(SplitSnapshot(tabs: [.session(Foundation.UUID())]))
+        StateFileWriter.shared.flush()
+        let files = [file, folder.appending(path: "splits-2.json")], written = try files.map { try Data(contentsOf: $0) }
+        let holder = try hold(files[1]), windows = SplitWindows(repository: repository)
+        windows.openSaved()
+        XCTAssertEqual(windows.stores.count, 2)
+        CloseHandle(holder.handle)
+        windows.close(windows.stores[0])
+        _ = windows.open()
+        windows.persistNow()
+        StateFileWriter.shared.finish()
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, written)
+    }
+
+    @MainActor
+    func testMailHeldAtTheStartIsJoinedWithWhatIsWrittenNow() async throws {
+        let account = Foundation.UUID(), file = folder.appending(path: MailWritingStore.fileName)
+        let earlier = MailComposition(accountID: account, subject: "하나"), later = MailComposition(accountID: account, subject: "둘")
+        try JSONEncoder().encode([MailWriting(composition: earlier)]).write(to: file)
+        let holder = try hold(file), store = MailWritingStore()
+        store.restore(from: folder)
+        store.keep(later)
+        XCTAssertEqual(store.kept.map(\.composition), [later])
+        CloseHandle(holder.handle)
+        let isBack = try await comes { store.kept.map(\.composition) == [earlier, later] }
+        XCTAssertTrue(isBack)
+        StateFileWriter.shared.flush()
+        let again = MailWritingStore()
+        again.restore(from: folder)
+        XCTAssertEqual(again.kept.map(\.composition), [earlier, later])
+    }
+
+    private struct Unreachable: ConnectorHTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
+    }
+
+    @MainActor
+    func testConnectorsHeldAtTheStartAreJoinedWithNewOnes() async throws {
+        let file = folder.appending(path: "connectors.json")
+        func record(_ name: String) throws -> ConnectorRecord {
+            ConnectorRecord(name: name, slug: name, serverURL: try XCTUnwrap(URL(string: "https://example.test/\(name)")),
+                            authorization: .oauth, status: .connected)
+        }
+        let first = try record("first"), task = Foundation.UUID()
+        let repository = FileConnectorRepository(fileURL: file)
+        repository.save([first])
+        repository.saveTaskChoices([task: [first.id]])
+        repository.saveGoogleAppClientID("client")
+        repository.finishSaving()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let center = ConnectorCenter(environment: ConnectorCenter.Environment(
+            repository: repository, credentials: InMemoryConnectorCredentialStore(), http: Unreachable(), userAgent: nil,
+            sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1"))
+        XCTAssertTrue(center.cannotReadSavedSettings)
+        let second = try await center.add(name: "first", serverURL: try XCTUnwrap(URL(string: "https://example.test/second")))
+        center.finishSaving()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { center.connectors.map(\.id) == [first.id, second.id] }
+        XCTAssertTrue(isBack)
+        XCTAssertFalse(center.cannotReadSavedSettings)
+        XCTAssertEqual(Set(center.connectors.map(\.slug)).count, 2)
+        center.finishSaving()
+        XCTAssertEqual(repository.load().map(\.id), [first.id, second.id])
+        XCTAssertEqual(repository.loadTaskChoices(), [task: [first.id]])
+        XCTAssertEqual(repository.loadGoogleAppClientID(), "client")
+    }
+
+    @MainActor
+    func testSavedPasswordsHeldAtTheStartAreJoinedWithNewOnes() async throws {
+        let first = VaultItem(name: "하나", sites: ["one.test"], username: "a")
+        let second = VaultItem(name: "둘", sites: ["two.test"], username: "b")
+        FileVaultRepository(directory: folder).saveItems([first])
+        StateFileWriter.shared.flush()
+        let file = folder.appending(path: "items.json"), written = try Data(contentsOf: file), holder = try hold(file)
+        let repository = FileVaultRepository(directory: folder)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "vault").nativePath))
+        let vault = VaultCenter(environment: VaultCenter.Environment(
+            secrets: InMemoryVaultSecretStore(), repository: repository, hmac: { _, _, _ in Data() }, isAllowedBuild: true,
+            defaults: defaults))
+        XCTAssertTrue(vault.items.isEmpty)
+        try await vault.save(second, secret: VaultSecret(password: "made up"))
+        StateFileWriter.shared.flush()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { vault.items.map(\.id) == [first.id, second.id] }
+        XCTAssertTrue(isBack)
+        XCTAssertEqual(FileVaultRepository(directory: folder).loadItems().map(\.id), [first.id, second.id])
+        XCTAssertFalse(names.contains { $0.contains("unreadable") })
+    }
+
+    @MainActor
+    func testAddressesAndSiteChoicesHeldAtTheStartAreKept() throws {
+        let addresses = folder.appending(path: "addresses.json"), sites = folder.appending(path: "sites.json")
+        let earlier = BrowserAddressHistory(file: addresses)
+        for address in ["https://one.test/", "https://two.test/"] { earlier.noteVisit(address, typed: true) }
+        earlier.save(waiting: true)
+        WebPageSiteChoices(file: sites).setPopups(allowed: true, from: "https://one.test/", profile: nil)
+        StateFileWriter.shared.flush()
+        let files = [addresses, sites], written = try files.map { try Data(contentsOf: $0) }
+        let holders = try files.map { try hold($0) }
+        let history = BrowserAddressHistory(file: addresses), choices = WebPageSiteChoices(file: sites)
+        history.noteVisit("https://one.test/", typed: false)
+        history.save(waiting: true)
+        choices.setPopups(allowed: true, from: "https://two.test/", profile: nil)
+        StateFileWriter.shared.flush()
+        for holder in holders { CloseHandle(holder.handle) }
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, written)
+        history.saveBeforeQuitting()
+        choices.setPopups(allowed: true, from: "https://three.test/", profile: nil)
+        StateFileWriter.shared.flush()
+        let kept = BrowserAddressHistory(file: addresses).pages
+        XCTAssertEqual(kept.count, 2)
+        XCTAssertEqual(kept["https://one.test/"]?.visitCount, 2)
+        let again = WebPageSiteChoices(file: sites)
+        for site in ["one", "two", "three"] { XCTAssertTrue(again.allowsPopups(from: "https://\(site).test/", profile: nil)) }
+    }
+
+    @MainActor
+    func testDraftsForAnotherComputerHeldAtTheStartAreJoinedWithNewOnes() throws {
+        let earlier = RemoteComposerDrafts()
+        earlier.restore(from: folder)
+        earlier.draft(for: "a").text = "하나"
+        earlier.save()
+        let holder = try hold(folder.appending(path: "drafts.json")), drafts = RemoteComposerDrafts()
+        drafts.restore(from: folder)
+        drafts.draft(for: "b").text = "둘"
+        drafts.save()
+        CloseHandle(holder.handle)
+        drafts.save()
+        XCTAssertEqual(drafts.draft(for: "a").text, "하나")
+        let again = RemoteComposerDrafts()
+        again.restore(from: folder)
+        XCTAssertEqual(["a", "b"].map { again.draft(for: $0).text }, ["하나", "둘"])
+        XCTAssertFalse(names.contains { $0.contains("unreadable") }, "a file that was read in the end is not set aside")
+    }
+
+    @MainActor
+    func testOnlyAHeldFilesNoticeGoesOnceItIsRead() {
+        let failures = StateFileFailures(), file = folder.appending(path: "state.json")
+        failures.isOn = true
+        failures.noteUnreadable(file, isHeld: true)
+        failures.noteReadable(file)
+        XCTAssertNil(failures.notice)
+        failures.noteUnreadable(file, isHeld: true)
+        failures.noteUnreadable(file)
+        failures.noteReadable(file)
+        XCTAssertEqual(failures.unreadable, [file], "what was set aside stays told")
+    }
+
+    @MainActor
+    func testVisitsJoinedLaterKeepTheNewestDay() throws {
+        let addresses = folder.appending(path: "addresses.json"), today = Date(), site = "https://one.test/"
+        let earlier = BrowserAddressHistory(file: addresses, now: { today })
+        earlier.noteVisit(site, typed: true)
+        earlier.save(waiting: true)
+        let holder = try hold(addresses), old = today.addingTimeInterval(-30 * 86_400)
+        let history = BrowserAddressHistory(file: addresses, now: { old })
+        history.noteVisit(site, typed: false)
+        CloseHandle(holder.handle)
+        history.save(waiting: true)
+        let page = try XCTUnwrap(history.pages[site])
+        XCTAssertEqual(page.lastVisit.timeIntervalSince(today), 0, accuracy: 1)
+        XCTAssertEqual(page.visits.map(\.typed), [true, false])
+    }
+
+    @MainActor
+    func testFileDraftsForAnotherComputerSurviveAPanelOpenedWhileTheyWereHeld() throws {
+        func draft(_ text: String) -> WorkspaceFileDraft {
+            WorkspaceFileDraft(text: text, originalText: "", digest: "", encoding: .utf8)
+        }
+        func files() -> RemoteHostFiles { RemoteHostFiles(hostID: "mac", temporaryFolder: folder, hostFolder: folder) }
+        let earlier = files()
+        earlier.keep(WorkspaceFilePreferences(drafts: ["a.txt": draft("하나")]), for: "task")
+        earlier.savePanels()
+        StateFileWriter.shared.flush()
+        let holder = try hold(folder.appending(path: "files.json")), later = files()
+        later.keep(WorkspaceFilePreferences(selectedPath: "b.txt"), for: "task")
+        CloseHandle(holder.handle)
+        later.keep(WorkspaceFilePreferences(drafts: ["c.txt": draft("셋")]), for: "other")
+        later.savePanels()
+        later.keep(WorkspaceFilePreferences(selectedPath: "b.txt", drafts: ["b.txt": draft("둘")]), for: "task")
+        later.savePanels()
+        StateFileWriter.shared.flush()
+        let again = files()
+        XCTAssertEqual(again.panel(for: "task").drafts?.mapValues(\.text), ["a.txt": "하나", "b.txt": "둘"])
+        XCTAssertEqual(again.panel(for: "other").drafts?.mapValues(\.text), ["c.txt": "셋"])
     }
 
     func testTheLastSettingsAreWrittenWhenTheirFileIsFreeAgain() throws {

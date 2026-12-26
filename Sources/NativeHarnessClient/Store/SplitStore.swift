@@ -36,7 +36,7 @@ struct SplitSnapshot: Codable, Equatable, Sendable {
 
 @MainActor
 protocol SplitRepository {
-    func load() -> SplitSnapshot?
+    func load() throws -> SplitSnapshot?
     func save(_ snapshot: SplitSnapshot)
     func window(_ number: Int) -> any SplitRepository
     func remove()
@@ -73,16 +73,14 @@ struct FileSplitRepository: SplitRepository {
         )
     }
 
-    func load() -> SplitSnapshot? {
-        do {
-            let saved = try StateFile.read(fileURL) { data in
+    func load() throws -> SplitSnapshot? {
+        StateFileWriter.shared.flush()
+        guard !StateFile.exists(fileURL) else {
+            return try StateFile.readUnlessHeld(fileURL) { data in
                 let snapshot = try JSONDecoder().decode(SplitSnapshot.self, from: data)
                 guard snapshot.version == 1 else { throw CocoaError(.coderReadCorrupt) }
                 return snapshot
             }
-            if let saved { return saved }
-        } catch {
-            return nil
         }
         guard let legacyDeskFileURL, let data = try? Data(contentsOf: legacyDeskFileURL) else { return nil }
         return LegacyDeskMigration.snapshot(fromDesksJSON: data)
@@ -233,6 +231,7 @@ final class SplitStore {
     @ObservationIgnored private var publishedSessionID: UUID?
     @ObservationIgnored private var hasSavedSelection: Bool
     @ObservationIgnored private var isReady = false
+    @ObservationIgnored private(set) var isUnread = false
     @ObservationIgnored var onFocusedSessionChange: ((UUID?) -> Void)?
     @ObservationIgnored private var activeSlotID: UUID?
     @ObservationIgnored private var visitedSlotID: UUID?
@@ -251,7 +250,9 @@ final class SplitStore {
     init(repository: any SplitRepository = InMemorySplitRepository(), now: @escaping () -> Date = Date.init) {
         self.repository = repository
         self.now = now
-        let snapshot = repository.load() ?? SplitSnapshot()
+        let read = Result { try repository.load() ?? SplitSnapshot() }
+        if case .failure = read { isUnread = true }
+        let snapshot = (try? read.get()) ?? SplitSnapshot()
         splits = snapshot.splits.filter(\.isComplete)
         let saved = snapshot.selection ?? .home
         let isLater = snapshot.savedAt.map { now().timeIntervalSince($0) > Self.relaunchWindow } ?? false
@@ -868,6 +869,7 @@ final class SplitStore {
     func persistNow() {
         pendingSave?.cancel()
         pendingSave = nil
+        guard !isUnread else { return }
         let pinned = slots.filter(\.isPinned).map(\.item)
         repository.save(SplitSnapshot(splits: splits, selection: selection, tabs: tabs,
                                       pinnedTabs: pinned.isEmpty ? nil : pinned, savedAt: now()))

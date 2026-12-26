@@ -62,6 +62,13 @@ protocol VaultRepository {
     func uses(of itemID: UUID, limit: Int) -> [VaultUse]
     func allUses() -> [VaultUse]
     func removeAll()
+    var isUnread: Bool { get }
+    @MainActor func waitUntilReadable() async
+}
+
+extension VaultRepository {
+    var isUnread: Bool { false }
+    @MainActor func waitUntilReadable() async {}
 }
 
 final class FileVaultRepository: VaultRepository {
@@ -69,9 +76,10 @@ final class FileVaultRepository: VaultRepository {
     private let keepUses: TimeInterval
     private let encodeUses: @Sendable ([VaultUse]) throws -> Data
     private var history: [VaultUse]
+    private(set) var isUnread = false
 
     struct Snapshot: Sendable {
-        let items: [VaultItem]
+        let items: [VaultItem]?
         let uses: [VaultUse]
     }
 
@@ -90,7 +98,8 @@ final class FileVaultRepository: VaultRepository {
     }
 
     func loadSnapshot() -> Snapshot {
-        Snapshot(items: loadItems(), uses: allUses())
+        let items = loadItems()
+        return Snapshot(items: isUnread ? nil : items, uses: allUses())
     }
 
     private var itemsURL: URL { directory.appending(path: "items.json") }
@@ -110,10 +119,20 @@ final class FileVaultRepository: VaultRepository {
     }()
 
     func loadItems() -> [VaultItem] {
-        (try? StateFile.read(itemsURL) { try Self.decoder.decode([VaultItem].self, from: $0) }) ?? []
+        do {
+            let items = try StateFile.readUnlessHeld(itemsURL) { try Self.decoder.decode([VaultItem].self, from: $0) }
+            isUnread = false
+            return items ?? []
+        } catch {
+            isUnread = true
+            return []
+        }
     }
 
+    @MainActor func waitUntilReadable() async { await StateFile.waitUntilReadable(itemsURL) }
+
     func saveItems(_ items: [VaultItem]) {
+        guard !isUnread else { return StateFile.report(itemsURL, saved: false) }
         StateFile.save(itemsURL, isPrivate: true) { try Self.encoder.encode(items) }
     }
 
@@ -329,6 +348,27 @@ final class VaultCenter: ObservableObject {
         isEnabled = environment.defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         isWalletEnabled = environment.defaults.object(forKey: Self.walletEnabledKey) as? Bool ?? true
         hidesCredentials = true
+        if environment.repository.isUnread { takeSavedLater() }
+    }
+
+    private func takeSavedLater() {
+        let repository = environment.repository
+        Task { [weak self] in
+            while repository.isUnread {
+                await repository.waitUntilReadable()
+                guard let self else { return }
+                self.takeSaved()
+            }
+        }
+    }
+
+    private func takeSaved() {
+        let saved = environment.repository.loadItems()
+        guard !environment.repository.isUnread else { return }
+        let known = Set(items.map(\.id)), hasAdded = !items.isEmpty
+        items = saved.filter { !known.contains($0.id) } + items
+        if hasAdded { environment.repository.saveItems(items) }
+        onToolsChanged?()
     }
 
     func prepare() async {
