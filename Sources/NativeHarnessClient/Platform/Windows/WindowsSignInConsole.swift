@@ -8,13 +8,16 @@ final class WindowsSignInConsole {
     }
 
     private let process: HANDLE
+    private let job: HANDLE?
 
-    private init(process: HANDLE) {
+    private init(process: HANDLE, job: HANDLE?) {
         self.process = process
+        self.job = job
     }
 
     deinit {
         CloseHandle(process)
+        if let job { CloseHandle(job) }
     }
 
     var hasEnded: Bool {
@@ -24,6 +27,19 @@ final class WindowsSignInConsole {
     var exitCode: DWORD? {
         var code: DWORD = 0
         return hasEnded && GetExitCodeProcess(process, &code) ? code : nil
+    }
+
+    func close() {
+        if let job { TerminateJobObject(job, 0) }
+    }
+
+    private static func makeJob(holding process: HANDLE) -> HANDLE? {
+        guard let job = CreateJobObjectW(nil, nil) else { return nil }
+        guard AssignProcessToJobObject(job, process) else {
+            CloseHandle(job)
+            return nil
+        }
+        return job
     }
 
     static func open(_ command: AccountInteractiveCommand) throws -> WindowsSignInConsole {
@@ -42,6 +58,8 @@ final class WindowsSignInConsole {
            let kept = WindowsInstallConsole.keepingFailures(launch.executable, arguments: launch.arguments, lookup: lookup) {
             launch = kept
         }
+        let isClosedByApp = command.operation == .disconnect && command.initialInput != nil
+        let flags = DWORD(CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT | (isClosedByApp ? CREATE_SUSPENDED : 0))
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
@@ -53,14 +71,18 @@ final class WindowsSignInConsole {
             home.withCString(encodedAs: UTF16.self) { folder in
                 block.withUnsafeMutableBufferPointer { values in
                     CreateProcessW(application, &line, nil, nil, false,
-                                   DWORD(CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT), values.baseAddress,
+                                   flags, values.baseAddress,
                                    folder, &startup, &information)
                 }
             }
         }
         guard started, let process = information.hProcess else { throw Failure(code: GetLastError()) }
-        if let thread = information.hThread { CloseHandle(thread) }
-        return WindowsSignInConsole(process: process)
+        let job = isClosedByApp ? makeJob(holding: process) : nil
+        if let thread = information.hThread {
+            if isClosedByApp { ResumeThread(thread) }
+            CloseHandle(thread)
+        }
+        return WindowsSignInConsole(process: process, job: job)
     }
 }
 

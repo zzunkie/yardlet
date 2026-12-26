@@ -139,7 +139,13 @@ final class HarnessSignIn {
             log.write("sign-out window failed")
             return false
         }
-        while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }
+        while !console.hasEnded {
+            try? await Task.sleep(for: .seconds(1))
+            guard command.initialInput != nil, !console.hasEnded,
+                  await authState(harness, as: choice.connection) == .signedOut else { continue }
+            console.close()
+            break
+        }
         phases[choice.id] = nil
         await recheck(choice)
         log.write("sign-out ended: \(harness.rawValue)")
@@ -147,17 +153,21 @@ final class HarnessSignIn {
     }
 
     private func hasSignedIn(_ choice: AccountChoice, as connection: ProviderConnection?) async -> Bool {
-        let harness = choice.harness, connections = model.connections
-        guard let connection, connection.providerID != choice.connection?.providerID,
-              let descriptor = HarnessCatalog.descriptor(for: harness) else {
+        guard let connection, connection.providerID != choice.connection?.providerID else {
             await recheck(choice)
             return isSignedIn(choice)
         }
-        let read = connection.homePath == nil ? connections.beginRead(ofDefault: harness) : nil
+        return await authState(choice.harness, as: connection) == .signedIn
+    }
+
+    private func authState(_ harness: HarnessKind, as connection: ProviderConnection?) async -> AccountAuthState? {
+        guard let descriptor = HarnessCatalog.descriptor(for: harness) else { return nil }
+        let connections = model.connections
+        let read = connection?.homePath == nil ? connections.beginRead(ofDefault: harness) : nil
         let snapshot = await connections.readDefault(
             descriptor, executableURL: model.runtimeSelections.selectedURL(for: harness), connection: connection, authOnly: true)
         if let read { connections.finishRead(read, with: snapshot) }
-        return snapshot.state == .signedIn
+        return snapshot.state
     }
 
     static func phase(afterConsole exitCode: UInt32?, wasTyped: Bool, state: AccountAuthState?) -> Phase? {
