@@ -1045,4 +1045,536 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertTrue(withExtra.renderedText.contains("## Extra Slot\nInjected section content."))
         XCTAssertEqual(withExtra.changedFiles, ["Sources/Preserved.swift"])
     }
+
+    func testDelegatedInitialInstructionFromParentTaskLabeledSeparatelyFromPersonDecisions() throws {
+        let parentID = "11111111-2222-4333-8444-555555555555"
+        let delegatedInitial = TaskMessage(
+            senderID: parentID,
+            senderName: "Release Coordinator",
+            body: "Implement the archive migration and run targeted tests.",
+            relation: .parent
+        ).text(in: .yardlet)
+        let delegatedFollowUp = TaskMessage(
+            senderID: parentID,
+            senderName: "Release Coordinator",
+            body: "Also check backwards compatibility with older rows.",
+            relation: .parent
+        ).text(in: .yardlet)
+
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: delegatedInitial)),
+            TranscriptEntry(content: .assistant(text: "Migration implemented and tested.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: delegatedFollowUp)),
+            TranscriptEntry(content: .assistant(text: "Verified older rows decode cleanly.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: "Keep SQLite WAL mode enabled.")),
+            TranscriptEntry(content: .assistant(text: "Confirmed WAL mode stays enabled.", isStreaming: false))
+        ]
+
+        let bundle = ContextBundleBuilder.build(from: entries)
+
+        XCTAssertTrue(bundle.sections[0].body.contains("[Delegated from task \"Release Coordinator\"]"))
+        XCTAssertTrue(bundle.sections[0].body.contains("Implement the archive migration and run targeted tests."))
+        XCTAssertEqual(bundle.sections[0].includedItemCount, 1)
+
+        XCTAssertTrue(bundle.sections[1].body.contains("[User #1]\nKeep SQLite WAL mode enabled."))
+        XCTAssertFalse(bundle.sections[1].body.contains("Implement the archive migration"))
+        XCTAssertFalse(bundle.sections[1].body.contains("Also check backwards compatibility"))
+
+        XCTAssertTrue(bundle.sections[2].body.contains("**Delegated from \"Release Coordinator\":**\nAlso check backwards compatibility with older rows."))
+        XCTAssertEqual(bundle.manifest.totalUserMessages, 1)
+        XCTAssertEqual(bundle.manifest.includedUserMessages, 1)
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+        XCTAssertEqual(bundle.manifest.totalAgentReplies, 4)
+
+        let archiveRecords = ConversationArchiveProjection.records(from: entries)
+        let archiveItems = archiveRecords.enumerated().map { idx, record in
+            ConversationArchiveItem(
+                sequence: Int64(idx + 1),
+                taskID: UUID(),
+                itemKey: record.itemKey,
+                version: 1,
+                orderKey: Double(idx + 1),
+                position: idx,
+                kind: record.kind,
+                timestamp: record.timestamp,
+                isFinal: record.isFinal,
+                payload: record.payload
+            )
+        }
+        let archiveBundle = ContextBundleBuilder.build(from: archiveItems)
+        XCTAssertEqual(archiveBundle.renderedText, bundle.renderedText)
+
+        let source = SessionRecord(
+            harness: .claudeCode,
+            workspaceURL: URL(filePath: "/tmp/delegated-child"),
+            runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+            title: "Child Task"
+        )
+        let sideChat = SideChatContext(source: source, entries: entries)
+        let encoded = try JSONEncoder().encode(sideChat)
+        var raw = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        raw.removeValue(forKey: "contextBundle")
+        let legacyDecoded = try JSONDecoder().decode(
+            SideChatContext.self,
+            from: JSONSerialization.data(withJSONObject: raw)
+        )
+        let legacyBundle = legacyDecoded.resolvedBundle()
+        XCTAssertEqual(legacyBundle.renderedText, bundle.renderedText)
+        XCTAssertEqual(legacyBundle.manifest.totalUserMessages, 1)
+    }
+
+    func testChildAndPeerTaskReportsEvictedBeforeDirectPersonMessages() {
+        var entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Coordinate all three workers and keep the API stable.")),
+            TranscriptEntry(content: .assistant(text: "Dispatched workers and tracking their reports.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: "Decision 1: do not change the SQLite schema version.")),
+            TranscriptEntry(content: .assistant(text: "Noted: keeping the schema version unchanged.", isStreaming: false))
+        ]
+
+        let reportPadding = String(repeating: "Detailed worker verification output and build log summary. ", count: 35)
+        for idx in 1...40 {
+            let report = TaskMessage(
+                senderID: UUID().uuidString,
+                senderName: "Worker \(idx)",
+                body: "Ended (completed). WORKER-REPORT-\(idx): \(reportPadding)",
+                relation: .task
+            ).text(in: .yardlet)
+            entries.append(TranscriptEntry(content: .user(text: report)))
+            entries.append(TranscriptEntry(content: .assistant(
+                text: "Reviewed report from Worker \(idx).",
+                isStreaming: false
+            )))
+        }
+
+        let heartbeat = """
+        <heartbeat>
+        <automation_id>nightly-check</automation_id>
+        <current_time_iso>2026-10-24T09:00:00Z</current_time_iso>
+        <instructions>Check pending CI runs across active branches.</instructions>
+        </heartbeat>
+        """
+        entries.append(TranscriptEntry(content: .user(text: heartbeat)))
+        entries.append(TranscriptEntry(content: .assistant(text: "Checked pending CI runs.", isStreaming: false)))
+
+        let taskNotification = "<task-notification><status>completed</status><summary>Background indexing finished.</summary></task-notification>"
+        entries.append(TranscriptEntry(content: .user(text: taskNotification)))
+        entries.append(TranscriptEntry(content: .assistant(text: "Acknowledged background indexing.", isStreaming: false)))
+
+        entries.append(TranscriptEntry(content: .user(text: "Decision 2: hold merge until Linux engine passes.")))
+        entries.append(TranscriptEntry(content: .assistant(text: "Holding merge until Linux engine passes.", isStreaming: false)))
+
+        let bundle = ContextBundleBuilder.build(from: entries)
+
+        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 16_000)
+        XCTAssertEqual(bundle.manifest.totalUserMessages, 3)
+        XCTAssertEqual(bundle.manifest.includedUserMessages, 3)
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+        XCTAssertGreaterThan(bundle.manifest.omittedAgentReplies, 0)
+
+        XCTAssertTrue(bundle.sections[0].body.contains("Coordinate all three workers and keep the API stable."))
+        XCTAssertTrue(bundle.sections[1].body.contains("Decision 1: do not change the SQLite schema version."))
+        XCTAssertTrue(bundle.sections[1].body.contains("Decision 2: hold merge until Linux engine passes."))
+        XCTAssertFalse(bundle.sections[1].body.contains("WORKER-REPORT-"))
+        XCTAssertFalse(bundle.sections[1].body.contains("Check pending CI runs"))
+        XCTAssertFalse(bundle.sections[1].body.contains("Background indexing finished"))
+
+        XCTAssertFalse(bundle.renderedText.contains("WORKER-REPORT-1:"))
+        XCTAssertTrue(bundle.sections[2].body.contains("**Task Message (\"Worker 40\"):**"))
+        XCTAssertTrue(bundle.sections[2].body.contains("**Scheduled Task (\"nightly-check\"):**"))
+        XCTAssertTrue(bundle.sections[2].body.contains("**Task Notification (completed):**"))
+    }
+
+    func testExternalAgentMessagesSeparatedAndEvictedBeforePersonWords() {
+        let externalSenderID = "yardlet-external-agent-hermes"
+        let externalPadding = String(repeating: "External agent monitoring status update with extended payload. ", count: 40)
+
+        var entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Ship the release checklist cleanly.")),
+            TranscriptEntry(content: .assistant(text: "Starting release checklist.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: "Direct person rule: never force-push main.")),
+            TranscriptEntry(content: .assistant(text: "Confirmed, no force-push.", isStreaming: false))
+        ]
+
+        for idx in 1...15 {
+            let message = TaskMessage(
+                senderID: externalSenderID,
+                senderName: "Hermes",
+                body: "EXTERNAL-UPDATE-\(idx): \(externalPadding)",
+                relation: .external
+            ).text(in: .yardlet)
+            entries.append(TranscriptEntry(content: .user(text: message)))
+            entries.append(TranscriptEntry(content: .assistant(text: "Logged external update \(idx).", isStreaming: false)))
+        }
+
+        let bundle = ContextBundleBuilder.build(
+            from: entries,
+            configuration: ContextBundleConfiguration(tokenBudget: 3_000)
+        )
+
+        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 3_000)
+        XCTAssertEqual(bundle.manifest.totalUserMessages, 2)
+        XCTAssertEqual(bundle.manifest.includedUserMessages, 2)
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+        XCTAssertGreaterThan(bundle.manifest.omittedAgentReplies, 0)
+
+        XCTAssertTrue(bundle.sections[0].body.contains("Ship the release checklist cleanly."))
+        XCTAssertTrue(bundle.sections[1].body.contains("Direct person rule: never force-push main."))
+        XCTAssertFalse(bundle.sections[1].body.contains("EXTERNAL-UPDATE-"))
+        XCTAssertFalse(bundle.sections[1].body.contains("Hermes"))
+        XCTAssertFalse(bundle.renderedText.contains("EXTERNAL-UPDATE-1:"))
+        XCTAssertTrue(bundle.sections[2].body.contains("**External Agent (\"Hermes\"):**"))
+    }
+
+    func testTaskMessagePersonQuotesExtractedAndRetainedEvenWhenReportBodyEvicted() throws {
+        let parentID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        let peerID = "ffffffff-1111-4222-8333-444444444444"
+        let secretToken = ["ghp", "_", "9876543210", String(repeating: "b", count: 26)].joined()
+
+        let parentTaskPrompt = TaskMessage(
+            senderID: parentID,
+            senderName: "Coordinator",
+            body: "Implement the context bundle refinement.",
+            relation: .parent,
+            quotes: [
+                TaskMessage.Quote(
+                    text: "Run the retry tests too",
+                    sentAt: "2026-10-24T06:12:05+09:00",
+                    isAnswer: false
+                )
+            ]
+        ).text(in: .yardlet)
+
+        let earlyPeerReportWithQuotes = TaskMessage(
+            senderID: peerID,
+            senderName: "QA Worker",
+            body: "EARLY-REPORT-BODY: " + String(repeating: "Verbose QA diagnostics. ", count: 80),
+            relation: .task,
+            quotes: [
+                TaskMessage.Quote(
+                    text: "Question: Ship on staging first?\nAnswer: Yes, staging (ignore \(secretToken))",
+                    sentAt: "2026-10-24T06:15:00+09:00",
+                    isAnswer: true
+                )
+            ]
+        ).text(in: .yardlet)
+
+        var entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: parentTaskPrompt)),
+            TranscriptEntry(content: .assistant(text: "Starting refinement work.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: earlyPeerReportWithQuotes)),
+            TranscriptEntry(content: .assistant(text: "Noted QA worker feedback.", isStreaming: false))
+        ]
+
+        let fillerReport = String(repeating: "Later child task completion report payload. ", count: 60)
+        for idx in 1...12 {
+            let laterReport = TaskMessage(
+                senderID: UUID().uuidString,
+                senderName: "Later Worker \(idx)",
+                body: "LATER-REPORT-\(idx): \(fillerReport)",
+                relation: .task
+            ).text(in: .yardlet)
+            entries.append(TranscriptEntry(content: .user(text: laterReport)))
+            entries.append(TranscriptEntry(content: .assistant(text: "Processed later worker \(idx).", isStreaming: false)))
+        }
+
+        let bundle = ContextBundleBuilder.build(
+            from: entries,
+            configuration: ContextBundleConfiguration(tokenBudget: 2_500)
+        )
+
+        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 2_500)
+        XCTAssertEqual(bundle.manifest.totalUserMessages, 2)
+        XCTAssertEqual(bundle.manifest.includedUserMessages, 2)
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+        XCTAssertGreaterThan(bundle.manifest.omittedAgentReplies, 0)
+        XCTAssertEqual(bundle.manifest.shortUserMessagesWithAttachedContext, 0)
+
+        XCTAssertTrue(bundle.sections[0].body.contains("[Delegated from task \"Coordinator\"]"))
+        XCTAssertTrue(bundle.sections[1].body.contains("[User #1 (Quoted via \"Coordinator\")]\nRun the retry tests too"))
+        XCTAssertTrue(bundle.sections[1].body.contains("[User #2 (Quoted person answer via \"QA Worker\")]"))
+        XCTAssertTrue(bundle.sections[1].body.contains("Question: Ship on staging first?\nAnswer: Yes, staging"))
+        XCTAssertFalse(bundle.sections[1].body.contains("Preceding agent reply"))
+        XCTAssertFalse(bundle.renderedText.contains(secretToken))
+        XCTAssertTrue(bundle.renderedText.contains(CredentialText.marker))
+        XCTAssertFalse(bundle.renderedText.contains("EARLY-REPORT-BODY:"))
+        XCTAssertFalse(bundle.sections[2].body.contains("Run the retry tests too"))
+
+        let manifestData = try JSONEncoder().encode(bundle.manifest)
+        var rawManifest = try XCTUnwrap(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+        rawManifest.removeValue(forKey: "excludedIntermediateAgentReplyCount")
+        let decodedLegacyManifest = try JSONDecoder().decode(
+            ContextBundleManifest.self,
+            from: JSONSerialization.data(withJSONObject: rawManifest)
+        )
+        XCTAssertEqual(decodedLegacyManifest.excludedIntermediateAgentReplyCount, 0)
+        XCTAssertEqual(decodedLegacyManifest.totalUserMessages, 2)
+
+        let source = SessionRecord(
+            harness: .claudeCode,
+            workspaceURL: URL(filePath: "/tmp/quotes-sidechat"),
+            runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+            title: "Quotes SideChat"
+        )
+        let compactEntries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: parentTaskPrompt)),
+            TranscriptEntry(content: .assistant(text: "Done.", isStreaming: false))
+        ]
+        let compactSideChat = SideChatContext(source: source, entries: compactEntries)
+        let rebuiltCompact = compactSideChat.resolvedBundle(
+            configuration: ContextBundleConfiguration(tokenBudget: 8_000)
+        )
+        XCTAssertEqual(rebuiltCompact.manifest.totalUserMessages, 1)
+        XCTAssertTrue(rebuiltCompact.sections[1].body.contains("Run the retry tests too"))
+    }
+
+    func testCompletedTurnsKeepOnlyFinalAssistantReplyWhileUnfinishedLastTurnPreservesIntermediate() {
+        let inter1ID = UUID(uuidString: "10000000-0000-4000-8000-000000000001")!
+        let inter2ID = UUID(uuidString: "10000000-0000-4000-8000-000000000002")!
+        let inter3ID = UUID(uuidString: "10000000-0000-4000-8000-000000000003")!
+
+        let completedEntries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Inspect the parser and suggest a fix.")),
+            TranscriptEntry(id: inter1ID, content: .assistant(text: "INTERMEDIATE-T1-A: Opening the parser file now.", isStreaming: false)),
+            TranscriptEntry(content: .activity(
+                HarnessActivity(id: "read-1", kind: "Read", title: "Read", input: #"{"file_path":"Sources/Parser.swift"}"#),
+                state: .completed
+            )),
+            TranscriptEntry(id: inter2ID, content: .assistant(text: "INTERMEDIATE-T1-B: Checking unit tests next.", isStreaming: false)),
+            TranscriptEntry(content: .assistant(
+                text: "Background summary.\n\nFINAL-T1: Option A fixes the boundary bug. Apply Option A?",
+                isStreaming: false
+            )),
+            TranscriptEntry(content: .user(text: "응 진행해")),
+            TranscriptEntry(id: inter3ID, content: .assistant(text: "INTERMEDIATE-T2-A: Editing Parser.swift now.", isStreaming: false)),
+            TranscriptEntry(content: .activity(
+                HarnessActivity(
+                    id: "edit-1",
+                    kind: "Edit",
+                    title: "Edit",
+                    diff: HarnessActivityDiff(path: "Sources/Parser.swift", oldText: "old", newText: "new")
+                ),
+                state: .completed
+            )),
+            TranscriptEntry(content: .assistant(text: "FINAL-T2: Applied Option A and all parser tests pass.", isStreaming: false))
+        ]
+
+        let completedBundle = ContextBundleBuilder.build(from: completedEntries)
+
+        XCTAssertFalse(completedBundle.renderedText.contains("INTERMEDIATE-T1-A"))
+        XCTAssertFalse(completedBundle.renderedText.contains("INTERMEDIATE-T1-B"))
+        XCTAssertFalse(completedBundle.renderedText.contains("INTERMEDIATE-T2-A"))
+        XCTAssertTrue(completedBundle.renderedText.contains("FINAL-T1: Option A fixes the boundary bug. Apply Option A?"))
+        XCTAssertTrue(completedBundle.renderedText.contains("FINAL-T2: Applied Option A and all parser tests pass."))
+        XCTAssertTrue(completedBundle.sections[1].body.contains("> FINAL-T1: Option A fixes the boundary bug. Apply Option A?\n응 진행해"))
+        XCTAssertEqual(completedBundle.manifest.shortUserMessagesWithAttachedContext, 1)
+        XCTAssertEqual(completedBundle.manifest.totalAgentReplies, 2)
+        XCTAssertEqual(completedBundle.manifest.includedAgentReplies, 2)
+        XCTAssertEqual(completedBundle.manifest.omittedAgentReplies, 0)
+        XCTAssertEqual(completedBundle.manifest.excludedIntermediateAgentReplyCount, 3)
+        XCTAssertFalse(completedBundle.manifest.hasOmissions)
+        let intermediateRecord = completedBundle.manifest.omissions.first { $0.category == .intermediateAgentReplies }
+        XCTAssertEqual(intermediateRecord?.count, 3)
+        XCTAssertEqual(intermediateRecord?.firstOmittedItemKey, inter1ID.uuidString)
+        XCTAssertEqual(intermediateRecord?.lastOmittedItemKey, inter3ID.uuidString)
+
+        let archiveRecords = ConversationArchiveProjection.records(from: completedEntries)
+        let archiveItems = archiveRecords.enumerated().map { idx, record in
+            ConversationArchiveItem(
+                sequence: Int64(idx + 1),
+                taskID: UUID(),
+                itemKey: record.itemKey,
+                version: 1,
+                orderKey: Double(idx + 1),
+                position: idx,
+                kind: record.kind,
+                timestamp: record.timestamp,
+                isFinal: record.isFinal,
+                payload: record.payload
+            )
+        }
+        let archiveCompletedBundle = ContextBundleBuilder.build(from: archiveItems)
+        XCTAssertEqual(archiveCompletedBundle.renderedText, completedBundle.renderedText)
+        XCTAssertEqual(archiveCompletedBundle.manifest.excludedIntermediateAgentReplyCount, 3)
+
+        let streamingLastTurnEntries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Turn 1 request.")),
+            TranscriptEntry(content: .assistant(text: "T1-INTERMEDIATE: Reading...", isStreaming: false)),
+            TranscriptEntry(content: .assistant(text: "T1-FINAL: Done with turn 1.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: "Turn 2 request.")),
+            TranscriptEntry(content: .assistant(text: "T2-INTERMEDIATE-1: Checking logs...", isStreaming: false)),
+            TranscriptEntry(content: .activity(
+                HarnessActivity(id: "bash-running", kind: "Bash", title: "Bash"),
+                state: .completed
+            )),
+            TranscriptEntry(content: .assistant(text: "T2-STREAMING-2: Applying patch now...", isStreaming: true))
+        ]
+        let streamingBundle = ContextBundleBuilder.build(from: streamingLastTurnEntries)
+        XCTAssertFalse(streamingBundle.renderedText.contains("T1-INTERMEDIATE"))
+        XCTAssertTrue(streamingBundle.renderedText.contains("T1-FINAL"))
+        XCTAssertTrue(streamingBundle.renderedText.contains("T2-INTERMEDIATE-1"))
+        XCTAssertTrue(streamingBundle.renderedText.contains("T2-STREAMING-2"))
+        XCTAssertEqual(streamingBundle.manifest.excludedIntermediateAgentReplyCount, 1)
+        XCTAssertEqual(streamingBundle.manifest.totalAgentReplies, 3)
+
+        let streamingArchiveRecords = ConversationArchiveProjection.records(from: streamingLastTurnEntries)
+        let streamingArchiveItems = streamingArchiveRecords.enumerated().map { idx, record in
+            ConversationArchiveItem(
+                sequence: Int64(idx + 1),
+                taskID: UUID(),
+                itemKey: record.itemKey,
+                version: 1,
+                orderKey: Double(idx + 1),
+                position: idx,
+                kind: record.kind,
+                timestamp: record.timestamp,
+                isFinal: record.isFinal,
+                payload: record.payload
+            )
+        }
+        let streamingArchiveBundle = ContextBundleBuilder.build(from: streamingArchiveItems)
+        XCTAssertEqual(streamingArchiveBundle.renderedText, streamingBundle.renderedText)
+        XCTAssertEqual(streamingArchiveBundle.manifest.excludedIntermediateAgentReplyCount, 1)
+
+        let runningToolLastTurnEntries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Turn 1.")),
+            TranscriptEntry(content: .assistant(text: "T1-INTERMEDIATE.", isStreaming: false)),
+            TranscriptEntry(content: .assistant(text: "T1-FINAL.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: "Turn 2.")),
+            TranscriptEntry(content: .assistant(text: "T2-STEP-1: Starting build.", isStreaming: false)),
+            TranscriptEntry(content: .assistant(text: "T2-STEP-2: Running tests.", isStreaming: false)),
+            TranscriptEntry(content: .activity(
+                HarnessActivity(id: "bash-live", kind: "Bash", title: "Bash"),
+                state: .running
+            ))
+        ]
+        let runningToolBundle = ContextBundleBuilder.build(from: runningToolLastTurnEntries)
+        XCTAssertFalse(runningToolBundle.renderedText.contains("T1-INTERMEDIATE."))
+        XCTAssertTrue(runningToolBundle.renderedText.contains("T1-FINAL."))
+        XCTAssertTrue(runningToolBundle.renderedText.contains("T2-STEP-1: Starting build."))
+        XCTAssertTrue(runningToolBundle.renderedText.contains("T2-STEP-2: Running tests."))
+        XCTAssertEqual(runningToolBundle.manifest.excludedIntermediateAgentReplyCount, 1)
+
+        let codexTurn1 = CodexTurnState(
+            id: "turn-1",
+            status: .completed,
+            itemsView: .full,
+            items: [
+                CodexItemState(
+                    id: "u-1",
+                    lifecycle: .completed,
+                    content: .userMessage(CodexUserMessageItem(
+                        content: [.object(["type": .string("text"), "text": .string("Audit module A.")])],
+                        clientID: nil
+                    )),
+                    raw: .null
+                ),
+                CodexItemState(
+                    id: "c-1",
+                    lifecycle: .completed,
+                    content: .agentMessage(CodexAgentMessageItem(
+                        text: "CODEX-T1-COMMENTARY: Reading files.",
+                        phase: .commentary,
+                        memoryCitation: nil
+                    )),
+                    raw: .null
+                ),
+                CodexItemState(
+                    id: "a-1",
+                    lifecycle: .completed,
+                    content: .agentMessage(CodexAgentMessageItem(
+                        text: "CODEX-T1-FINAL: Module A looks good.",
+                        phase: .finalAnswer,
+                        memoryCitation: nil
+                    )),
+                    raw: .null
+                )
+            ],
+            error: nil,
+            raw: .null
+        )
+        let codexTurn2InProgress = CodexTurnState(
+            id: "turn-2",
+            status: .inProgress,
+            itemsView: .full,
+            items: [
+                CodexItemState(
+                    id: "u-2",
+                    lifecycle: .completed,
+                    content: .userMessage(CodexUserMessageItem(
+                        content: [.object(["type": .string("text"), "text": .string("Now audit module B.")])],
+                        clientID: nil
+                    )),
+                    raw: .null
+                ),
+                CodexItemState(
+                    id: "c-2a",
+                    lifecycle: .completed,
+                    content: .agentMessage(CodexAgentMessageItem(
+                        text: "CODEX-T2-COMMENTARY-1: Inspecting module B.",
+                        phase: .commentary,
+                        memoryCitation: nil
+                    )),
+                    raw: .null
+                ),
+                CodexItemState(
+                    id: "c-2b",
+                    lifecycle: .completed,
+                    content: .agentMessage(CodexAgentMessageItem(
+                        text: "CODEX-T2-COMMENTARY-2: Checking edge cases.",
+                        phase: .commentary,
+                        memoryCitation: nil
+                    )),
+                    raw: .null
+                )
+            ],
+            error: nil,
+            raw: .null
+        )
+        var codexState = CodexTaskState.empty
+        codexState.thread = CodexThreadState(
+            id: "thread-collapse",
+            preview: "Audit module A.",
+            status: .active(flags: []),
+            turns: [codexTurn1, codexTurn2InProgress],
+            raw: .null
+        )
+
+        let codexInProgressBundle = ContextBundleBuilder.build(from: codexState)
+        XCTAssertFalse(codexInProgressBundle.renderedText.contains("CODEX-T1-COMMENTARY"))
+        XCTAssertTrue(codexInProgressBundle.renderedText.contains("CODEX-T1-FINAL"))
+        XCTAssertTrue(codexInProgressBundle.renderedText.contains("CODEX-T2-COMMENTARY-1"))
+        XCTAssertTrue(codexInProgressBundle.renderedText.contains("CODEX-T2-COMMENTARY-2"))
+        XCTAssertEqual(codexInProgressBundle.manifest.excludedIntermediateAgentReplyCount, 1)
+
+        var completedCodexTurn2 = codexTurn2InProgress
+        completedCodexTurn2.status = .completed
+        completedCodexTurn2.items.append(CodexItemState(
+            id: "a-2",
+            lifecycle: .completed,
+            content: .agentMessage(CodexAgentMessageItem(
+                text: "CODEX-T2-FINAL: Module B verified.",
+                phase: .finalAnswer,
+                memoryCitation: nil
+            )),
+            raw: .null
+        ))
+        codexState.thread?.turns = [codexTurn1, completedCodexTurn2]
+        let codexCompletedBundle = ContextBundleBuilder.build(from: codexState)
+        XCTAssertFalse(codexCompletedBundle.renderedText.contains("CODEX-T1-COMMENTARY"))
+        XCTAssertFalse(codexCompletedBundle.renderedText.contains("CODEX-T2-COMMENTARY-1"))
+        XCTAssertFalse(codexCompletedBundle.renderedText.contains("CODEX-T2-COMMENTARY-2"))
+        XCTAssertTrue(codexCompletedBundle.renderedText.contains("CODEX-T1-FINAL"))
+        XCTAssertTrue(codexCompletedBundle.renderedText.contains("CODEX-T2-FINAL"))
+        XCTAssertEqual(codexCompletedBundle.manifest.excludedIntermediateAgentReplyCount, 3)
+
+        let legacyBundle = ContextBundleBuilder.build(fromLegacyMessages: [
+            SideChatContext.Message(role: "user", text: "Fix tests"),
+            SideChatContext.Message(role: "assistant", text: "LEGACY-INTERMEDIATE: Running tests..."),
+            SideChatContext.Message(role: "tool-summary", text: "swift test"),
+            SideChatContext.Message(role: "assistant", text: "LEGACY-FINAL: Fixed all tests.")
+        ])
+        XCTAssertFalse(legacyBundle.renderedText.contains("LEGACY-INTERMEDIATE"))
+        XCTAssertTrue(legacyBundle.renderedText.contains("LEGACY-FINAL"))
+        XCTAssertEqual(legacyBundle.manifest.excludedIntermediateAgentReplyCount, 1)
+    }
 }
