@@ -654,8 +654,21 @@ final class RemoteControlService {
         await previousActivation?.value
         await deactivation?.value
         await server.shutdown(reason: "quitting")
-        secureListener?.stop()
         relayClient?.stop()
+        if let secureListener { await Self.stop(secureListener, waitingAtMost: .seconds(1)) }
+    }
+
+    private static func stop(_ listener: any RemoteDirectListening, waitingAtMost limit: Duration) async {
+        let (ended, end) = AsyncStream<Void>.makeStream()
+        Task.detached(priority: .userInitiated) {
+            listener.stop()
+            end.finish()
+        }
+        Task.detached {
+            try? await Task.sleep(for: limit)
+            end.finish()
+        }
+        for await _ in ended {}
     }
 
     func reloadDevices() async {
@@ -741,7 +754,7 @@ final class RemoteControlService {
         stopWatchingNetwork?()
         stopWatchingNetwork = nil
         pairing = nil
-        secureListener?.stop()
+        let stopping = secureListener.map { listener in Task.detached(priority: .userInitiated) { listener.stop() } }
         secureListener = nil
         secureState = .stopped
         stopRelay()
@@ -749,6 +762,7 @@ final class RemoteControlService {
         deactivation = Task {
             await previous?.value
             await previousActivation?.value
+            await stopping?.value
             await server.shutdown(reason: reason)
             pendingDeactivations -= 1
             pairingGeneration += 1
