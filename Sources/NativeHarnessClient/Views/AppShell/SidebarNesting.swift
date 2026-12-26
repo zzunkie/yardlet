@@ -3,20 +3,27 @@ import SwiftUI
 @MainActor
 @Observable
 final class SidebarNesting {
-    private(set) var menuLayout = SidebarProjection.Layout()
-    @ObservationIgnored private(set) var layout = SidebarProjection.Layout()
-    @ObservationIgnored private var isUpdatingMenus = false
+    @ObservationIgnored private var listed = SidebarProjection.Layout()
+    @ObservationIgnored private var isTellingMenus = false
     @ObservationIgnored var nest: (UUID, UUID?) -> Void = { _, _ in }
 
+    var layout: SidebarProjection.Layout {
+        access(keyPath: \.layout)
+        return listed
+    }
+
     func list(_ layout: SidebarProjection.Layout) {
-        guard self.layout != layout else { return }
-        self.layout = layout
-        guard !isUpdatingMenus else { return }
-        isUpdatingMenus = true
-        DispatchQueue.main.async { [self] in
-            isUpdatingMenus = false
-            if menuLayout != self.layout { menuLayout = self.layout }
+        guard listed != layout else { return }
+        listed = layout
+        guard !isTellingMenus else { return }
+        isTellingMenus = true
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [self] in
+            MainActor.assumeIsolated {
+                isTellingMenus = false
+                withMutation(keyPath: \.layout) {}
+            }
         }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
     private(set) static var draggedTaskID: UUID?
@@ -49,7 +56,7 @@ struct SidebarNestMenuItems: View {
     let nesting: SidebarNesting
 
     var body: some View {
-        let options = TaskNesting.options(for: taskID, in: nesting.menuLayout)
+        let options = TaskNesting.options(for: taskID, in: nesting.layout)
         if let levelUp = options.levelUp {
             Button(L10n.string("Move up one level")) { nesting.nest(taskID, levelUp) }
         }

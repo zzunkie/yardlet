@@ -219,7 +219,9 @@ views:
 - A frame that only places something else (a drop target, a card) is not view state. The geometry action hands it over
   itself, as `WindowStripFrames` does for the tab strips, so the last frame of an update is the one kept. A value that
   AppKit code reads goes through a representable's update, as in `SidebarNestingFeed`. That update changes nothing a
-  view observes: `SidebarNesting` gives drops the list at once and the menus the last one after the update.
+  view observes: drops and menus read one current list from `SidebarNesting`, and only the notice that it changed waits
+  until the update is over. The run loop delivers that notice, not the main queue, which stands still while a job on it
+  runs a loop of its own; a menu opened before would show its old items until then.
 - A row of a lazy list measures its place only while something needs it. While the list scrolls to a row added in the
   same update, it lays its neighbors out in two places in turn; `SidebarPointedRow` measures only the row under the
   pointer.
