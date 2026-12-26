@@ -1539,6 +1539,8 @@ final class MainWindow {
         return popups.compactMap { $0?.child as? ContentDialog }
     }
 
+    var showsDialog: Bool { !openDialogs.isEmpty }
+
     func closeDialogs() async -> Bool {
         for dialog in openDialogs { try? dialog.hide() }
         for _ in 0..<10 where !openDialogs.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
