@@ -1323,8 +1323,8 @@
 "%@ ended unexpectedly. Error code: %@" = "%@ 페이지가 예기치 않게 종료되었습니다. 오류 코드: %@";
 "The browser process ended (%@)." = "브라우저 프로세스가 종료되었습니다(%@).";
 "Enter a valid address." = "올바른 주소를 입력하세요.";
-"Reload site?" = "사이트를 새로고침하시겠습니까?";
-"Leave site?" = "사이트에서 나가시겠습니까?";
+"Reload site?" = "사이트를 새로고침할까요?";
+"Leave site?" = "사이트에서 나갈까요?";
 "Changes you made may not be saved." = "변경사항이 저장되지 않을 수 있습니다.";
 "Leave" = "나가기";
 "This page says" = "이 페이지의 메시지";
@@ -2088,7 +2088,7 @@
 "A code to scan with your phone, or a link for Yardlet on another computer." = "휴대폰으로 찍을 코드나, 다른 컴퓨터의 Yardlet에서 열 링크를 만듭니다.";
 "%@ wants to connect to this Mac" = "%@ 기기가 이 Mac에 연결하려 합니다";
 "%@ wants to connect to this computer" = "%@ 기기가 이 컴퓨터에 연결하려 합니다";
-"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet이 내 API 키로 Apple의 App Store Connect API를 직접 부릅니다. 키는 이 컴퓨터에만, 내 Windows 계정으로 암호화해 두고, 다른 회사의 서버로 가지 않습니다.";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet이 내 API 키로 Apple의 App Store Connect API를 직접 호출합니다. 키는 이 컴퓨터에만, 내 Windows 계정으로 암호화해 두고, 다른 회사의 서버로 가지 않습니다.";
 "Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet은 키를 내 Windows 계정으로 암호화해 이 컴퓨터에 두고, 키가 맞는지 앱 목록을 한 번 읽어 확인합니다.";
 "Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "키는 내 Windows 계정으로 암호화해 이 컴퓨터에 저장했습니다. App Store Connect에서는 다시 내려받을 수 없으니, 사본이 필요하면 안전한 곳에 따로 두세요.";
 "Move to Recycle Bin" = "휴지통으로 옮기기";
@@ -2100,13 +2100,13 @@
 "Hermes is not running on this PC. Try again to start it." = "이 PC에서 Hermes가 실행 중이 아닙니다. 다시 시도하면 Hermes를 시작합니다.";
 "On this PC · %@" = "이 PC · %@";
 "Fill in this form on the PC." = "이 양식은 PC에서 채웁니다.";
-"This question takes a secret answer. Answer it on the PC." = "비밀 답을 받는 질문입니다. PC에서 답하세요.";
+"This question takes a secret answer. Answer it on the PC." = "비밀 답변이 필요한 질문입니다. PC에서 답하세요.";
 "Review this plan on the PC." = "이 계획은 PC에서 검토합니다.";
 "Only on the PC: %@" = "PC에서만: %@";
 "Turn off “Hide keys and tokens” on the PC itself." = "“키와 토큰 가리기”는 그 PC에서 직접 꺼 주세요.";
 "Link code" = "확인 숫자";
 "Allow it if the phone shows the same number." = "휴대폰에 같은 숫자가 보이면 허용하세요.";
-"Sign in with %@" = "%@로 로그인";
+"Sign in with %@" = "%@(으)로 로그인";
 "The sign-in did not finish." = "로그인이 끝나지 않았습니다.";
 "Finish signing in in your browser." = "브라우저에서 로그인을 완료하세요.";
 "Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "다른 로그인이 아직 브라우저를 기다리고 있습니다. 그 로그인을 마치거나 취소한 뒤 다시 시도하세요.";
@@ -2627,7 +2627,7 @@
 "%@ is not available in Yardlet." = "Yardlet에서 %@을(를) 쓸 수 없습니다.";
 "The schedule's account is no longer in Yardlet." = "예약의 계정이 Yardlet에 없습니다.";
 "The folder %@ is no longer there." = "%@ 폴더가 없습니다.";
-"The folder %@ can't be reached now." = "%@ 폴더에 지금 연결할 수 없습니다.";
+"The folder %@ can't be reached now." = "지금은 %@ 폴더에 접근할 수 없습니다.";
 "Scheduled task “%@” missed at %@. Running now." = "예약된 작업 “%@”을(를) %@에 놓쳐서 지금 실행합니다.";
 "%lld scheduled tasks do not run while Yardlet is closed." = "예약된 작업 %lld개는 Yardlet이 꺼져 있는 동안 실행되지 않습니다.";
 "Weekly schedule" = "매주";
@@ -3181,7 +3181,7 @@
 "Edit files on this PC" = "이 PC의 파일 수정";
 "Use your camera" = "카메라 사용";
 "Use your microphone" = "마이크 사용";
-"Open %@?" = "%@을(를) 여시겠습니까?";
+"Open %@?" = "%@을(를) 열까요?";
 "%@ wants to open this application." = "%@에서 이 애플리케이션을 열려고 합니다.";
 "A website wants to open this application." = "웹사이트에서 이 애플리케이션을 열려고 합니다.";
 "Always allow %@ to open links of this type in the associated app" = "항상 %@에서 연결된 앱에 있는 이 유형의 링크를 열도록 허용";
@@ -3300,7 +3300,7 @@
 "This build of Yardlet can't ask macOS for %@ access." = "이 Yardlet 빌드는 macOS에 %@ 접근을 요청할 수 없습니다.";
 "A device policy keeps Yardlet from %@." = "기기 정책 때문에 Yardlet이 %@에 접근할 수 없습니다.";
 "macOS doesn't let Yardlet use %@. Turn Yardlet on in System Settings → Privacy & Security → %@, then try again." = "macOS가 Yardlet의 %@ 사용을 허용하지 않았습니다. 시스템 설정 → 개인정보 보호 및 보안 → %@에서 Yardlet을 켠 뒤 다시 시도하세요.";
-"Yardlet calls Apple's App Store Connect API itself with your API key, which stays in your keychain. No other company's server holds it." = "Yardlet이 내 API 키로 Apple의 App Store Connect API를 직접 부릅니다. 키는 키체인에만 있고, 다른 회사의 서버로 가지 않습니다.";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays in your keychain. No other company's server holds it." = "Yardlet이 내 API 키로 Apple의 App Store Connect API를 직접 호출합니다. 키는 키체인에만 있고, 다른 회사의 서버로 가지 않습니다.";
 "Set up App Store Connect" = "App Store Connect 설정";
 "Add another key" = "다른 키 추가";
 "Reading comes first: apps, builds, TestFlight, reviews, and App Store versions. Inviting or removing testers, giving a build to a group, answering a review, and submitting for review ask you each time." = "읽기부터 엽니다: 앱, 빌드, TestFlight, 리뷰, App Store 버전. 테스터 추가·빼기, 그룹에 빌드 배포, 리뷰 답글, 심사 제출은 할 때마다 묻습니다.";
@@ -3350,8 +3350,8 @@
 "From MCP registries" = "MCP 레지스트리에서";
 "Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this Mac shows what it runs before you add it." = "GitHub MCP Registry와 공식 MCP Registry에서 찾은 서버입니다. 이 Mac에서 도는 프로그램은 추가하기 전에 무엇을 실행하는지 먼저 보여 줍니다.";
 "Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this PC shows what it runs before you add it." = "GitHub MCP Registry와 공식 MCP Registry에서 찾은 서버입니다. 이 PC에서 도는 프로그램은 추가하기 전에 무엇을 실행하는지 먼저 보여 줍니다.";
-"Servers listed in the GitHub MCP Registry that run at the service, those the service publishes itself first. Search to find more, including programs that run on this Mac." = "GitHub MCP Registry에 올라온 서버 가운데 서비스 쪽에서 도는 것이며, 서비스가 직접 올린 것을 먼저 보입니다. 이 Mac에서 도는 프로그램을 포함해 더 찾으려면 검색하세요.";
-"Servers listed in the GitHub MCP Registry that run at the service, those the service publishes itself first. Search to find more, including programs that run on this PC." = "GitHub MCP Registry에 올라온 서버 가운데 서비스 쪽에서 도는 것이며, 서비스가 직접 올린 것을 먼저 보입니다. 이 PC에서 도는 프로그램을 포함해 더 찾으려면 검색하세요.";
+"Servers listed in the GitHub MCP Registry that run at the service, those the service publishes itself first. Search to find more, including programs that run on this Mac." = "GitHub MCP Registry에 올라온 서버 가운데 서비스 쪽에서 도는 것이며, 서비스가 직접 올린 것을 먼저 보여 줍니다. 이 Mac에서 도는 프로그램을 포함해 더 찾으려면 검색하세요.";
+"Servers listed in the GitHub MCP Registry that run at the service, those the service publishes itself first. Search to find more, including programs that run on this PC." = "GitHub MCP Registry에 올라온 서버 가운데 서비스 쪽에서 도는 것이며, 서비스가 직접 올린 것을 먼저 보여 줍니다. 이 PC에서 도는 프로그램을 포함해 더 찾으려면 검색하세요.";
 "No registry server has that name." = "그 이름의 레지스트리 서버가 없습니다.";
 "Review…" = "확인…";
 "API key in the %@ header" = "%@ 헤더에 넣는 API 키";
@@ -3451,7 +3451,7 @@
 "They go on in that folder as before." = "작업은 지금처럼 이 폴더에서 이어 갑니다.";
 "Move to" = "옮길 곳";
 "%lld tasks are working now. They move when their turns end, and the account leaves the list once every task has moved." = "지금 진행 중인 작업 %lld개는 턴이 끝나면 옮깁니다. 모든 작업을 옮긴 뒤에 이 계정을 목록에서 뺍니다.";
-"Move and Remove" = "옮기고 빼기";
+"Move and Remove" = "옮기고 제거";
 "Moving its tasks to %@…" = "작업을 %@(으)로 옮기는 중…";
 "%lld tasks move to %@ when their turns end" = "작업 %lld개는 턴이 끝나면 %@(으)로 옮깁니다";
 "%lld tasks could not move, so they and this account stay: %@" = "작업 %lld개를 옮기지 못해 그 작업과 이 계정을 그대로 둡니다: %@";
@@ -3460,7 +3460,7 @@
 "Folder in your home" = "홈 폴더";
 "Beside a saved account's folder" = "저장된 계정 폴더 옆";
 "Fill in this form on the Mac." = "이 양식은 Mac에서 채웁니다.";
-"This question takes a secret answer. Answer it on the Mac." = "비밀 답을 받는 질문입니다. Mac에서 답하세요.";
+"This question takes a secret answer. Answer it on the Mac." = "비밀 답변이 필요한 질문입니다. Mac에서 답하세요.";
 "Review this plan on the Mac." = "이 계획은 Mac에서 검토합니다.";
 "Only on the Mac: %@" = "Mac에서만: %@";
 "Wrong kind of value" = "맞지 않는 종류의 값";
@@ -4319,7 +4319,7 @@
 "Insert newline" = "줄 바꾸기";
 "Keyboard shortcuts" = "키보드 단축키";
 "Leave bash mode" = "셸 명령 모드 종료";
-"Leave shell mode" = "셸 명령 모드 종료";
+"Leave shell mode" = "셸 모드 종료";
 "Lock" = "잠금";
 "Move between groups" = "그룹 간 이동";
 "Move between groups (backtab)" = "그룹 간 이동(역방향 탭)";
@@ -4411,7 +4411,7 @@
 "color theme, palette, highlight color, tint" = "색상 테마, 팔레트, 강조 색상, 포인트 색";
 "text size, font size, zoom, bigger, smaller" = "글자 크기, 글씨 크기, 확대, 크게, 작게";
 "monospace, code, terminal font" = "고정폭, 코드, 터미널 글꼴";
-"dot, personal agent" = "점, 개인 에이전트";
+"dot, personal agent" = "dot, 개인 에이전트";
 "email notification, inbox" = "메일 알림, 이메일 알림, 받은편지함";
 "task done, finished, completed, failed" = "작업 완료, 끝남, 실패";
 "approval, permission, allow" = "승인, 권한, 허용";
@@ -4448,7 +4448,7 @@
 "new password, save password" = "새 비밀번호, 비밀번호 저장";
 "2FA, OTP, verification code, authenticator" = "2단계 인증, OTP, 인증 번호, 인증 앱";
 "QR code, phone, pairing link" = "QR 코드, 휴대폰, 연결 링크";
-"another computer, connection link, paired Macs" = "다른 컴퓨터, 연결 링크, 연결된 Mac";
+"another computer, connection link, paired computers" = "다른 컴퓨터, 연결 링크, 연결된 컴퓨터";
 "remove device, device permissions" = "기기 삭제, 기기 권한";
 "sign in, log in, another account" = "로그인, 다른 계정";
 "CLI version, update now, use newest version" = "CLI 버전, 지금 업데이트, 최신 버전 사용";
@@ -4486,6 +4486,7 @@
 "Client ID" = "클라이언트 ID";
 "Connect a service on %@." = "%@에 서비스를 연결합니다.";
 "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@." = "로컬 앱, Mac 데이터, 메일 비밀번호, App Store Connect 키는 %@에서 연결하세요.";
+"Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@." = "로컬 앱, 그 컴퓨터의 데이터, 메일 비밀번호, App Store Connect 키는 %@에서 연결하세요.";
 "Connect services on %@ and sign in with this computer's browser." = "%@에 서비스를 연결하고 이 컴퓨터의 브라우저에서 로그인하세요.";
 "Connector name" = "커넥터 이름";
 "Could not complete sign-in in this computer's browser. Try connecting again." = "이 컴퓨터의 브라우저에서 로그인을 완료하지 못했습니다. 다시 연결해 보세요.";
