@@ -72,6 +72,30 @@ final class WindowsTrayMenuTests: XCTestCase {
                        [WindowsTrayMenu.usageTitle] + WindowsTrayMenu.usage(menu).map(WindowsTrayMenu.Entry.label))
     }
 
+    func testUsageThatComesLateGoesWhereItWouldHaveStood() throws {
+        let row = MenuBarMenu.TaskRow(sessionID: UUID(), title: "Fix the build", subtitle: "app")
+        let busy = MenuBarMenu(sections: [MenuBarMenu.Section(kind: .running, rows: [row], more: [])])
+        for var menu in [MenuBarMenu.empty, busy] {
+            var entries = WindowsTrayMenu.entries(for: menu)
+            let start = try XCTUnwrap(WindowsTrayMenu.newUsageStart(in: entries))
+            entries.insert(contentsOf: [WindowsTrayMenu.usageTitle, .label("Today"), .separator], at: start)
+            menu.usageToday = "Today"
+            XCTAssertEqual(entries, WindowsTrayMenu.entries(for: menu))
+        }
+    }
+
+    func testAMenuThatGrowsKeepsTheEdgeItOpenedFromAndStaysOnTheScreen() {
+        func top(_ before: ClosedRange<Int>, _ height: Int, _ y: Int) -> Int {
+            WindowsTrayMenu.top(ofMenu: before, now: height, openedAt: y, screen: 0...1080)
+        }
+        XCTAssertEqual(top(800...1040, 300, 1040), 740)
+        XCTAssertEqual(top(40...280, 300, 40), 40)
+        XCTAssertEqual(top(700...1000, 500, 700), 580)
+        XCTAssertEqual(top(100...1040, 1000, 1040), 40)
+        XCTAssertEqual(top(100...1040, 1200, 1040), 0)
+        XCTAssertEqual(WindowsTrayMenu.top(ofMenu: -900 ... -700, now: 300, openedAt: -700, screen: -1080...0), -1000)
+    }
+
     func testADownloadedUpdateIsOfferedAboveQuit() {
         var menu = MenuBarMenu.empty
         menu.update = .ready(build: "1.1.0")
