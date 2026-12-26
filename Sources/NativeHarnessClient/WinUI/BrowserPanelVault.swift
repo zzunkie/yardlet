@@ -23,6 +23,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
     var isVaultFilling = false
     @ObservationIgnored var vaultPickerKind: VaultPickerKind?
     @ObservationIgnored var vaultPickerQuery = ""
+    @ObservationIgnored var vaultPickerOrigin: String?
 
     @ObservationIgnored var focusedPasswordPage: String?
     @ObservationIgnored var offeredPasswordPages: Set<String> = []
@@ -210,7 +211,7 @@ extension BrowserPanelVault {
                 .filter { $0.hasPassword || !$0.hasPasskey }
             if !saved.isEmpty {
                 let fills = saved.prefix(10).map { item in
-                    WebPageMenu.Offer(place: .last, title: item.menuTitle) { [weak self] in self?.fillFromMenu(item) }
+                    WebPageMenu.Offer(place: .last, title: item.menuTitle) { [weak self] in self?.fillFromMenu(item, on: address) }
                 }
                 offers.append(WebPageMenu.Offer(place: .last, title: L10n.string("Fill Saved Sign-In"), children: fills))
             }

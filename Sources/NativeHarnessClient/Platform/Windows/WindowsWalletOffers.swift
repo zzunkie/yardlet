@@ -104,19 +104,19 @@ final class WindowsWalletOffers {
     }
 
     func fill(address: VaultAddress) async {
-        await fill { await $0.fill(address, in: $1) }
+        await fill { await $0.fill(address, in: $1, on: $2) }
     }
 
     func fill(card: VaultCard) async {
         let noteValues = noteValues
-        await fill { await $0.fill(card, in: $1, noteValues: noteValues) }
+        await fill { await $0.fill(card, in: $1, on: $2, noteValues: noteValues) }
     }
 
-    private func fill(_ fill: @MainActor (BrowserWalletPage, VaultCenter) async -> BrowserWalletPage.Fill) async {
+    private func fill(_ fill: @MainActor (BrowserWalletPage, VaultCenter, String) async -> BrowserWalletPage.Fill) async {
+        guard let page, let offered = fillOffer else { return }
         offer(fill: nil, save: saveOffer)
-        guard let page else { return }
         let turn = turn
-        if await fill(page, vault) == .nothing, turn == self.turn {
+        if await fill(page, vault, offered.page) == .nothing, turn == self.turn {
             tell(L10n.string("This page has no field to fill."))
         }
     }

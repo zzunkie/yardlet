@@ -70,6 +70,7 @@ final class BrowserHostPaneController: BrowserVaultPanel {
     var isVaultPickerShown = false
     var vaultPickerKind: VaultPickerKind?
     var vaultPickerQuery = ""
+    var vaultPickerOrigin: String?
     var vaultLinkOffer: BrowserVaultLinkOffer?
     @ObservationIgnored var vaultPasteboard: NSPasteboard = .general
     @ObservationIgnored var dismissedSetups: Set<Data> = []
@@ -1462,7 +1463,7 @@ struct BrowserHostPane: View {
             VaultPickerView(vault: vault, origin: controller.tab?.currentURL.flatMap(VaultSite.origin(of:)),
                             kind: controller.vaultPickerKind,
                             first: controller.vaultItemFromEarlierStep(on: controller.tab?.currentURL),
-                            query: $controller.vaultPickerQuery, onPick: controller.fillForPerson,
+                            query: $controller.vaultPickerQuery, onPick: controller.fillFromPicker,
                             onCopyPassword: controller.copyPasswordForPerson)
         }
     }

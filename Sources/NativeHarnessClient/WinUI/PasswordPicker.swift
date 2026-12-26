@@ -107,7 +107,7 @@ final class PasswordPicker {
     private func choose(_ item: VaultItem) {
         guard let panel else { return }
         close()
-        panel.fillForPerson(item)
+        panel.fillFromPicker(item)
         panel.focusPage()
     }
 

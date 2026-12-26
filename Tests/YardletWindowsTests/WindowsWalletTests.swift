@@ -148,14 +148,14 @@ final class WindowsWalletTests: XCTestCase {
             return confirms
         })
         let fills = BrowserVaultFills(), wallet = BrowserWalletPage(devTools: page, fills: fills) { guarded += $0 }
-        let refused = await wallet.fill(card, in: vault) { noted += $0 }
+        let refused = await wallet.fill(card, in: vault, on: page.address) { noted += $0 }
         XCTAssertEqual(refused, .stopped)
         XCTAssertEqual(asked, [L10n.format("fill the card %@", card.label)])
         XCTAssertFalse(page.methods.contains("Runtime.callFunctionOn"))
         XCTAssertEqual(noted + guarded, [])
 
         confirms = true
-        let filled = await wallet.fill(card, in: vault) { noted += $0 }
+        let filled = await wallet.fill(card, in: vault, on: page.address) { noted += $0 }
         XCTAssertEqual(filled, .filled)
         XCTAssertTrue(noted.contains(number))
         XCTAssertTrue(guarded.contains(number))
@@ -172,7 +172,7 @@ final class WindowsWalletTests: XCTestCase {
         XCTAssertEqual(arguments.last?["value"]?.stringValue, "https://shop.example")
 
         page.kinds = []
-        let nothing = await wallet.fill(card, in: vault) { _ in }
+        let nothing = await wallet.fill(card, in: vault, on: page.address) { _ in }
         XCTAssertEqual(nothing, .nothing)
         XCTAssertEqual(fills.fills.count, 1)
     }
@@ -184,10 +184,36 @@ final class WindowsWalletTests: XCTestCase {
             return true
         })
         let fills = BrowserVaultFills(), wallet = BrowserWalletPage(devTools: page, fills: fills) { _ in }
-        let outcome = await wallet.fill(card, in: vault) { _ in }
+        let outcome = await wallet.fill(card, in: vault, on: page.address) { _ in }
         XCTAssertEqual(outcome, .nothing)
         XCTAssertFalse(page.methods.contains("Runtime.callFunctionOn"))
         XCTAssertEqual(fills.fills, [])
+    }
+
+    func testAnOfferFillsOnlyThePageItWasMadeFor() async throws {
+        let page = WalletCDP()
+        let vault = try center(InMemoryVaultSecretStore(wallet: VaultWallet(addresses: [address], cards: [card])), confirm: { _ in
+            XCTFail("a card asked for another page")
+            return true
+        })
+        let wallet = BrowserWalletPage(devTools: page, fills: BrowserVaultFills()) { _ in XCTFail("guarded") }
+        let offered = page.address
+        page.address = "https://other.example/pay"
+        let anotherAddress = await wallet.fill(address, in: vault, on: offered)
+        let anotherCard = await wallet.fill(card, in: vault, on: offered) { _ in XCTFail("noted") }
+        XCTAssertEqual(anotherAddress, .stopped)
+        XCTAssertEqual(anotherCard, .stopped)
+        XCTAssertFalse(page.methods.contains("Runtime.callFunctionOn"))
+
+        page.address = offered
+        let offers = WindowsWalletOffers(vault: vault) { _ in }
+        offers.adopt(wallet)
+        await offers.fill(address: address)
+        XCTAssertFalse(page.methods.contains("Runtime.callFunctionOn"))
+        XCTAssertTrue(offers.take(["kind": "walletFocus", "which": "address", "page": offered]))
+        try await wait(for: "the offer") { offers.fillOffer != nil }
+        await offers.fill(address: address)
+        XCTAssertTrue(page.methods.contains("Runtime.callFunctionOn"))
     }
 
     func testAnAddressNeedsNoConfirmationAndTurnedOffFillsNothing() async throws {
@@ -197,12 +223,12 @@ final class WindowsWalletTests: XCTestCase {
             return false
         })
         let fills = BrowserVaultFills(), wallet = BrowserWalletPage(devTools: page, fills: fills) { _ in XCTFail("guarded") }
-        let filled = await wallet.fill(address, in: vault)
+        let filled = await wallet.fill(address, in: vault, on: page.address)
         XCTAssertEqual(filled, .filled)
         XCTAssertEqual(fills.fills, [])
         page.sent = []
         vault.isWalletEnabled = false
-        let off = await wallet.fill(address, in: vault)
+        let off = await wallet.fill(address, in: vault, on: page.address)
         XCTAssertEqual(off, .stopped)
         XCTAssertEqual(page.methods, [])
     }

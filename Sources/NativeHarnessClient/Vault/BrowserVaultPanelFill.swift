@@ -144,17 +144,12 @@ extension BrowserVaultPanel {
     }
 
     func fillFromSignInOffer(_ item: VaultItem) {
-        let offer = vaultSignInOffer
+        guard let tab, let offer = vaultSignInOffer else { return }
         vaultSignInOffer = nil
         let item = vault.items.first { $0.id == item.id } ?? item
-        guard let tab, let offer else { return }
-        Task { @MainActor [weak self] in
-            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)),
-                  self.tab === tab, frame.origin == offer.origin else { return }
-            self.fill(item, codeOnly: false) { [weak self] in
-                guard let self, await self.mayOfferAgain(on: offer.page, of: tab), self.vaultSignInOffer == nil else { return }
-                self.vaultSignInOffer = offer
-            }
+        fill(item, codeOnly: false, on: offer.origin) { [weak self] in
+            guard let self, await self.mayOfferAgain(on: offer.page, of: tab), self.vaultSignInOffer == nil else { return }
+            self.vaultSignInOffer = offer
         }
     }
 
@@ -175,26 +170,29 @@ extension BrowserVaultPanel {
 
     func openVaultPicker(codes: Bool = false) {
         vaultPickerQuery = ""
-        guard !codes, let tab else {
-            vaultPickerKind = codes ? .code : nil
-            isVaultPickerShown = true
-            return
-        }
+        guard !codes, let tab else { return showVaultPicker(codes ? .code : nil) }
         Task { @MainActor [weak self] in
             let sites = self?.vaultItemsForPage(tab.currentURL).flatMap(\.sites) ?? []
             let kind = await VaultPageScripts.personFieldKind(tab.devTools, sites: sites, timeout: .milliseconds(500))
             guard let self, self.tab === tab else { return }
-            self.vaultPickerKind = kind
-            self.isVaultPickerShown = true
+            self.showVaultPicker(kind)
         }
     }
 
-    func fillFromMenu(_ item: VaultItem) {
-        vaultPickerKind = nil
-        fillForPerson(item)
+    private func showVaultPicker(_ kind: VaultPickerKind?) {
+        vaultPickerKind = kind
+        vaultPickerOrigin = tab?.currentURL.flatMap(VaultSite.origin(of:))
+        isVaultPickerShown = true
     }
 
-    func fillForPerson(_ item: VaultItem) {
+    func fillFromMenu(_ item: VaultItem, on address: String) {
+        vaultPickerKind = nil
+        fillForPerson(item, on: VaultSite.origin(of: address))
+    }
+
+    func fillFromPicker(_ item: VaultItem) { fillForPerson(item, on: vaultPickerOrigin) }
+
+    func fillForPerson(_ item: VaultItem, on origin: String? = nil) {
         let item = vault.items.first { $0.id == item.id } ?? item
         let codes = vaultPickerKind == .code
         vaultPickerKind = nil
@@ -202,7 +200,7 @@ extension BrowserVaultPanel {
         vaultPickerQuery = ""
         if codes { vaultCodeOffer = nil }
         if !codes, !item.hasPassword, item.hasPasskey { return signInWithPasskey(item) }
-        fill(item, codeOnly: codes || !item.hasPassword && item.hasOneTimeCode)
+        fill(item, codeOnly: codes || !item.hasPassword && item.hasOneTimeCode, on: origin)
     }
 
     func copyPasswordForPerson(_ item: VaultItem) {
@@ -226,22 +224,23 @@ extension BrowserVaultPanel {
     }
 
     func fillCodeForPerson(_ item: VaultItem) {
-        let offer = vaultCodeOffer
+        guard let offer = vaultCodeOffer else { return }
         vaultCodeOffer = nil
         let tab = tab
-        let site = offer?.items.contains { $0.id == item.id } == true ? offer?.newSite : nil
-        fill(item, codeOnly: true, linking: site) { [weak self] in
-            guard let self, let offer, let tab, await self.mayOfferAgain(on: offer.page, of: tab),
+        let site = offer.items.contains { $0.id == item.id } ? offer.newSite : nil
+        fill(item, codeOnly: true, on: offer.origin, linking: site) { [weak self] in
+            guard let self, let tab, await self.mayOfferAgain(on: offer.page, of: tab),
                   self.vaultCodeOffer == nil else { return }
             self.vaultCodeOffer = offer
         }
     }
 
-    func fill(_ item: VaultItem, codeOnly: Bool, linking site: String? = nil,
+    func fill(_ item: VaultItem, codeOnly: Bool, on origin: String?, linking site: String? = nil,
               refused: @escaping @MainActor () async -> Void = {}) {
         guard let tab else { return }
         Task { @MainActor [weak self] in
-            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
+            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)),
+                  origin.map({ VaultSite.origin(of: $0) == VaultSite.origin(of: frame.origin) }) ?? true else { return }
             do {
                 try await self.vault.open()
             } catch {

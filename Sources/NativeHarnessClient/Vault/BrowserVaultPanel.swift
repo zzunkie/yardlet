@@ -18,6 +18,7 @@ protocol BrowserVaultPanel: AnyObject, Sendable {
     var isVaultPickerShown: Bool { get set }
     var vaultPickerKind: VaultPickerKind? { get set }
     var vaultPickerQuery: String { get set }
+    var vaultPickerOrigin: String? { get set }
     var isVaultFilling: Bool { get set }
 
     var focusedPasswordPage: String? { get set }
@@ -92,6 +93,7 @@ extension BrowserVaultPanel {
     }
 
     func forgetVaultOffers(awayFrom address: String) {
+        if isVaultPickerShown, vaultPickerOrigin != VaultSite.origin(of: address) { isVaultPickerShown = false }
         if let offer = vaultCodeOffer, offer.page != address { vaultCodeOffer = nil }
         if let offer = vaultSetupOffer, offer.page != address {
             vaultSetupOffer = nil

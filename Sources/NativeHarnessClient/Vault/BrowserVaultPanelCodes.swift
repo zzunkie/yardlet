@@ -124,7 +124,8 @@ extension BrowserVaultPanel {
         Task { @MainActor [weak self] in
             guard await VaultPageScripts.hasCodeField(tab.devTools), await VaultPageScripts.shows(offer.page, tab.devTools),
                   let self, self.tab === tab, self.vault.isEnabled else { return }
-            self.fillCodeForPerson(saved)
+            self.vaultCodeOffer = nil
+            self.fill(saved, codeOnly: true, on: offer.origin)
         }
     }
 

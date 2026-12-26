@@ -85,13 +85,14 @@ struct BrowserWalletPage {
 
     func shows(_ address: String) async -> Bool { await VaultPageScripts.shows(address, devTools) }
 
-    func fill(_ address: VaultAddress, in vault: VaultCenter) async -> Fill {
-        guard vault.offersWallet, let frame = await mainFrame() else { return .stopped }
+    func fill(_ address: VaultAddress, in vault: VaultCenter, on page: String) async -> Fill {
+        guard vault.offersWallet, let frame = await mainFrame(), await shows(page) else { return .stopped }
         return await fill(address.values, into: frame, isSecret: false)
     }
 
-    func fill(_ card: VaultCard, in vault: VaultCenter, noteValues: @MainActor ([String]) -> Void) async -> Fill {
-        guard vault.offersWallet, let frame = await mainFrame(),
+    func fill(_ card: VaultCard, in vault: VaultCenter, on page: String,
+              noteValues: @MainActor ([String]) -> Void) async -> Fill {
+        guard vault.offersWallet, let frame = await mainFrame(), await shows(page),
               await vault.confirmPerson(L10n.format("fill the card %@", card.label)), vault.offersWallet else { return .stopped }
         noteValues(card.spellings)
         guardValues(card.spellings.filter { $0.count >= 12 })

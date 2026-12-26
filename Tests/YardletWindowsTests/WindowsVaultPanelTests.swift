@@ -107,6 +107,17 @@ final class WindowsVaultPanelTests: XCTestCase {
         XCTAssertEqual(BrowserPanelVaultBars(panel).kinds, ["save"])
     }
 
+    func testAnotherSiteClosesTheListOfSavedSignIns() {
+        let panel = FakePanel(store: CountingStore())
+        panel.vaultPickerOrigin = site
+        panel.isVaultPickerShown = true
+        panel.forgetVaultOffers(awayFrom: site + "/home")
+        XCTAssertTrue(panel.isVaultPickerShown)
+        panel.forgetVaultOffers(awayFrom: "https://example.org/")
+        XCTAssertFalse(panel.isVaultPickerShown)
+        XCTAssertEqual(panel.vaultPickerOrigin, site)
+    }
+
     func testTheKeyShowsOnlyOverAPageAndWithItems() async throws {
         let panel = FakePanel(store: CountingStore())
         XCTAssertFalse(panel.showsVaultKey(for: site, in: panel.vault))
@@ -126,7 +137,7 @@ final class WindowsVaultPanelTests: XCTestCase {
         panel.fillForPerson(item)
         XCTAssertEqual(panel.passkeys, [])
         panel.vaultPickerKind = .code
-        panel.fillFromMenu(item)
+        panel.fillFromMenu(item, on: site + "/sign-in")
         XCTAssertEqual(panel.passkeys, [item.id])
     }
 
@@ -226,6 +237,7 @@ private final class FakePanel: BrowserVaultPanel {
     var isVaultPickerShown = false
     var vaultPickerKind: VaultPickerKind?
     var vaultPickerQuery = ""
+    var vaultPickerOrigin: String?
     var isVaultFilling = false
     var focusedPasswordPage: String?
     var offeredPasswordPages: Set<String> = []

@@ -122,22 +122,23 @@ extension BrowserHostPaneController {
     }
 
     func fillWallet(address: VaultAddress) {
-        fillPage { await $0.fill(address, in: $1) }
+        fillPage { await $0.fill(address, in: $1, on: $2) }
     }
 
     func fillWallet(card: VaultCard) {
-        fillPage { page, vault in
-            await page.fill(card, in: vault) { MacAgentToolService.shared.broker.noteVaultValues($0) }
+        fillPage { page, vault, address in
+            await page.fill(card, in: vault, on: address) { MacAgentToolService.shared.broker.noteVaultValues($0) }
         }
     }
 
-    private func fillPage(_ fill: @escaping @MainActor (BrowserWalletPage, VaultCenter) async -> BrowserWalletPage.Fill) {
+    private func fillPage(_ fill: @escaping @MainActor (BrowserWalletPage, VaultCenter, String) async -> BrowserWalletPage.Fill) {
+        let offer = walletFillOffer
         walletFillOffer = nil
-        guard let tab, vault.offersWallet else { return }
+        guard let tab, let offer, vault.offersWallet else { return }
         let page = BrowserWalletPage(tab)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if await fill(page, self.vault) == .nothing {
+            if await fill(page, self.vault, offer.page) == .nothing {
                 self.showVaultNotice(L10n.string("This page has no field to fill."))
             }
         }
@@ -198,7 +199,7 @@ extension BrowserHostPaneController {
             let saved = vault.pickerItems(for: VaultSite.origin(of: address), matching: "", kind: .signIn).here
             if !saved.isEmpty {
                 items.append(BrowserPanelMenuItem(L10n.string("Fill Saved Sign-In"), children: saved.prefix(10).map { item in
-                    BrowserPanelMenuItem(item.accountTitle) { [weak self] in self?.fillFromMenu(item) }
+                    BrowserPanelMenuItem(item.accountTitle) { [weak self] in self?.fillFromMenu(item, on: address) }
                 }))
             }
             items.append(BrowserPanelMenuItem(L10n.string("Add to Password Manager…")) { [weak self] in self?.startVaultDraft() })
