@@ -20,6 +20,7 @@ final class PasswordFiles {
     private var shown: [Bool] = []
     private let problem = ConnectorSetupParts.problem()
     private var isAllowed = true
+    private var root: XamlRoot?
 
     init(vault: VaultCenter, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64,
          after first: Button, before last: Button) {
@@ -72,7 +73,8 @@ final class PasswordFiles {
     }
 
     private func run(_ work: @escaping @MainActor (PasswordFiles) async throws -> VaultFileResult?) {
-        guard !isBusy, view.xamlRoot != nil else { return }
+        guard !isBusy, let root = view.xamlRoot else { return }
+        self.root = root
         mark(busy: true)
         ConnectorSetupParts.show(nil, in: problem)
         Task {
@@ -96,6 +98,7 @@ final class PasswordFiles {
 
     private func tell(_ result: VaultFileResult) async {
         let dialog = AccountDialogs.dialog(title: result.title, in: view)
+        dialog.place(over: root)
         if let detail = result.detail { dialog.content = AccountDialogs.words(detail) }
         if result.offersTrash { dialog.primaryButtonText = L10n.string("Move the file to the Recycle Bin") }
         dialog.closeButtonText = L10n.string(result.offersTrash ? "Keep" : "OK")
@@ -182,7 +185,7 @@ final class PasswordFiles {
             }
             guard let export else { return nil }
             files.log.write("passwords: backed up \(export.count) items")
-            await PasswordRecoveryKeyDialog(export).open(over: files.view, window: files.windowHandle())
+            await PasswordRecoveryKeyDialog(export).open(over: files.view, root: files.root, window: files.windowHandle())
             return nil
         }
     }
@@ -199,6 +202,6 @@ final class PasswordFiles {
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        return await PasswordParts.answer(to: dialog) == .primary
+        return await PasswordParts.answer(to: dialog, while: { view.isLoaded }) == .primary
     }
 }
