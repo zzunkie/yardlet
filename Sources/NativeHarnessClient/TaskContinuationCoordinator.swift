@@ -477,6 +477,7 @@ final class TaskContinuationCoordinator {
         restoreUsageLimitAutoContinues(now: now)
         let waitedFor = model.restoreAgentRunsCutOffByQuit()
         await continueTurnsCutOffByRestart(now: now)
+        model.restorePendingTurnReports()
         await tellCallersOfAgentRunsCutOffByQuit(waitedFor, now: now)
         await relaunchForSessionJobs()
     }
@@ -658,6 +659,7 @@ final class TaskContinuationCoordinator {
         guard connectionResumes.removeValue(forKey: id) != nil else { return }
         restartResumeLine.removeWaiting(id)
         model?.refreshAttentionDetail(for: id)
+        model?.taskMayHaveSettled(id)
     }
 
     private func continueAfterConnectionCut(_ id: UUID) async -> Bool {
@@ -738,6 +740,7 @@ final class TaskContinuationCoordinator {
         guard restartQuestions.removeValue(forKey: id) != nil else { return }
         restartResumesToContinue.removeValue(forKey: id)
         model?.refreshAttentionDetail(for: id)
+        model?.taskMayHaveSettled(id)
     }
 
     func answerRestartQuestion(_ requestID: String, answer: PermissionStructuredAnswer? = nil,
@@ -776,7 +779,10 @@ final class TaskContinuationCoordinator {
             return false
         }
         let unseenBefore = restartResumesToContinue[id]?.unseenContinuations ?? 0
-        defer { restartResumesToContinue.removeValue(forKey: id) }
+        defer {
+            restartResumesToContinue.removeValue(forKey: id)
+            model.taskMayHaveSettled(id)
+        }
         guard let session = model.store.sessions.first(where: { $0.id == id }),
               model.firstBlocker(of: session, among: TaskBlocker.holdingOffContinuations) == nil else { return false }
         if model.handlesBySessionID[id] == nil { await model.resume(session) }

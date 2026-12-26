@@ -346,11 +346,231 @@ final class SessionToolCenter {
     @ObservationIgnored var selfArchiveWaitOverride: Duration?
     @ObservationIgnored var idleAgentRunLifeOverride: Duration?
     @ObservationIgnored var steeredTurnWaitOverride: Duration?
+    struct PendingTurnReport: Codable, Equatable, Sendable {
+        var id: UUID = UUID()
+        var callerTaskID: UUID
+        var armedAt: Date
+        var priorTurnID: String?
+        var requiresTurnAdvance: Bool = false
+        var awaitsNewTurn: Bool = false
+        var messagedCaller: Bool = false
+        var failedBeforeNewTurn: Bool = false
+    }
+
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
     @ObservationIgnored var reportedToParent: Set<UUID> = []
+    @ObservationIgnored var activePersonTurnSessionIDs: Set<UUID> = []
+    @ObservationIgnored private(set) var pendingTurnReports: [UUID: PendingTurnReport] = [:]
+    @ObservationIgnored private(set) var deliveredTurnIDs: [UUID: String] = [:]
+    @ObservationIgnored private var turnEndWatchers: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var deliveringTurnReports: Set<UUID> = []
+    @ObservationIgnored private var pendingAgentRunDeliveries: [UUID: Set<UUID>] = [:]
+    @ObservationIgnored private var taskWaiters: [UUID: [UUID: Int]] = [:]
+    @ObservationIgnored private let pendingTurnReportsKey = "Yardlet.sessionTools.pendingTurnReports"
+    @ObservationIgnored private let deliveredTurnIDsKey = "Yardlet.sessionTools.deliveredTurnIDs"
 
     init(defaults: UserDefaults = .yardlet) {
         self.defaults = defaults
+        loadTurnEndReportState()
+    }
+
+    func pendingTurnReport(for taskID: UUID) -> PendingTurnReport? {
+        pendingTurnReports[taskID]
+    }
+
+    func armTurnEndReport(for taskID: UUID, callerTaskID: UUID, priorTurnID: String?,
+                          requiresTurnAdvance: Bool, awaitsNewTurn: Bool, armedAt: Date = Date()) {
+        pendingTurnReports[taskID] = PendingTurnReport(
+            callerTaskID: callerTaskID,
+            armedAt: armedAt,
+            priorTurnID: priorTurnID,
+            requiresTurnAdvance: requiresTurnAdvance,
+            awaitsNewTurn: awaitsNewTurn,
+            messagedCaller: false,
+            failedBeforeNewTurn: false
+        )
+        persistPendingTurnReports()
+    }
+
+    func noteReported(from taskID: UUID, to targetID: UUID, isParent: Bool, reachedImmediately: Bool) {
+        if reachedImmediately && isParent {
+            reportedToParent.insert(taskID)
+        }
+        if pendingTurnReports[taskID]?.callerTaskID == targetID {
+            pendingTurnReports[taskID]?.messagedCaller = true
+            persistPendingTurnReports()
+        }
+    }
+
+    func noteNewTurnStarted(in taskID: UUID, priorTurnID: String? = nil) {
+        guard var report = pendingTurnReports[taskID] else { return }
+        var changed = false
+        if report.awaitsNewTurn {
+            report.awaitsNewTurn = false
+            if let priorTurnID { report.priorTurnID = priorTurnID }
+            changed = true
+        }
+        if report.messagedCaller {
+            report.messagedCaller = false
+            changed = true
+        }
+        if report.failedBeforeNewTurn {
+            report.failedBeforeNewTurn = false
+            changed = true
+        }
+        guard changed else { return }
+        pendingTurnReports[taskID] = report
+        persistPendingTurnReports()
+    }
+
+    func noteQueuedFollowUpFailed(in taskID: UUID, currentTurnID: String?) {
+        guard var report = pendingTurnReports[taskID] else { return }
+        report.awaitsNewTurn = false
+        report.failedBeforeNewTurn = true
+        if report.requiresTurnAdvance, let currentTurnID {
+            report.priorTurnID = currentTurnID
+        }
+        pendingTurnReports[taskID] = report
+        persistPendingTurnReports()
+        taskMayHaveSettled?(taskID)
+    }
+
+    func beginAgentRunDelivery(_ runID: UUID, forHost hostTaskID: UUID) {
+        pendingAgentRunDeliveries[hostTaskID, default: []].insert(runID)
+    }
+
+    func endAgentRunDelivery(_ runID: UUID, forHost hostTaskID: UUID) {
+        guard var runs = pendingAgentRunDeliveries[hostTaskID] else { return }
+        runs.remove(runID)
+        pendingAgentRunDeliveries[hostTaskID] = runs.isEmpty ? nil : runs
+    }
+
+    func hasPendingAgentRunDelivery(forHost hostTaskID: UUID) -> Bool {
+        pendingAgentRunDeliveries[hostTaskID]?.isEmpty == false
+    }
+
+    func beginDeliveringTurnReport(for taskID: UUID) -> Bool {
+        deliveringTurnReports.insert(taskID).inserted
+    }
+
+    func endDeliveringTurnReport(for taskID: UUID) {
+        deliveringTurnReports.remove(taskID)
+    }
+
+    func recordDeliveredTurn(_ turnID: String?, for taskID: UUID) {
+        guard let turnID, !turnID.isEmpty, deliveredTurnIDs[taskID] != turnID else { return }
+        deliveredTurnIDs[taskID] = turnID
+        persistDeliveredTurnIDs()
+    }
+
+    func hasDeliveredTurn(_ turnID: String?, for taskID: UUID) -> Bool {
+        guard let turnID, !turnID.isEmpty else { return false }
+        return deliveredTurnIDs[taskID] == turnID
+    }
+
+    func clearDeliveredTurn(for taskID: UUID) {
+        guard deliveredTurnIDs.removeValue(forKey: taskID) != nil else { return }
+        persistDeliveredTurnIDs()
+    }
+
+    func pruneDeliveredTurnIDs(keeping activeIDs: Set<UUID>) {
+        let filtered = deliveredTurnIDs.filter { activeIDs.contains($0.key) }
+        guard filtered.count != deliveredTurnIDs.count else { return }
+        deliveredTurnIDs = filtered
+        persistDeliveredTurnIDs()
+    }
+
+    func clearPendingTurnReport(for taskID: UUID, matching reportID: UUID? = nil, cancelWatcher: Bool = true) {
+        if let reportID, pendingTurnReports[taskID]?.id != reportID { return }
+        let removed = pendingTurnReports.removeValue(forKey: taskID)
+        if removed != nil { persistPendingTurnReports() }
+        if cancelWatcher {
+            turnEndWatchers.removeValue(forKey: taskID)?.task.cancel()
+        }
+        if let callerTaskID = removed?.callerTaskID {
+            taskMayHaveSettled?(callerTaskID)
+        }
+    }
+
+    func cancelPendingTurnReports(forCaller callerTaskID: UUID) {
+        let targets = pendingTurnReports.compactMap { $0.value.callerTaskID == callerTaskID ? $0.key : nil }
+        for taskID in targets {
+            clearPendingTurnReport(for: taskID)
+        }
+    }
+
+    func setTurnEndWatcher(_ task: Task<Void, Never>, token: UUID, for taskID: UUID) {
+        turnEndWatchers.removeValue(forKey: taskID)?.task.cancel()
+        turnEndWatchers[taskID] = (token, task)
+    }
+
+    func clearTurnEndWatcher(for taskID: UUID, token: UUID) {
+        guard turnEndWatchers[taskID]?.token == token else { return }
+        turnEndWatchers.removeValue(forKey: taskID)
+    }
+
+    func hasTurnEndWatcher(for taskID: UUID) -> Bool {
+        turnEndWatchers[taskID] != nil
+    }
+
+    func cancelTurnEndWatchers() {
+        for entry in turnEndWatchers.values { entry.task.cancel() }
+        turnEndWatchers.removeAll()
+    }
+
+    func beginWaiting(callerTaskID: UUID, for targetTaskID: UUID) {
+        taskWaiters[targetTaskID, default: [:]][callerTaskID, default: 0] += 1
+    }
+
+    func endWaiting(callerTaskID: UUID, for targetTaskID: UUID) {
+        guard var counts = taskWaiters[targetTaskID], let current = counts[callerTaskID] else { return }
+        if current <= 1 {
+            counts.removeValue(forKey: callerTaskID)
+        } else {
+            counts[callerTaskID] = current - 1
+        }
+        taskWaiters[targetTaskID] = counts.isEmpty ? nil : counts
+    }
+
+    func isCallerWaiting(_ callerTaskID: UUID, for targetTaskID: UUID) -> Bool {
+        (taskWaiters[targetTaskID]?[callerTaskID] ?? 0) > 0
+    }
+
+    private func loadTurnEndReportState() {
+        if let data = defaults.data(forKey: pendingTurnReportsKey),
+           let decoded = try? JSONDecoder().decode([String: PendingTurnReport].self, from: data) {
+            pendingTurnReports = Dictionary(uniqueKeysWithValues: decoded.compactMap { key, value in
+                UUID(uuidString: key).map { ($0, value) }
+            })
+        }
+        if let data = defaults.data(forKey: deliveredTurnIDsKey),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            deliveredTurnIDs = Dictionary(uniqueKeysWithValues: decoded.compactMap { key, value in
+                UUID(uuidString: key).map { ($0, value) }
+            })
+        }
+    }
+
+    private func persistPendingTurnReports() {
+        if pendingTurnReports.isEmpty {
+            defaults.removeObject(forKey: pendingTurnReportsKey)
+            return
+        }
+        let encoded = Dictionary(uniqueKeysWithValues: pendingTurnReports.map { ($0.key.uuidString, $0.value) })
+        if let data = try? JSONEncoder().encode(encoded) {
+            defaults.set(data, forKey: pendingTurnReportsKey)
+        }
+    }
+
+    private func persistDeliveredTurnIDs() {
+        if deliveredTurnIDs.isEmpty {
+            defaults.removeObject(forKey: deliveredTurnIDsKey)
+            return
+        }
+        let encoded = Dictionary(uniqueKeysWithValues: deliveredTurnIDs.map { ($0.key.uuidString, $0.value) })
+        if let data = try? JSONEncoder().encode(encoded) {
+            defaults.set(data, forKey: deliveredTurnIDsKey)
+        }
     }
 
     func beginArchivingSelf(_ taskID: UUID) -> Bool {
@@ -686,6 +906,10 @@ final class SessionToolCenter {
     func forget(_ taskID: UUID) {
         var stored = defaults.dictionary(forKey: madeTasksKey) ?? [:]
         if stored.removeValue(forKey: taskID.uuidString) != nil { defaults.set(stored, forKey: madeTasksKey) }
+        clearPendingTurnReport(for: taskID)
+        cancelPendingTurnReports(forCaller: taskID)
+        clearDeliveredTurn(for: taskID)
+        pendingAgentRunDeliveries.removeValue(forKey: taskID)
         dequeue(taskID)
         for run in runs(hostedBy: taskID) {
             dequeue(run.id)

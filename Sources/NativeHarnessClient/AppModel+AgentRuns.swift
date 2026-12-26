@@ -678,6 +678,8 @@ extension AppModel {
         let state = refusal.map { AgentRun.State.failed(Self.heldMessagesRefusal($0.reason)) } ?? proposed
         let staysOpen = canStayOpen && refusal?.closes != true
         let continues = staysOpen && !held.isEmpty && refusal == nil
+        let willNotify = !continues && run.notifiesCaller && run.waitingCalls == 0 && state != .interrupted
+        if willNotify { sessionTools.beginAgentRunDelivery(run.id, forHost: run.hostTaskID) }
         run.state = state
         run.answer = run.latestAnswer ?? run.lastWords ?? run.answer
         run.finishTranscript(run.entries)
@@ -701,12 +703,20 @@ extension AppModel {
             return
         }
         if staysOpen { keepAgentRunIdle(run) }
-        notifyAgentRunCaller(run)
+        notifyAgentRunCaller(run, reservedDelivery: willNotify)
     }
 
-    private func notifyAgentRunCaller(_ run: AgentRun) {
-        guard run.notifiesCaller, run.waitingCalls == 0, run.state != .interrupted else { return }
-        Task { await notifyCaller(of: run.id, hostTaskID: run.hostTaskID) }
+    private func notifyAgentRunCaller(_ run: AgentRun, reservedDelivery: Bool = false) {
+        let shouldNotify = reservedDelivery || (run.notifiesCaller && run.waitingCalls == 0 && run.state != .interrupted)
+        guard shouldNotify else { return }
+        if !reservedDelivery { sessionTools.beginAgentRunDelivery(run.id, forHost: run.hostTaskID) }
+        Task {
+            defer {
+                sessionTools.endAgentRunDelivery(run.id, forHost: run.hostTaskID)
+                taskMayHaveSettled(run.hostTaskID)
+            }
+            await notifyCaller(of: run.id, hostTaskID: run.hostTaskID)
+        }
     }
 
     private func closeAgentRunSession(_ run: AgentRun) {
