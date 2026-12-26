@@ -116,10 +116,12 @@ final class AppStoreConnectPage: ConnectorServicePage {
         question.children.clear()
         let move = ConversationStyle.prominentButton(AppStoreConnectWords.moveToTrash) { [weak self] in
             self?.question.children.clear()
-            do {
-                try Trash.move(file)
-            } catch {
-                self?.work.show(AppStoreConnectWords.trashFailure(error.localizedDescription))
+            Task {
+                do {
+                    try await Task.detached(priority: .userInitiated) { try Trash.move(file) }.value
+                } catch {
+                    self?.work.show(AppStoreConnectWords.trashFailure(error.localizedDescription))
+                }
             }
         }
         question.children.append(ConnectorSetupParts.card([

@@ -106,7 +106,7 @@ final class PasswordFiles {
         guard await PasswordParts.answer(to: dialog) == .primary else { return }
         for file in result.files {
             do {
-                try Trash.move(file)
+                try await Task.detached(priority: .userInitiated) { try Trash.move(file) }.value
             } catch {
                 ConnectorSetupParts.show(L10n.format("Yardlet couldn't move the file to the Recycle Bin: %@",
                                                      error.localizedDescription), in: problem)
