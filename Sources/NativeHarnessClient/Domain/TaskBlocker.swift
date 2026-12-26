@@ -91,6 +91,20 @@ enum TaskBlocker: CaseIterable {
 
     static let keepingTaskAtWork = allCases.filter(\.keepsTaskAtWork)
 
+    var holdsOffTurnEndReport: Bool {
+        switch self {
+        case .turn, .codexTurn, .shellCommand, .request, .messageOnItsWay, .shellOutput, .backgroundWork,
+             .agents, .childStartWaiting, .childTasks, .conversationChange, .accountSwitch,
+             .runtimeStarting, .startingAsChild, .cutOffTurn:
+            true
+        case .sideChat, .queuedMessages, .sessionJobs, .processes, .edit, .change,
+             .sessionJobRelaunch, .limitContinue:
+            false
+        }
+    }
+
+    static let holdingOffTurnEndReport = allCases.filter(\.holdsOffTurnEndReport)
+
     var turnsBackTaskMessage: String? {
         switch self {
         case .edit: "the person is editing a message in that task."
