@@ -3,6 +3,16 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsOldProgramTests: XCTestCase {
+    func testMuseCodeIsLookedForOnThePathLikeTheOthers() throws {
+        let home = URL(filePath: "C:/Users/someone", directoryHint: .isDirectory)
+        func folders(_ harness: HarnessKind) -> [String] {
+            RuntimeSelectionStore.candidates(for: harness, home: home).map { $0.deletingLastPathComponent().nativePath }
+        }
+        let muse = folders(.museCode)
+        XCTAssertEqual(muse.first, "C:\\Users\\someone\\.local\\bin")
+        XCTAssertTrue(Set(muse).isSuperset(of: folders(.codex).filter { !$0.contains("ChatGPT.app") }))
+    }
+
     func testALauncherWhosePackageIsGoneSaysSo() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Yardlet-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
