@@ -256,6 +256,7 @@ final class AppModel {
     @ObservationIgnored var routingEvaluationIsRunning = false
     let taskSuggestions: TaskSuggestionStore
     var sessionTools = SessionToolCenter() { didSet { watchSessionTools() } }
+    @ObservationIgnored var activePersonTurnSessionIDs: Set<UUID> = []
     var accountAssignments = AccountAssignmentLog()
     var simulators = SimulatorCenter() { didSet { wireSimulators() } }
     @ObservationIgnored var simulatorPreferenceObserver: (any NSObjectProtocol)?
@@ -995,8 +996,37 @@ final class AppModel {
             await submitConversationEdit(.init(inputs: [.text(prompt)] + draft.attachments), to: session)
             return
         }
-        if !Self.isWorking(session) { sessionTools.clearPendingTurnReport(for: session.id) }
+        let marked = await preparePendingTurnReportForPersonMessage(action: .automatic, in: session)
+        defer { if marked, !isRunning(session.id) { activePersonTurnSessionIDs.remove(session.id) } }
         await send(HarnessUserInput(text: prompt), to: session)
+    }
+
+    private func personMessageSteersRunningTurn(action: CodexComposerAction, in session: SessionRecord) -> Bool {
+        guard Self.isWorking(session) else { return false }
+        switch action {
+        case .queue:
+            return false
+        case .steer:
+            return FollowUpPolicy(harness: session.harness)?.steers == true
+        case .automatic:
+            return FollowUpMode.current(in: preferences) == .steer
+                && FollowUpPolicy(harness: session.harness)?.steers == true
+                && continuations.accountSwitchesAfterTurn[session.id] == nil
+        }
+    }
+
+    @discardableResult
+    private func preparePendingTurnReportForPersonMessage(action: CodexComposerAction, in session: SessionRecord) async -> Bool {
+        if action != .queue, !Self.isWorking(session) {
+            await settlePendingTurnReportBeforePersonTurn(for: session.id)
+            activePersonTurnSessionIDs.insert(session.id)
+            return true
+        }
+        if personMessageSteersRunningTurn(action: action, in: session),
+           sessionTools.pendingTurnReport(for: session.id)?.awaitsNewTurn != true {
+            sessionTools.clearPendingTurnReport(for: session.id)
+        }
+        return false
     }
 
     @discardableResult
@@ -1032,9 +1062,8 @@ final class AppModel {
         let marked = startsAskingForSuggestions.insert(session.id).inserted
         defer { if marked { startsAskingForSuggestions.remove(session.id) } }
         let waits = waitsForPersonsMessage(input.text, in: session.id)
-        if action != .queue, !Self.isWorking(session) {
-            sessionTools.clearPendingTurnReport(for: session.id)
-        }
+        let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
+        defer { if markedPerson, !isRunning(session.id) { activePersonTurnSessionIDs.remove(session.id) } }
         if action == .automatic {
             await send(input, to: session, allowing: approval)
         } else {
@@ -1050,9 +1079,8 @@ final class AppModel {
             return
         }
         let waits = draft.isEmpty ? nil : waitsForPersonsMessage(draft.text, in: session.id)
-        if action != .queue, !Self.isWorking(session) {
-            sessionTools.clearPendingTurnReport(for: session.id)
-        }
+        let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
+        defer { if markedPerson, !isRunning(session.id) { activePersonTurnSessionIDs.remove(session.id) } }
         await submitCodex(draft, action: action, to: session, allowing: approval)
         if let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
     }
@@ -1644,7 +1672,12 @@ final class AppModel {
             if let message = modelRestoreErrors[session.id] {
                 throw HarnessAdapterError.capabilityUnavailable(message)
             }
-            await markSubmissionStarted(for: session.id)
+            let isPersonTurn = !item.isNotFromPerson
+            if !isPersonTurn {
+                activePersonTurnSessionIDs.remove(session.id)
+            }
+            let priorTurnID = !isPersonTurn ? latestTurnID(of: session) : nil
+            await markSubmissionStarted(for: session.id, isPersonTurn: isPersonTurn, priorTurnID: priorTurnID)
             try checkPlanLimit(session)
             try await delivery.start(item.draft) { try contextualDraft($0, for: session.id) }
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
@@ -1809,7 +1842,10 @@ final class AppModel {
     private func markFollowUpFailed(_ itemID: UUID, message: String, in sessionID: UUID) {
         let wasNonPerson = followUps.item(itemID, in: sessionID)?.isNotFromPerson == true
         guard followUps.markFailed(itemID, message: message, in: sessionID) else { return }
-        if wasNonPerson { sessionTools.noteNewTurnStarted(in: sessionID) }
+        if wasNonPerson {
+            let currentTurnID = store.sessions.first(where: { $0.id == sessionID }).flatMap(latestTurnID(of:))
+            sessionTools.noteQueuedFollowUpFailed(in: sessionID, currentTurnID: currentTurnID)
+        }
         reportTaskError(message, in: sessionID)
     }
 
@@ -2328,9 +2364,13 @@ final class AppModel {
         }
     }
 
-    func markSubmissionStarted(for sessionID: UUID) async {
+    func markSubmissionStarted(for sessionID: UUID, isPersonTurn: Bool = false, priorTurnID: String? = nil) async {
         guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
-        if !isRunning(sessionID) { sessionTools.noteNewTurnStarted(in: sessionID) }
+        if isPersonTurn {
+            activePersonTurnSessionIDs.insert(sessionID)
+        } else if !isRunning(sessionID), !activePersonTurnSessionIDs.contains(sessionID) {
+            sessionTools.noteNewTurnStarted(in: sessionID, priorTurnID: priorTurnID)
+        }
         pendingStopAndSendItemBySessionID.removeValue(forKey: sessionID)
         continuations.stoppedByPerson.remove(sessionID)
         continuations.unseenRestartResumes.removeValue(forKey: sessionID)
@@ -3192,8 +3232,10 @@ final class AppModel {
             if case .discard = removal, let fileTaskIndex { await fileTaskIndex.remove(session.id) }
             await stopSessionToolWork(for: session.id)
             closeIdleAgentRuns { $0.hostTaskID == session.id }
+            activePersonTurnSessionIDs.remove(session.id)
             sessionTools.clearPendingTurnReport(for: session.id)
             sessionTools.cancelPendingTurnReports(forCaller: session.id)
+            sessionTools.clearDeliveredTurn(for: session.id)
             if case .discard = removal { sessionTools.forget(session.id) }
             transcriptSnapshots.remove(for: session.id)
             providerCapabilitiesBySessionID.removeValue(forKey: session.id)
@@ -5528,6 +5570,7 @@ final class AppModel {
         routingEvaluationLoop?.cancel()
         sessionTools.admissionLoop?.cancel()
         sessionTools.cancelTurnEndWatchers()
+        activePersonTurnSessionIDs.removeAll()
         resourceMonitor.stop()
         pullRequests.stop()
         pullRequestDetails.stop()
@@ -6756,7 +6799,9 @@ final class AppModel {
             endBrowserHandoffsAfterTurn(in: event.localSessionID)
             if !isRunning(event.localSessionID) {
                 continuations.stoppedByPerson.remove(event.localSessionID)
-                if status == .running { sessionTools.noteNewTurnStarted(in: event.localSessionID) }
+                if status == .running, !activePersonTurnSessionIDs.contains(event.localSessionID) {
+                    sessionTools.noteNewTurnStarted(in: event.localSessionID)
+                }
             }
             composerDrafts.tasks.existingDraft(for: event.localSessionID)?.nextMessageSuggestion = nil
             continuations.stopAskingRestartQuestion(event.localSessionID)
@@ -6889,6 +6934,7 @@ final class AppModel {
             updatesRecency: !isIdleCompaction && (cause != .providerStatus || status != .ready || endsTurn)
         )
         sessionTools.reportedToParent.remove(id)
+        activePersonTurnSessionIDs.remove(id)
         sessionTools.refuseApprovals(of: id)
         if follows.contains(.toolChanges), !isInTurn(id) {
             let keepsHandoffs = status == .ready && !continuations.stoppedByPerson.contains(id)
@@ -7815,10 +7861,19 @@ extension AppModel {
             draft.notice = limit.message
             return
         }
+        guard !input.isEmpty, let initialEdit = draft.editState, let initialSession = matchingSession(source),
+              initialEdit.matches(initialSession),
+              !isHeld(initialSession, by: TaskBlocker.holdingOffRuntimeUse),
+              initialSession.status != .running, initialSession.status != .waitingForApproval else { return }
+        await settlePendingTurnReportBeforePersonTurn(for: initialSession.id)
         guard !input.isEmpty, var edit = draft.editState, var session = matchingSession(source), edit.matches(session),
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), session.status != .running, session.status != .waitingForApproval,
               beginConversationChange(of: session.id) else { return }
-        defer { endConversationChange(of: session.id) }
+        activePersonTurnSessionIDs.insert(session.id)
+        defer {
+            if !isRunning(session.id) { activePersonTurnSessionIDs.remove(session.id) }
+            endConversationChange(of: session.id)
+        }
         do {
             guard followUps.queue(for: session.id).isEmpty else {
                 throw HarnessAdapterError.capabilityUnavailable("Remove queued messages before editing")

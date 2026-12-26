@@ -493,9 +493,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let title = target.title.isEmpty ? "" : " (\(target.title))"
         let priorTurnID = latestTurnID(of: target)
         let callerSession = store.sessions.first(where: { $0.id == caller.id })
-        let isReportingBack = callerSession?.parentTaskID == target.id
-            || callerSession?.startedFromTaskID == target.id
-            || sessionTools.pendingTurnReport(for: caller.id)?.callerTaskID == target.id
+        let isReportingBack = isAncestorOrCaller(target.id, of: caller.id)
         let explicitNotify = Self.bool(arguments["notify"])
         let shouldNotify = explicitNotify ?? !isReportingBack
         let delivery = await deliverTaskMessage(sender, to: target)
@@ -506,9 +504,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             sessionTools.noteReported(from: caller.id, to: target.id, isParent: isParent,
                                       reachedImmediately: reachedImmediately)
             if shouldNotify {
+                let requiresTurnAdvance = delivery != .steered
                 let awaitsNewTurn = delivery != .delivered && delivery != .steered
                 armTurnEndReport(for: target.id, caller: caller, priorTurnID: priorTurnID,
-                                 awaitsNewTurn: awaitsNewTurn)
+                                 requiresTurnAdvance: requiresTurnAdvance, awaitsNewTurn: awaitsNewTurn)
             } else if explicitNotify == false,
                       sessionTools.pendingTurnReport(for: target.id)?.callerTaskID == caller.hostTaskID {
                 sessionTools.clearPendingTurnReport(for: target.id)
@@ -680,6 +679,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if let limit = planLimit(for: target) { return .undelivered(limit.message) }
         let previousError = errorBySessionID[target.id]
         let steers = FollowUpPolicy(harness: target.harness)?.steers == true
+        if !isRunning { activePersonTurnSessionIDs.remove(target.id) }
         if target.harness == .codex {
             await submitCodex(CodexComposerDraft(inputs: [.text(text)]), action: isRunning ? .steer : .automatic,
                               to: target)
@@ -735,18 +735,21 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let requested = Self.integer(arguments["timeout_seconds"]).map { Duration.seconds(max(0, $0)) }
             ?? SessionToolPolicy.waitDefault
         let runs = ids.compactMap { sessionTools.run($0) }
-        let waitedTaskIDs = caller.externalClient == nil && caller.id == caller.hostTaskID
-            ? ids.filter { sessionTools.run($0) == nil } : []
+        var activeWaitedTaskIDs = caller.externalClient == nil && caller.id == caller.hostTaskID
+            ? Set(ids.filter { sessionTools.run($0) == nil }) : []
         for run in runs { run.waitingCalls += 1 }
-        for id in waitedTaskIDs { sessionTools.beginWaiting(callerTaskID: caller.hostTaskID, for: id) }
+        for id in activeWaitedTaskIDs { sessionTools.beginWaiting(callerTaskID: caller.hostTaskID, for: id) }
         defer {
             for run in runs { run.waitingCalls -= 1 }
-            for id in waitedTaskIDs { sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: id) }
+            for id in activeWaitedTaskIDs { sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: id) }
         }
         _ = await waitForAny(ids, timeout: min(requested, caller.remaining))
         let states = ids.map { sessionToolOutcome(of: $0) }
+        for (id, state) in zip(ids, states) where !state.ended && activeWaitedTaskIDs.remove(id) != nil {
+            sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: id)
+        }
         for (id, state) in zip(ids, states) where state.kind == "task" && state.ended {
-            if waitedTaskIDs.contains(id) {
+            if activeWaitedTaskIDs.contains(id) {
                 await consumePendingTurnReportIfSettled(for: id, callerTaskID: caller.hostTaskID)
             }
             if state.answer != nil {
@@ -964,26 +967,31 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                                 quotes: quoted.quotes).text(in: .yardlet)
         let wait = Self.bool(arguments["wait"]) == true
         let notifies = Self.bool(arguments["notify"]) != false
-        let registersWait = wait && caller.externalClient == nil && caller.id == caller.hostTaskID
-        if registersWait { sessionTools.beginWaiting(callerTaskID: caller.hostTaskID, for: child.id) }
-        defer { if registersWait { sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: child.id) } }
+        var waitingRegistered = wait && caller.externalClient == nil && caller.id == caller.hostTaskID
+        if waitingRegistered { sessionTools.beginWaiting(callerTaskID: caller.hostTaskID, for: child.id) }
+        defer { if waitingRegistered { sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: child.id) } }
         guard admitSessionToolStart(child.id, callerID: caller.id) else {
             sessionTools.enqueue(SessionToolCenter.QueuedStart(
                 id: child.id, callerID: caller.id, firstMessage: first) { [weak self] start in
                 await self?.startQueuedChildTask(start)
             })
             if notifies {
-                armTurnEndReport(for: child.id, caller: caller, priorTurnID: nil, awaitsNewTurn: true)
+                armTurnEndReport(for: child.id, caller: caller, priorTurnID: nil,
+                                 requiresTurnAdvance: true, awaitsNewTurn: true)
             }
             let queued = "Queued task \(child.id.uuidString) (\(child.title)), \(createdTaskPlacement(parentTaskID, caller: caller)); it starts when "
                 + "there is room. wait_tasks with this id waits for it." + quoted.lines + "\n"
                 + Self.createdTaskLinkLine(child) + account.toolLines
             guard wait else { return .text(queued) }
             let ended = await waitForAny([child.id], timeout: caller.remaining)
-            if ended {
+            let outcome = sessionToolOutcome(of: child.id)
+            if (!ended || !outcome.ended), waitingRegistered {
+                waitingRegistered = false
+                sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: child.id)
+            }
+            if ended && outcome.ended {
                 await consumePendingTurnReportIfSettled(for: child.id, callerTaskID: caller.hostTaskID)
-                let outcome = sessionToolOutcome(of: child.id)
-                if outcome.ended && outcome.answer != nil { await sessionToolNoteParentRead(of: child.id, by: caller) }
+                if outcome.answer != nil { await sessionToolNoteParentRead(of: child.id, by: caller) }
             }
             return createdChildResult(child.id, ended: ended, quoted: quoted, account: account)
         }
@@ -994,7 +1002,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .error("Created task \(child.id.uuidString), but its first message failed: \(error)")
         }
         if notifies {
-            armTurnEndReport(for: child.id, caller: caller, priorTurnID: nil, awaitsNewTurn: false)
+            armTurnEndReport(for: child.id, caller: caller, priorTurnID: nil,
+                             requiresTurnAdvance: true, awaitsNewTurn: false)
         }
         guard wait else {
             return .text("Created task \(child.id.uuidString) (\(child.title)), \(createdTaskPlacement(parentTaskID, caller: caller)); its first "
@@ -1003,10 +1012,14 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 + account.toolLines)
         }
         let ended = await waitForAny([child.id], timeout: caller.remaining)
-        if ended {
+        let outcome = sessionToolOutcome(of: child.id)
+        if (!ended || !outcome.ended), waitingRegistered {
+            waitingRegistered = false
+            sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: child.id)
+        }
+        if ended && outcome.ended {
             await consumePendingTurnReportIfSettled(for: child.id, callerTaskID: caller.hostTaskID)
-            let outcome = sessionToolOutcome(of: child.id)
-            if outcome.ended && outcome.answer != nil { await sessionToolNoteParentRead(of: child.id, by: caller) }
+            if outcome.answer != nil { await sessionToolNoteParentRead(of: child.id, by: caller) }
         }
         return createdChildResult(child.id, ended: ended, quoted: quoted, account: account)
     }
@@ -2061,14 +2074,17 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func armTurnEndReport(for taskID: UUID, caller: SessionToolCaller, priorTurnID: String?,
-                          awaitsNewTurn: Bool) {
+                          requiresTurnAdvance: Bool, awaitsNewTurn: Bool) {
         guard caller.externalClient == nil, caller.id == caller.hostTaskID else { return }
         sessionTools.armTurnEndReport(for: taskID, callerTaskID: caller.hostTaskID,
-                                      priorTurnID: priorTurnID, awaitsNewTurn: awaitsNewTurn)
+                                      priorTurnID: priorTurnID,
+                                      requiresTurnAdvance: requiresTurnAdvance,
+                                      awaitsNewTurn: awaitsNewTurn)
         watchForTurnEndReport(of: taskID)
     }
 
     func restorePendingTurnReports() {
+        sessionTools.pruneDeliveredTurnIDs(keeping: Set(store.sessions.map(\.id)))
         for (taskID, report) in sessionTools.pendingTurnReports {
             guard let session = store.sessions.first(where: { $0.id == taskID }),
                   store.sessions.contains(where: { $0.id == report.callerTaskID }) else {
@@ -2115,13 +2131,14 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let id = session.id
         if firstBlocker(of: session, among: TaskBlocker.holdingOffTurnEndReport) != nil { return true }
         if taskAttentionDetails[id]?.browserWait != nil { return true }
-        if hasPendingNonPersonFollowUp(id) { return true }
+        if sessionTools.hasPendingAgentRunDelivery(forHost: id) { return true }
         if report.awaitsNewTurn {
+            if hasAnyPendingNonPersonFollowUp(id) { return true }
             let currentTurnID = latestTurnID(of: session)
             let startedNewTurn = currentTurnID != nil && currentTurnID != report.priorTurnID
-            let failedOnCurrent = session.status == .failed
-                && (taskAttentionDetails[id]?.errorMessage != nil || errorBySessionID[id] != nil)
-            if !startedNewTurn && !failedOnCurrent { return true }
+            if !startedNewTurn { return true }
+        } else if hasPendingNonPersonFollowUp(id) {
+            return true
         }
         if hasUndeliveredChildReport(for: id) { return true }
         if session.harness == .codex, handlesBySessionID[id] != nil,
@@ -2131,18 +2148,48 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return false
     }
 
+    private func hasAnyPendingNonPersonFollowUp(_ id: UUID) -> Bool {
+        followUps.queue(for: id).contains { $0.state == .pending && $0.isNotFromPerson }
+    }
+
     private func hasPendingNonPersonFollowUp(_ id: UUID) -> Bool {
         guard !followUps.isPaused(id), continuations.usageLimitHold(of: id) == nil,
               let next = followUps.queue(for: id).first(where: { $0.state == .pending }) else { return false }
         return next.isNotFromPerson
     }
 
+    private func isAncestorOrCaller(_ targetID: UUID, of taskID: UUID) -> Bool {
+        var visited: Set<UUID> = [taskID]
+        var queue: [UUID] = [taskID]
+        while !queue.isEmpty {
+            let current = queue.removeFirst()
+            var next: [UUID] = []
+            if let session = store.sessions.first(where: { $0.id == current }) {
+                if let parent = session.parentTaskID { next.append(parent) }
+                if let starter = session.startedFromTaskID { next.append(starter) }
+            } else if let archivedParent = store.archivedParentIDs[current] {
+                next.append(archivedParent)
+            }
+            if let pendingCaller = sessionTools.pendingTurnReport(for: current)?.callerTaskID {
+                next.append(pendingCaller)
+            }
+            for candidate in next {
+                if candidate == targetID { return true }
+                if visited.insert(candidate).inserted { queue.append(candidate) }
+            }
+        }
+        return false
+    }
+
     private func hasUndeliveredChildReport(for taskID: UUID) -> Bool {
-        let ownCaller = sessionTools.pendingTurnReport(for: taskID)?.callerTaskID
+        var ancestors: Set<UUID> = [taskID]
+        var cursor = sessionTools.pendingTurnReport(for: taskID)?.callerTaskID
+        while let next = cursor, ancestors.insert(next).inserted {
+            cursor = sessionTools.pendingTurnReport(for: next)?.callerTaskID
+        }
         return sessionTools.pendingTurnReports.contains { childID, report in
-            childID != taskID
-                && report.callerTaskID == taskID
-                && childID != ownCaller
+            report.callerTaskID == taskID
+                && !ancestors.contains(childID)
                 && store.sessions.contains { $0.id == childID }
         }
     }
@@ -2158,11 +2205,22 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     func settlePendingTurnReportBeforePersonTurn(for id: UUID) async {
         guard let report = sessionTools.pendingTurnReport(for: id) else { return }
+        if report.awaitsNewTurn, hasAnyPendingNonPersonFollowUp(id) {
+            return
+        }
         if let session = store.sessions.first(where: { $0.id == id }),
            !(await hasTurnEndReportBlocker(session, report: report)) {
             await deliverPendingTurnReport(for: id)
         }
         sessionTools.clearPendingTurnReport(for: id, matching: report.id)
+    }
+
+    private func isTaskTurnFailure(_ session: SessionRecord) -> Bool {
+        let detail = taskAttentionDetails[session.id]
+        if detail?.usageLimit != nil { return true }
+        let errorReason = (detail?.errorMessage ?? errorBySessionID[session.id])?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return session.status == .failed || errorReason?.isEmpty == false
     }
 
     func deliverPendingTurnReport(for id: UUID) async {
@@ -2175,12 +2233,14 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return
         }
         let turnID = latestTurnID(of: session)
+        let unadvancedFailure = report.failedBeforeNewTurn
+            || (report.requiresTurnAdvance && turnID == report.priorTurnID && isTaskTurnFailure(session))
         if report.messagedCaller || sessionTools.isCallerWaiting(report.callerTaskID, for: id) {
-            sessionTools.recordDeliveredTurn(turnID, for: id)
+            if !unadvancedFailure { sessionTools.recordDeliveredTurn(turnID, for: id) }
             sessionTools.clearPendingTurnReport(for: id, matching: report.id, cancelWatcher: false)
             return
         }
-        if sessionTools.hasDeliveredTurn(turnID, for: id) {
+        if !unadvancedFailure, sessionTools.hasDeliveredTurn(turnID, for: id) {
             sessionTools.clearPendingTurnReport(for: id, matching: report.id, cancelWatcher: false)
             return
         }
@@ -2189,8 +2249,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
            !continuations.stoppedByPerson.contains(id) {
             return
         }
-        sessionTools.recordDeliveredTurn(turnID, for: id)
-        await notifyCaller(of: id, hostTaskID: report.callerTaskID)
+        if !unadvancedFailure { sessionTools.recordDeliveredTurn(turnID, for: id) }
+        await notifyCaller(of: id, hostTaskID: report.callerTaskID, includesReply: !unadvancedFailure)
         sessionTools.clearPendingTurnReport(for: id, matching: report.id, cancelWatcher: false)
     }
 
@@ -2213,7 +2273,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return "completed"
     }
 
-    func notifyCaller(of id: UUID, hostTaskID: UUID) async {
+    func notifyCaller(of id: UUID, hostTaskID: UUID, includesReply: Bool = true) async {
         guard let host = store.sessions.first(where: { $0.id == hostTaskID }) else { return }
         if sessionTools.run(id) != nil {
             let outcome = sessionToolOutcome(of: id)
@@ -2226,8 +2286,13 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         guard let session = store.sessions.first(where: { $0.id == id }) else { return }
         flushTranscriptDeltas(for: id)
         let state = taskTurnEndDescription(of: session)
-        let presentation = sessionToolPresentation(of: session) { $0.indices.suffix(1) }
-        let answer = Self.latestReply(in: presentation).map(Self.answerExcerpt)
+        let answer: String?
+        if includesReply {
+            let presentation = sessionToolPresentation(of: session) { $0.indices.suffix(1) }
+            answer = Self.latestReply(in: presentation).map(Self.answerExcerpt)
+        } else {
+            answer = nil
+        }
         let body = "Ended (\(state)). Its id is \(id.uuidString)."
             + (answer.map { "\n\n" + $0 } ?? "")
         let delivery = await deliverTaskMessage(

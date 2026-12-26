@@ -4512,7 +4512,7 @@ final class SessionToolTests: XCTestCase {
         await third.restoreIndex()
         let savedTurnID = try XCTUnwrap(third.store.sessions.first { $0.id == child.id }.flatMap(third.latestTurnID(of:)))
         third.sessionTools.armTurnEndReport(for: child.id, callerTaskID: caller.id,
-                                            priorTurnID: nil, awaitsNewTurn: false)
+                                            priorTurnID: nil, requiresTurnAdvance: true, awaitsNewTurn: false)
         XCTAssertTrue(third.sessionTools.hasDeliveredTurn(savedTurnID, for: child.id))
         await third.continueWorkInterruptedByRestart()
         try await Task.sleep(for: .milliseconds(200))
@@ -4580,9 +4580,431 @@ final class SessionToolTests: XCTestCase {
 
         let nonexistentCaller = UUID()
         model.sessionTools.armTurnEndReport(for: silentChild.id, callerTaskID: nonexistentCaller,
-                                            priorTurnID: nil, awaitsNewTurn: false)
+                                            priorTurnID: nil, requiresTurnAdvance: true, awaitsNewTurn: false)
         model.restorePendingTurnReports()
         XCTAssertNil(model.sessionTools.pendingTurnReport(for: silentChild.id))
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportFollowUpFailureBeforeNewTurnDeliversErrorWithoutStaleReply() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let created = await call(model, "create_task",
+                                 ["prompt": "First job", "harness": "opencode"], from: fixture.caller)
+        XCTAssertFalse(created.isError, created.text)
+        let child = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        await fixture.adapter.emit(.assistantMessageCompleted("Stale turn one answer."), for: child.id)
+        await fixture.adapter.emit(.turnCompleted, for: child.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: child.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .filter { $0.senderID == child.id.uuidString }.count == 1
+        }
+        let firstTurnID = try XCTUnwrap(model.latestTurnID(of: child))
+        XCTAssertTrue(model.sessionTools.hasDeliveredTurn(firstTurnID, for: child.id))
+
+        try await model.store.updateSession(id: child.id, status: .running)
+        let queued = await call(model, "send_message_to_task",
+                                ["task_id": child.id.uuidString, "message": "Second job"],
+                                from: fixture.caller)
+        XCTAssertTrue(queued.text.hasPrefix("Queued"), queued.text)
+        await fixture.adapter.setSendFailure(HarnessAdapterError.invalidProviderEvent("Follow-up launch failed"),
+                                             for: child.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: child.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .filter { $0.senderID == child.id.uuidString }.count == 2
+        }
+        let reports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == child.id.uuidString }
+        XCTAssertEqual(reports.count, 2)
+        XCTAssertTrue(reports[1].body.contains("Ended (failed: Follow-up launch failed)."), reports[1].body)
+        XCTAssertFalse(reports[1].body.contains("Stale turn one answer."), reports[1].body)
+        await fixture.adapter.setSendFailure(nil, for: child.id)
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportPreviouslyFailedTaskWithHeldFollowUpDoesNotFirePrematurely() async throws {
+        let fixture = try Fixture(claudeSteers: true)
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let created = await call(model, "create_task",
+                                 ["prompt": "Initial attempt", "notify": false], from: fixture.caller)
+        XCTAssertFalse(created.isError, created.text)
+        let child = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        await fixture.adapter.emit(.error(message: "Old failure", recoverable: false), for: child.id)
+        try await waitUntil { model.store.sessions.first { $0.id == child.id }?.status == .failed }
+
+        let currentChild = try XCTUnwrap(model.store.sessions.first { $0.id == child.id })
+        let resetsAt = Date().addingTimeInterval(3_600)
+        model.continuations.setUsageLimitAutoContinue(true, resetsAt: resetsAt, for: currentChild)
+
+        let queued = await call(model, "send_message_to_task",
+                                ["task_id": child.id.uuidString, "message": "Try again after reset"],
+                                from: fixture.caller)
+        XCTAssertTrue(queued.text.hasPrefix("Queued"), queued.text)
+        try await Task.sleep(for: .milliseconds(200))
+        let premature = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == child.id.uuidString }
+        XCTAssertTrue(premature.isEmpty)
+
+        let refreshedChild = try XCTUnwrap(model.store.sessions.first { $0.id == child.id })
+        model.continuations.setUsageLimitAutoContinue(false, resetsAt: resetsAt, for: refreshedChild)
+        try await waitUntil { await fixture.adapter.prompts(for: child.id).count == 2 }
+        await fixture.adapter.emit(.assistantMessageCompleted("Fresh reply after hold."), for: child.id)
+        await fixture.adapter.emit(.turnCompleted, for: child.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: child.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .filter { $0.senderID == child.id.uuidString }.count == 1
+        }
+        let delivered = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == child.id.uuidString }
+        XCTAssertEqual(delivered.count, 1)
+        let report = try XCTUnwrap(delivered.first)
+        XCTAssertTrue(report.body.contains("Fresh reply after hold."), report.body)
+        XCTAssertFalse(report.body.contains("Old failure"), report.body)
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportThreeNodeCycleAndGrandparentReportDoNotDeadlock() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let makeB = await call(model, "create_task", ["prompt": "Node B"], from: fixture.caller)
+        XCTAssertFalse(makeB.isError, makeB.text)
+        let nodeB = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        let makeC = await call(model, "create_task", ["prompt": "Node C"], from: nodeB)
+        XCTAssertFalse(makeC.isError, makeC.text)
+        let nodeC = try XCTUnwrap(model.store.sessions.first { $0.parentTaskID == nodeB.id })
+
+        let reportToGrandparent = await call(model, "send_message_to_task",
+                                             ["task_id": fixture.caller.id.uuidString, "message": "Grandparent update"],
+                                             from: nodeC)
+        XCTAssertTrue(reportToGrandparent.text.hasPrefix("Delivered"), reportToGrandparent.text)
+        XCTAssertNil(model.sessionTools.pendingTurnReport(for: fixture.caller.id))
+        await fixture.adapter.emit(.turnCompleted, for: fixture.caller.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: fixture.caller.id)
+        try await waitUntil { model.store.sessions.first { $0.id == fixture.caller.id }?.status == .ready }
+
+        let forceCycle = await call(model, "send_message_to_task",
+                                    ["task_id": fixture.caller.id.uuidString, "message": "Force cycle", "notify": true],
+                                    from: nodeC)
+        XCTAssertTrue(forceCycle.text.hasPrefix("Delivered"), forceCycle.text)
+        XCTAssertEqual(model.sessionTools.pendingTurnReport(for: fixture.caller.id)?.callerTaskID, nodeC.id)
+
+        for id in [fixture.caller.id, nodeB.id, nodeC.id] {
+            await fixture.adapter.emit(.assistantMessageCompleted("Done \(id.uuidString.prefix(4))."), for: id)
+            await fixture.adapter.emit(.turnCompleted, for: id)
+            await fixture.adapter.emit(.sessionStatusChanged(.ready), for: id)
+        }
+
+        try await waitUntil {
+            model.sessionTools.pendingTurnReport(for: fixture.caller.id) == nil
+                || model.sessionTools.pendingTurnReport(for: nodeB.id) == nil
+                || model.sessionTools.pendingTurnReport(for: nodeC.id) == nil
+        }
+        for _ in 0..<4 {
+            if model.sessionTools.pendingTurnReport(for: fixture.caller.id) == nil,
+               model.sessionTools.pendingTurnReport(for: nodeB.id) == nil,
+               model.sessionTools.pendingTurnReport(for: nodeC.id) == nil { break }
+            for id in [nodeC.id, nodeB.id, fixture.caller.id] {
+                if model.store.sessions.first(where: { $0.id == id })?.status == .running {
+                    await fixture.adapter.emit(.assistantMessageCompleted("After cycle \(id.uuidString.prefix(4))."), for: id)
+                    await fixture.adapter.emit(.turnCompleted, for: id)
+                    await fixture.adapter.emit(.sessionStatusChanged(.ready), for: id)
+                }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await waitUntil {
+            model.sessionTools.pendingTurnReport(for: fixture.caller.id) == nil
+                && model.sessionTools.pendingTurnReport(for: nodeB.id) == nil
+                && model.sessionTools.pendingTurnReport(for: nodeC.id) == nil
+        }
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportWaitsForHostedSubagentDeliveryBeforeReportingToParent() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let created = await call(model, "create_task", ["prompt": "Delegate to subagent"], from: fixture.caller)
+        XCTAssertFalse(created.isError, created.text)
+        let child = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+
+        let started = await call(model, "run_agent",
+                                 ["harness": "claude-code", "prompt": "Scan dependencies", "background": true],
+                                 from: child)
+        XCTAssertTrue(started.text.hasPrefix("Started agent"), started.text)
+        let run = try await waitForRun(hostedBy: child.id, model: model)
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 1 }
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Waiting on subagent."), for: child.id)
+        await fixture.adapter.emit(.turnCompleted, for: child.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: child.id)
+        try await Task.sleep(for: .milliseconds(150))
+        let whileRunActive = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == child.id.uuidString }
+        XCTAssertTrue(whileRunActive.isEmpty)
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Dependencies clean."), for: run.id)
+        await fixture.adapter.emit(.turnCompleted, for: run.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: run.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: child.id).compactMap(TaskMessage.parse)
+                .contains { $0.senderID == run.id.uuidString }
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        let beforeFinalReply = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == child.id.uuidString }
+        XCTAssertTrue(beforeFinalReply.isEmpty)
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Final synthesis with subagent."), for: child.id)
+        await fixture.adapter.emit(.turnCompleted, for: child.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: child.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .filter { $0.senderID == child.id.uuidString }.count == 1
+        }
+        let reports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == child.id.uuidString }
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertTrue(reports[0].body.hasSuffix("Final synthesis with subagent."), reports[0].body)
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportWaitTasksPartialEndDoesNotDropStillRunningChild() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.toolSpacing = .milliseconds(20)
+        model.taskWaitTiming.toolFallback = .milliseconds(80)
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let makeOne = await call(model, "create_task", ["prompt": "Job one"], from: fixture.caller)
+        XCTAssertFalse(makeOne.isError, makeOne.text)
+        let childOne = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        let makeTwo = await call(model, "create_task", ["prompt": "Job two"], from: fixture.caller)
+        XCTAssertFalse(makeTwo.isError, makeTwo.text)
+        let childTwo = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id && $0.id != childOne.id
+        })
+
+        let waiting = Task {
+            await self.call(model, "wait_tasks",
+                            ["ids": [childOne.id.uuidString, childTwo.id.uuidString], "timeout_seconds": 5],
+                            from: fixture.caller)
+        }
+        try await waitUntil {
+            model.sessionTools.isCallerWaiting(fixture.caller.id, for: childOne.id)
+                && model.sessionTools.isCallerWaiting(fixture.caller.id, for: childTwo.id)
+        }
+
+        await fixture.adapter.emit(.assistantMessageCompleted("One done."), for: childOne.id)
+        await fixture.adapter.emit(.turnCompleted, for: childOne.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: childOne.id)
+
+        let waited = await waiting.value
+        XCTAssertTrue(waited.text.contains("One done."), waited.text)
+        XCTAssertFalse(model.sessionTools.isCallerWaiting(fixture.caller.id, for: childTwo.id))
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Two done."), for: childTwo.id)
+        await fixture.adapter.emit(.turnCompleted, for: childTwo.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: childTwo.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .contains { $0.senderID == childTwo.id.uuidString }
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        let reports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+        XCTAssertTrue(reports.filter { $0.senderID == childOne.id.uuidString }.isEmpty)
+        let childTwoReports = reports.filter { $0.senderID == childTwo.id.uuidString }
+        XCTAssertEqual(childTwoReports.count, 1)
+        XCTAssertTrue(childTwoReports[0].body.hasSuffix("Two done."), childTwoReports[0].body)
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportPersonSteeringQueuedOrderAndConversationEdit() async throws {
+        let fixture = try Fixture(claudeSteers: true)
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let steeredCreate = await call(model, "create_task", ["prompt": "Start analysis"], from: fixture.caller)
+        XCTAssertFalse(steeredCreate.isError, steeredCreate.text)
+        let steeredChild = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        await model.sendPersonsMessage(HarnessUserInput(text: "Switch to my private question"), action: .steer,
+                                       to: steeredChild)
+        await fixture.adapter.emit(.assistantMessageCompleted("Steered person reply."), for: steeredChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: steeredChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: steeredChild.id)
+        try await Task.sleep(for: .milliseconds(150))
+        let afterSteer = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == steeredChild.id.uuidString }
+        XCTAssertTrue(afterSteer.isEmpty)
+
+        model.taskWaitTiming.notificationSpacing = .seconds(5)
+        model.taskWaitTiming.notificationFallback = .seconds(5)
+        let fastCreate = await call(model, "create_task", ["prompt": "Quick check"], from: fixture.caller)
+        XCTAssertFalse(fastCreate.isError, fastCreate.text)
+        let fastChild = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id && $0.id != steeredChild.id
+        })
+        await fixture.adapter.emit(.assistantMessageCompleted("Delegated reply just finished."), for: fastChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: fastChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: fastChild.id)
+        try await waitUntil { model.store.sessions.first { $0.id == fastChild.id }?.status == .ready }
+        let settledFastChild = try XCTUnwrap(model.store.sessions.first { $0.id == fastChild.id })
+        await model.sendPersonsMessage(HarnessUserInput(text: "Human follow-up"), to: settledFastChild)
+        await fixture.adapter.emit(.assistantMessageCompleted("Human follow-up reply."), for: fastChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: fastChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: fastChild.id)
+        try await waitUntil { model.store.sessions.first { $0.id == fastChild.id }?.status == .ready }
+
+        let fastReports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == fastChild.id.uuidString }
+        XCTAssertEqual(fastReports.count, 1)
+        let fastReport = try XCTUnwrap(fastReports.first)
+        XCTAssertTrue(fastReport.body.contains("Delegated reply just finished."), fastReport.body)
+        XCTAssertFalse(fastReport.body.contains("Human follow-up reply."), fastReport.body)
+        await fixture.adapter.emit(.turnCompleted, for: fixture.caller.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: fixture.caller.id)
+        try await waitUntil { model.store.sessions.first { $0.id == fixture.caller.id }?.status == .ready }
+
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+        let queueCreate = await call(model, "create_task",
+                                     ["prompt": "Turn one", "harness": "opencode", "notify": false],
+                                     from: fixture.caller)
+        XCTAssertFalse(queueCreate.isError, queueCreate.text)
+        let queueChild = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+                && $0.id != steeredChild.id && $0.id != fastChild.id
+        })
+        await model.sendPersonsMessage(HarnessUserInput(text: "Queued person prompt"), action: .queue, to: queueChild)
+        let queuedTaskMsg = await call(model, "send_message_to_task",
+                                       ["task_id": queueChild.id.uuidString, "message": "Queued delegated prompt"],
+                                       from: fixture.caller)
+        XCTAssertTrue(queuedTaskMsg.text.hasPrefix("Queued"), queuedTaskMsg.text)
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Turn one done."), for: queueChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: queueChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: queueChild.id)
+
+        try await waitUntil { await fixture.adapter.prompts(for: queueChild.id).count == 2 }
+        await fixture.adapter.emit(.assistantMessageCompleted("Private person reply."), for: queueChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: queueChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: queueChild.id)
+
+        try await waitUntil { await fixture.adapter.prompts(for: queueChild.id).count == 3 }
+        let beforeTaskTurn = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == queueChild.id.uuidString }
+        XCTAssertTrue(beforeTaskTurn.isEmpty)
+
+        await fixture.adapter.emit(.assistantMessageCompleted("Delegated task reply."), for: queueChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: queueChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: queueChild.id)
+
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .filter { $0.senderID == queueChild.id.uuidString }.count == 1
+        }
+        let queueReports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == queueChild.id.uuidString }
+        XCTAssertEqual(queueReports.count, 1)
+        let queueReport = try XCTUnwrap(queueReports.first)
+        XCTAssertTrue(queueReport.body.hasSuffix("Delegated task reply."), queueReport.body)
+        await fixture.adapter.emit(.turnCompleted, for: fixture.caller.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: fixture.caller.id)
+        try await waitUntil { model.store.sessions.first { $0.id == fixture.caller.id }?.status == .ready }
+
+        model.taskWaitTiming.notificationSpacing = .seconds(5)
+        model.taskWaitTiming.notificationFallback = .seconds(5)
+        let editCreate = await call(model, "create_task", ["prompt": "Before edit"], from: fixture.caller)
+        XCTAssertFalse(editCreate.isError, editCreate.text)
+        let editChild = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+                && $0.id != steeredChild.id && $0.id != fastChild.id && $0.id != queueChild.id
+        })
+        await fixture.adapter.emit(.assistantMessageCompleted("Delegated before edit."), for: editChild.id)
+        await fixture.adapter.emit(.turnCompleted, for: editChild.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: editChild.id)
+        try await waitUntil { model.store.sessions.first { $0.id == editChild.id }?.status == .ready }
+        let settledEditChild = try XCTUnwrap(model.store.sessions.first { $0.id == editChild.id })
+        let draft = model.composerDrafts.tasks.draft(for: editChild.id)
+        draft.editState = ConversationEditState(
+            session: settledEditChild, targetID: "target-1", previousID: nil,
+            originalText: "Before edit", draft: draft.snapshot, entries: []
+        )
+        await model.send("Edited person message", to: settledEditChild)
+        XCTAssertNil(model.sessionTools.pendingTurnReport(for: editChild.id))
+        let editReports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+            .filter { $0.senderID == editChild.id.uuidString }
+        XCTAssertEqual(editReports.count, 1)
+        let editReport = try XCTUnwrap(editReports.first)
+        XCTAssertTrue(editReport.body.contains("Delegated before edit."), editReport.body)
+        await model.shutdown()
+    }
+
+    func testTurnEndAutoReportPrunesDeliveredTurnIDsOnArchiveAndRestore() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        model.taskWaitTiming.notificationSpacing = .milliseconds(20)
+        model.taskWaitTiming.notificationFallback = .milliseconds(100)
+
+        let created = await call(model, "create_task", ["prompt": "Archive pruning test"], from: fixture.caller)
+        XCTAssertFalse(created.isError, created.text)
+        let child = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        await fixture.adapter.emit(.assistantMessageCompleted("Done."), for: child.id)
+        await fixture.adapter.emit(.turnCompleted, for: child.id)
+        await fixture.adapter.emit(.sessionStatusChanged(.ready), for: child.id)
+
+        try await waitUntil { model.sessionTools.deliveredTurnIDs[child.id] != nil }
+        await model.archive(child)
+        XCTAssertNil(model.sessionTools.deliveredTurnIDs[child.id])
+
+        let staleID = UUID()
+        model.sessionTools.recordDeliveredTurn("stale-turn-id", for: staleID)
+        XCTAssertEqual(model.sessionTools.deliveredTurnIDs[staleID], "stale-turn-id")
+        model.restorePendingTurnReports()
+        XCTAssertNil(model.sessionTools.deliveredTurnIDs[staleID])
         await model.shutdown()
     }
 
@@ -4738,9 +5160,14 @@ actor SessionToolAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, Harnes
     private(set) var created: [UUID] = []
     private(set) var followUps: [UUID: [(id: String, text: String)]] = [:]
     private var streams: [UUID: (stream: AsyncStream<HarnessEventEnvelope>, continuation: AsyncStream<HarnessEventEnvelope>.Continuation)] = [:]
+    private var sendFailures: [UUID: Error] = [:]
     private var sequence: UInt64 = 0
 
     init(kind: HarnessKind) { self.kind = kind }
+
+    func setSendFailure(_ error: Error?, for id: UUID) {
+        sendFailures[id] = error
+    }
 
     func prompts(for id: UUID) -> [String] { sent[id] ?? [] }
 
@@ -4800,6 +5227,7 @@ actor SessionToolAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, Harnes
     }
 
     func send(_ prompt: String, to session: HarnessSessionHandle) async throws {
+        if let failure = sendFailures[session.localSessionID] { throw failure }
         sent[session.localSessionID, default: []].append(prompt)
     }
 

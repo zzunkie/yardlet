@@ -351,8 +351,10 @@ final class SessionToolCenter {
         var callerTaskID: UUID
         var armedAt: Date
         var priorTurnID: String?
+        var requiresTurnAdvance: Bool = false
         var awaitsNewTurn: Bool = false
         var messagedCaller: Bool = false
+        var failedBeforeNewTurn: Bool = false
     }
 
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
@@ -361,6 +363,7 @@ final class SessionToolCenter {
     @ObservationIgnored private(set) var deliveredTurnIDs: [UUID: String] = [:]
     @ObservationIgnored private var turnEndWatchers: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var deliveringTurnReports: Set<UUID> = []
+    @ObservationIgnored private var pendingAgentRunDeliveries: [UUID: Set<UUID>] = [:]
     @ObservationIgnored private var taskWaiters: [UUID: [UUID: Int]] = [:]
     @ObservationIgnored private let pendingTurnReportsKey = "Yardlet.sessionTools.pendingTurnReports"
     @ObservationIgnored private let deliveredTurnIDsKey = "Yardlet.sessionTools.deliveredTurnIDs"
@@ -375,13 +378,15 @@ final class SessionToolCenter {
     }
 
     func armTurnEndReport(for taskID: UUID, callerTaskID: UUID, priorTurnID: String?,
-                          awaitsNewTurn: Bool, armedAt: Date = Date()) {
+                          requiresTurnAdvance: Bool, awaitsNewTurn: Bool, armedAt: Date = Date()) {
         pendingTurnReports[taskID] = PendingTurnReport(
             callerTaskID: callerTaskID,
             armedAt: armedAt,
             priorTurnID: priorTurnID,
+            requiresTurnAdvance: requiresTurnAdvance,
             awaitsNewTurn: awaitsNewTurn,
-            messagedCaller: false
+            messagedCaller: false,
+            failedBeforeNewTurn: false
         )
         persistPendingTurnReports()
     }
@@ -396,12 +401,51 @@ final class SessionToolCenter {
         }
     }
 
-    func noteNewTurnStarted(in taskID: UUID) {
-        guard var report = pendingTurnReports[taskID], report.awaitsNewTurn || report.messagedCaller else { return }
-        report.awaitsNewTurn = false
-        report.messagedCaller = false
+    func noteNewTurnStarted(in taskID: UUID, priorTurnID: String? = nil) {
+        guard var report = pendingTurnReports[taskID] else { return }
+        var changed = false
+        if report.awaitsNewTurn {
+            report.awaitsNewTurn = false
+            if let priorTurnID { report.priorTurnID = priorTurnID }
+            changed = true
+        }
+        if report.messagedCaller {
+            report.messagedCaller = false
+            changed = true
+        }
+        if report.failedBeforeNewTurn {
+            report.failedBeforeNewTurn = false
+            changed = true
+        }
+        guard changed else { return }
         pendingTurnReports[taskID] = report
         persistPendingTurnReports()
+    }
+
+    func noteQueuedFollowUpFailed(in taskID: UUID, currentTurnID: String?) {
+        guard var report = pendingTurnReports[taskID] else { return }
+        report.awaitsNewTurn = false
+        report.failedBeforeNewTurn = true
+        if report.requiresTurnAdvance, let currentTurnID {
+            report.priorTurnID = currentTurnID
+        }
+        pendingTurnReports[taskID] = report
+        persistPendingTurnReports()
+        taskMayHaveSettled?(taskID)
+    }
+
+    func beginAgentRunDelivery(_ runID: UUID, forHost hostTaskID: UUID) {
+        pendingAgentRunDeliveries[hostTaskID, default: []].insert(runID)
+    }
+
+    func endAgentRunDelivery(_ runID: UUID, forHost hostTaskID: UUID) {
+        guard var runs = pendingAgentRunDeliveries[hostTaskID] else { return }
+        runs.remove(runID)
+        pendingAgentRunDeliveries[hostTaskID] = runs.isEmpty ? nil : runs
+    }
+
+    func hasPendingAgentRunDelivery(forHost hostTaskID: UUID) -> Bool {
+        pendingAgentRunDeliveries[hostTaskID]?.isEmpty == false
     }
 
     func beginDeliveringTurnReport(for taskID: UUID) -> Bool {
@@ -421,6 +465,18 @@ final class SessionToolCenter {
     func hasDeliveredTurn(_ turnID: String?, for taskID: UUID) -> Bool {
         guard let turnID, !turnID.isEmpty else { return false }
         return deliveredTurnIDs[taskID] == turnID
+    }
+
+    func clearDeliveredTurn(for taskID: UUID) {
+        guard deliveredTurnIDs.removeValue(forKey: taskID) != nil else { return }
+        persistDeliveredTurnIDs()
+    }
+
+    func pruneDeliveredTurnIDs(keeping activeIDs: Set<UUID>) {
+        let filtered = deliveredTurnIDs.filter { activeIDs.contains($0.key) }
+        guard filtered.count != deliveredTurnIDs.count else { return }
+        deliveredTurnIDs = filtered
+        persistDeliveredTurnIDs()
     }
 
     func clearPendingTurnReport(for taskID: UUID, matching reportID: UUID? = nil, cancelWatcher: Bool = true) {
@@ -851,7 +907,8 @@ final class SessionToolCenter {
         if stored.removeValue(forKey: taskID.uuidString) != nil { defaults.set(stored, forKey: madeTasksKey) }
         clearPendingTurnReport(for: taskID)
         cancelPendingTurnReports(forCaller: taskID)
-        if deliveredTurnIDs.removeValue(forKey: taskID) != nil { persistDeliveredTurnIDs() }
+        clearDeliveredTurn(for: taskID)
+        pendingAgentRunDeliveries.removeValue(forKey: taskID)
         dequeue(taskID)
         for run in runs(hostedBy: taskID) {
             dequeue(run.id)
