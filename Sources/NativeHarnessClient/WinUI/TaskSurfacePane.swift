@@ -167,6 +167,9 @@ final class TaskSurfacePane {
                                           window: window, place: .sideChat)
         beside.timeline.links = timeline.links
         beside.timeline.links.pages.draft = { [weak beside] in beside?.composer.add($0) }
+        beside.timeline.links.openChanges = { [weak self, weak beside] _ in
+            if let task = beside?.session { self?.openChanges(of: task) }
+        }
         return SideChatPane(model: model, conversation: beside, screen: self.beside(beside), log: log)
     }
 
@@ -181,6 +184,9 @@ final class TaskSurfacePane {
                 if let task = beside?.session { self?.openFile(url, of: task) }
             },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            openChanges: { [weak self, weak beside] _ in
+                if let task = beside?.session { self?.openChanges(of: task) }
+            },
             startSuggestedTask: { [weak self, weak beside] prompt in
                 if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
             },
@@ -198,7 +204,7 @@ final class TaskSurfacePane {
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {
-        guard task.workspaceURL != session?.workspaceURL else { return sidePanel.openFile(url) }
+        guard !Self.sharesPanel(task, with: session) else { return sidePanel.openFile(url) }
         let shown = session?.id
         WorkspaceFilePlace.find(url, in: task.workspaceURL) { [weak self] place in
             guard let self, self.session?.id == shown else { return }
@@ -347,6 +353,18 @@ final class TaskSurfacePane {
 
     private func openChanges() {
         if sidePanel.state.mode != .review { sidePanel.toggle(.review) }
+    }
+
+    private func openChanges(of task: SessionRecord) {
+        guard !Self.sharesPanel(task, with: session) else { return openChanges() }
+        window.openTask(task.id)
+        let workspace = model.taskWorkspaces.state(for: task.id)
+        workspace.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: workspace.panels))
+        if workspace.sideDetail != nil { workspace.closePanelDetail() }
+    }
+
+    nonisolated static func sharesPanel(_ task: SessionRecord, with owner: SessionRecord?) -> Bool {
+        task.id == owner?.id || task.workspaceURL == owner?.workspaceURL
     }
 
     private func railAnswers(_ session: SessionRecord) -> RailAnswers {
