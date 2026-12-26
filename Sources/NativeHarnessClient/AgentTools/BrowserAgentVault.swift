@@ -1961,18 +1961,12 @@ extension BrowserAgentTools {
             }
             let place = VaultFillFrame(frame: frame, framedBy: around, pageLoaderID: main.loaderID)
             do {
-                let world = try await send(page, "Page.createIsolatedWorld", [
-                    "frameId": .string(frame.id), "worldName": .string(Self.vaultWorldName)
-                ], session: frame.session)
-                guard let contextID = world["executionContextId"]?.integerValue else {
-                    throw BrowserAgentToolError("The browser did not open a context to fill the page in.")
-                }
-                let resolved = try await send(page, "DOM.resolveNode", [
-                    "backendNodeId": .integer(Int64(element.node)), "executionContextId": .integer(contextID)
-                ], session: frame.session, ref: ref)
-                guard let objectID = resolved["object"]?["objectId"]?.stringValue,
-                      try await callInVaultWorld(page, objectID, own, session: frame.session, ref: ref).boolValue == true
+                guard let asked = try await vaultObject(ref, element, in: frame, world: Self.vaultWorldName + "-" + frame.id, on: page),
+                      try await callInVaultWorld(page, asked, own, session: frame.session, ref: ref).boolValue == true
                 else { continue }
+                guard let objectID = try await vaultObject(ref, element, in: frame, world: Self.vaultWorldName, on: page) else {
+                    throw refusal
+                }
                 return (place, objectID)
             } catch let error as BrowserAgentDialogOpened {
                 throw error
@@ -1983,6 +1977,20 @@ extension BrowserAgentTools {
         }
         if let childError { throw childError }
         throw refusal
+    }
+
+    private func vaultObject(_ ref: String, _ element: BrowserAgentSnapshot.Ref, in frame: VaultFrame, world: String,
+                             on page: BrowserAgentPage) async throws -> String? {
+        let made = try await send(page, "Page.createIsolatedWorld", [
+            "frameId": .string(frame.id), "worldName": .string(world)
+        ], session: frame.session)
+        guard let contextID = made["executionContextId"]?.integerValue else {
+            throw BrowserAgentToolError("The browser did not open a context to fill the page in.")
+        }
+        let resolved = try await send(page, "DOM.resolveNode", [
+            "backendNodeId": .integer(Int64(element.node)), "executionContextId": .integer(contextID)
+        ], session: frame.session, ref: ref)
+        return resolved["object"]?["objectId"]?.stringValue
     }
 
     private func callInVaultWorld(_ page: BrowserAgentPage, _ objectID: String, _ function: String, session: String? = nil,

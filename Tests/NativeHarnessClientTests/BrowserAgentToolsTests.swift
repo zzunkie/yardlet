@@ -1973,9 +1973,12 @@ final class BrowserAgentToolsTests: XCTestCase {
             var focusChain: Set<String> = []
             func owner(of frame: String) -> Int64 { Int64(500 + frames.firstIndex { $0.id == frame }!) }
             var secretsReadIn: [String] = []
-            func frame(ofContext params: [String: JSONValue]) -> String {
-                frames[Int((params["contextId"] ?? params["executionContextId"])?.integerValue ?? 100) - 100].id
+            var worlds: [String] = []
+            var wrappedIn: [String: String] = [:]
+            func context(_ params: [String: JSONValue]) -> Int {
+                Int((params["contextId"] ?? params["executionContextId"])?.integerValue ?? 100) - 100
             }
+            func frame(ofContext params: [String: JSONValue]) -> String { frames[context(params) % 100].id }
             func answer(_ session: String?, _ method: String, _ params: [String: JSONValue]) throws -> JSONValue {
                 switch method {
                 case "Page.getFrameTree":
@@ -1987,9 +1990,14 @@ final class BrowserAgentToolsTests: XCTestCase {
                 case "Page.createIsolatedWorld":
                     let index = frames.firstIndex { $0.id == params["frameId"]?.stringValue && $0.session == session }
                     guard let index else { throw BrowserDevToolsError.protocolError(method, .object(["message": .string("No frame")])) }
-                    return .object(["executionContextId": .integer(Int64(100 + index))])
+                    let name = "\(session ?? "") \(params["worldName"]?.stringValue ?? "")"
+                    if !worlds.contains(name) { worlds.append(name) }
+                    return .object(["executionContextId": .integer(Int64(100 + worlds.firstIndex(of: name)! * 100 + index))])
                 case "DOM.resolveNode":
-                    return .object(["object": .object(["objectId": .string("field@\(frame(ofContext: params))")])])
+                    let here = frame(ofContext: params), world = worlds[context(params) / 100]
+                    let first = wrappedIn[world] ?? here
+                    wrappedIn[world] = first
+                    return .object(["object": .object(["objectId": .string(first == here ? "field@\(here)" : "stale@\(here)")])])
                 case "Runtime.evaluate":
                     guard params["contextId"] != nil else { return ScriptedCDP.value(.array([.string(url(frames[0])), .string("Sign in")])) }
                     let here = frame(ofContext: params)
