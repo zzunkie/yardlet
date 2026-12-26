@@ -1766,11 +1766,13 @@ final class BrowserHostVaultQA {
         let cardFillOffered = await waitUntilAsync(.seconds(5)) { controller.walletFillOffer?.which == .card }
         try? await Task.sleep(for: .milliseconds(300))
         capture(controller, named: "vault-panel-wallet-fill-card.png")
+        let cardFillOffer = controller.walletFillOffer
         MacVault.qaConfirm = { _ in false }
         controller.fillWallet(card: card)
         try? await Task.sleep(for: .seconds(2))
         let refusedEmpty = await page(pay, "window.qa.values()") == .string("|||")
         MacVault.qaConfirm = { _ in true }
+        controller.walletFillOffer = cardFillOffer
         controller.fillWallet(card: card)
         let cardFilled = await waitUntilAsync(.seconds(5)) {
             await page(pay, "window.qa.values()") == .string("Ada Lovelace|4242424242424242|07/34|")

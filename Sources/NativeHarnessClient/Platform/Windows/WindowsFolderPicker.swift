@@ -15,6 +15,11 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
+    static func chooseFiles(window: UInt64, title: String, kinds: [String], multiple: Bool = false) -> [URL]? {
+        choose(window: window, title: title, folders: false, multiple: multiple, filters: filters(for: kinds, offersAll: false))
+    }
+
+    @MainActor
     static func chooseItems(window: UInt64, title: String, folders: Bool, kinds: [String] = [], offersAll: Bool = false) -> [URL]? {
         choose(window: window, title: title, folders: folders, multiple: true, filters: filters(for: kinds, offersAll: offersAll))
     }

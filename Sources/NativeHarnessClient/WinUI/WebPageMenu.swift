@@ -8,7 +8,15 @@ final class WebPageMenu {
 
         let place: Place
         let title: String
+        let children: [Offer]
         let choose: @MainActor () -> Void
+
+        init(place: Place, title: String, children: [Offer] = [], choose: @escaping @MainActor () -> Void = {}) {
+            self.place = place
+            self.title = title
+            self.children = children
+            self.choose = choose
+        }
 
         var label: String { title.replacingOccurrences(of: "&", with: "&&") }
     }
@@ -50,8 +58,10 @@ final class WebPageMenu {
     }
 
     private static func item(_ offer: Offer, in environment: CoreWebView2Environment) -> CoreWebView2ContextMenuItem? {
-        guard let item = try? environment.createContextMenuItem(offer.label, nil, .command) else { return nil }
-        item.customItemSelected.addHandler { _, _ in offer.choose() }
+        let kind: CoreWebView2ContextMenuItemKind = offer.children.isEmpty ? .command : .submenu
+        guard let item = try? environment.createContextMenuItem(offer.label, nil, kind) else { return nil }
+        for child in offer.children.compactMap({ Self.item($0, in: environment) }) { item.children.append(child) }
+        if offer.children.isEmpty { item.customItemSelected.addHandler { _, _ in offer.choose() } }
         return item
     }
 }

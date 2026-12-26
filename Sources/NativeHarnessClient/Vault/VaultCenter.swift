@@ -6,10 +6,23 @@ protocol VaultSecretStoring: Sendable {
     func save(_ secret: VaultSecret, for id: UUID) throws
     func delete(_ id: UUID) throws
     func deleteAll() throws
+    func deleteAll(keeping wallet: VaultWallet?) throws
     func loadWallet() throws -> VaultWallet?
     func saveWallet(_ wallet: VaultWallet?) throws
     func loadShowsCredentials() throws -> Bool
     func saveShowsCredentials(_ shows: Bool) throws
+    func unlock() throws
+}
+
+extension VaultSecretStoring {
+    func unlock() throws {}
+}
+
+extension VaultSecretStoring {
+    func deleteAll(keeping wallet: VaultWallet?) throws {
+        try deleteAll()
+        try saveWallet(wallet)
+    }
 }
 
 final class InMemoryVaultSecretStore: VaultSecretStoring, @unchecked Sendable {
@@ -283,11 +296,16 @@ final class VaultCenter: ObservableObject {
         var randomBytes: VaultPasswordGenerator.RandomBytes = VaultPasswordGenerator.systemRandomBytes
         var now: () -> Date = Date.init
         var defaults: UserDefaults = .yardlet
+        var isClosed: @Sendable () -> Bool = { false }
+        var holdsWallet: @Sendable () -> Bool = { false }
+        var holdsSignIns: @Sendable () -> Bool = { false }
+        var writeFile: @Sendable (Data, URL) throws -> Void = { try StateFile.write($0, to: $1, isPrivate: true) }
     }
 
     static let enabledKey = "Yardlet.vault.enabled"
     static let walletEnabledKey = "Yardlet.vault.wallet.enabled"
     static let didChangeNotification = Notification.Name("Yardlet.VaultCenter.didChange")
+    static let itemsDidChangeNotification = Notification.Name("Yardlet.VaultCenter.itemsDidChange")
 
     private var visibilityRequest: UUID?
     private var lockGeneration = UUID()
@@ -319,19 +337,23 @@ final class VaultCenter: ObservableObject {
     }
 
     private var environment: Environment
-    @Published private(set) var items: [VaultItem]
+    @Published private(set) var items: [VaultItem] {
+        didSet { NotificationCenter.default.post(name: Self.itemsDidChangeNotification, object: self) }
+    }
     @Published var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
             environment.defaults.set(isEnabled, forKey: Self.enabledKey)
             if !isEnabled { lock(); onTurnedOff?() }
             onToolsChanged?()
+            NotificationCenter.default.post(name: Self.itemsDidChangeNotification, object: self)
         }
     }
     @Published var isWalletEnabled: Bool {
         didSet {
             guard isWalletEnabled != oldValue else { return }
             environment.defaults.set(isWalletEnabled, forKey: Self.walletEnabledKey)
+            NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         }
     }
     private var storedWallet: VaultWallet?
@@ -385,6 +407,28 @@ final class VaultCenter: ObservableObject {
         }
         preparation = task
         await task.value
+    }
+
+    func checkAgain() async {
+        guard !environment.isAllowedBuild, let last = preparation else { return }
+        await last.value
+        if !environment.isAllowedBuild, preparation == last { preparation = nil }
+        await prepare()
+    }
+
+    var isClosed: Bool { environment.isAllowedBuild && environment.isClosed() }
+
+    var holdsUnlistedSignIns: Bool { environment.isAllowedBuild && items.isEmpty && !environment.repository.isUnread && environment.holdsSignIns() }
+
+    func open() async throws {
+        if isClosed { try await store { try $0.unlock() } }
+    }
+
+    func secretsOpened() async {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+        await prepare()
+        if visibilityRequest == nil, (try? await store { try $0.loadShowsCredentials() }) == true { publishHiding(false) }
+        await linkCodesToTheirSignIns()
     }
 
     func setHidesCredentials(_ hides: Bool) async {
@@ -532,6 +576,7 @@ final class VaultCenter: ObservableObject {
         let confirmation: VaultUse.Confirmation
         switch item.policy {
         case .always where !request.afterAgentScript:
+            if environment.isClosed() { tellWaiting(request.sessionID, host: host, item: item) }
             confirmation = .always
         case .whileUnlocked where isUnlocked && !request.afterAgentScript:
             confirmation = .unlocked
@@ -562,7 +607,7 @@ final class VaultCenter: ObservableObject {
             return refuse(request, item: item, "“\(item.name)”'s sites or agent use were changed outside Yardlet, so it fills "
                 + "nothing until the person opens it in Yardlet's settings and saves it again.")
         } catch {
-            return refuse(request, item: item, "Yardlet could not read “\(item.name)” from the keychain.")
+            return refuse(request, item: item, "Yardlet could not read “\(item.name)” from \(HostWords.passwordStore).")
         }
         guard isEnabled, stillMatches(item),
               lockAtStart == lockGeneration else {
@@ -588,6 +633,18 @@ final class VaultCenter: ObservableObject {
         return .success(grant)
     }
 
+    private func tellWaiting(_ sessionID: UUID, host: String, item: VaultItem) {
+        notify(L10n.string("Waiting for you to sign in"),
+               L10n.format("“%@” is waiting to sign in to %@ with “%@”.",
+                           describeTask(sessionID)?.title ?? L10n.string("A task"), host, item.name), sessionID)
+    }
+
+    func openForCodes(on origin: String, sessionID: UUID) async {
+        guard isClosed, let item = items(for: origin).first(where: \.hasOneTimeCode) else { return }
+        tellWaiting(sessionID, host: VaultSite.host(of: origin), item: item)
+        try? await open()
+    }
+
     static let previousPasswordsKept = 5
 
     func makePassword(rules: String?, minLength: Int, maxLength: Int) -> String? {
@@ -596,6 +653,8 @@ final class VaultCenter: ObservableObject {
     }
 
     func randomBytes(_ count: Int) -> [UInt8]? { environment.randomBytes(count) }
+
+    func writeFile(_ data: Data, to file: URL) throws { try environment.writeFile(data, file) }
 
     func authorizeNewPassword(_ request: VaultFillRequest, username: String) async -> Result<VaultUse.Confirmation, VaultRefusal> {
         let host = VaultSite.host(of: request.origin)
@@ -827,7 +886,7 @@ final class VaultCenter: ObservableObject {
     func unnamedUpdate(_ password: String, origin: String, fields: [VaultFormField], excluding: UUID?) async -> VaultUnnamedUpdate {
         let here = items(for: origin).filter { $0.id != excluding && $0.admits(fields) }
             .sorted { ($0.lastUsedAt ?? $0.createdAt) > ($1.lastUsedAt ?? $1.createdAt) }
-        for holding in here where await secret(of: holding.id)?.password == password {
+        for holding in isClosed ? [] : here where await secret(of: holding.id)?.password == password {
             return VaultUnnamedUpdate(item: holding, holdsIt: true, choices: here)
         }
         return VaultUnnamedUpdate(item: here.first { $0.username.isEmpty } ?? here.first(where: \.hasPassword) ?? here.first,
@@ -984,12 +1043,23 @@ final class VaultCenter: ObservableObject {
     }
 
     func confirmPerson(_ reason: String) async -> Bool {
-        await environment.confirm(reason)
+        guard isClosed else { return await environment.confirm(reason) }
+        return (try? await open()) != nil && !isClosed
     }
 
     var offersWallet: Bool { environment.isAllowedBuild && isWalletEnabled }
 
     var wallet: VaultWallet { storedWallet ?? VaultWallet() }
+
+    var isWalletRead: Bool { storedWallet != nil }
+
+    var isWalletLocked: Bool { storedWallet == nil && isClosed && environment.holdsWallet() }
+
+    func openWallet() async throws {
+        await beginChange()
+        defer { endChange() }
+        _ = try await readWallet()
+    }
 
     @discardableResult
     func loadWallet() async -> VaultWallet {
@@ -1000,11 +1070,22 @@ final class VaultCenter: ObservableObject {
     }
 
     func readWallet() async throws -> VaultWallet {
+        guard let wallet = try await readableWallet() else { throw VaultRefusal(message: HostWords.walletUnreadable) }
+        return wallet
+    }
+
+    private func readableWallet() async throws -> VaultWallet? {
         if let storedWallet { return storedWallet }
         let wallet = try await store { try $0.loadWallet() } ?? VaultWallet()
+        guard !wallet.isEmpty || !isWalletLocked else { return nil }
+        keep(wallet)
+        return wallet
+    }
+
+    private func keep(_ wallet: VaultWallet) {
         objectWillChange.send()
         storedWallet = wallet
-        return wallet
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
     func saveAddress(_ address: VaultAddress) async throws {
@@ -1048,8 +1129,7 @@ final class VaultCenter: ObservableObject {
 
     func storeWallet(_ wallet: VaultWallet) async throws {
         try await store { try $0.saveWallet(wallet.isEmpty ? nil : wallet) }
-        objectWillChange.send()
-        storedWallet = wallet
+        keep(wallet)
     }
 
     func allUses() -> [VaultUse] { environment.repository.allUses() }
@@ -1139,11 +1219,8 @@ final class VaultCenter: ObservableObject {
         await beginChange()
         defer { endChange() }
         let passkeySites = items.filter(\.hasPasskey).flatMap(\.sites)
-        let kept = try await readWallet()
-        try await store { store in
-            try store.deleteAll()
-            try store.saveWallet(kept.isEmpty ? nil : kept)
-        }
+        let kept = try await readableWallet() ?? VaultWallet()
+        try await store { try $0.deleteAll(keeping: kept.isEmpty ? nil : kept) }
         environment.repository.removeAll()
         items = []
         lock()

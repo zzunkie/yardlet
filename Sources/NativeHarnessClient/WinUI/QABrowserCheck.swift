@@ -69,6 +69,9 @@ final class QABrowserCheck {
             await QABrowserCookieCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await closes(tab)
             await QABrowserAgentCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
+            if let pages = QABrowserVaultCheck.pages {
+                await QABrowserVaultCheck(base: pages, client: client) { [weak self] in self?.report($0, $1, $2) }.run()
+            }
             await recovers(tab)
             await QABrowserMemoryCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await startsAgain()

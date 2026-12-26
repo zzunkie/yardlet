@@ -64,9 +64,9 @@ extension VaultCenter {
         var unreadable: Int
     }
 
-    func exportSignIns(choosingFile chooseFile: () -> URL?) async throws -> SignInExport? {
+    func exportSignIns(choosingFile chooseFile: @MainActor () async -> URL?) async throws -> SignInExport? {
         guard isAllowedBuild, await confirmPerson(L10n.string("export all saved passwords to a file")),
-              let file = chooseFile() else { return nil }
+              let file = await chooseFile() else { return nil }
         var rows: [VaultCSVExport.Row] = []
         var count = 0
         var unreadable = 0
@@ -84,7 +84,7 @@ extension VaultCenter {
                 count += 1
             }
         }
-        try StateFile.write(Data(VaultCSVExport.text(rows).utf8), to: file, isPrivate: true)
+        try writeFile(Data(VaultCSVExport.text(rows).utf8), to: file)
         return SignInExport(count: count, unreadable: unreadable)
     }
 }

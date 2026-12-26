@@ -26,6 +26,7 @@ final class SettingsPane {
     private let browser: CatalogSettingRows
     private let browserProfiles: BrowserProfileSettings
     private let browserMissing = Border()
+    private let passwords: PasswordSettings?
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
@@ -67,9 +68,12 @@ final class SettingsPane {
                               windowHandle: windowHandle)
         }
         let vault = model.settingsVault
+        var source = SettingRowSource.app(context)
+        source.isEditable = { $0.id != YardletSetting.hideKeysAndTokens.id || vault?.isAllowedBuild != false }
         browser = CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
-                                     context: context)
+                                     source: source)
         browserProfiles = BrowserProfileSettings(browser: .shared, log: log)
+        passwords = vault.map { PasswordSettings(vault: $0, log: log, windowHandle: windowHandle, context: context) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
@@ -111,6 +115,7 @@ final class SettingsPane {
         general.refresh()
         notifications.refreshRows()
         browser.refresh()
+        browser.note(context().vault?.isAllowedBuild == false ? HostWords.keyHidingFixed : nil, for: .hideKeysAndTokens)
         if browserMissing.visibility == .visible, AppBrowser.isAvailable { showMissingBrowser() }
         accounts.refreshSwitches()
         usage.refresh()
@@ -121,6 +126,7 @@ final class SettingsPane {
         (model.remoteControl?.relayURL == nil ? [] : [.yardletAccount])
             + [.general, .appearance, .keyboardShortcuts, .notifications] + (model.yardletInstructions == nil ? [] : [.instructions])
             + (model.connectorCenter == nil ? [] : [.connectors]) + [.browser]
+            + (model.settingsVault == nil ? [] : [.vault])
             + (model.remoteControl == nil ? [] : [.remote])
             + [.accounts, .usage, .harnesses, .cliUpdates]
     }
@@ -128,7 +134,7 @@ final class SettingsPane {
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         for more in [general.places, appearance.places, notifications.places, instructions?.places, connectors?.places,
-                     browser.places, browserProfiles.places, remote?.places,
+                     browser.places, browserProfiles.places, passwords?.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {
             places.merge(more ?? [:]) { first, _ in first }
         }
@@ -201,6 +207,7 @@ final class SettingsPane {
 
     func windowBecameActive() {
         if section == .notifications, view.isLoaded { notifications.refresh() }
+        if section == .vault { passwords?.checkAgain() }
     }
 
     func show() {
@@ -209,6 +216,7 @@ final class SettingsPane {
         refresh()
         appearance.refresh()
         notifications.refresh()
+        passwords?.refresh()
         remote?.show()
         yardletAccount?.show()
     }
@@ -261,6 +269,8 @@ final class SettingsPane {
             panel.children.append(browserMissing)
             panel.children.append(browser.view)
             panel.children.append(browserProfiles.view)
+        case .vault:
+            if let passwords { panel.children.append(passwords.view) }
         case .instructions:
             if let instructions { panel.children.append(instructions.view) }
         case .remote:

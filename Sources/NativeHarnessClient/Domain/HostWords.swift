@@ -55,6 +55,30 @@ enum HostWords {
     }
 
     static var antigravitySignInOwner: String { L10n.string("Windows Credential Manager (Antigravity CLI)") }
+
+    static let passwordStore = "its password store, which opens with Windows Hello"
+
+    static var passwordUnreadable: String {
+        L10n.string("Yardlet could not open this sign-in. Try again and confirm with Windows Hello.")
+    }
+
+    static var walletUnreadable: String {
+        L10n.string("Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over.")
+    }
+
+    static var walletDeletion: String { L10n.string("They are deleted from this PC.") }
+
+    static var passwordsUnavailable: String { L10n.string("Set up Windows Hello in Windows' settings to save passwords.") }
+
+    static var keyHidingFixed: String { L10n.string("Always on until Windows Hello is set up.") }
+
+    static var passkeysStayed: String {
+        L10n.string("Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:")
+    }
+
+    static func backedUp(_ count: Int) -> String {
+        L10n.format("Backed up %lld items. Passkeys stay on this PC.", Int64(count))
+    }
 #else
     static let kind = "Mac"
 
@@ -109,5 +133,25 @@ enum HostWords {
     }
 
     static var antigravitySignInOwner: String { L10n.string("macOS Keychain (Antigravity CLI)") }
+
+    static let passwordStore = "the keychain"
+
+    static var passwordUnreadable: String { L10n.string("Yardlet could not read this sign-in from the keychain.") }
+
+    static var walletUnreadable: String { passwordUnreadable }
+
+    static var walletDeletion: String { L10n.string("They are deleted from this Mac's keychain.") }
+
+    static var passwordsUnavailable: String { L10n.string("Available in team-signed builds of Yardlet.") }
+
+    static var keyHidingFixed: String { L10n.string("Always on in a build that is not team-signed.") }
+
+    static var passkeysStayed: String {
+        L10n.string("Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:")
+    }
+
+    static func backedUp(_ count: Int) -> String {
+        L10n.format("Backed up %lld items. Passkeys stay on this Mac.", Int64(count))
+    }
 #endif
 }

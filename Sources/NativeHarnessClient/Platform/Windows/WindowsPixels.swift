@@ -7,18 +7,28 @@ struct WindowsPixels: Sendable {
     let width: Int
     let height: Int
 
-    nonisolated(nonsending) static func upright(_ picture: Data) async throws -> WindowsPixels? {
+    nonisolated(nonsending) static func upright(_ picture: Data, longestSide: Int? = nil) async throws -> WindowsPixels? {
         guard !picture.isEmpty else { return nil }
-        return try await upright(in: WindowsStreams.stream(picture))
+        return try await upright(in: WindowsStreams.stream(picture), longestSide: longestSide)
     }
 
-    nonisolated(nonsending) static func upright(in stream: any IRandomAccessStream) async throws -> WindowsPixels? {
-        guard let decoder = try await BitmapDecoder.createAsync(stream)?.get(),
-              let bytes = try await decoder.getPixelDataAsync(
-                .bgra8, .premultiplied, BitmapTransform(), .respectExifOrientation, .colorManageToSRgb)?.get()?
-                .detachPixelData() else { return nil }
-        let pixels = WindowsPixels(bytes: bytes, width: Int(decoder.orientedPixelWidth), height: Int(decoder.orientedPixelHeight))
-        return bytes.count == pixels.width * pixels.height * 4 ? pixels : nil
+    nonisolated(nonsending) static func upright(in stream: any IRandomAccessStream, longestSide: Int? = nil)
+        async throws -> WindowsPixels? {
+        guard let decoder = try await BitmapDecoder.createAsync(stream)?.get() else { return nil }
+        let transform = BitmapTransform()
+        var width = Int(decoder.orientedPixelWidth), height = Int(decoder.orientedPixelHeight)
+        if let longestSide, max(width, height) > longestSide {
+            let isTurned = width != Int(decoder.pixelWidth), scale = Double(longestSide) / Double(max(width, height))
+            width = max(1, Int((Double(width) * scale).rounded()))
+            height = max(1, Int((Double(height) * scale).rounded()))
+            transform.scaledWidth = UInt32(isTurned ? height : width)
+            transform.scaledHeight = UInt32(isTurned ? width : height)
+            transform.interpolationMode = .fant
+        }
+        guard let bytes = try await decoder.getPixelDataAsync(
+            .bgra8, .premultiplied, transform, .respectExifOrientation, .colorManageToSRgb)?.get()?
+            .detachPixelData() else { return nil }
+        return bytes.count == width * height * 4 ? WindowsPixels(bytes: bytes, width: width, height: height) : nil
     }
 
     nonisolated(nonsending) func png() async throws -> Data? {

@@ -1306,6 +1306,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "在代理读取的内容中隐藏类似 API 密钥、令牌或私钥的值。关闭后，这些值也会保留在任务历史记录中。";
 "turn off hiding keys and tokens from agents" = "关闭对代理隐藏密钥和令牌";
 "Always on in a build that is not team-signed." = "在未经团队签名的构建版本中始终开启。";
+"Always on until Windows Hello is set up." = "在设置 Windows Hello 之前始终开启。";
 "Web content" = "网页内容";
 "Download finished" = "下载已完成";
 "Chromium could not start: %@" = "无法启动 Chromium：%@";
@@ -2977,11 +2978,15 @@
 "Passwords" = "密码";
 "Password manager for agents" = "面向代理的密码管理器";
 "Available in team-signed builds of Yardlet." = "仅在团队签名的 Yardlet 构建版本中可用。";
+"Set up Windows Hello in Windows' settings to save passwords." = "要保存密码，请先在 Windows 设置中设置 Windows Hello。";
 "Import File…" = "导入文件…";
 "Add sign-in" = "添加登录信息";
 "Imported %lld sign-ins." = "已导入 %lld 条登录信息。";
 "Encrypted Backup…" = "加密备份…";
 "CSV for Another Password Manager…" = "用于其他密码管理器的 CSV…";
+"Yardlet couldn't write the file: %@" = "无法写入文件：%@";
+"Back up passwords to an encrypted file" = "将密码备份到加密文件";
+"Export passwords to a CSV file" = "将密码导出到 CSV 文件";
 "export all saved passwords to a file" = "将所有已保存的密码导出到文件";
 "Yardlet Passwords.csv" = "Yardlet 密码.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "不包含通行密钥。任何能打开此文件的人都可以读取其中的密码。";
@@ -2996,11 +3001,13 @@
 "Imported %lld items from the backup." = "已从备份导入 %lld 个条目。";
 "%lld addresses and cards were added." = "已添加 %lld 个地址和银行卡。";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "通行密钥只保留在创建它的 Mac 上。请在以下每个网站上创建新的 Yardlet 通行密钥：";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "通行密钥只保留在创建它的电脑上。请在以下每个网站上创建新的 Yardlet 通行密钥：";
 "Save the recovery key" = "保存恢复密钥";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "备份只能用此密钥打开，且 Yardlet 不会保留它。请立即将其保存在备份文件以外的地方。";
 "Recovery key" = "恢复密钥";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "已拷贝。90 秒后将从剪贴板清除。";
 "Backed up %lld items. Passkeys stay on this Mac." = "已备份 %lld 个条目。通行密钥保留在此 Mac 上。";
+"Backed up %lld items. Passkeys stay on this PC." = "已备份 %lld 个条目。通行密钥保留在这台电脑上。";
 "%lld could not be read and were left out." = "有 %lld 个无法读取，已跳过。";
 "Import “%@”" = "导入“%@”";
 "Enter the recovery key Yardlet showed when it made this backup." = "请输入 Yardlet 创建此备份时显示的恢复密钥。";
@@ -3009,10 +3016,12 @@
 "This recovery key does not open the backup." = "此恢复密钥无法打开该备份。";
 "Yardlet could not make a recovery key. Try again." = "Yardlet 无法生成恢复密钥。请重试。";
 "Move the file to the Trash" = "将文件移到废纸篓";
+"Move the file to the Recycle Bin" = "将文件移到回收站";
 "Keep" = "保留";
 "Delete all passwords…" = "删除所有密码…";
 "Delete all saved passwords?" = "确定要删除所有已保存的密码吗？";
 "Every saved sign-in and its history is deleted from this Mac." = "将从此 Mac 删除所有已保存的登录信息及其历史记录。";
+"Every saved sign-in and its history is deleted from this PC." = "所有已保存的登录信息及其历史记录都会从这台电脑中删除。";
 "Delete All" = "全部删除";
 "Remove Yardlet's passkey on these sites too" = "同时移除这些网站上 Yardlet 的通行密钥";
 "New sign-in" = "新建登录信息";
@@ -3023,6 +3032,8 @@
 "show the saved password" = "显示已保存的密码";
 "Add Secret Field" = "添加机密字段";
 "Field name" = "字段名称";
+"Separate sites with commas, such as example.com, mail.example.com." = "请用逗号分隔网站，例如 example.com, mail.example.com。";
+"Secret field" = "机密字段";
 "show a saved secret field" = "显示已保存的机密字段";
 "Two-factor setup key" = "双重认证设置密钥";
 "Setup key or otpauth:// address" = "设置密钥或 otpauth:// 地址";
@@ -3040,6 +3051,10 @@
 "Refused" = "已拒绝";
 "Delete “%@”?" = "要删除“%@”吗？";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet 无法从 Keychain 读取此登录信息。";
+"Yardlet could not read this saved password." = "Yardlet 无法读取这个已保存的密码。";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello 已重新设置，因此无法打开已保存的密码。请删除所有密码后重新开始。";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello 未确认，因此你的密码仍处于锁定状态。";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "Yardlet 无法打开此登录信息。请重试并使用 Windows Hello 确认。";
 "Update" = "更新";
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet 的密码管理器已为代理填充登录信息";
 "Fill a saved sign-in" = "填充已保存的登录信息";
@@ -3054,6 +3069,7 @@
 "The next passkey this site makes is saved in the password manager." = "此网站接下来创建的通行密钥将保存在密码管理器中。";
 "Saved the passkey in “%@”." = "已将通行密钥保存在“%@”中。";
 "No passkey was made, so none was saved." = "未创建通行密钥，因此未保存。";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Windows 上暂不支持使用已保存的通行密钥登录。";
 "Passkeys can be made only on https sites." = "只能在 https 网站上创建通行密钥。";
 "The browser did not make an authenticator for the passkey." = "浏览器未为通行密钥创建认证器。";
 "The browser did not hand over the new passkey." = "浏览器未移交新的通行密钥。";
@@ -3124,6 +3140,11 @@
 "Other passwords" = "其他密码";
 "No matching passwords" = "没有匹配的密码";
 "No saved passwords" = "没有已保存的密码";
+"Saved passwords are locked" = "已保存的密码处于锁定状态";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello 已重新设置，因此无法打开已保存的地址和银行卡。请全部删除后重新开始。";
+"Saved addresses and cards are locked" = "已保存的地址和银行卡处于锁定状态";
+"Unlock" = "解锁";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet 启动后用 Windows Hello 打开一次，之后会一直保持打开，直到退出 Yardlet。";
 "No site" = "无网站";
 "Passwords for %@" = "%@ 的密码";
 "Two-factor codes for %@" = "%@ 的双重认证验证码";
@@ -3720,6 +3741,7 @@
 "Add Card…" = "添加银行卡…";
 "Delete all saved addresses and cards?" = "删除所有已保存的地址和银行卡？";
 "They are deleted from this Mac's keychain." = "它们将从此 Mac 的 Keychain 中删除。";
+"They are deleted from this PC." = "它们会从这台电脑中删除。";
 "New address" = "新地址";
 "Address" = "地址";
 "Organization" = "组织";
@@ -3733,6 +3755,7 @@
 "New card" = "新银行卡";
 "Name on card" = "持卡人姓名";
 "Card number" = "卡号";
+"This isn't a card number." = "这不是有效的卡号。";
 "Expires" = "有效期";
 "Month" = "月";
 "Year" = "年";

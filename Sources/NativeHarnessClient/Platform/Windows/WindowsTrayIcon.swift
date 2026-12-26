@@ -475,6 +475,7 @@ final class WindowsCloseToTray {
     private var isSeen = true
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
+    private let onLock: @MainActor () -> Void
     private let onPowerChange: @MainActor () -> Void
     private let onColorsChange: @MainActor () -> Void
     private let onTaskbarButton: @MainActor () -> Void
@@ -482,7 +483,7 @@ final class WindowsCloseToTray {
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
-         onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
+         onSleep: @escaping @MainActor (Bool) -> Void = { _ in }, onLock: @escaping @MainActor () -> Void = {},
          onPowerChange: @escaping @MainActor () -> Void = {},
          onColorsChange: @escaping @MainActor () -> Void = {},
          onTaskbarButton: @escaping @MainActor () -> Void = {}) {
@@ -492,10 +493,12 @@ final class WindowsCloseToTray {
         self.onSeen = onSeen
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
+        self.onLock = onLock
         self.onPowerChange = onPowerChange
         self.onColorsChange = onColorsChange
         self.onTaskbarButton = onTaskbarButton
         Self.all.append(self)
+        Self.followLock(of: window)
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
@@ -510,6 +513,13 @@ final class WindowsCloseToTray {
         isSeen = seen
         QAEventLog.shared.write("window: \(seen ? "seen" : "not seen")")
         onSeen(seen)
+    }
+
+    private static func followLock(of window: HWND) {
+        typealias Register = @convention(c) (HWND?, DWORD) -> WindowsBool
+        guard let library = "wtsapi32.dll".withCString(encodedAs: UTF16.self, { LoadLibraryW($0) }),
+              let address = GetProcAddress(library, "WTSRegisterSessionNotification") else { return }
+        _ = unsafeBitCast(address, to: Register.self)(window, 0)
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
@@ -555,8 +565,12 @@ final class WindowsCloseToTray {
         switch message {
         case UINT(WM_ENDSESSION) where wParam != 0:
             onSessionEnd()
+        case UINT(WM_WTSSESSION_CHANGE)
+            where [WTS_SESSION_LOCK, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT].contains { wParam == WPARAM($0) }:
+            onLock()
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
             QAEventLog.shared.write("power: suspend")
+            onLock()
             onSleep(true)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
             QAEventLog.shared.write("power: resume")
