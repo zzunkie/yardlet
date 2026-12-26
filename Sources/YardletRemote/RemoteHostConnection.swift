@@ -383,7 +383,9 @@ public actor RemoteHostConnection {
                 }
             }
             if let winner { return .success(winner) }
-            return .failure(failures.first(where: isDefinitive) ?? failures.last ?? RemoteClientSocket.Failure("No address answered"))
+            return .failure(failures.first(where: isDefinitive)
+                ?? failures.first { $0.reason == RemoteRelayClient.proxyWantsSignIn }
+                ?? failures.last ?? RemoteClientSocket.Failure("No address answered"))
         }
     }
 

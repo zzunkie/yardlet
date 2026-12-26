@@ -214,7 +214,7 @@ extension RemoteFileReader {
             for entry in entries where !limited {
                 visited += 1
                 guard visited <= 100_000 else { limited = true; break }
-                guard !entry.isReparsePoint, WindowsScopedFolder.isPlainName(entry.name) else { continue }
+                guard !entry.isLink, WindowsScopedFolder.isPlainName(entry.name) else { continue }
                 let path = prefix + entry.name
                 if entry.isDirectory {
                     guard !indexSkipped.contains(entry.name.lowercased()),

@@ -23,13 +23,13 @@ enum WorkspaceFileReplacement {
         let location = WindowsScopedFolder.child(folder, name)
         guard let source = WindowsScopedFolder.openChild(name, in: folder, directory: false,
                                                          fileSharing: DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE)) else {
-            throw WorkspaceFileError.notWritable
+            throw refusal(GetLastError(), name)
         }
         var sourceOpen = true
         defer { if sourceOpen { CloseHandle(source.handle) } }
         let original = source.information
-        guard original.dwFileAttributes & DWORD(FILE_ATTRIBUTE_READONLY) == 0 else { throw WorkspaceFileError.notWritable }
-        guard digest(try contents(of: source.handle, upTo: maximumBytes + 1)) == expectedDigest else {
+        guard original.dwFileAttributes & DWORD(FILE_ATTRIBUTE_READONLY) == 0 else { throw WindowsFileOpening.readOnly(name) }
+        guard digest(try WindowsFileOpening.contents(of: source.handle, upTo: maximumBytes + 1, .fileWriteUnknown, at: name)) == expectedDigest else {
             throw WorkspaceFileError.changedOnDisk
         }
 
@@ -47,7 +47,7 @@ enum WorkspaceFileReplacement {
             mayChangeAccess = false
             output = create(DWORD(READ_CONTROL))
         }
-        guard let output, output != INVALID_HANDLE_VALUE else { throw WorkspaceFileError.notWritable }
+        guard let output, output != INVALID_HANDLE_VALUE else { throw refusal(GetLastError(), name) }
         var renamed = false
         defer {
             if !renamed { removeOnClose(output) }
@@ -57,8 +57,10 @@ enum WorkspaceFileReplacement {
             var offset = 0
             while offset < bytes.count {
                 var written: DWORD = 0
-                guard WriteFile(output, bytes.baseAddress! + offset, DWORD(min(bytes.count - offset, 1 << 20)), &written, nil),
-                      written > 0 else { throw WorkspaceFileError.notWritable }
+                guard WriteFile(output, bytes.baseAddress! + offset, DWORD(min(bytes.count - offset, 1 << 20)), &written, nil) else {
+                    throw refusal(GetLastError(), name)
+                }
+                guard written > 0 else { throw WorkspaceFileError.notWritable }
                 offset += Int(written)
             }
         }
@@ -67,10 +69,10 @@ enum WorkspaceFileReplacement {
                                                    | UInt64(original.ftCreationTime.dwLowDateTime))
         basic.FileAttributes = kept == 0 ? DWORD(FILE_ATTRIBUTE_NORMAL) : kept
         guard SetFileInformationByHandle(output, FileBasicInfo, &basic, DWORD(MemoryLayout<FILE_BASIC_INFO>.size)),
-              mayChangeAccess ? copyAccessList(from: source.handle, to: output) : hasSameAccess(source.handle, output),
-              FlushFileBuffers(output) else {
+              mayChangeAccess ? copyAccessList(from: source.handle, to: output) : hasSameAccess(source.handle, output) else {
             throw WorkspaceFileError.notWritable
         }
+        guard FlushFileBuffers(output) else { throw refusal(GetLastError(), name) }
 
         guard WindowsScopedFolder.childFinalPath(of: output, in: folder) != nil,
               let current = WindowsScopedFolder.openChild(name, in: folder, directory: false,
@@ -86,28 +88,18 @@ enum WorkspaceFileReplacement {
 
         if let error = move(output, over: location, whileOpen: true) {
             guard error == DWORD(ERROR_NOT_SUPPORTED) || error == DWORD(ERROR_INVALID_PARAMETER)
-                    || error == DWORD(ERROR_INVALID_FUNCTION) else { throw WorkspaceFileError.notWritable }
+                    || error == DWORD(ERROR_INVALID_FUNCTION) || original.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 else {
+                throw refusal(error, name)
+            }
             CloseHandle(source.handle)
             sourceOpen = false
-            guard move(output, over: location, whileOpen: false) == nil else { throw WorkspaceFileError.notWritable }
+            if let error = move(output, over: location, whileOpen: false) { throw refusal(error, name) }
         }
         renamed = true
     }
 
-    private static func contents(of handle: HANDLE, upTo count: Int) throws -> Data {
-        var data = Data(count: count)
-        var total = 0
-        try data.withUnsafeMutableBytes { buffer in
-            while total < count {
-                var chunk: DWORD = 0
-                guard ReadFile(handle, buffer.baseAddress! + total, DWORD(min(count - total, 1 << 20)), &chunk, nil) else {
-                    throw WorkspaceFileError.notWritable
-                }
-                if chunk == 0 { break }
-                total += Int(chunk)
-            }
-        }
-        return data.prefix(total)
+    private static func refusal(_ code: DWORD, _ name: String) -> any Error {
+        code == DWORD(ERROR_SUCCESS) ? WorkspaceFileError.notWritable : WindowsFileOpening.failure(code, .fileWriteUnknown, at: name)
     }
 
     private static func move(_ handle: HANDLE, over location: String, whileOpen: Bool) -> DWORD? {

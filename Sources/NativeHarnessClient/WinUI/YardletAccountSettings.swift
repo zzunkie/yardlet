@@ -341,6 +341,8 @@ final class YardletAccountSettings {
                 case let .declined(reason)? where reason.code == .linkUnavailable || reason.code == .notAllowed:
                     L10n.string("Check that both computers are signed in to the same Yardlet account.")
                 case .expired?: L10n.string("The connection request expired. Try again.")
+                case .unreachable(RemoteRelayClient.proxyWantsSignIn)?:
+                    RemoteHostDirectory.PairingFailure.proxyWantsSignIn(mac.name).message
                 default: L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", mac.name)
                 }
                 self.log.write("yardlet account: connection failed: \(QAEventLog.masked(self.macError ?? ""))")

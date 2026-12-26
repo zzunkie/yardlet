@@ -109,6 +109,16 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertFalse(exists(worktree.worktreeURL))
     }
 
+    func testAFolderThatIsGoneIsNamed() async {
+        let gone = root.appending(path: "gone", directoryHint: .isDirectory)
+        do {
+            _ = try await service.create(from: gone, prompt: "Fix the login")
+            XCTFail("A folder that is gone has no worktree")
+        } catch {
+            XCTAssertEqual(error as? TaskWorktreeError, .gitFailed(UnreachableFolder(folder: gone).localizedDescription))
+        }
+    }
+
     func testUnsavedWorkKeepsTheWorktree() async throws {
         let repository = try repository()
         let worktree = try await service.create(from: repository, prompt: "Unsaved")

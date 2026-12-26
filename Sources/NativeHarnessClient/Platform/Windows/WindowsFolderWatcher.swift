@@ -1,5 +1,6 @@
 import Foundation
 import WinSDK
+import YardletRemote
 
 final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     typealias Change = @Sendable (_ paths: [String], _ rescan: Bool) -> Void
@@ -179,7 +180,7 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
             let path = folder + "\\" + name
             if found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) == 0 {
                 visit(path, date(found.ftLastWriteTime))
-            } else if found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+            } else if !WindowsScopedFolder.isLink(found.dwFileAttributes, tag: found.dwReserved0) {
                 eachFile(in: path, visit)
             }
         } while FindNextFileW(search, &found)

@@ -1082,6 +1082,17 @@
 "The operation couldn't be completed (%@ %lld)." = "操作を完了できませんでした（%@ %lld）。";
 "Windows can't read or change “%@” now." = "今は「%@」を読み取ったり変更したりできません。";
 "Windows can't use the name “%@”." = "「%@」は Windows で使えない名前です。";
+"A security policy of this PC blocks this program. Ask whoever manages this PC to allow it." = "この PC のセキュリティポリシーがこのプログラムをブロックしています。PC の管理者に許可を依頼してください。";
+"A security policy of this PC blocks “%@”. Ask whoever manages this PC to allow it." = "この PC のセキュリティポリシーが「%@」をブロックしています。PC の管理者に許可を依頼してください。";
+"Virus protection blocked this file. If you trust it, allow it in Windows Security or your antivirus app." = "ウイルス対策機能がこのファイルをブロックしました。信頼できるファイルなら、Windows セキュリティかお使いのウイルス対策アプリで許可してください。";
+"Virus protection blocked “%@”. If you trust it, allow it in Windows Security or your antivirus app." = "ウイルス対策機能が「%@」をブロックしました。信頼できるファイルなら、Windows セキュリティかお使いのウイルス対策アプリで許可してください。";
+"This program can't run on this PC. It is damaged or made for another kind of processor." = "このプログラムはこの PC では実行できません。ファイルが壊れているか、別の種類のプロセッサ用です。";
+"“%@” can't run on this PC. It is damaged or made for another kind of processor." = "「%@」はこの PC では実行できません。ファイルが壊れているか、別の種類のプロセッサ用です。";
+"“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again." = "「%@」は読み取り専用です。エクスプローラーのプロパティで読み取り専用をオフにしてから、もう一度保存してください。";
+"“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive." = "クラウドにある「%@」をダウンロードできませんでした。インターネット接続と、OneDrive などの同期アプリを確認してください。";
+"“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again." = "「%@」はクラウドにしかなく、OneDrive などの同期アプリが動いていません。そのアプリを起動してから、もう一度お試しください。";
+"The path of “%@” is too long for Windows. Move it to a folder with a shorter path." = "「%@」のパスは Windows には長すぎます。パスの短いフォルダに移動してください。";
+"Another program has “%@” open. Close it there, then try again." = "「%@」はほかのプログラムで開かれています。そのプログラムで閉じてから、もう一度お試しください。";
 "The content can't be read." = "内容を読み取れません。";
 "The content of “%@” can't be read." = "「%@」の内容を読み取れません。";
 "There isn't enough space on the disk." = "ディスクの空き容量が足りません。";
@@ -1317,7 +1328,7 @@
 "Get WebView2 Runtime" = "WebView2 ランタイムを入手";
 "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet のブラウザには Microsoft の WebView2 ランタイムが必要ですが、この PC にないか、バージョンが古すぎます。";
 "WebView2 gave no page" = "WebView2 がページを作成できませんでした";
-"Windows error %lld" = "Windows エラー %lld";
+"Windows couldn't do this (error %lld)." = "Windows でこの操作を実行できませんでした（エラー %lld）。";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ をブロックしました: ここでは http、https、file、about、data のアドレスのみ開けます。";
 "Blocked %@: a page can't open another computer's files by itself. Enter the address to open it." = "%@ をブロックしました: ページがほかのコンピュータのファイルを自動的に開くことはできません。開くにはアドレスを入力してください。";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "ページが入力されたパスワードをアドレスに含めようとしました。Yardlet が阻止したため、ページは移動しませんでした。";
@@ -2456,6 +2467,7 @@
 "Checks that aren't required failed" = "必須ではないチェックが失敗しました";
 "Draft" = "下書き";
 "Sign in with gh to see checks and reviews." = "チェックとレビューを表示するには gh でサインインしてください。";
+"Install GitHub CLI (gh) to see checks and reviews." = "GitHub CLI（gh）をインストールすると、チェックとレビューが表示されます。";
 "GitHub rate limit reached." = "GitHub のレート制限に達しました。";
 "GitHub didn't answer in time." = "GitHub からの応答がタイムアウトしました。";
 "gh exited with status %lld." = "gh が終了ステータス %lld で終了しました。";
@@ -2924,6 +2936,8 @@
 "Background terminal" = "バックグラウンドターミナル";
 "Changes need a Git repository" = "変更の表示には Git リポジトリが必要です";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "この PC に Git がインストールされていません。git-scm.com から Git for Windows をインストールして、もう一度お試しください。";
+"The terminal couldn't start." = "ターミナルを起動できませんでした。";
+"Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again." = "このリポジトリで別の Git コマンドが動作中か、中断した Git コマンドが「%@」を残しています。動作中の Git コマンドがなければ、このファイルを削除してからもう一度お試しください。";
 "Git isn't installed on this computer. Install it, then try again." = "このコンピュータに Git がインストールされていません。インストールして、もう一度お試しください。";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するには次を実行してください。\n%@";
 "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するコマンドは、そのコンピュータのレビューに表示されます。";
@@ -4541,6 +4555,12 @@
 "The connection failed: %@" = "接続できませんでした: %@";
 "This address can't be opened." = "このアドレスは開けません。";
 "The server's answer couldn't be read." = "サーバーの応答を読み取れませんでした。";
+"Yardlet's task list couldn't be read or saved (%@)." = "Yardlet のタスク一覧を読み込みまたは保存できませんでした（%@）。";
+"Can't reach %@." = "%@に接続できません。";
+"This PC's proxy settings couldn't be used. Check them in Windows' settings." = "この PC のプロキシ設定を使用できませんでした。Windows の設定で確認してください。";
+"The server answered with a web page. Check the address, and whether this network wants a sign-in in the browser." = "サーバーが Web ページを返しました。アドレスが正しいか、このネットワークでブラウザからのサインインが必要かを確認してください。";
+"The server refused the request (HTTP %lld)." = "サーバーがリクエストを拒否しました（HTTP %lld）。";
+"The server can't answer right now (HTTP %lld). Try again later." = "サーバーは現在応答できません（HTTP %lld）。しばらくしてからもう一度お試しください。";
 "A secure connection to the server couldn't be made." = "サーバーに安全に接続できませんでした。";
 "The server's certificate has expired, or the date and time of this PC are wrong." = "サーバーの証明書の有効期限が切れているか、この PC の日付と時刻が正しくありません。";
 "The connection to the server was lost." = "サーバーとの接続が切れました。";
@@ -4835,3 +4855,4 @@
 "Another process is using this Codex conversation. Try again when it finishes." = "別のプロセスがこの Codex の会話を使用しています。終了してからもう一度お試しください。";
 "Press Enter to close this window" = "Enter キーを押すとウインドウを閉じます";
 "Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet はこの公式コマンドをターミナルウインドウで実行します。インストーラーの質問にはそのウインドウで答えられ、ウインドウを閉じると停止します。";
+"Claude Code could not find this saved conversation, so it cannot continue here. Start a new task to continue." = "Claude Code が保存されたこの会話を見つけられないため、ここでは続けられません。続けるには新しいタスクを開始してください。";

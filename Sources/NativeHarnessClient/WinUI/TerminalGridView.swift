@@ -41,6 +41,7 @@ final class TerminalGridView {
     private let composingText = TextBlock()
     private let input = TextBox()
     private let thumb = Border()
+    private let failure = ComposerParts.label("", size: 12.5, color: TerminalColors.text, weight: 400)
     private var fontSize: Double { CodeFont.shared.size(12) }
     private(set) var cell: Cell?
     private var measuredScale = 1.0
@@ -89,6 +90,7 @@ final class TerminalGridView {
         makeInput()
         makeThumb()
         view.children.append(screen)
+        makeFailure()
         view.children.append(thumb)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         view.loaded.addHandler { [weak self] _, _ in
@@ -129,6 +131,7 @@ final class TerminalGridView {
     func attach() {
         session.show(on: self, .init(changed: { [weak self] in self?.outputChanged() },
                                      copy: { _ = ConversationStyle.copy($0) }))
+        showFailure()
         fit()
         setNeedsDraw()
         #if DEBUG
@@ -198,6 +201,25 @@ final class TerminalGridView {
         composing.borderBrush = WindowsTheme.accent.brush
         composing.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         composingText.foreground = TerminalColors.text.brush
+    }
+
+    private func makeFailure() {
+        failure.textWrapping = .wrap
+        failure.maxLines = 0
+        failure.textAlignment = .center
+        failure.horizontalAlignment = .center
+        failure.maxWidth = 460
+        failure.margin = Thickness(left: 20, top: 8, right: 20, bottom: 8)
+        failure.isHitTestVisible = false
+        failure.visibility = .collapsed
+        view.children.append(failure)
+    }
+
+    private func showFailure() {
+        let words = session.startFailure.map { L10n.string("The terminal couldn't start.") + "\n" + $0 } ?? ""
+        guard failure.text != words else { return }
+        failure.text = words
+        failure.visibility = words.isEmpty ? .collapsed : .visible
     }
 
     private func makeInput() {
@@ -283,6 +305,7 @@ final class TerminalGridView {
     private var cursorRow: Int { endTop + terminal.getCursorLocation().y }
 
     private func outputChanged() {
+        showFailure()
         setNeedsDraw()
         guard speech.isFollowing else { return }
         quietAt = .now + Self.quiet

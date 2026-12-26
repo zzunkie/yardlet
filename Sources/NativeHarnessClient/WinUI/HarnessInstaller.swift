@@ -14,6 +14,7 @@ final class HarnessInstaller {
     }
 
     private(set) var phases: [HarnessKind: Phase] = [:]
+    private(set) var failures: [HarnessKind: String] = [:]
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private let log: QAEventLog
 
@@ -42,6 +43,7 @@ final class HarnessInstaller {
     func install(_ option: CLIInstallOption) {
         let harness = option.harness
         guard phases[harness] != .installing else { return }
+        failures[harness] = nil
         phases[harness] = .installing
         log.write("install: \(harness.rawValue) with \(option.recipe.tool)")
         Task {
@@ -61,6 +63,7 @@ final class HarnessInstaller {
             console = try WindowsInstallConsole.open(option)
         } catch {
             log.write("install window failed: \(QAEventLog.masked(error))")
+            failures[option.harness] = error.localizedDescription
             return false
         }
         while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }

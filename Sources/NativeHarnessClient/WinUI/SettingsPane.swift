@@ -477,7 +477,7 @@ final class GeneralSettings {
             switch outcome {
             case .none: updateLine.text = L10n.string("Up to date")
             case .downloaded: break
-            case let .failed(reason): updateLine.text = L10n.format("Couldn't check for updates: %@", reason)
+            case let .failed(reason): updateLine.text = L10n.format("Couldn't check for updates: %@", AppUpdateOutcome.words(for: reason))
             }
         }
     }

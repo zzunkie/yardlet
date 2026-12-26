@@ -243,6 +243,9 @@ final class HarnessPage {
             if !version.isVerified { words.foreground = ComposerParts.orange.brush }
             content.children.append(words)
         }
+        if state.row.phase == .failed, !state.row.isInstalled, let failure = state.row.failure {
+            content.children.append(SettingsGroup.text(failure))
+        }
         if state.row.phase == .failed, !state.row.isInstalled,
            let site = HarnessCatalog.descriptor(for: state.row.harness)?.websiteURL {
             let guide = SettingsGroup.button(L10n.string("Installation guide")) { _ = WindowsBrowser.open(site) }

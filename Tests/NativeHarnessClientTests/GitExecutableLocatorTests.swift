@@ -24,7 +24,7 @@ struct GitExecutableLocatorTests {
         let staged = try await service.load(workspaceURL: root, target: .staged)
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".git/ran").path),
                 "Reading a folder starts no program its config names")
-        let given = GitExecutableLocator.withFileSystemMonitorOff(["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b",
+        let given = GitExecutableLocator.withOwnSettings(["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b",
                                                                    "GIT_CONFIG_VALUE_0": "c"])
         #expect(given == ["GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c",
                           "GIT_CONFIG_KEY_1": "core.fsmonitor", "GIT_CONFIG_VALUE_1": "false"])

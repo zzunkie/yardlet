@@ -690,7 +690,7 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
             return L10n.format("Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@",
                                command)
         case let .commandFailed(code, message):
-            return L10n.format("Git failed (%d): %@", code, message)
+            return GitLeftLock.words(in: message) ?? L10n.format("Git failed (%d): %@", code, message)
         }
     }
 }

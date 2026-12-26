@@ -49,6 +49,7 @@ final class HarnessSettings {
         var harness: HarnessKind
         var isInstalled: Bool
         var phase: HarnessInstaller.Phase?
+        var failure: String?
         var isInstallable = false
         var offersSignIn = false
 
@@ -167,6 +168,7 @@ final class HarnessSettings {
     private func row(_ harness: HarnessKind) -> Row {
         let phase = computer?.installer.phases[harness]
         return Row(harness: harness, isInstalled: runtimeSelections.knownURL(for: harness) != nil, phase: phase,
+                   failure: computer?.installer.failures[harness],
                    isInstallable: computer != nil && HarnessCatalog.descriptor(for: harness)?.isLegacy == false,
                    offersSignIn: HarnessInstaller.offersSignIn(phase, connections.defaultSnapshots[harness]))
     }

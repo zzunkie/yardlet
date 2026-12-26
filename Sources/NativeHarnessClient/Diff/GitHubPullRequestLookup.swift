@@ -32,10 +32,14 @@ struct LocalGitHubCLI: GitHubCLIRunning {
 
     private static let leftoverTime: Duration = .seconds(1)
 
-    var executableURL: URL?
+    private let find: @Sendable () -> URL?
 
-    init(executableURL: URL? = LocalGitHubCLI.locate()) {
-        self.executableURL = executableURL
+    init() {
+        find = { LocalGitHubCLI.locate() }
+    }
+
+    init(executableURL: URL?) {
+        find = { executableURL }
     }
 
     static func locate(
@@ -73,7 +77,7 @@ struct LocalGitHubCLI: GitHubCLIRunning {
     }
 
     func run(_ arguments: [String], in directory: URL, timeout: Duration) async throws -> GitHubCLIOutput {
-        guard let executableURL else { throw GitHubCLIFailure.missing }
+        guard let executableURL = find() else { throw GitHubCLIFailure.missing }
         return try await Task.detached(priority: .utility) {
             let process = Process()
             let output = Pipe.childOutput()

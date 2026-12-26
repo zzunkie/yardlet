@@ -1,0 +1,76 @@
+import Foundation
+import FoundationNetworking
+import XCTest
+@testable import NativeHarnessClient
+
+private struct FailingTransport: ConnectorHTTPTransport {
+    let error: URLError
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw error }
+}
+
+final class WindowsConnectionWordsTests: XCTestCase {
+    private let notFound = L10n.string("The server couldn't be found. Check your internet connection.")
+
+    func testWhatProgramsSayOfTheNetworkIsInTheAppsLanguage() {
+        XCTAssertEqual(ConnectionWords.of("error connecting to api.github.com\ncheck your internet connection"), notFound)
+        XCTAssertEqual(ConnectionWords.of("Dns Failed: No such host is known. (os error 11001)"), notFound)
+        XCTAssertEqual(ConnectionWords.of("dial tcp 1.2.3.4:443: connectex: the target machine actively refused it."),
+                       L10n.string("Couldn't connect to the server."))
+        XCTAssertEqual(ConnectionWords.of("net/http: TLS handshake timeout"), L10n.string("The server took too long to answer."))
+        XCTAssertEqual(ConnectionWords.of("invalid peer certificate: UnknownIssuer"),
+                       L10n.string("A secure connection to the server couldn't be made."))
+        XCTAssertEqual(ConnectionWords.of("Proxy Authentication Required"), ProxySignIn.words)
+        XCTAssertEqual(ConnectionWords.of("(os error 10060)"), L10n.string("The server took too long to answer."))
+        XCTAssertEqual(ConnectionWords.of("Post: context deadline exceeded (Client.Timeout exceeded while awaiting headers)"),
+                       L10n.string("The server took too long to answer."))
+        XCTAssertEqual(ConnectionWords.of("tls: failed to verify certificate: x509: certificate signed by unknown authority"),
+                       L10n.string("A secure connection to the server couldn't be made."))
+        XCTAssertNil(ConnectionWords.of("no pull requests found"))
+    }
+
+    func testAnUpdateCheckThatFailsShowsNoAddress() {
+        XCTAssertEqual(AppUpdateOutcome.words(for: "expected value at line 1 column 1"),
+                       L10n.string("The server's answer couldn't be read."))
+        XCTAssertEqual(AppUpdateOutcome.words(for: "There is not enough space on the disk. (os error 112)"),
+                       L10n.string("There isn't enough space on the disk."))
+        XCTAssertEqual(AppUpdateOutcome.words(for: "bad reply from https://example.test/a?token=1 (x)"), "bad reply from … (x)")
+    }
+
+    func testAWebPageInsteadOfAnAnswerIsNotShown() throws {
+        let page = Data("\n<!DOCTYPE html><html><body>Sign in</body></html>".utf8)
+        XCTAssertEqual(MCPHTTPClient.excerpt(page), "")
+        XCTAssertEqual(MCPHTTPClient.excerpt(Data("<error>no</error>".utf8)), "<error>no</error>")
+        XCTAssertThrowsError(try MCPHTTPClient.reply(to: 1, in: page, contentType: "text/html")) {
+            XCTAssertEqual($0 as? MCPHTTPError, .webPage)
+        }
+        XCTAssertEqual(MCPHTTPError.http(status: 502, body: "").errorDescription,
+                       L10n.format("The server can't answer right now (HTTP %lld). Try again later.", Int64(502)))
+        XCTAssertEqual(GmailAPI.Failure.http(status: 404, message: "").errorDescription,
+                       L10n.format("The server refused the request (HTTP %lld).", Int64(404)))
+    }
+
+    func testASignInThatNeverReachesTheServerSaysWhy() async throws {
+        let server = try XCTUnwrap(URL(string: "https://mcp.example.test/mcp"))
+        do {
+            _ = try await ConnectorOAuth.discover(serverURL: server, challenge: nil, http: FailingTransport(error: URLError(.cannotFindHost)))
+            XCTFail("Nothing answered")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .cannotFindHost)
+        }
+    }
+
+    func testABrokenProxySettingNamesWindowsSettings() {
+        XCTAssertEqual(WindowsSystemErrorWords.of(WindowsHTTPTransport.failure(12178) as NSError), ProxySignIn.settingsWords)
+    }
+
+    func testAMissingGhIsNamed() {
+        XCTAssertEqual(PullRequestCLIProblem.notInstalled.message, L10n.string("Install GitHub CLI (gh) to see checks and reviews."))
+        let offline = GitHubCLIOutput(status: 1, output: Data(), errorText: "error connecting to api.github.com")
+        XCTAssertEqual(PullRequestCLIProblem.from(offline), .failed(notFound))
+        for refusal in [#"GraphQL: Required status check "tls: request timeout" is expected. (mergePullRequest)"#,
+                        "HTTP 404: Not Found (https://api.github.com/repos/example-org/certificate-manager)"] {
+            let answer = GitHubCLIOutput(status: 1, output: Data(), errorText: refusal)
+            XCTAssertEqual(PullRequestCLIProblem.from(answer), .failed(refusal))
+        }
+    }
+}

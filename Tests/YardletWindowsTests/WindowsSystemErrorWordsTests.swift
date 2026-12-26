@@ -31,9 +31,36 @@ final class WindowsSystemErrorWordsTests: XCTestCase {
         func refusal(_ code: Int) -> CocoaError {
             CocoaError(.fileReadUnknown, userInfo: [NSUnderlyingErrorKey: NSError(domain: "org.swift.Foundation.WindowsError", code: code)])
         }
-        XCTAssertEqual(words(refusal(225)), WindowsErrorWords.of(225))
-        XCTAssertNotNil(words(refusal(225)))
-        XCTAssertEqual(words(refusal(216)), L10n.format("Windows error %lld", Int64(216)))
+        XCTAssertEqual(words(refusal(225)), L10n.string(
+            "Virus protection blocked this file. If you trust it, allow it in Windows Security or your antivirus app."))
+        for code in [193, 216] {
+            XCTAssertEqual(words(refusal(code)), L10n.string(
+                "This program can't run on this PC. It is damaged or made for another kind of processor."))
+        }
+        for code in [1260, 4551] {
+            XCTAssertEqual(words(refusal(code)), L10n.string(
+                "A security policy of this PC blocks this program. Ask whoever manages this PC to allow it."))
+        }
+        XCTAssertEqual(words(refusal(0x2FFF_FFFF)), L10n.format("Windows couldn't do this (error %lld).", Int64(0x2FFF_FFFF)))
+    }
+
+    func testACauseIsSaidEvenWhenTheErrorOnlyNamesTheFile() {
+        func failure(_ code: Int32) -> String? {
+            words(WindowsFileOpening.failure(UInt32(code), .fileReadUnknown, at: #"C:\Work\메모.txt"#))
+        }
+        XCTAssertEqual(failure(32), L10n.format("Another program has “%@” open. Close it there, then try again.", "메모.txt"))
+        XCTAssertEqual(failure(112), L10n.string("There isn't enough space on the disk."))
+        XCTAssertEqual(failure(2), L10n.format("“%@” doesn't exist.", "메모.txt"))
+        XCTAssertEqual(failure(206), L10n.format(
+            "The path of “%@” is too long for Windows. Move it to a folder with a shorter path.", "메모.txt"))
+        XCTAssertEqual(failure(362), L10n.format(
+            "“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again.",
+            "메모.txt"))
+        XCTAssertEqual(failure(395), L10n.format(
+            "“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive.",
+            "메모.txt"))
+        let start = L10n.format("Windows can't read or change “%@” now.", "메모.txt")
+        XCTAssertEqual(failure(1117), WindowsErrorWords.of(1117).map { start + " " + $0 })
     }
 
     func testConnectionErrorsAreInTheAppsLanguage() {

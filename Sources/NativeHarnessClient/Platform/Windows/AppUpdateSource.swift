@@ -12,6 +12,16 @@ enum AppUpdateOutcome: Equatable, Sendable {
         case let .failed(reason): "failed: \(QAEventLog.masked(reason))"
         }
     }
+
+    static func words(for reason: String) -> String {
+        let text = reason.lowercased()
+        if text.contains("os error 112)") { return L10n.string("There isn't enough space on the disk.") }
+        if text.contains("expected value at line") || text.contains("eof while parsing") {
+            return L10n.string("The server's answer couldn't be read.")
+        }
+        return ConnectionWords.of(reason)
+            ?? reason.replacingOccurrences(of: #"https?://[^\s)]+"#, with: "…", options: .regularExpression)
+    }
 }
 
 enum AppUpdateRestart: Equatable, Sendable {

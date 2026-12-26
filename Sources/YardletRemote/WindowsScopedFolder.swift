@@ -23,9 +23,14 @@ public struct WindowsScopedFolder: Sendable {
     public struct Entry: Sendable {
         public let name: String
         public let attributes: DWORD
+        public let tag: DWORD
 
-        public var isReparsePoint: Bool { attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 }
-        public var isDirectory: Bool { attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 && !isReparsePoint }
+        public var isLink: Bool { WindowsScopedFolder.isLink(attributes, tag: tag) }
+        public var isDirectory: Bool { attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 && !isLink }
+    }
+
+    public static func isLink(_ attributes: DWORD, tag: DWORD) -> Bool {
+        attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 && tag & 0x2000_0000 != 0
     }
 
     public func open(_ path: [String], directory: Bool) -> Item? {
@@ -46,6 +51,7 @@ public struct WindowsScopedFolder: Sendable {
                               fileSharing: fileSharing) else { return nil }
         guard childFinalPath(of: item.handle, in: location) != nil else {
             CloseHandle(item.handle)
+            SetLastError(DWORD(ERROR_SUCCESS))
             return nil
         }
         return item
@@ -93,14 +99,44 @@ public struct WindowsScopedFolder: Sendable {
         }
         guard let handle, handle != INVALID_HANDLE_VALUE else { return nil }
         var information = BY_HANDLE_FILE_INFORMATION()
-        guard GetFileInformationByHandle(handle, &information),
-              !asItself || information.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0,
-              (information.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0) == directory,
-              directory || GetFileType(handle) == DWORD(FILE_TYPE_DISK) else {
+        guard GetFileInformationByHandle(handle, &information) else {
             CloseHandle(handle)
             return nil
         }
+        if asItself, information.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            defer { CloseHandle(handle) }
+            guard leadsNowhere(handle) else {
+                SetLastError(DWORD(ERROR_SUCCESS))
+                return nil
+            }
+            guard let item = open(location, directory: directory, asItself: false, access: access, fileSharing: fileSharing) else {
+                return nil
+            }
+            guard isSameFile(item.information, information) else {
+                CloseHandle(item.handle)
+                SetLastError(DWORD(ERROR_SUCCESS))
+                return nil
+            }
+            return item
+        }
+        guard (information.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0) == directory,
+              directory || GetFileType(handle) == DWORD(FILE_TYPE_DISK) else {
+            CloseHandle(handle)
+            SetLastError(DWORD(ERROR_SUCCESS))
+            return nil
+        }
         return Item(handle: handle, information: information)
+    }
+
+    private static func leadsNowhere(_ handle: HANDLE) -> Bool {
+        var kind = FILE_ATTRIBUTE_TAG_INFO()
+        return GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &kind, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size))
+            && !isLink(kind.FileAttributes, tag: kind.ReparseTag)
+    }
+
+    private static func isSameFile(_ one: BY_HANDLE_FILE_INFORMATION, _ other: BY_HANDLE_FILE_INFORMATION) -> Bool {
+        one.dwVolumeSerialNumber == other.dwVolumeSerialNumber && one.nFileIndexHigh == other.nFileIndexHigh
+            && one.nFileIndexLow == other.nFileIndexLow
     }
 
     public static func finalPath(of handle: HANDLE) -> String? {
@@ -155,7 +191,7 @@ public struct WindowsScopedFolder: Sendable {
                     start: (entry + nameOffset).assumingMemoryBound(to: WCHAR.self),
                     count: Int(information.FileNameLength) / MemoryLayout<WCHAR>.size), as: UTF16.self)
                 if name != "." && name != ".." {
-                    result.append(Entry(name: name, attributes: information.FileAttributes))
+                    result.append(Entry(name: name, attributes: information.FileAttributes, tag: information.EaSize))
                     guard result.count <= limit else { return nil }
                 }
                 guard information.NextEntryOffset != 0 else { break }

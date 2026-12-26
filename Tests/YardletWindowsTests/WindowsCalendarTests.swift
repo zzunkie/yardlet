@@ -2,6 +2,28 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
+private actor ShakyCalendar: CalendarAccountTransport {
+    private let listed: [CalendarInfo]
+    private var refused: Set<String> = []
+    private var isAway = false
+    private var kept: [CalendarEvent] = []
+
+    init(listed: [CalendarInfo]) { self.listed = listed }
+
+    func refuse(_ ids: Set<String>) { refused = ids }
+    func goAway(_ away: Bool) { isAway = away }
+    func keep(_ events: [CalendarEvent]) { kept = events }
+    func calendars() async throws -> [CalendarInfo] {
+        if isAway { throw CalendarFailure(kind: .unavailable, message: "No connection.") }
+        return listed
+    }
+    func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] {
+        if refused.contains(calendar.id.calendarID) { throw CalendarFailure(kind: .unavailable, message: "No connection.") }
+        return calendar.id.calendarID == "Work" ? kept : []
+    }
+    func respond(to event: CalendarEvent, _ response: CalendarResponse) async throws {}
+}
+
 @MainActor
 final class WindowsCalendarTests: XCTestCase {
     private let account = CalendarAccount(id: UUID(), provider: .google, address: "dana@example.com")
@@ -208,6 +230,62 @@ final class WindowsCalendarTests: XCTestCase {
         let info = CalendarInfo(id: event.id.calendar, name: "Work")
         XCTAssertEqual(CalendarText.place(info, account: account), "Work · dana@example.com")
         XCTAssertEqual(CalendarText.answer(event.response), L10n.string("You accepted this invitation."))
+    }
+
+    private var twoCalendars: [CalendarInfo] {
+        ["Work", "Team"].map { CalendarInfo(id: CalendarKey(accountID: account.id, calendarID: $0), name: $0) }
+    }
+
+    private func waitUntil(_ isDone: @MainActor () -> Bool) async throws {
+        for _ in 0..<200 where !isDone() { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(isDone())
+    }
+
+    func testAnOldWeeksReasonIsNotShownOverADayThatWasRead() async throws {
+        let transport = ShakyCalendar(listed: twoCalendars), center = CalendarCenter(defaults: nil), viewer = UUID()
+        let week = DateInterval(start: at(0), end: at(7 * 24)), day = DateInterval(start: at(24), end: at(48))
+        center.setEnabled(true)
+        center.setAccounts([(account, transport)])
+        await transport.refuse(["Work"])
+        center.show(week, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == "Work: No connection." }
+        await transport.refuse([])
+        center.show(day, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == nil && center.loading.isEmpty }
+    }
+
+    func testACalendarStartedOfflineIsReadOnceThereIsAConnection() async throws {
+        let transport = ShakyCalendar(listed: twoCalendars), center = CalendarCenter(defaults: nil), viewer = UUID()
+        let week = DateInterval(start: at(0), end: at(7 * 24)), next = DateInterval(start: at(7 * 24), end: at(14 * 24))
+        center.setEnabled(true)
+        center.setAccounts([(account, transport)])
+        await transport.goAway(true)
+        await transport.keep([event("Standup", from: at(9), to: at(10))])
+        center.show(week, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == "No connection." && center.loading.isEmpty }
+        await transport.goAway(false)
+        center.show(next, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == nil && center.loading.isEmpty }
+        XCTAssertEqual(center.calendars.map(\.name), ["Work", "Team"])
+        center.show(week, for: viewer)
+        try await waitUntil { center.events(in: week).map(\.title) == ["Standup"] }
+    }
+
+    func testAWeekThatCannotBeReadSaysWhyUntilItCan() async throws {
+        let transport = ShakyCalendar(listed: twoCalendars), center = CalendarCenter(defaults: nil), viewer = UUID()
+        let week = DateInterval(start: at(0), end: at(7 * 24)), next = DateInterval(start: at(7 * 24), end: at(14 * 24))
+        center.setEnabled(true)
+        center.setAccounts([(account, transport)])
+        await transport.refuse(["Work", "Team"])
+        center.show(week, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == "No connection." }
+        await transport.refuse(["Team"])
+        center.show(next, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == "Team: No connection." }
+        await transport.refuse([])
+        center.show(week, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == nil && center.loading.isEmpty }
+        XCTAssertTrue(center.failures.isEmpty)
     }
 
     func testTheCalendarSwitchIsOfferedOnWindows() throws {

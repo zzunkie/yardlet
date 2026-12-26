@@ -47,10 +47,17 @@ struct ArchivedSessionRecord: Identifiable, Hashable, Sendable {
     var id: UUID { session.id }
 }
 
-enum SessionRepositoryError: Error, Equatable, Sendable {
+enum SessionRepositoryError: Error, Equatable, Sendable, LocalizedError {
     case openFailed(String)
     case statementFailed(String)
     case invalidRow(String)
+
+    var errorDescription: String? {
+        switch self {
+        case let .openFailed(detail), let .statementFailed(detail), let .invalidRow(detail):
+            L10n.format("Yardlet's task list couldn't be read or saved (%@).", detail)
+        }
+    }
 }
 
 actor SQLiteSessionRepository: SessionRepository {

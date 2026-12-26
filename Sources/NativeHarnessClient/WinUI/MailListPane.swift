@@ -21,6 +21,7 @@ final class MailListPane {
         var isSetAside: Bool
         var account: String?
         var note: String?
+        var failure: String?
         var rows: [MailThreadRow.State]
         var selection: MailThreadKey?
         var empty: String?
@@ -48,6 +49,7 @@ final class MailListPane {
     private let title = SidebarStyle.label("", size: 13, color: WindowsTheme.text, semibold: true)
     private let account = SidebarStyle.label("", size: 11)
     private let note = SidebarStyle.label("", size: 11)
+    private let failure = SidebarStyle.label("", size: 12)
     private let empty = SidebarStyle.label("", size: 12)
     private let more = Border()
     private let moreRing = ConversationStyle.spinner()
@@ -163,13 +165,15 @@ final class MailListPane {
             try? Grid.setColumn(element, Int32(column))
             name.children.append(element)
         }
-        note.textWrapping = .wrap
-        note.maxLines = 0
+        for words in [note, failure] {
+            words.textWrapping = .wrap
+            words.maxLines = 0
+        }
         let heading = StackPanel()
         heading.spacing = 4
         heading.margin = Thickness(left: 7, top: 0, right: 9, bottom: 6)
-        for line in [name, note] as [FrameworkElement] { line.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0) }
-        for part in [top, name, note] as [UIElement] { heading.children.append(part) }
+        for line in [name, note, failure] as [FrameworkElement] { line.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0) }
+        for part in [top, name, note, failure] as [UIElement] { heading.children.append(part) }
         return heading
     }
 
@@ -274,13 +278,15 @@ final class MailListPane {
             isSetAside: isSetAside, account: owner?.shortName,
             note: results == nil && isSetAside
                 ? owner.map { MailListText.note(on: folder?.role ?? .trash, provider: $0.provider) } : nil,
+            failure: MailListText.failure(in: center, window: window),
             rows: threads.map { thread in
                 let account = center.account(thread.id.accountID)
                 return MailThreadRow.State(thread: thread, me: account?.address, account: showsAccount ? account : nil,
                                            isSetAside: isSetAside, time: MailText.listTime(thread.date))
             },
             selection: window.selection,
-            empty: threads.isEmpty && !showsFolders ? MailListText.empty(in: center, window: window) : nil,
+            empty: showsFolders ? nil
+                : threads.isEmpty ? MailListText.empty(in: center, window: window) : MailListText.ending(in: center, window: window),
             hasMore: !threads.isEmpty && results == nil && window.searchText.isEmpty && center.hasMore(mailbox),
             google: doors.googleAccounts(), canWrite: !window.isLeaving)
     }
@@ -306,6 +312,7 @@ final class MailListPane {
         title.text = next.title
         account.text = next.account ?? ""
         ConnectorSetupParts.show(next.note, in: note)
+        ConnectorSetupParts.show(next.failure, in: failure)
         ConnectorSetupParts.show(next.empty, in: empty)
         ConnectorSetupParts.show(more, when: next.hasMore)
         moreRing.isActive = next.hasMore && next.isBusy

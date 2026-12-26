@@ -11,43 +11,60 @@ extension Error {
 enum WindowsSystemErrorWords {
     static func of(_ error: NSError) -> String? {
         switch error.domain {
-        case NSCocoaErrorDomain where error.userInfo[NSLocalizedDescriptionKey] == nil: file(error) ?? unnamed(error)
+        case NSCocoaErrorDomain where error.userInfo[NSLocalizedDescriptionKey] == nil:
+            known(error) ?? file(error) ?? unnamed(error)
         case NSPOSIXErrorDomain: device(error) ?? unnamed(error)
         case NSURLErrorDomain: connection(error)
         default: unnamed(error)
         }
     }
 
-    private static func file(_ error: NSError) -> String? {
+    private static func known(_ error: NSError) -> String? {
+        code(error).flatMap { WindowsErrorWords.known($0, about: name(error)) }
+    }
+
+    private static func name(_ error: NSError) -> String? {
         let path = error.userInfo[NSFilePathErrorKey] as? String ?? (error.userInfo[NSURLErrorKey] as? URL)?.nativePath
-        let name = path.map { URL(filePath: $0).lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 }
+        return path.map { URL(filePath: $0).lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private static func code(_ error: NSError) -> DWORD? {
+        guard let cause = (error.userInfo[NSUnderlyingErrorKey] as? any Error).map({ $0 as NSError }),
+              cause.domain == WindowsFileOpening.errorDomain || cause.domain == "NSWin32ErrorDomain" else { return nil }
+        return DWORD(truncatingIfNeeded: cause.code)
+    }
+
+    private static func file(_ error: NSError) -> String? {
+        let name = name(error)
         switch CocoaError.Code(rawValue: error.code) {
-        case .fileNoSuchFile, .fileReadNoSuchFile: return missing(name)
-        case .fileReadNoPermission, .fileWriteNoPermission, .fileWriteVolumeReadOnly: return refused(name)
+        case .fileNoSuchFile, .fileReadNoSuchFile: return WindowsErrorWords.missing(name)
+        case .fileReadNoPermission, .fileWriteNoPermission, .fileWriteVolumeReadOnly: return WindowsErrorWords.refused(name)
         case .fileWriteFileExists:
             return name.map { L10n.format("“%@” already exists.", $0) } ?? L10n.string("A file with this name already exists.")
-        case .fileWriteOutOfSpace: return full
+        case .fileWriteOutOfSpace: return WindowsErrorWords.full
         case .fileReadCorruptFile, .propertyListReadCorrupt, .coderReadCorrupt, .coderValueNotFound:
             return name.map { L10n.format("The content of “%@” can't be read.", $0) } ?? L10n.string("The content can't be read.")
         case .fileReadInvalidFileName, .fileWriteInvalidFileName:
             return name.map { L10n.format("Windows can't use the name “%@”.", $0) }
-        case .fileReadUnknown, .fileWriteUnknown: return name.map { L10n.format("Windows can't read or change “%@” now.", $0) }
+        case .fileReadUnknown, .fileWriteUnknown:
+            let detail = code(error).flatMap(WindowsErrorWords.of).map { " " + $0 } ?? ""
+            return name.map { L10n.format("Windows can't read or change “%@” now.", $0) + detail }
         default: return nil
         }
     }
 
     private static func device(_ error: NSError) -> String? {
         switch Int32(truncatingIfNeeded: error.code) {
-        case ENOENT: missing(nil)
-        case EACCES, EPERM: refused(nil)
-        case ENOSPC: full
+        case ENOENT: WindowsErrorWords.missing(nil)
+        case EACCES, EPERM: WindowsErrorWords.refused(nil)
+        case ENOSPC: WindowsErrorWords.full
         default: nil
         }
     }
 
     private static func connection(_ error: NSError) -> String? {
         let words = error.localizedDescription
-        guard words != ProxySignIn.words else { return words }
+        guard words != ProxySignIn.words, words != ProxySignIn.settingsWords else { return words }
         return switch URLError.Code(rawValue: error.code) {
         case .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed:
             L10n.string("The server couldn't be found. Check your internet connection.")
@@ -66,25 +83,8 @@ enum WindowsSystemErrorWords {
 
     private static func unnamed(_ error: NSError) -> String? {
         guard error.localizedDescription.hasPrefix("The operation could not be completed.") else { return nil }
-        if let words = windows(error.userInfo[NSUnderlyingErrorKey] as? NSError) { return words }
+        if let code = code(error) { return WindowsErrorWords.sentence(code) }
         let kind = error.domain.split(separator: ".").last.map(String.init) ?? error.domain
         return L10n.format("The operation couldn't be completed (%@ %lld).", kind, Int64(error.code))
     }
-
-    private static func windows(_ error: NSError?) -> String? {
-        guard let error, error.domain == "org.swift.Foundation.WindowsError" else { return nil }
-        let code = DWORD(truncatingIfNeeded: error.code)
-        return WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code))
-    }
-
-    private static func missing(_ name: String?) -> String {
-        name.map { L10n.format("“%@” doesn't exist.", $0) } ?? L10n.string("The file or folder doesn't exist.")
-    }
-
-    private static func refused(_ name: String?) -> String {
-        name.map { L10n.format("Windows doesn't allow access to “%@”. Another program may have it open.", $0) }
-            ?? L10n.string("Windows doesn't allow access to this file. Another program may have it open.")
-    }
-
-    private static var full: String { L10n.string("There isn't enough space on the disk.") }
 }
