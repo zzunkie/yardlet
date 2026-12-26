@@ -458,7 +458,10 @@ struct TaskDetail: View {
             agents: railAgentActions,
             openBrowser: { showBrowserTab(railServices?.agents.browserPreviewTab()?.key) },
             openChanges: { openSurface(.diff) },
-            pullRequest: railPullRequestActions)
+            pullRequest: railPullRequestActions(session.id),
+            otherPullRequest: { [id = session.id] in
+                railPullRequestActions(PullRequestDetailCenter.key(taskID: id, other: $0.url))
+            })
     }
 
     private var railAgentActions: SessionRailAgentActions? {
@@ -592,9 +595,8 @@ struct TaskDetail: View {
         return nil
     }
 
-    private var railPullRequestActions: SessionRailPullRequestActions? {
+    private func railPullRequestActions(_ id: UUID) -> SessionRailPullRequestActions? {
         guard let details = railServices?.details else { return nil }
-        let id = session.id
         return SessionRailPullRequestActions(
             refresh: { Task { await details.refresh(id) } },
             loadLog: { check in Task { await details.loadLog(taskID: id, check: check) } },

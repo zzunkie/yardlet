@@ -31,9 +31,10 @@ struct TaskPullRequest: Equatable, Sendable {
     var state: State?
     var checks: Checks?
     var review: Review?
+    var title: String?
 
     init(number: Int, url: URL, repository: String?, source: Source = .transcriptLink,
-         state: State? = nil, checks: Checks? = nil, review: Review? = nil) {
+         state: State? = nil, checks: Checks? = nil, review: Review? = nil, title: String? = nil) {
         self.number = number
         self.url = url
         self.repository = repository ?? Self.repository(in: url)
@@ -41,6 +42,7 @@ struct TaskPullRequest: Equatable, Sendable {
         self.state = state
         self.checks = checks
         self.review = review
+        self.title = title
     }
 
     init(link: TaskPullRequestLink) {
@@ -55,13 +57,18 @@ struct TaskPullRequest: Equatable, Sendable {
         number == other.number && Self.canonical(url) == Self.canonical(other.url)
     }
 
+    func named(by link: TaskPullRequestLink) -> TaskPullRequest {
+        TaskPullRequest(number: link.number, url: link.url, repository: link.repository ?? repository,
+                        source: .transcriptLink, state: state, checks: checks, review: review, title: title)
+    }
+
     static func repository(in url: URL) -> String? {
         let parts = url.path(percentEncoded: false).split(separator: "/").map(String.init)
         guard parts.count >= 4, parts[2] == "pull" else { return nil }
         return parts[0] + "/" + parts[1]
     }
 
-    private static func canonical(_ url: URL) -> String {
+    static func canonical(_ url: URL) -> String {
         url.absoluteString.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 }
@@ -78,19 +85,23 @@ struct TaskPullRequestLink: Equatable, Sendable {
         guard data.range(of: Self.marker) != nil,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object["type"] as? String == "pr-link" else { return nil }
+        self.init(number: object["prNumber"], url: object["prUrl"], repository: object["prRepository"])
+    }
+
+    init?(number numberValue: Any?, url urlValue: Any?, repository repositoryValue: Any?) {
         let number: Int
-        if let value = object["prNumber"] as? Int {
+        if let value = numberValue as? Int {
             number = value
-        } else if let text = object["prNumber"] as? String, let value = Int(text) {
+        } else if let text = numberValue as? String, let value = Int(text) {
             number = value
         } else {
             return nil
         }
-        guard number > 0, let text = object["prUrl"] as? String, let url = URL(string: text),
+        guard number > 0, let text = urlValue as? String, let url = URL(string: text),
               url.scheme == "https" || url.scheme == "http", url.host() != nil else { return nil }
         self.number = number
         self.url = url
-        let repository = (object["prRepository"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let repository = (repositoryValue as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.repository = repository.flatMap { $0.isEmpty ? nil : $0 } ?? TaskPullRequest.repository(in: url)
     }
 
@@ -100,16 +111,31 @@ struct TaskPullRequestLink: Equatable, Sendable {
         self.repository = repository
     }
 
+    static let maximumPerTask = 8
+
     static func latest(in data: Data) -> TaskPullRequestLink? {
+        distinct(in: data, limit: 1).first
+    }
+
+    static func distinct(_ links: [TaskPullRequestLink], limit: Int = maximumPerTask) -> [TaskPullRequestLink] {
+        var seen: Set<String> = []
+        return Array(links.filter { seen.insert(TaskPullRequest.canonical($0.url)).inserted }.prefix(limit))
+    }
+
+    static func distinct(in data: Data, limit: Int = maximumPerTask) -> [TaskPullRequestLink] {
+        var links: [TaskPullRequestLink] = []
         var searchEnd = data.endIndex
         while searchEnd > data.startIndex,
               let found = data.range(of: marker, options: .backwards, in: data.startIndex..<searchEnd) {
             let lineStart = data[data.startIndex..<found.lowerBound].lastIndex(of: 10).map { $0 + 1 } ?? data.startIndex
             let lineEnd = data[found.upperBound..<data.endIndex].firstIndex(of: 10) ?? data.endIndex
-            if let link = TaskPullRequestLink(line: data[lineStart..<lineEnd]) { return link }
+            if let link = TaskPullRequestLink(line: data[lineStart..<lineEnd]) {
+                links = distinct(links + [link], limit: limit)
+                if links.count == limit { break }
+            }
             searchEnd = lineStart
         }
-        return nil
+        return links
     }
 }
 
@@ -121,8 +147,10 @@ struct ClaudePullRequestLinkScan: Equatable, Sendable {
 
     let file: FileIdentity
     let scannedThrough: Int64
-    let link: TaskPullRequestLink?
+    let links: [TaskPullRequestLink]
     var path: [String]? = nil
+
+    var link: TaskPullRequestLink? { links.first }
 }
 
 enum ClaudePullRequestLinkScanner {
@@ -147,7 +175,7 @@ enum ClaudePullRequestLinkScanner {
         read: (Int64, Int) throws -> Data
     ) throws -> ClaudePullRequestLinkScan {
         var position = previous.scannedThrough
-        var link = previous.link
+        var links = previous.links
         var scannedThrough = previous.scannedThrough
         var carry = Data()
         while position < size {
@@ -158,11 +186,11 @@ enum ClaudePullRequestLinkScanner {
             carry.append(bytes)
             guard let lastNewline = carry.lastIndex(of: 10) else { continue }
             let whole = carry[carry.startIndex...lastNewline]
-            if let found = TaskPullRequestLink.latest(in: Data(whole)) { link = found }
+            links = TaskPullRequestLink.distinct(TaskPullRequestLink.distinct(in: Data(whole)) + links)
             scannedThrough += Int64(whole.count)
             carry = Data(carry[(lastNewline + 1)...])
         }
-        return ClaudePullRequestLinkScan(file: previous.file, scannedThrough: scannedThrough, link: link)
+        return ClaudePullRequestLinkScan(file: previous.file, scannedThrough: scannedThrough, links: links)
     }
 
     private static func scanBackward(
@@ -172,6 +200,7 @@ enum ClaudePullRequestLinkScanner {
         var position = size
         var pending = Data()
         var regionEnd: Int64?
+        var links: [TaskPullRequestLink] = []
         while position > floor {
             let start = max(floor, position - Int64(chunkBytes))
             let bytes = try read(start, Int(position - start))
@@ -191,17 +220,16 @@ enum ClaudePullRequestLinkScanner {
             } else {
                 continue
             }
-            if let link = TaskPullRequestLink.latest(in: Data(pending[completeFrom...])) {
-                return ClaudePullRequestLinkScan(file: file, scannedThrough: regionEnd ?? size, link: link)
-            }
+            links = TaskPullRequestLink.distinct(links + TaskPullRequestLink.distinct(in: Data(pending[completeFrom...])))
+            if links.count == TaskPullRequestLink.maximumPerTask { break }
             pending = Data(pending[..<completeFrom])
         }
-        return ClaudePullRequestLinkScan(file: file, scannedThrough: regionEnd ?? 0, link: nil)
+        return ClaudePullRequestLinkScan(file: file, scannedThrough: regionEnd ?? 0, links: links)
     }
 }
 
 enum GitHubPullRequestStatus {
-    static let fields = "number,url,state,isDraft,reviewDecision,statusCheckRollup"
+    static let fields = "number,url,state,isDraft,reviewDecision,statusCheckRollup,title"
 
     static func parse(_ data: Data, source: TaskPullRequest.Source) -> TaskPullRequest? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -221,7 +249,7 @@ enum GitHubPullRequestStatus {
         }
         return TaskPullRequest(number: number, url: url, repository: nil, source: source, state: state,
                                checks: checks(object["statusCheckRollup"] as? [[String: Any]] ?? []),
-                               review: review)
+                               review: review, title: (object["title"] as? String).flatMap { $0.isEmpty ? nil : $0 })
     }
 
     static func checks(_ rollup: [[String: Any]]) -> TaskPullRequest.Checks? {

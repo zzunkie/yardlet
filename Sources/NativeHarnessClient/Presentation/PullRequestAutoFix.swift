@@ -28,12 +28,16 @@ struct PullRequestAutoFixRecord: Codable, Equatable, Sendable {
     var choice: Choice?
     var pullRequestURL: URL?
     var folderPath: String?
+    var taskID: UUID?
+    var isListed: Bool?
     var sentEvents: [String] = []
     var lastSentAt: Date?
 
     static let sentEventLimit = 20
 
     var isOn: Bool { choice == .on }
+
+    var isActive: Bool { isOn && (taskID == nil || isListed == true) }
 
     mutating func recordSent(_ key: String, at date: Date) {
         sentEvents.removeAll { $0 == key }
@@ -64,7 +68,7 @@ enum PullRequestAutoFixPolicy {
 
     static func decide(record: PullRequestAutoFixRecord?, detail: PullRequestDetail?,
                        taskIsIdle: Bool) -> PullRequestAutoFixDecision {
-        guard let record, record.isOn, let detail, let key = eventKey(detail),
+        guard let record, record.isActive, let detail, let key = eventKey(detail),
               !record.sentEvents.contains(key) else { return .none }
         guard taskIsIdle else { return .wait(eventKey: key) }
         return .send(eventKey: key, message: message(for: detail))
@@ -117,9 +121,10 @@ final class PullRequestAutoFixStore {
     func record(for taskID: UUID) -> PullRequestAutoFixRecord? { records[taskID] }
 
     func setChoice(_ choice: PullRequestAutoFixRecord.Choice, for taskID: UUID, pullRequestURL: URL?,
-                   folder: URL?) {
+                   folder: URL?, owner: UUID? = nil) {
         var record = records[taskID] ?? PullRequestAutoFixRecord()
         record.choice = choice
+        if let owner { record.taskID = owner }
         if let pullRequestURL { record.pullRequestURL = pullRequestURL }
         if let folder { record.folderPath = folder.path(percentEncoded: false) }
         save(record, for: taskID)
@@ -140,12 +145,30 @@ final class PullRequestAutoFixStore {
         save(record, for: taskID)
     }
 
-    func forget(_ taskID: UUID) {
-        guard records.removeValue(forKey: taskID) != nil else { return }
+    func move(_ source: UUID, to target: UUID, owner: UUID?) {
+        guard var record = records.removeValue(forKey: source) else { return }
+        record.taskID = owner
+        record.isListed = nil
+        records[target] = record
         write()
     }
 
-    var enabledTaskIDs: [UUID] { records.filter { $0.value.isOn }.map(\.key) }
+    func setListed(_ listed: Set<UUID>, of owner: UUID) {
+        for (key, record) in records where record.taskID == owner && record.isListed != listed.contains(key) {
+            var record = record
+            record.isListed = listed.contains(key)
+            save(record, for: key)
+        }
+    }
+
+    func forget(_ taskID: UUID) {
+        let left = records.filter { $0.key != taskID && $0.value.taskID != taskID }
+        guard left.count != records.count else { return }
+        records = left
+        write()
+    }
+
+    var enabledTaskIDs: [UUID] { records.filter { $0.value.isActive }.map(\.key) }
 
     private func save(_ record: PullRequestAutoFixRecord, for taskID: UUID) {
         guard records[taskID] != record else { return }

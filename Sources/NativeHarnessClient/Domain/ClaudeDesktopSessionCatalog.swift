@@ -20,6 +20,7 @@ enum ClaudeDesktopSessionCatalog {
         var startedFromDesktopSessionID: String? = nil
         var additionalDirectories: [URL] = []
         var earlierConversations: [EarlierConversation] = []
+        var pullRequests: [TaskPullRequestLink] = []
     }
 
     struct EarlierConversation: Equatable, Sendable {
@@ -61,7 +62,15 @@ enum ClaudeDesktopSessionCatalog {
             startedFromDesktopSessionID: (value["lineageDetached"] as? Bool) == true ? nil
                 : text((value["spawnedFrom"] as? [String: Any])?["sessionId"]) ?? text(value["forkedFromSessionId"]),
             additionalDirectories: additionalDirectories(value["additionalDirectories"], besides: workspace),
-            earlierConversations: earlier)
+            earlierConversations: earlier, pullRequests: pullRequests(value["prs"]))
+    }
+
+    private static func pullRequests(_ value: Any?) -> [TaskPullRequestLink] {
+        TaskPullRequestLink.distinct(((value as? [Any]) ?? []).suffix(64).reversed().compactMap { item in
+            (item as? [String: Any]).flatMap {
+                TaskPullRequestLink(number: $0["prNumber"], url: $0["url"], repository: $0["repo"])
+            }
+        })
     }
 
     private static func time(_ value: Any?) -> Date? {
@@ -92,6 +101,10 @@ enum ClaudeDesktopSessionCatalog {
     }
 
     static func sessions(in root: URL) -> [Session] {
+        sessionFiles(in: root).compactMap { file in (try? Data(contentsOf: file)).flatMap(session(from:)) }
+    }
+
+    static func sessionFiles(in root: URL) -> [URL] {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
         func entries(_ folder: URL) -> [URL] {
@@ -110,11 +123,11 @@ enum ClaudeDesktopSessionCatalog {
                     guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
                           values.isSymbolicLink != true, (values.fileSize ?? 0) <= maximumFileBytes else { continue }
                     files.append(file)
-                    if files.count >= maximumFiles { break }
+                    if files.count >= maximumFiles { return files }
                 }
             }
         }
-        return files.compactMap { file in (try? Data(contentsOf: file)).flatMap(session(from:)) }
+        return files
     }
 
     static func session(desktopSessionID: String, in root: URL) -> Session? {

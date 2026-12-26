@@ -906,6 +906,7 @@ struct MainWindow: View {
             canOpenOriginalConversation: { model.canOpenOriginalConversation(in: $0) },
             onOpenOriginalConversation: { session in Task { await model.openOriginalClaudeConversation(from: session) } },
             pullRequest: { model.pullRequests.pullRequest(for: $0.id) },
+            otherPullRequests: { model.pullRequests.otherPullRequests(for: $0.id) },
             servers: { model.resourceMonitor.servers(of: $0.id) },
             onOpenServer: openServer
         )
@@ -2361,6 +2362,7 @@ struct MainWindow: View {
             canOpenOriginalConversation: { model.canOpenOriginalConversation(in: $0) },
             onOpenOriginalConversation: { session in Task { await model.openOriginalClaudeConversation(from: session) } },
             pullRequest: session.flatMap { model.pullRequests.pullRequest(for: $0.id) },
+            otherPullRequests: session.map { model.pullRequests.otherPullRequests(for: $0.id) } ?? [],
             servers: { model.resourceMonitor.servers(of: $0.id) },
             onOpenServer: openServer,
             conversationFind: session.map {
@@ -2451,6 +2453,7 @@ struct MainWindow: View {
                 manage: { presentAccounts(session.harness) }
             ) : nil,
             pullRequest: model.pullRequests.pullRequest(for: session.id),
+            otherPullRequests: model.pullRequests.otherPullRequests(for: session.id),
             details: model.pullRequestDetails,
             generatedFiles: { model.generatedFilesBySessionID[session.id] ?? [] },
             agents: railAgentServices(for: session))

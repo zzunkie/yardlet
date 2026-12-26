@@ -87,9 +87,21 @@ struct SessionRailContent: Equatable {
         var summary: String { L10n.format("%lld of %lld", Int64(done), Int64(total)) }
     }
 
+    struct OtherPullRequest: Equatable {
+        var pullRequest: TaskPullRequest
+        var state: PullRequestDetailCenter.TaskState?
+        var autoFix: PullRequestAutoFixRecord?
+
+        var settled: TaskPullRequest? {
+            [state?.detail?.summary, pullRequest].compactMap(\.self)
+                .first { $0.state == .merged || $0.state == .closed }
+        }
+    }
+
     struct Changes: Equatable {
         var summary: GitChangeSummary?
         var pullRequest: TaskPullRequest?
+        var otherPullRequests: [OtherPullRequest] = []
         var pullRequestState: PullRequestDetailCenter.TaskState?
         var autoFix: PullRequestAutoFixRecord?
         var asksAboutAutoFix = false
@@ -147,6 +159,7 @@ struct SessionRailContent: Equatable {
         entries: [TranscriptEntry],
         codexPlan: CodexPlanState?,
         pullRequest: TaskPullRequest?,
+        otherPullRequests: [OtherPullRequest] = [],
         pullRequestState: PullRequestDetailCenter.TaskState?,
         autoFix: PullRequestAutoFixRecord? = nil,
         autoFixPrompt: PullRequestAutoFixPrompt = .ask,
@@ -181,7 +194,8 @@ struct SessionRailContent: Equatable {
         let plan = codexPlan.map(ConversationPlan.init(codex:)) ?? Self.latestPlan(in: entries)
         let background = BackgroundTasksProjection(entries: entries, includesAgents: false)
         let changes = Changes(
-            summary: git?.changes, pullRequest: pullRequest, pullRequestState: pullRequestState, autoFix: autoFix,
+            summary: git?.changes, pullRequest: pullRequest, otherPullRequests: otherPullRequests,
+            pullRequestState: pullRequestState, autoFix: autoFix,
             asksAboutAutoFix: pullRequest != nil && PullRequestAutoFixPolicy.asks(
                 record: autoFix, prompt: autoFixPrompt, detail: pullRequestState?.detail))
         let hasChanges = pullRequest != nil || git?.changes?.isEmpty == false

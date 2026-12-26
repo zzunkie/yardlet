@@ -104,6 +104,7 @@ struct IntegratedTitleBar: View {
     var canOpenOriginalConversation: (SessionRecord) -> Bool = { _ in false }
     var onOpenOriginalConversation: ((SessionRecord) -> Void)? = nil
     var pullRequest: TaskPullRequest? = nil
+    var otherPullRequests: [TaskPullRequest] = []
     var onOpenPullRequest: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var servers: (SessionRecord) -> [TaskServerPort] = { _ in [] }
     var onOpenServer: (SessionRecord, TaskServerPort) -> Void = { _, _ in }
@@ -128,7 +129,8 @@ struct IntegratedTitleBar: View {
             onMakeProject: onMakeProject,
             onChooseAccount: onChooseAccount, canOpenOriginalConversation: canOpenOriginalConversation,
             onOpenOriginalConversation: onOpenOriginalConversation,
-            pullRequest: { [pullRequest] _ in pullRequest }, onOpenPullRequest: onOpenPullRequest,
+            pullRequest: { [pullRequest] _ in pullRequest },
+            otherPullRequests: { [otherPullRequests] _ in otherPullRequests }, onOpenPullRequest: onOpenPullRequest,
             servers: servers, onOpenServer: onOpenServer)
     }
 

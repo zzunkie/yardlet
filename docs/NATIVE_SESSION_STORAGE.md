@@ -984,16 +984,33 @@ The rule is the same as for reading the conversation: with the provider ID store
 under `projects` in the config folder the task's account uses (following only one link and rejecting links and FIFOs
 below it, `ClaudeSubagentTranscriptReader.pullRequestLinkScan`).
 
-- The first read goes backward from the end of the file 1 MiB at a time, stops at the newest record, and goes up to 8
-  MiB (`ClaudePullRequestLinkScanner`). Claude Code keeps writing the record again, so the newest one is normally close
-  to the end. After that, if the same file (device, inode) has not shrunk, only the appended bytes are read, and a line
-  still being written at the end is read next time. A changed or shrunk file is read from the end again.
+- The first read goes backward from the end of the file 1 MiB at a time, up to 8 MiB, and lists each pull request
+  once, the most recently written first, up to 8 (`ClaudePullRequestLinkScanner`). After that, if the same file
+  (device, inode) has not shrunk, only the appended bytes are read, and a line still being written at the end is read
+  next time. A changed or shrunk file is read from the end again.
 - The path of the found file under `projects` is kept in memory, and the next scan reads it without searching the folders
   again if it is still the same file (device, inode). If it is gone or a different file, it is searched for as the first
   time (two files with the same name are rejected).
 - Only the record's number, URL and repository are kept in memory (per task). Conversation text is not kept, nothing is
   written or moved, and there is no model turn, attach or authentication change. If the history has no such record,
   Yardlet asks `gh` with the folder's branch (reading only Git files).
+- Claude Code records only the pull request it is on, so a session that opened several can name just one of them. The
+  Claude app keeps the whole list in its session file, as `prs` (`prNumber`, `url`, `repo`). Yardlet adds the web links
+  from there, for the conversation with the same ID, after the ones in the history.
+- The first one is the task's current pull request, which the sidebar mark follows. The others show beside it in the
+  title bar and below it in the Changes card. Yardlet asks `gh` about the others only while the task is open in front,
+  starting when it is opened, also when its sidebar row was already showing.
+- In the Changes card each open pull request has its own checks, reviews, merge menu and auto-fix choice
+  (`PullRequestDetailCenter.key(taskID:other:)`), read once `gh` has said that it is open. A merged or closed one that is
+  not the current one shows its badge and title only. Auto-fix for any of them writes to the task, and the choice stays
+  with its pull request when another one becomes current: a new pull request starts with no choice. The question about
+  auto-fix is asked for the current one only.
+- Auto-fix acts only for the current pull request and for the others the task lists, because only those have a switch to
+  turn it off. A pull request that is neither keeps its choice, but Yardlet doesn't ask `gh` about it or send turns for
+  it until the task lists it or it is current again (`PullRequestAutoFixRecord.isActive`). `isListed` is saved with the
+  choice, so auto-fix for a listed pull request goes on after a restart.
+- A pull request that either `gh` answer reports as merged or closed shows as such, also when the card's own details
+  were read while it was open.
 - `gh` runs in the task's folder, or in the home folder when that one is gone (`LocalGitHubCLI.startFolder`), so a pull
   request known by its link still updates.
 

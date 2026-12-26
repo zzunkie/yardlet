@@ -35,6 +35,37 @@ struct SessionRailChangesCard: View {
                                            autoFix: changes.autoFix, asksAboutAutoFix: changes.asksAboutAutoFix,
                                            actions: actions)
             }
+            ForEach(changes.otherPullRequests, id: \.pullRequest.url) { other in
+                Divider()
+                if let settled = other.settled {
+                    SessionRailSettledPullRequestRow(pullRequest: settled,
+                                                     title: other.state?.detail?.title ?? other.pullRequest.title,
+                                                     onOpen: actions.openURL)
+                } else {
+                    SessionRailPullRequestView(pullRequest: other.pullRequest, state: other.state, autoFix: other.autoFix,
+                                               asksAboutAutoFix: false, actions: actions.acting(on: other.pullRequest))
+                }
+            }
+        }
+    }
+}
+
+struct SessionRailSettledPullRequestRow: View {
+    let pullRequest: TaskPullRequest
+    let title: String?
+    let onOpen: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ParitySpace.s4) {
+            TaskPullRequestBadgeView(badge: TaskPullRequestBadge(pullRequest), onOpen: onOpen)
+            if let title, !title.isEmpty {
+                Text(title)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .contextMenu {
+            Button(L10n.string("Copy link")) { TranscriptClipboard.copy(pullRequest.url.absoluteString) }
         }
     }
 }
@@ -107,8 +138,8 @@ struct SessionRailPullRequestView: View {
                     .accessibilityLabel(L10n.string("Refresh"))
                 }
             }
-            if let detail, !detail.title.isEmpty {
-                Text(detail.title)
+            if let title = detail?.title ?? pullRequest.title, !title.isEmpty {
+                Text(title)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
