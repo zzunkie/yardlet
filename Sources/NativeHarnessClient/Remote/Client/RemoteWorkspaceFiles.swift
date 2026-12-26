@@ -47,7 +47,7 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
 
     static func isSavable(_ path: String) -> Bool {
         let names = PathRules.current.names(path)
-        return PathRules.current.isRelative(path) && names.first != "~"
+        return PathRules.current.isRelative(path) && !RemoteFileReference.isAbsolute(path) && names.first != "~"
             && !names.contains { $0.isEmpty || $0 == "." || $0 == ".." }
     }
 

@@ -1,5 +1,6 @@
 import XCTest
 @testable import NativeHarnessClient
+import YardletRemote
 
 final class WindowsHostLinkTests: XCTestCase {
     private func location(_ link: String) throws -> WorkspaceFileLocation? {
@@ -34,6 +35,33 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertEqual(RemoteFileReference.hostPath(#"D:\notes.md"#, in: mac), #"D:\notes.md"#)
         XCTAssertEqual(RemoteFileReference.hostPath("/Users/dana/notes.md", in: nil), "/Users/dana/notes.md")
         XCTAssertNil(RemoteFileReference.hostPath("Sources/A.swift", in: nil))
+    }
+
+    func testAHostsFolderInAnotherCaseStillFindsItsRepository() async throws {
+        func target(workspace: String, root: String, path: String) async throws -> RemoteReviewFileTarget? {
+            let reader = RemoteGitDiffReading(taskID: "task") { request in
+                var response = RemoteResponse(re: "read"), review = RemoteReviewResult()
+                if case let .readReview(_, query) = request {
+                    if query.operation == .context { review.workspace = workspace } else { review.root = root }
+                }
+                response.review = review
+                return response
+            }
+            return try await RemoteReviewFileTarget.read(path: path, reader: reader)
+        }
+        let found = try await target(workspace: "c:/work/app/Sources", root: "C:/Work/App", path: "A.swift")
+        XCTAssertEqual(found?.path, "Sources/A.swift")
+        XCTAssertEqual(found.map { PathRules.windows.key($0.repository) }, PathRules.windows.key("C:/Work/App"))
+        let sibling = try await target(workspace: "C:/work/application", root: "C:/work/app", path: "A.swift")
+        XCTAssertNil(sibling)
+    }
+
+    @MainActor
+    func testOnlyFilesInTheTasksFolderAreSavable() {
+        XCTAssertTrue(RemoteWorkspaceFiles.isSavable("Sources/A.swift"))
+        for path in [#"D:\notes.txt"#, "D:/notes.txt", "/Users/dana/notes.txt", "~/notes.txt", "../notes.txt"] {
+            XCTAssertFalse(RemoteWorkspaceFiles.isSavable(path), path)
+        }
     }
 
     func testADriveLinkOfAHostBecomesAFileLink() {

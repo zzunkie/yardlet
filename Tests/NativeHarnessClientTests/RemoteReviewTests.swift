@@ -49,6 +49,20 @@ extension RemoteBridgeTests {
         XCTAssertNil(escaped)
     }
 
+    func testAWindowsHostsFolderInAnotherCaseFindsItsRepository() async throws {
+        let reader = RemoteGitDiffReading(taskID: "task") { request in
+            var response = RemoteResponse(re: "read"), value = RemoteReviewResult()
+            if case let .readReview(_, query) = request {
+                if query.operation == .context { value.workspace = "c:/work/app" } else { value.root = "C:/Work/App" }
+            }
+            response.review = value
+            return response
+        }
+        let target = try await RemoteReviewFileTarget.read(path: "Sources/A.swift", reader: reader)
+        XCTAssertEqual(target, RemoteReviewFileTarget(repository: "/C:/Work/App", path: "Sources/A.swift"))
+        XCTAssertFalse(RemoteWorkspaceFiles.isSavable(#"D:\notes.txt"#))
+    }
+
     func testReviewLastTurnUsesTheHostsProviderProjection() async throws {
         let root = try ReviewFixture.repository()
         defer { try? FileManager.default.removeItem(at: root) }
