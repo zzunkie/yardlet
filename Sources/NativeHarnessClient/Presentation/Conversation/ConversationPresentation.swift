@@ -21,6 +21,11 @@ struct ConversationPresentation: Equatable, Sendable {
         return entryID
     }
 
+    mutating func showProviderRetry(_ retry: HarnessProviderRetry?) {
+        guard let retry, let last = turns.indices.last, turns[last].status == .running else { return }
+        turns[last].progress = .reconnecting(ProviderNoticeText.retry(retry))
+    }
+
     var firstHistoryMatch: String? {
         turns.first { turn in
             [turn.prompt, turn.notices, turn.work, turn.answers].contains { $0.contains(where: \.isHistoryMatch) }
