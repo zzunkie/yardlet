@@ -217,21 +217,8 @@ final class BrowserDialogCard {
         buttons.children.append(accept)
         self.accept = accept
         card.children.append(buttons)
-        let frame = Border()
-        frame.child = card
-        frame.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        frame.background = WindowsTheme.elevated.brush
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ComposerParts.corners(10)
-        let shadow = CardShadow(cornerRadius: 10, fill: WindowsTheme.elevated, look: .dialog), raised = Grid()
+        let (raised, shadow) = Self.raise(card)
         self.shadow = shadow
-        raised.margin = Thickness(left: 16, top: 24, right: 16, bottom: 16)
-        raised.maxWidth = 420
-        raised.minWidth = 260
-        raised.verticalAlignment = .top
-        raised.horizontalAlignment = .center
-        for part in [shadow.view, frame] as [FrameworkElement] { raised.children.append(part) }
         view.children.append(raised)
         guard takesKeyboard else { return }
         try? view.updateLayout()
@@ -241,6 +228,24 @@ final class BrowserDialogCard {
         } else {
             _ = try? accept.focus(.programmatic)
         }
+    }
+
+    static func raise(_ card: StackPanel) -> (view: Grid, shadow: CardShadow) {
+        let frame = Border()
+        frame.child = card
+        frame.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
+        frame.background = WindowsTheme.elevated.brush
+        frame.borderBrush = WindowsTheme.separator.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.cornerRadius = ComposerParts.corners(10)
+        let shadow = CardShadow(cornerRadius: 10, fill: WindowsTheme.elevated, look: .dialog), raised = Grid()
+        raised.margin = Thickness(left: 16, top: 24, right: 16, bottom: 16)
+        raised.maxWidth = 420
+        raised.minWidth = 260
+        raised.verticalAlignment = .top
+        raised.horizontalAlignment = .center
+        for part in [shadow.view, frame] as [FrameworkElement] { raised.children.append(part) }
+        return (raised, shadow)
     }
 
     private func finish(_ accept: Bool) {

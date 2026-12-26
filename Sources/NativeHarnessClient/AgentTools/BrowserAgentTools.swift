@@ -2102,8 +2102,23 @@ final class BrowserAgentTools {
             }
         }
         _ = page.answerFileDialog(paths: paths)
+        let took = await tookFiles(chooser.id, on: page)
+        guard took != false else {
+            throw BrowserAgentToolError("The page did not take the files: the file input they were for is gone or refused them. "
+                + "browser_snapshot shows the page as it is now; a click on its file input opens the chooser again.",
+                AgentToolFailure(.notFound, retry: .withChanges, details: ["tabId": .string(String(page.tabID))]))
+        }
         return .text("Gave the file chooser " + paths.map { "“\(URL(filePath: $0).lastPathComponent)”" }
-            .joined(separator: ", ") + ".")
+            .joined(separator: ", ") + "." + (took == nil ? " The page has not confirmed it yet." : ""))
+    }
+
+    private func tookFiles(_ chooser: Int, on page: BrowserAgentPage) async -> Bool? {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while page.dialog == nil, !Task.isCancelled, ContinuousClock.now < deadline {
+            if let took = page.tookFiles(chooser) { return took }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return page.tookFiles(chooser)
     }
 
     func dispatch(_ press: BrowserAgentKeyPress, on page: BrowserAgentPage) async throws {

@@ -502,9 +502,11 @@ protocol BrowserHostConnection: AnyObject {
     func terminate()
     func waitUntilExit(timeout: Duration) -> Bool
     func watch(_ tab: BrowserTabID, isWatched: Bool)
+    func tookFiles(_ dialog: Int, in tab: BrowserTabID) -> Bool?
 }
 
 extension BrowserHostConnection {
     func waitUntilExit(timeout: Duration) -> Bool { false }
     func watch(_ tab: BrowserTabID, isWatched: Bool) {}
+    func tookFiles(_ dialog: Int, in tab: BrowserTabID) -> Bool? { true }
 }

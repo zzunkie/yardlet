@@ -569,6 +569,11 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(hostCommands.count, sent + 1, "The chooser is not answered")
         _ = await run(AgentToolCatalog.fileUpload, ["paths": .array([])])
 
+        page.receive(.fileDialog(tab: 4, dialog: BrowserFileDialog(id: 8, mode: .open, title: "", defaultPath: "", extensions: [])))
+        page.tookFiles = { $0 == 8 ? false : true }
+        let gone = await run(AgentToolCatalog.fileUpload, ["paths": .array([.string("b.txt")])])
+        XCTAssertTrue(gone.isError && gone.text.contains("did not take the files"), gone.text)
+
         tools.fileChooserWait = .seconds(10)
         let page = page!
         Task { @MainActor in

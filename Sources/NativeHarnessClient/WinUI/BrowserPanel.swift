@@ -64,6 +64,7 @@ final class BrowserPanel {
     private let bubble = Border()
     private let bubbleText = ComposerParts.label("", size: 11.5)
     private let dialogCard = BrowserDialogCard()
+    private let signInCard = BrowserSignInCard()
     private let downloads = BrowserDownloadList()
     private var key: UUID?
     private var tab: BrowserTab?
@@ -89,6 +90,7 @@ final class BrowserPanel {
     private var drawnBars = Bars()
     private var drawnCover: Cover?
     private var drawnDialog: BrowserJavaScriptDialog?
+    private var drawnSignIn: WebPageSignIn?
     private var drawnState: String?
     private var drawnStage: WebPageStage?
     private var picker: BrowserElementPicker?
@@ -197,6 +199,7 @@ final class BrowserPanel {
         guard !isStopped, covered != isCovered else { return }
         isCovered = covered
         if let tab { client.setPanelOccluded(covered, on: tab) }
+        if !covered { draw() }
     }
 
     private func follow() {
@@ -265,7 +268,7 @@ final class BrowserPanel {
         } catch is BrowserTabLimitError {
             errorMessage = L10n.string("Tab limit reached. Close a tab to open a new one.")
         } catch {
-            errorMessage = L10n.format("Chromium could not start: %@", error.localizedDescription)
+            errorMessage = L10n.format("The browser could not start: %@", error.localizedDescription)
         }
         tabsChanged()
     }
@@ -457,8 +460,8 @@ final class BrowserPanel {
                 pendingError = nil
                 showNotice(L10n.format("Could not open %@.", BrowserTabAddress.short(pending.address)))
             }
-        case .loadError(_, let url, let code, let message) where code != -3 && !BrowserPanelText.isCertificateError(code):
-            let text = "\(message) (\(code))\n\(url)"
+        case .loadError(_, let url, let code, let message) where code != -3:
+            let text = WebPageRules.errorText(message, code: code, url: url)
             if BrowserURLPolicy.sameAddress(tab?.currentURL, url) {
                 showError(text, at: url)
             } else if tab?.isLoading == true {
@@ -580,7 +583,7 @@ extension BrowserPanel {
         } catch is BrowserTabLimitError {
             showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
         } catch {
-            errorMessage = L10n.format("Chromium could not start: %@", error.localizedDescription)
+            errorMessage = L10n.format("The browser could not start: %@", error.localizedDescription)
             draw()
         }
     }
@@ -630,7 +633,7 @@ extension BrowserPanel {
         do {
             try client.replace(tab, url: address.isEmpty ? "about:blank" : address)
         } catch {
-            errorMessage = L10n.format("Chromium could not start: %@", error.localizedDescription)
+            errorMessage = L10n.format("The browser could not start: %@", error.localizedDescription)
         }
     }
 
@@ -705,6 +708,15 @@ extension BrowserPanel {
         draw()
         if hadKeyboard { focusPage() }
     }
+
+    private func endSignIn(_ end: (WebPageHost, WebPageSignIn, BrowserTabID) -> Void) {
+        guard let tab, let question = drawnSignIn, let host = AppBrowser.shared.host else { return }
+        let hadKeyboard = signInCard.hasKeyboard
+        tab.notePersonInput()
+        end(host, question, tab.id)
+        draw()
+        if hadKeyboard, drawnSignIn == nil { focusPage() }
+    }
 }
 
 extension BrowserPanel {
@@ -734,6 +746,7 @@ extension BrowserPanel {
         page.children.append(hold.view)
         page.children.append(bubble)
         page.children.append(dialogCard.view)
+        page.children.append(signInCard.view)
         address.list.margin = Thickness(left: 110, top: 0, right: 10, bottom: 0)
         page.children.append(address.list)
         let bars = StackPanel()
@@ -844,6 +857,10 @@ extension BrowserPanel {
             self.focusPage()
         }
         dialogCard.answer = { [weak self] accept, text in self?.answerDialog(accept, text) }
+        signInCard.answer = { [weak self] name, password in
+            self?.endSignIn { $0.answerSignIn($1.id, of: $2, name: name, password: password) }
+        }
+        signInCard.cancel = { [weak self] in self?.endSignIn { host, _, tab in host.send(.closeChromiumWindows(tabs: [tab])) } }
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
         passwords?.focusPage = { [weak self] in self?.focusPage() }
         wallet?.tell = { [weak self] in self?.showNotice($0) }
@@ -1025,6 +1042,7 @@ extension BrowserPanel {
         bubble.visibility = status == nil ? .collapsed : .visible
         if let status { bubbleText.text = status }
         drawDialog()
+        drawSignIn()
         if pageHere?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
     }
 
@@ -1207,11 +1225,15 @@ extension BrowserPanel {
             return
         }
         Self.presentedChoosers[tab.id] = dialog.id
-        let window = windowHandle()
+        let window = windowHandle(), isInWindow = place == .window
         Task { [weak self] in
             let chosen = await Self.files(for: dialog, of: tab, over: window)
             if Self.presentedChoosers[tab.id] == dialog.id { Self.presentedChoosers[tab.id] = nil }
             guard !tab.isClosed, tab.fileDialog?.id == dialog.id else { return }
+            if chosen == nil, isInWindow, self?.isStopped ?? true {
+                (tab.panel as? BrowserPanel)?.draw()
+                return
+            }
             tab.send(.fileDialogResult(tab: tab.id, dialog: dialog.id, paths: chosen?.map { $0.path(percentEncoded: false) }))
             self?.draw()
         }
@@ -1318,6 +1340,13 @@ extension BrowserPanel {
         cover.visibility = next == nil ? .collapsed : .visible
         stage.opacity = next == nil ? 1 : 0
         stage.isHitTestVisible = next == nil
+    }
+
+    private func drawSignIn() {
+        let next = pageHere.flatMap { AppBrowser.shared.host?.signIn(of: $0.id) }
+        guard next != drawnSignIn else { return }
+        drawnSignIn = next
+        signInCard.show(next, takesKeyboard: hasPageKeyboard || hasControlKeyboard || signInCard.hasKeyboard)
     }
 
     private func drawDialog() {

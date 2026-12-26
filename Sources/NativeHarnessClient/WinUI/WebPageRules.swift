@@ -16,6 +16,11 @@ final class InstalledRuntime: @unchecked Sendable {
     }
 }
 
+struct WebPageSignIn: Equatable, Sendable {
+    let id: Int
+    let address: String
+}
+
 enum WebPageRules {
     private static let refusedSchemes: Set<String> = [
         "blob", "filesystem", "ws", "wss", "chrome", "chrome-extension", "chrome-untrusted", "chrome-error",
@@ -122,6 +127,29 @@ enum WebPageRules {
         }
     }
 
+    static func isCertificateError(_ status: CoreWebView2WebErrorStatus) -> Bool {
+        BrowserPanelText.isCertificateError(loadError(status, httpStatus: 0).code)
+    }
+
+    static func errorText(_ message: String, code: Int, url: String) -> String {
+        let text = "\(message) (\(code))\n\(url)"
+        guard BrowserPanelText.isCertificateError(code) else { return text }
+        let reason = code == -201 ? "The server's certificate has expired, or the date and time of this PC are wrong."
+            : "A secure connection to the server couldn't be made."
+        return L10n.string(reason) + "\n" + text
+    }
+
+    static func signInRealm(_ challenge: String) -> String {
+        guard let start = challenge.range(of: "realm=\"", options: .caseInsensitive) else { return "" }
+        return String(challenge[start.upperBound...].prefix { $0 != "\"" })
+    }
+
+    static func signInSite(_ address: String) -> String {
+        guard let url = URL(string: address), let host = url.host(), !host.isEmpty else { return address }
+        let scheme = url.scheme?.lowercased() == "https" ? "" : (url.scheme ?? "") + "://"
+        return scheme + host + (url.port.map { ":\($0)" } ?? "")
+    }
+
     static func permission(_ kind: CoreWebView2PermissionKind) -> String? {
         switch kind {
         case .microphone: "microphone"
@@ -172,6 +200,15 @@ enum WebPageRules {
 
     static func fileChooserNode(_ params: String) -> Int64? {
         (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["backendNodeId"]?.integerValue
+    }
+
+    static func session(_ params: String) -> String? {
+        (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["sessionId"]?.stringValue
+    }
+
+    static func frameSession(_ params: String) -> String? {
+        let value = try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8))
+        return value?["targetInfo"]?["type"]?.stringValue == "iframe" ? value?["sessionId"]?.stringValue : nil
     }
 
     static func fileChooser(_ id: Int, node: String) -> BrowserFileDialog {

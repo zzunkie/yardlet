@@ -69,6 +69,7 @@ final class BrowserAgentPage {
     var agentActs: () -> Void = {}
     var agentActFailed: () -> Void = {}
     var showsCue: (BrowserAgentCue) -> Void = { _ in }
+    var tookFiles: (Int) -> Bool? = { _ in true }
     var emulation: () -> BrowserViewportEmulation? = { nil }
     var holdsLayout: ((Double, Double) async throws -> Void)?
     var releasesLayout: (() async -> Void)?

@@ -1312,6 +1312,7 @@
 "Web content" = "Web コンテンツ";
 "Download finished" = "ダウンロード完了";
 "Chromium could not start: %@" = "Chromium を起動できませんでした: %@";
+"The browser could not start: %@" = "ブラウザを起動できませんでした: %@";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Yardlet を使うための準備をしています。初回のみで、数分かかることがあります。";
 "Get WebView2 Runtime" = "WebView2 ランタイムを入手";
 "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet のブラウザには Microsoft の WebView2 ランタイムが必要ですが、この PC にないか、バージョンが古すぎます。";

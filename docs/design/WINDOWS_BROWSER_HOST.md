@@ -126,6 +126,7 @@ stays. When the last page is closed, the runtime ends its browser process too.
 | `popupOpened`, `blockedPopup` | `NewWindowRequested`: with a click or key of the person's or for an allowed site, a new page becomes the window, keeping `window.opener`; without, it is held back |
 | `javaScriptDialog` | `ScriptDialogOpening`, with the default dialogs turned off |
 | `permissionPrompt` | `PermissionRequested`. Allow and Block are kept in `SiteChoices.json`, not in WebView2's profile, so a tab an agent drives can ask again; an Allow given there is not kept |
+| `chromiumWindow` | `BasicAuthenticationRequested`, for a server's or proxy's sign-in: the panel asks in a card of its own (`BrowserSignInCard`), and a tab nobody sees waits for the person. WebView2 first ends the navigation on an empty page of its own, so a failed load with a question open is told as `loadEnd` with 401 and leaves the question open. `closeChromiumWindows` cancels it. Nothing is told of WebView2's own passkey, client certificate and print windows |
 | `fileDialog` | DevTools' `Page.fileChooserOpened`, in a tab an agent drives. The field's `accept`, `multiple` and `webkitdirectory` say what it takes |
 | `download` | `DownloadStarting`, with WebView2's own list turned off, and the operation's events |
 | `title`, `favicon`, `statusText`, `audible` | `DocumentTitleChanged`, `FaviconChanged`, `StatusBarTextChanged`, `IsDocumentPlayingAudioChanged` |
@@ -133,8 +134,9 @@ stays. When the last page is closed, the runtime ends its browser process too.
 | `devTools` | A receiver for each DevTools event the client reads |
 | `frame`, `popup`, `cursor`, `contextMenu`, `compositionBounds` | Do not occur: the control draws the page |
 
-In a tab the person uses, a file chooser is WebView2's own, which is Windows' dialog. So is one an agent opens from a
-frame of another site or with `showOpenFilePicker`, which DevTools does not hold back on the page's own connection.
+In a tab the person uses, a file chooser is WebView2's own, which is Windows' dialog. So is one an agent opens with
+`showOpenFilePicker`, which DevTools does not hold back in this mode. A frame of another site has a DevTools session of its
+own, and its choosers are held back there.
 
 ## 4. Profiles and folders
 
