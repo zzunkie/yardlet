@@ -31,6 +31,7 @@ final class RemoteHostFiles {
     @ObservationIgnored private let panelsFile: URL?
     @ObservationIgnored private var openPanels: [String: OpenPanel] = [:]
     @ObservationIgnored private var panelsChanged = false
+    @ObservationIgnored private var isUnread = false
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored static let rateLimitedRetries = 30
 
@@ -68,6 +69,8 @@ final class RemoteHostFiles {
         pendingSave?.cancel()
         pendingSave = nil
         guard panelsChanged, let file = panelsFile else { return }
+        if isUnread, !StateFile.isHeld(file) { panels = savedPanels(in: file).merging(panels ?? [:]) { $1 } }
+        guard !isUnread else { return }
         panelsChanged = false
         let kept = (panels ?? [:]).filter { $0.value.drafts != nil }
         StateFile.save(file, isPrivate: true) { kept.isEmpty ? nil : try JSONEncoder().encode(kept) }
@@ -75,11 +78,22 @@ final class RemoteHostFiles {
 
     private func loadedPanels() -> [String: WorkspaceFilePreferences] {
         if let panels { return panels }
-        let read = panelsFile.flatMap { file in
-            try? StateFile.read(file) { try JSONDecoder().decode([String: WorkspaceFilePreferences].self, from: $0) }
+        let read = panelsFile.map(savedPanels) ?? [:]
+        panels = read
+        return read
+    }
+
+    private func savedPanels(in file: URL) -> [String: WorkspaceFilePreferences] {
+        do {
+            let read = try StateFile.readUnlessHeld(file) {
+                try JSONDecoder().decode([String: WorkspaceFilePreferences].self, from: $0)
+            }
+            isUnread = false
+            return read ?? [:]
+        } catch {
+            isUnread = true
+            return [:]
         }
-        panels = read ?? [:]
-        return panels ?? [:]
     }
 
     func loadOutputs(_ taskID: String) {

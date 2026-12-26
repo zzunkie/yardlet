@@ -10,6 +10,7 @@ final class RemoteComposerDrafts {
     @ObservationIgnored private var renders: [String: ConversationRenderState] = [:]
     @ObservationIgnored private var file: URL?
     @ObservationIgnored private var savedWords: [String: String] = [:]
+    @ObservationIgnored private var isUnread = false
     private static let newTaskKey = "new-task"
     @ObservationIgnored let newTask = TaskComposerDraft()
     var edits: [String: RemoteMessageEdit] = [:]
@@ -45,10 +46,19 @@ final class RemoteComposerDrafts {
 
     func restore(from folder: URL?) {
         guard file == nil, let folder else { return }
-        let drafts = folder.appending(path: "drafts.json")
-        file = drafts
-        guard let words = try? StateFile.readOrSetAside(drafts, { try JSONDecoder().decode([String: String].self, from: $0) })
-        else { return }
+        file = folder.appending(path: "drafts.json")
+        takeSaved()
+    }
+
+    private func takeSaved() {
+        guard let file else { return }
+        let read = Result { try StateFile.readOrSetAside(file) { try JSONDecoder().decode([String: String].self, from: $0) } }
+        guard case let .success(found) = read else {
+            isUnread = true
+            return
+        }
+        isUnread = false
+        guard let words = found else { return }
         savedWords = words
         for (key, text) in words {
             let draft = key == Self.newTaskKey ? newTask : draft(for: key)
@@ -62,6 +72,8 @@ final class RemoteComposerDrafts {
 
     func save() {
         guard let file else { return }
+        if isUnread, !StateFile.isHeld(file) { takeSaved() }
+        guard !isUnread else { return }
         var words: [String: String] = [:]
         for (key, draft) in drafts {
             let text = RemoteComposerMentionIndex.message(draft.text, mentions: draft.hostMentions)

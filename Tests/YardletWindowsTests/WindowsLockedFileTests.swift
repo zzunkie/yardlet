@@ -458,6 +458,74 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(repository.loadGoogleAppClientID(), "client")
     }
 
+    @MainActor
+    func testSavedPasswordsHeldAtTheStartAreJoinedWithNewOnes() async throws {
+        let first = VaultItem(name: "하나", sites: ["one.test"], username: "a")
+        let second = VaultItem(name: "둘", sites: ["two.test"], username: "b")
+        FileVaultRepository(directory: folder).saveItems([first])
+        StateFileWriter.shared.flush()
+        let file = folder.appending(path: "items.json"), written = try Data(contentsOf: file), holder = try hold(file)
+        let repository = FileVaultRepository(directory: folder)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "vault").nativePath))
+        let vault = VaultCenter(environment: VaultCenter.Environment(
+            secrets: InMemoryVaultSecretStore(), repository: repository, hmac: { _, _, _ in Data() }, isAllowedBuild: true,
+            defaults: defaults))
+        XCTAssertTrue(vault.items.isEmpty)
+        try await vault.save(second, secret: VaultSecret(password: "made up"))
+        StateFileWriter.shared.flush()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { vault.items.map(\.id) == [first.id, second.id] }
+        XCTAssertTrue(isBack)
+        XCTAssertEqual(FileVaultRepository(directory: folder).loadItems().map(\.id), [first.id, second.id])
+        XCTAssertFalse(names.contains { $0.contains("unreadable") })
+    }
+
+    @MainActor
+    func testAddressesAndSiteChoicesHeldAtTheStartAreKept() throws {
+        let addresses = folder.appending(path: "addresses.json"), sites = folder.appending(path: "sites.json")
+        let earlier = BrowserAddressHistory(file: addresses)
+        for address in ["https://one.test/", "https://two.test/"] { earlier.noteVisit(address, typed: true) }
+        earlier.save(waiting: true)
+        WebPageSiteChoices(file: sites).setPopups(allowed: true, from: "https://one.test/", profile: nil)
+        StateFileWriter.shared.flush()
+        let files = [addresses, sites], written = try files.map { try Data(contentsOf: $0) }
+        let holders = try files.map { try hold($0) }
+        let history = BrowserAddressHistory(file: addresses), choices = WebPageSiteChoices(file: sites)
+        history.noteVisit("https://one.test/", typed: false)
+        history.save(waiting: true)
+        choices.setPopups(allowed: true, from: "https://two.test/", profile: nil)
+        StateFileWriter.shared.flush()
+        for holder in holders { CloseHandle(holder.handle) }
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, written)
+        history.saveBeforeQuitting()
+        choices.setPopups(allowed: true, from: "https://three.test/", profile: nil)
+        StateFileWriter.shared.flush()
+        let kept = BrowserAddressHistory(file: addresses).pages
+        XCTAssertEqual(kept.count, 2)
+        XCTAssertEqual(kept["https://one.test/"]?.visitCount, 2)
+        let again = WebPageSiteChoices(file: sites)
+        for site in ["one", "two", "three"] { XCTAssertTrue(again.allowsPopups(from: "https://\(site).test/", profile: nil)) }
+    }
+
+    @MainActor
+    func testDraftsForAnotherComputerHeldAtTheStartAreJoinedWithNewOnes() throws {
+        let earlier = RemoteComposerDrafts()
+        earlier.restore(from: folder)
+        earlier.draft(for: "a").text = "하나"
+        earlier.save()
+        let holder = try hold(folder.appending(path: "drafts.json")), drafts = RemoteComposerDrafts()
+        drafts.restore(from: folder)
+        drafts.draft(for: "b").text = "둘"
+        drafts.save()
+        CloseHandle(holder.handle)
+        drafts.save()
+        XCTAssertEqual(drafts.draft(for: "a").text, "하나")
+        let again = RemoteComposerDrafts()
+        again.restore(from: folder)
+        XCTAssertEqual(["a", "b"].map { again.draft(for: $0).text }, ["하나", "둘"])
+    }
+
     func testTheLastSettingsAreWrittenWhenTheirFileIsFreeAgain() throws {
         let earlier = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "earlier").nativePath))
         let opened = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: earlier) as? WindowsPreferences)
