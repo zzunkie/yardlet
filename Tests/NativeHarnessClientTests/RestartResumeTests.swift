@@ -467,6 +467,7 @@ final class RestartResumeTests: XCTestCase {
         let fixture = try ClaudeFixture()
         let cut = fixture.session(title: "Cut off", status: .running, updatedAt: Date())
         let finished = fixture.session(title: "Finished", status: .completed, updatedAt: Date().addingTimeInterval(-60))
+        try fixture.save(savedRecords([["type": "system", "subtype": "init"]], conversation: cut.providerSessionID!), for: cut)
         let repository = InMemorySessionRepository(sessions: [cut, finished])
 
         let before = fixture.model(store: SessionStore(sessions: [cut, finished], repository: repository))
@@ -581,6 +582,9 @@ final class RestartResumeTests: XCTestCase {
         let now = Date()
         let tasks = (0..<6).map { index in
             fixture.session(title: "Task \(index)", status: .ready, updatedAt: now.addingTimeInterval(-600 + 60 * Double(index)))
+        }
+        for task in tasks {
+            try fixture.save(savedRecords([["type": "system", "subtype": "init"]], conversation: task.providerSessionID!), for: task)
         }
         let store = SessionStore(sessions: tasks, repository: InMemorySessionRepository(sessions: tasks))
         store.selectedSessionID = tasks[5].id

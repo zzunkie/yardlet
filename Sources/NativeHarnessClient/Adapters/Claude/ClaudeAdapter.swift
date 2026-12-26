@@ -115,6 +115,7 @@ actor ClaudeAdapter:
     private var queuedFollowUps: [UUID: Set<String>] = [:]
     private var followUpLifecycleWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var turnStopRequests: [UUID: TurnStopRequest] = [:]
+    private var startupResumeMissing: [UUID: String] = [:]
 
     private enum TurnStopRequest: Equatable {
         case requested
@@ -874,6 +875,7 @@ actor ClaudeAdapter:
         capabilitiesByLocalSessionID.removeValue(forKey: session.localSessionID)
         queuedFollowUps.removeValue(forKey: session.localSessionID)
         turnStopRequests.removeValue(forKey: session.localSessionID)
+        startupResumeMissing.removeValue(forKey: session.localSessionID)
         eventChannel.close(session.localSessionID)
     }
 
@@ -892,16 +894,18 @@ actor ClaudeAdapter:
                 throw HarnessAdapterError.invalidProviderEvent("The new native session identity has changed")
             }
         }
+        let resumingExisting = resumesExistingSession && newSessionIDs[handle.localSessionID] == nil
         let transport = transportFactory(handle.localSessionID)
         handles[handle.localSessionID] = handle
         transports[handle.localSessionID] = transport
+        startupResumeMissing.removeValue(forKey: handle.localSessionID)
 
         do {
             try await transport.start(
                 ClaudeLaunchConfiguration(
                     providerSessionID: handle.providerSessionID,
                     workspaceURL: handle.workspaceURL,
-                    resumesExistingSession: resumesExistingSession && newSessionIDs[handle.localSessionID] == nil,
+                    resumesExistingSession: resumingExisting,
                     additionalRoots: additionalRootsByLocalSessionID[handle.localSessionID] ?? [],
                     chromeIntegration: chromeIntegrationByLocalSessionID[handle.localSessionID] ?? false,
                     contextLimit: contextLimitByLocalSessionID[handle.localSessionID] ?? defaultContextLimit(),
@@ -971,21 +975,47 @@ actor ClaudeAdapter:
                 guard let request = pending["request"], let requestID = pending["request_id"]?.stringValue else { continue }
                 await acceptElicitation(request, id: requestID, for: handle.localSessionID, rawData: nil)
             }
-            if resumesExistingSession { refreshContextUsage(for: handle.localSessionID) }
+            if resumingExisting || forkSources[handle.localSessionID] != nil {
+                refreshContextUsage(for: handle.localSessionID)
+            }
+            startupResumeMissing.removeValue(forKey: handle.localSessionID)
         } catch {
+            let startupMissing = startupResumeMissing.removeValue(forKey: handle.localSessionID)
             handles.removeValue(forKey: handle.localSessionID)
             transports.removeValue(forKey: handle.localSessionID)
             projections.removeValue(forKey: handle.localSessionID)
             earlyPermissionModeByLocalSessionID.removeValue(forKey: handle.localSessionID)
             earlyCommandInitByLocalSessionID.removeValue(forKey: handle.localSessionID)
             messageTasks.removeValue(forKey: handle.localSessionID)?.cancel()
+            eventChannel.close(handle.localSessionID)
             await transport.stop()
+            if resumingExisting, forkSources[handle.localSessionID] == nil {
+                if case let HarnessAdapterError.processExited(_, message) = error,
+                   ClaudeSessionNotFound.explains(message) {
+                    throw ClaudeSessionNotFound(
+                        providerSessionID: handle.providerSessionID,
+                        providerMessage: message.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                }
+                if let startupMissing {
+                    throw ClaudeSessionNotFound(
+                        providerSessionID: handle.providerSessionID,
+                        providerMessage: startupMissing.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                }
+            }
             throw error
         }
     }
 
     private func accept(_ frame: ClaudeRawFrame, for localSessionID: UUID) async {
         let value = frame.value
+        if value["type"]?.stringValue == "result",
+           value["startup_failure_reason"]?.stringValue == "resume_target_not_found" {
+            let detail = value["errors"]?.arrayValue?.first?.stringValue ?? ""
+            startupResumeMissing[localSessionID] = detail
+            return
+        }
         if value["type"]?.stringValue == "control_cancel_request",
            let requestID = value["request_id"]?.stringValue,
            let context = permissions[localSessionID]?.removeValue(forKey: requestID) {

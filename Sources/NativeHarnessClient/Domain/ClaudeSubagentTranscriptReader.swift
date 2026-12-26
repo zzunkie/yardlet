@@ -1,6 +1,12 @@
 import Crypto
 import Foundation
 
+enum ClaudeTranscriptFileState: Equatable, Sendable {
+    case present
+    case absent
+    case uncertain
+}
+
 struct ClaudeSubagentTranscriptReader: Sendable {
     let configDirectory: URL
     var maximumBytes = 8 * 1_048_576
@@ -325,6 +331,37 @@ struct ClaudeSubagentTranscriptReader: Sendable {
     }
 
     static let resumedReadLimit = 64 * 1_048_576
+
+    func hasSavedTranscript(sessionID: String) throws -> Bool {
+        try transcriptPath(sessionID: sessionID) != nil
+    }
+
+    func transcriptFileState(sessionID: String, workspaceURL: URL) -> ClaudeTranscriptFileState {
+        guard UUID(uuidString: sessionID) != nil else { return .uncertain }
+        let files = projectFiles
+        let lowerName = "\(sessionID.lowercased()).jsonl"
+        let directFolders = Array(Set([
+            ClaudeConversationCatalog.projectFolderName(for: workspaceURL.resolvingSymlinksInPath()),
+            ClaudeConversationCatalog.projectFolderName(for: workspaceURL)
+        ]))
+        for folder in directFolders {
+            if files.isRegularFile([folder, lowerName]) { return .present }
+        }
+        do {
+            var found = 0
+            for directory in try files.directories([], limit: 512) {
+                for name in try files.names([directory], limit: 4_096)
+                    where name.lowercased() == lowerName {
+                    guard files.isRegularFile([directory, name]) else { return .uncertain }
+                    found += 1
+                    if found > 1 { return .uncertain }
+                }
+            }
+            return found == 1 ? .present : .absent
+        } catch {
+            return .uncertain
+        }
+    }
 
     private func transcriptPath(sessionID: String) throws -> [String]? {
         guard UUID(uuidString: sessionID) != nil else { throw sessionUnavailable() }

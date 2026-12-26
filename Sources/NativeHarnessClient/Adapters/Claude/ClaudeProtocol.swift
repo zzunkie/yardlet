@@ -5,6 +5,27 @@ struct ClaudeRawFrame: Equatable, Sendable {
     let data: Data
 }
 
+struct ClaudeSessionNotFound: LocalizedError, Equatable, Sendable {
+    let providerSessionID: String
+    let providerMessage: String
+
+    var errorDescription: String? {
+        let notice = L10n.string(
+            "Claude Code could not find this saved conversation, so it cannot continue here. Start a new task to continue."
+        )
+        return providerMessage.isEmpty ? notice : "\(notice)\n\n\(providerMessage)"
+    }
+
+    static func explains(_ message: String) -> Bool {
+        message.contains("No conversation found with session ID")
+    }
+
+    static func explains(_ error: any Error) -> Bool {
+        if error is Self { return true }
+        return explains(error.localizedDescription)
+    }
+}
+
 struct ClaudeLaunchConfiguration: Equatable, Sendable {
     let providerSessionID: String
     let workspaceURL: URL
