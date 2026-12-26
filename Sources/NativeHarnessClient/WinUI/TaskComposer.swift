@@ -411,9 +411,12 @@ final class TaskComposer {
         guard let session, let state = shown?.missingFolder else { return missingFolder.show(nil) }
         missingFolder.show(.local(state.missing, for: session, model: model,
                                   openTask: { [weak self] in self?.onContinueElsewhere?($0) },
-                                  pickFolder: { [weak self] in
-            self.flatMap { WindowsFolderPicker.chooseFolder(window: $0.windowHandle(), title: L10n.string("Choose project")) }?
-                .standardizedFileURL
+                                  pickFolder: { [weak self] use in
+            guard let window = self?.windowHandle() else { return }
+            Task {
+                let folder = await WindowsFolderPicker.chooseFolder(window: window, title: L10n.string("Choose project"))
+                if let folder { use(folder.standardizedFileURL) }
+            }
         }))
         log.write("task folder missing: \(QAEventLog.masked(state.missing.path))")
     }

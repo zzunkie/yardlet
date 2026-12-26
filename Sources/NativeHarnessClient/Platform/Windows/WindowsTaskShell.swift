@@ -22,7 +22,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
     private var output: TerminalOutputBuffer?
     private var screen = WindowsTerminalScreen(size: TaskShellProcess.size)
     private var commandFolder: URL?
-    private var hasStarted = false
+    private(set) var hasStarted = false
     private var isReady = false
     private var hasExited = false
     private var isClosed = false
@@ -77,6 +77,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
         }
         guard isAlive else { return refuse(L10n.string("The shell exited before it was ready")) }
         current = command
+        command.hasFolder = true
         if !hasStarted {
             start(in: folder)
         } else if isReady {
@@ -89,23 +90,46 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
         let commandFolder = FileManager.default.temporaryDirectory.appending(path: "yardlet-shell-\(UUID().uuidString)")
         do {
             try FileManager.default.createDirectory(at: commandFolder, withIntermediateDirectories: true)
-            self.commandFolder = commandFolder
-            showNewScreen()
-            let console = try WindowsPseudoConsole(
-                program: launch.executable, arguments: launch.arguments + ["-NoExit", "-Command", setup(in: folder, commandFolder)],
-                environment: launch.windowsEnvironment(), folder: folder, size: Self.size)
-            let output = TerminalOutputBuffer()
-            self.console = console
-            self.output = output
-            NativeSurfaceResourceRegistry.shared.register(self)
-            console.follow { [weak self] bytes in
-                guard output.append(bytes) else { return }
-                Task { @MainActor in self?.take(output) }
-            } exit: { [weak self] code in
-                Task { @MainActor in await self?.shellEnded(output, code: code) }
-            }
         } catch {
             return failStart(error.localizedDescription)
+        }
+        self.commandFolder = commandFolder
+        showNewScreen()
+        NativeSurfaceResourceRegistry.shared.register(self)
+        let program = launch.executable, environment = launch.windowsEnvironment(), size = Self.size, place = workingDirectory
+        let arguments = launch.arguments + ["-NoExit", "-Command", setup(in: folder, commandFolder)]
+        let open: @Sendable () -> Result<WindowsPseudoConsole, any Error> = {
+            Result {
+                try WindowsPseudoConsole(program: program, arguments: arguments, environment: environment, folder: folder, size: size)
+            }
+        }
+        guard !isQuick(place) else { return use(open()) }
+        Task { @MainActor [weak self] in
+            let opened = await DiskLook.wait(at: place, open)
+            guard let self, self.isAlive else {
+                if case let .success(console) = opened { console.discard() }
+                return
+            }
+            self.use(opened)
+        }
+    }
+
+    private func use(_ opened: Result<WindowsPseudoConsole, any Error>) {
+        switch opened {
+        case let .success(console): follow(console)
+        case let .failure(error): failStart(error.localizedDescription)
+        }
+    }
+
+    private func follow(_ console: WindowsPseudoConsole) {
+        let output = TerminalOutputBuffer()
+        self.console = console
+        self.output = output
+        console.follow { [weak self] bytes in
+            guard output.append(bytes) else { return }
+            Task { @MainActor in self?.take(output) }
+        } exit: { [weak self] code in
+            Task { @MainActor in await self?.shellEnded(output, code: code) }
         }
         let timeout = readyTimeout
         readyTask = Task { @MainActor [weak self] in
@@ -179,7 +203,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
                 if !isReady {
                     isReady = true
                     readyTask?.cancel()
-                    if let current, current.phase == .waiting { type(current) }
+                    if let current, current.phase == .waiting, current.hasFolder { type(current) }
                 } else if let current, current.phase == .capturing || current.phase == .typed {
                     settle(current, exitCode: status)
                 }
@@ -299,6 +323,7 @@ final class TaskShellCommand: ShellCommandRunning {
     private weak var shell: TaskShellProcess?
 
     fileprivate var phase = Phase.waiting
+    fileprivate var hasFolder = false
     fileprivate var stopRequested = false
     fileprivate var readingTime: Duration = .zero
     fileprivate var outputTask: Task<Void, Never>?

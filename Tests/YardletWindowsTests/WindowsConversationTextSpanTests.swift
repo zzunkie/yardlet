@@ -92,4 +92,17 @@ final class WindowsConversationTextSpanTests: XCTestCase {
             .cell([1], row: 0, column: 0), .cell([1], row: 0, column: 1), .block([2]), .block([10])
         ])
     }
+
+    func testAPlaceKnowsWhatIsDrawnUnderAGrowingListOrTable() {
+        XCTAssertTrue(ConversationFindSegmentKey.block([3]).isInside([], from: 3))
+        XCTAssertFalse(ConversationFindSegmentKey.block([2, 9]).isInside([], from: 3))
+        XCTAssertTrue(ConversationFindSegmentKey.block([2, 9, 0]).isInside([2], from: 9))
+        XCTAssertFalse(ConversationFindSegmentKey.block([2, 8, 9]).isInside([2], from: 9))
+        XCTAssertFalse(ConversationFindSegmentKey.block([2]).isInside([2], from: 0))
+        XCTAssertFalse(ConversationFindSegmentKey.block([4, 9]).isInside([2], from: 0))
+        XCTAssertTrue(ConversationFindSegmentKey.cell([2], row: nil, column: 1).isInside([2], from: 0))
+        XCTAssertFalse(ConversationFindSegmentKey.cell([2], row: nil, column: 1).isInside([2], from: 1))
+        XCTAssertTrue(ConversationFindSegmentKey.cell([2], row: 0, column: 0).isInside([2], from: 1))
+        XCTAssertFalse(ConversationFindSegmentKey.text.isInside([], from: 0))
+    }
 }

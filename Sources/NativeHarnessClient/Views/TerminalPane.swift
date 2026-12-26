@@ -431,6 +431,7 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
     @ObservationIgnored var focusesWhenShown = false
     var number = 1
     private(set) var isRunning = false
+    var isStarting: Bool { false }
     private(set) var actionError: String?
     private(set) var title: String?
     private(set) var currentDirectory: String?
@@ -577,6 +578,8 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
         isRunning = hosting.isReady
         registerShell()
     }
+
+    func finishStarting() async {}
 
     func dataReceived(slice: ArraySlice<UInt8>) {
         lastOutputAt = .now

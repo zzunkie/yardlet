@@ -5,19 +5,18 @@ import WinUI
 @MainActor
 final class GrowingMarkdown {
     let view = StackPanel()
-    private let body = StackPanel()
+    private let body: MarkdownStack
     private let place: MarkdownView.Place
     private var answer: LongAnswer
-    private var shown: [(block: TranscriptMarkdownBlock, element: UIElement?)] = []
     private var more: (button: HyperlinkButton, words: TextBlock)?
 
     init(id: String, choices: ConversationDisclosureChoices, dialect: TranscriptMarkdownDialect, texts: FindableTexts,
          links: ConversationLinks) {
         answer = LongAnswer(id: id, choices: choices, dialect: dialect)
         place = MarkdownView.Place(texts: texts, links: links)
-        body.spacing = MarkdownView.blockSpacing
+        body = MarkdownStack(tone: .primary, at: place)
         view.spacing = 8
-        view.children.append(body)
+        view.children.append(body.view)
         texts.openRest = { [weak self] in
             if self?.answer.isFolded == true { self?.toggle() }
         }
@@ -38,7 +37,7 @@ final class GrowingMarkdown {
     }
 
     private func draw() {
-        draw(answer.shown)
+        body.show(answer.shown)
         guard answer.canFold else {
             more?.button.visibility = .collapsed
             return
@@ -62,35 +61,29 @@ final class GrowingMarkdown {
         view.children.append(button)
         return (button, words)
     }
-
-    private func draw(_ blocks: [TranscriptMarkdownBlock]) {
-        let same = zip(blocks, shown).prefix { $0 == $1.block }.count
-        for old in shown[same...] where old.element != nil { body.children.removeAtEnd() }
-        shown.removeSubrange(same...)
-        place.texts?.removeBlocks(from: same)
-        for (index, block) in blocks.enumerated().dropFirst(same) {
-            let element = MarkdownView.spaced(block, tone: .primary, at: place.inside(index))
-            if let element { body.children.append(element) }
-            shown.append((block, element))
-        }
-    }
 }
 
 @MainActor
-private final class MarkdownFolds {
+final class MarkdownFolds {
     var isOpen: [[Int]: Bool] = [:]
 }
 
 @MainActor
-private final class MarkdownMessage {
+final class MarkdownMessage {
     var blocks: [TranscriptMarkdownBlock] = []
 }
 
 @MainActor
 enum MarkdownView {
-    fileprivate static let blockSpacing = WindowsTheme.proseBlockSpacing - ConversationStyle.proseLineSpacing
+    static let mostColors = 1_500
+    static let blockSpacing = WindowsTheme.proseBlockSpacing - ConversationStyle.proseLineSpacing
 
-    fileprivate struct Place {
+    struct Drawn {
+        let element: UIElement?
+        var grow: (@MainActor (TranscriptMarkdownBlock) -> Bool)?
+    }
+
+    struct Place {
         var texts: FindableTexts?
         var path: [Int] = []
         var links = ConversationLinks()
@@ -160,28 +153,36 @@ enum MarkdownView {
 
     private static func stack(_ blocks: [TranscriptMarkdownBlock], tone: ConversationStyle.Tone,
                               at place: Place) -> StackPanel {
-        let panel = StackPanel()
-        panel.spacing = blockSpacing
-        for (index, block) in blocks.enumerated() {
-            if let element = spaced(block, tone: tone, at: place.inside(index)) { panel.children.append(element) }
-        }
-        return panel
+        let stack = MarkdownStack(tone: tone, at: place)
+        stack.show(blocks)
+        return stack.view
     }
 
-    fileprivate static func spaced(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
-        let element = element(block, tone: tone, at: place)
+    static func drawn(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> Drawn {
         switch block {
-        case .paragraph, .heading, .unorderedList, .orderedList, .blockQuote: break
+        case .unorderedList, .orderedList:
+            let list = MarkdownList(tone: tone, at: place)
+            _ = list.show(block)
+            return Drawn(element: list.view, grow: list.show)
+        case let .table(headers, rows, alignments):
+            let table = MarkdownTable(AnswerTable(headers: headers, rows: rows, alignments: alignments), tone: tone, at: place)
+            return Drawn(element: spaced(table.card()), grow: table.show)
+        case .paragraph, .heading, .blockQuote:
+            return Drawn(element: element(block, tone: tone, at: place))
         default:
-            guard let box = element as? FrameworkElement else { break }
-            let margin = box.margin
-            box.margin = Thickness(left: margin.left, top: margin.top, right: margin.right,
-                                   bottom: margin.bottom + ConversationStyle.proseLineSpacing)
+            return Drawn(element: spaced(element(block, tone: tone, at: place)))
         }
+    }
+
+    private static func spaced(_ element: UIElement?) -> UIElement? {
+        guard let box = element as? FrameworkElement else { return element }
+        let margin = box.margin
+        box.margin = Thickness(left: margin.left, top: margin.top, right: margin.right,
+                               bottom: margin.bottom + ConversationStyle.proseLineSpacing)
         return element
     }
 
-    fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
+    private static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
         switch block {
         case let .paragraph(content):
             let (words, placed) = words(content, tone: tone, links: place.links)
@@ -199,11 +200,8 @@ enum MarkdownView {
             place.mark(heading, content.plainText, links: placed)
             if level <= 2 { heading.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0) }
             return heading
-        case let .unorderedList(items, isLoose):
-            return list(items.map { ($0.checked.map { $0 ? "☑" : "☐" } ?? "•", $0) }, isLoose: isLoose, tone: tone, at: place)
-        case let .orderedList(start, items, isLoose):
-            return list(items.enumerated().map { ("\(start + $0.offset).", $0.element) }, isLoose: isLoose, tone: tone,
-                        at: place)
+        case .unorderedList, .orderedList:
+            return drawn(block, tone: tone, at: place).element
         case let .blockQuote(blocks):
             let quote = Border()
             quote.borderThickness = Thickness(left: 3, top: 0, right: 0, bottom: 0)
@@ -218,7 +216,7 @@ enum MarkdownView {
                 codeBlock(language: "mermaid", code: code, at: place, action: back, findIsHere: findIsHere)
             }
         case let .table(headers, rows, alignments):
-            return table(AnswerTable(headers: headers, rows: rows, alignments: alignments), tone: tone, at: place)
+            return MarkdownTable(AnswerTable(headers: headers, rows: rows, alignments: alignments), tone: tone, at: place).card()
         case .divider:
             let rule = Border()
             rule.height = 1
@@ -273,9 +271,9 @@ enum MarkdownView {
         return block
     }
 
-    private static func words(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
-                              tone: ConversationStyle.Tone,
-                              links: ConversationLinks) -> (block: TextBlock, links: [ConversationLinks.Placed]) {
+    static func words(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
+                      tone: ConversationStyle.Tone,
+                      links: ConversationLinks) -> (block: TextBlock, links: [ConversationLinks.Placed]) {
         let block = ConversationStyle.text("", size: size, tone: tone)
         block.lineHeight = ConversationStyle.proseLineHeight(size)
         let words = links.words(content), files = RememberedFileLinks.shared
@@ -321,162 +319,10 @@ enum MarkdownView {
         return link
     }
 
-    private static func list(_ items: [(mark: String, item: TranscriptMarkdownListItem)], isLoose: Bool,
-                             tone: ConversationStyle.Tone, at place: Place) -> Grid {
-        let grid = Grid()
-        grid.rowSpacing = isLoose ? blockSpacing : ConversationStyle.proseLineSpacing
-        let markColumn = ColumnDefinition()
-        markColumn.width = GridLength(value: 0, gridUnitType: .auto)
-        let itemColumn = ColumnDefinition()
-        itemColumn.width = GridLength(value: 1, gridUnitType: .star)
-        grid.columnDefinitions.append(markColumn)
-        grid.columnDefinitions.append(itemColumn)
-        for (index, entry) in items.enumerated() {
-            let row = RowDefinition()
-            row.height = GridLength(value: 0, gridUnitType: .auto)
-            grid.rowDefinitions.append(row)
-            let mark = ConversationStyle.text(entry.mark, tone: .secondary, selectable: false, wraps: false)
-            mark.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
-            mark.margin = Thickness(left: 0, top: 0, right: 9, bottom: 0)
-            mark.horizontalAlignment = .right
-            try? Grid.setRow(mark, Int32(index))
-            grid.children.append(mark)
-            let content = stack(entry.item.blocks, tone: tone, at: place.item(index, marked: entry.mark))
-            try? Grid.setRow(content, Int32(index))
-            try? Grid.setColumn(content, 1)
-            grid.children.append(content)
-        }
-        return grid
-    }
-
-    private static func sideways(_ content: UIElement) -> ScrollViewer {
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .disabled
-        scroller.verticalScrollMode = .disabled
-        scroller.content = content
-        return scroller
-    }
-
-    private static let tableInset: Double = 10
-
-    private static func table(_ table: AnswerTable, tone: ConversationStyle.Tone, at place: Place) -> UIElement {
-        let (grid, sizes) = cells(of: table, tone: tone, at: place)
-        let scroller = sideways(grid)
-        scroller.sizeChanged.addHandler { _, change in
-            guard let change, change.newSize.width != change.previousSize.width else { return }
-            fit(grid, sizes: sizes, into: CGFloat(change.newSize.width))
-        }
-        let card = Border()
-        card.background = WindowsTheme.subtleFill.brush
-        card.borderBrush = WindowsTheme.separator.brush
-        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = ConversationStyle.corners(8)
-        card.child = EdgeFade.area(scroller, [.left, .right], length: 32, on: .block)
-        return table.actions(on: card, links: place.links)
-    }
-
     static func wide(_ table: AnswerTable, links: ConversationLinks) -> Grid {
-        let (grid, sizes) = cells(of: table, tone: .primary, at: Place(links: links))
-        for (column, width) in zip(grid.columnDefinitions, sizes.content) {
-            column?.width = GridLength(value: Double(min(width, 520)), gridUnitType: .pixel)
-        }
-        return grid
-    }
-
-    private static func cells(of table: AnswerTable, tone: ConversationStyle.Tone, at place: Place) -> (Grid, TableSizes) {
-        let (headers, rows, alignments) = (table.headers, table.rows, table.alignments)
-        let grid = Grid()
-        grid.padding = Thickness(left: tableInset, top: tableInset, right: tableInset, bottom: tableInset)
-        grid.columnSpacing = Double(TranscriptTableWidths.columnSpacing)
-        grid.rowSpacing = Double(TranscriptTableWidths.rowSpacing)
-        grid.horizontalAlignment = .left
-        let columns = max(headers.count, rows.map(\.count).max() ?? 0)
-        for _ in 0..<columns {
-            let column = ColumnDefinition()
-            column.width = GridLength(value: 0, gridUnitType: .auto)
-            grid.columnDefinitions.append(column)
-        }
-        let sizes = TableSizes(columns: columns)
-        let actions = place.texts == nil ? [] : table.menuActions(links: place.links)
-        for (rowIndex, cells) in ([headers] + rows).enumerated() {
-            let row = RowDefinition()
-            row.height = GridLength(value: 0, gridUnitType: .auto)
-            grid.rowDefinitions.append(row)
-            for (column, cell) in cells.enumerated() {
-                let (text, placed) = words(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
-                if let texts = place.texts {
-                    texts.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
-                              showing: cell.plainText, links: placed, actions: actions, part: .init(isShown: place.isShown),
-                              unfold: place.unfold)
-                } else if !placed.isEmpty {
-                    TextMenu.offer(on: text, links: placed)
-                }
-                text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
-                case .leading: .left
-                case .center: .center
-                case .trailing: .right
-                }
-                let holder = Border()
-                if rowIndex == 0 {
-                    text.fontWeight = UWP.FontWeight(weight: 600)
-                    holder.padding = Thickness(left: 0, top: 0, right: 0, bottom: 8)
-                    holder.borderBrush = WindowsTheme.separator.brush
-                    holder.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-                }
-                sizes.add(text, showing: cell, column: column, isHeader: rowIndex == 0)
-                holder.child = text
-                try? Grid.setRow(holder, Int32(rowIndex))
-                try? Grid.setColumn(holder, Int32(column))
-                grid.children.append(holder)
-            }
-        }
-        return (grid, sizes)
-    }
-
-    private static func fit(_ table: Grid, sizes: TableSizes, into width: CGFloat) {
-        let content = sizes.content
-        let available = width - 2 * CGFloat(tableInset) - TranscriptTableWidths.spacing(content.count)
-        let widths = if content.reduce(0, +) <= available {
-            content
-        } else if TranscriptTableWidths.fits(content: content, available: available) {
-            TranscriptTableWidths.fitting(content: content, words: sizes.words, available: available)
-        } else {
-            TranscriptTableWidths.scrolling(content: content, words: sizes.words)
-        }
-        for (column, width) in zip(table.columnDefinitions, widths) {
-            column?.width = GridLength(value: Double(width), gridUnitType: .pixel)
-        }
-    }
-
-    @MainActor
-    private final class TableSizes {
-        private(set) var content: [CGFloat]
-        private var cells: [[(text: TranscriptInlineContent, isHeader: Bool)]]
-        private(set) lazy var words: [CGFloat] = cells.map { $0.map { Self.longestWord(in: $0.text, isHeader: $0.isHeader) }.max() ?? 0 }
-
-        init(columns: Int) {
-            content = Array(repeating: 0, count: columns)
-            cells = Array(repeating: [], count: columns)
-        }
-
-        func add(_ text: TextBlock, showing cell: TranscriptInlineContent, column: Int, isHeader: Bool) {
-            content[column] = max(content[column], Self.width(of: text))
-            cells[column].append((cell, isHeader))
-        }
-
-        private static func longestWord(in cell: TranscriptInlineContent, isHeader: Bool) -> CGFloat {
-            let words = cell.plainText.split(whereSeparator: \.isWhitespace)
-            func room(_ word: Substring) -> Int { word.reduce(0) { $0 + ($1.isASCII ? 1 : 2) } }
-            guard let longest = words.max(by: { room($0) < room($1) }) else { return 0 }
-            return width(of: ConversationStyle.text(String(longest), size: ConversationStyle.calloutSize, semibold: isHeader))
-        }
-
-        private static func width(of text: TextBlock) -> CGFloat {
-            try? text.measure(.init(width: .infinity, height: .infinity))
-            return CGFloat(text.desiredSize.width).rounded(.up) + 1
-        }
+        let table = MarkdownTable(table, tone: .primary, at: Place(links: links))
+        table.fitWhenOpened()
+        return table.grid
     }
 
     static func codeBlock(language: String?, code: String) -> UIElement {
@@ -557,7 +403,7 @@ enum MarkdownView {
         block.textTrimming = .none
         block.fontFamily = ConversationStyle.codeFont()
         block.lineHeight = (ConversationStyle.codeSize * 1.25).rounded()
-        color(block, code, TranscriptCodeSyntax.tokens(in: code, language: language))
+        color(block, code, Array(TranscriptCodeSyntax.tokens(in: code, language: language).prefix(mostColors)))
         return block
     }
 

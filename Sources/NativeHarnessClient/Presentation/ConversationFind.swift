@@ -5,13 +5,6 @@ enum ConversationFindSegmentKey: Hashable, Sendable {
     case text
     case block([Int])
     case cell([Int], row: Int?, column: Int)
-
-    var block: Int? {
-        switch self {
-        case .text: nil
-        case let .block(path), let .cell(path, _, _): path.first
-        }
-    }
 }
 
 struct ConversationFindSegment: Equatable, Sendable {

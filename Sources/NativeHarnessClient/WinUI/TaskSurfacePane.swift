@@ -15,7 +15,7 @@ final class TaskSurfacePane {
         var openTask: @MainActor (SessionRecord.ID) -> Void
         var openSchedule: @MainActor (UUID) -> Void
         var manageConnectors: @MainActor (_ adding: Bool) -> Void
-        var askForFolder: @MainActor () -> URL?
+        var askForFolder: @MainActor (@escaping (URL?) -> Void) -> Void
         var startSuggestedTask: @MainActor (_ prompt: String, _ from: SessionRecord) -> Void
         var openSettings: @MainActor (SettingsDestination) -> Void
 

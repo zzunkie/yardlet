@@ -293,6 +293,7 @@ final class TaskResourceWindow {
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
         WindowPlacement.place(window, size: Self.size, minimum: Self.minimumSize, over: source)
+        WindowsHeldTitleBar.follow(window.appWindow.id.value)
         QABackground.open(window)
         table.start()
     }

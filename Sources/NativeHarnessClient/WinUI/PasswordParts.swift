@@ -102,15 +102,24 @@ enum PasswordParts {
         }
     }
 
-    static func answer(to dialog: ContentDialog) async -> ContentDialogResult {
-        for _ in 0..<600 {
+    static func answer(to dialog: ContentDialog,
+                       while isWanted: @MainActor () -> Bool = { true }) async -> ContentDialogResult {
+        for _ in 0..<600 where isWanted() && dialog.xamlRoot != nil {
             do {
                 return try await dialog.showAsync()?.get() ?? ContentDialogResult.none
             } catch {
+                guard waitsForAnother(error) else {
+                    QAEventLog.shared.write("question not shown: \(QAEventLog.masked(error))")
+                    return .none
+                }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
-        return ContentDialogResult.none
+        return .none
+    }
+
+    static func waitsForAnother(_ error: any Swift.Error) -> Bool {
+        (error as? WindowsFoundation.Error)?.hr == Int32(bitPattern: 0x8000_0019)
     }
 
     static func tellPasskeySites(_ sites: [String], over view: FrameworkElement) {

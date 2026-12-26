@@ -145,10 +145,13 @@ final class AddAccountDialog {
     }
 
     private func chooseFolder() {
-        guard let home = WindowsFolderPicker.chooseFolder(window: windowHandle(),
-                                                          title: L10n.string("Choose existing account folder…")) else { return }
-        addition.home = home
-        draw()
+        let harness = addition.harness
+        Task {
+            guard let home = await WindowsFolderPicker.chooseFolder(
+                window: windowHandle(), title: L10n.string("Choose existing account folder…")), addition.isFor(harness) else { return }
+            addition.home = home
+            draw()
+        }
     }
 
     private func add() -> Bool {

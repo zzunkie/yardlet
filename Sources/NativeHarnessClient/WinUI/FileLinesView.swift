@@ -66,7 +66,6 @@ final class FileLinesView: FileTextView {
     private static let top = 12.0
     private static let left = 10.0
     private static let near = 400.0
-    private static let mostColors = 1_500
     private static let mostMarks = 500
 
     let view = ScrollViewer()
@@ -191,7 +190,7 @@ final class FileLinesView: FileTextView {
         block.view.margin = Thickness(left: Self.left, top: Self.top + Double(shown.lowerBound) * rowHeight, right: 0, bottom: 0)
         block.view.height = Double(shown.count) * rowHeight
         block.numbers.text = piece.numbers
-        let tokens = piece.tokens(from: document.tokens, most: Self.mostColors)
+        let tokens = piece.tokens(from: document.tokens, most: MarkdownView.mostColors)
         if tokens.isEmpty {
             block.text.text = piece.text
         } else {

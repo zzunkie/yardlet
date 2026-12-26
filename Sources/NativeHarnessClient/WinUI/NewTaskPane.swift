@@ -634,7 +634,7 @@ final class NewTaskPane {
     private func destinationMenu() -> MenuFlyout {
         let menu = MenuFlyout()
         menu.items.append(ComposerParts.menuItem(L10n.string("Choose folder…")) { [weak self] in
-            Task { @MainActor in self?.chooseFolder() }
+            self?.chooseFolder()
         })
         let chat = ToggleMenuFlyoutItem()
         chat.text = L10n.string("Chat (no project)")
@@ -664,13 +664,16 @@ final class NewTaskPane {
     }
 
     private func chooseFolder() {
-        guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project"))
-        else { return }
-        draft.parentTask = nil
-        draft.workspaceURL = folder
-        draft.projectID = visibleProjects.first { $0.contains(root: folder) }?.id
-        log.write("new task place: \(QAEventLog.masked(folder.lastPathComponent))")
-        refreshSettings()
+        let draft = draft
+        Task {
+            guard let folder = await WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Choose project"))
+            else { return }
+            draft.parentTask = nil
+            draft.workspaceURL = folder
+            draft.projectID = visibleProjects.first { $0.contains(root: folder) }?.id
+            log.write("new task place: \(QAEventLog.masked(folder.lastPathComponent))")
+            refreshSettings()
+        }
     }
 
     private func optionsNow() -> ComposerSessionOptions? {

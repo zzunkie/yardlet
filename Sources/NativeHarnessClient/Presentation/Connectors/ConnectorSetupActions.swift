@@ -48,7 +48,7 @@ extension ConnectorCenter {
     func connectAppStoreConnect(keyFile: URL, keyID: String, issuerID: String?) async throws {
         let pem: String
         do {
-            pem = try String(contentsOf: keyFile, encoding: .utf8)
+            pem = try await Task.detached(priority: .userInitiated) { try String(contentsOf: keyFile, encoding: .utf8) }.value
         } catch let failure as CocoaError where failure.code == .fileReadNoPermission || failure.code == .fileReadNoSuchFile {
             throw ConnectorSetupProblem.unreadableKeyFile
         }

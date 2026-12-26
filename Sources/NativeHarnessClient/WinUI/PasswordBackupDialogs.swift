@@ -13,8 +13,9 @@ final class PasswordRecoveryKeyDialog {
         self.export = export
     }
 
-    func open(over view: FrameworkElement, window: UInt64) async {
+    func open(over view: FrameworkElement, root: XamlRoot?, window: UInt64) async {
         let dialog = AccountDialogs.dialog(title: L10n.string("Save the recovery key"), in: view)
+        dialog.place(over: root)
         ConnectorSetupParts.show(copied, when: false)
         let content = ConnectorSetupParts.column(spacing: 14, [
             AccountDialogs.words(L10n.string("The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file.")),
@@ -100,7 +101,7 @@ final class PasswordBackupKeyDialog {
         }
         enableButtons()
         WindowsVaultFiles.hidesFromCapture(window, true)
-        _ = await PasswordParts.answer(to: dialog)
+        _ = await PasswordParts.answer(to: dialog, while: { view.isLoaded })
         WindowsVaultFiles.hidesFromCapture(window, false)
         self.dialog = nil
         return restored

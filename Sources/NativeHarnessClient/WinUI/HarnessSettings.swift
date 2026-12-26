@@ -474,12 +474,13 @@ final class HarnessSettings {
     }
 
     private func choose(_ harness: HarnessKind) {
-        guard let computer, let url = WindowsFolderPicker.chooseFile(window: computer.windowHandle(),
-                                                                     title: L10n.string("Select runtime")) else { return }
-        runtimeSelections.select(url, for: harness)
-        log.write("settings harness runtime chosen: \(harness.rawValue)")
-        readVersion(harness)
+        guard let computer else { return }
         Task {
+            guard let url = await WindowsFolderPicker.chooseFile(window: computer.windowHandle(),
+                                                                 title: L10n.string("Select runtime")) else { return }
+            runtimeSelections.select(url, for: harness)
+            log.write("settings harness runtime chosen: \(harness.rawValue)")
+            readVersion(harness)
             await connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
                                     runtimeSelections: runtimeSelections)
         }
