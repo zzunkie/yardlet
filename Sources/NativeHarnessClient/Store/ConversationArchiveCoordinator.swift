@@ -56,10 +56,12 @@ final class ConversationArchiveCoordinator {
                     let anchorKey = previous.turns[firstDiff - 1].lastItemKey
                     var updatedTurns = Array(previous.turns[..<firstDiff])
                     var batchRecords: [ConversationArchiveRecordInput] = []
+                    var lastKey = anchorKey
                     for turn in thread.turns[firstDiff...] {
                         let projected = projectSingleTurn(turn, thread: thread)
                         batchRecords.append(contentsOf: projected)
-                        updatedTurns.append(CachedTurn(turn: turn, lastItemKey: projected.last?.itemKey ?? anchorKey))
+                        if let tail = projected.last?.itemKey { lastKey = tail }
+                        updatedTurns.append(CachedTurn(turn: turn, lastItemKey: lastKey))
                     }
                     caches[taskID] = TaskCache(threadID: thread.id, turns: updatedTurns)
                     return (batchRecords, anchorKey, anchorKey == nil)

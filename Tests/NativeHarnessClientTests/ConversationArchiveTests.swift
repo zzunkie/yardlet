@@ -1147,4 +1147,83 @@ final class ConversationArchiveTests: XCTestCase {
         XCTAssertEqual(hydratedHits.count, 1)
         XCTAssertTrue(hydratedHits[0].snippet.contains("Hydrated earlier"))
     }
+
+    @MainActor
+    func testCodexIncrementalBatchWithTrailingEmptyTurnDoesNotEmitSpuriousRewind() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let coordinator = ConversationArchiveCoordinator(store: store, streamingDebounce: .zero)
+        let taskID = UUID()
+        coordinator.enroll(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.codex.rawValue,
+            providerSessionID: "thread-empty-turn",
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_750_970_000)
+        func userItem(_ id: String, _ text: String, offset: TimeInterval) -> CodexItemState {
+            CodexItemState(
+                id: id,
+                lifecycle: .completed,
+                startedAt: base.addingTimeInterval(offset),
+                completedAt: base.addingTimeInterval(offset),
+                content: .userMessage(CodexUserMessageItem(
+                    content: [.object(["type": .string("text"), "text": .string(text)])],
+                    clientID: nil
+                )),
+                raw: .null
+            )
+        }
+        func agentItem(_ id: String, _ text: String, offset: TimeInterval) -> CodexItemState {
+            CodexItemState(
+                id: id,
+                lifecycle: .completed,
+                startedAt: base.addingTimeInterval(offset),
+                completedAt: base.addingTimeInterval(offset),
+                content: .agentMessage(CodexAgentMessageItem(text: text, phase: .finalAnswer, memoryCitation: nil)),
+                raw: .null
+            )
+        }
+
+        let turn0 = CodexTurnState(
+            id: "t0", status: .completed, startedAt: base, completedAt: base.addingTimeInterval(1),
+            itemsView: .full, items: [userItem("u0", "Turn 0 prompt", offset: 0), agentItem("a0", "Turn 0 reply", offset: 1)], raw: .null
+        )
+        let turn1 = CodexTurnState(
+            id: "t1", status: .completed, startedAt: base.addingTimeInterval(10), completedAt: base.addingTimeInterval(11),
+            itemsView: .full, items: [userItem("u1", "Turn 1 외주 prompt", offset: 10), agentItem("a1", "Turn 1 reply", offset: 11)], raw: .null
+        )
+        let turn2Empty = CodexTurnState(
+            id: "t2", status: .completed, startedAt: base.addingTimeInterval(20), completedAt: base.addingTimeInterval(20),
+            itemsView: .full, items: [CodexItemState(id: "s2", lifecycle: .completed, startedAt: base.addingTimeInterval(20), completedAt: base.addingTimeInterval(20), content: .sleep(durationMilliseconds: 10), raw: .null)], raw: .null
+        )
+        let turn3 = CodexTurnState(
+            id: "t3", status: .completed, startedAt: base.addingTimeInterval(30), completedAt: base.addingTimeInterval(31),
+            itemsView: .full, items: [userItem("u3", "Turn 3 prompt", offset: 30), agentItem("a3", "Turn 3 reply", offset: 31)], raw: .null
+        )
+
+        func makeState(_ turns: [CodexTurnState]) -> CodexTaskState {
+            CodexTaskState(thread: CodexThreadState(
+                id: "thread-empty-turn",
+                preview: "Turn 0 prompt",
+                status: .idle,
+                turns: turns,
+                raw: .null
+            ))
+        }
+
+        coordinator.syncCodexState(makeState([turn0]), for: taskID)
+        await coordinator.flushed()
+
+        coordinator.syncCodexState(makeState([turn0, turn1, turn2Empty]), for: taskID)
+        await coordinator.flushed()
+
+        coordinator.syncCodexState(makeState([turn0, turn1, turn2Empty, turn3]), for: taskID)
+        await coordinator.flushed()
+
+        let log = try await coordinator.loadLog(for: taskID)
+        XCTAssertTrue(log.filter { $0.kind == .revision }.isEmpty)
+        XCTAssertEqual(log.count, 6)
+        XCTAssertEqual(log.map(\.position), [0, 1, 2, 3, 4, 5])
+    }
 }
