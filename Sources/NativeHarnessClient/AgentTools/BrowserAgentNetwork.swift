@@ -56,6 +56,12 @@ final class BrowserNetworkLog {
         navigationStart = nextSequence
     }
 
+    func browserReleased() {
+        inFlight = [:]
+        pendingDocuments = [:]
+        noteIdle()
+    }
+
     func receive(_ method: String, _ params: JSONValue, mainFrame: String?) {
         switch method {
         case "Network.requestWillBeSent": willBeSent(params, mainFrame: mainFrame)

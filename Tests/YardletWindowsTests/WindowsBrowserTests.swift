@@ -455,6 +455,45 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(last.namedProfiles.map(\.name), ["Work"], "a profile the person deleted doesn't come back")
     }
 
+    func testADeletedProfilesFolderGoesOnceNothingUsesIt() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gone = "Profile-0E2B1A9C-0000-4000-8000-000000000001"
+        let folder = "WV2Profile_" + gone.lowercased(), half = folder + ".deleted"
+        let others = ["Default", "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002", "WV2Profile_temporary-3ee4"]
+        for name in others + [folder] {
+            let network = root.appending(path: name).appending(path: "Network", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: network, withIntermediateDirectories: true)
+            try Data("signed in".utf8).write(to: network.appending(path: "Cookies"))
+        }
+        var used: FileHandle? = try FileHandle(forReadingFrom: root.appending(path: folder + "/Network/Cookies"))
+        XCTAssertNotNil(used)
+        XCTAssertEqual(WebPageRules.removeFolders(of: [gone], in: root), [gone])
+        XCTAssertEqual(try used?.readToEnd(), Data("signed in".utf8))
+        try used?.close()
+        used = nil
+        XCTAssertEqual(WebPageRules.removeFolders(of: [gone], in: root), [])
+        XCTAssertEqual(Set(BrowserTaskProfiles.contents(of: root)), Set(others))
+
+        try FileManager.default.createDirectory(at: root.appending(path: half), withIntermediateDirectories: true)
+        XCTAssertEqual(WebPageRules.leftProfileFolders([half], keeping: []), [half], "a start removes what a quit cut off")
+        XCTAssertEqual(WebPageRules.namedProfiles(of: [half, "Default", "WV2Profile_temporary-3ee4"]),
+                       ["profile-0e2b1a9c-0000-4000-8000-000000000001.deleted"])
+        XCTAssertEqual(WebPageRules.removeFolders(of: [gone], in: root), [])
+        XCTAssertEqual(Set(BrowserTaskProfiles.contents(of: root)), Set(others))
+    }
+
+    func testATemporaryProfilesChoicesAreForgotten() {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+        let choices = WebPageSiteChoices(file: file), profile = BrowserTabProfile(key: UUID().uuidString, kind: .ephemeral)
+        choices.setPermission("camera", allowed: true, of: "https://example.test/", profile: profile)
+        choices.setPopups(allowed: true, from: "https://example.test/", profile: profile)
+        XCTAssertEqual(choices.permission("camera", of: "https://example.test/a", profile: profile), true)
+        choices.forget(profile: WebPageRules.profileName(of: profile))
+        XCTAssertNil(choices.permission("camera", of: "https://example.test/a", profile: profile))
+        XCTAssertFalse(choices.allowsPopups(from: "https://example.test/", profile: profile))
+    }
+
     func testOnlyAnIdleProfilesCachesAreRemoved() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

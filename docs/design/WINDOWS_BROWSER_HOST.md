@@ -146,8 +146,11 @@ own, and its choosers are held back there.
   is `Default`, a named one `Profile-<id>`, and a temporary one an InPrivate profile that ends with its last page. The
   person picks one in the panel, and makes, renames and deletes named ones in Settings › Browser
   (`BrowserProfileParts.swift`). A task's tabs open again at their addresses when its profile changes.
-- A deleted profile is deleted by WebView2 with the pages that use it. WebView2 keeps a folder for each profile, also for
-  a temporary one, so the folders no profile is named for go when the browser starts (`AppBrowser.removeLeftProfiles`).
+- A deleted profile is deleted by WebView2 with the pages that use it. WebView2 keeps its folder until its process ends,
+  and knows nothing of a profile without a page, so Yardlet also removes the folder itself as soon as it can be renamed,
+  which Windows refuses while a file in it is open (`AppBrowser.removeOnceLetGo`). WebView2 keeps a folder for a
+  temporary profile too, so the folders no profile is named for go when the app starts (`AppBrowser.tidy`). What a site
+  was allowed in a temporary profile, and its zoom, are forgotten with the profile's last page.
 - Passkeys are Windows', not a profile's: Windows keeps them for the person's Windows account, and every profile can use
   them, each time with Windows Hello. WebView2 has no setting that keeps them from one profile, so a named profile has no
   passkey switch here. (The Mac's decides whether a profile gets the key Chromium finds its own Touch ID passkeys with.)

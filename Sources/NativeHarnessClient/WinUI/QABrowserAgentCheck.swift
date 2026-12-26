@@ -32,6 +32,25 @@ final class QABrowserAgentCheck {
         <script>function say(words){document.getElementById('out').textContent=words}</script>
         """
 
+    private static let reachPage = """
+        <!doctype html><meta charset="utf-8"><title>닿는 쪽</title>
+        <style>body{font:18px 'Segoe UI'} .box{position:relative;display:inline-block;margin:6px} .over{position:absolute;inset:0;background:#8884}</style>
+        <div class="box"><button onclick="say('가림')">가린 단추</button><div class="over" id="veil"></div></div>
+        <div class="box"><button onclick="say('비침')">비치는 단추</button><div class="over" style="pointer-events:none"></div></div>
+        <div class="box"><button onclick="say('그림')"><svg width="60" height="24"><rect width="60" height="24"/></svg>그림 단추</button></div>
+        <label class="box"><input type="checkbox" aria-label="동의" onchange="say('동의 '+checked)"><span class="over"></span></label>
+        <div class="box" id="host"></div>
+        <div class="box"><iframe title="가린 안쪽" height="60" srcdoc="<button>틀 단추</button>"></iframe><div class="over" id="frameVeil"></div></div>
+        <p><input aria-label="넘기는 칸" onfocus="document.getElementById('next').focus()"><input id="next" aria-label="받는 칸">
+        <input aria-label="놓는 칸" onfocus="this.blur()"><input id="full" aria-label="채운 칸" value="지울 글"></p>
+        <p id="out"></p>
+        <script>
+        function say(words){document.getElementById('out').textContent=words}
+        const root=document.getElementById('host').attachShadow({mode:'open'});
+        root.innerHTML='<button>그늘 단추</button>'; root.firstChild.onclick=()=>say('그늘');
+        </script>
+        """
+
     func run() async {
         try? Data(Self.page.utf8).write(to: folder.appending(path: "agent.html"))
         try? Data("note".utf8).write(to: folder.appending(path: "note.txt"))
@@ -54,6 +73,7 @@ final class QABrowserAgentCheck {
         await answersDialog(words)
         await pictures()
         await resizes()
+        await reaches()
         await keepsTabs()
         tools.closeTab(for: session)
         report("an agent's tabs close with its task", client.tabs(forSession: session).isEmpty, "")
@@ -77,6 +97,34 @@ final class QABrowserAgentCheck {
         let answer = await call(AgentToolCatalog.handleDialog, ["accept": .bool(true)])
         let said = await said()
         report("an agent answers a dialog", click.text.contains("지울까요?") && said == "지움 true", "\(said), \(Self.short(answer))")
+    }
+
+    private func reaches() async {
+        try? Data(Self.reachPage.utf8).write(to: folder.appending(path: "reach.html"))
+        _ = await call(AgentToolCatalog.navigate, ["url": .string(folder.appending(path: "reach.html").absoluteString)])
+        let words = await call(AgentToolCatalog.snapshot).text
+        for (name, cover) in [("가린 단추", "veil"), ("틀 단추", "frameVeil")] {
+            let covered = await call(AgentToolCatalog.click, ["ref": reference("button \"\(name)", in: words)])
+            let said = await said()
+            report("a covered button is not clicked: \(name)", covered.isError && covered.text.contains("\"\(cover)\"") && said.isEmpty,
+                   "\(said) \(Self.short(covered))")
+        }
+        for (name, expected) in [("button \"비치는 단추", "비침"), ("button \"그림 단추", "그림"), ("checkbox \"동의", "동의 true"),
+                                 ("button \"그늘 단추", "그늘")] {
+            let clicked = await call(AgentToolCatalog.click, ["ref": reference(name, in: words)])
+            let said = await said()
+            report("a button under nothing solid is clicked: \(expected)", said == expected, "\(said) \(Self.short(clicked))")
+        }
+        let moved = await call(AgentToolCatalog.type, ["ref": reference("textbox \"넘기는 칸", in: words), "text": .string("옮긴 글")])
+        let next = await value("document.getElementById('next').value")
+        report("text follows the keyboard focus", next == "옮긴 글" && moved.text.contains("took the keyboard focus"), "\(next) \(Self.short(moved))")
+        let lost = await call(AgentToolCatalog.type, ["ref": reference("textbox \"놓는 칸", in: words), "text": .string("잃은 글")])
+        report("text without a field is not typed", lost.isError && lost.text.contains("Nothing was typed"), Self.short(lost))
+        _ = await call(AgentToolCatalog.click, ["ref": reference("textbox \"채운 칸", in: words)])
+        _ = await call(AgentToolCatalog.pressKey, ["key": .string("ControlOrMeta+a")])
+        _ = await call(AgentToolCatalog.pressKey, ["key": .string("Backspace")])
+        let left = await value("document.getElementById('full').value")
+        report("Ctrl+A selects the whole field", left.isEmpty, left)
     }
 
     private func pictures() async {

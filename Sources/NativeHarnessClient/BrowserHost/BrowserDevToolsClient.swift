@@ -379,6 +379,7 @@ final class BrowserDevToolsClient {
 
     func browserReleased() {
         failPending()
+        network.browserReleased()
         let stale = events
         events = []
         eventBaseOffset = 0

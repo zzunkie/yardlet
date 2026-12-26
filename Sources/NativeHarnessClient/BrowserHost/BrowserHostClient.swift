@@ -2221,6 +2221,7 @@ final class BrowserTab {
             editableFieldReports += 1
         case .failed(let message, _?, let limit):
             openFailure = BrowserTabOpenFailure(message: message, limit: limit)
+            devTools.failPending()
         case .openedTab(_, let newTab?, _):
             openedTabs.insert(newTab)
         case .newWindow(_, let url, _, false):
