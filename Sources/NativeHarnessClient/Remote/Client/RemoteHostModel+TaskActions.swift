@@ -37,15 +37,21 @@ extension RemoteHostModel {
     }
 
     func loadArchivedTasks(reset: Bool = true) async {
-        guard taskActions, !readingArchive else { return }
-        readingArchive = true
-        defer { readingArchive = false }
-        let answer = await response(to: .archivedTasks(cursor: reset ? nil : archiveCursor))
-        if !answer.ok, answer.error?.code == .invalidCursor, !reset {
-            readingArchive = false
-            await loadArchivedTasks()
+        guard taskActions else { return }
+        guard !readingArchive else {
+            if reset { dirtyArchive = true }
             return
         }
+        readingArchive = true
+        defer { readingArchive = false }
+        var reset = reset
+        var answer: RemoteResponse
+        repeat {
+            if dirtyArchive { reset = true }
+            dirtyArchive = false
+            answer = await response(to: .archivedTasks(cursor: reset ? nil : archiveCursor))
+            if !answer.ok, answer.error?.code == .invalidCursor, !reset { dirtyArchive = true }
+        } while dirtyArchive && isConnected
         guard answer.ok else { commandError = Self.message(for: answer.error, host: name); return }
         if reset { archiveProjectNames = [:] }
         let rows = (answer.archivedTasks ?? []).compactMap { archived -> ArchivedSessionRecord? in
@@ -64,6 +70,7 @@ extension RemoteHostModel {
         restoringArchived.insert(record.id)
         defer { restoringArchived.remove(record.id) }
         if await perform(.taskAction(taskID: record.id.uuidString, action: .init(.unarchive))) {
+            archivedTasks?.removeAll { $0.id == record.id }
             await loadArchivedTasks()
         }
     }

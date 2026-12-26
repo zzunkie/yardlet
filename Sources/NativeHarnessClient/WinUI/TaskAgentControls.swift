@@ -7,6 +7,11 @@ import WinUI
 @Observable
 final class TaskAgentControls {
     private var states: [String: HarnessActivityControlState] = [:]
+    private let patience: Duration
+
+    init(patience: Duration = .seconds(10)) {
+        self.patience = patience
+    }
 
     func state(in task: String) -> HarnessActivityControlState {
         states[task] ?? HarnessActivityControlState()
@@ -15,7 +20,13 @@ final class TaskAgentControls {
     func stop(_ key: String, in task: String, _ work: @escaping @MainActor () async throws -> Void) {
         guard begin(key, in: task, \.stopping) else { return }
         Task {
-            do { try await work() } catch { end(key, in: task, \.stopping, error: error) }
+            do {
+                try await work()
+                try? await Task.sleep(for: patience)
+                end(key, in: task, \.stopping, error: nil)
+            } catch {
+                end(key, in: task, \.stopping, error: error)
+            }
         }
     }
 

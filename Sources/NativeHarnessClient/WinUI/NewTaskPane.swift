@@ -8,7 +8,7 @@ import YardletRemote
 @MainActor
 final class NewTaskPane {
     let view = Grid()
-    var onStarted: (() -> Void)?
+    var onStarted: ((SessionRecord.ID) -> Void)?
     var onOpenTask: ((SessionRecord.ID) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
     var onOpenEvent: ((CalendarEvent) -> Void)?
@@ -278,9 +278,10 @@ final class NewTaskPane {
         refreshSettings()
         guard descriptors.isEmpty, !lookedForRuntimes else { return }
         lookedForRuntimes = true
-        Task {
+        Task { [weak self, model] in
             await model.runtimeSelections.findNewest()
-            if !model.runtimeSelections.newTaskDescriptors.isEmpty { show() }
+            guard let self, self.isShown, !model.runtimeSelections.newTaskDescriptors.isEmpty else { return }
+            self.show()
         }
     }
 
@@ -940,7 +941,6 @@ final class NewTaskPane {
             + (begun.workspaceURL.map { " in \(QAEventLog.masked($0.lastPathComponent))" } ?? "")
             + (begun.startsInNewWorktree ? ", in a new worktree" : ""))
         let previousError = model.bootstrapError
-        let existingTasks = Set(model.store.sessions.map(\.id))
         let wantsWorktree = begun.startsChat ? false : selectedProjectID.map { draft.startsInNewWorktree(projectID: $0) } == true
         showControls()
         Task {
@@ -952,6 +952,7 @@ final class NewTaskPane {
             submission.approvedLimit = approval
             submission.takesDraftWorkspace = takesWorkspace()
             submission.windowID = splits.id
+            submission.isStillShown = { [weak self] in self?.isShown == true }
             if let account = await model.newTaskAccount(harness: harness,
                 model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
                 submission.connection = account.connection
@@ -961,9 +962,7 @@ final class NewTaskPane {
             }
             do {
                 let created = try await model.createTask(submission)
-                let unstartedError = created == nil ? splits.focusedSessionID.flatMap { id in
-                    existingTasks.contains(id) ? nil : model.errorBySessionID[id]
-                } : nil
+                let unstartedError = created == nil ? model.errorBySessionID[submission.taskID] : nil
                 let failure = created == nil
                     ? unstartedError ?? (model.bootstrapError != previousError ? model.bootstrapError : nil)
                         ?? L10n.string("The task could not start.")
@@ -971,10 +970,10 @@ final class NewTaskPane {
                 draft.complete(submission, succeeded: created != nil, error: failure)
                 if created != nil {
                     log.write("new task started")
-                    onStarted?()
+                    onStarted?(submission.taskID)
                 } else {
                     log.write("new task failed: \(QAEventLog.masked(failure ?? ""))")
-                    if unstartedError != nil { onStarted?() }
+                    if unstartedError != nil { onStarted?(submission.taskID) }
                 }
             } catch let limit as PlanLimit {
                 draft.hold(submission, at: limit)

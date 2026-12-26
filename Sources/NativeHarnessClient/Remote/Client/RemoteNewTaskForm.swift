@@ -180,15 +180,18 @@ final class RemoteNewTaskForm {
     }
 
     func loadCommands() async {
-        let key = commandKey
-        guard !loadingCommands, commandContext != key else { return }
+        guard !loadingCommands else { return }
         loadingCommands = true
         defer { loadingCommands = false }
-        let reply = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness ?? options?.harness,
-            settings: picks, accountID: accountID, composer: true, readCommands: true))
-        guard key == commandKey, reply.ok else { return }
-        commands = reply.commands ?? []
-        commandContext = key
+        while commandContext != commandKey {
+            let key = commandKey
+            let reply = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness ?? options?.harness,
+                settings: picks, accountID: accountID, composer: true, readCommands: true))
+            guard key == commandKey else { continue }
+            guard reply.ok else { return }
+            commands = reply.commands ?? []
+            commandContext = key
+        }
     }
 
     func start() {

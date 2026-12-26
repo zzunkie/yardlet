@@ -47,7 +47,7 @@ final class TaskFileTabs {
 
     func releaseClosedReaders(in panels: TaskSurfaceNavigationProjection.PanelState) {
         let paths = Set(panels.trailingTabs.compactMap { TaskSurfaceNavigationProjection.filePath(inTab: $0) })
-        readers = readers.filter { paths.contains($0.key) || $0.value.state.isSaving }
+        readers = readers.filter { paths.contains($0.key) || $0.value.state.hasSaves }
     }
 }
 

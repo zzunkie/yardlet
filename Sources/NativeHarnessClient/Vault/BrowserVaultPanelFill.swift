@@ -23,6 +23,7 @@ extension BrowserVaultPanel {
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard let field = await VaultPageScripts.newPasswordField(tab.devTools, suffixes: self.vault.suffixes) else {
+                guard self.tab === tab else { return }
                 return self.vaultSays(L10n.string("This page has no password field to fill."))
             }
             let context = field.context
@@ -56,6 +57,7 @@ extension BrowserVaultPanel {
                     try? await self.vault.deleteMadePassword(item.id, origin: origin, taskID: self.session,
                                                              "The page took nothing: it moved on first or had no password field.")
                 }
+                guard self.tab === tab else { return }
                 return self.vaultSays(L10n.string("This page has no password field to fill."))
             case .unanswered:
                 self.vault.logMadePassword(item, .saved, origin: origin, taskID: self.session,
@@ -262,7 +264,10 @@ extension BrowserVaultPanel {
                                                               username: grant.username, password: grant.password,
                                                               code: grant.code, fields: grant.item.fields,
                                                               secretFields: grant.secretFields, codeOnly: codeOnly)
-            guard filled else { return self.tellNothingFilled(codeOnly: codeOnly, code: grant.code, of: item) }
+            guard filled else {
+                guard self.tab === tab, self.vault.isEnabled else { return }
+                return self.tellNothingFilled(codeOnly: codeOnly, code: grant.code, of: item)
+            }
             self.vault.noteUsed(grant.item.id)
             if !codeOnly, let site = VaultSite.suggestion(for: frame.origin, suffixes: self.vault.suffixes) {
                 self.signInStep = BrowserVaultSignInStep(tab: tab.id, site: site, username: grant.username ?? item.username,
@@ -288,7 +293,8 @@ extension BrowserVaultPanel {
               let site = VaultSite.suggestion(for: address, suffixes: vault.suffixes) else { return }
         Task { @MainActor [weak self] in
             let username = await VaultPageScripts.typedUsername(tab.devTools)
-            self?.vaultDraft = BrowserVaultDraft(sites: [site], username: username)
+            guard let self, self.tab === tab, self.vault.isEnabled else { return }
+            self.vaultDraft = BrowserVaultDraft(sites: [site], username: username)
         }
     }
 }

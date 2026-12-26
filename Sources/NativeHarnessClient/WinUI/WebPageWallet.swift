@@ -11,11 +11,13 @@ final class WebPageWallet {
 
     let view = StackPanel()
     var focusPage: @MainActor () -> Void = {}
+    var holdKeyboard: @MainActor () -> Void = {}
     private let vault: VaultCenter
     private let offers: WindowsWalletOffers
     private let log: QAEventLog
     private var hasKeyboard = false
     private var isNarrow = false
+    private var turn = 0
 
     init(vault: VaultCenter, broker: AgentToolBroker, log: QAEventLog) {
         self.vault = vault
@@ -39,9 +41,15 @@ final class WebPageWallet {
 
     var isOfferingFill: Bool { offers.fillOffer != nil }
 
-    func adopt(_ tab: BrowserTab) { offers.adopt(BrowserWalletPage(tab)) }
+    func adopt(_ tab: BrowserTab) {
+        turn += 1
+        offers.adopt(BrowserWalletPage(tab))
+    }
 
-    func release() { offers.release() }
+    func release() {
+        turn += 1
+        offers.release()
+    }
 
     func pageMoved(to address: String) { offers.pageMoved(to: address) }
 
@@ -53,9 +61,11 @@ final class WebPageWallet {
 
     private func act(_ words: String, _ work: @escaping @MainActor (WindowsWalletOffers) async -> Void) {
         log.write("browser wallet: \(words)")
+        let current = turn
+        holdKeyboard()
         Task {
             await work(offers)
-            focusPage()
+            if current == turn { focusPage() }
         }
     }
 

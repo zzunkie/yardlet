@@ -177,6 +177,7 @@ final class NewTaskDraft {
         var suggestion: NewTaskSuggestionOrigin? = nil
         var titleOverride: String? = nil
         var selectsTask = true
+        var isStillShown: @MainActor @Sendable () -> Bool = { true }
         var windowID: UUID? = nil
         var sentByPerson = false
         var approvedLimit: PlanLimit? = nil

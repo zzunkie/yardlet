@@ -144,6 +144,9 @@ final class ImportConversationPane {
         scroller.height = min(300, max(140, Double(root.size.height) - 420))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 700.0)
         dialog.content = stack
+        dialog.closing.addHandler { [weak self] _, args in
+            if self?.importingID != nil { args?.cancel = true }
+        }
         dialog.closed.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.dialog?.content = nil
@@ -175,7 +178,7 @@ final class ImportConversationPane {
         lookedForRuntimes = true
         Task {
             await model.runtimeSelections.findNewest()
-            if !model.runtimeSelections.connectedDescriptors.isEmpty { show() }
+            if dialog != nil, importingID == nil, !model.runtimeSelections.connectedDescriptors.isEmpty { show() }
         }
     }
 
@@ -348,6 +351,8 @@ final class ImportConversationPane {
     private func load() {
         listGeneration += 1
         let generation = listGeneration
+        isLoadingMore = false
+        loadMoreButton.isEnabled = true
         arrival.startAgain()
         page = ImportableConversationPage(conversations: [])
         showProblem(nil)
@@ -388,9 +393,11 @@ final class ImportConversationPane {
         let connection = account?.connection
         Task {
             defer {
-                isLoadingMore = false
-                loadMoreButton.isEnabled = true
-                if generation == listGeneration { arrival.finish() }
+                if generation == listGeneration {
+                    isLoadingMore = false
+                    loadMoreButton.isEnabled = true
+                    arrival.finish()
+                }
             }
             do {
                 let next = try await model.importableConversations(harness: harness, workspaceURL: folder.url,
