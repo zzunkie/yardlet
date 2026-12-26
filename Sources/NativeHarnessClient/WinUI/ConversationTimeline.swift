@@ -105,6 +105,9 @@ final class ConversationTimeline {
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
     private var news = ConversationNews()
+    var speaks = false
+    var problem: String?
+    private var speech = ConversationSpeech()
     private var dockedPlanTurnID: String?
     var docksPlan = false
 
@@ -274,6 +277,7 @@ final class ConversationTimeline {
             self.conversationID = conversationID
             opensAtEnd = true
             news = ConversationNews()
+            speech = ConversationSpeech()
             chosenTurn = nil
             returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
             planDock.show(nil, of: nil)
@@ -302,6 +306,7 @@ final class ConversationTimeline {
             planDock.show(nil, of: nil)
             marks.show([], hasMore: false)
             latest.isShown = false
+            if let presentation { say(presentation, request: nil) }
             let placeholder = isLoading ? L10n.string("Loading conversation")
                 : placeholder ?? (presentation == nil ? nil : L10n.string("Start a conversation"))
             guard self.placeholder != placeholder || !order.isEmpty else { return }
@@ -651,6 +656,7 @@ final class ConversationTimeline {
         for end in ends { memory(of: rows.turnID(of: end.id)).moving = nil }
         selection.contentChanged()
         dock.show(front, count: asking.reduce(0) { $0 + $1.requests.count })
+        say(presentation, request: front?.request)
         if !ends.isEmpty, let focus {
             try? view.updateLayout()
             focus.restore()
@@ -661,6 +667,14 @@ final class ConversationTimeline {
         if !hold.keep(line), earlierArrived {
             hold.scroll(to: max(0, history.scrollableHeight - belowTop))
         }
+    }
+
+    private func say(_ presentation: ConversationPresentation, request: ConversationRequest?) {
+        guard speaks else { return }
+        let words = speech.words(for: .init(presentation, request: request, notice: problem))
+        guard !words.isEmpty, ScreenReader.isInFront(history) else { return }
+        ScreenReader.say(words.joined(separator: "\n"), from: history, about: .conversation)
+        QAEventLog.shared.write("told the screen reader: \(words.count) in the conversation")
     }
 
     private func firstDrawn(in presentation: ConversationPresentation) -> String? {

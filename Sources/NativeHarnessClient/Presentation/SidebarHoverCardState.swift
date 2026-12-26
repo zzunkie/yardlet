@@ -102,6 +102,15 @@ final class SidebarHoverCardState {
         }
     }
 
+    func rowFocused(_ content: SidebarHoverCardContent, frame: CGRect) {
+        guard suppressedTaskID != content.taskID else { return }
+        closing?.cancel()
+        closing = nil
+        let focused = Card(content: content, rowFrame: frame)
+        hovered = focused
+        show(focused)
+    }
+
     func rowLeft(_ taskID: UUID) {
         if suppressedTaskID == taskID { suppressedTaskID = nil }
         guard hovered?.content.taskID == taskID else { return }

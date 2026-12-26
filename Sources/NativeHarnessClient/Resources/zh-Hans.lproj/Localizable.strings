@@ -1066,6 +1066,7 @@
 "Hide side panel" = "隐藏侧边面板";
 "Show terminal" = "显示终端";
 "Hide terminal" = "隐藏终端";
+"Press %@ to hide the terminal and return to the message." = "按 %@ 可隐藏终端并返回消息输入框。";
 "Review, browser, files and side chat beside the conversation." = "对话旁的审查、浏览器、文件和侧边对话。";
 "A shell in the task's folder below the conversation." = "对话下方位于任务文件夹内的 Shell。";
 "Environment" = "环境";

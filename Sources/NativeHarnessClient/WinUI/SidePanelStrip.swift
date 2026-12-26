@@ -81,7 +81,7 @@ final class SidePanelStrip {
         let words = kind.words
         add = Self.button("\u{E710}", name: words.add)
         end = Self.button(kind.endGlyph, name: words.end)
-        view.height = Self.height
+        view.minHeight = Self.height
         view.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
         view.child = bar
         bar.columnSpacing = Self.spacing

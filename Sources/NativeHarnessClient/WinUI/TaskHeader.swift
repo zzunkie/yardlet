@@ -22,7 +22,7 @@ final class TaskHeader {
     private var drawn: State?
     private var showsHome = false
     var isBelowTabs = false {
-        didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
+        didSet { fitHeight() }
     }
     var isCompact = false {
         didSet {
@@ -35,7 +35,7 @@ final class TaskHeader {
         didSet { title.opacity = isFaded ? Self.fadedOpacity : 1 }
     }
     static let fadedOpacity: Double = 0.7
-    private static let heightBelowTabs: Double = 36
+    static var heightBelowTabs: Double { TextScale.shared.value.height(36, holding: 13, around: 8) }
 
     struct Host: Equatable {
         var name: String
@@ -130,6 +130,11 @@ final class TaskHeader {
             self.fitServers()
         }
         panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitServers() }
+        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
+    }
+
+    private func fitHeight() {
+        view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight
     }
 
     private func add(_ read: @escaping @MainActor (UUID) -> [TaskServerPort]) {

@@ -8,7 +8,7 @@ enum DiscardChangesDialog {
     static func confirms(_ request: GitDiscardRequest, over owner: FrameworkElement) async -> Bool {
         let content = StackPanel()
         content.spacing = 12
-        content.width = 420
+        content.width = ContentDialog.width(420, over: owner.xamlRoot)
         content.children.append(ConversationStyle.text(
             request.workspaceURL.nativePath, size: ConversationStyle.captionSize, tone: .secondary))
         let files = ConversationStyle.text(request.snapshot.changeableFiles.map(\.path).joined(separator: "\n"),

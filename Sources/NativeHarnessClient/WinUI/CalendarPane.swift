@@ -71,17 +71,24 @@ final class CalendarPane {
         }
         rail = CalendarListRail(center: center, doors: .init(
             selectEvent: { window.reveal($0) }, showRuns: showDay, openConnectors: doors.openConnectors))
-        grid = CalendarDaysGrid { choice in
+        let grid = CalendarDaysGrid { choice in
             switch choice {
             case let .event(key): window.selection = window.selection == key ? nil : key
             case let .schedule(id): doors.openSchedule?(id)
             case let .day(day): showDay(day)
             }
         }
+        self.grid = grid
+        let previous = previous
         event = CalendarEventPane(doors: .init(
             respond: { try await center.respond(to: $0, $1) },
             askAgent: { doors.askAgent(CalendarText.handoff($0, account: $1, calendar: window.calendar)) },
-            openLink: doors.openLink, close: { window.selection = nil }))
+            openLink: doors.openLink, close: { isByKeys in
+                let closed = window.selection
+                window.selection = nil
+                guard isByKeys, closed.map(grid.focus) != true else { return }
+                _ = try? previous.focus(.programmatic)
+            }))
         runs = CalendarRunsList(calendar: window.calendar, openSchedule: doors.openSchedule)
         layOut()
         followAccounts()
@@ -148,6 +155,7 @@ final class CalendarPane {
         WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in self?.follow() }
         }
+        TextScale.shared.follow(self) { [weak self] in self?.follow() }
     }
 
     private func fitRail() {
@@ -215,7 +223,8 @@ final class CalendarPane {
             side = .runs(slots, day: range.start, now: calendar.startOfMinute(now))
         }
         let blocks = CalendarBlocks(calendar: calendar, colors: colors, accent: CalendarParts.color(nil),
-                                    selection: window.selection, isDark: isDark, opensSchedules: doors.openSchedule != nil)
+                                    selection: window.selection, isDark: isDark, opensSchedules: doors.openSchedule != nil,
+                                    scale: TextScale.shared.value.ratio(12))
         let isRead = center.shownEvents.keys.contains { $0.contains(range) }
         var grid = blocks.grid(window.days, today: window.today, events: events, slots: slots, now: now)
         grid.isRead = isRead
@@ -288,6 +297,7 @@ struct CalendarBlocks {
     var selection: CalendarEventKey?
     var isDark: Bool
     var opensSchedules: Bool
+    var scale = 1.0
 
     private static let roomForTimes: CGFloat = 34
     private static let roomForTwoLines: CGFloat = 52
@@ -315,7 +325,8 @@ struct CalendarBlocks {
                 CalendarText.hour(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today, calendar: calendar)
             },
             rows: CalendarAllDay.rows(allDay, runs: runs), firstHour: CalendarHours.first(of: events, calendar: calendar),
-            now: shown.contains(where: \.isToday) ? CalendarHours.hour(of: now, on: today, calendar: calendar) : nil)
+            now: shown.contains(where: \.isToday) ? CalendarHours.hour(of: now, on: today, calendar: calendar) : nil,
+            scale: scale)
     }
 
     private func color(_ event: CalendarEvent) -> ThemeRGB { colors[event.id.calendar] ?? accent }

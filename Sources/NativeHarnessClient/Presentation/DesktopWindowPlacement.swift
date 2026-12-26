@@ -69,6 +69,13 @@ struct DesktopWindowPlacement: Codable, Equatable {
     }
 }
 
+enum DesktopDialogWidth {
+    static func fitting(_ width: Double, windowWidth: Double) -> Double {
+        guard windowWidth.isFinite, windowWidth > 0 else { return width }
+        return min(width, max(280, windowWidth - 96))
+    }
+}
+
 enum DesktopSidebarWidth {
     static let minimum: Double = 240
     static let maximum: Double = 520

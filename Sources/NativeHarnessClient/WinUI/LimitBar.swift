@@ -46,6 +46,7 @@ enum LimitBar {
         let block = TextBlock()
         block.fontFamily = FontFamily(WindowsCodeFont.standardFamilies)
         block.fontSize = size
+        block.isTextScaleFactorEnabled = false
         block.lineHeight = height
         block.lineStackingStrategy = .blockLineHeight
         block.foreground = color.brush

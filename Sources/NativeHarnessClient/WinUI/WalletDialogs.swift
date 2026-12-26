@@ -63,7 +63,7 @@ final class WalletDialogFrame {
         scroller.maxHeight = max(220, Double(root.size.height) - 300)
         scroller.content = fields
         let content = ConnectorSetupParts.column(spacing: 12, [scroller, deleting, problem])
-        content.width = Self.width
+        content.width = ContentDialog.width(Self.width, over: root)
         _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
         dialog.title = title
         dialog.content = content

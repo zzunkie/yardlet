@@ -27,7 +27,7 @@ final class NewProjectDialog {
             _ = try? field.focus(.programmatic)
         }
         let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
-        content.width = ProjectFolderList.width
+        content.width = ContentDialog.width(ProjectFolderList.width, over: owner.xamlRoot)
         folders.onChange = { [weak self] in self?.change($0) }
         draw()
 

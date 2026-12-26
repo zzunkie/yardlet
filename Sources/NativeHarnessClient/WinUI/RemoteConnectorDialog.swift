@@ -79,7 +79,7 @@ final class RemoteConnectorDialog {
             try? Grid.setRow(part, Int32(row))
             stage.children.append(part)
         }
-        stage.width = Self.width
+        stage.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         stage.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .escape, self.goBack() else { return }
             args.handled = true

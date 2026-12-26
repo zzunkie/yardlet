@@ -136,7 +136,13 @@ enum ComposerParts {
         if chevron { row.children.append(glyph(Glyph.chevronDown, size: 8, color: tint)) }
         button.content = row
         try? AutomationProperties.setName(button, name ?? title)
+        showValue([title, detail].compactMap(\.self).joined(separator: ", "), of: button)
         return button
+    }
+
+    static func showValue(_ value: String, of control: Button) {
+        let name = (try? AutomationProperties.getName(control)) ?? ""
+        try? AutomationProperties.setItemStatus(control, value.isEmpty || name.contains(value) ? "" : value)
     }
 
     static func iconButton(_ code: String, name: String, size: Double = 12, foreground: ThemeColor,
@@ -496,6 +502,7 @@ final class ComposerCard {
         guard let next else { return }
         limitEnd = limit?.resetsAt.map(hideLimit)
         limitWords.text = next.words
+        say(next.words)
         let sendAnyway = ConversationStyle.grayButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
         guard next.offersAccount else { return limitButtons.fill([sendAnyway]) }
         limitButtons.fill([ConversationStyle.grayButton(L10n.string("Switch account")) { [weak self] in
@@ -512,13 +519,19 @@ final class ComposerCard {
     }
 
     func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil, reportPublicly: (@MainActor () -> Void)? = nil) {
-        let text = text ?? ""
+        let text = text ?? "", isNew = text != notice.text
         notice.text = text
         self.report = report
         self.reportPublicly = reportPublicly
         reportButton.visibility = report == nil ? .collapsed : .visible
         publicReportButton.visibility = reportPublicly == nil ? .collapsed : .visible
         noticePanel.visibility = text.isEmpty ? .collapsed : .visible
+        if isNew { say(text) }
+    }
+
+    private func say(_ words: String) {
+        guard field.focusState != .unfocused || heldControl != nil, ScreenReader.isInFront(field) else { return }
+        ScreenReader.say(words, from: field, about: .conversation)
     }
 
     func placed(top: Double = 6, bottom: Double = 16) -> FrameworkElement {

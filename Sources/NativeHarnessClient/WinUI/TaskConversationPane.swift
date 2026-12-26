@@ -127,6 +127,7 @@ final class TaskConversationPane {
 
     private func connectTimeline() {
         timeline.docksPlan = true
+        timeline.speaks = true
         timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.stillAsks = { [model] id, byRequest in
@@ -247,6 +248,7 @@ final class TaskConversationPane {
         }
         errorCard.show(error, notices: notices)
         providerLines.show(notices)
+        timeline.problem = error?.message
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
         timeline.threadID = session?.providerSessionID

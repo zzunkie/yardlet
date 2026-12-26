@@ -44,7 +44,7 @@ final class AddAccountDialog {
         self.onAdded = onAdded
         let content = StackPanel()
         content.spacing = 18
-        content.width = Self.width
+        content.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         try? AutomationProperties.setName(choices.view, L10n.string("Harness"))
         content.children.append(choices.view)
         provider.header = L10n.string("Model provider")

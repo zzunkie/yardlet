@@ -21,7 +21,7 @@ final class CodexReviewDialog {
     func show(in owner: FrameworkElement, finish: @escaping @MainActor (CodexReviewTarget?) -> Void) {
         let content = StackPanel()
         content.spacing = 8
-        content.width = Self.width
+        content.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         let uncommitted = choice(L10n.string("Uncommitted changes"), usesBranch: false)
         uncommitted.isChecked = true
         content.children.append(uncommitted)

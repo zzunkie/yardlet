@@ -153,7 +153,8 @@ final class CalendarListRail {
             }
         case let .schedules(isOn):
             let gray = WindowsTheme.secondaryText.brush
-            return toggle(L10n.string("Scheduled runs"), color: gray, isOn: isOn, showsClock: true) { [center] in
+            return toggle(L10n.string("Scheduled runs"), color: gray, check: CalendarParts.quietCheck, isOn: isOn,
+                          showsClock: true) { [center] in
                 center.setShowsSchedules(!center.showsSchedules)
             }
         case let .failure(message):
@@ -210,8 +211,8 @@ final class CalendarListRail {
         return row
     }
 
-    private func toggle(_ title: String, color: SolidColorBrush, isOn: Bool, showsClock: Bool = false,
-                        action: @escaping @MainActor () -> Void) -> Button {
+    private func toggle(_ title: String, color: SolidColorBrush, check: ThemeColor = ComposerParts.white, isOn: Bool,
+                        showsClock: Bool = false, action: @escaping @MainActor () -> Void) -> Button {
         let button = CalendarParts.rowButton(name: title, status: L10n.string(isOn ? "Shown" : "Hidden"), action: action)
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.auto, SidebarStyle.star])
@@ -220,7 +221,7 @@ final class CalendarListRail {
                                      color: WindowsTheme.secondaryText)
         if isOn { box.foreground = color }
         mark.children.append(box)
-        if isOn { mark.children.append(SidebarStyle.glyph(CalendarParts.Glyph.check, size: 9, color: ComposerParts.white)) }
+        if isOn { mark.children.append(SidebarStyle.glyph(CalendarParts.Glyph.check, size: 9, color: check)) }
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .center
         row.children.append(mark)

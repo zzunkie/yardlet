@@ -23,7 +23,7 @@ final class PasswordRecoveryKeyDialog {
             SettingsGroup.text(export.summary),
             copied
         ])
-        content.width = Self.width
+        content.width = ContentDialog.width(Self.width, over: root)
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Copy")
         dialog.closeButtonText = L10n.string("Done")
@@ -87,7 +87,7 @@ final class PasswordBackupKeyDialog {
             AccountDialogs.words(L10n.string("Enter the recovery key Yardlet showed when it made this backup.")),
             key, problem, ring
         ])
-        content.width = PasswordRecoveryKeyDialog.width
+        content.width = ContentDialog.width(PasswordRecoveryKeyDialog.width, over: view.xamlRoot)
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Import")
         dialog.closeButtonText = L10n.string("Cancel")

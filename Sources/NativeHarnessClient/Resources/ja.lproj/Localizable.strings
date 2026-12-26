@@ -1066,6 +1066,7 @@
 "Hide side panel" = "サイドパネルを非表示";
 "Show terminal" = "ターミナルを表示";
 "Hide terminal" = "ターミナルを非表示";
+"Press %@ to hide the terminal and return to the message." = "%@ を押すとターミナルを隠してメッセージ欄に戻ります。";
 "Review, browser, files and side chat beside the conversation." = "会話の横にレビュー、ブラウザ、ファイル、サイドチャットを表示します。";
 "A shell in the task's folder below the conversation." = "会話の下にあるタスクフォルダ内のシェルです。";
 "Environment" = "環境";

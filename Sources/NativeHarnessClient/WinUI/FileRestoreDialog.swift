@@ -51,7 +51,7 @@ final class FileRestoreDialog {
     func show(in owner: FrameworkElement) {
         let content = StackPanel()
         content.spacing = 12
-        content.width = Self.width
+        content.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         picker.header = L10n.string("Conversation checkpoint")
         picker.horizontalAlignment = .stretch
         picker.selectionChanged.addHandler { [weak self] _, _ in self?.chosen() }

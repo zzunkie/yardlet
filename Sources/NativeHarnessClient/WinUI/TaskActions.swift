@@ -673,7 +673,7 @@ final class TaskActions {
         let folders = ProjectFolderList()
         editedFolders = folders
         let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
-        content.width = ProjectFolderList.width
+        content.width = ContentDialog.width(ProjectFolderList.width, over: host()?.xamlRoot)
         if let instructions = model.yardletInstructions {
             content.children.append(ProjectInstructions.section(instructions, for: id))
         }
