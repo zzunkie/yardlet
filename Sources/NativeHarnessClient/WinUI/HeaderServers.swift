@@ -85,7 +85,7 @@ final class HeaderServers {
             return
         }
         let found = withObservationTracking {
-            read(task)
+            ShownPreferences.shared.showsTaskServers ? read(task) : []
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.reads == current else { return }

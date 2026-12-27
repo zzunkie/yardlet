@@ -287,13 +287,20 @@ struct WindowsShortcutTable: Equatable, Sendable {
     static let standard = Self()
 
     let overrides: [String: String]
+    private let holders: [WindowsKeyChord: WindowsShortcut]
     private let commands: [WindowsKeyChord: [WindowsShortcut]]
 
     init(overrides: [String: String] = [:]) {
         self.overrides = overrides
+        var holders: [WindowsKeyChord: WindowsShortcut] = [:]
+        for command in WindowsShortcut.all {
+            guard let chord = overrides[command.id].flatMap(WindowsKeyChord.init(notation:)), holders[chord] == nil else { continue }
+            holders[chord] = command
+        }
+        self.holders = holders
         var commands: [WindowsKeyChord: [WindowsShortcut]] = [:]
         for command in WindowsShortcut.all {
-            for chord in Self.chords(for: command, overrides: overrides, send: .return) {
+            for chord in Self.chords(for: command, overrides: overrides, holders: holders, send: .return) {
                 commands[chord, default: []].append(command)
             }
         }
@@ -301,15 +308,20 @@ struct WindowsShortcutTable: Equatable, Sendable {
     }
 
     private static func chords(for command: WindowsShortcut, overrides: [String: String],
-                               send: SendShortcut) -> [WindowsKeyChord] {
-        guard let notation = overrides[command.id] else { return command.defaults(send: send) }
-        return [WindowsKeyChord(notation: notation)].compactMap(\.self)
+                               holders: [WindowsKeyChord: WindowsShortcut], send: SendShortcut) -> [WindowsKeyChord] {
+        let defaults = command.defaults(send: send)
+        let chords = overrides[command.id].map { [WindowsKeyChord(notation: $0)].compactMap(\.self) } ?? defaults
+        guard !holders.isEmpty, command.scope != .composer || overrides[command.id] != nil else { return chords }
+        return chords.filter { chord in
+            guard let holder = holders[chord], holder != command else { return true }
+            return defaults.contains(chord) && holder.defaults(send: send).contains(chord)
+        }
     }
 
     func isCustomized(_ command: WindowsShortcut) -> Bool { overrides[command.id] != nil }
 
     func chords(for command: WindowsShortcut, send: SendShortcut = .return) -> [WindowsKeyChord] {
-        Self.chords(for: command, overrides: overrides, send: send)
+        Self.chords(for: command, overrides: overrides, holders: holders, send: send)
     }
 
     func commands(for chord: WindowsKeyChord, in scope: WindowsShortcut.Scope) -> [WindowsShortcut] {

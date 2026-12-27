@@ -827,6 +827,7 @@ final class TaskSidePanel {
     private func launcher() -> SidePanelLauncherPane {
         SidePanelLauncherPane(read: { [weak self] in
             guard let self else { return .init() }
+            _ = ShownPreferences.shared.suggestsPages
             let workspace = self.browserWorkspace
             let pages = workspace.map {
                 TaskSidePanelTabs.visitedPageTabs($0.browserTabs, icons: $0.browserClient?.addressHistory,

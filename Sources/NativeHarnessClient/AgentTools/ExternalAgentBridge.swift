@@ -188,6 +188,7 @@ final class ExternalAgentBridge {
 
     private func close() {
         generation += 1
+        problem = nil
         token = nil
         callerIDs = [:]
         listener?.stop()

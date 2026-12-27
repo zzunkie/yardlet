@@ -35,6 +35,7 @@ final class ConnectorAddDialog {
     private var pressedRow: String?
     private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
     private var registry: ConnectorRegistryList?
+    private var claudeSwitch: ToggleSwitch?
 
     private static let customID = "custom"
     private static let width = 540.0
@@ -90,6 +91,11 @@ final class ConnectorAddDialog {
         default:
             showDirectory()
             registry.start(query: query)
+        }
+        ShownPreferences.shared.follow({ _ = $0.usesClaudeAIConnectors }) { [weak self] in
+            let isOn = ClaudeAIConnectorPreference.isEnabled()
+            if let toggle = self?.claudeSwitch, toggle.isOn != isOn { toggle.isOn = isOn }
+            return self != nil
         }
         log.write("connector add: shown")
         Task {
@@ -378,8 +384,9 @@ final class ConnectorAddDialog {
         let name = L10n.string("Use claude.ai account connectors")
         let toggle = SettingsGroup.toggle(named: name)
         toggle.isOn = ClaudeAIConnectorPreference.isEnabled()
+        claudeSwitch = toggle
         toggle.toggled.addHandler { sender, _ in
-            guard let toggle = sender as? ToggleSwitch else { return }
+            guard let toggle = sender as? ToggleSwitch, toggle.isOn != ClaudeAIConnectorPreference.isEnabled() else { return }
             UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
         }
         let card = ConnectorSetupParts.card([

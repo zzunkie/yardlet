@@ -43,8 +43,9 @@ enum BrowserPanelCommand: Equatable {
         return press.key == VK_BROWSER_BACK ? .back : press.key == VK_BROWSER_FORWARD ? .forward : nil
     }
 
-    static func staysInPage(_ press: TerminalKeys.Press) -> Bool {
+    static func staysInPage(_ press: TerminalKeys.Press, table: WindowsShortcutTable = .standard) -> Bool {
         press.control && !press.shift && !press.alt && press.key == letter("B")
+            && !table.commands(for: WindowsKeyChord(press), in: .window).contains(where: table.isCustomized)
     }
 
     static func isModifier(_ press: TerminalKeys.Press) -> Bool {

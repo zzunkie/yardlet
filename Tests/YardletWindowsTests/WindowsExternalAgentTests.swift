@@ -98,6 +98,17 @@ final class WindowsExternalAgentTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folderPath))
     }
 
+    func testTurningOffForgetsWhyItCouldNotStart() {
+        struct Refused: Error {}
+        let bridge = ExternalAgentBridge(environment: ExternalAgentBridge.Environment(
+            directory: folder, defaults: UserDefaults(suiteName: "WindowsExternalAgentTests-\(Foundation.UUID().uuidString)")!,
+            listen: { _, _ in throw Refused() }))
+        bridge.setOn(true)
+        XCTAssertNotNil(bridge.problem)
+        bridge.setOn(false)
+        XCTAssertNil(bridge.problem)
+    }
+
     func testTheFolderAndItsFilesNameTheUserAlone() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try giveToThisUser(folderPath)

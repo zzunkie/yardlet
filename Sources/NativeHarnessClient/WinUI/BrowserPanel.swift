@@ -837,6 +837,12 @@ extension BrowserPanel {
         WindowsShortcutPreferences.follow { [weak self] in
             guard let self else { return false }
             self.strip?.describeAdd(WindowsShortcut.browserNew.named(L10n.string("New Tab")))
+            self.drawZoom()
+            return true
+        }
+        ShownPreferences.shared.follow({ _ = $0.suggestsPages }) { [weak self] in
+            guard let self, !self.isStopped else { return false }
+            self.draw()
             return true
         }
         back.click.addHandler { [weak self] _, _ in self?.navigate(.back) }

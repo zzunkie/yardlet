@@ -176,6 +176,17 @@ final class HarnessAccountSettings {
     }
 
     private var followsLiveUpdates = false
+    private var isLooking = false
+
+    func windowBecameActive() {
+        guard isShown, host == nil, !isLooking else { return }
+        isLooking = true
+        Task {
+            await runtimeSelections.findNewest()
+            await connections.checkNotSignedIn(runtimeSelections: runtimeSelections)
+            isLooking = false
+        }
+    }
 
     private func disappear() {
         isShown = false

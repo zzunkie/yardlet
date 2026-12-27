@@ -351,7 +351,7 @@ extension YardletSetting {
         keywords: "browser control, web, browser tools")
 
 #if os(Windows)
-    private static let shareTerminalDetail = "Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message."
+    private static let shareTerminalDetail = "Agents can read a task's terminal tabs but can't type in them."
 #else
     private static let shareTerminalDetail = "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message."
 #endif
@@ -377,8 +377,7 @@ extension YardletSetting {
             guard let vault = context.vault, vault.isAllowedBuild else {
                 return HostWords.keyHidingFixed
             }
-            await vault.setHidesCredentials(hides)
-            return nil
+            return await vault.setHidesCredentials(hides)
         }),
         asksEveryTime: true,
         keywords: "secrets, API key, token, privacy, redact, mask")

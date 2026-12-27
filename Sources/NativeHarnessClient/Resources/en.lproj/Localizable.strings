@@ -1032,7 +1032,8 @@
 "Right" = "Right";
 "A shell in the task's folder in the side panel." = "A shell in the task's folder in the side panel.";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message.";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message.";
+"Agents can read a task's terminal tabs but can't type in them." = "Agents can read a task's terminal tabs but can't type in them.";
+"%@ attaches a terminal selection to your message." = "%@ attaches a terminal selection to your message.";
 "Attach Selection to Message" = "Attach Selection to Message";
 "Paste" = "Paste";
 "Terminal (%@):" = "Terminal (%@):";
@@ -1374,6 +1375,7 @@
 "Hide keys and tokens" = "Hide keys and tokens";
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history.";
 "turn off hiding keys and tokens from agents" = "turn off hiding keys and tokens from agents";
+"Keys and tokens stay hidden, because you didn't confirm the change." = "Keys and tokens stay hidden, because you didn't confirm the change.";
 "Always on in a build that is not team-signed." = "Always on in a build that is not team-signed.";
 "Always on until Windows Hello is set up." = "Always on until Windows Hello is set up.";
 

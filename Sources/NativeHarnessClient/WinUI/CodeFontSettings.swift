@@ -36,10 +36,15 @@ final class CodeFontSettings {
         view = group.view
         draw()
         CodeFont.shared.follow(self) { [weak self] in self?.draw() }
+        readFamilies()
+    }
+
+    func readFamilies() {
         Task { [weak self] in
             let families = await Task.detached { WindowsCodeFont.installedFamilies() }.value
-            self?.families = families
-            self?.draw()
+            guard let self, families != self.families else { return }
+            self.families = families
+            self.draw()
         }
     }
 

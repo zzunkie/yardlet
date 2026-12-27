@@ -1027,7 +1027,8 @@
 "Right" = "右侧";
 "A shell in the task's folder in the side panel." = "侧边面板中位于任务文件夹内的 Shell。";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "代理可以读取任务的终端标签页，但无法在其中输入。按 ⌘⇧L 可将终端所选内容附加到消息中。";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "代理可以读取任务的终端标签页，但无法在其中输入。按 Ctrl+Shift+L 可将终端所选内容附加到消息中。";
+"Agents can read a task's terminal tabs but can't type in them." = "代理可以读取任务的终端标签页，但无法在其中输入。";
+"%@ attaches a terminal selection to your message." = "按 %@ 可将终端所选内容附加到消息中。";
 "Attach Selection to Message" = "将所选内容附加到消息";
 "Paste" = "粘贴";
 "Terminal (%@):" = "终端（%@）：";
@@ -1325,6 +1326,7 @@
 "Hide keys and tokens" = "隐藏密钥和令牌";
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "在代理读取的内容中隐藏类似 API 密钥、令牌或私钥的值。关闭后，这些值也会保留在任务历史记录中。";
 "turn off hiding keys and tokens from agents" = "关闭对代理隐藏密钥和令牌";
+"Keys and tokens stay hidden, because you didn't confirm the change." = "由于未确认此更改，密钥和令牌仍保持隐藏。";
 "Always on in a build that is not team-signed." = "在未经团队签名的构建版本中始终开启。";
 "Always on until Windows Hello is set up." = "在设置 Windows Hello 之前始终开启。";
 "Web content" = "网页内容";

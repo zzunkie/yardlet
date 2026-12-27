@@ -176,6 +176,7 @@ enum WindowsTheme {
                                      (composerFocusHalo, light.accent.with(alpha: 0.07), dark.accent.with(alpha: 0.11)),
                                      (dropFill, light.accent.with(alpha: 0.12), dark.accent.with(alpha: 0.12)),
                                      (dropBorder, light.accent.with(alpha: 0.6), dark.accent.with(alpha: 0.6)),
+                                     (TerminalColors.selection, light.accent.with(alpha: 0.22), dark.accent.with(alpha: 0.30)),
                                      (accentSoftFill, light.accent.with(alpha: 0.08), dark.accent.with(alpha: 0.12)),
                                      (accentSoftBorder, light.accent.with(alpha: 0.22), dark.accent.with(alpha: 0.22)),
                                      (elevated, light[.elevated], dark[.elevated]), (input, light[.input], dark[.input]),
@@ -263,9 +264,12 @@ enum WindowsTheme {
             open.dialog = sender
             openDialogs.append(open)
             request(sender)
+            open.scale = DialogScale(sender)
         }
         dialog.closed.addHandler { _, _ in
             open.dialog = nil
+            open.scale?.end()
+            open.scale = nil
             openDialogs.removeAll { $0 === open }
         }
     }
@@ -330,6 +334,7 @@ private final class RequestedRoot {
 @MainActor
 private final class OpenDialog {
     var dialog: ContentDialog?
+    var scale: DialogScale?
 }
 
 @MainActor

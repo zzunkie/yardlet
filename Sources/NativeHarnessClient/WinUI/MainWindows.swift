@@ -62,6 +62,10 @@ final class MainWindows {
             ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
         }
         model.resourceMonitor.mayRest = { [weak self] in self?.mayRestReadings ?? false }
+        ShownPreferences.shared.follow({ _ = $0.showsTaskServers }) { [weak model] in
+            model?.resourceMonitor.lookNow()
+            return model != nil
+        }
         model.splitWindows.openSaved()
         for splits in model.splitWindows.stores.reversed() { add(splits) }
         Task {

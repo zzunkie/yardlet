@@ -135,7 +135,7 @@ final class RailFeed: RailSource {
             entries: entries, codexPlan: codex?.thread?.turns.last(where: { $0.plan != nil })?.plan,
             pullRequest: model.pullRequests.pullRequest(for: id),
             pullRequestState: model.pullRequestDetails.state(for: id), autoFix: model.pullRequestDetails.autoFix.record(for: id),
-            autoFixPrompt: .current(),
+            autoFixPrompt: ShownPreferences.shared.autoFixPrompt,
             codexChanges: codex.map { codexChanges.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
             codexState: codex, antigravitySubagents: subagents,
             generatedFiles: model.generatedFilesBySessionID[id] ?? [],
