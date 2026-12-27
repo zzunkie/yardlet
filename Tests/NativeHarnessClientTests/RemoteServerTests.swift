@@ -1190,6 +1190,8 @@ final class RemoteServerTests: XCTestCase {
             XCTAssertEqual(forSession.error?.reason, refusal)
             for (index, command) in [RemoteRequest.actOnSuggestion(taskID: "A", suggestionID: "S", action: .start,
                                                                    start: RemoteSuggestionStart(settings: bypass, confirmed: true)),
+                                     .actOnSuggestion(taskID: "A", suggestionID: "S", action: .start),
+                                     .actOnSuggestion(taskID: "A", suggestionID: "S", action: .here),
                                      .chooseAnswer(taskID: "A", requestID: "toolu_1", choice: "1"),
                                      .runScheduledTask(scheduleID: "S1"),
                                      .setScheduledTaskEnabled(scheduleID: "S1", enabled: true)].enumerated() {
@@ -1202,12 +1204,16 @@ final class RemoteServerTests: XCTestCase {
         let commands = await harness.bridge.commands
         XCTAssertEqual(commands, [
             .actOnSuggestion(taskID: "A", suggestionID: "S", action: .start, start: RemoteSuggestionStart(settings: bypass)),
+            .actOnSuggestion(taskID: "A", suggestionID: "S", action: .start, start: RemoteSuggestionStart()),
+            .actOnSuggestion(taskID: "A", suggestionID: "S", action: .here),
             .chooseAnswer(taskID: "A", requestID: "toolu_1", choice: "1"),
             .runScheduledTask(scheduleID: "S1"),
             .setScheduledTaskEnabled(scheduleID: "S1", enabled: true),
             .answerApproval(taskID: "A", requestID: "toolu_1", answer: .allowForSession),
             .actOnSuggestion(taskID: "A", suggestionID: "S", action: .start,
                              start: RemoteSuggestionStart(settings: bypass, confirmed: true)),
+            .actOnSuggestion(taskID: "A", suggestionID: "S", action: .start, start: RemoteSuggestionStart(confirmed: true)),
+            .actOnSuggestion(taskID: "A", suggestionID: "S", action: .here),
             .chooseAnswer(taskID: "A", requestID: "toolu_1", choice: "1", mayElevate: true),
             .runScheduledTask(scheduleID: "S1", mayElevate: true),
             .setScheduledTaskEnabled(scheduleID: "S1", enabled: true, mayElevate: true)

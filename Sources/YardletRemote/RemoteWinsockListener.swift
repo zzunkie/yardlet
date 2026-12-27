@@ -307,7 +307,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
                 continue
             }
             _ = Self.setOption(socket, IPPROTO_TCP.rawValue, TCP_NODELAY, 1)
-            let waiting = channels.filter(\.isHandshaking).map { (id: ObjectIdentifier($0), host: $0.host, since: $0.acceptedAt) }
+            let waiting = channels.filter { $0.isHandshaking && !$0.isClosing }.map { (id: ObjectIdentifier($0), host: $0.host, since: $0.acceptedAt) }
             let displaced = Set(RemoteHandshakeAdmission.displaced(waiting: waiting, host: host))
             for channel in channels where displaced.contains(ObjectIdentifier(channel)) { channel.drop() }
             channels.append(RemoteWinsockChannel(socket: socket, host: host, path: RemoteAddressSelection.path(ofPeer: host),

@@ -448,6 +448,7 @@ public actor RemoteServer {
         var commitment: Data
         var macNonce: Data
         var request: RemoteLinkRequest?
+        var isAllowed = false
     }
 
     let configuration: Configuration
@@ -816,13 +817,14 @@ public actor RemoteServer {
 
     @discardableResult
     public func answerLink(_ requestID: String, approve: Bool) async -> Bool {
-        guard let pending = link, let request = pending.request, request.id == requestID else { return false }
+        guard let pending = link, let request = pending.request, request.id == requestID, !pending.isAllowed else { return false }
         if approve {
             guard connections[pending.connection] != nil else {
                 link = nil
                 publishStatus()
                 return false
             }
+            link?.isAllowed = true
             let device: RemoteDevice
             do {
                 device = try await registerDevice(name: request.name, publicKey: pending.key, platform: request.platform,
@@ -1239,6 +1241,7 @@ public actor RemoteServer {
         spentPairing = nil
         registeringPairing = nil
         pairedDeviceID = nil
+        ensureSweeper()
         publishStatus()
         return ticket
     }
@@ -1476,7 +1479,7 @@ public actor RemoteServer {
             }
         case let .actOnSuggestion(taskID, suggestionID, action, start):
             let mayElevate = self.mayElevate(on: id)
-            let checked = start.map { start in
+            let checked = (start ?? (action == .start ? RemoteSuggestionStart(confirmed: true) : nil)).map { start in
                 var checked = start
                 checked.confirmed = start.confirmed && mayElevate
                 return checked
@@ -1780,7 +1783,7 @@ public actor RemoteServer {
                 switch result {
                 case let .success(index):
                     var response = RemoteResponse(re: envelope.id)
-                    response.workspaceRoot = scope.folder.path(percentEncoded: false)
+                    response.workspaceRoot = PathRules.current.path(of: scope.folder)
                     response.filePaths = index.paths
                     response.filesLimited = index.isLimited
                     respond(response, to: id)
@@ -1795,7 +1798,7 @@ public actor RemoteServer {
                 switch result {
                 case let .success(index):
                     var response = RemoteResponse(re: envelope.id)
-                    response.workspaceRoot = scope.folder.path(percentEncoded: false)
+                    response.workspaceRoot = PathRules.current.path(of: scope.folder)
                     response.filePaths = index.paths
                     response.filesLimited = index.isLimited
                     respond(response, to: id)
@@ -2841,7 +2844,7 @@ public actor RemoteServer {
         if pairing != nil, livePairing == nil { pairing = nil }
         if let spent = spentPairing, spent.expiresAt <= now() { spentPairing = nil }
         uploads.sweep(now: time)
-        if let request = link?.request, request.expiresAt <= now() {
+        if let link, !link.isAllowed, let request = link.request, request.expiresAt <= now() {
             resolveLink(request.id, approve: false, code: .idle)
         }
         publishStatus()

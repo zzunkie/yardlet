@@ -1355,7 +1355,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         await refreshGeneratedFiles(of: session, in: model)
         return .success(outputs(of: session, in: model).map { output in
-            RemoteOutput(path: output.url.path(percentEncoded: false), name: output.name,
+            RemoteOutput(path: PathRules.current.path(of: output.url), name: output.name,
                          writtenAt: output.writtenAt.map(RemoteJSON.milliseconds))
         })
     }
