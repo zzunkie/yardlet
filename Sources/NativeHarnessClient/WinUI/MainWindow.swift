@@ -319,7 +319,10 @@ final class MainWindow {
             self.activity.note(isActive: args?.windowActivationState != .deactivated)
             if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
-            if args?.windowActivationState != .deactivated { self.settings?.windowBecameActive() }
+            if args?.windowActivationState != .deactivated {
+                self.settings?.windowBecameActive()
+                self.notices.windowCameForward()
+            }
         }
         QABackground.open(window)
         placement.finishOpening()
@@ -1521,6 +1524,7 @@ final class MainWindow {
         if isSeen, isInTray { cameForward() }
         if isSeen { model.resourceMonitor.lookNow() }
         pauseUnseen()
+        if isSeen { WindowsSight.shared.lookSoon() }
     }
 
     private func pauseUnseen() {
@@ -1587,6 +1591,7 @@ final class MainWindow {
         guard !isEnded else { return }
         isEnded = true
         tabsGeneration += 1
+        WindowsSight.shared.forget(windowHandle)
         model.setShowsTasks(false, inWindow: windowID)
         actions.hoverCard?.dismiss()
         WindowsDialogThread.cancel(over: windowHandle)
@@ -1627,7 +1632,7 @@ final class MainWindow {
     }
 
     func cameForward() {
-        if shown == .task, let id = surface.sessionID, !model.isSessionVisible(id) {
+        if isInTray, shown == .task, let id = surface.sessionID, !model.isSessionVisible(id) {
             Task { @MainActor [weak self] in
                 guard let self, self.shown == .task, self.surface.sessionID == id,
                       self.splits.focusedSessionID == id else { return }

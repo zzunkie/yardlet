@@ -37,6 +37,8 @@ enum WindowsLinkForwarding {
     static let windowClass = "YardletLinkWindow"
     static let copyDataKind: ULONG_PTR = 0x594C_4E4B
     static let openKind: ULONG_PTR = 0x594C_4F50
+    static let clickKind: ULONG_PTR = 0x594C_434C
+    private static let longest = 64 * 1024
 
     static func isListening(key: String) -> Bool { window(key: key) != nil }
 
@@ -48,15 +50,27 @@ enum WindowsLinkForwarding {
         }
     }
 
-    static func forward(_ link: URL?, key: String) -> Bool {
+    static func click(_ argument: String) -> SystemNotificationResponse? {
+        SystemNotificationResponse(argument: argument).map { SystemNotificationResponse(target: $0.target, action: .open) }
+    }
+
+    static func words(of data: COPYDATASTRUCT) -> String? {
+        guard let bytes = data.lpData, data.cbData > 0, data.cbData <= longest, data.cbData % 2 == 0 else { return nil }
+        var words = [UInt16](repeating: 0, count: Int(data.cbData) / 2)
+        words.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(start: bytes, count: Int(data.cbData))) }
+        return String(decoding: words, as: UTF16.self)
+    }
+
+    static func forward(_ link: URL?, click: String? = nil, key: String) -> Bool {
         guard let target = window(key: key) else { return false }
         var processID: DWORD = 0
         GetWindowThreadProcessId(target, &processID)
         if processID != 0 { _ = AllowSetForegroundWindow(processID) }
-        var words = Array((link?.absoluteString ?? YardletProduct.name).utf16)
+        let click = link == nil ? click.flatMap { Self.click($0) == nil ? nil : $0 } : nil
+        var words = Array((link?.absoluteString ?? click ?? YardletProduct.name).utf16)
         let result = words.withUnsafeMutableBytes { bytes -> LRESULT in
             var data = COPYDATASTRUCT()
-            data.dwData = link == nil ? openKind : copyDataKind
+            data.dwData = link != nil ? copyDataKind : click != nil ? clickKind : openKind
             data.cbData = DWORD(bytes.count)
             data.lpData = bytes.baseAddress
             var reply: DWORD_PTR = 0
@@ -75,12 +89,15 @@ final class WindowsLinkReceiver {
     fileprivate static var current: WindowsLinkReceiver?
     private let open: @MainActor () -> Void
     private let receive: @MainActor (URL) -> Void
+    private let clicked: @MainActor (SystemNotificationResponse) -> Void
     private var window: HWND?
 
     init(key: String = WindowsSingleCopy.dataKey, open: @escaping @MainActor () -> Void,
-         receive: @escaping @MainActor (URL) -> Void) {
+         receive: @escaping @MainActor (URL) -> Void,
+         clicked: @escaping @MainActor (SystemNotificationResponse) -> Void = { _ in }) {
         self.open = open
         self.receive = receive
+        self.clicked = clicked
         Self.current = self
         window = Self.makeWindow(title: WindowsLinkForwarding.title(key: key))
         QAEventLog.shared.write(window == nil ? "links: no window" : "links: listening")
@@ -115,11 +132,14 @@ final class WindowsLinkReceiver {
             Task { @MainActor [weak self] in self?.open() }
             return true
         }
-        guard data.dwData == WindowsLinkForwarding.copyDataKind, let bytes = data.lpData, data.cbData > 0,
-              data.cbData <= 64 * 1024, data.cbData % 2 == 0 else { return false }
-        var words = [UInt16](repeating: 0, count: Int(data.cbData) / 2)
-        words.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(start: bytes, count: Int(data.cbData))) }
-        guard let link = URL(string: String(decoding: words, as: UTF16.self)) else { return false }
+        if data.dwData == WindowsLinkForwarding.clickKind {
+            guard let click = WindowsLinkForwarding.words(of: data).flatMap(WindowsLinkForwarding.click) else { return false }
+            QAEventLog.shared.write("links: received a click on a notification")
+            Task { @MainActor [weak self] in self?.clicked(click) }
+            return true
+        }
+        guard data.dwData == WindowsLinkForwarding.copyDataKind,
+              let link = WindowsLinkForwarding.words(of: data).flatMap({ URL(string: $0) }) else { return false }
         let isOutside = WindowsOutsideLink.accepts(link)
         guard isOutside || link.scheme?.lowercased() == WindowsLinkProtocol.scheme else { return false }
         QAEventLog.shared.write("links: received \(isOutside ? "a page" : link.host ?? "")")

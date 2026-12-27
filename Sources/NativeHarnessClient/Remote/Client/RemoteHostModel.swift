@@ -142,6 +142,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var viewers: [UUID: String] = [:]
     @ObservationIgnored private var presentViewers: Set<UUID> = []
     @ObservationIgnored private var frontViewers: Set<UUID> = []
+    @ObservationIgnored private var frontSelectionViewers: Set<UUID> = []
     @ObservationIgnored private(set) var isReconnectPaused = false
     @ObservationIgnored private(set) var listedAt: Date?
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
@@ -460,12 +461,17 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
-    func setPresence(_ present: Bool, front: Bool, for viewer: UUID) {
+    func setPresence(_ present: Bool, front: Bool, for viewer: UUID, followsSelection: Bool = true) {
         if present { presentViewers.insert(viewer) } else { presentViewers.remove(viewer) }
         if front { frontViewers.insert(viewer) } else { frontViewers.remove(viewer) }
-        isWindowInFront = !frontViewers.isEmpty
+        if front, followsSelection { frontSelectionViewers.insert(viewer) } else { frontSelectionViewers.remove(viewer) }
+        isWindowInFront = !frontSelectionViewers.isEmpty
         isPresent = !presentViewers.isEmpty
         tellPresence()
+    }
+
+    func isShowingTaskInFront(_ taskID: String) -> Bool {
+        isWindowInFront && selection == .task(taskID) || frontViewers.contains { viewers[$0] == taskID }
     }
 
     func isShowingTask(_ taskID: String) -> Bool {

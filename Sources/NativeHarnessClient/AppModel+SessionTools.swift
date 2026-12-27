@@ -2023,6 +2023,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let waits = sessionToolWaitsForPerson(in: taskID)
         refreshAttentionDetail(for: taskID, sessionToolWaits: waits)
         guard let session = store.sessions.first(where: { $0.id == taskID }) else { return }
+        if approvalNotificationIDs[taskID]?[""] == nil { withdrawAnsweredApprovalNotifications(for: taskID) }
         let providerWaits = !NotificationApprovalProjection.pendingRequests(
             harness: session.harness, transcript: transcriptBySessionID[taskID] ?? [],
             codex: codexPresentationBySessionID[taskID]).isEmpty

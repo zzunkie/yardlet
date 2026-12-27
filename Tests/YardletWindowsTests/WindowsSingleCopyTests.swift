@@ -38,6 +38,35 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertFalse(WindowsLinkForwarding.forward(link, key: key), "a copy that is quitting takes no more links")
     }
 
+    func testAClickOnANotificationReachesTheCopyThatIsOpenAndOnlyOpensItsTask() async throws {
+        let claim = try WindowsSingleCopy.Claim(key: key)
+        XCTAssertTrue(claim.take(within: 0))
+        defer { claim.close() }
+        let task = Foundation.UUID()
+        let target = SystemNotificationTarget(sessionID: task, requestID: "7")
+        var opened = 0, clicks: [SystemNotificationResponse] = []
+        let told = expectation(description: "told")
+        told.expectedFulfillmentCount = 3
+        let receiver = WindowsLinkReceiver(key: key, open: {
+            opened += 1
+            told.fulfill()
+        }, receive: { _ in XCTFail("no link") }, clicked: {
+            clicks.append($0)
+            told.fulfill()
+        })
+        defer { receiver.remove() }
+
+        let allowOnce = SystemNotificationResponse(target: target, action: .allowOnce).argument
+        XCTAssertTrue(WindowsLinkForwarding.forward(nil, click: allowOnce, key: key))
+        XCTAssertTrue(WindowsLinkForwarding.forward(nil, click: "rm -rf", key: key))
+        let start = await answering { [key] in await Self.start(key: key, click: allowOnce) }
+        XCTAssertEqual(start, .handedOver)
+        await fulfillment(of: [told], timeout: 5)
+        XCTAssertEqual(opened, 1)
+        let open = SystemNotificationResponse(target: target, action: .open)
+        XCTAssertEqual(clicks, [open, open], "an answer comes only from a click Yardlet took itself")
+    }
+
     func testAStartWaitsForACopyThatIsClosingAndGivesUpOnOneThatNeverAnswers() async throws {
         let key = key
         let claim = try WindowsSingleCopy.Claim(key: key)
@@ -77,12 +106,24 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertFalse(VelopackStart.isHook(["Yardlet.exe", "yardlet-remote://pair?code=--veloapp-install"]))
     }
 
-    private nonisolated static func start(key: String, quietLimit: TimeInterval = 20,
+    private func answering<Value: Sendable>(_ start: @escaping @Sendable () async -> Value) async -> Value {
+        let answers = Task {
+            while !Task.isCancelled {
+                var message = MSG()
+                while PeekMessageW(&message, nil, 0, 0, UINT(PM_REMOVE)) { DispatchMessageW(&message) }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        defer { answers.cancel() }
+        return await start()
+    }
+
+    private nonisolated static func start(key: String, click: String? = nil, quietLimit: TimeInterval = 20,
                                           deafLimit: TimeInterval = 10) async -> WindowsSingleCopy.Start {
         await withCheckedContinuation { continuation in
             Thread.detachNewThread {
-                continuation.resume(returning: WindowsSingleCopy.start(link: nil, key: key, quietLimit: quietLimit,
-                                                                       deafLimit: deafLimit))
+                continuation.resume(returning: WindowsSingleCopy.start(link: nil, click: { click }, key: key,
+                                                                       quietLimit: quietLimit, deafLimit: deafLimit))
             }
         }
     }

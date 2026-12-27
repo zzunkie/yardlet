@@ -35,8 +35,8 @@ enum WindowsSingleCopy {
         return String((name.hasSuffix("/") ? String(name.dropLast()) : name).suffix(longestKey))
     }
 
-    static func start(link: URL?, key: String = dataKey, quietLimit: TimeInterval = quietLimit,
-                      deafLimit: TimeInterval = deafLimit) -> Start {
+    static func start(link: URL?, click: () -> String? = { nil }, key: String = dataKey,
+                      quietLimit: TimeInterval = quietLimit, deafLimit: TimeInterval = deafLimit) -> Start {
         let claim: Claim
         do {
             claim = try Self.claim(key: key, within: deafLimit)
@@ -44,8 +44,13 @@ enum WindowsSingleCopy {
             return error.isDenied ? .administratorsCopy : .unclaimed(error.code)
         }
         let began = SteadyTime.now
+        var argument: String?, hasRead = false
         while !claim.take(within: 0) {
-            if WindowsLinkForwarding.forward(link, key: key) { return .handedOver }
+            if WindowsLinkForwarding.isListening(key: key) {
+                if !hasRead { argument = click() }
+                hasRead = true
+                if WindowsLinkForwarding.forward(link, click: argument, key: key) { return .handedOver }
+            }
             let waited = SteadyTime.now.timeIntervalSince(began)
             guard waited < (WindowsLinkForwarding.isListening(key: key) ? deafLimit : quietLimit) else {
                 return .besideAnother

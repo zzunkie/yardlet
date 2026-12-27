@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YardletRemote
 
 extension AppModel {
     enum NotificationOpenOutcome: Equatable {
@@ -74,6 +75,7 @@ extension AppModel {
               session.status == .waitingForApproval,
               isAttached(session.id),
               let route = pendingApproval(requestID, in: session)?.allowOnce else { return false }
+        await store.markRead(id: session.id)
         return await answer(requestID, with: route, in: session)
     }
 
@@ -198,6 +200,28 @@ extension AppModel {
         guard let delivered = approvalNotificationIDs.removeValue(forKey: sessionID), !delivered.isEmpty else { return }
         systemNotificationCenter.removeNotifications(identifiers: Array(delivered.values).sorted())
         dockAttention?.forgetApprovals(in: sessionID)
+    }
+
+    static func shownFailure(_ detail: String) -> String {
+        var read = detail.prefix(4000)
+        if read.endIndex != detail.endIndex, let space = read.lastIndex(where: \.isWhitespace) { read = read[..<space] }
+        let masked = RemoteSummary.masked(String(read))
+        return masked.count > 1000 ? String(masked.prefix(999)) + "…" : masked
+    }
+
+    func withdrawQuestionsOfLastRun() async {
+        let asked = await systemNotificationCenter.deliveredIdentifiers().filter(Self.asksInThisRunOnly)
+        let current = Set(approvalNotificationIDs.values.flatMap(\.values)).union(BrowserHandoffNotices.pending)
+            .union(browserWaits.values.map(Self.notice)).union(simulatorTools.handoffs.byTask.values.map(\.notice))
+        let left = asked.filter { !current.contains($0) }
+        if !left.isEmpty { systemNotificationCenter.removeNotifications(identifiers: left) }
+    }
+
+    static func asksInThisRunOnly(_ identifier: String) -> Bool {
+        if identifier.hasPrefix("yardlet-session-") {
+            return identifier.dropFirst("yardlet-session-".count + 36).hasPrefix("-\(SessionStatus.waitingForApproval.rawValue)")
+        }
+        return ["yardlet-handoff-", "yardlet-browser-wait-", "yardlet-simulator-handoff-"].contains(where: identifier.hasPrefix)
     }
 
     var sidebarSessions: [SessionRecord] {

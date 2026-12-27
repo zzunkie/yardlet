@@ -7,6 +7,8 @@ final class SplitWindows {
     private(set) var front: SplitStore
     private(set) var stores: [SplitStore]
     @ObservationIgnored var onFocusedSessionChange: (_ id: UUID?, _ isInFront: Bool) -> Void = { _, _ in }
+    @ObservationIgnored var isSeen: @MainActor (_ windowID: UUID) -> Bool = { _ in true }
+    @ObservationIgnored var onUnseenUpdate: @MainActor (_ sessionID: UUID) -> Void = { _ in }
     @ObservationIgnored private let repository: any SplitRepository
     @ObservationIgnored private var isRestored = false
     @ObservationIgnored private var leavesSaved = false

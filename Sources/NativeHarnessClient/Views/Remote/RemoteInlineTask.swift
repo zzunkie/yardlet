@@ -122,7 +122,7 @@ private struct RemoteInlineTaskContent: View {
                                     isMissing: model.hasSnapshot && model.isConnected && model.task(taskID) == nil)
             }
         }
-        .modifier(RemotePresence(model: model))
+        .modifier(RemotePresence(model: model, viewer: viewer, followsSelection: false))
         .task(id: ref) { model.showTask(taskID, in: viewer) }
         .onChange(of: model.hasSnapshot) { _, has in
             if has, model.conversations[taskID] == nil { model.openConversation(taskID) }
@@ -216,7 +216,7 @@ struct RemoteInlineNewTask: View {
                 }
             }
         }
-        .modifier(RemotePresence(model: model))
+        .modifier(RemotePresence(model: model, followsSelection: false))
         .background(RemoteDraftAutosave(draft: drafts.newTask, drafts: drafts))
         .onDisappear { drafts.save() }
     }

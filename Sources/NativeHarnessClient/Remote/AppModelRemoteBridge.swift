@@ -571,6 +571,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notAllowed, "Answer this request on the \(HostWords.kind)", reason: .hostOnly)
             }
             if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
+            await model.store.markRead(id: session.id)
             if let note, case .transcript = request.source, model.readsDenialNote(request.id, in: session) {
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
@@ -732,6 +733,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard mayElevate || !RemoteApprovalPolicy.allowsBeyondCall(route) else { return Self.needsTerminal }
             if let note, case .transcript = request.source, route.isPlainDenial,
                model.readsDenialNote(request.id, in: session) {
+                await model.store.markRead(id: session.id)
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
             }
@@ -836,6 +838,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                         by route: ConversationRequestRoute) async -> RemoteError? {
         guard let model else { return RemoteError(.unavailable) }
         if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
+        await model.store.markRead(id: session.id)
         switch route {
         case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
         case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)

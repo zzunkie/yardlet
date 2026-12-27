@@ -194,6 +194,7 @@ final class TaskSidebar {
     private func markActivityRead() {
         activityPlaces = attentionPlaces(kept: activityPlaces)
         for id in activityList.unread { actions.markRead(id) }
+        for row in activityList.unreadRemote { row.actions?.markRead(row.id) }
     }
 
     func choose(_ place: SidebarPlace?) {
@@ -630,6 +631,7 @@ final class TaskSidebar {
             } ?? active
             drawing.activity = SidebarActivityList.Drawing(shown, in: groups, places: source.placeNames(),
                                                            details: details, shellBusy: shellBusy)
+            drawing.activity?.remote = remoteActivity()
         }
         drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy,
                                                  folds: disclosure, title: \.title)
@@ -643,6 +645,27 @@ final class TaskSidebar {
             }
         }
         return drawing
+    }
+
+    private func remoteActivity() -> [SidebarActivityList.RemoteRow] {
+        guard let hosts else { return [] }
+        return hosts.directory.sidebarHosts.filter { $0.connection == .connected }.flatMap { host in
+            let details = host.sidebar.details
+            let sessions = query.map {
+                TaskNavigationProjection.filteredSessions(host.sidebar.sessions, query: $0) { _, _ in false }
+            } ?? host.sidebar.sessions
+            return sessions.compactMap { session -> SidebarActivityList.RemoteRow? in
+                let key = Self.remoteKey(host.id, session.id), detail = details[session.id]
+                let needsPerson = [.waiting, .unread].contains(TaskAttentionProjection.state(of: session, detail: detail))
+                guard needsPerson || key == chosenKey && activityList.holds(key) else { return nil }
+                let place = [host.name, host.sidebar.place(of: session)].filter { !$0.isEmpty }.joined(separator: " · ")
+                return SidebarActivityList.RemoteRow(key: key, host: host.id, id: session.id, state: SidebarTaskRow.State(
+                    title: session.title, subtitle: place, mark: .harness(session.harness),
+                    isUnread: session.hasUnreadUpdate,
+                    status: SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: false)),
+                    actions: hosts.actions(host.id))
+            }
+        }
     }
 
     private func conversationMatches(_ id: SessionRecord.ID, _ query: String) -> Bool {

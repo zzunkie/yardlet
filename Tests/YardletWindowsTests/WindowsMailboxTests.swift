@@ -110,6 +110,33 @@ private actor WritingMailbox: MailAccountTransport {
     }
 }
 
+private actor BusyMailbox: MailAccountTransport {
+    private var threads: [MailThreadSummary] = []
+    private var arrived: [String] = []
+    private var step = 1
+
+    func take(_ threads: [MailThreadSummary], arrived: [String] = []) {
+        self.threads = threads
+        self.arrived = arrived
+        step += 1
+    }
+
+    func folders() async throws -> [MailFolder] { [] }
+    func inbox(pageToken: String?) async throws -> MailPage { MailPage(threads: threads, nextPageToken: nil) }
+    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
+    func search(_ query: String, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
+    func thread(_ threadID: String) async throws -> MailThread { throw MailFailure(kind: .unavailable, message: threadID) }
+    func change(_ threadID: String, _ change: MailThreadChange) async throws {}
+    func saveDraft(_ composition: MailComposition) async throws -> String { "draft" }
+    func sendDraft(_ draftID: String) async throws -> MailSentDraft { MailSentDraft(draftKept: false) }
+    func discardDraft(_ draftID: String) async throws {}
+    func draftID(forMessage messageID: String) async throws -> String { messageID }
+    func changeCursor() async throws -> String { String(step) }
+    func changes(since cursor: String) async throws -> MailChanges {
+        MailChanges(cursor: String(step), changed: cursor != String(step), arrivedThreadIDs: arrived)
+    }
+}
+
 @MainActor
 final class WindowsMailboxTests: XCTestCase {
     private let first = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
@@ -133,6 +160,28 @@ final class WindowsMailboxTests: XCTestCase {
         center.setAccounts(entries)
         await center.refresh()
         return center
+    }
+
+    func testTheMarkBesideMailGoesWhenTheNewMailIsReadElsewhere() async throws {
+        let transport = BusyMailbox(), old = thread("old", minutesAgo: 90)
+        await transport.take([old])
+        let center = await center([(first, transport)])
+        center.watchInterval = .milliseconds(10)
+        center.startWatching()
+        defer { center.stopWatching() }
+        func settle(_ marked: Bool) async throws {
+            for _ in 0..<500 where center.hasUnseenMail != marked { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(center.hasUnseenMail, marked)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        await transport.take([thread("new"), old], arrived: ["new"])
+        try await settle(true)
+        await transport.take([old])
+        try await settle(false)
+        await transport.take([thread("next"), old], arrived: ["next"])
+        try await settle(true)
+        center.setAccounts([])
+        XCTAssertFalse(center.hasUnseenMail)
     }
 
     func testOneAccountShowsItsFoldersAndSeveralStartFolded() async {

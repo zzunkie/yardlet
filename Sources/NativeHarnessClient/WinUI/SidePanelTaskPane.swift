@@ -145,6 +145,9 @@ final class SidePanelTaskPane {
 
     private func markRead() {
         guard let shown, shown.isUnread, !shown.isElsewhere, !conversation.isPaused else { return }
+        if let window = TaskKeys.window(of: view), !WindowsSight.isSeen(window) {
+            return WindowsSight.shared.whenSeen(window, .panel, shown.taskID) { [weak self] in self?.markRead() }
+        }
         Task { await model.store.markRead(id: shown.taskID) }
     }
 

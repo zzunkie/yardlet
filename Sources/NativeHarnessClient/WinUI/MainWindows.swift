@@ -42,12 +42,25 @@ final class MainWindows {
         conversations = TaskConversations(model: model, log: QAEventLog.shared)
     }
 
+    private func readWhenSeen(_ id: UUID) {
+        for window in all where !window.isEnded {
+            WindowsSight.shared.whenSeen(window.windowHandle, .task, id) { [model] in
+                guard model.isSessionVisible(id) else { return }
+                Task { await model.store.markRead(id: id) }
+            }
+        }
+    }
+
     private static let questionPause: Duration = .milliseconds(600)
 
     var front: MainWindow? { all.first { $0.splits === model.splits } ?? all.first }
 
     func start() {
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
+        model.splitWindows.isSeen = { [weak self] id in
+            self?.all.first { $0.splits.id == id }.map { WindowsSight.isSeen($0.windowHandle) } ?? true
+        }
+        model.splitWindows.onUnseenUpdate = { [weak self] in self?.readWhenSeen($0) }
         AppBrowser.shared.openSettings = { [weak self] destination in
             self?.model.bringForwardFromMenuBar()
             self?.front?.openSettings(destination)
@@ -153,6 +166,7 @@ final class MainWindows {
         let comesForward = isActive && !active.contains(window.splits.id)
         if isActive { active.insert(window.splits.id) } else { active.remove(window.splits.id) }
         if isActive { use(window) }
+        if isActive { WindowsSight.shared.cameForward() }
         if comesForward { Task { await model.refreshVisibleProviderTitles() } }
         tellActivity()
     }
@@ -170,6 +184,10 @@ final class MainWindows {
     func answer(closing window: MainWindow, quit: AppQuit?, tray: WindowsTrayIcon?) -> WindowsCloseToTray.Answer {
         if window.isEnded { return .close }
         if quit?.isLeaving == true { return quit?.mayClose() == true ? .close : .keep }
+        if let quit, quit.isAsking {
+            quit.start()
+            return .keep
+        }
         if all.count > 1 {
             Task { await leave(window, quit: quit) }
             return .keep

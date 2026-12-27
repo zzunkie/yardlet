@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -62,6 +63,22 @@ final class WindowsHostPresenceTests: XCTestCase {
         window.unfollow(id)
         window.note(isSeen: false)
         XCTAssertEqual(told, [false, true])
+    }
+
+    func testATaskCountsAsShownOnlyInTheWindowInFrontThatShowsIt() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let own = UUID(), beside = UUID()
+        model.select(.task("a"))
+        model.showTask("b", in: beside)
+        XCTAssertFalse(model.isShowingTaskInFront("b"))
+        model.setPresence(true, front: true, for: beside, followsSelection: false)
+        XCTAssertTrue(model.isShowingTaskInFront("b"))
+        XCTAssertFalse(model.isShowingTaskInFront("a"), "the window that shows it is behind")
+        model.setPresence(false, front: false, for: beside, followsSelection: false)
+        model.setPresence(true, front: true, for: own)
+        XCTAssertTrue(model.isShowingTaskInFront("a"))
+        XCTAssertFalse(model.isShowingTaskInFront("b"))
     }
 
     func testTheTimeWithoutInputIsRead() {

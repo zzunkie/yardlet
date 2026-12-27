@@ -567,6 +567,7 @@ final class WindowsCloseToTray {
     private let onPowerChange: @MainActor () -> Void
     private let onColorsChange: @MainActor () -> Void
     private let onTaskbarButton: @MainActor () -> Void
+    private let onScaleChange: @MainActor () -> Void
     private var sleepNews: HPOWERNOTIFY?
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
@@ -574,7 +575,8 @@ final class WindowsCloseToTray {
          onSleep: @escaping @MainActor (Bool) -> Void = { _ in }, onLock: @escaping @MainActor () -> Void = {},
          onPowerChange: @escaping @MainActor () -> Void = {},
          onColorsChange: @escaping @MainActor () -> Void = {},
-         onTaskbarButton: @escaping @MainActor () -> Void = {}) {
+         onTaskbarButton: @escaping @MainActor () -> Void = {},
+         onScaleChange: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.answer = answer
         self.onHide = onHide
@@ -585,6 +587,7 @@ final class WindowsCloseToTray {
         self.onPowerChange = onPowerChange
         self.onColorsChange = onColorsChange
         self.onTaskbarButton = onTaskbarButton
+        self.onScaleChange = onScaleChange
         Self.all.append(self)
         Self.followLock(of: window)
         let replacement: WNDPROC = mainWindowProcedure
@@ -620,6 +623,8 @@ final class WindowsCloseToTray {
             sessionEnding = wParam != 0
         case UINT(WM_WINDOWPOSCHANGED):
             noteSeen()
+        case UINT(WM_DPICHANGED):
+            Task { @MainActor in self.onScaleChange() }
         case UINT(WM_NCDESTROY):
             if let sleepNews { UnregisterSuspendResumeNotification(sleepNews) }
             sleepNews = nil
@@ -650,6 +655,7 @@ final class WindowsCloseToTray {
     }
 
     private func handleForApp(_ message: UINT, _ wParam: WPARAM) {
+        if message == UINT(WM_WTSSESSION_CHANGE) { WindowsSight.shared.sessionChanged(Int32(truncatingIfNeeded: wParam)) }
         switch message {
         case UINT(WM_ENDSESSION) where wParam != 0:
             onSessionEnd()

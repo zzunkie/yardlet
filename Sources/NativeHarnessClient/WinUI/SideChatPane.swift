@@ -94,6 +94,9 @@ final class SideChatPane {
 
     private func markRead() {
         guard let shown, shown.isUnread, let child = shown.child, !conversation.isPaused else { return }
+        if let window = TaskKeys.window(of: view), !WindowsSight.isSeen(window) {
+            return WindowsSight.shared.whenSeen(window, .panel, child) { [weak self] in self?.markRead() }
+        }
         Task { await model.store.markRead(id: child) }
     }
 

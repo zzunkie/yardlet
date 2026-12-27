@@ -29,6 +29,7 @@ final class MailboxCenter {
     private(set) var moreFailures: [MailboxSelection: MailFailure] = [:]
     private(set) var moreInboxFailures: [UUID: MailFailure] = [:]
     private(set) var hasUnseenMail = false
+    @ObservationIgnored private var unseenThreads: Set<MailThreadKey> = []
 
     private(set) var inboxNextPages: [UUID: String] = [:]
     private(set) var folderNextPages: [MailboxSelection: String] = [:]
@@ -105,6 +106,7 @@ final class MailboxCenter {
         for (id, watch) in watches { watch.cancel(); watches[id] = nil }
         if isWatching { for (id, transport) in transports { watches[id] = watch(id, transport) } }
         merge()
+        keepUnseen { kept.contains($0.accountID) }
         if !isShown, writing.waits(for: kept) { noteNewMail() }
     }
 
@@ -356,6 +358,12 @@ final class MailboxCenter {
         if !enabled { forget() }
     }
 
+    private func keepUnseen(_ isUnseen: (MailThreadKey) -> Bool) {
+        guard hasUnseenMail, !unseenThreads.isEmpty || accounts.isEmpty else { return }
+        unseenThreads = unseenThreads.filter(isUnseen)
+        if unseenThreads.isEmpty, !writing.waits(for: Set(accounts.map(\.id))) { hasUnseenMail = false }
+    }
+
     func noteNewMail() {
         if !hasUnseenMail { hasUnseenMail = true }
     }
@@ -411,12 +419,14 @@ final class MailboxCenter {
     }
 
     func noteShown() {
+        unseenThreads = []
         if hasUnseenMail { hasUnseenMail = false }
     }
 
     func forget() {
         stopWatching()
         setAccounts([])
+        unseenThreads = []
         hasUnseenMail = false
         memoryCursors = [:]
         defaults?.removeObject(forKey: MailboxPreference.cursorsKey)
@@ -484,9 +494,14 @@ final class MailboxCenter {
         takeFirstPage(page, for: id)
         failures[id] = nil
         merge()
+        let unread = Set(page.threads.filter(\.isUnread).map(\.id))
+        keepUnseen { $0.accountID != id || unread.contains($0) }
         let threads = page.threads.filter { arrived.contains($0.id.threadID) && $0.isUnread }
         guard !threads.isEmpty else { return true }
-        if !isShown { noteNewMail() }
+        if !isShown {
+            unseenThreads.formUnion(threads.map(\.id))
+            noteNewMail()
+        }
         announce?(threads)
         return true
     }

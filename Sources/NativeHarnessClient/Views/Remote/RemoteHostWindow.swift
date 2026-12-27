@@ -907,8 +907,10 @@ struct RemoteTitleBar<Content: View>: View {
 
 struct RemotePresence: ViewModifier {
     let model: RemoteHostModel
+    var viewer: UUID?
+    var followsSelection = true
     @Environment(\.controlActiveState) private var activeState
-    @State private var viewer = UUID()
+    @State private var own = UUID()
 
     static let idleLimit: Double = 120
     static let checkInterval: Duration = .seconds(30)
@@ -918,12 +920,13 @@ struct RemotePresence: ViewModifier {
             .task(id: activeState == .key) {
                 let front = activeState == .key
                 while !Task.isCancelled {
-                    model.setPresence(front && UserIdleTime.seconds < Self.idleLimit, front: front, for: viewer)
+                    model.setPresence(front && UserIdleTime.seconds < Self.idleLimit, front: front, for: viewer ?? own,
+                                      followsSelection: followsSelection)
                     try? await Task.sleep(for: Self.checkInterval)
                 }
             }
             .onDisappear {
-                model.setPresence(false, front: false, for: viewer)
+                model.setPresence(false, front: false, for: viewer ?? own, followsSelection: followsSelection)
             }
     }
 }

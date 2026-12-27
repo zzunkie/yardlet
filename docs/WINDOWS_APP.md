@@ -27,6 +27,10 @@ Closing the last window hides it, and Yardlet keeps working from its icon in the
 schedules and the remote stay on. **Quit Yardlet** in the icon's menu ends it. With Settings › General › **Show in
 notification area** off, closing the last window quits. Starting Yardlet again brings the open one forward.
 
+A task that ends or asks something counts as unseen while its window is minimized, hidden, on another virtual desktop or
+wholly behind other windows, or while the PC is locked. Then Windows' notification comes and the task is marked unread
+until its window can be seen again.
+
 Windows offers no notifications to a program that runs as administrator, so Yardlet run that way shows none.
 
 ### Installing, updating and removing

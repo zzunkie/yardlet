@@ -118,9 +118,7 @@ extension AppModel {
     }
 
     private func isRemoteTaskShownInFront(host: RemoteHostModel, taskID: String) -> Bool {
-        applicationAttention?.isActive == true
-            && host.isWindowInFront
-            && host.selection == .task(taskID)
+        applicationAttention?.isActive == true && host.isShowingTaskInFront(taskID)
     }
 
     private static func remoteNotificationKey(hostID: String, taskID: String) -> String {

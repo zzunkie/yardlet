@@ -10,9 +10,10 @@ enum TurnEndCause: String, Sendable, CaseIterable {
     var followUps: TurnFollowUps {
         switch self {
         case .providerStatus: .all
-        case .providerError: [.unreadMark, .notification, .toolChanges]
+        case .providerError: [.unreadMark, .approvalNotifications, .notification, .toolChanges]
         case .streamEnded, .notStarted, .continuationEnded:
-            [.unreadMark, .notification, .toolChanges, .accountMove, .contextLimit, .shellOutput, .dueConnectionResumes]
+            [.unreadMark, .approvalNotifications, .notification, .toolChanges, .accountMove, .contextLimit, .shellOutput,
+             .dueConnectionResumes]
         }
     }
 }

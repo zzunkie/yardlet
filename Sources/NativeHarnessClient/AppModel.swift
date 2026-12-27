@@ -531,6 +531,7 @@ final class AppModel {
             )
         }
         isRestoringIndex = false
+        if !again { Task { await withdrawQuestionsOfLastRun() } }
         handlePendingNotificationResponses()
         handlePendingExternalLinks()
         if hasRestoredIndex { await reconcilePersistedProviderTitles() }
@@ -966,15 +967,15 @@ final class AppModel {
     func isSessionVisible(_ id: UUID) -> Bool {
         splitWindows.shown(in: taskWindowIDs).contains { window in
             guard let selected = window === splits ? store.selectedSessionID : window.focusedSessionID else { return false }
-            if selected == id { return true }
+            if selected == id { return splitWindows.isSeen(window.id) }
             let workspace = taskWorkspaces.state(for: selected)
-            return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id
+            return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id && splitWindows.isSeen(window.id)
         }
     }
 
     func isSessionDrawn(_ id: UUID) -> Bool {
         isSessionVisible(id) || splitWindows.shown(in: taskWindowIDs).contains {
-            $0.maximizedPane == nil && $0.activeSplit?.sessionIDs.contains(id) == true
+            $0.maximizedPane == nil && $0.activeSplit?.sessionIDs.contains(id) == true && splitWindows.isSeen($0.id)
         }
     }
 
@@ -5674,6 +5675,7 @@ final class AppModel {
         scheduledTasks.stop()
         stopFollowingAccountMoves()
         interruptAgentRunsForQuit()
+        for id in Array(approvalNotificationIDs.keys) { withdrawApprovalNotifications(for: id) }
         keepStreamedAnswers()
         await sessionTools.keptRunWriter.flushed()
         await endSideChatsForQuit()
@@ -5881,6 +5883,7 @@ final class AppModel {
     @discardableResult
     func detachRuntime(of id: UUID, reason: RuntimeDetachReason,
                        finalCodexState: CodexTaskState? = nil) -> Task<Void, Never>? {
+        withdrawApprovalNotifications(for: id)
         let events = eventTasksBySessionID.removeValue(forKey: id)
         if reason != .streamEnded { events?.cancel() }
         codexPresentationTasks.removeValue(forKey: id)?.cancel()
@@ -6993,6 +6996,7 @@ final class AppModel {
                 hasUnreadUpdate: shouldMarkUnread ? true : nil,
                 completionState: status == .running ? SessionCompletionState.none : nil
             )
+            if shouldMarkUnread { splitWindows.onUnseenUpdate(event.localSessionID) }
             if status == .waitingForApproval {
                 announceApproval(in: event.localSessionID)
             } else {
@@ -7038,6 +7042,7 @@ final class AppModel {
                 readByParent: shouldMarkUnread && !failed && turnEndReachedParent(event.localSessionID),
                 completionState: failed ? nil : .completed
             )
+            if shouldMarkUnread { splitWindows.onUnseenUpdate(event.localSessionID) }
             if !failed {
                 await postBackgroundNotification(
                     for: event.localSessionID,
@@ -7107,6 +7112,7 @@ final class AppModel {
             readByParent: marksUnread && status == .completed && turnEndReachedParent(id),
             updatesRecency: !isIdleCompaction && (cause != .providerStatus || status != .ready || endsTurn)
         )
+        if marksUnread { splitWindows.onUnseenUpdate(id) }
         sessionTools.reportedToParent.remove(id)
         sessionTools.activePersonTurnSessionIDs.remove(id)
         sessionTools.refuseApprovals(of: id)
@@ -7235,7 +7241,7 @@ final class AppModel {
             body = L10n.format("%@ finished.", session.title)
         case .failed:
             title = L10n.string("Task failed")
-            body = detail.map { L10n.format("%@ failed: %@", session.title, $0) }
+            body = detail.map { L10n.format("%@ failed: %@", session.title, Self.shownFailure($0)) }
                 ?? L10n.format("%@ failed.", session.title)
         case .ready, .running:
             return
