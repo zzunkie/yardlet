@@ -2538,6 +2538,7 @@
 "autoFix.prompt.ask" = "询问";
 "autoFix.prompt.never" = "不再询问";
 "Open in its app" = "用默认应用打开";
+"%@ could not be opened in its app." = "无法用默认应用打开 %@。";
 "Scheduled tasks" = "定时任务";
 "New scheduled task" = "新建定时任务";
 "Edit scheduled task" = "编辑定时任务";

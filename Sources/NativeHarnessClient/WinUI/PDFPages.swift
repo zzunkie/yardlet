@@ -56,7 +56,8 @@ final class PDFPages {
     private var seen = (offset: 0.0, height: 0.0)
     private var scaleWatch: (root: XamlRoot, watch: EventCleanup)?
 
-    static func view(_ url: URL, name: String, openPage: (@MainActor (URL) -> Void)? = nil,
+    static func view(_ url: URL, name: String, home: FilePreviews.Home = .thisPC,
+                     openPage: (@MainActor (URL) -> Void)? = nil,
                      ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
                      unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
@@ -67,7 +68,7 @@ final class PDFPages {
                 return
             }
             let scroller = pages.scroller(name: name)
-            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, openPage: openPage) }
+            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, home: home, openPage: openPage) }
             place.child = scroller
             ready(scroller)
             QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")

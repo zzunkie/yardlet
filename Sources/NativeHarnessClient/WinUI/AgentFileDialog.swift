@@ -87,16 +87,18 @@ final class AgentFileDialog {
         }
         let folder = file.deletingLastPathComponent()
         let kind = WorkspaceFilePreviewKind(path: name)
-        let read = await Task.detached(priority: .userInitiated) { () -> (WorkspaceFilePreview, WorkspaceFileDocument)? in
+        let read = await Task.detached(priority: .userInitiated) { () -> (WorkspaceFilePreview, WorkspaceFileDocument, FileRows?)? in
             let location = WorkspaceFileLocation(relativePath: name)
             guard let document = try? WorkspaceFileService.read(location, in: folder) else { return nil }
-            return (kind.map { WorkspaceFilePreview.read(document, as: $0) } ?? .sourceOnly, document)
+            let preview = kind.map { WorkspaceFilePreview.read(document, as: $0) } ?? .sourceOnly
+            guard case .sourceOnly = preview else { return (preview, document, nil) }
+            return (preview, document, FileRows(document))
         }.value
         switch read {
-        case let (.markdown(markdown), _)?: return FilePreviews.markdown(markdown, name: name, links: ConversationLinks())
-        case let (.table(table), _)?: return FileTable.make(table, name: name).view
-        case let (.sourceOnly, document)?:
-            let lines = FileLinesView(document, bookmark: nil) { _ in }
+        case let (.markdown(markdown), _, _)?: return FilePreviews.markdown(markdown, name: name, links: ConversationLinks())
+        case let (.table(table), _, _)?: return FileTable.make(table, name: name).view
+        case let (.sourceOnly, document, rows)?:
+            let lines = FileLinesView(document, rows: rows ?? FileRows(document), bookmark: nil) { _ in }
             self.lines = lines
             guard document.isPartial else { return lines.view }
             let page = Grid()

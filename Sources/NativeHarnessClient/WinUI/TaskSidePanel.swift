@@ -392,10 +392,7 @@ final class TaskSidePanel {
 
     var closeFile: (@MainActor () -> Void)? {
         guard frame.hasKeyboard, case .file = state.mode, let id = panels.trailingSurfaceID else { return nil }
-        return { [weak self] in
-            self?.filesPane?.keepEdits()
-            self?.closeTabs([id])
-        }
+        return { [weak self] in self?.closeTabs([id]) }
     }
 
     func openFind() -> Bool { filesPane?.openFind() ?? false }
@@ -527,6 +524,7 @@ final class TaskSidePanel {
 
     private func closeTabs(_ ids: [String]) {
         guard target != nil else { return }
+        DraftTyping.keepAll()
         let isHost = hostTaskID != nil
         if let taskID = hostTaskID { host?.browser.closeSurfaceTabs(ids, taskID: taskID) }
         let tabs = ids.filter { $0 != TaskPanelDetail.surfaceID && !(isHost && Navigation.browserKey(inTab: $0) != nil) }

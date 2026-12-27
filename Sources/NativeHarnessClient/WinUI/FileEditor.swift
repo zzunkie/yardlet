@@ -21,6 +21,10 @@ final class FileEditor {
     private var paint: FileEditorPaint?
     private var hasNewWords = false
     private var isCheckDue = false
+    private var isTaking = false
+    private var isBehind = false
+    private var waiting: WorkspaceFileDocument?
+    private let typing = DraftTyping()
 
     init?(_ document: WorkspaceFileDocument) {
         guard document.isEditable, document.sourceDigest != nil, let text = EditableFileText(document.text) else { return nil }
@@ -47,16 +51,20 @@ final class FileEditor {
         paint = FileEditorPaint(box, count: current.utf16.count) { [weak self] in self?.read() ?? "" }
         color(document)
         box.textChanging.addHandler { [weak self] _, args in
-            guard let self, args?.isContentChanging == true, self.paint?.isPainting != true else { return }
+            guard let self, args?.isContentChanging == true, !self.isTaking, self.paint?.isPainting != true else { return }
             self.hasNewWords = true
         }
         box.textChanged.addHandler { [weak self] _, _ in self?.changed() }
+        box.textCompositionEnded.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.composed() }
+        }
         box.paste.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled else { return }
             args.handled = true
             try? self.box.document.selection.paste(CF_UNICODETEXT)
         }
         box.previewKeyDown.addHandler { [weak self] _, args in self?.pressed(args) }
+        typing.keep = { [weak self] in self?.edited() }
         HeldKeys.repeats(in: box)
     }
 
@@ -68,7 +76,16 @@ final class FileEditor {
             paint?.paint()
             return true
         }
-        guard document.text == text.source(from: current) || take(document.text) else { return false }
+        edited()
+        if document.text != text.source(from: current) {
+            if let newest = latest(), newest != document.text { return true }
+            guard paint?.isComposing != true, !box.isReadOnly else {
+                waiting = document
+                return true
+            }
+            guard take(document.text) else { return false }
+        }
+        waiting = nil
         colored = document.highlightID
         agreed = document.text
         paint?.show(FileColors.shown(document), in: current)
@@ -78,14 +95,28 @@ final class FileEditor {
     private func take(_ source: String) -> Bool {
         let next = EditableFileText.shown(source), change = EditableFileText.change(from: current, to: next)
         guard !box.isReadOnly, read() == current,
-              let place = try? box.document.getRange(Int32(change.range.lowerBound), Int32(change.range.upperBound)),
-              (try? place.setText(.none, change.words)) != nil, read() == next else { return false }
-        let lines = lineCount
-        paint?.edited(from: current, to: next)
-        current = next
+              let place = try? box.document.getRange(Int32(change.range.lowerBound), Int32(change.range.upperBound))
+        else { return false }
+        isTaking = true
+        defer { isTaking = false }
+        let isSet = (try? place.setText(.none, change.words)) != nil, shown = read(), lines = lineCount
+        paint?.edited(from: current, to: shown)
+        current = shown
         if lineCount != lines { onLines(lineCount) }
+        isBehind = !isSet || shown != next
+        guard !isBehind else { return false }
+        agreed = source
         onTake()
         return true
+    }
+
+    private func composed() {
+        guard paint?.isComposing != true else { return }
+        edited()
+        if isBehind { _ = take(latest() ?? agreed) }
+        guard let waiting else { return }
+        self.waiting = nil
+        color(waiting)
     }
 
     func applyFont() {
@@ -143,6 +174,7 @@ final class FileEditor {
     }
 
     private func changed() {
+        guard !isTaking else { return }
         guard !hasNewWords else {
             hasNewWords = false
             return edited()
@@ -156,16 +188,18 @@ final class FileEditor {
     }
 
     func edited() {
+        guard !isTaking else { return }
         let next = read()
         guard next != current else { return }
         let lines = lineCount, last = current, others = latest() ?? agreed
         paint?.edited(from: current, to: next)
         current = next
         if lineCount != lines { onLines(lineCount) }
-        let joined = others == agreed ? next : EditableFileText.joined(next, EditableFileText.shown(others), from: last)
+        let joined = others == agreed && !isBehind ? next : EditableFileText.joined(next, EditableFileText.shown(others), from: last)
         agreed = text.source(from: joined)
+        isBehind = joined != next
         onEdit(agreed)
-        if joined != next { _ = take(agreed) }
+        if isBehind, paint?.isComposing != true { _ = take(agreed) }
     }
 
     private func pressed(_ args: KeyRoutedEventArgs?) {

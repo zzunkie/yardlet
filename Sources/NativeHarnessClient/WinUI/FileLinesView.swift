@@ -92,12 +92,12 @@ final class FileLinesView: FileTextView {
     private var dragged = WindowsFoundation.Point(x: 0, y: 0)
     private var scrolling: Task<Void, Never>?
 
-    init(_ document: WorkspaceFileDocument, bookmark: FileReadingBookmark?,
+    init(_ document: WorkspaceFileDocument, rows: FileRows, bookmark: FileReadingBookmark?,
          keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
         self.document = document
         self.bookmark = bookmark
         self.keep = keep
-        rows = FileRows(document.text, length: document.utf16Length, lineStarts: document.lineStarts)
+        self.rows = rows
         rowsAtOnce = rows.columns > 400 ? 10 : 30
         view.horizontalScrollBarVisibility = .auto
         view.horizontalScrollMode = .enabled

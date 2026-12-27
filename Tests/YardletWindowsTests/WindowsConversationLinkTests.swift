@@ -145,6 +145,24 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: WindowsFileExplorer.program), WindowsFileExplorer.program)
     }
 
+    func testAFileWithoutAnAppGetsAChoiceUnlessItRuns() {
+        for runs in [false, true] {
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_SUCCESS), runs: runs), .opened)
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_CANCELLED), runs: runs), .opened)
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_FILE_NOT_FOUND), runs: runs), .refused)
+            XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_ACCESS_DENIED), runs: runs), .refused)
+        }
+        XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_NO_ASSOCIATION), runs: false), .needsProgram)
+        XCTAssertEqual(WindowsFileExplorer.answer(to: DWORD(ERROR_NO_ASSOCIATION), runs: true), .refused)
+    }
+
+    func testAQuoteMarkInALinkNeverReachesExplorer() throws {
+        XCTAssertEqual(WindowsFileExplorer.selection(of: URL(filePath: "C:/work/a b.txt")), #"/select,"C:\work\a b.txt""#)
+        for address in ["file:///C:/work/a%22%20/root,C:/b.txt", "file:///C:/work/a%22%CC%81.txt"] {
+            XCTAssertNil(WindowsFileExplorer.selection(of: try XCTUnwrap(URL(string: address))), address)
+        }
+    }
+
     func testOpeningANameNeverMeansTheProgramBesideIt() throws {
         func opened(_ name: String) -> String? {
             guard let item = WindowsFileExplorer.item(at: workspace.appending(path: name)) else { return nil }

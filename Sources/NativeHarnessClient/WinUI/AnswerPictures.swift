@@ -280,9 +280,16 @@ final class AnswerPictures {
     private func drawn(_ bitmap: BitmapImage, _ place: Place) -> UIElement {
         guard let url = place.image else { return chip(place) }
         let picture = ConversationPicture(key: url.absoluteString, name: place.picture.label, source: .url(url))
-        return Self.button(bitmap, picture, link: destination(place), links: links) { [weak self] root in
+        return Self.button(bitmap, picture, link: destination(place), links: links, home: home(place)) { [weak self] root in
             self?.open(url, over: root)
         }
+    }
+
+    private func home(_ place: Place) -> FilePreviews.Home {
+        guard links.filesAreOnHost, case let .file(link) = Self.shown(place.picture.source, links: links),
+              let path = RemoteFileReference.location(link)?.relativePath else { return .thisPC }
+        let folder = links.hostDocument?.workspace
+        return .host(path: { RemoteFileReference.hostPath(path, in: folder) ?? path })
     }
 
     private func open(_ url: URL, over root: XamlRoot?) {
@@ -294,19 +301,23 @@ final class AnswerPictures {
 
     private func pictures(in pictures: [TranscriptMarkdownPicture]) -> [(url: URL, item: ImageViewer.Item)] {
         pictures.compactMap { picture in
-            let url: URL? = switch Self.shown(picture.source, links: links) {
+            let target = Self.shown(picture.source, links: links)
+            let url: URL? = switch target {
             case let .image(url): url
             case let .web(url): links.webImages?.loaded(url)
             case let .file(link): links.hostPictures?.loaded(link)
             default: nil
             }
             guard let url, !AnswerPictureReading.hasFailed(url, in: links.workspace) else { return nil }
-            return (url, .init(ConversationPicture(key: url.absoluteString, name: picture.label, source: .url(url))))
+            var item = ImageViewer.Item(ConversationPicture(key: url.absoluteString, name: picture.label, source: .url(url)))
+            if links.filesAreOnHost, case .file = target { item.file = nil }
+            return (url, item)
         }
     }
 
     static func button(_ bitmap: BitmapImage, _ picture: ConversationPicture, link: URL? = nil,
-                       links: ConversationLinks = ConversationLinks(), open: @escaping @MainActor (XamlRoot?) -> Void) -> Button {
+                       links: ConversationLinks = ConversationLinks(), home: FilePreviews.Home = .thisPC,
+                       open: @escaping @MainActor (XamlRoot?) -> Void) -> Button {
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform
@@ -333,7 +344,7 @@ final class AnswerPictures {
         try? AutomationProperties.setName(button, picture.name)
         try? ToolTipService.setToolTip(button, L10n.string("View the image"))
         button.click.addHandler { sender, _ in open((sender as? UIElement)?.xamlRoot) }
-        button.contextFlyout = menu(for: picture, link: link, links: links, open: open)
+        button.contextFlyout = menu(for: picture, link: link, links: links, home: home, open: open)
         return button
     }
 
@@ -345,7 +356,7 @@ final class AnswerPictures {
     }
 
     private static func menu(for picture: ConversationPicture, link: URL?, links: ConversationLinks,
-                             open: @escaping @MainActor (XamlRoot?) -> Void) -> MenuFlyout {
+                             home: FilePreviews.Home, open: @escaping @MainActor (XamlRoot?) -> Void) -> MenuFlyout {
         let menu = MenuFlyout()
         let root = ImageActions.root(of: menu)
         if let link {
@@ -356,7 +367,7 @@ final class AnswerPictures {
         ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
         guard let file = picture.file else { return menu }
         menu.items.append(MenuFlyoutSeparator())
-        for (title, action) in FilePreviews.outside(file) { menu.items.append(TaskActions.item(title, action: action)) }
+        for (title, action) in FilePreviews.outside(file, home) { menu.items.append(TaskActions.item(title, action: action)) }
         return menu
     }
 

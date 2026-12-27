@@ -28,6 +28,10 @@ enum WindowsOutsideBrowser {
     private static let longestLine = 32_000
 
     static func open(_ url: URL) -> Bool {
+        guard !url.isFileURL || !url.nativePath.utf8.contains(UInt8(ascii: "\"")) else {
+            _ = MessageBeep(UINT(MB_ICONWARNING))
+            return false
+        }
         guard opensInYardlet(url) else {
             if let direct = registeredCommand(for: url).flatMap({ Self.direct($0, for: url) }),
                WindowsRelaunch.start(direct.program, line: direct.line) { return true }

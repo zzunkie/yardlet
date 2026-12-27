@@ -81,6 +81,25 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertEqual(joined("one", base), "one")
     }
 
+    func testASyllableBeingComposedIsNeitherLostNorDoubled() {
+        XCTAssertEqual(EditableFileText.joined("one!", "one!", from: "one"), "one!")
+        for (theirs, expected) in [(("zero\rab", ""), "zero\rab각\r"), (("ab", " end"), "ab각 end\r")] {
+            var box = "ab\r", model = "ab\r"
+            for (step, syllable) in ["ㄱ", "가", "각"].enumerated() {
+                let next = "ab\(syllable)\r"
+                model = EditableFileText.joined(next, model, from: box)
+                box = next
+                if step == 0 { model = "\(theirs.0)ㄱ\(theirs.1)\r" }
+            }
+            XCTAssertEqual(model, expected)
+            XCTAssertEqual(EditableFileText.joined(box, model, from: box), expected)
+            let change = EditableFileText.change(from: box, to: model)
+            var units = Array(box.utf16)
+            units.replaceSubrange(change.range, with: Array(change.words.utf16))
+            XCTAssertEqual(String(decoding: units, as: UTF16.self), expected)
+        }
+    }
+
     func testAnotherWindowsEditIsTakenWhereItWasMade() {
         let edits: [(old: String, new: String, range: Range<Int>, words: String)] = [
             ("one\rtwo\r", "one\rtoo\r", 5..<6, "o"), ("aa", "aaa", 2..<2, "a"), ("one\rtwo", "one", 3..<7, ""),

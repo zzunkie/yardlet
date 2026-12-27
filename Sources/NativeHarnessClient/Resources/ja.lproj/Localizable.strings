@@ -2538,6 +2538,7 @@
 "autoFix.prompt.ask" = "確認する";
 "autoFix.prompt.never" = "確認しない";
 "Open in its app" = "既定のアプリで開く";
+"%@ could not be opened in its app." = "%@ を既定のアプリで開けませんでした。";
 "Scheduled tasks" = "スケジュールタスク";
 "New scheduled task" = "新規スケジュールタスク";
 "Edit scheduled task" = "スケジュールタスクを編集";

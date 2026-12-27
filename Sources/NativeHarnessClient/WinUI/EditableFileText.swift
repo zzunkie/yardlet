@@ -79,6 +79,7 @@ struct EditableFileText: Equatable, Sendable {
     }
 
     static func joined(_ own: String, _ other: String, from base: String) -> String {
+        guard own != other else { return own }
         let mine = change(from: base, to: own), theirs = change(from: base, to: other)
         let isLater = mine.range.lowerBound >= theirs.range.upperBound, isEarlier = mine.range.upperBound <= theirs.range.lowerBound
         var units = Array(base.utf16)

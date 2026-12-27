@@ -15,7 +15,7 @@ extension WorkspaceFilesPane {
                 items.append((L10n.string("Open in the browser panel"), { openPage(page) }))
             }
             if !WindowsFileExplorer.runs(file) {
-                items.append((L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }))
+                items.append((L10n.string("Open in its app"), { [weak self] in self?.openInItsApp(file) }))
             }
             items.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
             items.append((L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) }))
@@ -26,6 +26,12 @@ extension WorkspaceFilesPane {
         let menu = MenuFlyout()
         for (title, action) in items { menu.items.append(TaskActions.item(title, action: action)) }
         return menu
+    }
+
+    func home(of path: String) -> FilePreviews.Home {
+        guard localFile(path) == nil else { return .here(open: { [weak self] in self?.openInItsApp($0) }) }
+        let state = state
+        return .host(path: { RemoteFileReference.hostPath(path, in: state.resolvedWorkspace) ?? path })
     }
 
     func fileFrame(_ body: UIElement, band: Grid? = nil) -> Grid {
@@ -50,7 +56,9 @@ extension WorkspaceFilesPane {
     }
 
     func places(of path: String) -> [PanelBand.Action] {
-        localFile(path).map { FilePreviews.places(of: $0).map { ($0.title, $0.open) } } ?? []
+        localFile(path).map { file in
+            FilePreviews.places(of: file) { [weak self] in self?.openInItsApp($0) }.map { ($0.title, $0.open) }
+        } ?? []
     }
 
     func noPreview(_ title: String, detail: String? = nil, of path: String?) -> UIElement {
@@ -59,7 +67,10 @@ extension WorkspaceFilesPane {
               !DiskLook.isQuick(file) || FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
             return empty
         }
-        let buttons = FilePreviews.elsewhere(file, openPage: FilePreviews.isPDF(file) ? openPage : nil), place = Grid()
+        let buttons = FilePreviews.elsewhere(file, openPage: FilePreviews.isPDF(file) ? openPage : nil) { [weak self] in
+            self?.openInItsApp($0)
+        }
+        let place = Grid()
         empty.children.append(buttons)
         place.children.append(empty)
         place.sizeChanged.addHandler { _, change in

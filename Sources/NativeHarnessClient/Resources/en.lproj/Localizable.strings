@@ -2623,6 +2623,7 @@
 "autoFix.prompt.ask" = "Ask";
 "autoFix.prompt.never" = "Don't ask";
 "Open in its app" = "Open in its app";
+"%@ could not be opened in its app." = "%@ could not be opened in its app.";
 /* Scheduled tasks */
 "Scheduled tasks" = "Scheduled tasks";
 "New scheduled task" = "New scheduled task";

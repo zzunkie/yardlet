@@ -2538,6 +2538,7 @@
 "autoFix.prompt.ask" = "묻기";
 "autoFix.prompt.never" = "묻지 않음";
 "Open in its app" = "기본 앱으로 열기";
+"%@ could not be opened in its app." = "기본 앱으로 %@ 파일을 열지 못했습니다.";
 "Scheduled tasks" = "예약된 작업";
 "New scheduled task" = "새 예약된 작업";
 "Edit scheduled task" = "예약된 작업 편집";

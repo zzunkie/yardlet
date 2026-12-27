@@ -21,6 +21,35 @@ struct WorkspaceFileDraft: Codable, Equatable {
     var encoding: WorkspaceFileEncoding
 }
 
+extension WorkspaceFileDraft {
+    private enum CodingKeys: String, CodingKey {
+        case text, originalText, digest, encoding
+    }
+
+    private static let mark: Unicode.Scalar = "\u{FEFF}"
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        text = try values.decode(String.self, forKey: .text)
+        originalText = try values.decode(String.self, forKey: .originalText)
+        digest = try values.decode(String.self, forKey: .digest)
+        encoding = try values.decode(WorkspaceFileEncoding.self, forKey: .encoding)
+        guard encoding == .utf8, originalText.unicodeScalars.first == Self.mark else { return }
+        encoding = .utf8WithMark
+        originalText.unicodeScalars.removeFirst()
+        if text.unicodeScalars.first == Self.mark { text.unicodeScalars.removeFirst() }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        let mark = encoding == .utf8WithMark ? String(Self.mark) : ""
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(mark + text, forKey: .text)
+        try values.encode(mark + originalText, forKey: .originalText)
+        try values.encode(digest, forKey: .digest)
+        try values.encode(encoding == .utf8WithMark ? .utf8 : encoding, forKey: .encoding)
+    }
+}
+
 @MainActor @Observable
 final class WorkspaceFilesState {
     var preferences: WorkspaceFilePreferences { didSet { if preferences != oldValue { onChange?() } } }
