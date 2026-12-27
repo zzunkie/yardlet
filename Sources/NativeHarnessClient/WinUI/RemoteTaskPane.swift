@@ -45,6 +45,7 @@ final class RemoteTaskPane {
         var web: @MainActor (URL) -> Void = { _ in }
         var changes: @MainActor (String) -> Void = { _ in }
         var page: @MainActor (URL) -> Void = { _ in }
+        var hostPage: @MainActor (URL) -> Void = { _ in }
     }
 
     private struct LinkPlace: Equatable {
@@ -301,7 +302,7 @@ final class RemoteTaskPane {
     private var linkPlace: LinkPlace {
         let host = DesktopHostCapabilities.remote(model)
         return LinkPlace(files: model.offersTaskFiles && host.offersFilesPanel, changes: host.offersReviewPanel,
-                         pages: model.offersBrowser && model.browser.canControlTabs)
+                         pages: model.offersPages)
     }
 
     private func links(_ place: LinkPlace) -> ConversationLinks {
@@ -311,6 +312,7 @@ final class RemoteTaskPane {
         links.openWeb = { [weak self] in self?.openLink.web($0) }
         if place.files { links.openFile = { [weak self] in self?.openLink.file($0) } }
         if place.pages { links.openInPanel = { [weak self] in self?.openLink.page($0) } }
+        if place.files, place.pages { links.openHostPage = { [weak self] in self?.openLink.hostPage($0) } }
         if place.changes { links.openChanges = { [weak self] in self?.openLink.changes($0) } }
         return links
     }

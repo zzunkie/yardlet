@@ -87,7 +87,13 @@ final class WorkspaceFilesPane {
         let isRemote = if case .remote = source { true } else { false }
         fileBar = WorkspaceFileBar(namesFile: isRemote)
         self.source = source
-        self.openPage = openPage
+        if case let .remote(model, taskID) = source {
+            self.openPage = { page in
+                if let path = RemoteFileReference.pagePath(page) { model.openHostPage(path, taskID: taskID) }
+            }
+        } else {
+            self.openPage = openPage
+        }
         self.log = log
         switch source {
         case let .explorer(_, state, _), let .file(_, state, _, _):

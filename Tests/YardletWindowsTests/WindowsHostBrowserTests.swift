@@ -161,6 +161,44 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertEqual(asked.count, 1)
     }
 
+    func testAFileOfAHostOpensInANewTabOnceItsFolderIsKnown() throws {
+        let browser = RemoteBrowserModel()
+        browser.canControlTabs = true
+        var asked: [(request: RemoteRequest, answer: ((RemoteResponse) -> Void)?)] = [], refused = 0
+        browser.send = { asked.append(($0, $1)) }
+        func addresses() -> [String] {
+            asked.compactMap { if case let .openTab("task", nil, address) = $0.request { address } else { nil } }
+        }
+        browser.openFile("/Users/dana/index.html", in: nil, taskID: "task") { _ in refused += 1 }
+        XCTAssertEqual(addresses(), ["file:///Users/dana/index.html"])
+        browser.hide()
+        browser.follow("task")
+
+        asked = []
+        browser.openFile("site/index.html", in: nil, taskID: "task") { _ in refused += 1 }
+        guard case .workspaceFiles("task")? = asked.first?.request else { return XCTFail("the folder is asked for first") }
+        var folder = RemoteResponse(re: "folder")
+        folder.workspaceRoot = "/Users/dana/app"
+        asked[0].answer?(folder)
+        XCTAssertEqual(addresses(), ["file:///Users/dana/app/site/index.html"])
+        XCTAssertEqual(browser.taskID, "task")
+        browser.hide()
+
+        asked = []
+        browser.openFile("site/index.html", in: nil, taskID: "task") { _ in refused += 1 }
+        let late = asked.first?.answer
+        browser.follow("another task")
+        late?(folder)
+        XCTAssertEqual(addresses(), [], "the person is at another task by now")
+        XCTAssertEqual(refused, 0)
+
+        asked = []
+        browser.openFile("site/index.html", in: nil, taskID: "task") { _ in refused += 1 }
+        asked.first?.answer?(.failure("folder", RemoteError(.unavailable)))
+        XCTAssertEqual(refused, 1)
+        XCTAssertNil(browser.taskID)
+    }
+
     func testAHostsCopyNeedsThePersonsInputOnThatPageAMomentAgo() {
         let task = UUID().uuidString, tab = UUID().uuidString
         let browser = browser([.init(tabId: tab, title: "One")], task: task)

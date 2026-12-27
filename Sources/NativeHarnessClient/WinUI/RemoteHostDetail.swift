@@ -136,7 +136,7 @@ final class RemoteHostDetail {
                               page: { [weak self] url in
             guard let self, let taskID = self.selectedTaskID else { return }
             self.model.openInHostBrowser(url, taskID: taskID)
-        })
+        }, hostPage: { [weak self] in self?.openHostPage($0) })
         panel.onLeave = { [weak self] in self?.pane.focus() }
         connectRail()
         panel.terminal = terminal
@@ -376,6 +376,11 @@ final class RemoteHostDetail {
     private func openFile(_ url: URL) {
         guard model.offersTaskFiles, let location = RemoteFileReference.location(url) else { return WindowsBeep.refuse() }
         panel.openHostFile(location)
+    }
+
+    private func openHostPage(_ url: URL) {
+        guard let taskID = selectedTaskID, model.offersPages, let path = RemoteFileReference.pagePath(url) else { return openFile(url) }
+        model.openHostPage(path, taskID: taskID)
     }
 
     private func openWeb(_ url: URL) {

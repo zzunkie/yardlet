@@ -37,6 +37,45 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertNil(RemoteFileReference.hostPath("Sources/A.swift", in: nil))
     }
 
+    func testAPageOfAHostHasTheAddressItsBrowserOpens() throws {
+        func page(_ link: String, in folder: String? = nil) throws -> String? {
+            let path = RemoteFileReference.pagePath(try XCTUnwrap(URL(string: link)))
+            return path.flatMap { RemoteFileReference.page($0, in: folder.map { URL(filePath: $0) }) }?.absoluteString
+        }
+        XCTAssertEqual(try page("/Users/dana/app/site/index.html"), "file:///Users/dana/app/site/index.html")
+        XCTAssertEqual(try page("file:///Users/dana/My%20site/A%23B.HTM"), "file:///Users/dana/My%20site/A%23B.HTM")
+        XCTAssertEqual(try page("yardlet-remote-file:/site/index.html", in: "/Users/dana/app"), "file:///Users/dana/app/site/index.html")
+        XCTAssertEqual(try page("./site/index.html", in: "/C:/work/app"), "file:///C:/work/app/site/index.html")
+        XCTAssertEqual(try page("C:/work/app/index.html"), "file:///C:/work/app/index.html")
+        XCTAssertNil(try page("site/index.html"), "nobody knows the folder yet")
+        XCTAssertNil(try page("/Users/dana/app/index.html#L12"), "a line is shown in the code")
+        XCTAssertNil(try page("/Users/dana/app/index.html:12"))
+        XCTAssertNil(try page("/Users/dana/app/notes.md"))
+        XCTAssertNil(try page("~/site/index.html"))
+    }
+
+    func testOnlyAHostsPagesOfferItsBrowser() throws {
+        var places = ConversationLinkPlaces(fileElsewhere: { _ in }, pageElsewhere: { _ in })
+        func items(_ link: String) throws -> [[ConversationLinkMenu.Item]] {
+            ConversationLinkMenu.items(for: try XCTUnwrap(URL(string: link)), opensLocalFiles: false, places: places) { _ in false }
+        }
+        XCTAssertEqual(try items("/Users/dana/app/index.html"), [[.open, .openInBrowserPanel], [.copyPath]])
+        XCTAssertEqual(try items("yardlet-remote-file:/site/index.html"), [[.open, .openInBrowserPanel], [.copyPath]])
+        XCTAssertEqual(try items("/Users/dana/app/A.swift"), [[.open], [.copyPath]])
+        places.pageElsewhere = nil
+        XCTAssertEqual(try items("/Users/dana/app/index.html"), [[.open], [.copyPath]])
+    }
+
+    @MainActor
+    func testAPageOfAHostOpensAsAPageAndALineOfItAsCode() throws {
+        var opened: [String] = []
+        var links = ConversationLinks(openFile: { opened.append("file " + $0.absoluteString) }, filesAreOnHost: true)
+        links.open(try XCTUnwrap(URL(string: "/app/index.html")))
+        links.openHostPage = { opened.append("page " + $0.absoluteString) }
+        for link in ["/app/index.html", "/app/index.html#L3", "/app/A.swift"] { links.open(try XCTUnwrap(URL(string: link))) }
+        XCTAssertEqual(opened, ["file /app/index.html", "page /app/index.html", "file /app/index.html#L3", "file /app/A.swift"])
+    }
+
     func testAHostsFolderInAnotherCaseStillFindsItsRepository() async throws {
         func target(workspace: String, root: String, path: String) async throws -> RemoteReviewFileTarget? {
             let reader = RemoteGitDiffReading(taskID: "task") { request in

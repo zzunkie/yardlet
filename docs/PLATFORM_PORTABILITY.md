@@ -279,7 +279,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and Files only where the host does (`DesktopHostCapabilities`: `reviewReading` and
   `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
   once it is. Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
-  from the host one after another (`WinUI/HostPictures.swift`). The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
+  from the host one after another (`WinUI/HostPictures.swift`). A link to an HTML file of a host opens as a page in the
+  host's own browser, with the pictures and styles beside it (`RemoteBrowserModel.openFile`); the link's menu and a link
+  to one of its lines open its code in Files, whose header offers the page. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is

@@ -10,6 +10,7 @@ struct ConversationLinks {
     var openFile: (@MainActor (URL) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
     var openWeb: (@MainActor (URL) -> Void)?
+    var openHostPage: (@MainActor (URL) -> Void)?
     var openChanges: (@MainActor (String) -> Void)?
     var startSuggestedTask: (@MainActor (String) -> Void)?
     var openSettings: (@MainActor (SettingsDestination) -> Void)?
@@ -99,7 +100,7 @@ struct ConversationLinks {
     func open(_ url: URL) {
         switch ConversationLinkKind(url) {
         case let .task(link): openTask?(link, TaskKeys.isControlDown ? .newTab : nil)
-        case .file: openFile?(url)
+        case .file: if let openHostPage, RemoteFileReference.pagePath(url) != nil { openHostPage(url) } else { openFile?(url) }
         case .web: if let open = openWeb ?? openInPanel { open(url) } else { WindowsBrowser.openLink(url) }
         case .place: break
         case .other: WindowsBrowser.openLink(url)
@@ -137,7 +138,7 @@ struct ConversationLinks {
         var items: [MenuFlyoutItemBase] = []
         var places = ConversationLinkPlaces(taskPlaces: filesAreOnHost ? [.newTab] : [.newTab, .splitView, .sidePanel],
                                             browserPanel: openInPanel)
-        if filesAreOnHost { places.fileElsewhere = openFile }
+        if filesAreOnHost { (places.fileElsewhere, places.pageElsewhere) = (openFile, openHostPage) }
         if let openTask {
             places.task = { link, _, place in openTask(link, place) }
         }
@@ -158,12 +159,17 @@ struct ConversationLinks {
     private func perform(_ item: ConversationLinkMenu.Item, url: URL, text: String, places: ConversationLinkPlaces) {
         switch item {
         case .open:
-            if ConversationLinkKind(url) == .web, let openInPanel { openInPanel(url) } else { open(url) }
+            switch ConversationLinkKind(url) {
+            case .web where openInPanel != nil: openInPanel?(url)
+            case .file: openFile?(url)
+            default: open(url)
+            }
         case .openInNewTab: place(url, .newTab)
         case .openInSplitView: place(url, .splitView)
         case .openInSidePanel: place(url, .sidePanel)
         case .openInBrowserPanel:
-            if let page = WorkspaceFileLocation.webPage(url, in: workspace) { openInPanel?(page) }
+            if filesAreOnHost { openHostPage?(url) }
+            else if let page = WorkspaceFileLocation.webPage(url, in: workspace) { openInPanel?(page) }
         case .openInDefaultBrowser: WindowsBrowser.openLink(url)
         case .openInItsApp: WindowsFileExplorer.open(url)
         case .revealInFinder: WindowsFileExplorer.reveal(url)

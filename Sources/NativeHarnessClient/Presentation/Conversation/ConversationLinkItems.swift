@@ -33,11 +33,13 @@ struct ConversationLinkPlaces: Equatable {
     var taskPlaces: [TaskLinkPlace] = TaskLinkPlace.allCases
     var browserPanel: (@MainActor (URL) -> Void)?
     var fileElsewhere: (@MainActor (URL) -> Void)?
+    var pageElsewhere: (@MainActor (URL) -> Void)?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         (lhs.task == nil) == (rhs.task == nil) && lhs.taskPlaces == rhs.taskPlaces
             && (lhs.browserPanel == nil) == (rhs.browserPanel == nil)
             && (lhs.fileElsewhere == nil) == (rhs.fileElsewhere == nil)
+            && (lhs.pageElsewhere == nil) == (rhs.pageElsewhere == nil)
     }
 }
 
@@ -71,7 +73,9 @@ enum ConversationLinkMenu {
             return [(places.browserPanel == nil ? [] : [.open]) + [.openInDefaultBrowser], [.copyLink]]
         case .file:
             guard opensLocalFiles, RemoteConversationFileLink.path(url) == nil else {
-                return places.fileElsewhere == nil ? [[.copyPath]] : [[.open], [.copyPath]]
+                guard places.fileElsewhere != nil else { return [[.copyPath]] }
+                let isPage = places.pageElsewhere != nil && RemoteFileReference.pagePath(url) != nil
+                return [isPage ? [.open, .openInBrowserPanel] : [.open], [.copyPath]]
             }
             guard WorkspaceFileLocation.isHere(url, from: [workspace].compactMap { $0 }) else { return [[.copyPath]] }
             let itsApp: [Item] = runs(TranscriptFileReference.placed(url, in: workspace)) ? [] : [.openInItsApp]

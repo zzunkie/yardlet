@@ -714,6 +714,16 @@ final class RemoteHostModel: Identifiable {
         browser.openAddress(url.absoluteString, inNewTab: true)
     }
 
+    var offersPages: Bool { offersBrowser && browser.canControlTabs }
+
+    func openHostPage(_ path: String, taskID: String) {
+        guard offersPages else { return }
+        browser.openFile(path, in: files.openPanel(for: taskID)?.resolvedWorkspace, taskID: taskID) { [weak self] error in
+            guard let self else { return }
+            self.commandError = Self.message(for: error, host: self.name)
+        }
+    }
+
     func response(to request: RemoteRequest) async -> RemoteResponse {
         await withCheckedContinuation { continuation in
             self.request(request) { continuation.resume(returning: $0) }

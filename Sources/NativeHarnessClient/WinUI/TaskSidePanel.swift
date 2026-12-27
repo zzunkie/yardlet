@@ -471,7 +471,7 @@ final class TaskSidePanel {
             let next = host.browser.panels(panels, holdingTabsOf: taskID)
             if next != panels { panels = next }
         }
-        if typesInNewPage, let refusal = hostPages.refusal, refusal != before.refusal {
+        if let refusal = hostPages.refusal, refusal != before.refusal {
             typesInNewPage = false
             if state.mode != .browser { host.commandError = refusal }
         }

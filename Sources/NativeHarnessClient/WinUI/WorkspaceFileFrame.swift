@@ -4,16 +4,19 @@ import WinUI
 
 extension WorkspaceFilesPane {
     func page(_ path: String) -> URL? {
+        if case let .remote(model, _) = source {
+            return model.offersPages ? RemoteFileReference.page(path, in: state.resolvedWorkspace) : nil
+        }
         guard let file = localFile(path) else { return nil }
         return WorkspaceFileLocation.webPage(file, in: workspace) ?? (FilePreviews.isPDF(file) ? file : nil)
     }
 
     func fileMenu(_ path: String) -> MenuFlyout {
         var items: [(String, @MainActor () -> Void)] = []
+        if let openPage, let page = page(path) {
+            items.append((L10n.string("Open in the browser panel"), { openPage(page) }))
+        }
         if let file = localFile(path) {
-            if let openPage, let page = page(path) {
-                items.append((L10n.string("Open in the browser panel"), { openPage(page) }))
-            }
             if !WindowsFileExplorer.runs(file) {
                 items.append((L10n.string("Open in its app"), { [weak self] in self?.openInItsApp(file) }))
             }

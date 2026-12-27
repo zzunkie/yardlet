@@ -41,6 +41,24 @@ enum RemoteFileReference {
         return link.url
     }
 
+    static func pagePath(_ link: URL) -> String? {
+        guard let place = location(link), place.line == nil, isPage(place.relativePath) else { return nil }
+        return place.relativePath
+    }
+
+    static func isPage(_ path: String) -> Bool {
+        !path.hasPrefix("~") && WorkspaceFileLocation.webPageExtensions.contains(URL(filePath: path).pathExtension.lowercased())
+    }
+
+    static func page(_ path: String, in folder: URL?) -> URL? {
+        guard isPage(path), let path = hostPath(path, in: folder) else { return nil }
+        var page = URLComponents()
+        page.scheme = "file"
+        page.host = ""
+        page.path = isOnADrive(path) ? "/" + path.replacingOccurrences(of: "\\", with: "/") : path
+        return page.url
+    }
+
     static func links(in text: AttributedString, of document: RemoteMarkdownDocument? = nil) -> AttributedString {
         var result = text
         for run in text.runs {

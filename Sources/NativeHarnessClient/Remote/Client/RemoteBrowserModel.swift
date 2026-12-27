@@ -328,6 +328,22 @@ final class RemoteBrowserModel {
         }
     }
 
+    func openFile(_ path: String, in folder: URL?, taskID: String, refused: @escaping @MainActor (RemoteError?) -> Void) {
+        if let page = RemoteFileReference.page(path, in: folder) { return openFile(page, taskID: taskID) }
+        let followed = followedTaskID
+        send(.workspaceFiles(taskID: taskID)) { [weak self] response in
+            guard let self, self.followedTaskID == followed else { return }
+            guard response.ok, let folder = response.workspaceRoot, folder.hasPrefix("/"),
+                  let page = RemoteFileReference.page(path, in: URL(filePath: folder)) else { return refused(response.error) }
+            self.openFile(page, taskID: taskID)
+        }
+    }
+
+    private func openFile(_ page: URL, taskID: String) {
+        show(taskID: taskID)
+        openAddress(page.absoluteString, inNewTab: true)
+    }
+
     func answerPermission(_ answer: RemoteTabPermissionAnswer) {
         guard let taskID, let tabID, let permission = shownPermission else { return }
         answeredPrompt = permission.prompt
