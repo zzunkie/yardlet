@@ -270,7 +270,11 @@ private final class AgentsRailFixture {
 
     func answer(_ id: String, _ decision: PermissionDecision) {
         decisions.value.append((id, decision))
-        run.builder.resolvePermission(id: id, decision: decision)
+        guard let providerID = run.providerRequestID(id) else {
+            XCTFail("Expected a pending request ID for the fixture's agent run, got \(id)")
+            return
+        }
+        run.builder.resolvePermission(id: providerID, decision: decision)
         run.state = .running
     }
     let opened = Box<[UUID]>([])
