@@ -73,8 +73,12 @@ final class WindowsTaskHeaderTests: XCTestCase {
         XCTAssertFalse(folds(480, true, others: 2))
         XCTAssertTrue(folds(579, true, others: 2, host: 100))
         XCTAssertFalse(folds(580, true, others: 2, host: 100))
-        XCTAssertTrue(folds(538, true, others: 2, factor: 1.5))
-        XCTAssertFalse(folds(539, true, others: 2, factor: 1.5))
+        XCTAssertTrue(folds(657, true, others: 2, factor: 1.5))
+        XCTAssertFalse(folds(658, true, others: 2, factor: 1.5))
+        XCTAssertTrue(folds(480, false, factor: 1.5))
+        XCTAssertFalse(folds(481, false, factor: 1.5))
+        XCTAssertTrue(folds(580, false, host: 100, factor: 1.5))
+        XCTAssertFalse(folds(581, false, host: 100, factor: 1.5))
     }
 
     func testANarrowHeaderKeepsTheOtherPullRequestsShort() {

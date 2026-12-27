@@ -107,7 +107,6 @@ final class BrowserPanel {
             if isResting { rest() } else { comeBack() }
         }
     }
-    private weak var restedTab: BrowserTab?
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
     private var isKeyboardElsewhere = false
@@ -166,20 +165,12 @@ final class BrowserPanel {
     }
 
     private func rest() {
-        restedTab = tab
         if let tab { release(tab) }
     }
 
     private func comeBack() {
-        let rested = restedTab, message = errorMessage, address = errorAddress
-        restedTab = nil
         follow()
         if tab == nil { open() }
-        guard let tab, tab === rested, let message, errorMessage == nil,
-              address.map({ BrowserURLPolicy.sameAddress(tab.currentURL, $0) }) ?? true else { return }
-        errorMessage = message
-        errorAddress = address
-        draw()
     }
 
     func takePage() {
@@ -187,6 +178,8 @@ final class BrowserPanel {
         take(tab)
         passwords?.adopt(tab)
         wallet?.adopt(tab)
+        clearError()
+        showLoadError(of: tab)
         showPage(of: tab)
         if let url = tab.currentURL {
             address.show(url)
@@ -323,6 +316,7 @@ final class BrowserPanel {
     private func adopt(_ tab: BrowserTab) {
         self.tab = tab
         clearError()
+        showLoadError(of: tab)
         findResult = nil
         alwaysAllowsApp = false
         let takes = tab.panel == nil || isInFront()
@@ -457,6 +451,11 @@ final class BrowserPanel {
         errorAddress = address
     }
 
+    private func showLoadError(of tab: BrowserTab) {
+        guard let failed = tab.loadError, BrowserURLPolicy.sameAddress(tab.currentURL, failed.address) else { return }
+        showError(WebPageRules.errorText(failed.message, code: failed.code, url: failed.address), at: failed.address)
+    }
+
     private func showNotice(_ text: String, for duration: Duration = .seconds(6)) {
         notice = text
         noticeTask?.cancel()
@@ -506,8 +505,10 @@ final class BrowserPanel {
             } else if tab?.isLoading == true {
                 pendingError = (url, text)
             }
+        case .loadError:
+            if errorMessage == nil, let tab { showLoadError(of: tab) }
         case .loadEnd(_, let url, let status):
-            if status > 0 || errorAddress.map({ !BrowserURLPolicy.sameAddress(url, $0) }) ?? false { clearError() }
+            if status > 0 || tab?.loadError == nil || errorAddress.map({ !BrowserURLPolicy.sameAddress(url, $0) }) ?? false { clearError() }
         case .navigationBlocked(_, let url):
             showNotice(WebPageRules.share(of: url) == nil
                 ? L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url)

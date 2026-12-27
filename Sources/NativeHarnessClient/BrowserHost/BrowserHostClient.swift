@@ -1272,6 +1272,8 @@ final class BrowserTab {
     private var rendererCheck: Task<Bool, Never>?
     private(set) var crash: BrowserTabCrash?
     private(set) var openFailure: BrowserTabOpenFailure?
+    private(set) var loadError: BrowserTabLoadError?
+    private var standingLoadError: BrowserTabLoadError?
     private(set) var openedTabs: Set<BrowserTabID> = []
     private(set) var linkGroup = UUID()
     let vaultFills = BrowserVaultFills()
@@ -2162,12 +2164,20 @@ final class BrowserTab {
             self.canGoForward = canGoForward
             if isLoading {
                 crash = nil
+                standingLoadError = loadError ?? standingLoadError
+                loadError = nil
                 isDiscarded = false
                 if restore == .waiting { restore = .loading }
-            } else if restore == .loading {
-                restore = .none
+            } else {
+                standingLoadError = nil
+                if restore == .loading { restore = .none }
             }
+        case .loadError(_, let url, let code, let message):
+            loadError = code == -3 ? loadError ?? standingLoadError : BrowserTabLoadError(address: url, code: code, message: message)
+        case .loadEnd(_, _, let status) where status > 0:
+            loadError = nil
         case .discarded:
+            loadError = nil
             isAudible = false
             requestMark = nil
             invalidateSurfaceSequence()
@@ -2196,6 +2206,7 @@ final class BrowserTab {
             waitedUntil = nil
             if isResponsive { unanswered = nil }
         case .pageCrashed(_, let reason, let status, let code):
+            loadError = nil
             isAudible = false
             invalidateSurfaceSequence()
             blockedPopupRequests = []
@@ -2242,6 +2253,7 @@ final class BrowserTab {
         case .popupPermission(_, let allowed):
             popupsAllowed = allowed
         case .newDocument(_, let url):
+            standingLoadError = nil
             forgetAgentOpened(unless: url)
             isAudible = false
             navigations += 1
@@ -2409,6 +2421,12 @@ struct BrowserRememberedTabs: Equatable, Sendable {
 struct BrowserTabOpenFailure: Equatable, Sendable {
     let message: String
     let limit: Int?
+}
+
+struct BrowserTabLoadError: Equatable, Sendable {
+    let address: String
+    let code: Int
+    let message: String
 }
 
 struct BrowserTabCrash: Equatable, Sendable {

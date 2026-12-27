@@ -38,6 +38,23 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(told.last?.isInFront, true)
     }
 
+    func testHomeInAnyWindowAndABrowserInAWindowOfItsOwnAreInUse() {
+        let windows = ready(InMemorySplitRepository()), first = windows.front.id
+        let second = windows.open().id
+        XCTAssertFalse(windows.showsHomeAnywhere)
+        windows.showsHome = { $0 == first }
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(windows.showsHomeAnywhere, "Home in a window behind counts too")
+
+        let workspaces = TaskWorkspaceStore(), task = UUID()
+        workspaces.state(for: UUID()).isBrowserPoppedOut = false
+        XCTAssertTrue(workspaces.poppedOutBrowserIDs.isEmpty)
+        workspaces.state(for: task).isBrowserPoppedOut = true
+        XCTAssertEqual(workspaces.poppedOutBrowserIDs, [task])
+        workspaces.state(for: task).isBrowserPoppedOut = false
+        XCTAssertTrue(workspaces.poppedOutBrowserIDs.isEmpty)
+    }
+
     func testClosingAWindowLeavesTheOthersAndBringsTheOneUsedBefore() {
         let windows = ready(InMemorySplitRepository()), first = windows.front
         let second = windows.open(), third = windows.open()

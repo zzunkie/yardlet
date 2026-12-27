@@ -47,6 +47,31 @@ struct PullRequestAutoFixRecord: Codable, Equatable, Sendable {
     }
 }
 
+enum AutomaticDelivery: Equatable {
+    case taken
+    case refused(String?)
+    case failed(String?)
+}
+
+struct PullRequestAutoFixRetries {
+    private var failed: Set<String> = []
+
+    mutating func isDone(with message: String, for taskID: UUID, after delivery: AutomaticDelivery) -> Bool {
+        let key = "\(taskID)|\(message)"
+        switch delivery {
+        case .taken:
+            failed.remove(key)
+            return true
+        case .refused:
+            return false
+        case .failed:
+            guard failed.remove(key) == nil else { return true }
+            failed.insert(key)
+            return false
+        }
+    }
+}
+
 enum PullRequestAutoFixDecision: Equatable, Sendable {
     case none
     case wait(eventKey: String)

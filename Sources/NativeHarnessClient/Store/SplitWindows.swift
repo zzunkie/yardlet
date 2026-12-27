@@ -133,6 +133,8 @@ final class SplitWindows {
             .filter { seen.insert($0).inserted }
     }
 
+    var showsHomeAnywhere: Bool { stores.contains { showsHome($0.id) } }
+
     func leave(_ sessionIDs: Set<UUID>) {
         for splits in stores where sessionIDs.contains(where: { splits.shows($0) }) { splits.showNewTask() }
     }

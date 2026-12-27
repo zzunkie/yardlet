@@ -328,13 +328,10 @@ extension AppModel {
                 .pullRequestLinkScan(sessionID: conversation.providerSessionID, previous: previous)
         }, appLinks: { appLinks.links(for: $0.providerSessionID) }))
         pullRequestDetails.isTaskIdle = { [weak self] id in self?.canTakeAutoFix(id) ?? false }
-        var failed = Set<String>()
+        var retries = PullRequestAutoFixRetries()
         pullRequestDetails.deliver = { [weak self] id, message in
-            switch await self?.deliverAutomatically(message, to: id) {
-            case .taken?: true
-            case .refused?, nil: false
-            case .failed?: !failed.insert("\(id)|\(message)").inserted
-            }
+            guard let delivery = await self?.deliverAutomatically(message, to: id) else { return false }
+            return retries.isDone(with: message, for: id, after: delivery)
         }
         pullRequestDetails.start(GitHubPullRequestDetailClient(cli: LocalGitHubCLI()))
     }
@@ -345,12 +342,6 @@ extension AppModel {
             && composerDrafts.tasks.draft(for: taskID).editState == nil
             && !isHeld(session, by: TaskBlocker.holdingOffActions)
             && !isHeldElsewhere(session)
-    }
-
-    enum AutomaticDelivery: Equatable {
-        case taken
-        case refused(String?)
-        case failed(String?)
     }
 
     func deliverAutoFix(_ message: String, to taskID: UUID) async -> Bool {
@@ -369,10 +360,12 @@ extension AppModel {
         }
         if let refusal = sendRefusal(for: session) { return .refused(refusal.message) }
         let isTaken = if session.harness == .codex {
-            await submitCodex(CodexComposerDraft(inputs: [.text(message)]), action: .automatic, to: session)
+            await submitCodex(CodexComposerDraft(inputs: [.text(message)]), action: .automatic, to: session,
+                              returning: .sender)
         } else {
-            await send(HarnessUserInput(text: message), to: session)
+            await send(HarnessUserInput(text: message), to: session, returning: .sender)
         }
-        return isTaken ? .taken : .failed(errorBySessionID[taskID])
+        if isTaken { return .taken }
+        return .failed(sendRefusal(for: session)?.message ?? errorBySessionID[taskID])
     }
 }

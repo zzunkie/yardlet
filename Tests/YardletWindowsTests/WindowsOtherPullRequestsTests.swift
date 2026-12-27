@@ -27,6 +27,21 @@ private final class ShownTasks {
 
 @MainActor
 final class WindowsOtherPullRequestsTests: XCTestCase {
+    func testEachFailedDeliveryOfAFixIsTriedOnceMore() {
+        var retries = PullRequestAutoFixRetries()
+        let task = UUID()
+        func isDone(_ delivery: AutomaticDelivery, _ message: String = "Fix the checks") -> Bool {
+            retries.isDone(with: message, for: task, after: delivery)
+        }
+        XCTAssertFalse(isDone(.failed(nil)))
+        XCTAssertFalse(isDone(.refused(nil)), "A busy task is asked again and uses up no try")
+        XCTAssertTrue(isDone(.failed(nil)))
+        XCTAssertFalse(isDone(.failed(nil)), "The next commit with the same words has a retry of its own")
+        XCTAssertTrue(isDone(.taken))
+        XCTAssertFalse(isDone(.failed(nil)))
+        XCTAssertFalse(isDone(.failed(nil), "Fix the other checks"))
+    }
+
     private func pullRequest(_ number: Int, state: TaskPullRequest.State? = .open, title: String? = nil) throws -> TaskPullRequest {
         let url = try XCTUnwrap(URL(string: "https://github.com/example-org/yardlet/pull/\(number)"))
         return TaskPullRequest(number: number, url: url, repository: nil, state: state, title: title)

@@ -139,6 +139,41 @@ final class WindowsBrowserAgentTests: XCTestCase {
         XCTAssertEqual(tab.openFailure?.message, "WebView2 gave no page")
     }
 
+    func testAPageThatFailedIsForgottenOnceTheTabLoadsAgain() throws {
+        let host = SilentHost(), client = BrowserHostClient(idleGrace: .seconds(60)) { host }
+        let tab = try client.openTab(forSession: UUID(), url: "https://a.test", viewport: .offscreenDefault)
+        func tell(_ event: BrowserHostEvent) { host.eventHandler?(event) }
+        func loading(_ isLoading: Bool) {
+            tell(.loading(tab: tab.id, isLoading: isLoading, canGoBack: false, canGoForward: false))
+        }
+        func fail(_ code: Int) {
+            loading(true)
+            tell(.loadError(tab: tab.id, url: "https://a.test/", code: code, message: "ERR"))
+            tell(.address(tab: tab.id, url: "https://a.test/"))
+            loading(false)
+        }
+        fail(-105)
+        XCTAssertEqual(tab.loadError, BrowserTabLoadError(address: "https://a.test/", code: -105, message: "ERR"))
+        loading(true)
+        XCTAssertNil(tab.loadError, "What loads now decides anew")
+        tell(.loadEnd(tab: tab.id, url: "https://a.test/", status: 200))
+        loading(false)
+        XCTAssertNil(tab.loadError)
+        fail(-3)
+        XCTAssertNil(tab.loadError, "A load that was stopped is no failure")
+        fail(-105)
+        fail(-3)
+        XCTAssertEqual(tab.loadError?.code, -105, "WebView2 tells the same failure of its own retry as a stop")
+        loading(true)
+        tell(.newDocument(tab: tab.id, url: "https://a.test/"))
+        tell(.loadError(tab: tab.id, url: "https://a.test/", code: -3, message: "ERR"))
+        XCTAssertNil(tab.loadError, "Another page has taken its place")
+        loading(false)
+        fail(-105)
+        tell(.pageCrashed(tab: tab.id, reason: "gone"))
+        XCTAssertNil(tab.loadError)
+    }
+
     func testAnEmptiedRequestListStillKnowsWhatIsUnderWay() async {
         tools.pollInterval = .milliseconds(10)
         startRequest("a")

@@ -219,6 +219,107 @@ final class WindowsScheduleWaitTests: XCTestCase {
         XCTAssertFalse(center.turnEnded(in: task, at: clock.now))
     }
 
+    @MainActor
+    private final class SlowRepository: ScheduledTaskRepository {
+        let kept = InMemoryScheduledTaskRepository()
+        var whileSaving: (() -> Void)?
+        func load() -> ScheduleSnapshot? { kept.load() }
+        func save(_ snapshot: ScheduleSnapshot) { kept.save(snapshot) }
+        func settle() async {
+            whileSaving?()
+            whileSaving = nil
+        }
+    }
+
+    private func slowCenter(_ clock: Clock, _ repository: SlowRepository, _ runs: Runs) -> ScheduledTaskCenter {
+        let center = ScheduledTaskCenter(repository: repository)
+        center.now = { clock.now }
+        center.start = { [unowned center] schedule, _, slot in
+            guard await center.claimStartingSlot(of: schedule.id) else { return .cancelled }
+            runs.slots.append(slot)
+            return .started(taskID: UUID())
+        }
+        return center
+    }
+
+    func testAScheduleThatIsPausedOrMovedWhileItStartsDoesNotRun() async throws {
+        for moves in [false, true] {
+            let clock = Clock(), runs = Runs(), repository = SlowRepository()
+            let center = slowCenter(clock, repository, runs)
+            let due = clock.now.addingTimeInterval(60), later = due.addingTimeInterval(3_600)
+            center.create(once(due))
+            clock.now = due
+            repository.whileSaving = { [unowned center] in
+                clock.now = due.addingTimeInterval(1)
+                var edited = center.schedules[0]
+                edited.trigger = .once(later)
+                if moves { center.update(edited) } else { center.setEnabled(false, for: edited.id) }
+            }
+            await center.checkDue()
+            await center.checkDue()
+            XCTAssertTrue(runs.slots.isEmpty)
+            let kept = center.schedules[0]
+            XCTAssertTrue(kept.state.runs.isEmpty)
+            XCTAssertNil(kept.state.lastSlot)
+            XCTAssertNil(kept.state.stopReason)
+            XCTAssertEqual(kept.isEnabled, moves)
+            XCTAssertEqual(repository.kept.snapshot?.schedules.first, kept)
+            guard moves else { continue }
+            clock.now = later
+            await center.checkDue()
+            await center.checkDue()
+            XCTAssertEqual(runs.slots, [later])
+        }
+    }
+
+    func testARunWhoseTaskGetsBusyWhileItStartsWaitsAndThenRunsOnce() async throws {
+        let clock = Clock(), runs = Runs(), repository = SlowRepository()
+        let center = slowCenter(clock, repository, runs)
+        var isBusy = false
+        center.busyReason = { _ in isBusy ? .targetBusy : nil }
+        let due = clock.now.addingTimeInterval(60)
+        center.create(ScheduledTask(name: "Once", prompt: "Go.", trigger: .once(due), destination: ScheduleDestination(
+            mode: .continueTask, harness: .codex, targetTaskID: UUID())))
+        clock.now = due
+        for _ in 0..<2 {
+            isBusy = false
+            repository.whileSaving = { isBusy = true }
+            await center.checkDue()
+            let waiting = center.schedules[0]
+            XCTAssertEqual(waiting.state.runs.map(\.outcome), [.deferred])
+            XCTAssertEqual(waiting.state.runs.first?.slot, due)
+            XCTAssertNil(waiting.state.lastSlot, "Its time is not used up")
+            XCTAssertEqual(waiting.state.consecutiveFailures, 0)
+            XCTAssertTrue(waiting.isEnabled)
+            XCTAssertEqual(repository.kept.snapshot?.schedules.first, waiting)
+        }
+        XCTAssertTrue(runs.slots.isEmpty)
+
+        let id = center.schedules[0].id
+        isBusy = false
+        center.start = { [unowned center] schedule, _, _ in
+            isBusy = true
+            let mayStart = await center.claimStartingSlot(of: schedule.id)
+            XCTAssertFalse(mayStart)
+            return .cancelled
+        }
+        await center.runNow(id)
+        XCTAssertEqual(center.schedules[0].state.runs.map(\.outcome), [.skipped, .deferred])
+        XCTAssertTrue(center.schedules[0].isEnabled)
+
+        isBusy = false
+        center.start = { [unowned center] schedule, _, slot in
+            guard await center.claimStartingSlot(of: schedule.id) else { return .cancelled }
+            runs.slots.append(slot)
+            return .started(taskID: UUID())
+        }
+        await center.checkDue()
+        await center.checkDue()
+        XCTAssertEqual(runs.slots, [due])
+        XCTAssertEqual(center.schedules[0].state.runs.map(\.outcome), [.started, .skipped])
+        XCTAssertEqual(center.schedules[0].state.stopReason, .finished)
+    }
+
     func testOnlyATaskThatMayUseALocalModelStopsWaitingForTheNetwork() {
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         func waits(_ schedule: ScheduledTask, _ harness: HarnessKind, _ model: String?, after seconds: TimeInterval) -> Bool {

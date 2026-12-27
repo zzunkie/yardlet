@@ -641,6 +641,8 @@ final class TaskWorkspaceStore {
         states[id]
     }
 
+    var poppedOutBrowserIDs: Set<UUID> { Set(states.filter { $0.value.isBrowserPoppedOut }.keys) }
+
     func hasFolderBoundState(for id: UUID) -> Bool {
         let files: WorkspaceFilePreferences?
         if let state = states[id] {

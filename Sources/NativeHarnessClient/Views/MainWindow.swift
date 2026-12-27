@@ -2339,7 +2339,13 @@ struct MainWindow: View {
         )
     }
 
+    private var showsHomeWorkspace: Bool {
+        if case let .remote(hostID) = newTaskHost, model.remoteHosts?.liveModel(hostID) != nil { return false }
+        return panelOwnerID == TaskWorkspaceStore.draftID && !(isShowingArchivedTasks && archivedReading != nil)
+    }
+
     private func reportTaskSurface() {
+        model.splitWindows.showsHome = { _ in model.taskWindowIDs.contains(windowID) && showsHomeWorkspace }
         model.setShowsTasks(sidebarSection == .tasks, inWindow: windowID)
         if sidebarSection == .tasks, let current = model.store.selectedSessionID {
             Task { await model.store.markRead(id: current) }
@@ -2706,7 +2712,10 @@ struct MainWindow: View {
         .onChange(of: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { _, isEmpty in
             if isEmpty { searchMemo.clear() }
         }
-        .onDisappear { model.setShowsTasks(false, inWindow: windowID) }
+        .onDisappear {
+            model.setShowsTasks(false, inWindow: windowID)
+            model.splitWindows.showsHome = { _ in false }
+        }
         .onChange(of: model.archivedTasksRevealRequest) { _, _ in showArchivedTasks() }
         .onChange(of: model.isSettingsRequested, initial: true) { _, requested in
             guard requested, model.isSettingsRequested else { return }
