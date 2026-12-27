@@ -90,6 +90,7 @@ enum RemoteReviewReader {
         switch error {
         case .notARepository: RemoteError(.notFound)
         case .anotherOwner: RemoteError(.unavailable, anotherOwner, reason: .failed)
+        case .trackedAs, .tooManyNames: RemoteError(.unavailable, error.localizedDescription, reason: .failed)
         default: RemoteError(.unavailable)
         }
     }

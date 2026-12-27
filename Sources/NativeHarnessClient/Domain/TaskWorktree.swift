@@ -27,6 +27,11 @@ struct TaskWorktreeLayout: Equatable, Sendable {
         guard components.count >= 2 else { return nil }
         return worktreeURL(repositoryFolder: String(components[0]), name: String(components[1]))
     }
+
+    func shareWorktree(_ one: URL, _ other: URL) -> Bool {
+        guard let one = worktreeURL(containing: one), let other = worktreeURL(containing: other) else { return false }
+        return Project.isSamePath(one, other)
+    }
 }
 
 enum TaskWorktreeNaming {
@@ -73,6 +78,11 @@ struct TaskWorktree: Equatable, Sendable {
     let branch: String
     let baseCommit: String
     var largeFilesLeftAsPointers = 0
+
+    var origin: WorkspaceGitOrigin {
+        WorkspaceGitOrigin(originWorkspacePath: ProjectSidebarPresentation.normalizedPath(for: sourceURL),
+                           worktreeName: worktreeURL.lastPathComponent, branch: branch)
+    }
 }
 
 enum TaskWorktreeError: LocalizedError, Equatable, Sendable {

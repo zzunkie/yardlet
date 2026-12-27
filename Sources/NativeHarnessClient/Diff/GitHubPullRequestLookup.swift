@@ -26,9 +26,8 @@ struct LocalGitHubCLI: GitHubCLIRunning {
 
     static let environment = [
         "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1",
-        "GH_SPINNER_DISABLED": "1", "GH_PAGER": "cat", "PAGER": "cat", "NO_COLOR": "1", "CLICOLOR": "0",
-        "GIT_TERMINAL_PROMPT": "0"
-    ]
+        "GH_SPINNER_DISABLED": "1", "GH_PAGER": "cat", "PAGER": "cat", "NO_COLOR": "1", "CLICOLOR": "0"
+    ].merging(GitExecutableLocator.quietVariables) { $1 }
 
     private static let leftoverTime: Duration = .seconds(1)
 
@@ -58,7 +57,7 @@ struct LocalGitHubCLI: GitHubCLIRunning {
     static func defaultCandidates() -> [String] {
         #if os(Windows)
         return GitExecutableLocator.windowsCandidates(named: "gh.exe", installPaths: windowsInstallPaths,
-                                                      environment: ProcessInfo.processInfo.environment)
+                                                      environment: RuntimeProcessEnvironment.app)
         #else
         return standardPaths
         #endif

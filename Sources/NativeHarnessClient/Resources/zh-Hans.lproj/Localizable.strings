@@ -691,6 +691,8 @@
 "Stage all" = "全部暂存";
 "Unstage all" = "全部取消暂存";
 "Changes have changed. Refresh and review them again." = "更改内容已发生变化。请刷新后重新审查。";
+"Nothing was discarded. This repository has too many files to check first." = "未放弃任何更改。此仓库的文件过多，无法事先检查。";
+"Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "未放弃任何更改。“%@”可能就是 Git 以“%@”跟踪的文件。请改回原名，刷新后重试。";
 "Unstaged changes and new files in this list will be discarded." = "此列表中未暂存的更改和新文件将被放弃。";
 "Uncommitted changes" = "未提交的更改";
 "Base branch" = "基础分支";
@@ -1694,6 +1696,7 @@
 "Choose another folder…" = "在其他文件夹中继续…";
 "Continuation of %@" = "继续 %@";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "无法重新创建“%@”的工作树，因为位于 %@ 的仓库已不存在。";
+"Couldn't recreate the worktree of “%@” because its repository isn't known." = "无法重新创建“%@”的工作树，因为不知道它来自哪个仓库。";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "无法重新创建“%@”的工作树，因为 %@ 已不存在。";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "无法重新创建“%@”的工作树，因为它没有可检出的分支。";
 "Couldn't recreate the worktree of “%@”: %@" = "无法重新创建“%@”的工作树：%@";

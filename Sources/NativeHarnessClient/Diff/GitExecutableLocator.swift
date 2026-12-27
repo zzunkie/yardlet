@@ -62,8 +62,14 @@ enum GitExecutableLocator {
         #endif
     }
 
+    static let quietVariables = [
+        "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never",
+        "GCM_INTERACTIVE": "never"
+    ]
+
     static func environment(for executableURL: URL, overrides: [String: String] = [:]) -> [String: String] {
-        withOwnSettings(RuntimeProcessEnvironment.values(executableURL: executableURL, overrides: overrides))
+        withOwnSettings(RuntimeProcessEnvironment.values(executableURL: executableURL,
+                                                         overrides: quietVariables.merging(overrides) { $1 }))
     }
 
     static func withOwnSettings(_ environment: [String: String]) -> [String: String] {

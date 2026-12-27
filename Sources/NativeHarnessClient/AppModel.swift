@@ -638,7 +638,7 @@ final class AppModel {
             titleOrigin: submission.titleOrigin,
             initialPrompt: submission.prompt, initialAttachments: submission.attachments,
             connection: submission.connection, projectID: submission.projectID,
-            sourceFolder: folder, providerOptions: submission.providerOptions,
+            sourceFolder: folder, workspaceOrigin: worktree.origin, providerOptions: submission.providerOptions,
             selectsSession: submission.selectsTask, isStillShown: submission.isStillShown,
             windowID: submission.windowID, parentTaskID: submission.parentTaskID,
             takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
@@ -667,6 +667,7 @@ final class AppModel {
         connection: ProviderConnection? = nil,
         projectID: UUID? = nil,
         sourceFolder: URL? = nil,
+        workspaceOrigin: WorkspaceGitOrigin? = nil,
         providerOptions: [String: String] = [:],
         selectsSession: Bool = true,
         isStillShown: @MainActor () -> Bool = { true },
@@ -722,6 +723,7 @@ final class AppModel {
                 projectID: project?.id,
                 additionalRoots: additionalRoots,
                 isMovedToChats: staysInChats,
+                workspaceOrigin: workspaceOrigin,
                 parentTaskID: parentTaskID
             )
             createdSessionID = session.id
@@ -2674,8 +2676,7 @@ final class AppModel {
         let layout = worktrees.layout
         guard !isVisualFixture,
               !store.sessions.contains(where: { $0.id == session.id }),
-              let worktree = layout.worktreeURL(containing: session.workspaceURL),
-              !store.sessions.contains(where: { layout.worktreeURL(containing: $0.workspaceURL) == worktree })
+              !store.sessions.contains(where: { layout.shareWorktree($0.workspaceURL, session.workspaceURL) })
         else { return nil }
         let message: String? = switch await worktrees.cleanUp(
             workspaceURL: session.workspaceURL, recordedBranch: session.branch
@@ -2696,10 +2697,16 @@ final class AppModel {
         return message
     }
 
+    private func worktreeRepository(of session: SessionRecord) async -> URL? {
+        if let origin = session.originWorkspaceURL { return origin }
+        return await worktrees.repository(ofWorktree: session.workspaceURL, branch: session.branch,
+                                          among: projects.project(for: session)?.roots ?? [])
+    }
+
     private func restoreWorktree(for session: SessionRecord, worktreeName: String? = nil) async {
         guard !isVisualFixture else { return }
         let message: String? = switch await worktrees.restore(
-            workspaceURL: session.workspaceURL, repositoryURL: session.originWorkspaceURL, branch: session.branch,
+            workspaceURL: session.workspaceURL, repositoryURL: await worktreeRepository(of: session), branch: session.branch,
             worktreeName: worktreeName
         ) {
         case .notNeeded:
@@ -2709,6 +2716,8 @@ final class AppModel {
         case let .recreatedBeside(leftovers):
             L10n.format("Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@.",
                         session.title, session.branch ?? "", leftovers)
+        case .repositoryMissing(""):
+            L10n.format("Couldn't recreate the worktree of “%@” because its repository isn't known.", session.title)
         case let .repositoryMissing(path):
             L10n.format("Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists.",
                         session.title, path)
@@ -2777,7 +2786,7 @@ final class AppModel {
         guard let session = store.sessions.first(where: { $0.id == id }), await lookForTaskFolder(session) != nil,
               await !followMovedClaudeFolder(of: session) else { return }
         let recovery = await worktrees.folderRecovery(
-            workspaceURL: session.workspaceURL, repositoryURL: session.originWorkspaceURL, branch: session.branch,
+            workspaceURL: session.workspaceURL, repositoryURL: await worktreeRepository(of: session), branch: session.branch,
             worktreeName: session.worktreeName
         )
         let folder = session.workspaceURL

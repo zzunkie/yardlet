@@ -5,6 +5,8 @@ enum FileLinks {
 
     static func destination(at path: String) -> String? { nil }
 
+    static func identity(at path: String) -> FileIdentity { .unknown }
+
     static func make(at path: String, to destination: String) throws {
         throw CocoaError(.featureUnsupported)
     }

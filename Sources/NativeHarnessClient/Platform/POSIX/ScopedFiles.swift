@@ -34,6 +34,17 @@ struct ScopedFiles {
         var value = stat()
         return fstat(fd, &value) == 0 && value.st_mode & S_IFMT == S_IFREG
     }
+    func isAbsent(_ path: [String]) -> Bool {
+        for (index, name) in path.enumerated() {
+            guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { return false }
+            let folder = open(Array(path.prefix(index)), directory: true)
+            guard folder >= 0 else { return false }
+            defer { close(folder) }
+            var value = stat()
+            if fstatat(folder, name, &value, AT_SYMLINK_NOFOLLOW) != 0 { return errno == ENOENT }
+        }
+        return false
+    }
     func directories(_ path: [String], limit: Int) throws -> [String] {
         try names(path, limit: limit).filter { isDirectory(path + [$0]) }
     }

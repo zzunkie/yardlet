@@ -1336,12 +1336,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolSharesPlace(_ child: SessionRecord, with parent: SessionRecord) -> Bool {
-        if child.workspaceURL.standardizedFileURL.pathComponents == parent.workspaceURL.standardizedFileURL.pathComponents {
-            return true
-        }
-        let layout = worktrees.layout
-        guard let worktree = layout.worktreeURL(containing: child.workspaceURL) else { return false }
-        return layout.worktreeURL(containing: parent.workspaceURL) == worktree
+        Project.isSamePath(child.workspaceURL, parent.workspaceURL)
+            || worktrees.layout.shareWorktree(child.workspaceURL, parent.workspaceURL)
     }
 
     struct SessionToolCallRecord: Equatable {

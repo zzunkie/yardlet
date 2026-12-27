@@ -691,6 +691,8 @@
 "Stage all" = "Stage all";
 "Unstage all" = "Unstage all";
 "Changes have changed. Refresh and review them again." = "Changes have changed. Refresh and review them again.";
+"Nothing was discarded. This repository has too many files to check first." = "Nothing was discarded. This repository has too many files to check first.";
+"Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again.";
 "Unstaged changes and new files in this list will be discarded." = "Unstaged changes and new files in this list will be discarded.";
 "Uncommitted changes" = "Uncommitted changes";
 "Base branch" = "Base branch";
@@ -1759,6 +1761,7 @@
 "Choose another folder…" = "Choose another folder…";
 "Continuation of %@" = "Continuation of %@";
 "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists." = "Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists.";
+"Couldn't recreate the worktree of “%@” because its repository isn't known." = "Couldn't recreate the worktree of “%@” because its repository isn't known.";
 "Couldn't recreate the worktree of “%@” because %@ no longer exists." = "Couldn't recreate the worktree of “%@” because %@ no longer exists.";
 "Couldn't recreate the worktree of “%@” because it has no branch to check out." = "Couldn't recreate the worktree of “%@” because it has no branch to check out.";
 "Couldn't recreate the worktree of “%@”: %@" = "Couldn't recreate the worktree of “%@”: %@";

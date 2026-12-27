@@ -36,8 +36,7 @@ struct ClaudeSubagentTranscriptReader: Sendable {
             let components = relative.split(separator: "/").map(String.init)
             let files = ScopedFiles(root: root)
             guard files.isRegularFile(components) else {
-                let names = try files.names(Array(components.dropLast()), limit: 4_096)
-                guard !names.contains(components.last ?? "") else {
+                guard files.isAbsent(components) else {
                     throw HarnessAdapterError.capabilityUnavailable(L10n.string("A restore file cannot be safely reviewed."))
                 }
                 result[path] = "missing"
