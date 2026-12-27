@@ -171,6 +171,12 @@ struct ConversationArchiveTaskIdentity: Equatable, Hashable, Sendable {
         self.providerSessionID = providerSessionID
         self.enrolledReason = enrolledReason
     }
+
+    func following(_ earlier: Self?) -> Self {
+        guard let earlier else { return self }
+        return Self(taskID: taskID, harness: harness, providerSessionID: providerSessionID ?? earlier.providerSessionID,
+                    enrolledReason: earlier.enrolledReason)
+    }
 }
 
 struct ConversationArchiveTaskMetadata: Equatable, Hashable, Sendable {

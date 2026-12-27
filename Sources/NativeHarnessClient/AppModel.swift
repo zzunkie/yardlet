@@ -5746,6 +5746,7 @@ final class AppModel {
             await adapter.close(handle)
         }
         await registry.invalidateAll()
+        await conversationArchive.close(within: ConversationArchiveCoordinator.shutdownLimit)
     }
 
     func switchAccount(to connection: ProviderConnection, for session: SessionRecord) async {

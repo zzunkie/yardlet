@@ -209,6 +209,10 @@ read nothing in it, whatever mode the files inside have.
   key arguments, and outputs truncated to 16 KiB keeping head and tail; attachments store only file locations and
   metadata without copying bytes or inline data URLs. Edits and rewinds append revision records rather than silently
   overwriting or removing prior archived items. Writes run off the main thread in proportion to changed entries.
+  What could not be written, for example while another program holds the file on Windows, is written whole with the
+  conversation's next message. Quitting waits only briefly for the archive and closes it. An archive of a newer schema
+  version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new
+  archive is begun.
   Deleting a task removes its archive records, while removal of a provider's native transcript leaves Yardlet's archive
   intact. Local keyword search uses a portable SQLite B-tree bigram index with exact verification and surrounding
   snippets, scoped to a single task or a caller-specified set of allowed task IDs, supporting 1-2 character and longer

@@ -19,6 +19,7 @@ final class QAEventLog {
     }
 
     func write(_ line: String) {
+        _ = try? handle?.seekToEnd()
         handle?.write(Data((line + "\n").utf8))
     }
 

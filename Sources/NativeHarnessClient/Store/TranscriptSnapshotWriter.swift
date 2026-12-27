@@ -147,7 +147,7 @@ final class TranscriptSnapshotWriter {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { done.resume() }
         }
-        await conversationArchive.flushed()
+        conversationArchive.writePending()
     }
 
     private func writePending(for sessionID: UUID) {

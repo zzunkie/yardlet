@@ -42,7 +42,8 @@ extension AppModel {
                     directoryURL: storageRootURL.appending(path: "transcripts")
                 ),
                 conversationArchiveStore: SQLiteConversationArchiveStore(
-                    databaseURL: storageRootURL.appending(path: "conversation-archive.sqlite3")
+                    databaseURL: storageRootURL.appending(path: "conversation-archive.sqlite3"),
+                    log: { QAEventLog.append($0) }
                 ),
                 composerDraftRepository: FileComposerDraftRepository(
                     directoryURL: storageRootURL.appending(path: "drafts")
