@@ -445,11 +445,8 @@ final class RemoteTaskPane {
         guard let taskID, let text = turn.actions.editLatest?.text else { return }
         log.write("remote edit message: \(turn.id)")
         let draft = drafts.draft(for: taskID)
-        let previous = drafts.edits[taskID].map { ($0.previousText, $0.previousAttachments) } ?? (draft.text, draft.attachments)
-        drafts.edits[taskID] = RemoteMessageEdit(turnID: turn.id, previousText: previous.0, previousAttachments: previous.1)
-        draft.text = text
-        draft.attachments = []
-        draft.notice = nil
+        drafts.queuedEdits.removeValue(forKey: taskID)?.keepWords(in: draft)
+        drafts.edits[taskID] = .begin(turnID: turn.id, text: text, after: drafts.edits[taskID], in: draft)
         composer.focus()
     }
 }

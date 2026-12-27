@@ -203,6 +203,14 @@ final class TaskComposerDraft {
         keepComments(sent.comments, sent.browserComments)
     }
 
+    func takeBack(_ message: CodexComposerDraft) -> Bool {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines) == message.text,
+           editState != nil || (!message.isEmpty && submission == message) { return true }
+        guard isMessageEmpty, editState == nil, !isBashMode else { return false }
+        restoreUnsent(message)
+        return true
+    }
+
     func keepDiffComments(sentIn text: String, images: [URL] = []) {
         guard let sent = DiffCommentPrompt.parse(text, images: images) else { return }
         keepComments(sent.comments, sent.browserComments)

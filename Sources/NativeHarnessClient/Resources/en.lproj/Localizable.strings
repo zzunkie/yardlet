@@ -985,6 +985,8 @@
 "Runtime and connection details" = "Runtime and connection details";
 "Last checked: %@" = "Last checked: %@";
 "The task could not start. Your draft is still here." = "The task could not start. Your draft is still here.";
+"No account that Yardlet can choose automatically offers %@. Choose another model or account." = "No account that Yardlet can choose automatically offers %@. Choose another model or account.";
+"This account doesn't offer %@, so the default model is selected." = "This account doesn't offer %@, so the default model is selected.";
 "Connect a harness, such as Claude Code or Codex, to start a task." = "Connect a harness, such as Claude Code or Codex, to start a task.";
 "Project" = "Project";
 "No available harnesses" = "No available harnesses";
@@ -1673,6 +1675,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "Send now reaches the running turn without stopping it. After the turn waits until it ends.";
 "After the turn" = "After the turn";
 "Send or clear the current draft before editing a queued message." = "Send or clear the current draft before editing a queued message.";
+"The queued message was sent or removed before your edit was saved. Your text is still here." = "The queued message was sent or removed before your edit was saved. Your text is still here.";
 "Send or clear the current draft before editing this message." = "Send or clear the current draft before editing this message.";
 "Session limit reached" = "Session limit reached";
 "Weekly limit reached" = "Weekly limit reached";

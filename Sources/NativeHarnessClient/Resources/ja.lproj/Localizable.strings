@@ -983,6 +983,8 @@
 "Runtime and connection details" = "ランタイムと接続の詳細";
 "Last checked: %@" = "最終確認: %@";
 "The task could not start. Your draft is still here." = "タスクを開始できませんでした。下書きはそのまま残っています。";
+"No account that Yardlet can choose automatically offers %@. Choose another model or account." = "自動で選択できるアカウントの中に %@ を使えるものがありません。別のモデルまたはアカウントを選択してください。";
+"This account doesn't offer %@, so the default model is selected." = "このアカウントでは %@ を使えないため、デフォルトのモデルを選択しました。";
 "Connect a harness, such as Claude Code or Codex, to start a task." = "タスクを開始するには、Claude Code や Codex などのハーネスを接続してください。";
 "Project" = "プロジェクト";
 "No available harnesses" = "利用可能なハーネスがありません";
@@ -1608,6 +1610,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "「今すぐ送信」は実行中のターンを止めずにメッセージを届けます。「ターンの終了後」はターンが終わるまで待ってから送信します。";
 "After the turn" = "ターンの終了後";
 "Send or clear the current draft before editing a queued message." = "キュー内のメッセージを編集する前に、現在の下書きを送信または消去してください。";
+"The queued message was sent or removed before your edit was saved. Your text is still here." = "編集内容を保存する前に、キュー内のメッセージが送信または削除されました。入力した内容はそのまま残っています。";
 "Send or clear the current draft before editing this message." = "このメッセージを編集する前に、現在の下書きを送信するか消去してください。";
 "Session limit reached" = "セッションの上限に達しました";
 "Weekly limit reached" = "週間の上限に達しました";

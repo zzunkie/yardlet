@@ -105,6 +105,7 @@ private struct RemoteInlineTaskContent: View {
             if let conversation = model.conversations[taskID] {
                 RemoteTaskView(model: model, conversation: conversation, draft: drafts.draft(for: taskID),
                                editing: Binding(get: { drafts.edits[taskID] }, set: { drafts.edits[taskID] = $0 }),
+                               queuedEdit: Binding(get: { drafts.queuedEdits[taskID] }, set: { drafts.queuedEdits[taskID] = $0 }),
                                titleBar: context, find: drafts.find(for: taskID),
                                readingPosition: drafts.readingPosition(for: taskID),
                                renderState: drafts.renderState(for: taskID),

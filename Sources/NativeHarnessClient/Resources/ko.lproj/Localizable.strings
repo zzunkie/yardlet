@@ -983,6 +983,8 @@
 "Runtime and connection details" = "실행 파일과 연결 상세";
 "Last checked: %@" = "마지막 확인: %@";
 "The task could not start. Your draft is still here." = "작업을 시작하지 못했습니다. 작성한 내용은 유지됩니다.";
+"No account that Yardlet can choose automatically offers %@. Choose another model or account." = "자동으로 선택할 수 있는 계정 중에 %@ 모델을 쓸 수 있는 계정이 없습니다. 다른 모델이나 계정을 선택하세요.";
+"This account doesn't offer %@, so the default model is selected." = "이 계정에서는 %@ 모델을 쓸 수 없어 기본 모델을 선택했습니다.";
 "Connect a harness, such as Claude Code or Codex, to start a task." = "작업을 시작하려면 Claude Code나 Codex 같은 하네스를 연결하세요.";
 "Project" = "프로젝트";
 "No available harnesses" = "사용 가능한 하네스 없음";
@@ -1608,6 +1610,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "‘지금 보내기’는 진행 중인 턴을 멈추지 않고 메시지를 전달합니다. ‘턴이 끝난 뒤’는 턴이 끝날 때까지 기다렸다가 보냅니다.";
 "After the turn" = "턴이 끝난 뒤";
 "Send or clear the current draft before editing a queued message." = "대기열 메시지를 편집하려면 지금 입력 중인 내용을 먼저 보내거나 지우세요.";
+"The queued message was sent or removed before your edit was saved. Your text is still here." = "편집한 내용을 저장하기 전에 대기열에 있던 메시지가 전송되었거나 삭제되었습니다. 작성한 내용은 입력란에 남아 있습니다.";
 "Send or clear the current draft before editing this message." = "이 메시지를 편집하려면 지금 입력 중인 내용을 먼저 보내거나 지우세요.";
 "Session limit reached" = "세션 한도에 도달했습니다";
 "Weekly limit reached" = "주간 한도에 도달했습니다";

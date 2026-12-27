@@ -191,6 +191,10 @@ final class HarnessModelCatalogStore {
         }
     }
 
+    static func modelName(_ model: String, harness: HarnessKind) -> String {
+        harness == .claudeCode ? ClaudeComposerModelProjection.displayName(model) : model
+    }
+
     private static func offers<Option>(_ wanted: String, in lists: [String: [Option]], scope: String,
                                        names: (Option) -> [String?]) -> Bool? {
         func namesModel(_ list: [Option]) -> Bool {

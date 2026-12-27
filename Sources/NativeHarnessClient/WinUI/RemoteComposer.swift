@@ -41,7 +41,7 @@ final class RemoteComposer {
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let mentionIndex = RemoteComposerMentionIndex()
     private var readFor: (task: String, state: String)?
-    private var queuedEdit: QueuedEdit?
+    private var queuedEdit: RemoteQueuedEdit? { taskID.flatMap { drafts.queuedEdits[$0] } }
     private var isSending = false {
         didSet { if isSending != oldValue { redrawControls() } }
     }
@@ -65,6 +65,7 @@ final class RemoteComposer {
         var preferred: FollowUpMode
         var queued: [RemoteItem]
         var isQueuePaused: Bool
+        var isEditingQueued: Bool
         var extended: Bool
         var compact: Compact?
         var acceptsImages: Bool
@@ -79,13 +80,6 @@ final class RemoteComposer {
         var returnMode: FollowUpMode { policy.steers ? preferred : .queue }
         var acceptsAttachments: Bool { acceptsImages || acceptsFiles }
         var inputPolicy: HarnessComposerInputPolicy { HarnessComposerInputPolicy(harness: harness, negotiatedImageInput: acceptsImages) }
-    }
-
-    private struct QueuedEdit {
-        let id: String
-        let text: String
-        let attachments: [CodexUserInput]
-        let mentions: [WorkspaceFileMatch]
     }
 
     init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -145,7 +139,8 @@ final class RemoteComposer {
         attachments.target = { [weak self] in
             guard let self, let taskID = self.taskID, let shown = self.shown, shown.taskID == taskID,
                   shown.acceptsAttachments else { return nil }
-            return (self.drafts.draft(for: taskID), shown.inputPolicy)
+            let draft = self.drafts.draft(for: taskID)
+            return self.queuedEdit == nil || !draft.attachments.isEmpty ? (draft, shown.inputPolicy) : nil
         }
         let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
             guard let self else { return false }
@@ -194,7 +189,6 @@ final class RemoteComposer {
     func leaveTask() {
         keepTyped()
         attachments.leaveCommands()
-        if queuedEdit != nil { cancelQueueEdit() }
         if let taskID, textInDraft != nil { card.rememberSelection(in: drafts.draft(for: taskID)) }
         drafts.save()
         if chips.leaveTask() { redrawControls() }
@@ -218,6 +212,12 @@ final class RemoteComposer {
             return
         }
         let draft = drafts.draft(for: taskID)
+        if let edit = queuedEdit, edit.hasLostItem(in: model.conversations[taskID], isConnected: model.isConnected) {
+            log.write("remote queued edit: its message has gone")
+            keepTyped()
+            drafts.queuedEdits[taskID] = nil
+            edit.leaveLostItem(in: draft)
+        }
         let (state, text, notice, carried, mentions, editing, fromHost, suggested) = withObservationTracking {
             (read(taskID), draft.text, draft.notice, draft.attachments, draft.hostMentions, drafts.edits[taskID],
              model.composerStates[taskID]?.notice, model.composerStates[taskID]?.nextMessageSuggestion)
@@ -230,7 +230,7 @@ final class RemoteComposer {
         if text != textInDraft {
             let returns = textInDraft == nil
             textInDraft = text
-            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil) }
+            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil, isSameDraft: !returns) }
         }
         if fromHost != hostNotice {
             let previous = hostNotice
@@ -256,7 +256,7 @@ final class RemoteComposer {
         if before != state { redrawControls() } else if previous != state { showPrompt() }
         if previous?.queued != state.queued || previous?.isQueuePaused != state.isQueuePaused
             || previous?.extended != state.extended || previous?.policy != state.policy
-            || previous?.isConnected != state.isConnected {
+            || previous?.isConnected != state.isConnected || previous?.isEditingQueued != state.isEditingQueued {
             redrawQueue()
         }
         readHostComposer(state)
@@ -274,6 +274,7 @@ final class RemoteComposer {
             isConnected: model.isConnected, isRunning: isRunning,
             policy: model.followUpPolicy(taskID), preferred: model.preferredFollowUp,
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
+            isEditingQueued: drafts.queuedEdits[taskID] != nil,
             extended: model.composerExtensions,
             compact: model.compactOffer(taskID).map { Shown.Compact(isAvailable: $0.isAvailable, reason: $0.unavailableReason) },
             acceptsImages: task?.acceptsImages == true, acceptsFiles: task?.acceptsFiles == true,
@@ -395,7 +396,12 @@ final class RemoteComposer {
         return ComposerKeys.canSend(card.field.text) || !draft.attachments.isEmpty || !draft.hostMentions.isEmpty
     }
 
-    private var canSend: Bool { shown?.isConnected == true && !isSending && hasMessage }
+    private var canSend: Bool { shown?.isConnected == true && !isSending && (queuedEdit == nil ? hasMessage : canSaveQueued) }
+
+    private var canSaveQueued: Bool {
+        guard let taskID else { return false }
+        return ComposerKeys.canSend(card.field.text) && drafts.draft(for: taskID).attachments.isEmpty
+    }
 
     private func showSendable() {
         ComposerParts.enableSend(sendButton, canSend, beside: card.field)
@@ -471,22 +477,14 @@ final class RemoteComposer {
 
     private func beginQueueEdit(_ itemID: String) {
         guard queuedEdit == nil, let taskID, let item = shown?.queued.first(where: { $0.id == itemID }) else { return }
-        let draft = drafts.draft(for: taskID)
-        queuedEdit = QueuedEdit(id: item.id, text: draft.text, attachments: draft.attachments, mentions: draft.hostMentions)
-        draft.text = item.text ?? ""
-        draft.attachments = []
-        draft.hostMentions = []
+        drafts.queuedEdits[taskID] = .begin(item, in: drafts.draft(for: taskID))
         redrawQueue()
         focus()
     }
 
     private func cancelQueueEdit() {
-        guard let edit = queuedEdit, let taskID else { return }
-        let draft = drafts.draft(for: taskID)
-        draft.text = edit.text
-        draft.attachments = edit.attachments
-        draft.hostMentions = edit.mentions
-        queuedEdit = nil
+        guard let taskID, let edit = drafts.queuedEdits.removeValue(forKey: taskID) else { return }
+        edit.cancel(in: drafts.draft(for: taskID))
         redrawQueue()
     }
 
@@ -556,19 +554,23 @@ final class RemoteComposer {
         guard canSend else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let queuedEdit {
-            guard !text.isEmpty, draft.attachments.isEmpty else { return }
-            let value = RemoteComposerMentionIndex.message(text, mentions: draft.hostMentions)
+            let mentions = draft.hostMentions
+            let value = RemoteComposerMentionIndex.message(text, mentions: mentions)
             log.write("remote queued edit: \(QAEventLog.masked(text))")
             isSending = true
-            Task { [weak self, model] in
-                let state = await model.actOnComposer(taskID, action: "edit", itemID: queuedEdit.id, value: value)
+            drafts.queuedEdits[taskID]?.isSending = true
+            Task { [weak self, model, drafts] in
+                let state = await model.actOnComposer(taskID, action: "edit", itemID: queuedEdit.itemID, value: value)
                 self?.isSending = false
+                drafts.queuedEdits[taskID]?.isSending = false
                 guard let state else {
                     draft.notice = model.commandError
                     return
                 }
                 model.composerStates[taskID] = state
-                if self?.queuedEdit?.id == queuedEdit.id { self?.cancelQueueEdit() }
+                guard drafts.queuedEdits[taskID]?.itemID == queuedEdit.itemID else { return }
+                drafts.queuedEdits[taskID] = nil
+                queuedEdit.finish(sent: text, mentions: mentions, in: draft)
             }
             return
         }
@@ -631,19 +633,16 @@ final class RemoteComposer {
                 draft.notice = model.commandError
                 return
             }
-            if drafts.edits[taskID] == edit { drafts.edits[taskID] = nil }
-            draft.hostMentions.removeAll { mentions.contains($0) }
-            if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
-            draft.notice = nil
+            guard drafts.edits[taskID] == edit else { return }
+            drafts.edits[taskID] = nil
+            edit.finish(sent: text, mentions: mentions, in: draft)
         }
     }
 
     private func cancelEdit() {
         guard let taskID, let editing = drafts.edits[taskID] else { return }
         log.write("remote cancel edit")
-        let draft = drafts.draft(for: taskID)
-        draft.text = editing.previousText
-        draft.attachments = editing.previousAttachments
+        editing.cancel(in: drafts.draft(for: taskID))
         drafts.edits[taskID] = nil
     }
 

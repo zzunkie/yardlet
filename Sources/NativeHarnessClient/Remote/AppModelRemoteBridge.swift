@@ -583,7 +583,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             case let .codex(response): isFirst = await model.respondCodex(to: request.id, response: response, in: session)
             case .answer, .structured: return RemoteError(.notAllowed)
             }
-            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
+            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session, returning: .queue) } }
             return nil
         case let .stopTurn(taskID):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
@@ -743,7 +743,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             case let .success(first): isFirst = first
             case let .failure(error): return error
             }
-            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
+            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session, returning: .queue) } }
             return nil
         case let .runScheduledTask(scheduleID, mayElevate):
             let center = model.scheduledTasks

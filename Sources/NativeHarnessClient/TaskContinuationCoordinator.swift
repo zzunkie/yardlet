@@ -804,7 +804,7 @@ final class TaskContinuationCoordinator {
             return true
         }
         guard !text.isEmpty, let model, let current = model.store.sessions.first(where: { $0.id == session.id }) else { return true }
-        await model.send(HarnessUserInput(text: text), to: current)
+        await model.send(HarnessUserInput(text: text), to: current, returning: .queue)
         return true
     }
 

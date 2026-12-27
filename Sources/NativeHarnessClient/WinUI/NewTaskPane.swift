@@ -366,7 +366,7 @@ final class NewTaskPane {
         }
         if text != textInDraft {
             textInDraft = text
-            if card.text != text { card.put(text) }
+            if card.text != text { card.put(text, isSameDraft: true) }
         }
         showSendable()
     }
@@ -751,7 +751,10 @@ final class NewTaskPane {
         if let harness, let limit = draft.planLimit(in: model.connections) {
             var switchAccount: (@MainActor () -> Void)?
             if let choice = model.connections.alternative(to: limit, for: harness) {
-                switchAccount = { [weak self] in self?.model.connections.choose(choice) }
+                switchAccount = { [weak self] in
+                    self?.model.connections.choose(choice)
+                    self?.accountChosen()
+                }
             }
             card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.startTask(allowing: limit) }
         } else {
@@ -815,7 +818,7 @@ final class NewTaskPane {
                                             name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, display.accessibilityTitle)
         accountPicker = NewTaskAccountPicker(control, .local(
-            model, signIn: signIn, harness: harness, chosen: { [weak self] in self?.refreshSettings() },
+            model, signIn: signIn, harness: harness, chosen: { [weak self] in self?.accountChosen() },
             manage: { [weak self] in self?.onManageAccounts?(harness, $0) }), log: log)
         return control
     }
@@ -901,8 +904,28 @@ final class NewTaskPane {
         let folder = draft.workspaceURL
         Task {
             await model.modelCatalogs.refreshDefaults(for: harness, connection: connection, workspaceURL: folder)
-            if generation == settingsGeneration { showControls() }
+            guard generation == settingsGeneration else { return }
+            leaveUnofferedModel()
+            showControls()
         }
+    }
+
+    private func accountChosen() {
+        refreshSettings()
+        guard let harness = chosenHarness, draft.modelChoices[harness]?.model != nil else { return }
+        Task {
+            await readModels()
+            if leaveUnofferedModel() { showControls() }
+        }
+    }
+
+    @discardableResult
+    private func leaveUnofferedModel() -> Bool {
+        guard let harness = chosenHarness, !model.connections.startsNewTasksAutomatically(for: harness),
+              draft.leaveUnofferedModel(of: harness, on: model.connections.selected(for: harness),
+                                        catalogs: model.modelCatalogs) else { return false }
+        log.write("new task model: the account doesn't offer it, back to the default")
+        return true
     }
 
     private func apply(_ value: String, to settingID: String) {
@@ -912,6 +935,7 @@ final class NewTaskPane {
                                              folder: draft.workspaceURL, allowsConfirmed: true) {
         case let .success(chosen):
             draft.modelChoices[harness] = chosen
+            draft.notice = nil
             log.write("new task \(settingID): \(value)")
         case let .failure(error):
             card.showNotice(error.message)
@@ -934,6 +958,7 @@ final class NewTaskPane {
             return
         }
         guard model.connections.canStartNewTask(on: harness) else { return log.write("new task: the account can't be used") }
+        guard !leaveUnofferedModel() else { return showControls() }
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
                                                 connection: model.connections.selected(for: harness),
                                                 startsInNewWorktree: worktreeChoice == true) else { return }
@@ -953,12 +978,16 @@ final class NewTaskPane {
             submission.takesDraftWorkspace = takesWorkspace()
             submission.windowID = splits.id
             submission.isStillShown = { [weak self] in self?.isShown == true }
-            if let account = await model.newTaskAccount(harness: harness,
-                model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
+            let chosenModel = AppModel.modelOption(submission.providerOptions, harness: harness)
+            if let account = await model.newTaskAccount(harness: harness, model: chosenModel) {
                 submission.connection = account.connection
                 submission.accountAssignment = account.assignment
                 startingAccount = account.assignment
                 showAccountLine()
+            } else if let refusal = model.newTaskRefusal(harness: harness, model: chosenModel) {
+                log.write("new task refused: \(QAEventLog.masked(refusal))")
+                draft.complete(submission, succeeded: false, error: refusal)
+                return showControls()
             }
             do {
                 let created = try await model.createTask(submission)

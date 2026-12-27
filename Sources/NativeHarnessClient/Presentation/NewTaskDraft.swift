@@ -283,6 +283,21 @@ final class NewTaskDraft {
 }
 
 extension NewTaskDraft {
+    @discardableResult
+    func leaveUnofferedModel(of harness: HarnessKind, on connection: ProviderConnection?,
+                             catalogs: HarnessModelCatalogStore) -> Bool {
+        guard !isCreating, var choice = modelChoices[harness],
+              let model = AppModel.modelOption(choice.providerOptions(for: harness), harness: harness),
+              catalogs.offers(model, harness: harness, connection: connection) == false else { return false }
+        choice.model = nil
+        choice.effort = nil
+        choice.serviceTier = nil
+        modelChoices[harness] = choice
+        notice = L10n.format("This account doesn't offer %@, so the default model is selected.",
+                             HarnessModelCatalogStore.modelName(model, harness: harness))
+        return true
+    }
+
     func refusesAttachments(options: ComposerSessionOptions?) -> Bool {
         guard !attachments.isEmpty, let options, options.submission == .providerInput,
               case let .refuse(why) = options.input.submission(for: .init(inputs: [.text(text)] + attachments))

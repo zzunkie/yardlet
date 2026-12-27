@@ -983,6 +983,8 @@
 "Runtime and connection details" = "运行时与连接详情";
 "Last checked: %@" = "上次检查：%@";
 "The task could not start. Your draft is still here." = "任务无法启动。你的草稿仍保留在此处。";
+"No account that Yardlet can choose automatically offers %@. Choose another model or account." = "可自动选择的账户均不提供 %@。请选择其他模型或账户。";
+"This account doesn't offer %@, so the default model is selected." = "此账户不提供 %@，因此已选择默认模型。";
 "Connect a harness, such as Claude Code or Codex, to start a task." = "连接 Claude Code 或 Codex 等引擎以开始任务。";
 "Project" = "项目";
 "No available harnesses" = "没有可用的引擎";
@@ -1608,6 +1610,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "“立即发送”会在不停止当前轮次的情况下送达消息。“轮次结束后”会等到轮次结束再发送。";
 "After the turn" = "轮次结束后";
 "Send or clear the current draft before editing a queued message." = "请先发送或清空当前草稿，再编辑排队的消息。";
+"The queued message was sent or removed before your edit was saved. Your text is still here." = "在保存编辑之前，排队的消息已发送或删除。你输入的内容仍保留在输入框中。";
 "Send or clear the current draft before editing this message." = "请先发送或清除当前草稿，再编辑此消息。";
 "Session limit reached" = "已达到会话限额";
 "Weekly limit reached" = "已达到每周限额";

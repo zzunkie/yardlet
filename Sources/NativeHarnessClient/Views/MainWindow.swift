@@ -1895,7 +1895,8 @@ struct MainWindow: View {
             },
             accounts: NewTaskAccountSource(
                 preview: { model.newTaskAccountPreview(harness: $0, model: $1) },
-                pick: { await model.newTaskAccount(harness: $0, model: $1) }),
+                pick: { await model.newTaskAccount(harness: $0, model: $1) },
+                refusal: { model.newTaskRefusal(harness: $0, model: $1) }),
             onSelectSession: { activateTask($0.id) },
             onShowHarnesses: presentHarnesses,
             onManageAccounts: { presentAccounts($0) },

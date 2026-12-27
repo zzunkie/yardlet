@@ -34,6 +34,32 @@ final class WindowsNewTaskAccountTests: XCTestCase {
                        HarnessKind.claudeCode.displayName)
     }
 
+    func testAModelTheAccountDoesNotOfferGivesWayToTheDefault() {
+        func saved(_ id: String) -> ProviderConnection {
+            ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil, homePath: nil, credentialSelector: nil)
+        }
+        func offering(_ names: String...) -> [HarnessModelOption] {
+            names.map { HarnessModelOption(value: $0, name: $0) }
+        }
+        let wide = saved("wide"), narrow = saved("narrow"), unread = saved("unread")
+        let catalogs = HarnessModelCatalogStore(environment: [:]), draft = NewTaskDraft()
+        catalogs.recordClaude(offering("default", "opus", "claude-mythos-5-1"), for: wide)
+        catalogs.recordClaude(offering("default", "opus"), for: narrow)
+        let choice = NewTaskModelChoice(model: "claude-mythos-5-1", effort: "high", permissionMode: "plan")
+        draft.modelChoices[.claudeCode] = choice
+        for account in [wide, unread] {
+            XCTAssertFalse(draft.leaveUnofferedModel(of: .claudeCode, on: account, catalogs: catalogs))
+            XCTAssertEqual(draft.modelChoices[.claudeCode], choice)
+            XCTAssertNil(draft.notice)
+        }
+        XCTAssertTrue(draft.leaveUnofferedModel(of: .claudeCode, on: narrow, catalogs: catalogs))
+        XCTAssertEqual(draft.modelChoices[.claudeCode], NewTaskModelChoice(model: nil, permissionMode: "plan"))
+        XCTAssertTrue(draft.notice?.contains("Mythos 5.1") == true)
+        XCTAssertFalse(draft.leaveUnofferedModel(of: .claudeCode, on: narrow, catalogs: catalogs))
+        draft.modelChoices[.claudeCode] = NewTaskModelChoice(model: "claude-opus-4-1")
+        XCTAssertFalse(draft.leaveUnofferedModel(of: .claudeCode, on: narrow, catalogs: catalogs))
+    }
+
     func testASearchThatFindsOnlyAccountsToAddDoesNotSayNothingMatches() {
         XCTAssertNil(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: true))
         XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: false),

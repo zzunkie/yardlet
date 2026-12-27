@@ -6,6 +6,7 @@ struct ComposerEditorCommands {
     var commands: [ProviderComposerCommand]
     var isLoading = false
     var error: String?
+    var neverText: Set<String> = []
     var choose: (ProviderComposerCommand) -> Void
     var textEdited: () -> Void = {}
 }
@@ -384,8 +385,10 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     }
 
     private func takeReturn(_ key: ComposerReturnKey) {
-        if typedCommandQuery != nil {
-            if let command = highlightedCommand { commands?.choose(command) }
+        if let command = highlightedCommand {
+            commands?.choose(command)
+        } else if let query = typedCommandQuery, commands?.neverText.contains(query.lowercased()) == true {
+            return
         } else if let mention = typedMention, let match = fileMentions.highlightedMatch {
             insertMention(match, replacing: mention)
         } else {

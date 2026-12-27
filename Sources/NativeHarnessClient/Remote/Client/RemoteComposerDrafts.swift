@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YardletRemote
 
 @MainActor
 @Observable
@@ -14,6 +15,7 @@ final class RemoteComposerDrafts {
     private static let newTaskKey = "new-task"
     @ObservationIgnored let newTask = TaskComposerDraft()
     var edits: [String: RemoteMessageEdit] = [:]
+    var queuedEdits: [String: RemoteQueuedEdit] = [:]
     var newTaskProjectID: String?
 
     func draft(for taskID: String) -> TaskComposerDraft {
@@ -76,7 +78,9 @@ final class RemoteComposerDrafts {
         guard !isUnread else { return }
         var words: [String: String] = [:]
         for (key, draft) in drafts {
-            let text = RemoteComposerMentionIndex.message(draft.text, mentions: draft.hostMentions)
+            let edit = queuedEdits[key]
+            let text = RemoteComposerMentionIndex.message(edit?.kept(draft.text) ?? draft.text,
+                                                          mentions: (edit?.previousMentions ?? []) + draft.hostMentions)
             if !text.isEmpty { words[key] = text }
         }
         let newText = RemoteComposerMentionIndex.message(newTask.text, mentions: newTask.hostMentions)
@@ -88,8 +92,112 @@ final class RemoteComposerDrafts {
     }
 }
 
+struct RemoteQueuedEdit: Equatable {
+    let itemID: String
+    let text: String
+    let previousText: String
+    let previousAttachments: [CodexUserInput]
+    let previousMentions: [WorkspaceFileMatch]
+    var isSending = false
+
+    @MainActor
+    static func begin(_ item: RemoteItem, in draft: TaskComposerDraft) -> RemoteQueuedEdit {
+        let edit = RemoteQueuedEdit(itemID: item.id, text: item.text ?? "", previousText: draft.text,
+                                    previousAttachments: draft.attachments, previousMentions: draft.hostMentions)
+        draft.text = edit.text
+        draft.attachments = []
+        draft.hostMentions = []
+        return edit
+    }
+
+    @MainActor
+    func leaveLostItem(in draft: TaskComposerDraft) {
+        let hasWords = isChanged(draft.text)
+        keepWords(in: draft)
+        guard hasWords else { return }
+        draft.notice = L10n.string(
+            "The queued message was sent or removed before your edit was saved. Your text is still here.")
+    }
+
+    @MainActor
+    func hasLostItem(in conversation: RemoteConversationModel?, isConnected: Bool) -> Bool {
+        guard !isSending, isConnected, let conversation, conversation.isLoaded else { return false }
+        return !conversation.queued.contains { $0.id == itemID }
+    }
+
+    @MainActor
+    func cancel(in draft: TaskComposerDraft) {
+        draft.text = previousText
+        draft.attachments = previousAttachments
+        draft.hostMentions = previousMentions
+    }
+
+    @MainActor
+    func finish(sent text: String, mentions: [WorkspaceFileMatch], in draft: TaskComposerDraft) {
+        draft.notice = nil
+        if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text, draft.hostMentions == mentions {
+            cancel(in: draft)
+        } else {
+            keepWords(in: draft)
+        }
+    }
+
+    @MainActor
+    func keepWords(in draft: TaskComposerDraft) {
+        draft.text = kept(draft.text)
+        draft.attachments = previousAttachments + draft.attachments.filter { !previousAttachments.contains($0) }
+        draft.hostMentions = previousMentions + draft.hostMentions.filter { !previousMentions.contains($0) }
+    }
+
+    func kept(_ typed: String) -> String {
+        guard isChanged(typed) else { return previousText }
+        return Self.isBlank(previousText) ? typed : previousText + "\n\n" + typed
+    }
+
+    private func isChanged(_ typed: String) -> Bool { typed != text && !Self.isBlank(typed) }
+
+    private static func isBlank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 struct RemoteMessageEdit: Equatable {
     let turnID: String
     let previousText: String
     let previousAttachments: [CodexUserInput]
+    var previousMentions: [WorkspaceFileMatch] = []
+
+    @MainActor
+    static func begin(turnID: String, text: String, after current: RemoteMessageEdit?,
+                      in draft: TaskComposerDraft) -> RemoteMessageEdit {
+        let edit = RemoteMessageEdit(turnID: turnID, previousText: current?.previousText ?? draft.text,
+                                     previousAttachments: current?.previousAttachments ?? draft.attachments,
+                                     previousMentions: current?.previousMentions ?? draft.hostMentions)
+        draft.text = text
+        draft.attachments = []
+        draft.hostMentions = []
+        draft.notice = nil
+        return edit
+    }
+
+    @MainActor
+    func cancel(in draft: TaskComposerDraft) {
+        draft.text = previousText
+        draft.attachments = previousAttachments
+        draft.hostMentions = previousMentions
+    }
+
+    @MainActor
+    func finish(sent text: String, mentions: [WorkspaceFileMatch], in draft: TaskComposerDraft) {
+        draft.notice = nil
+        guard draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text else {
+            draft.hostMentions.removeAll { mentions.contains($0) }
+            return
+        }
+        let added = draft.attachments.filter { !previousAttachments.contains($0) }
+        let mentioned = draft.hostMentions.filter { !mentions.contains($0) && !previousMentions.contains($0) }
+        cancel(in: draft)
+        draft.attachments += added
+        draft.hostMentions += mentioned
+    }
 }

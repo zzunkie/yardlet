@@ -8,6 +8,7 @@ final class ComposerCommandList {
         var commands: [ProviderComposerCommand]
         var isLoading = false
         var error: String?
+        var neverText: Set<String> = []
     }
 
     private let rows = ComposerListRows(name: L10n.string("Slash commands"))
@@ -38,15 +39,15 @@ final class ComposerCommandList {
     }
 
     func take(_ key: ComposerListKey) -> Bool {
-        guard query != nil else { return false }
+        guard let typed = query else { return false }
         switch key {
         case .previous: return move(by: -1)
         case .next: return move(by: 1)
-        case .complete:
-            guard let command = highlighted else { return false }
+        case .complete, .choose:
+            guard let command = highlighted else {
+                return key == .choose && source?.neverText.contains(typed.lowercased()) == true
+            }
             choose(command)
-        case .choose:
-            if let command = highlighted { choose(command) }
         case .dismiss:
             dismissedText = text
             query = nil

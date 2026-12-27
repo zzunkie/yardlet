@@ -111,6 +111,17 @@ extension AppModel {
         return start
     }
 
+    func newTaskRefusal(harness: HarnessKind, model: String?) -> String? {
+        guard connections.startsNewTasksAutomatically(for: harness) else { return nil }
+        guard let start = automaticStart(harness: harness, model: model, now: Date()) else {
+            return AccountAuthState.paymentRequired.displayName
+        }
+        guard let model, start.assignment.origin == .newTaskAccount,
+              modelCatalogs.offers(model, harness: harness, connection: start.connection) == false else { return nil }
+        return L10n.format("No account that Yardlet can choose automatically offers %@. Choose another model or account.",
+                           HarnessModelCatalogStore.modelName(model, harness: harness))
+    }
+
     func newTaskAccountPreview(harness: HarnessKind, model: String?) -> AccountAssignment? {
         guard connections.startsNewTasksAutomatically(for: harness) else { return nil }
         return automaticStart(harness: harness, model: model, now: Date())?.assignment

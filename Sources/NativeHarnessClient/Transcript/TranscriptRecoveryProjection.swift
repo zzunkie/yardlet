@@ -17,6 +17,10 @@ enum TranscriptRecoveryProjection {
         return ProviderSignIn.needsSubscriptionPayment(message, harness: harness) || !ProviderSignIn.asksToSignIn(message)
     }
 
+    static func offersRetry(_ entry: TranscriptEntry, harness: HarnessKind) -> Bool {
+        entry.isUnsent != true && offersRetry(entry.content, harness: harness)
+    }
+
     static func errorCardSummary(_ message: String, harness: HarnessKind) -> String {
         if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
             return L10n.string("After paying or renewing your subscription, you can retry this request.")
@@ -67,7 +71,7 @@ enum TranscriptRecoveryProjection {
     ) -> String? {
         guard status == .ready || status == .failed,
               let errorIndex = entries.firstIndex(where: { $0.id == errorID }),
-              case .error = entries[errorIndex].content,
+              case .error = entries[errorIndex].content, entries[errorIndex].isUnsent != true,
               !entries.suffix(from: errorIndex + 1).contains(where: { entry in
                   switch entry.content {
                   case .user, .assistant, .error, .usageLimit: true

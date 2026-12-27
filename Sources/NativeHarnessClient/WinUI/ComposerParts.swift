@@ -402,7 +402,8 @@ final class ComposerCard {
         grid.children.append(shellBadge)
     }
 
-    func put(_ text: String, selecting remembered: Range<String.Index>? = nil) {
+    func put(_ text: String, selecting remembered: Range<String.Index>? = nil, isSameDraft: Bool = false) {
+        if isSameDraft, Self.adds(text, to: self.text) { return Self.type(text, in: field) }
         if self.text != text { field.text = text }
         let range = Self.selection(in: text, remembered: remembered)
         try? field.select(Int32(range.location), Int32(range.length))
@@ -410,6 +411,10 @@ final class ComposerCard {
 
     func rememberSelection(in draft: some ComposerDraftEditing) {
         draft.rememberSelection(NSRange(location: Int(field.selectionStart), length: Int(field.selectionLength)), in: text)
+    }
+
+    nonisolated static func adds(_ text: String, to typed: String) -> Bool {
+        text != typed && text.hasPrefix(typed)
     }
 
     nonisolated static func selection(in text: String, remembered: Range<String.Index>?) -> NSRange {

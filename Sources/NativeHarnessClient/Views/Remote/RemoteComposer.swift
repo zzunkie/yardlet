@@ -8,6 +8,7 @@ struct RemoteComposer: View {
     @Bindable var draft: TaskComposerDraft
     var queued: [RemoteItem] = []
     @Binding var editing: RemoteMessageEdit?
+    @Binding var queuedEdit: RemoteQueuedEdit?
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @FocusState private var isFocused: Bool
     @State private var isSending = false
@@ -17,7 +18,6 @@ struct RemoteComposer: View {
     @State private var commandSearch = ""
     private var composerState: RemoteComposerState? { model.composerStates[taskID] }
     @State private var mentionIndex = RemoteComposerMentionIndex()
-    @State private var queuedEdit: (id: String, text: String, attachments: [CodexUserInput], mentions: [WorkspaceFileMatch])?
 
     enum Menu {
         case attachments
@@ -32,7 +32,15 @@ struct RemoteComposer: View {
         !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty || !draft.hostMentions.isEmpty
     }
 
-    private var canSend: Bool { model.isConnected && !isSending && hasMessage }
+    private var canSend: Bool { model.isConnected && !isSending && (queuedEdit == nil ? hasMessage : canSaveQueued) }
+
+    private var canSaveQueued: Bool {
+        !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.attachments.isEmpty
+    }
+
+    private var hasLostQueuedItem: Bool {
+        queuedEdit?.hasLostItem(in: model.conversations[taskID], isConnected: model.isConnected) == true
+    }
 
     private var policy: FollowUpPolicy { model.followUpPolicy(taskID) }
 
@@ -112,6 +120,11 @@ struct RemoteComposer: View {
         .onChange(of: isRunning) { _, running in
             if running { draft.nextMessageSuggestion = nil }
         }
+        .onChange(of: hasLostQueuedItem, initial: true) { _, hasLost in
+            guard hasLost, let edit = queuedEdit else { return }
+            queuedEdit = nil
+            edit.leaveLostItem(in: draft)
+        }
         .onChange(of: editing) { _, edit in
             if edit != nil { isFocused = true }
         }
@@ -123,7 +136,9 @@ struct RemoteComposer: View {
         return L10n.format("Ask %@…", task?.harnessName ?? model.name)
     }
 
-    private var acceptsAttachments: Bool { task?.acceptsImages == true || task?.acceptsFiles == true }
+    private var acceptsAttachments: Bool {
+        queuedEdit == nil && (task?.acceptsImages == true || task?.acceptsFiles == true)
+    }
 
     @ViewBuilder private var inputControls: some View {
         plusButton
@@ -359,19 +374,14 @@ struct RemoteComposer: View {
 
     private func beginQueueEdit(_ item: RemoteItem) {
         guard queuedEdit == nil else { return }
-        queuedEdit = (item.id, draft.text, draft.attachments, draft.hostMentions)
-        draft.text = item.text ?? ""
-        draft.attachments = []
-        draft.hostMentions = []
+        queuedEdit = .begin(item, in: draft)
         isFocused = true
     }
 
     private func cancelQueueEdit() {
         guard let edit = queuedEdit else { return }
-        draft.text = edit.text
-        draft.attachments = edit.attachments
-        draft.hostMentions = edit.mentions
         queuedEdit = nil
+        edit.cancel(in: draft)
     }
 
     private func act(_ action: String, itemID: String? = nil, value: String? = nil) {
@@ -412,17 +422,23 @@ struct RemoteComposer: View {
     private func send(_ mode: FollowUpMode?) {
         guard canSend else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let queuedEdit {
-            guard !text.isEmpty, draft.attachments.isEmpty else { return }
+        if let edit = queuedEdit {
+            let mentions = draft.hostMentions
+            let value = RemoteComposerMentionIndex.message(text, mentions: mentions)
             isSending = true
+            queuedEdit?.isSending = true
             Task {
                 defer { isSending = false }
-                guard let state = await model.actOnComposer(taskID, action: "edit", itemID: queuedEdit.id, value: RemoteComposerMentionIndex.message(text, mentions: draft.hostMentions)) else {
+                let state = await model.actOnComposer(taskID, action: "edit", itemID: edit.itemID, value: value)
+                queuedEdit?.isSending = false
+                guard let state else {
                     draft.notice = model.commandError
                     return
                 }
                 model.composerStates[taskID] = state
-                cancelQueueEdit()
+                guard queuedEdit?.itemID == edit.itemID else { return }
+                queuedEdit = nil
+                edit.finish(sent: text, mentions: mentions, in: draft)
             }
             return
         }
@@ -475,10 +491,9 @@ struct RemoteComposer: View {
                 draft.notice = model.commandError
                 return
             }
-            if editing == edit { editing = nil }
-            draft.hostMentions.removeAll { mentions.contains($0) }
-            if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
-            draft.notice = nil
+            guard editing == edit else { return }
+            editing = nil
+            edit.finish(sent: text, mentions: mentions, in: draft)
         }
     }
 }

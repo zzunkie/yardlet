@@ -146,10 +146,13 @@ enum CodexComposerCommands {
             return context.skills.first { $0.enabled && Self.skillName($0) == skillName }
                 .map { .skill(name: skillName, path: $0.path) }
         }
-        let fixed: [CodexComposerCommand] = [.compact, .codeReview, .fork, .newChat, .rename, .pin, .archive,
-                                             .model, .reasoning, .planMode, .initialize, .sideChat, .status]
         return fixed.first { $0.name == name }
     }
+
+    private static let fixed: [CodexComposerCommand] = [.compact, .codeReview, .fork, .newChat, .rename, .pin, .archive,
+                                                        .model, .reasoning, .planMode, .initialize, .sideChat, .status]
+
+    static let neverText = Set(fixed.map(\.name)).subtracting([CodexComposerCommand.compact.name])
 
     static func skillName(_ skill: CodexSkillSummary) -> String {
         String(skill.name.map { $0.isWhitespace || $0 == "/" ? "-" : $0 })

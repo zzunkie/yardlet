@@ -83,6 +83,21 @@ struct TranscriptBuilder: Sendable {
         list.remove(at: index)
     }
 
+    mutating func markUnsent(_ id: UUID?) {
+        guard let index = id == nil ? entries.indices.last : entries.lastIndex(where: { $0.id == id }) else { return }
+        list[index].isUnsent = true
+    }
+
+    mutating func removeUnsentRequest(_ id: UUID) {
+        guard let index = entries.lastIndex(where: { $0.id == id }), entries[index].isUnsent == true else { return }
+        while entries.count > index + 1, let last = entries.last, case .error = last.content { list.remove(at: entries.count - 1) }
+        removeUnstartedMessage(id)
+    }
+
+    mutating func removeReasonsForUnsentMessages() {
+        while let last = entries.last, last.isUnsent == true, case .error = last.content { list.remove(at: entries.count - 1) }
+    }
+
     mutating func replaceUserText(of id: UUID, with text: String) {
         guard let index = entries.lastIndex(where: { $0.id == id }),
               case let .user(_, images) = entries[index].content else { return }

@@ -4,6 +4,7 @@ import SwiftUI
 struct NewTaskAccountSource {
     let preview: @MainActor (HarnessKind, String?) -> AccountAssignment?
     let pick: @MainActor (HarnessKind, String?) async -> AppModel.AccountStart?
+    var refusal: @MainActor (HarnessKind, String?) -> String? = { _, _ in nil }
 }
 
 struct NewTaskHome: View {
@@ -751,6 +752,13 @@ private struct NewTaskComposer: View {
                   choice: draft.modelChoices[harness], catalogs: models.catalogs,
                   connection: selectedConnection, workspaceURL: draft.workspaceURL) else { return }
         draft.modelChoices[harness] = chosen
+        draft.notice = nil
+    }
+
+    @discardableResult
+    private func leaveUnofferedModel() -> Bool {
+        guard let harness = draft.harness, let models, !startsOnAutomaticAccount else { return false }
+        return draft.leaveUnofferedModel(of: harness, on: selectedConnection, catalogs: models.catalogs)
     }
 
     @ViewBuilder private var accountPicker: some View {
@@ -846,6 +854,15 @@ private struct NewTaskComposer: View {
                 guard let context = modelSettingsContext, let models else { return }
                 await models.catalogs.refreshDefaults(for: context.harness, connection: context.connection,
                                                       workspaceURL: context.workspace)
+            }
+        }
+        .onChange(of: selectedConnection) { _, connection in
+            guard let harness = draft.harness, let models, chosenModel != nil, !startsOnAutomaticAccount,
+                  let runtimeURL else { return }
+            leaveUnofferedModel()
+            Task {
+                await models.load(harness, runtimeURL, connection, draft.workspaceURL)
+                leaveUnofferedModel()
             }
         }
         .onChange(of: commandContext) { _, _ in
@@ -981,7 +998,7 @@ private struct NewTaskComposer: View {
 
     private func create(allowing approval: PlanLimit?) {
         guard canCreate else { return }
-        guard !draft.refusesAttachments(options: sessionOptions) else { return }
+        guard !draft.refusesAttachments(options: sessionOptions), !leaveUnofferedModel() else { return }
         guard let begun = draft.beginSubmission(runtimeURL: draft.harness.flatMap { runtimeSelections.selectedURL(for: $0) },
             connection: draft.harness.flatMap { connections?.selected(for: $0) },
             startsInNewWorktree: startsInNewWorktree) else { return }
@@ -994,6 +1011,9 @@ private struct NewTaskComposer: View {
                 submission.connection = account.connection
                 submission.accountAssignment = account.assignment
                 startingAccount = account.assignment
+            } else if picksAccount != nil, let refusal = accounts?.refusal(submission.harness, model) {
+                draft.complete(submission, succeeded: false, error: refusal)
+                return
             }
             defer { startingAccount = nil }
             do {

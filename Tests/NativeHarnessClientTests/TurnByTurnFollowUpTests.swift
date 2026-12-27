@@ -218,6 +218,77 @@ import XCTest
         try await waitUntil { model.followUps.queue(for: task.id).isEmpty && !model.followUps.isTurnStarting(task.id) }
     }
 
+    func testAPersonsMessageThatDidNotStartStandsInTheBoxAgain() async throws {
+        let (adapter, _, model, task) = try await makeFixture("GivenBack")
+        let draft = model.composerDrafts.tasks.draft(for: task.id)
+        await adapter.failNextSend()
+        await model.sendPersonsMessage(HarnessUserInput(text: "First"), to: task)
+        XCTAssertEqual(draft.text, "First")
+        XCTAssertEqual(userLines(model, task), [], "The message stands in the box and not in the conversation too")
+        XCTAssertNotNil(model.errorBySessionID[task.id])
+        XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
+        let failed = try XCTUnwrap(model.store.sessions.first)
+        await model.retryTurn("", in: failed)
+        let retried = await adapter.starts
+        XCTAssertEqual(retried, 1)
+
+        draft.clear()
+        await model.sendPersonsMessage(HarnessUserInput(text: "First"), to: failed)
+        let sent = await adapter.sent
+        XCTAssertEqual(sent, ["First"])
+        XCTAssertEqual(userLines(model, task), ["First"])
+        XCTAssertFalse((model.transcriptBySessionID[task.id] ?? []).contains { $0.isUnsent == true })
+        XCTAssertEqual(draft.text, "")
+    }
+
+    func testAMessageThatDidNotStartWaitsInTheQueueWhenTheBoxIsInUse() async throws {
+        let (adapter, _, model, task) = try await makeFixture("GivenBackBeside")
+        let draft = model.composerDrafts.tasks.draft(for: task.id)
+        await adapter.holdSends()
+        let first = Task { await model.sendPersonsMessage(HarnessUserInput(text: "First"), to: task) }
+        try await waitUntil { await adapter.starts == 1 }
+        draft.text = "Typed meanwhile"
+        await adapter.failNextSend()
+        await adapter.releaseSends()
+        await first.value
+        XCTAssertEqual(draft.text, "Typed meanwhile")
+        XCTAssertEqual(userLines(model, task), [])
+        XCTAssertEqual(model.followUps.queue(for: task.id).map(\.draft.text), ["First"])
+        XCTAssertEqual(model.followUps.queue(for: task.id).map(\.state), [.failed])
+    }
+
+    func testRetrySendsTheWordsOfAMessageThatNeverLeft() async throws {
+        let (adapter, _, model, task) = try await makeFixture("RetryUnsent")
+        await adapter.failNextSend()
+        await model.send(HarnessUserInput(text: "Fix the check"), to: task)
+        XCTAssertEqual(userLines(model, task), ["Fix the check"])
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).text, "")
+        await model.retryTurn("", in: try XCTUnwrap(model.store.sessions.first))
+        let sent = await adapter.sent
+        XCTAssertEqual(sent, ["Fix the check"])
+        XCTAssertEqual(userLines(model, task), ["Fix the check"])
+    }
+
+    func testAReplyCountsAsSentWhenItsMessageIsTaken() async throws {
+        let (adapter, _, model, task) = try await makeFixture("Taken")
+        let draft = model.composerDrafts.tasks.draft(for: task.id)
+        var taken = 0
+        draft.text = "Look at this"
+        draft.attachments = [.localImage(URL(filePath: "/tmp/missing-\(UUID().uuidString).png"))]
+        await model.sendDraft(of: task, taken: { taken += 1 })?.value
+        XCTAssertEqual(taken, 0, "A file that can't be read keeps the message in the box")
+        XCTAssertEqual(draft.text, "Look at this")
+        XCTAssertNotNil(draft.notice)
+
+        draft.attachments = []
+        let sending = model.sendDraft(of: task, taken: { taken += 1 })
+        XCTAssertEqual(taken, 1)
+        await sending?.value
+        XCTAssertEqual(taken, 1)
+        let sent = await adapter.sent
+        XCTAssertEqual(sent, ["Look at this"])
+    }
+
     private func userLines(_ model: AppModel, _ task: SessionRecord) -> [String] {
         (model.transcriptBySessionID[task.id] ?? []).compactMap { entry in
             if case let .user(text, _) = entry.content { return text }

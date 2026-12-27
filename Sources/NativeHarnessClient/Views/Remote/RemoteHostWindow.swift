@@ -471,6 +471,7 @@ struct RemoteHostView: View {
             if let conversation = model.conversations[taskID] {
                 RemoteTaskView(model: model, conversation: conversation, draft: drafts.draft(for: taskID),
                                editing: Binding(get: { drafts.edits[taskID] }, set: { drafts.edits[taskID] = $0 }),
+                               queuedEdit: Binding(get: { drafts.queuedEdits[taskID] }, set: { drafts.queuedEdits[taskID] = $0 }),
                                titleBar: titleBar, find: drafts.find(for: taskID),
                                readingPosition: drafts.readingPosition(for: taskID), renderState: drafts.renderState(for: taskID),
                                showsRail: Binding(get: { shell.showsRail(taskID) }, set: { shell.setShowsRail($0, for: taskID) }),
@@ -1129,6 +1130,7 @@ struct RemoteTaskView: View {
     let conversation: RemoteConversationModel
     let draft: TaskComposerDraft
     @Binding var editing: RemoteMessageEdit?
+    @Binding var queuedEdit: RemoteQueuedEdit?
     let titleBar: RemoteTitleBarContext
     let find: ConversationFindModel
     let readingPosition: TranscriptReadingPosition
@@ -1450,8 +1452,7 @@ struct RemoteTaskView: View {
             }
             if let editing {
                 ConversationEditBanner(canCancel: true) {
-                    draft.text = editing.previousText
-                    draft.attachments = editing.previousAttachments
+                    editing.cancel(in: draft)
                     self.editing = nil
                 }
                 .clearOfFloatingPanel()
@@ -1469,7 +1470,7 @@ struct RemoteTaskView: View {
                         .foregroundStyle(.secondary)
                 }
                 RemoteComposer(model: model, taskID: conversation.taskID, draft: draft, queued: conversation.queued,
-                               editing: $editing)
+                               editing: $editing, queuedEdit: $queuedEdit)
             }
             .conversationColumn()
             .padding(.top, 6)
@@ -1646,10 +1647,8 @@ struct RemoteTaskView: View {
     }
 
     private func beginEdit(turnID: String, text: String) {
-        let previous = editing.map { ($0.previousText, $0.previousAttachments) } ?? (draft.text, draft.attachments)
-        editing = RemoteMessageEdit(turnID: turnID, previousText: previous.0, previousAttachments: previous.1)
-        draft.text = text
-        draft.attachments = []
-        draft.notice = nil
+        queuedEdit?.keepWords(in: draft)
+        queuedEdit = nil
+        editing = .begin(turnID: turnID, text: text, after: editing, in: draft)
     }
 }

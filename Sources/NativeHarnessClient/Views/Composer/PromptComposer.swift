@@ -690,6 +690,7 @@ struct PromptComposer: View {
         guard let commands = options.commands else { return nil }
         return ComposerEditorCommands(
             commands: providerCommands, isLoading: isPreparingCommands, error: commands.error,
+            neverText: commands.source == .codexCatalog ? CodexComposerCommands.neverText : [],
             choose: insertCommand,
             textEdited: {
                 guard commands.readsCatalogWhenTypedDetached, !isProviderAttached, !isPreparingCommands else { return }

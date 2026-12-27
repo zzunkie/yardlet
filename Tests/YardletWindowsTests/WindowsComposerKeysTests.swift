@@ -33,6 +33,22 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(ComposerCard.selection(in: "", remembered: nil), NSRange(location: 0, length: 0))
     }
 
+    @MainActor
+    func testAnAttachedSelectionIsAddedBehindWhatWasTyped() {
+        for typed in ["", "가나 \u{1F600}\n\u{D558}"] {
+            let draft = TaskComposerDraft()
+            draft.text = typed
+            TerminalSelectionText.attach("swift build\nok", from: "PowerShell", to: draft)
+            XCTAssertTrue(ComposerCard.adds(draft.text, to: typed))
+            let edit = ComposerCard.edit(from: typed, to: draft.text)
+            XCTAssertEqual(edit.range, NSRange(location: typed.utf16.count, length: 0))
+            XCTAssertEqual(typed + edit.replacement, draft.text)
+        }
+        XCTAssertFalse(ComposerCard.adds("", to: "가나"))
+        XCTAssertFalse(ComposerCard.adds("가나", to: "가나"))
+        XCTAssertFalse(ComposerCard.adds("다른 말", to: "가나"))
+    }
+
     func testAChosenCommandChangesOnlyItsOwnPlaceInTheDraft() {
         let review = ProviderComposerCommand(name: "review", description: "", argumentHint: "")
         func change(_ draft: String) -> (range: NSRange, replacement: String, result: String) {
@@ -122,6 +138,14 @@ final class WindowsComposerKeysTests: XCTestCase {
         carried.didAct()
         carried.wasReleased()
         XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+    }
+
+    func testACodexCommandThatCannotRunNowIsNotSentAsWords() {
+        let offered = CodexComposerCommands.catalog(.init(hasThread: true, isRunning: true)).map(\.name)
+        XCTAssertFalse(offered.contains("init"))
+        XCTAssertTrue(CodexComposerCommands.neverText.isSuperset(of: ["init", "review-mode", "side", "plan-mode"]))
+        XCTAssertFalse(CodexComposerCommands.neverText.contains("compact"), "the agent takes it as words")
+        XCTAssertFalse(CodexComposerCommands.neverText.contains("etc"))
     }
 
     @MainActor

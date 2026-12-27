@@ -423,7 +423,7 @@ enum TranscriptConversationProjection {
         if !input.isHead, case let .user(text, _) = input.entries[0].content, input.harness == .claudeCode {
             let latest = input.entries.last(where: isMessage)
             let target = latest.flatMap { entry -> ConversationMessageTarget? in
-                guard case let .user(text, _) = entry.content else { return nil }
+                guard case let .user(text, _) = entry.content, entry.isUnsent != true else { return nil }
                 return ConversationMessageTarget(entryID: entry.id, text: text)
             }
             if input.isLast, !isBusy, ClaudeBashMessage.parse(text) == nil, let target, !isHeartbeat(target.text) {
@@ -433,7 +433,7 @@ enum TranscriptConversationProjection {
             if input.isLast, !isBusy { actions.canFork = true }
         }
         if input.isLast, !input.isHead, !isBusy, let last = input.entries.last,
-           TranscriptRecoveryProjection.offersRetry(last.content, harness: input.harness) {
+           TranscriptRecoveryProjection.offersRetry(last, harness: input.harness) {
             actions.canRetry = true
         }
         if input.isLast, let status = input.status, case let .error(error)? = outcome, let entryID = error.entryID,

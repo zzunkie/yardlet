@@ -295,7 +295,7 @@ final class TaskComposer {
         if text != textInDraft {
             let returns = textInDraft == nil
             textInDraft = text
-            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil) }
+            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil, isSameDraft: !returns) }
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
@@ -615,7 +615,8 @@ final class TaskComposer {
         case let .provider(listed):
             listed + (onShowHarnessSettings == nil ? [] : options.harnessSettingsCommands.map(\.command))
         }
-        return ComposerCommandList.Source(commands: commands, isLoading: isPreparingCommands, error: options.error)
+        return ComposerCommandList.Source(commands: commands, isLoading: isPreparingCommands, error: options.error,
+                                          neverText: options.source == .codexCatalog ? CodexComposerCommands.neverText : [])
     }
 
     private var commandContext: CodexComposerCommandContext? {
@@ -816,8 +817,9 @@ final class TaskComposer {
         }
         guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
         draft.text = text
-        guard let sending = model.sendDraft(of: session, action: action, allowing: approval) else { return }
-        onSent?()
+        guard let sending = model.sendDraft(of: session, action: action, allowing: approval, taken: { [weak self] in
+            if let self, self.sessionID == session.id { self.onSent?() }
+        }) else { return }
         let noticeAsSent = draft.notice
         textInDraft = draft.text
         if card.text != draft.text { card.put(draft.text) }

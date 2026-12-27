@@ -132,7 +132,7 @@ final class AgentComposer {
         shown = next
         if next.text != textInDraft {
             textInDraft = next.text
-            if card.field.text != next.text { card.field.text = next.text }
+            if card.text != next.text { card.put(next.text) }
         }
         if old?.send != next.send { ComposerKeys.tell(card.field, sending: "Press %@ to send", with: next.send.keys) }
         card.field.isReadOnly = next.isLocked
@@ -240,7 +240,7 @@ final class AgentComposer {
     }
 
     private func typed() {
-        let text = card.field.text.replacingOccurrences(of: "\r", with: "\n")
+        let text = card.text
         if let draft, text != textInDraft {
             textInDraft = text
             draft.editor.text = text

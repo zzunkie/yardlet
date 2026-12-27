@@ -3329,6 +3329,10 @@ final class SessionToolTests: XCTestCase {
         let nowhere = await call(model, "create_task", ["prompt": "Audit it", "model": mythos], from: fixture.caller)
         XCTAssertTrue(nowhere.isError, nowhere.text)
         XCTAssertTrue(nowhere.text.contains("no Claude Code account that offers \(mythos) is signed in"), nowhere.text)
+        let unoffered = await model.newTaskAccount(harness: .claudeCode, model: mythos)
+        XCTAssertNil(unoffered)
+        XCTAssertTrue(model.newTaskRefusal(harness: .claudeCode, model: mythos)?.contains("Mythos 5.1") == true)
+        XCTAssertNil(model.newTaskRefusal(harness: .claudeCode, model: "opus"))
         let unlisted = await call(model, "list_accounts", ["model": "claude-opus-4-1"], from: fixture.caller)
         XCTAssertTrue(unlisted.text.contains(#""automaticChoice":"roomy""#), "A model no list names is not judged: \(unlisted.text)")
 
