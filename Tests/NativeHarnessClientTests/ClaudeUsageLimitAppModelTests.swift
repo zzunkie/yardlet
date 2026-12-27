@@ -72,7 +72,8 @@ import XCTest
             return false
         } ?? true, "The card takes the place of a generic error")
 
-        XCTAssertEqual(Set(model.usageLimitAccounts(for: task)), [fixture.next, fixture.signedOut],
+        XCTAssertEqual(Set(model.usageLimitAccounts(for: task)),
+            [fixture.next, fixture.signedOut, TaskAccountSwitch.defaultClaudeCode],
             "Only accounts sharing the history are offered, never the current one")
 
         await model.continueAfterUsageLimit(using: fixture.signedOut, for: task)
@@ -536,6 +537,76 @@ import XCTest
         XCTAssertTrue(fixture.transports.all.isEmpty, "No CLI starts for the move")
     }
 
+    func testUsageLimitContinuationAndAutomaticMovesCanTargetTheDefaultClaudeLogin() async throws {
+        var rested: SessionRecord?
+        let fixture = try makeFixture { first, cli in
+            rested = SessionRecord(harness: .claudeCode, workspaceURL: cli.deletingLastPathComponent(),
+                runtimeExecutableURL: cli, title: "Rested", updatedAt: Date().addingTimeInterval(-2 * 3_600),
+                providerSessionID: "rested", connection: first)
+            return [rested].compactMap { $0 }
+        }
+        try Data().write(to: fixture.shared.appending(path: ".signed-in"))
+        let model = fixture.model
+        model.runtimeSelections.select(fixture.cli, for: .claudeCode)
+        try await model.store.restore()
+        let restedTask = try XCTUnwrap(rested)
+
+        read(fixture.first, used: 0.95, in: model)
+        read(fixture.next, used: 0.96, in: model)
+        readDefault(used: 0.15, in: model)
+        model.startAccountMoves()
+        try await waitUntil { model.store.sessions.first { $0.id == restedTask.id }?.connection == nil }
+        XCTAssertEqual(model.store.sessions.first { $0.id == restedTask.id }?.providerSessionID, "rested")
+        let idleAssignment = try XCTUnwrap(model.accountAssignments.assignment(for: restedTask.id))
+        XCTAssertEqual(idleAssignment.accountID, AccountChoice.nativeID(for: .claudeCode))
+        XCTAssertEqual(idleAssignment.replacedAccountName, fixture.first.name)
+        XCTAssertTrue(fixture.transports.all.isEmpty)
+
+        let stoppedFixture = try makeFixture()
+        try Data().write(to: stoppedFixture.shared.appending(path: ".signed-in"))
+        let stoppedModel = stoppedFixture.model
+        stoppedModel.runtimeSelections.select(stoppedFixture.cli, for: .claudeCode)
+        read(stoppedFixture.first, used: 0.5, in: stoppedModel)
+        read(stoppedFixture.next, used: 0.96, in: stoppedModel)
+        readDefault(used: 0.15, in: stoppedModel)
+        stoppedModel.startAccountMoves()
+        let stopped = try await limitedTask(in: stoppedFixture, resetsAt: Date().addingTimeInterval(2 * 3_600))
+        _ = try await waitForLimitCard(in: stoppedModel, task: stopped)
+        try await waitUntil {
+            stoppedModel.store.sessions.first { $0.id == stopped.id }?.connection == nil && stoppedFixture.transports.all.count == 2
+        }
+        let resumed = try XCTUnwrap(stoppedFixture.transports.all.last)
+        try await waitUntil {
+            await resumed.sentValues.contains { $0["message"]?["content"]?.stringValue == UsageLimitContinuation.afterAccountSwitch }
+        }
+        XCTAssertEqual(stoppedModel.store.sessions.first { $0.id == stopped.id }?.providerSessionID, stopped.providerSessionID)
+        XCTAssertEqual(stoppedModel.accountAssignments.assignment(for: stopped.id)?.accountID,
+                       AccountChoice.nativeID(for: .claudeCode))
+
+        let manualFixture = try makeFixture()
+        try Data().write(to: manualFixture.shared.appending(path: ".signed-in"))
+        let manualModel = manualFixture.model
+        manualModel.runtimeSelections.select(manualFixture.cli, for: .claudeCode)
+        read(manualFixture.first, used: 0.9, in: manualModel)
+        read(manualFixture.next, used: 0.95, in: manualModel)
+        readDefault(used: 0.2, in: manualModel)
+        let manualTask = try await limitedTask(in: manualFixture, resetsAt: Date().addingTimeInterval(3_600))
+        XCTAssertTrue(manualModel.usageLimitAccounts(for: manualTask).contains(TaskAccountSwitch.defaultClaudeCode))
+        let message = "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings/billing"
+        let recovery = try XCTUnwrap(manualModel.providerNotices(for: manualTask)?
+            .paymentRecovery(for: message, harness: .claudeCode))
+        XCTAssertEqual(recovery.name, "default@example.test")
+
+        await manualModel.continueAfterUsageLimit(using: TaskAccountSwitch.defaultClaudeCode, for: manualTask)
+        XCTAssertNil(manualModel.usageLimitSwitchErrorBySessionID[manualTask.id])
+        XCTAssertNil(manualModel.store.sessions.first { $0.id == manualTask.id }?.connection)
+        XCTAssertEqual(manualModel.store.sessions.first { $0.id == manualTask.id }?.providerSessionID,
+                       manualTask.providerSessionID)
+        let manualResumed = try XCTUnwrap(manualFixture.transports.all.last)
+        let manualSent = await manualResumed.sentValues.compactMap { $0["message"]?["content"]?.stringValue }
+        XCTAssertEqual(manualSent, [UsageLimitContinuation.afterAccountSwitch])
+    }
+
     func testWhatWaitsForAMoveGoesOnceTheRuntimeRunningItsBackgroundWorkCloses() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -963,7 +1034,10 @@ import XCTest
         try Data("""
         #!/bin/sh
         if [ "$1" = "--version" ]; then echo '2.1.291 (Claude Code)'; exit 0; fi
-        if [ "$1" = "auth" ] && [ -f "$CLAUDE_CONFIG_DIR/.signed-in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi
+        if [ "$1" = "auth" ]; then
+          if [ "${YARDLET_ACCOUNT_ENVIRONMENT-}" = "isolated" ]; then dir="$CLAUDE_CONFIG_DIR"; else dir="\(shared.path)"; fi
+          if [ -f "$dir/.signed-in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi
+        fi
 
         """.utf8).write(to: cli)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
@@ -1064,6 +1138,16 @@ import XCTest
             usage: [AccountUsageMetric(id: "claude:session:", label: "5 hour limit", usedFraction: used, detail: "",
                 resetsAt: now.addingTimeInterval(4 * 3_600), evidence: .exactQuota, windowMinutes: 300)],
             canLogin: false, canLogout: false), for: connection)
+    }
+
+    private func readDefault(used: Double, in model: AppModel) {
+        model.connections.usesFixtureSnapshots = true
+        let now = Date()
+        model.connections.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "default@example.test", detail: "", credentialOwner: "", checkedAt: now,
+            usage: [AccountUsageMetric(id: "claude:session:", label: "5 hour limit", usedFraction: used, detail: "",
+                resetsAt: now.addingTimeInterval(4 * 3_600), evidence: .exactQuota, windowMinutes: 300)],
+            canLogin: false, canLogout: true)])
     }
 
     private func waitForLimitCard(in model: AppModel, task: SessionRecord) async throws -> UUID {

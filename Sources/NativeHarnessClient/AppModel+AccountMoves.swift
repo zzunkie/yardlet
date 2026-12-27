@@ -159,7 +159,7 @@ extension AppModel {
                 guard AccountRouting.move(.nearlySpent,
                                           cacheExpiresAt: task.updatedAt.addingTimeInterval(AccountRouting.promptCacheLifetime),
                                           hasRoomElsewhere: start != nil, now: now) == .move,
-                      let start, let target = start.connection else {
+                      let start, let target = TaskAccountSwitch.target(for: start.connection, harness: task.harness) else {
                     waitsForRoom = true
                     continue
                 }
@@ -177,7 +177,9 @@ extension AppModel {
     }
 
     private func moveOrWaitAfterLimit(_ id: UUID, card: UUID, limit: HarnessRateLimit) async {
-        guard !connections.connections(for: .claudeCode).isEmpty, !continuations.stoppedByPerson.contains(id) else { return }
+        guard !continuations.stoppedByPerson.contains(id),
+              !connections.connections(for: .claudeCode).isEmpty
+                  || store.sessions.first(where: { $0.id == id })?.connection != nil else { return }
         let wasArmed = continuations.usageLimitAutoContinue[id] != nil
         await refreshAccountReadings(of: .claudeCode)
         if let task = store.sessions.first(where: { $0.id == id }) { await refreshModelLists(forMoving: task) }
@@ -196,7 +198,7 @@ extension AppModel {
                   resetsAt.timeIntervalSinceNow <= UsageLimitAutoContinuePreference.horizon else { return }
             continuations.setUsageLimitAutoContinue(true, resetsAt: resetsAt, armedBy: .accountMove, for: task)
         case .move:
-            guard let start, let target = start.connection else { return }
+            guard let start, let target = TaskAccountSwitch.target(for: start.connection, harness: task.harness) else { return }
             await moveTask(task, to: target, as: AutomaticAccountMove(continuesFrom: card, assignment: start.assignment))
         case .stay:
             break
@@ -209,7 +211,7 @@ extension AppModel {
             return
         }
         do { try await changeAccount(of: task, to: target, .automatic) } catch { return }
-        guard store.sessions.first(where: { $0.id == task.id })?.connection == target else { return }
+        guard store.sessions.first(where: { $0.id == task.id })?.connection == TaskAccountSwitch.binding(for: target) else { return }
         accountAssignments.record(move.assignment, for: task.id)
     }
 
@@ -229,7 +231,8 @@ extension AppModel {
     func moveExhaustedTaskIfPossible(_ task: SessionRecord, continuing card: UUID? = nil) -> Bool {
         guard movesTasksToAccountsWithRoom, canMoveAutomatically(task),
               settlesForAccountMove(task, heldMessagesGoAfter: true),
-              let start = accountWithRoom(for: task, now: Date()), let target = start.connection else { return false }
+              let start = accountWithRoom(for: task, now: Date()),
+              let target = TaskAccountSwitch.target(for: start.connection, harness: task.harness) else { return false }
         continuations.moveAutomatically(task.id, to: target,
             as: AutomaticAccountMove(continuesFrom: card, assignment: start.assignment))
         return continuations.accountSwitchesAfterTurn[task.id] != nil
@@ -240,7 +243,7 @@ extension AppModel {
         let candidates = automaticMoveTargets(for: task).filter { mayOffer(model, $0, harness: task.harness) }
             .map { routingCandidate($0, harness: task.harness, model: model) }
         guard let pick = AccountRouting.pick(candidates, model: model, now: now), pick.basis != .nearlySpent,
-              pick.choice.connection != nil else { return nil }
+              pick.choice.switchTarget != nil else { return nil }
         return AccountStart(connection: pick.choice.connection, assignment: AccountAssignment(
             choice: pick.choice, origin: .automatic, pick: pick,
             replacing: accountChoice(harness: task.harness, connection: task.connection), at: now))
@@ -255,7 +258,9 @@ extension AppModel {
     }
 
     func automaticMoveTargets(for task: SessionRecord) -> [AccountChoice] {
-        usageLimitAccounts(for: task).map { accountChoice(harness: task.harness, connection: $0) }.filter {
+        usageLimitAccounts(for: task).map {
+            accountChoice(harness: task.harness, connection: TaskAccountSwitch.binding(for: $0))
+        }.filter {
             $0.canSelect && $0.snapshot?.state == .signedIn && connections.isInAutomaticAssignment($0)
         }
     }

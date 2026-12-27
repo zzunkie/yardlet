@@ -30,7 +30,8 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
 - In a Claude Code task, **Settings › Account** in the session rail lists the current account and the accounts it can
   switch to, with their last reported limits. When there are no alternatives, **Manage accounts** opens Settings ›
   Harness Accounts. **Choose account** in the task menu opens the account sheet. Both switch only to an account
-  whose `projects` folder resolves to the same conversation history folder. The session ID and history location stay
+  whose `projects` folder resolves to the same conversation history folder, including the default login
+  (`TaskAccountSwitch.defaultClaudeCode`) when its `projects` folder matches. The session ID and history location stay
   the same and no file is moved or copied. Session Switch account folders have this structure (`projects` and the like link to `~/.claude`, and only the sign-in is kept
   per account). If the CLI of the target account does not confirm the sign-in in `auth status`, the switch does not
   happen. After the switch it reconnects with the same session ID.
@@ -778,8 +779,10 @@ account's folder.
   scope. The confirmation is short: "The login and its folder stay. The N tasks on this account go on in that folder as
   before." N counts archived tasks too, since they keep the binding as well. This is the only removal for a Session
   Switch folder.
-- **Moving the tasks first:** When another saved, signed-in Claude account shares the source's `projects` directory,
-  **Remove from List** offers to move all tasks there or leave them in the current folder. For a saved Codex account
+- **Moving the tasks first:** For a saved Claude account, when the signed-in default login
+  (`TaskAccountSwitch.defaultClaudeCode`, shown by its address) or another saved, signed-in Claude account shares the
+  source's `projects` directory, **Remove from List** offers to move all tasks there or leave them in the current
+  folder. For a saved Codex account
   the destinations are the signed-in default login (`TaskAccountSwitch.defaultCodex`, shown by its address) and other
   saved, signed-in Codex accounts with a different home; each task's conversation is copied there
   ([NATIVE_SESSION_STORAGE.md](NATIVE_SESSION_STORAGE.md), "Codex account switch"). Folders signed in to the
@@ -805,9 +808,9 @@ account's folder.
   (`ProviderConnectionStore.startConnection`). Only when every task has moved does the account leave the list. A task
   that cannot move stays on the account, and the account then stays on the list with the reason on its row and takes
   new tasks again; choosing Remove from List again moves the rest. A confirmed move is kept in Yardlet's preferences
-  (`Yardlet.accountTaskMoves`, account → target, `native:codex` for the Codex default login) until it ends, so after
+  (`Yardlet.accountTaskMoves`, account → target, `native:<harness>` for a default login) until it ends, so after
   a quit the next launch goes on with it (`AppModel.continueAccountTaskMoves`) and asks the target's CLI again. A move
-  to the Codex default login stores a null binding on each task, points the schedules at `native:codex` and sets the
+  to a default login stores a null binding on each task, points the schedules at `native:<harness>` and sets the
   new-task account back to the default. For Claude Code nothing in either folder is copied, moved or deleted; for Codex
   only each task's rollout is copied, and the source home keeps its copy.
 - **Sign Out and Delete…:** offered only for a Claude, Codex or Grok Build folder Yardlet made

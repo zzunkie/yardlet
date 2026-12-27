@@ -76,6 +76,25 @@ import YardletRemote
         XCTAssertEqual(options.others, [fixture.b, fixture.c, fixture.signedOut])
         XCTAssertTrue(options.store === store)
         XCTAssertEqual(options.session.id, fixture.task.id)
+
+        store.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": fixture.root.appending(path: "shared").path]
+        store.publishDefaults([signedIn("default@example.test", left: 0.9)])
+        for mode in [AccountListMode.switchTask(fixture.task), .continueAfterLimit(fixture.task)] {
+            let choices = AccountListProjection.choices(mode, store: store)
+            XCTAssertEqual(choices.map(\.id),
+                [AccountChoice.nativeID(for: .claudeCode), fixture.b.id, fixture.c.id, fixture.a.id, fixture.signedOut.id])
+            let native = try XCTUnwrap(choices.first)
+            XCTAssertNil(native.connection)
+            XCTAssertEqual(native.switchTarget, TaskAccountSwitch.defaultClaudeCode)
+            XCTAssertTrue(AccountListProjection.canChoose(native, mode: mode))
+            XCTAssertFalse(AccountListProjection.isSelected(native, mode: mode, store: store))
+            let scope = AccountListProjection.checkScope(mode, choices: choices)
+            XCTAssertEqual(scope.defaults, [.claudeCode])
+            XCTAssertEqual(scope.saved, [.claudeCode])
+            XCTAssertEqual(scope.connectionIDs, Set([fixture.a, fixture.b, fixture.c, fixture.signedOut].map(\.id)))
+        }
+        XCTAssertEqual(fixture.model.usageLimitAccounts(for: fixture.task),
+                       [TaskAccountSwitch.defaultClaudeCode, fixture.b, fixture.c, fixture.signedOut])
     }
 
     func testATaskWithNoOtherAccountSaysSo() throws {

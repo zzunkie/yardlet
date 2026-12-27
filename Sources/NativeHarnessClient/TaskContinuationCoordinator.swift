@@ -103,7 +103,8 @@ final class TaskContinuationCoordinator {
             cancelAccountSwitchAfterTurn(for: current.id)
             return
         }
-        guard TaskAccountSwitch.allows(connection, for: current, defaultHome: model.connections.codexDefaultHome) else { return }
+        guard TaskAccountSwitch.allows(connection, for: current, defaultHome: model.connections.codexDefaultHome,
+                                       environment: model.connections.defaultLoginEnvironment) else { return }
         accountSwitchesAfterTurn[current.id] = connection
         if !working { switchAccountAfterTurn(current.id) }
     }
@@ -192,14 +193,15 @@ final class TaskContinuationCoordinator {
                                        automatic: AutomaticAccountMove? = nil) async {
         guard let model else { return }
         let target = model.connections.connections.first { $0.id == target.id } ?? target
-        if TaskAccountSwitch.allows(target, for: task, defaultHome: model.connections.codexDefaultHome) {
+        if TaskAccountSwitch.allows(target, for: task, defaultHome: model.connections.codexDefaultHome,
+                                    environment: model.connections.defaultLoginEnvironment) {
             await model.switchAccount(to: target, for: task)
         } else if task.harness == .codex {
             model.errorBySessionID[task.id] = ProviderConnectionError.invalidBinding.localizedDescription
         } else {
             model.errorBySessionID[task.id] = L10n.format(
                 "%@ no longer shares this task's conversation history, so the task stays on its account.",
-                model.accountChoice(harness: task.harness, connection: target).title)
+                model.accountChoice(harness: task.harness, connection: TaskAccountSwitch.binding(for: target)).title)
         }
         let moved = model.store.sessions.contains { $0.id == task.id && $0.connection == TaskAccountSwitch.binding(for: target) }
         if let automatic, moved {

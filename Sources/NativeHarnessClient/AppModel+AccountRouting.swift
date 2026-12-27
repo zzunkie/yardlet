@@ -435,9 +435,10 @@ extension ProviderConnectionStore {
         let account = choice(for: session.harness, connection: session.connection)
         guard account.snapshot?.state != .signedIn else { return nil }
         let other = choices(for: [session.harness]).first { choice in
-            guard let connection = choice.switchTarget, connection != session.connection,
+            guard let connection = choice.switchTarget, choice.connection?.id != session.connection?.id,
                   choice.snapshot?.state == .signedIn else { return false }
-            return TaskAccountSwitch.allows(connection, for: session, defaultHome: codexDefaultHome)
+            return TaskAccountSwitch.allows(connection, for: session, defaultHome: codexDefaultHome,
+                                            environment: defaultLoginEnvironment)
         }
         return TaskSignInRecovery(account: account, other: other)
     }

@@ -82,9 +82,117 @@ import XCTest
         XCTAssertFalse(ClaudeConversationStorage.isShared(connection(first), connection(separate)))
         XCTAssertFalse(ClaudeConversationStorage.isShared(connection(missing), connection(missing)))
         XCTAssertTrue(TaskAccountSwitch.allows(connection(second), for: session))
+        XCTAssertFalse(TaskAccountSwitch.allows(connection(first), for: session))
+        XCTAssertTrue(TaskAccountSwitch.allows(TaskAccountSwitch.defaultClaudeCode, for: session,
+                                               environment: ["CLAUDE_CONFIG_DIR": shared.path]))
+        XCTAssertFalse(TaskAccountSwitch.allows(TaskAccountSwitch.defaultClaudeCode, for: session,
+                                                environment: ["CLAUDE_CONFIG_DIR": separate.path]))
+        var onDefault = session
+        onDefault.connection = nil
+        XCTAssertFalse(TaskAccountSwitch.allows(TaskAccountSwitch.defaultClaudeCode, for: onDefault,
+                                                environment: ["CLAUDE_CONFIG_DIR": shared.path]))
+        XCTAssertTrue(TaskAccountSwitch.allows(connection(second), for: onDefault,
+                                               environment: ["CLAUDE_CONFIG_DIR": shared.path]))
         XCTAssertFalse(TaskAccountSwitch.allows(connection(separate), for: session))
         XCTAssertFalse(TaskAccountSwitch.allows(ProviderConnection(id: "pi", name: "Pi", harness: .pi, providerID: nil,
             homePath: second.path, credentialSelector: nil), for: session))
+    }
+
+    func testSwitchingToTheDefaultClaudeLoginUsesItsEnvironmentAndHandlesRemovedAccounts() async throws {
+        let shared = try directory()
+        let projects = shared.appending(path: "projects")
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        let saved = try account(linkingTo: projects, signedIn: true)
+        let removed = try account(linkingTo: projects, signedIn: true)
+        let separate = try directory()
+        try FileManager.default.createDirectory(at: separate.appending(path: "projects"), withIntermediateDirectories: true)
+        let envLog = shared.appending(path: "auth-env.log")
+        let cli = try script(shared, """
+        [ "$DISABLE_AUTOUPDATER" = 1 ] || exit 8
+        if [ "$1" = "auth" ]; then
+          printf '%s|%s\\n' "${CLAUDE_CONFIG_DIR-unset}" "${YARDLET_ACCOUNT_ENVIRONMENT-unset}" >> "\(envLog.path)"
+          if [ "${YARDLET_ACCOUNT_ENVIRONMENT-}" = "isolated" ]; then dir="$CLAUDE_CONFIG_DIR"; else dir="\(shared.path)"; fi
+          if [ -f "$dir/.signed-in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi
+        fi
+        """)
+        try Data().write(to: shared.appending(path: ".signed-in"))
+
+        let connections = ProviderConnectionStore()
+        connections.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": shared.path]
+        try connections.save(connection(saved))
+        try connections.save(connection(separate))
+        connections.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "default@example.test", accountOrganization: "default@example.test's Organization",
+            detail: "", credentialOwner: "", checkedAt: Date(), usage: [
+                AccountUsageMetric(id: "session", label: "5 hour limit", usedFraction: 0.1, detail: "90% remaining",
+                                   resetsAt: nil, evidence: .exactQuota)
+            ], canLogin: false, canLogout: true)])
+        connections.publish(HarnessAccountSnapshot(id: saved.lastPathComponent, harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "saved@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [
+                AccountUsageMetric(id: "session", label: "5 hour limit", usedFraction: 0.6, detail: "40% remaining",
+                                   resetsAt: nil, evidence: .exactQuota)
+            ], canLogin: false, canLogout: true), for: connection(saved))
+        connections.publish(HarnessAccountSnapshot(id: separate.lastPathComponent, harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "separate@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
+            usage: [], canLogin: false, canLogout: true), for: connection(separate))
+
+        let adapters = AdapterLog()
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false),
+            registry: HarnessRegistry { kind, _ in adapters.make(kind) }, connections: connections,
+            restoresIndexOnLaunch: false)
+        addTeardownBlock { await model.shutdown() }
+
+        let separateTask = SessionRecord(harness: .claudeCode, workspaceURL: shared, runtimeExecutableURL: cli,
+            title: "Separate", providerSessionID: UUID().uuidString.lowercased(), connection: connection(separate))
+        let separateChoices = AccountListProjection.choices(.switchTask(separateTask), store: connections)
+        XCTAssertFalse(separateChoices.contains { $0.connection == nil })
+        XCTAssertTrue(connections.taskMoveTargets(for: connection(separate)).isEmpty)
+
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: shared, runtimeExecutableURL: cli,
+            title: "Saved task", connection: connection(saved))
+        let task = try XCTUnwrap(created, model.errorBySessionID.values.first ?? "Missing task")
+        let providerID = try XCTUnwrap(task.providerSessionID)
+
+        connections.recordSubscriptionPayment(required: true, for: nil)
+        await model.switchAccount(to: TaskAccountSwitch.defaultClaudeCode, for: task)
+        XCTAssertEqual(model.store.sessions.first?.connection, connection(saved))
+        XCTAssertEqual(model.errorBySessionID[task.id], ProviderConnectionError.paymentRequired.localizedDescription)
+        let beforeRecovery = await adapters.resumedIDs()
+        XCTAssertEqual(beforeRecovery, [])
+
+        connections.recordSubscriptionPayment(required: false, for: nil)
+        await model.chooseAccount(TaskAccountSwitch.defaultClaudeCode, for: task)
+        let switched = try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+        XCTAssertNil(switched.connection)
+        XCTAssertEqual(switched.providerSessionID, providerID)
+        XCTAssertNil(model.errorBySessionID[task.id])
+        XCTAssertTrue(model.isAttached(task.id))
+        let resumed = await adapters.resumedIDs()
+        XCTAssertEqual(resumed, [providerID])
+        let envLines = try String(contentsOf: envLog, encoding: .utf8).split(separator: "\n").map(String.init)
+        XCTAssertFalse(envLines.isEmpty)
+        XCTAssertTrue(envLines.allSatisfy { $0.hasSuffix("|unset") && !$0.hasPrefix(saved.path + "|") })
+
+        let createdOrphan = await model.createSession(harness: .claudeCode, workspaceURL: shared,
+            runtimeExecutableURL: cli, title: "Removed account task", connection: connection(removed))
+        let orphaned = try XCTUnwrap(createdOrphan)
+        let orphanedID = try XCTUnwrap(orphaned.providerSessionID)
+        let mode = AccountListMode.switchTask(orphaned)
+        let choices = AccountListProjection.choices(mode, store: connections)
+        XCTAssertEqual(choices.map(\.id), [AccountChoice.nativeID(for: .claudeCode), connection(saved).id, connection(removed).id])
+        let defaultChoice = try XCTUnwrap(choices.first { $0.connection == nil })
+        XCTAssertEqual(defaultChoice.switchTarget, TaskAccountSwitch.defaultClaudeCode)
+        XCTAssertTrue(AccountListProjection.canChoose(defaultChoice, mode: mode))
+        XCTAssertEqual(AccountListProjection.checkScope(mode, choices: choices).defaults, [.claudeCode])
+
+        await model.chooseAccount(try XCTUnwrap(defaultChoice.switchTarget), for: orphaned)
+        let movedOrphan = try XCTUnwrap(model.store.sessions.first { $0.id == orphaned.id })
+        XCTAssertNil(movedOrphan.connection)
+        XCTAssertEqual(movedOrphan.providerSessionID, orphanedID)
+        let allResumed = await adapters.resumedIDs()
+        XCTAssertEqual(allResumed, [providerID, orphanedID])
     }
 
     func testSwitchResumesTheSameSessionOnlyUnderASignedInSharedAccount() async throws {
@@ -446,6 +554,126 @@ import XCTest
         XCTAssertEqual(moved.connection, connection(new))
         XCTAssertEqual(moved.providerSessionID, working.providerSessionID)
         XCTAssertNil(defaults.object(forKey: ProviderConnectionStore.taskMovesKey), "A finished move leaves nothing behind")
+    }
+
+    func testRemovingASavedClaudeAccountMovesItsTasksAndSchedulesToTheDefaultLoginAcrossRelaunch() async throws {
+        let shared = try directory()
+        let projects = shared.appending(path: "projects")
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        let personal = #"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.test","orgId":"personal","orgName":"owner@example.test's Organization"}"#
+        let wrong = #"{"loggedIn":true,"authMethod":"claude.ai","email":"other@example.test","orgId":"other","orgName":"Other Team"}"#
+        let sourceHome = try account(linkingTo: projects, login: personal)
+        let teamHome = try account(linkingTo: projects,
+            login: #"{"loggedIn":true,"authMethod":"claude.ai","email":"team@example.test","orgId":"team","orgName":"Example Team"}"#)
+        let separate = try directory()
+        try FileManager.default.createDirectory(at: separate.appending(path: "projects"), withIntermediateDirectories: true)
+        try Data(wrong.utf8).write(to: shared.appending(path: ".signed-in"))
+
+        let cli = try script(shared, """
+        if [ "$1" = "auth" ]; then
+          if [ "${YARDLET_ACCOUNT_ENVIRONMENT-}" = "isolated" ]; then dir="$CLAUDE_CONFIG_DIR"; else dir="\(shared.path)"; fi
+          if [ -f "$dir/.signed-in" ]; then cat "$dir/.signed-in"; else echo '{"loggedIn":false}'; fi
+        fi
+        """)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("claude-default-task-moves")))
+        func makeConnections() -> ProviderConnectionStore {
+            let store = ProviderConnectionStore(fileURL: shared.appending(path: "provider-connections.json"),
+                snapshotCacheURL: shared.appending(path: "account-snapshots.json"), defaults: defaults)
+            store.defaultLoginEnvironment = ["CLAUDE_CONFIG_DIR": shared.path]
+            return store
+        }
+        let connections = makeConnections()
+        let source = connection(sourceHome), team = connection(teamHome), apart = connection(separate)
+        for item in [source, team, apart] { try connections.save(item) }
+        connections.publishDefaults([HarnessAccountSnapshot(id: "claude-code", harness: .claudeCode, providerID: nil,
+            state: .signedIn, accountLabel: "owner@example.test", accountOrganization: "owner@example.test's Organization",
+            detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false, canLogout: true)])
+        connections.publish(HarnessAccountSnapshot(id: source.id, harness: .claudeCode, providerID: nil, state: .signedIn,
+            accountLabel: "owner@example.test", accountOrganization: "owner@example.test's Organization",
+            detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false, canLogout: true), for: source)
+        connections.publish(HarnessAccountSnapshot(id: team.id, harness: .claudeCode, providerID: nil, state: .signedIn,
+            accountLabel: "team@example.test", accountOrganization: "Example Team",
+            detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false, canLogout: true), for: team)
+        connections.publish(HarnessAccountSnapshot(id: apart.id, harness: .claudeCode, providerID: nil, state: .signedIn,
+            accountLabel: "owner@example.test", accountOrganization: "owner@example.test's Organization",
+            detail: "", credentialOwner: "", checkedAt: Date(), usage: [], canLogin: false, canLogout: true), for: apart)
+
+        XCTAssertEqual(connections.taskMoveTargets(for: source), [TaskAccountSwitch.defaultClaudeCode, team])
+        XCTAssertFalse(connections.canMoveTasks(from: TaskAccountSwitch.defaultClaudeCode, to: team))
+        XCTAssertTrue(connections.taskMoveTargets(for: apart).isEmpty)
+        XCTAssertEqual(connections.displayName(of: TaskAccountSwitch.defaultClaudeCode),
+                       "owner@example.test (\(L10n.string("Personal")))")
+
+        let idle = SessionRecord(harness: .claudeCode, workspaceURL: shared, runtimeExecutableURL: cli, title: "Idle",
+            providerSessionID: UUID().uuidString.lowercased(), connection: source)
+        let working = SessionRecord(harness: .claudeCode, workspaceURL: shared, runtimeExecutableURL: cli, title: "Working",
+            providerSessionID: UUID().uuidString.lowercased(), connection: source)
+        let archived = SessionRecord(harness: .claudeCode, workspaceURL: shared, runtimeExecutableURL: cli, title: "Archived",
+            providerSessionID: UUID().uuidString.lowercased(), connection: source)
+        let repository = InMemorySessionRepository(sessions: [idle, working, archived])
+        try await repository.archive(id: archived.id)
+        let runtime = RuntimeSelectionStore(discoversRuntimes: false)
+        runtime.select(cli, for: .claudeCode)
+        func launch(_ store: ProviderConnectionStore) async throws -> AppModel {
+            let sessions = SessionStore(repository: repository)
+            try await sessions.restore()
+            let model = AppModel(store: sessions, runtimeSelections: runtime,
+                registry: HarnessRegistry { kind, _ in AdapterLog().make(kind) }, connections: store,
+                restoresIndexOnLaunch: false)
+            addTeardownBlock { await model.shutdown() }
+            return model
+        }
+
+        let first = try await launch(connections)
+        connections.selection[.claudeCode] = source.id
+        var destination = ScheduleDestination(harness: .claudeCode)
+        destination.accountID = source.id
+        first.scheduledTasks.create(ScheduledTask(name: "Daily", prompt: "Check.",
+            trigger: .daily(ScheduleTime(hour: 9, minute: 0)), destination: destination))
+
+        await first.moveTasks(from: source, to: TaskAccountSwitch.defaultClaudeCode)
+        XCTAssertNotNil(connections.taskMoves[source.id]?.failure)
+        XCTAssertEqual(first.store.sessions.first { $0.id == idle.id }?.connection, source)
+        XCTAssertEqual(first.scheduledTasks.schedules.first?.destination.accountID, source.id)
+
+        try Data(personal.utf8).write(to: shared.appending(path: ".signed-in"))
+        first.taskWaitTiming.moveFallback = testWaitLimit * 2
+        try await first.store.updateSession(id: working.id, status: .running)
+        let move = Task { await first.moveTasks(from: source, to: TaskAccountSwitch.defaultClaudeCode) }
+        try await waitUntil { connections.taskMoves[source.id]?.waiting == 1 }
+        XCTAssertNil(connections.selection[.claudeCode])
+        XCTAssertNil(connections.startConnection(source))
+        guard case let .success(named) = first.requestedAccount(source.id, harness: .claudeCode) else {
+            return XCTFail("An agent naming the source account gets the default login")
+        }
+        XCTAssertNil(named.connection)
+        XCTAssertEqual(first.scheduledTasks.schedules.first?.destination.accountID,
+                       AccountChoice.nativeID(for: .claudeCode))
+        XCTAssertNil(first.store.sessions.first { $0.id == idle.id }?.connection)
+        XCTAssertNil(first.store.archivedSessions?.first { $0.id == archived.id }?.session.connection)
+        XCTAssertEqual(first.store.sessions.first { $0.id == working.id }?.connection, source)
+
+        move.cancel()
+        await move.value
+        await first.shutdown()
+
+        let saved = try await repository.loadSessions()
+        var ended = try XCTUnwrap(saved.first { $0.id == working.id })
+        ended.status = .ready
+        try await repository.upsert(ended)
+
+        let relaunched = makeConnections()
+        XCTAssertTrue(relaunched.isMovingAway(source))
+        XCTAssertEqual(relaunched.taskMoves[source.id]?.target, TaskAccountSwitch.defaultClaudeCode)
+        XCTAssertNil(relaunched.startConnection(source))
+        let second = try await launch(relaunched)
+        second.continueAccountTaskMoves()
+        try await waitUntil { !relaunched.connections.contains(source) }
+        XCTAssertNil(second.store.sessions.first { $0.id == working.id }?.connection)
+        XCTAssertEqual(second.store.sessions.first { $0.id == working.id }?.providerSessionID, working.providerSessionID)
+        let archivedAfterMove = try await repository.loadArchivedSessions()
+        XCTAssertEqual(archivedAfterMove.map(\.session.connection), [nil])
+        XCTAssertNil(defaults.object(forKey: ProviderConnectionStore.taskMovesKey))
     }
 
     func testASignInLetsATaskThatFailedForItGoOnWithoutQuitting() async throws {

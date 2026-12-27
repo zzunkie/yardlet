@@ -6178,7 +6178,8 @@ final class AppModel {
               current.connection == session.connection, current.providerSessionID == session.providerSessionID,
               current.status != .running, current.status != .waitingForApproval,
               TaskAccountSwitch.binding(for: connection) != current.connection,
-              TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome) else { return }
+              TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome,
+                                       environment: connections.defaultLoginEnvironment) else { return }
         do { try await changeAccount(of: current, to: connection, .chosen) }
         catch { errorBySessionID[current.id] = error.localizedDescription }
     }
@@ -6192,8 +6193,9 @@ final class AppModel {
         }
         if task.harness == .codex {
             guard change != .automatic, !store.isTemporary(task.id), !isHeld(task, by: [.edit, .conversationChange, .runtimeStarting]),
-                  connection == TaskAccountSwitch.defaultCodex || connections.connections.contains(connection),
-                  TaskAccountSwitch.allows(connection, for: task, defaultHome: connections.codexDefaultHome)
+                  TaskAccountSwitch.isDefault(connection) || connections.connections.contains(connection),
+                  TaskAccountSwitch.allows(connection, for: task, defaultHome: connections.codexDefaultHome,
+                                           environment: connections.defaultLoginEnvironment)
             else { throw ProviderConnectionError.invalidBinding }
         }
         guard connections.duplicateOwners[connection.id] == nil else { throw ProviderConnectionError.invalidBinding }
@@ -6230,7 +6232,9 @@ final class AppModel {
     }
 
     func taskReadyToResume(_ task: SessionRecord, under connection: ProviderConnection) async throws -> SessionRecord {
-        try connection.validate(for: task.harness)
+        guard connection.harness == task.harness else { throw ProviderConnectionError.invalidBinding }
+        let binding = TaskAccountSwitch.binding(for: connection)
+        try binding?.validate(for: task.harness)
         let task = await sessionWithCurrentRuntime(task)
         let runtime = runtime(of: task)
         guard ExecutableLookup.current.isProgram(runtime) else {
@@ -6241,10 +6245,12 @@ final class AppModel {
             return task
         }
         let status = try await AccountCommandRunner.run(executableURL: runtime,
-            arguments: ["auth", "status"], environment: RuntimeProcessEnvironment.accountCommand(for: .claudeCode, connection: connection))
+            arguments: ["auth", "status"],
+            environment: RuntimeProcessEnvironment.accountCommand(for: .claudeCode, connection: binding))
         guard HarnessAccountBroker.commandAccountState(for: .claudeCode, result: status) == .signedIn
         else { throw ProviderConnectionError.signedOut }
-        guard connections.snapshots[connection.id]?.state != .paymentRequired else { throw ProviderConnectionError.paymentRequired }
+        guard connections.snapshot(for: .claudeCode, connection: binding)?.state != .paymentRequired
+        else { throw ProviderConnectionError.paymentRequired }
         return task
     }
 
@@ -6278,7 +6284,8 @@ final class AppModel {
                 && value.environmentScope == current.environmentScope && value.runtimeExecutableURL == current.runtimeExecutableURL
                 && value.workspaceURL == current.workspaceURL && value.status != .running && value.status != .waitingForApproval
         }
-        guard stillIdle(), TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome) else {
+        guard stillIdle(), TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome,
+                                                    environment: connections.defaultLoginEnvironment) else {
             throw ProviderConnectionError.invalidBinding
         }
         let homes = TaskAccountSwitch.homes(for: current, target: connection, defaultHome: connections.codexDefaultHome)
@@ -6378,7 +6385,9 @@ final class AppModel {
             else { throw ProviderConnectionError.invalidBinding }
         }
         do {
-            try TaskAccountSwitch.binding(for: target)?.validate(for: target.harness)
+            let binding = TaskAccountSwitch.binding(for: target)
+            guard target.harness == source.harness else { throw ProviderConnectionError.invalidBinding }
+            try binding?.validate(for: target.harness)
             guard let runtime = runtimeSelections.selectedURL(for: target.harness) else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("Runtime unavailable"))
             }
@@ -6386,7 +6395,7 @@ final class AppModel {
                 try await confirmCodexLogin(target)
             } else {
                 let status = try await AccountCommandRunner.run(executableURL: runtime, arguments: ["auth", "status"],
-                    environment: RuntimeProcessEnvironment.accountCommand(for: target.harness, connection: target))
+                    environment: RuntimeProcessEnvironment.accountCommand(for: target.harness, connection: binding))
                 guard HarnessAccountBroker.commandAccountState(for: target.harness, result: status) == .signedIn
                 else { throw ProviderConnectionError.signedOut }
                 guard connections.isSameAccount(HarnessAccountBroker.claudeAccountIdentity(from: status.output), as: target)
@@ -6585,8 +6594,9 @@ final class AppModel {
     func refreshUsageLimitAccounts(for session: SessionRecord) async {
         let offered = usageLimitAccounts(for: session)
         guard !offered.isEmpty else { return }
-        await connections.check(defaultsOf: offered.contains(TaskAccountSwitch.defaultCodex) ? [session.harness] : [],
-            savedOf: [session.harness], connectionIDs: Set(offered.map(\.id)),
+        let savedIDs = Set(offered.compactMap { TaskAccountSwitch.binding(for: $0)?.id })
+        await connections.check(defaultsOf: offered.contains(where: TaskAccountSwitch.isDefault) ? [session.harness] : [],
+            savedOf: savedIDs.isEmpty ? [] : [session.harness], connectionIDs: savedIDs,
             runtimeSelections: runtimeSelections)
     }
 

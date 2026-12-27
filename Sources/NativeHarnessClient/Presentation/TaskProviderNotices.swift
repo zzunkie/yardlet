@@ -28,7 +28,9 @@ extension TaskProviderNotices {
     func paymentRecovery(for message: String, harness: HarnessKind) -> (name: String, resume: @MainActor () -> Void)? {
         guard canContinue, ProviderSignIn.needsSubscriptionPayment(message, harness: harness),
               let resume = continueAfterPaymentRefusal, let accounts = accounts(),
-              let target = accounts.others.first(where: { accounts.store.snapshots[$0.id]?.state == .signedIn })
+              let target = accounts.others.first(where: {
+                  accounts.store.snapshot(for: harness, connection: TaskAccountSwitch.binding(for: $0))?.state == .signedIn
+              })
         else { return nil }
         return (accounts.store.displayName(of: target), { resume(target) })
     }
