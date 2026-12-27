@@ -520,6 +520,14 @@ final class SessionToolCenter {
         persistPendingTurnReports()
     }
 
+    func clearReported(from taskID: UUID) {
+        reportedToParent.remove(taskID)
+        if pendingTurnReports[taskID]?.messagedCaller == true {
+            pendingTurnReports[taskID]?.messagedCaller = false
+            persistPendingTurnReports()
+        }
+    }
+
     func noteReported(from taskID: UUID, to targetID: UUID, isParent: Bool, reachedImmediately: Bool) {
         if reachedImmediately && isParent {
             reportedToParent.insert(taskID)

@@ -522,7 +522,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sendMessageToTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
-        sessionTools.reportedToParent.remove(caller.id)
+        sessionTools.clearReported(from: caller.id)
         guard let reference = arguments["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
               !reference.isEmpty else { return .error("Not sent: task_id is required.") }
         let message = (arguments["message"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -561,9 +561,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let title = target.title.isEmpty ? "" : " (\(target.title))"
         let priorTurnID = latestTurnID(of: target)
         let callerSession = store.sessions.first(where: { $0.id == caller.id })
-        let isReportingBack = isAncestorOrCaller(target.id, of: caller.id)
         let explicitNotify = Self.bool(arguments["notify"])
-        let shouldNotify = explicitNotify ?? !isReportingBack
+        let shouldNotify = explicitNotify ?? (target.parentTaskID == caller.hostTaskID)
         let delivery = await deliverTaskMessage(sender, to: target)
         if case .undelivered = delivery {
         } else {
@@ -854,10 +853,15 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         await store.markParentRead(id: id)
     }
 
+    func turnEndReached(_ targetID: UUID?, from id: UUID) -> Bool {
+        guard (taskAttentionDetails[id] ?? .none).leavesOnlyAResult,
+              store.sessions.first(where: { $0.id == id })?.status != .failed else { return false }
+        return latestTurnEndsWithSessionToolCall(SessionToolCatalog.sendMessageToTask, in: id, targetTaskID: targetID)
+    }
+
     func turnEndReachedParent(_ id: UUID) -> Bool {
-        guard sessionTools.reportedToParent.contains(id), (taskAttentionDetails[id] ?? .none).leavesOnlyAResult
-        else { return false }
-        return latestTurnEndsWithSessionToolCall(SessionToolCatalog.sendMessageToTask, in: id)
+        guard sessionTools.reportedToParent.contains(id) else { return false }
+        return turnEndReached(store.sessions.first(where: { $0.id == id })?.parentTaskID, from: id)
     }
 
     struct SessionToolOutcome: Encodable, Equatable {
@@ -1440,8 +1444,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     func sessionToolCallRecords(named tool: String, in taskID: UUID) -> [SessionToolCallRecord] {
         if let turns = codexPresentationBySessionID[taskID]?.thread?.turns, !turns.isEmpty {
             return turns.flatMap(\.items).compactMap { item in
-                guard case let .mcpToolCall(call) = item.content, call.server == AgentToolEnvironment.serverName,
-                      call.tool == tool else { return nil }
+                guard case let .mcpToolCall(call) = item.content,
+                      Self.unwrappedSessionToolCall(call)?.tool == tool else { return nil }
                 return SessionToolCallRecord(id: item.id, hasResult: item.lifecycle == .completed || call.status != "inProgress")
             }
         }
@@ -1452,7 +1456,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    static func isSessionToolCall(_ activity: HarnessActivity, named tool: String) -> Bool {
+    private static func matchesSessionToolName(_ activity: HarnessActivity, named tool: String) -> Bool {
         let names: Set<String> = ["mcp__\(AgentToolEnvironment.serverName)__\(tool)", tool]
         return [activity.kind, activity.title].contains {
             names.contains($0) || $0.hasSuffix(": \(tool)")
@@ -1460,19 +1464,69 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    func latestTurnEndsWithSessionToolCall(_ tool: String, in taskID: UUID) -> Bool {
+    private static func unwrappedSessionToolCall(_ call: CodexMCPToolItem) -> (tool: String, arguments: JSONValue?)? {
+        guard call.server == AgentToolEnvironment.serverName else { return nil }
+        if call.tool == CodeModeToolCatalog.callTool {
+            guard let inner = call.arguments["tool"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !inner.isEmpty else { return nil }
+            return (inner, call.arguments["arguments"])
+        }
+        return (call.tool, call.arguments)
+    }
+
+    private static func unwrappedSessionToolCall(_ activity: HarnessActivity, named tool: String) -> (matched: Bool, arguments: JSONValue?) {
+        if matchesSessionToolName(activity, named: tool) {
+            return (true, ConversationAgentRunProjection.arguments(in: activity.input))
+        }
+        if matchesSessionToolName(activity, named: CodeModeToolCatalog.callTool) {
+            let input = ConversationAgentRunProjection.arguments(in: activity.input)
+            guard input?["tool"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == tool else {
+                return (false, nil)
+            }
+            return (true, input?["arguments"])
+        }
+        if AgentToolHarnessApproval.mayBeAntigravityLazyCall(kind: activity.kind),
+           let input = ConversationAgentRunProjection.arguments(in: activity.input),
+           let lazy = AgentToolHarnessApproval.antigravityLazyCall(kind: activity.kind, title: activity.title, input: input) {
+            if lazy.tool == tool { return (true, lazy.arguments) }
+            if lazy.tool == CodeModeToolCatalog.callTool,
+               lazy.arguments?["tool"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) == tool {
+                return (true, lazy.arguments?["arguments"])
+            }
+        }
+        return (false, nil)
+    }
+
+    private static func matchesTargetTaskID(_ arguments: JSONValue?, targetTaskID: UUID?) -> Bool {
+        guard let targetTaskID,
+              let raw = arguments?["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
+              !raw.isEmpty else { return true }
+        return UUID(uuidString: raw) == targetTaskID
+    }
+
+    static func isSessionToolCall(_ activity: HarnessActivity, named tool: String) -> Bool {
+        unwrappedSessionToolCall(activity, named: tool).matched
+    }
+
+    func latestTurnEndsWithSessionToolCall(_ tool: String, in taskID: UUID, targetTaskID: UUID? = nil) -> Bool {
         if let turns = codexPresentationBySessionID[taskID]?.thread?.turns, let turn = turns.last {
             for item in turn.items.reversed() {
                 switch item.content {
                 case .userMessage, .hookPrompt, .agentMessage, .plan, .reasoning, .contextCompaction, .notice: continue
-                case let .mcpToolCall(call): return call.server == AgentToolEnvironment.serverName && call.tool == tool
+                case let .mcpToolCall(call):
+                    guard let unwrapped = Self.unwrappedSessionToolCall(call), unwrapped.tool == tool else { return false }
+                    return Self.matchesTargetTaskID(unwrapped.arguments, targetTaskID: targetTaskID)
                 default: return false
                 }
             }
             return false
         }
         for entry in (transcriptBySessionID[taskID] ?? []).reversed() {
-            if case let .activity(activity, _) = entry.content { return Self.isSessionToolCall(activity, named: tool) }
+            if case let .activity(activity, _) = entry.content {
+                let unwrapped = Self.unwrappedSessionToolCall(activity, named: tool)
+                guard unwrapped.matched else { return false }
+                return Self.matchesTargetTaskID(unwrapped.arguments, targetTaskID: targetTaskID)
+            }
             if entry.opensTurn { return false }
         }
         return false
@@ -2324,29 +2378,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         return next.isNotFromPerson
     }
 
-    private func isAncestorOrCaller(_ targetID: UUID, of taskID: UUID) -> Bool {
-        var visited: Set<UUID> = [taskID]
-        var queue: [UUID] = [taskID]
-        while !queue.isEmpty {
-            let current = queue.removeFirst()
-            var next: [UUID] = []
-            if let session = store.sessions.first(where: { $0.id == current }) {
-                if let parent = session.parentTaskID { next.append(parent) }
-                if let starter = session.startedFromTaskID { next.append(starter) }
-            } else if let archivedParent = store.archivedParentIDs[current] {
-                next.append(archivedParent)
-            }
-            if let pendingCaller = sessionTools.pendingTurnReport(for: current)?.callerTaskID {
-                next.append(pendingCaller)
-            }
-            for candidate in next {
-                if candidate == targetID { return true }
-                if visited.insert(candidate).inserted { queue.append(candidate) }
-            }
-        }
-        return false
-    }
-
     private func hasUndeliveredChildReport(for taskID: UUID) -> Bool {
         var ancestors: Set<UUID> = [taskID]
         var cursor = sessionTools.pendingTurnReport(for: taskID)?.callerTaskID
@@ -2402,7 +2433,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let turnID = latestTurnID(of: session)
         let unadvancedFailure = report.failedBeforeNewTurn
             || (report.requiresTurnAdvance && turnID == report.priorTurnID && isTaskTurnFailure(session))
-        if report.messagedCaller || sessionTools.isCallerWaiting(report.callerTaskID, for: id) {
+        let alreadyReported = report.messagedCaller && !unadvancedFailure && turnEndReached(report.callerTaskID, from: id)
+        if alreadyReported || sessionTools.isCallerWaiting(report.callerTaskID, for: id) {
             if !unadvancedFailure { sessionTools.recordDeliveredTurn(turnID, for: id) }
             sessionTools.clearPendingTurnReport(for: id, matching: report.id, cancelWatcher: false)
             return
