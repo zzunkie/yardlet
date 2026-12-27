@@ -359,7 +359,7 @@ extension RemoteBrowserPage {
     }
 
     func take(_ press: TerminalKeys.Press) -> Bool {
-        guard hasKeyboard, typing.composition == nil || press.key != VK_BACK,
+        guard hasKeyboard, !typing.keeps(press),
               let action = RemotePageKeys.action(for: press, inField: browser.watchedTab?.editableField == true) else { return false }
         finishTyping()
         switch action {
@@ -394,8 +394,8 @@ extension RemoteBrowserPage {
         Task { [weak self] in
             guard let self, self.typing.composition == nil, !self.input.text.isEmpty else { return }
             self.send(self.typing.take(from: self.input.text))
-            self.typing.reset()
             self.input.text = ""
+            self.typing.reset()
         }
     }
 

@@ -93,11 +93,14 @@ final class ComposerCommandSearch {
 
 extension ComposerCard {
     func insert(_ command: ProviderComposerCommand) {
-        let text = ComposerCommands.inserting(command, in: field.text)
-        let edit = Self.edit(from: field.text, to: text)
+        Self.type(ComposerCommands.inserting(command, in: field.text), in: field)
+    }
+
+    static func type(_ text: String, caret: Int? = nil, in field: TextBox) {
+        let edit = edit(from: YardletInstructionsSettings.normalizedNewlines(field.text), to: text)
         try? field.select(Int32(edit.range.location), Int32(edit.range.length))
-        field.selectedText = edit.replacement
-        try? field.select(Int32(text.utf16.count), 0)
+        field.selectedText = edit.replacement.replacingOccurrences(of: "\n", with: "\r")
+        try? field.select(Int32(caret ?? text.utf16.count), 0)
     }
 
     nonisolated static func edit(from old: String, to new: String) -> (range: NSRange, replacement: String) {

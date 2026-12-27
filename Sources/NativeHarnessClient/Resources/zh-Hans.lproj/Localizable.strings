@@ -1636,6 +1636,8 @@
 "No matching files" = "无匹配文件";
 "Drop to attach" = "拖放以添加附件";
 "The pasted image could not be attached." = "无法添加粘贴的图片。";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "无法从当前位置添加：%@。请先保存到文件夹，再从那里添加。";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "无法从当前位置添加。请先保存到文件夹，再从那里添加。";
 "Remove from queue" = "从队列中移除";
 "Add to the running task" = "添加到正在运行的任务";
 "Deliver at the next step" = "在下一步骤发送";

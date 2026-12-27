@@ -1636,6 +1636,8 @@
 "No matching files" = "一致するファイルがありません";
 "Drop to attach" = "ドロップして添付";
 "The pasted image could not be attached." = "ペーストした画像を添付できませんでした。";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "今の場所からは添付できません：%@。先にフォルダに保存してから、そこから添付してください。";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "今の場所からは添付できません。先にフォルダに保存してから、そこから添付してください。";
 "Remove from queue" = "キューから削除";
 "Add to the running task" = "実行中のタスクに追加";
 "Deliver at the next step" = "次のステップで送信";

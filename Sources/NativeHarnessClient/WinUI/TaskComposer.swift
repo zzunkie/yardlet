@@ -747,7 +747,7 @@ final class TaskComposer {
                   isEnabled: shown.send.suggests, isRunning: shown.isRunning) else { return false }
         log.write("suggestion: taken")
         textInDraft = taken
-        card.put(taken)
+        ComposerCard.type(taken, in: card.field)
         textChanged()
         return true
     }

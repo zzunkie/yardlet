@@ -519,7 +519,7 @@ final class RemoteComposer {
               let taken = drafts.draft(for: taskID).takeNextMessageSuggestion(isEnabled: true, isRunning: shown.isRunning)
         else { return false }
         log.write("remote suggestion: taken")
-        card.put(taken)
+        ComposerCard.type(taken, in: card.field)
         textChanged()
         return true
     }

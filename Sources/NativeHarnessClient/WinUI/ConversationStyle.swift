@@ -268,7 +268,7 @@ enum ConversationStyle {
         let package = DataPackage()
         guard (try? package.setText(text)) != nil else { return false }
         if let html { try? package.setHtmlFormat(ClipboardHTML.document(html)) }
-        return (try? Clipboard.setContentWithOptions(package, ClipboardContentOptions())) == true
+        return WindowsKeptCopies.put(package)
     }
 
     static func copyButton(_ title: String, payload: @escaping @MainActor () -> String?) -> Button {

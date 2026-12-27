@@ -279,7 +279,7 @@ final class TerminalGridView {
         self.isFocused = isFocused
         if isFocused { tellTheWayOut() }
         terminal.setTerminalFocus(isFocused)
-        if !isFocused { typing.endComposition() }
+        if !isFocused { finishTyping() }
         setNeedsDraw()
     }
 
@@ -297,9 +297,14 @@ final class TerminalGridView {
             guard let self, self.typing.composition == nil, !self.input.text.isEmpty else { return }
             let rest = self.typing.take(from: self.input.text)
             if !rest.isEmpty { self.send(Array(rest.utf8)) }
-            self.typing.reset()
             self.input.text = ""
+            self.typing.reset()
         }
+    }
+
+    private func finishTyping() {
+        typing.endComposition()
+        sendTyped()
     }
 
     private var cursorRow: Int { endTop + terminal.getCursorLocation().y }
@@ -354,13 +359,13 @@ final class TerminalGridView {
         let requests = TerminalKeys.Requests(
             keyReports: !terminal.keyboardEnhancementFlags.isDisjoint(with: [.disambiguate, .reportAllKeys]),
             keyRecords: session.takesKeyRecords)
-        guard let press = TaskKeys.terminalPress(key),
+        guard let press = TaskKeys.terminalPress(key), !typing.keeps(press),
               let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
                                                applicationCursor: terminal.applicationCursor, requests: requests,
                                                table: WindowsShortcutPreferences.shared.table) else { return false }
-        if case .send = action {
-            typing.endComposition()
-            sendTyped()
+        switch action {
+        case .send, .paste: finishTyping()
+        default: break
         }
         perform(action)
         return true
@@ -681,6 +686,7 @@ final class TerminalGridView {
             let properties = point.properties
             guard properties?.isLeftButtonPressed == true || properties?.isMiddleButtonPressed == true else { return }
             args.handled = true
+            self.finishTyping()
             _ = try? self.view.capturePointer(args.pointer)
             self.pointerPressed(at: point.position, isLeft: properties?.isLeftButtonPressed == true)
         }

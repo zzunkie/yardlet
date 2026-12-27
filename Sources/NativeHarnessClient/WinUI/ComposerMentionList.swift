@@ -85,9 +85,8 @@ final class ComposerMentionList {
             : RemoteComposerMentionIndex.insert(match, replacing: token, into: draft)
         guard let edit else { return }
         log.write("mention: \(QAEventLog.masked(match.relativePath))")
+        ComposerCard.type(draft.text, caret: edit.caret, in: field)
         dismissedText = draft.text
-        field.text = draft.text
-        if let caret = edit.caret { field.selectionStart = Int32(caret) }
         update()
         _ = try? field.focus(.programmatic)
     }

@@ -154,6 +154,10 @@ struct TerminalTyping {
 
     mutating func endComposition() { composition = nil }
 
+    func keeps(_ press: TerminalKeys.Press) -> Bool {
+        composition != nil && press.key == 0x08 && !press.control && !press.alt
+    }
+
     mutating func take(from text: String) -> String {
         let units = Array(text.utf16)
         let end = min(composition?.lowerBound ?? units.count, units.count)

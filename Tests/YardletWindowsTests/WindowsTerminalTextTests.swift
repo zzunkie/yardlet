@@ -49,6 +49,26 @@ final class WindowsTerminalTextTests: XCTestCase {
         XCTAssertEqual(typing.take(from: "ab한"), "한")
     }
 
+    func testOnlyBackspaceStaysWithASyllableBeingComposed() {
+        var typing = TerminalTyping()
+        let back = TerminalKeys.Press(key: 0x08)
+        XCTAssertFalse(typing.keeps(back))
+        typing.compose(at: 0, count: 1)
+        XCTAssertTrue(typing.keeps(back))
+        XCTAssertTrue(typing.keeps(.init(key: 0x08, shift: true)))
+        XCTAssertFalse(typing.keeps(.init(key: 0x08, control: true)))
+        XCTAssertFalse(typing.keeps(.init(key: 0x08, alt: true)))
+        for key: Int32 in [0x09, 0x0D, 0x1B, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E] {
+            XCTAssertFalse(typing.keeps(.init(key: key)))
+        }
+        XCTAssertEqual(typing.take(from: "하"), "")
+        typing.endComposition()
+        XCTAssertFalse(typing.keeps(back))
+        XCTAssertEqual(typing.take(from: "하"), "하")
+        XCTAssertEqual(typing.take(from: "하"), "")
+        XCTAssertEqual(typing.take(from: ""), "")
+    }
+
     func testACompositionOutsideTheTextIsEmpty() {
         var typing = TerminalTyping()
         typing.compose(at: 9, count: 4)

@@ -1701,6 +1701,8 @@
 "No matching files" = "No matching files";
 "Drop to attach" = "Drop to attach";
 "The pasted image could not be attached." = "The pasted image could not be attached.";
+"Can't be attached from where it is: %@. Save it to a folder first, then attach it from there." = "Can't be attached from where it is: %@. Save it to a folder first, then attach it from there.";
+"This can't be attached from where it is. Save it to a folder first, then attach it from there." = "This can't be attached from where it is. Save it to a folder first, then attach it from there.";
 "Remove from queue" = "Remove from queue";
 "Add to the running task" = "Add to the running task";
 "Deliver at the next step" = "Deliver at the next step";

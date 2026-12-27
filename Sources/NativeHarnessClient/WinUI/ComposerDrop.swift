@@ -70,10 +70,10 @@ final class ComposerDrop {
         args.handled = true
         let waiting = try? args.getDeferral()
         Task {
-            let found = await WindowsClipboard.attachment(in: package)
+            let found = await WindowsClipboard.attachments(in: package)
             try? waiting?.complete()
-            guard let found else { return QAEventLog.shared.write("dropped: nothing to attach") }
-            receive(found)
+            if found.isEmpty { QAEventLog.shared.write("dropped: nothing to attach") }
+            for part in found { receive(part) }
         }
     }
 

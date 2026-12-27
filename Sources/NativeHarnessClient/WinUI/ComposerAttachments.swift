@@ -224,6 +224,9 @@ final class ComposerAttachments {
                     draft.attachFiles(urls, policy: policy, isDirectory: folders.contains)
                     log.write("\(how) files: \(QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", ")))")
                 }
+            } else if case let .unsaved(names) = input {
+                draft.notice = WindowsClipboard.unsavedNotice(names)
+                log.write("\(how) files: \(names.count) without a place on disk")
             } else if let png = input.png {
                 let attaching = draft.attachPastedImage(policy: policy, png: png)
                 Task {
