@@ -10,6 +10,7 @@ final class MailListPane {
         var newMessage: @MainActor () -> Void
         var googleAccounts: @MainActor () -> [String] = { [] }
         var addGoogleAccounts: @MainActor () -> Void = {}
+        var openConnectors: (@MainActor () -> Void)?
     }
 
     private struct Drawing: Equatable {
@@ -67,7 +68,7 @@ final class MailListPane {
         self.center = center
         self.window = window
         self.doors = doors
-        folders = MailFolderList(center: center, window: window)
+        folders = MailFolderList(center: center, window: window, openConnectors: doors.openConnectors)
         refresh = MailParts.iconButton(MailParts.Glyph.refresh, name: L10n.string("Refresh mail"), size: 11) {}
         write = MailParts.iconButton(MailParts.Glyph.write, name: L10n.string("New message"), size: 11, action: doors.newMessage)
         for button in [refresh, write] {

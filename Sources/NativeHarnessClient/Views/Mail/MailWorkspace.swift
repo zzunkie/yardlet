@@ -41,7 +41,7 @@ struct MailWorkspace: View {
                         onNewMessage: {
                             if let onNewMessage {
                                 onNewMessage()
-                            } else if let account = window.mailbox.accountID.flatMap(center.account) ?? center.accounts.first {
+                            } else if let account = center.accountForNewMail(in: window.mailbox) {
                                 window.write(.new, account: account, center: center)
                             }
                         },

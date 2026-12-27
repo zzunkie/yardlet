@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum ShellSection: String, CaseIterable, Identifiable {
     case tasks, mail, calendar
@@ -318,7 +319,7 @@ struct PersonalAgentReplyTarget: Codable, Hashable, Sendable {
 
 struct PersonalAgentAttachment: Equatable, Sendable, Codable {
     let fileID: String?
-    let name: String
+    @OutsideName var name: String
     let type: String
     var isLoading = false
     var url: URL? = nil
@@ -459,8 +460,7 @@ enum PersonalAgentFileRules {
     static func accepts(size: Int) -> Bool { size >= 1 && size <= maximumBytes }
 
     static func displayName(_ raw: String) -> String {
-        let cleaned = String(String.UnicodeScalarView(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }))
-        let last = cleaned.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        let last = RemoteFileDownload.visible(raw).split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
         let name = last.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty || name == "." || name == ".." ? "Attachment" : name
     }

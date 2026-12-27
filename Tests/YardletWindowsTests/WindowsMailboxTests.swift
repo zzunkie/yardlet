@@ -548,6 +548,66 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     }
 
+    func testAMessageThatWasNotSentIsKeptWithItsReasonWhereverThePersonIs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let center = await center([(first, StillMailbox())])
+        center.writing.restore(from: folder)
+        let window = MailWindowState()
+        let viewer = UUID()
+        center.setVisible(true, window: viewer)
+        window.undoWindow = .milliseconds(50)
+        window.write(.new, account: first, center: center)
+        window.composition?.to = "jun@example.org"
+        window.composition?.subject = "Offer"
+        window.send(in: center)
+        window.rest(in: center)
+        center.setVisible(false, window: viewer)
+        try await settle { !window.isLeaving && center.hasUnseenMail }
+        let beside = MailWindowState()
+        beside.resume(in: center)
+        XCTAssertEqual(beside.composition?.subject, "Offer", "whichever window shows Mail next has it")
+        XCTAssertEqual(beside.writingFailure, "draft")
+        window.resume(in: center)
+        XCTAssertNil(window.composition)
+        beside.rest(in: center)
+        StateFileWriter.shared.flush()
+
+        let next = MailboxCenter(defaults: nil)
+        next.writing.restore(from: folder)
+        next.setEnabled(true)
+        next.setAccounts([(first, StillMailbox())])
+        XCTAssertTrue(next.hasUnseenMail)
+        let reopened = MailWindowState()
+        reopened.resume(in: next)
+        XCTAssertEqual(reopened.composition?.subject, "Offer")
+        XCTAssertEqual(reopened.writingFailure, "draft")
+    }
+
+    func testAMailboxThatWasTakenBackLeavesNothingHere() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let center = await center([(first, StillMailbox())])
+        center.writing.restore(from: folder)
+        let window = MailWindowState()
+        window.write(.new, account: first, center: center)
+        window.composition?.body = "> quoted"
+        window.rest(in: center)
+        center.noteNewMail()
+        StateFileWriter.shared.flush()
+        let file = folder.appending(path: MailWritingStore.fileName)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+
+        center.forgetEverything()
+        window.rest(in: center)
+        center.putWritingAside()
+        StateFileWriter.shared.flush()
+        XCTAssertNil(window.composition)
+        XCTAssertFalse(center.hasUnseenMail)
+        XCTAssertTrue(center.accounts.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
     func testWritingWaitsWhileItsAccountIsAway() async throws {
         let transport = WritingMailbox()
         let center = await center([(first, transport), (second, StillMailbox())])
@@ -658,6 +718,17 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(store.kept.map(\.composition.draftID), ["draft-2"])
         store.forgetAccounts(except: [second.id])
         XCTAssertTrue(store.kept.isEmpty)
+    }
+
+    func testANewMailIsWrittenFromAnAccountThatIsSignedIn() {
+        let center = MailboxCenter(defaults: nil)
+        let ended = MailAccount(id: UUID(), address: "old@example.com", provider: .gmail, needsSignIn: true)
+        let open = MailAccount(id: UUID(), address: "dana@example.com", provider: .outlook)
+        center.setAccounts([(ended, SignedOutMailTransport()), (open, SignedOutMailTransport())])
+        XCTAssertEqual(center.accountForNewMail(in: .allInboxes)?.id, open.id)
+        XCTAssertEqual(center.accountForNewMail(in: .folder(accountID: ended.id, folderID: "INBOX"))?.id, ended.id)
+        center.setAccounts([(ended, SignedOutMailTransport())])
+        XCTAssertEqual(center.accountForNewMail(in: .allInboxes)?.id, ended.id)
     }
 
     func testAPastedListOfAddressesIsReadWhole() {

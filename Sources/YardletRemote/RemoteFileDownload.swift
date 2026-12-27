@@ -99,20 +99,39 @@ public enum RemoteFileDownload {
                 return .failure(.unwritable)
             }
             offset += data.count
-            await progress(Progress(name: first?.name ?? "", received: offset, size: size))
+            await progress(Progress(name: visible(first?.name ?? ""), received: offset, size: size))
             if offset >= size { break }
             if data.isEmpty { return .failure(.refused(nil)) }
         }
         guard let first, let target else { return .failure(.refused(nil)) }
         done = true
-        return .success(File(url: target, path: first.path ?? "", name: first.name ?? target.lastPathComponent,
+        return .success(File(url: target, path: first.path ?? "", name: first.name.map(visible) ?? target.lastPathComponent,
                              mediaType: first.mediaType ?? "application/octet-stream", size: first.size ?? offset,
                              modifiedAt: first.modifiedAt))
     }
 
+    public static func visible(_ name: String) -> String {
+        let scalars = Array(name.unicodeScalars)
+        guard scalars.contains(where: isHidden) else { return name }
+        func isPicture(_ index: Int) -> Bool {
+            guard scalars.indices.contains(index) else { return false }
+            let scalar = scalars[index]
+            return scalar.value > 0xFF && (scalar.properties.isEmoji || scalar.value == 0xFE0F)
+        }
+        var shown = String.UnicodeScalarView()
+        for (index, scalar) in scalars.enumerated()
+        where !isHidden(scalar) || (scalar.value == 0x200D && isPicture(index - 1) && isPicture(index + 1)) {
+            shown.append(scalar)
+        }
+        return String(shown)
+    }
+
+    private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+        [.control, .format, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
+    }
+
     public static func safeName(_ name: String) -> String {
-        let cleaned = String(name.unicodeScalars.filter { $0 != "/" && $0 != "\\" && !CharacterSet.controlCharacters.contains($0) })
-            .trimmingCharacters(in: .whitespaces)
+        let cleaned = String(visible(name).unicodeScalars.filter { $0 != "/" && $0 != "\\" }).trimmingCharacters(in: .whitespaces)
         if cleaned.isEmpty || cleaned == "." || cleaned == ".." { return "file" }
         guard cleaned.utf8.count > maxNameBytes else { return cleaned }
         let ext = (cleaned as NSString).pathExtension

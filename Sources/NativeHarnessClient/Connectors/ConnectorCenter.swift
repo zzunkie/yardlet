@@ -995,6 +995,8 @@ final class ConnectorCenter: ConnectorToolProviding {
                 $0.tools = []
                 $0.workspaceToolEndpoints = nil
                 $0.toolsUpdatedAt = nil
+                $0.googleUISignInEnded = nil
+                $0.googleMailboxSignInEnded = nil
             }
         }
     }
@@ -2408,9 +2410,11 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     func mailAccounts() -> [(MailAccount, any MailAccountTransport)] {
         connectors.compactMap { record in
-            guard let address = record.account, let service = record.localService,
-                  service == .gmail ? record.googleMailboxSignIn == true : record.status == .connected else { return nil }
+            guard let address = record.account, let service = record.localService else { return nil }
             let tools = ConnectorToolNaming.accountToolPrefix(for: service, among: connectors)
+            guard service == .gmail ? record.googleMailboxSignIn == true : record.status == .connected else {
+                return signedOutMailAccount(record, service: service, address: address, tools: tools)
+            }
             switch service {
             case .gmail:
                 let account = MailAccount(id: record.credentialID, address: address, provider: .gmail, connectorSlug: tools)
@@ -2428,6 +2432,28 @@ final class ConnectorCenter: ConnectorToolProviding {
             default:
                 return nil
             }
+        }
+    }
+
+    private func signedOutMailAccount(_ record: ConnectorRecord, service: LocalConnectorService, address: String,
+                                      tools: String?) -> (MailAccount, any MailAccountTransport)? {
+        switch service {
+        case .gmail:
+            let hasOther = connectors.contains {
+                $0.localService == .imapMail && $0.account?.caseInsensitiveCompare(address) == .orderedSame
+            }
+            guard record.googleMailboxSignInEnded == true, !hasOther else { return nil }
+            return (MailAccount(id: record.credentialID, address: address, provider: .gmail, connectorSlug: tools, needsSignIn: true),
+                    SignedOutMailTransport())
+        case .outlookMail where record.needsItsSignInAgain:
+            return (MailAccount(id: record.credentialID, address: address, provider: .outlook, connectorSlug: tools, needsSignIn: true),
+                    SignedOutMailTransport())
+        case .imapMail where record.needsItsSignInAgain:
+            return (MailAccount(id: record.id, address: address, provider: .imap, connectorSlug: tools, service: record.name,
+                                needsSignIn: true),
+                    SignedOutMailTransport(message: L10n.string("The mail server refused the app password.")))
+        default:
+            return nil
         }
     }
 
@@ -2519,29 +2545,44 @@ final class ConnectorCenter: ConnectorToolProviding {
         }) else { return }
         for record in accountRecords(id) {
             update(record.id) {
-                if !calendar, previousCalendar === calendarUISessions[id] { $0.hasGoogleUISignIn = false }
-                if !mailbox, previousMailbox === mailboxUISessions[id] { $0.googleMailboxSignIn = false }
+                if !calendar, previousCalendar === calendarUISessions[id], $0.hasGoogleUISignIn {
+                    $0.hasGoogleUISignIn = false
+                    $0.googleUISignInEnded = true
+                }
+                if !mailbox, previousMailbox === mailboxUISessions[id], $0.googleMailboxSignIn == true {
+                    $0.googleMailboxSignIn = false
+                    $0.googleMailboxSignInEnded = true
+                }
             }
         }
     }
 
     func calendarAccounts() -> [(CalendarAccount, any CalendarAccountTransport)] {
         connectors.compactMap { record in
-            guard let service = record.localService,
-                  service == .googleCalendar ? record.hasGoogleUISignIn : record.status == .connected else { return nil }
+            guard let service = record.localService else { return nil }
+            guard service == .googleCalendar ? record.hasGoogleUISignIn : record.status == .connected else {
+                guard let address = record.account,
+                      service == .googleCalendar ? record.googleUISignInEnded == true
+                        : service == .outlookCalendar && record.needsItsSignInAgain else { return nil }
+                let account = CalendarAccount(id: record.credentialID, provider: service == .googleCalendar ? .google : .outlook,
+                                              address: address,
+                                              connectorSlug: ConnectorToolNaming.accountToolPrefix(for: service, among: connectors),
+                                              needsSignIn: true)
+                return (account, SignedOutCalendarTransport())
+            }
             switch service {
             case .googleCalendar:
                 guard let address = record.account else { return nil }
                 let account = CalendarAccount(id: record.credentialID, provider: .google, address: address,
                                               connectorSlug: ConnectorToolNaming.accountToolPrefix(for: service, among: connectors))
                 let api = GoogleCalendarAPI(rest: GoogleREST(base: environment.google.calendarAPI, session: googleUISession(for: record)))
-                return (account, GoogleCalendarTransport(api: api, account: account, timeZone: environment.timeZone()))
+                return (account, GoogleCalendarTransport(api: api, account: account, timeZone: environment.timeZone))
             case .outlookCalendar:
                 guard let address = record.account else { return nil }
                 let account = CalendarAccount(id: record.credentialID, provider: .outlook, address: address,
                                               connectorSlug: ConnectorToolNaming.accountToolPrefix(for: service, among: connectors))
                 let api = OutlookCalendarAPI(graph: GraphAPI(base: environment.microsoft.graph, session: accountSession(for: record)))
-                return (account, OutlookCalendarTransport(api: api, account: account, timeZone: environment.timeZone()))
+                return (account, OutlookCalendarTransport(api: api, account: account, timeZone: environment.timeZone))
             case .appleCalendar:
                 guard let store = environment.macData else { return nil }
                 let account = CalendarAccount(id: record.id, provider: .apple, connectorSlug: record.slug)

@@ -1201,6 +1201,14 @@ public actor RemoteServer {
         return nil
     }
 
+    private func mayStillReadMailCalendar(_ requestID: String, request: RemoteRequest, on id: UUID) -> Bool {
+        guard connections[id] != nil else { return false }
+        guard let error = permissionError(.mailCalendar, on: id) else { return true }
+        respond(.failure(requestID, error), to: id)
+        auditPermissionRefusal(device: connections[id]?.deviceID, request: request)
+        return false
+    }
+
     func mayElevate(on id: UUID) -> Bool { permissionError(.terminal, on: id) == nil }
 
     static func elevationRefusal(_ error: RemoteError?, mayElevate: Bool) -> RemoteError? {
@@ -2138,16 +2146,12 @@ public actor RemoteServer {
                     case let .success(payload): resultPayload = payload; return nil
                     case let .failure(error): return error
                     }
-                } answer: { $0.mailCalendarV2Result = resultPayload }
+                } answer: { if self.permissionError(.mailCalendar, on: id) == nil { $0.mailCalendarV2Result = resultPayload } }
             } else {
-                switch await bridge.mailCalendarV2(v2Request) {
+                let result = await bridge.mailCalendarV2(v2Request)
+                guard mayStillReadMailCalendar(envelope.id, request: request, on: id) else { return }
+                switch result {
                 case let .success(payload):
-                    guard connections[id] != nil else { return }
-                    if let error = permissionError(.mailCalendar, on: id) {
-                        respond(.failure(envelope.id, error), to: id)
-                        auditPermissionRefusal(device: connections[id]?.deviceID, request: request)
-                        return
-                    }
                     var response = RemoteResponse(re: envelope.id)
                     response.mailCalendarV2Result = payload
                     respond(response, to: id)
@@ -2163,9 +2167,11 @@ public actor RemoteServer {
                     case let .success(data): answer = data; return nil
                     case let .failure(error): return error
                     }
-                } answer: { $0.data = answer }
+                } answer: { if self.permissionError(.mailCalendar, on: id) == nil { $0.data = answer } }
             } else {
-                switch await bridge.calendar(action: action, data: data) {
+                let result = await bridge.calendar(action: action, data: data)
+                guard mayStillReadMailCalendar(envelope.id, request: request, on: id) else { return }
+                switch result {
                 case let .success(data):
                     var response = RemoteResponse(re: envelope.id)
                     response.data = data
@@ -2192,9 +2198,11 @@ public actor RemoteServer {
                         self.uploads.unclaim(ids, now: self.steady())
                         return error
                     }
-                } answer: { $0.data = answer }
+                } answer: { if self.permissionError(.mailCalendar, on: id) == nil { $0.data = answer } }
             } else {
-                switch await bridge.mail(action: action, data: data, files: []) {
+                let result = await bridge.mail(action: action, data: data, files: [])
+                guard mayStillReadMailCalendar(envelope.id, request: request, on: id) else { return }
+                switch result {
                 case let .success(data):
                     var response = RemoteResponse(re: envelope.id)
                     response.data = data

@@ -237,7 +237,8 @@ extension AppModelRemoteBridge {
             return .failure(RemoteError(.badRequest, "Missing threadId"))
         }
         do {
-            let thread = try await transport.thread(threadID)
+            let thread = MailPictures.fitting(try await transport.thread(threadID),
+                                              bytes: RemoteMailCalendarV2Limits.maxHtmlBodyCharacters)
             return .success(RemoteMailCalendarV2Response(thread: Self.mapThread(thread)))
         } catch let error as RemoteError {
             return .failure(error)
@@ -263,7 +264,8 @@ extension AppModelRemoteBridge {
             return .failure(RemoteError(.badRequest, "Missing threadId or messageId"))
         }
         do {
-            let thread = try await transport.thread(targetThreadID)
+            let thread = MailPictures.fitting(try await transport.thread(targetThreadID),
+                                              bytes: RemoteMailCalendarV2Limits.maxHtmlBodyCharacters)
             let mappedThread = Self.mapThread(thread)
             let targetMessage: RemoteMailV2Message?
             if let messageId = requestedMessageID {

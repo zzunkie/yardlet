@@ -8,10 +8,10 @@ enum MIMEWords {
         guard !matches.isEmpty else { return header }
         var output = ""
         var last = 0
-        var run: (encoding: String.Encoding, bytes: [UInt8], start: Int, end: Int)?
+        var run: (letters: MIMECharset.Letters, bytes: [UInt8], start: Int, end: Int)?
         func flush() {
             guard let current = run else { return }
-            output += String(bytes: current.bytes, encoding: current.encoding)
+            output += MIMECharset.text(Data(current.bytes), in: current.letters)
                 ?? source.substring(with: NSRange(location: current.start, length: current.end - current.start))
             run = nil
         }
@@ -19,7 +19,7 @@ enum MIMEWords {
             let gap = source.substring(with: NSRange(location: last, length: match.range.location - last))
             last = match.range.location + match.range.length
             let charset = source.substring(with: match.range(at: 1)).split(separator: "*").first.map(String.init) ?? ""
-            guard let encoding = MIMECharset.encoding(named: charset) else {
+            guard let letters = MIMECharset.encoding(named: charset) else {
                 flush()
                 output += gap + source.substring(with: match.range)
                 continue
@@ -28,8 +28,8 @@ enum MIMEWords {
             let bytes = source.substring(with: match.range(at: 2)).uppercased() == "B"
                 ? MIMETransfer.base64(encoded) : MIMETransfer.qEncoding(encoded)
             if let current = run, gap.allSatisfy(\.isWhitespace) {
-                if current.encoding == encoding {
-                    run = (encoding, current.bytes + bytes, current.start, last)
+                if current.letters == letters {
+                    run = (letters, current.bytes + bytes, current.start, last)
                     continue
                 }
                 flush()
@@ -37,7 +37,7 @@ enum MIMEWords {
                 flush()
                 output += gap
             }
-            run = (encoding, bytes, match.range.location, last)
+            run = (letters, bytes, match.range.location, last)
         }
         flush()
         output += source.substring(from: last)
@@ -48,7 +48,21 @@ enum MIMEWords {
 }
 
 enum MIMECharset {
-    static func encoding(named name: String) -> String.Encoding? {
+    #if os(Windows)
+    typealias Letters = WindowsLetters
+    #else
+    typealias Letters = String.Encoding
+    #endif
+
+    static func text(_ data: Data, in letters: Letters) -> String? {
+        #if os(Windows)
+        return letters.text(data)
+        #else
+        return String(data: data, encoding: letters)
+        #endif
+    }
+
+    static func encoding(named name: String) -> Letters? {
         let key = name.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t")).lowercased()
         switch key {
         case "utf-8", "utf8", "us-ascii", "ascii", "unicode-1-1-utf-8": return .utf8
@@ -67,6 +81,10 @@ enum MIMECharset {
         }
         guard cf != kCFStringEncodingInvalidId else { return nil }
         return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+        #elseif os(Windows)
+        if korean.contains(key) { return .korean }
+        if chinese.contains(key) { return .chinese }
+        return japanese.contains(key) ? .japanese : WindowsLetters(named: key)
         #else
         let iana = korean.contains(key) ? "cp949" : chinese.contains(key) ? "gb18030"
             : japanese.contains(key) ? "windows-31j" : key
@@ -77,7 +95,7 @@ enum MIMECharset {
     static func string(_ data: Data, charset: String?) -> String {
         let declared = charset.flatMap(encoding(named:)) ?? .utf8
         for cut in 0...min(3, data.count) {
-            if let text = String(data: data.dropLast(cut), encoding: declared) { return text }
+            if let text = text(data.dropLast(cut), in: declared) { return text }
         }
         if declared != .utf8, let text = String(data: data, encoding: .utf8) { return text }
         return String(data: data, encoding: .isoLatin1) ?? ""
@@ -86,7 +104,7 @@ enum MIMECharset {
     static func header(_ data: Data, charset: String? = nil) -> String {
         if let text = String(data: data, encoding: .utf8) { return text }
         for encoding in [charset.flatMap(encoding(named:)), korean949] {
-            if let encoding, let text = String(data: data, encoding: encoding) { return text }
+            if let encoding, let text = text(data, in: encoding) { return text }
         }
         return String(data: data, encoding: .isoLatin1) ?? ""
     }

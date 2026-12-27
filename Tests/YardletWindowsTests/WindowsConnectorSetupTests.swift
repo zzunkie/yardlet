@@ -69,6 +69,47 @@ final class WindowsConnectorSetupTests: XCTestCase {
         }
     }
 
+    func testAnAccountWhoseSignInEndedStaysListedAndAsksNothingOfTheNetwork() async throws {
+        var outlook = try record(.outlookMail, account: "dana@example.com", status: .signInRequired)
+        outlook.toolsUpdatedAt = Date()
+        var plans = try record(.outlookCalendar, account: "dana@example.com", status: .signInRequired)
+        plans.toolsUpdatedAt = Date()
+        var google = try record(.googleCalendar, account: "kim@example.com", status: .connected)
+        google.hasGoogleUISignIn = false
+        google.googleUISignInEnded = true
+        let never = try record(.outlookMail, account: "new@example.com", status: .signInRequired)
+        let center = self.center([outlook, plans, google, never])
+        let mail = center.mailAccounts()
+        XCTAssertEqual(mail.map(\.0.address), ["dana@example.com"])
+        XCTAssertEqual(mail.first?.0.needsSignIn, true)
+        XCTAssertEqual(center.calendarAccounts().map(\.0.address), ["dana@example.com", "kim@example.com"])
+        XCTAssertEqual(center.calendarAccounts().map(\.0.needsSignIn), [true, true])
+        do {
+            _ = try await XCTUnwrap(mail.first?.1).inbox(pageToken: nil)
+            XCTFail("An ended sign-in reads nothing")
+        } catch let failure as MailFailure {
+            XCTAssertEqual(failure.kind, .signInRequired)
+        }
+        center.removeAccount(outlook.credentialID)
+        XCTAssertTrue(center.mailAccounts().isEmpty)
+    }
+
+    func testAChosenCalendarStaysChosenThroughAnEndedSignIn() async throws {
+        let suite = "YardletEndedSignIn-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let choices = [id.uuidString + " work": false]
+        defaults.set(choices, forKey: CalendarPreference.choicesKey)
+        let calendar = CalendarCenter(defaults: defaults)
+        calendar.setEnabled(true)
+        let account = CalendarAccount(id: id, provider: .outlook, address: "dana@example.com", needsSignIn: true)
+        calendar.setAccounts([(account, SignedOutCalendarTransport())])
+        XCTAssertEqual(defaults.dictionary(forKey: CalendarPreference.choicesKey) as? [String: Bool], choices)
+        calendar.setAccounts([])
+        XCTAssertNil(defaults.dictionary(forKey: CalendarPreference.choicesKey))
+    }
+
     func testAnAppStoreConnectKeySignsOnWindows() throws {
         let key = P256.Signing.PrivateKey()
         let signer = AppStoreConnectSigner()

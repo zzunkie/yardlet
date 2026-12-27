@@ -237,7 +237,7 @@ final class GoogleBuiltInAppTests: XCTestCase {
             XCTFail("Revocation must expire the Calendar sign-in")
         } catch OAuthAPISession.Failure.signInRequired {}
         XCTAssertFalse(try XCTUnwrap(center.googleAccounts.first?.record(.googleCalendar)).hasGoogleUISignIn)
-        XCTAssertTrue(center.calendarAccounts().isEmpty)
+        XCTAssertEqual(center.calendarAccounts().map(\.0.needsSignIn), [true])
         XCTAssertNil(try credentials.load(account.id)?.uiRefreshToken)
     }
 

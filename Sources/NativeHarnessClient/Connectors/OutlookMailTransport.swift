@@ -110,22 +110,51 @@ struct OutlookMailTransport: MailAccountTransport {
             throw MailFailure(kind: .unavailable, message: L10n.string("This message could not be read"))
         }
         let read = messages.compactMap(Self.message)
-        let attachments = try await withThrowingTaskGroup(of: (String, [MailAttachment]).self) { group in
-            for message in read where message.hasFiles {
-                group.addTask { (message.id, try await files(of: message.id)) }
+        let files = try await withThrowingTaskGroup(of: (String, [ToolJSON]).self) { group in
+            for message in read {
+                if message.hasFiles {
+                    group.addTask { (message.id, try await files(of: message.id)) }
+                } else if !MailPictures.names(in: message.message.html).isEmpty {
+                    group.addTask { (message.id, (try? await files(of: message.id)) ?? []) }
+                }
             }
-            var found: [String: [MailAttachment]] = [:]
+            var found: [String: [ToolJSON]] = [:]
             for try await (id, files) in group { found[id] = files }
             return found
         }
         let webLink = messages.last { $0["isDraft"] != .bool(true) }?["webLink"]?.stringValue
         return MailThread(summary: summary,
-                          messages: read.map { message in
-                              var message = message.message
-                              message.attachments = attachments[message.id] ?? []
-                              return message
-                          },
+                          messages: try await withFiles(files, read.map(\.message)),
                           webURL: webLink.flatMap(URL.init(string:)))
+    }
+
+    private func withFiles(_ files: [String: [ToolJSON]], _ messages: [MailMessage]) async throws -> [MailMessage] {
+        var messages = messages
+        var inline: [MailPictures.File<String>] = []
+        for (index, message) in messages.enumerated() where !MailPictures.names(in: message.html).isEmpty {
+            inline += (files[message.id] ?? []).filter {
+                $0["isInline"] == .bool(true) && $0["contentType"]?.stringValue?.lowercased().hasPrefix("image/") == true
+            }.compactMap { file in
+                file["id"]?.stringValue.map { .init(message: index, size: Self.integer(file["size"]) ?? 0, content: $0) }
+            }
+        }
+        let ids = messages.map(\.id)
+        let pictures = try await MailPictures.load(inline) { [api] file in
+            let json = try await api.get(["me", "messages", try GraphAPI.segment(ids[file.message]), "attachments",
+                                          try GraphAPI.segment(file.content)], maximumBytes: MailPictures.pictureLimit * 3 / 2)
+            guard let name = json["contentId"]?.stringValue, let text = json["contentBytes"]?.stringValue,
+                  let data = Data(base64Encoded: text) else { throw GraphAPI.Failure.unreadableAnswer }
+            return (file: file, name: MailPictures.name(name), data: data)
+        }
+        for index in messages.indices {
+            let names = MailPictures.names(in: messages[index].html)
+            let shown = pictures.filter { $0.file.message == index && names.contains($0.name) && MailPictures.isShown($0.data) }
+            let named = Dictionary(shown.map { ($0.name, $0.data) }, uniquingKeysWith: { first, _ in first })
+            messages[index].html = MailPictures.placed(named, in: messages[index].html)
+            messages[index].attachments = Self.attachments(files[messages[index].id] ?? [], listsInline: !messages[index].isDraft,
+                                                           without: Set(shown.map(\.file.content)))
+        }
+        return messages
     }
 
     private func conversation(_ id: String, fields: String, html: Bool = false) async throws -> [ToolJSON] {
@@ -159,12 +188,31 @@ struct OutlookMailTransport: MailAccountTransport {
                                                taskID: taskID)
     }
 
-    private func files(of messageID: String) async throws -> [MailAttachment] {
-        let json = try await api.get(["me", "messages", try GraphAPI.segment(messageID), "attachments"],
-                                     [URLQueryItem(name: "$select", value: "id,name,size,contentType,isInline")])
-        return (json["value"]?.arrayValue ?? []).compactMap { file in
-            guard file["isInline"] != .bool(true), let id = file["id"]?.stringValue else { return nil }
-            return MailAttachment(id: id, name: file["name"]?.stringValue ?? "", size: Self.integer(file["size"]) ?? 0,
+    private func files(of messageID: String) async throws -> [ToolJSON] {
+        try await listing(of: messageID, fields: "id,name,size,contentType,isInline")
+    }
+
+    private func heldFiles(of messageID: String) async throws -> [MailAttachment] {
+        let files = try await listing(of: messageID, fields: "id,name,size,contentType,isInline,lastModifiedDateTime")
+        return Self.attachments(files.map { ($0, Self.date($0["lastModifiedDateTime"]) ?? .distantPast) }.sorted { $0.1 < $1.1 }.map(\.0))
+    }
+
+    private func listing(of messageID: String, fields: String) async throws -> [ToolJSON] {
+        var json = try await api.get(["me", "messages", try GraphAPI.segment(messageID), "attachments"],
+                                     [URLQueryItem(name: "$select", value: fields)])
+        var files = json["value"]?.arrayValue ?? []
+        while let next = json["@odata.nextLink"]?.stringValue, files.count < 500 {
+            json = try await api.get(page: next)
+            files += json["value"]?.arrayValue ?? []
+        }
+        return files
+    }
+
+    static func attachments(_ files: [ToolJSON], listsInline: Bool = false, without shown: Set<String> = []) -> [MailAttachment] {
+        files.compactMap { file in
+            guard listsInline || file["isInline"] != .bool(true), let id = file["id"]?.stringValue, !shown.contains(id)
+            else { return nil }
+            return MailAttachment(id: id, name: file["name"]?.stringValue ?? "", size: integer(file["size"]) ?? 0,
                                   mimeType: file["contentType"]?.stringValue ?? "application/octet-stream")
         }
     }
@@ -232,7 +280,9 @@ struct OutlookMailTransport: MailAccountTransport {
             "bccRecipients": Self.recipients(composition.bcc),
         ]
         let draftID: String
+        var isNew = true
         if let id = composition.draftID {
+            isNew = false
             draftID = id
             _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], .object(fields))
         } else if composition.kind != .new, let answered = composition.replyToMessageID {
@@ -251,11 +301,31 @@ struct OutlookMailTransport: MailAccountTransport {
             guard let id = created["id"]?.stringValue else { throw GraphAPI.Failure.unreadableAnswer }
             draftID = id
         }
-        guard !composition.attachments.isEmpty else { return draftID }
-        let present = Set(try await files(of: draftID).map(\.name))
-        try await Self.attach(composition.attachments.filter { !present.contains(GmailAttachmentFiles.displayName($0.path)) },
-                              to: draftID, api: api)
+        let changes = Self.fileChanges(composition, held: isNew ? [] : try await heldFiles(of: draftID))
+        for id in changes.remove {
+            try await api.delete(["me", "messages", try GraphAPI.segment(draftID), "attachments", try GraphAPI.segment(id)])
+        }
+        try await Self.attach(changes.add, to: draftID, api: api)
         return draftID
+    }
+
+    static func fileChanges(_ composition: MailComposition, held: [MailAttachment]) -> (remove: [String], add: [URL]) {
+        func name(_ url: URL) -> String { GmailAttachmentFiles.displayName(url.path(percentEncoded: false)) }
+        guard var originals = composition.originalFiles ?? (composition.carriesFiles ? nil : []) else {
+            let present = Set(held.map(\.name))
+            return ([], composition.attachments.filter { !present.contains(name($0)) })
+        }
+        let ours = Dictionary(grouping: held.filter { file in
+            guard let index = originals.firstIndex(of: file.name) else { return true }
+            originals.remove(at: index)
+            return false
+        }, by: \.name)
+        let shown = Dictionary(grouping: composition.attachments, by: name)
+        let kept = Set(shown.filter { name, urls in
+            ours[name]?.count == urls.count && urls.allSatisfy { composition.savedFiles?.contains($0) ?? true }
+        }.keys)
+        return (ours.filter { !kept.contains($0.key) }.values.flatMap { $0.map(\.id) },
+                composition.attachments.filter { !kept.contains(name($0)) })
     }
 
     static let attachmentLimit = 3 * 1024 * 1024

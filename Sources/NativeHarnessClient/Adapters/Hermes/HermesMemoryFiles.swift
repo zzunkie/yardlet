@@ -4,7 +4,9 @@ struct HermesProfileFolders: Sendable {
     let root: URL
 
     static func live(environment: [String: String] = ProcessInfo.processInfo.environment) -> HermesProfileFolders {
-        if let home = environment["HERMES_HOME"], home.hasPrefix("/"), !home.contains("/profiles/") {
+        let rules = PathRules.current
+        if let home = environment["HERMES_HOME"], rules.isAbsolute(home),
+           !rules.key(home).contains("/" + rules.key("profiles") + "/") {
             return HermesProfileFolders(root: URL(filePath: home, directoryHint: .isDirectory))
         }
         return HermesProfileFolders(root: FileManager.default.homeDirectoryForCurrentUser
@@ -19,21 +21,25 @@ struct HermesProfileFolders: Sendable {
             && !name.contains("..")
     }
 
-    var resolvedRoot: URL { root.resolvingSymlinksInPath().standardizedFileURL }
+    var resolvedRoot: URL { Self.resolved(root) }
 
     func isProfileFolder(_ path: String, named profile: String) -> Bool {
-        guard path.hasPrefix("/"), Self.isProfileName(profile),
+        let rules = PathRules.current
+        guard rules.isAbsolute(path), !rules.isNetworkOrDevice(path) || rules.isNetworkOrDevice(rules.path(of: root)),
+              Self.isProfileName(profile),
               ScopedFiles(root: resolvedRoot).isDirectory(["profiles", profile]) else { return false }
         let folder = resolvedRoot.appending(path: "profiles/\(profile)", directoryHint: .isDirectory)
-        let listed = URL(filePath: path, directoryHint: .isDirectory).resolvingSymlinksInPath().standardizedFileURL
-        return listed.path(percentEncoded: false) == folder.path(percentEncoded: false)
+        let listed = Self.resolved(URL(filePath: path, directoryHint: .isDirectory))
+        return rules.key(rules.path(of: listed)) == rules.key(rules.path(of: folder))
+    }
+
+    private static func resolved(_ url: URL) -> URL {
+        PathRules.current.standardized(PathRules.current.resolvingLinks(url))
     }
 
     static func kind(of url: URL) throws -> FileAttributeType? {
-        var path = url.path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         do {
-            return try FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+            return try FileManager.default.attributesOfItem(atPath: url.nativePath)[.type] as? FileAttributeType
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         } catch {

@@ -68,7 +68,34 @@ struct GmailMailTransport: MailAccountTransport {
         guard let summary = Self.summary(threadID: threadID, messages: messages, account: account) else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This message could not be read"))
         }
-        return MailThread(summary: summary, messages: messages.compactMap(Self.message), webURL: webURL(threadID))
+        return MailThread(summary: summary, messages: try await withPictures(messages), webURL: webURL(threadID))
+    }
+
+    private func withPictures(_ messages: [GmailMessage]) async throws -> [MailMessage] {
+        var read: [MailMessage] = []
+        var files: [MailPictures.File<GmailMessage.Attachment>] = []
+        for json in messages {
+            guard let message = Self.message(json) else { continue }
+            let names = MailPictures.names(in: message.html)
+            if !names.isEmpty {
+                let parts = GmailMessage.parts(json.json["payload"], readText: false, includeUnnamed: true).attachments
+                files += parts.filter { part in
+                    part.file.mimeType.hasPrefix("image/") && part.contentID.map { names.contains(MailPictures.name($0)) } == true
+                }.map { .init(message: read.count, size: $0.file.size, content: $0) }
+            }
+            read.append(message)
+        }
+        let ids = read.map(\.id)
+        let pictures = try await MailPictures.load(files) { [api] file in
+            (file.message, MailPictures.name(file.content.contentID ?? ""),
+             try await api.attachmentData(messageID: ids[file.message], attachment: file.content.file,
+                                          inlineContent: file.content.content, limit: MailPictures.pictureLimit))
+        }
+        for (index, found) in Dictionary(grouping: pictures, by: \.0) {
+            let named = Dictionary(found.map { ($0.1, $0.2) }, uniquingKeysWith: { first, _ in first })
+            read[index].html = MailPictures.placed(named, in: read[index].html)
+        }
+        return read
     }
 
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
@@ -105,7 +132,7 @@ struct GmailMailTransport: MailAccountTransport {
         if composition.keepsDraftFiles, let id = composition.draftID,
            let current = try await api.get("users/me/drafts/\(try GmailAPI.segment(id))",
                                            [URLQueryItem(name: "format", value: "minimal")])["message"]?["id"]?.stringValue {
-            message.attachments += try await files(of: current)
+            message.attachments += composition.originals(among: try await files(of: current), named: \.filename)
         }
         let bytes = message.attachments.reduce(0) { $0 + $1.data.count }
         guard bytes <= GmailAttachmentFiles.limit else { throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: bytes) }
@@ -258,7 +285,7 @@ struct GmailMailTransport: MailAccountTransport {
         let newest = sent.last ?? messages[messages.count - 1]
         var senders: [MailAddress] = []
         for message in sent.reversed() {
-            for sender in MailAddressList.parse(message.header("From") ?? "") where !senders.contains(where: {
+            for sender in message.addresses("From") where !senders.contains(where: {
                 $0.address.caseInsensitiveCompare(sender.address) == .orderedSame
             }) {
                 senders.append(sender)
@@ -267,7 +294,7 @@ struct GmailMailTransport: MailAccountTransport {
         let labels = Set(messages.flatMap(\.labelIds))
         return MailThreadSummary(
             id: MailThreadKey(accountID: account.id, threadID: threadID),
-            subject: messages.lazy.compactMap { $0.header("Subject") }.first ?? "",
+            subject: messages.lazy.compactMap { $0.subject }.first ?? "",
             senders: senders,
             snippet: newest.snippet ?? "",
             date: newest.internalDate ?? .distantPast,
@@ -284,12 +311,12 @@ struct GmailMailTransport: MailAccountTransport {
         let text = GmailText.bodyText(plain: parts.plain, html: parts.html) ?? ""
         return MailMessage(
             id: id,
-            from: MailAddressList.parse(message.header("From") ?? "").first ?? MailAddress(address: ""),
-            to: MailAddressList.parse(message.header("To") ?? ""),
-            cc: MailAddressList.parse(message.header("Cc") ?? ""),
-            bcc: MailAddressList.parse(message.header("Bcc") ?? ""),
+            from: message.addresses("From").first ?? MailAddress(address: ""),
+            to: message.addresses("To"),
+            cc: message.addresses("Cc"),
+            bcc: message.addresses("Bcc"),
             date: message.internalDate ?? .distantPast,
-            subject: message.header("Subject") ?? "",
+            subject: message.subject ?? "",
             snippet: message.snippet ?? "",
             text: text.trimmingCharacters(in: .whitespacesAndNewlines),
             html: parts.html,
@@ -298,7 +325,7 @@ struct GmailMailTransport: MailAccountTransport {
             isUnread: message.labelIds.contains("UNREAD"),
             messageID: message.header("Message-ID"),
             references: message.header("References"),
-            replyTo: MailAddressList.parse(message.header("Reply-To") ?? ""))
+            replyTo: message.addresses("Reply-To"))
     }
 }
 

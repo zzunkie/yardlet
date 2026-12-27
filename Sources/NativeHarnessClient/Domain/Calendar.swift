@@ -21,6 +21,7 @@ struct CalendarAccount: Identifiable, Codable, Hashable, Sendable {
     let provider: CalendarProvider
     var address: String?
     var connectorSlug: String? = nil
+    var needsSignIn: Bool? = nil
 
     var displayName: String { address ?? provider.serviceName }
 }
@@ -105,6 +106,16 @@ protocol CalendarAccountTransport: Sendable {
     func calendars() async throws -> [CalendarInfo]
     func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent]
     func respond(to event: CalendarEvent, _ response: CalendarResponse) async throws
+}
+
+struct SignedOutCalendarTransport: CalendarAccountTransport {
+    private var refusal: CalendarFailure {
+        CalendarFailure(kind: .signInRequired, message: L10n.string("Sign in to this account again in Settings › Connectors."))
+    }
+
+    func calendars() async throws -> [CalendarInfo] { throw refusal }
+    func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] { throw refusal }
+    func respond(to event: CalendarEvent, _ response: CalendarResponse) async throws { throw refusal }
 }
 
 extension DateInterval {

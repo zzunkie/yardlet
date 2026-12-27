@@ -154,9 +154,8 @@ struct RemoteUploadStore {
 
     static func safeName(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
-        var cleaned = String(String.UnicodeScalarView(last.unicodeScalars.filter {
-            !CharacterSet.controlCharacters.contains($0) && $0 != ":"
-        })).trimmingCharacters(in: .whitespaces)
+        var cleaned = String(RemoteFileDownload.visible(last).unicodeScalars.filter { $0 != "/" && $0 != "\\" && $0 != ":" })
+            .trimmingCharacters(in: .whitespaces)
         while cleaned.hasPrefix(".") { cleaned.removeFirst() }
         #if os(Windows)
         cleaned = cleaned.components(separatedBy: CharacterSet(charactersIn: "*?\"<>|")).joined(separator: "_")

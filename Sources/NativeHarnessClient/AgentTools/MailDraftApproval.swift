@@ -45,15 +45,16 @@ enum MailDraftApproval {
         return detail
     }
 
-    static func attachmentLines(_ files: [GmailAttachmentFiles.File]) -> [String] {
+    static func attachmentLines(_ files: [GmailAttachmentFiles.File], listing: Int = listedAttachments) -> [String] {
         guard !files.isEmpty else { return [] }
         func size(_ bytes: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
         var lines = [L10n.format("Attachments: %@", size(files.compactMap(\.size).reduce(0, +)))]
-        for file in files.prefix(listedAttachments) {
+        for file in files.prefix(listing) {
             lines.append("• " + (file.size.map { "\(file.name) (\(size($0)))" } ?? L10n.format("%@ (not found)", file.name)))
+            if let place = file.place { lines.append("  " + place) }
         }
-        if files.count > listedAttachments {
-            lines.append(L10n.format("…and %lld more", Int64(files.count - listedAttachments)))
+        if files.count > listing {
+            lines.append(L10n.format("…and %lld more", Int64(files.count - listing)))
         }
         return lines
     }

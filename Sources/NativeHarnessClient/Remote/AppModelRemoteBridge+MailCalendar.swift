@@ -119,7 +119,8 @@ extension AppModelRemoteBridge {
             case "search":
                 return .success(RemoteMailWire.encode(try await transport.search(try required(call.query), pageToken: call.pageToken)))
             case "thread":
-                return .success(RemoteMailWire.encode(try await transport.thread(try required(call.threadID))))
+                let thread = try await transport.thread(try required(call.threadID))
+                return .success(RemoteMailWire.encode(MailPictures.fitting(thread, bytes: RemoteProtocol.maxServerMessageBytes / 2)))
             case "change":
                 guard let change = call.change else { throw RemoteError(.badRequest, "Missing change") }
                 try await transport.change(try required(call.threadID), change)

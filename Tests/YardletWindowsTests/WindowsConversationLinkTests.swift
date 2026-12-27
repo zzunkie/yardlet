@@ -26,6 +26,22 @@ final class WindowsConversationLinkTests: XCTestCase {
         try WorkspaceFileLocation.opening(XCTUnwrap(links(markdown).first, markdown), in: workspace)
     }
 
+    func testAMailLinkOpensWithWordsInItsSubjectAndLinesInItsBody() throws {
+        for address in ["mailto:dana@example.com", "mailto:dana@example.com?subject=Two%20words",
+                        "mailto:dana@example.com?Subject=Two%20words&body=One%0D%0ATwo%20three",
+                        "mailto:?subject=%EC%95%88%EB%85%95%20Dana"] {
+            let url = try XCTUnwrap(URL(string: address), address)
+            XCTAssertEqual(ConversationLinkPolicy.externalURL(url), url, address)
+        }
+        for address in ["mailto:", "mailto:?", "mailto:a%0Ab@example.com", "mailto:a%20b@example.com?subject=a",
+                        "mailto:dana@example.com?subject=a%0D%0ABcc:other@example.com", "mailto:dana@example.com?cc=a%0Ab",
+                        "mailto:dana@example.com?sub%0Aject=a", "mailto:dana@example.com?body=a%00b",
+                        "mailto:dana@example.com?subject=a%E2%80%A8b", "mailto:dana@example.com?subject=%22a%22"] {
+            let url = try XCTUnwrap(URL(string: address), address)
+            XCTAssertNil(ConversationLinkPolicy.externalURL(url), address)
+        }
+    }
+
     func testAFileNamedInAnAnswerIsALink() throws {
         let drive = PathRules.current.nativePath(of: workspace).replacingOccurrences(of: "\\", with: "/")
         for written in ["`Sources/a.swift:2`", "`Sources\\a.swift:2`", "`\(drive)/Sources/a.swift:2`", "[a](Sources/a.swift#L2)",
