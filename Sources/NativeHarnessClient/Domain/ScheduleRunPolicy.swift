@@ -42,6 +42,13 @@ enum ScheduleRunPolicy {
         }
     }
 
+    static func nextLook(at schedule: ScheduledTask, now: Date, calendar: Calendar) -> Date? {
+        guard schedule.isEnabled, let slot = schedule.state.runs.first(where: { $0.outcome == .deferred })?.slot else {
+            return nextRun(of: schedule, now: now, calendar: calendar)
+        }
+        return deferralDeadline(of: schedule, slot: slot, calendar: calendar)
+    }
+
     static func waitsForNetwork(_ schedule: ScheduledTask, harness: HarnessKind, model: String?, now: Date) -> Bool {
         guard modelHostingHarnesses.contains(harness) else { return true }
         if let provider = model?.split(separator: "/").first, localModelProviders.contains(provider.lowercased()) { return false }
@@ -101,6 +108,11 @@ enum ScheduleRunPolicy {
                 schedule.state.runs[index].skipReason = .targetBusy
             }
             return schedule
+        }
+        if let claimed = schedule.state.lastSlot, claimed >= slot, !schedule.state.runs.contains(where: { $0.slot == slot }) {
+            schedule.state.runs.insert(ScheduledTaskRun(
+                slot: slot, at: slot, trigger: .scheduled, outcome: .failed, failure: ScheduleText.cutOff,
+                mode: schedule.destination.mode, isCutOff: true), at: 0)
         }
         schedule.isEnabled = false
         schedule.state.lastSlot = slot

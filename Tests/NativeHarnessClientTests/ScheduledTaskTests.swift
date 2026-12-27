@@ -34,6 +34,7 @@ final class ScheduledTaskTests: XCTestCase {
                            notifications: any SystemNotificationCenter = ScheduleNotificationRecorder(),
                            repository: any ScheduledTaskRepository = InMemoryScheduledTaskRepository(),
                            connections: ProviderConnectionStore? = nil,
+                           checksFolders: Bool = false,
                            clock: Clock) -> AppModel {
         let defaults = SuggestionVolatileDefaults()
         let runtimes = RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false)
@@ -42,7 +43,7 @@ final class ScheduledTaskTests: XCTestCase {
         let model = AppModel(
             store: SessionStore(repository: InMemorySessionRepository()),
             runtimeSelections: runtimes,
-            registry: HarnessRegistry { _, _ in adapter },
+            registry: HarnessRegistry(factory: { _, _ in adapter }, startsHarnessesInTaskFolders: checksFolders),
             connections: connections,
             preferences: defaults,
             codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
@@ -178,6 +179,41 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertNotEqual(runs.first?.taskID, first, "A new task for the new run")
         prompts = await adapter.prompts
         XCTAssertEqual(prompts.count, 2)
+        await model.shutdown()
+    }
+
+    func testAContinuingScheduleThatNeverReachesItsTaskSaysSoAndTurnsItselfOff() async throws {
+        let reason = "OpenCode could not start: the stand-in refused."
+        let clock = Clock(date(16, 20))
+        let model = makeModel(adapter: SuggestionRecordingAdapter(startFailure: reason), clock: clock)
+        let target = try await model.store.createSession(
+            harness: .openCode, workspaceURL: try folder("watch"), runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
+            title: "Release watch")
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Heartbeat", prompt: "Any new failures?", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+            destination: ScheduleDestination(mode: .continueTask, harness: .openCode, targetTaskID: target.id)))
+        for day in 17...19 {
+            clock.now = date(day, 9)
+            await model.scheduledTasks.checkDue()
+        }
+        let schedule = try XCTUnwrap(model.scheduledTasks.schedules.first)
+        XCTAssertEqual(schedule.state.runs.map(\.outcome), [.failed, .failed, .failed], "The same reason again is no start")
+        XCTAssertEqual(Set(schedule.state.runs.map(\.failure)), [reason])
+        XCTAssertEqual(schedule.state.stopReason, .repeatedFailures)
+        XCTAssertFalse(schedule.isEnabled)
+        await model.shutdown()
+    }
+
+    func testAMissingFolderFailsTheRunAndLeavesTheComposerAlone() async throws {
+        let model = makeModel(checksFolders: true, clock: Clock(date(16, 20)))
+        let place = try folder("gone")
+        let target = try await model.store.createSession(
+            harness: .openCode, workspaceURL: place, runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Watch")
+        try FileManager.default.removeItem(at: place)
+        let refusal = try XCTUnwrap(model.sendRefusal(for: target))
+        let delivery = await model.deliverAutomatically("Any new failures?", to: target.id)
+        XCTAssertEqual(delivery, .refused(refusal.message))
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: target.id).text, "")
         await model.shutdown()
     }
 
@@ -488,11 +524,18 @@ final class ScheduledTaskTests: XCTestCase {
         restored.busyReason = { _ in busy ? .targetBusy : nil }
         restored.start = { [unowned restored] schedule, _, _ in
             starts += 1
-            restored.claimStartingSlot(of: schedule.id)
+            let isClaimed = await restored.claimStartingSlot(of: schedule.id)
+            XCTAssertTrue(isClaimed)
             let duringStart = ScheduledTaskCenter(repository: repository)
             duringStart.now = { clock.now }
             duringStart.start = { _, _, _ in XCTFail("A claimed slot must not replay after restart"); return .started(taskID: UUID()) }
             await duringStart.checkDue()
+            let cutOff = duringStart.schedules.first
+            XCTAssertEqual(cutOff?.isEnabled, false)
+            XCTAssertEqual(cutOff?.wasCutOff, true)
+            XCTAssertEqual(cutOff?.state.runs.map(\.outcome), [.failed])
+            XCTAssertEqual(cutOff.map { ScheduleText.status($0, nextRun: nil, isStarting: false) },
+                           L10n.string("Cut off: Yardlet closed while it was starting"))
             return .started(taskID: UUID())
         }
         restored.checkInterval = .milliseconds(10)
@@ -607,7 +650,7 @@ final class ScheduledTaskTests: XCTestCase {
             started.append(schedule.name)
             await withCheckedContinuation { gate = $0 }
             guard !Task.isCancelled else { return .cancelled }
-            center.claimStartingSlot(of: schedule.id)
+            guard await center.claimStartingSlot(of: schedule.id) else { return .cancelled }
             return .started(taskID: UUID())
         }
         center.checkInterval = .seconds(60)
@@ -893,6 +936,7 @@ final class ScheduledTaskTests: XCTestCase {
         let schedule = ScheduledTask(name: "Nightly", prompt: "Run checks",
             trigger: .daily(ScheduleTime(hour: 22, minute: 0)),
             destination: ScheduleDestination(harness: .claudeCode, accountID: "work"))
+        model.scheduledTasks.create(schedule)
         let result = await model.startScheduledRun(schedule, trigger: .scheduled, slot: nil)
         guard case let .failed(reason, _) = result else { return XCTFail("The run should have stopped") }
         let reset = try XCTUnwrap(accounts.store.snapshots["work"]?.usage.first?.resetsAt)

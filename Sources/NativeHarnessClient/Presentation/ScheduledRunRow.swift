@@ -2,7 +2,7 @@ import Foundation
 
 struct ScheduledRunRow: Identifiable, Equatable {
     enum State: Equatable {
-        case deferred, expired, running, waiting, completed, failed, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
+        case deferred, expired, running, waiting, completed, failed, cutOff, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
     }
 
     let id: UUID
@@ -22,6 +22,7 @@ struct ScheduledRunRow: Identifiable, Equatable {
             case .deferred: state = .deferred
             case .expired: state = .expired
             case .skipped: state = .skipped(run.skipReason ?? .previousRunActive)
+            case .failed where run.isCutOff == true: state = .cutOff
             case .failed: state = .notStarted(run.failure ?? "")
             case .started:
                 switch session?.status {
@@ -63,6 +64,7 @@ struct ScheduledRunRow: Identifiable, Equatable {
         case .waiting: L10n.string("Needs your attention")
         case .completed: L10n.string("Run completed")
         case .failed: L10n.string("Run failed")
+        case .cutOff: ScheduleText.cutOff
         case let .skipped(reason): ScheduleText.skipReason(reason)
         case let .notStarted(message): ScheduleText.couldNotStart(message)
         case .gone: L10n.string("Its task is no longer in the sidebar")

@@ -606,6 +606,7 @@ final class AppModel {
             checked.attachments = try await AttachmentCheck.ready(submission.attachments,
                                                                   for: HarnessComposerInputPolicy(harness: submission.harness))
         }
+        guard !checked.isCalledOff() else { return nil }
         let created = try await createSession(for: checked)
         if let created, let assignment = submission.accountAssignment {
             accountAssignments.record(assignment, for: created.id)
@@ -655,7 +656,7 @@ final class AppModel {
         }
         try submission.connection?.validate(for: submission.harness)
         let worktree = try await worktrees.create(from: folder, prompt: submission.prompt)
-        let created = await createSession(
+        let created = submission.isCalledOff() ? nil : await createSession(
             id: submission.taskID, harness: submission.harness, workspaceURL: worktree.workspaceURL,
             runtimeExecutableURL: submission.runtimeURL, title: submission.title,
             titleOrigin: submission.titleOrigin,
@@ -1213,22 +1214,23 @@ final class AppModel {
         draft.blockedAction = action
     }
 
+    @discardableResult
     func send(_ input: HarnessUserInput, to session: SessionRecord, allowing approval: PlanLimit? = nil,
-              continuingStart: Bool = false) async {
+              continuingStart: Bool = false) async -> Bool {
         if let limit = planLimit(for: session, action: .automatic), limit != approval {
             reportTaskError(limit.message, in: session.id)
-            return
+            return false
         }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
             await submitConversationEdit(CodexComposerDraft(inputs: [.text(input.text)]
                 + input.images.map { $0.composerInput(detail: .auto) }
                 + input.mentions.compactMap(CodexUserInput.localMention(for:))
                 + input.media.compactMap(\.composerInput)), to: session, allowing: approval)
-            return
+            return false
         }
         guard !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else {
             composerDrafts.tasks.draft(for: session.id).keepDiffComments(sentIn: input.text, images: input.images.map(\.url))
-            return
+            return false
         }
         continuations.handOverUsageLimitAutoContinue(for: session.id)
         continuations.personActed(on: session.id)
@@ -1243,7 +1245,7 @@ final class AppModel {
             if store.sessions.contains(where: { $0.id == session.id }) {
                 composerDrafts.tasks.draft(for: session.id).keepDiffComments(sentIn: input.text, images: input.images.map(\.url))
             }
-            return
+            return false
         }
         var session = saved
         if session.harness == .claudeCode, ClaudeComposerCommands.isResetCandidate(input.text) {
@@ -1255,22 +1257,22 @@ final class AppModel {
                 await loadProviderCapabilities(for: session)
                 if let state = providerCapabilitiesBySessionID[session.id], !state.errors.isEmpty {
                     sourceDraft.notice = state.errors.joined(separator: "\n")
-                    return
+                    return false
                 }
             }
-            guard let resetSource = matchingSession(session, allowingInitialAttachment: true) else { return }
+            guard let resetSource = matchingSession(session, allowingInitialAttachment: true) else { return false }
             let commands = providerCapabilitiesBySessionID[session.id]?.composerCommands ?? []
             if ClaudeComposerCommands.isSessionReset(input.text, commands: commands) {
                 guard input.images.isEmpty, input.media.isEmpty, input.mentions.isEmpty,
                       input.text.split(whereSeparator: \.isWhitespace).count == 1 else {
                     sourceDraft.notice = L10n.string("Start a new conversation without arguments or attachments.")
-                    return
+                    return false
                 }
-                guard await restartClaudeConversation(resetSource) != nil else { return }
+                guard await restartClaudeConversation(resetSource) != nil else { return false }
                 if sourceDraft.snapshot == submittedDraft,
                    submittedDraft.text.trimmingCharacters(in: .whitespacesAndNewlines) == input.text,
                    submittedDraft.attachments.isEmpty { sourceDraft.clear() }
-                return
+                return true
             }
             if sourceDraft.snapshot == submittedDraft,
                submittedDraft.text.trimmingCharacters(in: .whitespacesAndNewlines) == input.text {
@@ -1278,17 +1280,16 @@ final class AppModel {
             }
         }
         if session.harness == .codex {
-            await submitCodex(Self.codexDraft(from: input), action: .automatic, to: session, allowing: approval,
-                              continuingStart: continuingStart)
-            return
+            return await submitCodex(Self.codexDraft(from: input), action: .automatic, to: session, allowing: approval,
+                                     continuingStart: continuingStart)
         }
         if let refusal = sendRefusal(for: session) {
             keepUnsent(Self.codexDraft(from: input), for: session.id, reason: refusal.message)
-            return
+            return false
         }
         guard continuingStart || followUps.beginTurnStart(session.id) else {
             holdForTurnStart(CodexComposerDraft(input), action: .automatic, for: session)
-            return
+            return true
         }
         var endsStart = !continuingStart
         defer { if endsStart { turnStartEnded(for: session) } }
@@ -1296,19 +1297,19 @@ final class AppModel {
             if endsStart { turnStartEnded(for: session) }
             endsStart = false
             await submitFollowUp(input, action: .automatic, to: session, allowing: approval)
-            return
+            return true
         }
         if continuations.accountSwitchesAfterTurn[session.id] != nil,
            !continuations.callOffAutomaticAccountMove(for: session.id) {
             followUps.append(QueuedFollowUp(draft: CodexComposerDraft(input)), to: session.id)
-            return
+            return true
         }
         if endsStart, let first = followUps.queue(for: session.id).first, first.waitsToBeSteered {
             followUps.append(QueuedFollowUp(draft: CodexComposerDraft(input), steered: true), to: session.id)
             endsStart = false
             followUps.endTurnStart(session.id)
             await startQueuedTurn(with: first.id, in: session, attaching: true)
-            return
+            return true
         }
         var entryID: UUID?
         mutateTranscript(for: session.id, publishImmediately: true) { builder in
@@ -1335,18 +1336,20 @@ final class AppModel {
             var outgoing = input
             outgoing.text = try contextualDraft(CodexComposerDraft(input.text), for: session.id).text
             try checkPlanLimit(session, allowing: approval)
-            guard await followUps.handOver(message, in: session.id) else { return }
+            guard await followUps.handOver(message, in: session.id) else { return true }
             try await adapter.send(outgoing, to: handle)
             followUps.doneSending(message.id, in: session.id)
             try await contextWasDelivered(to: session.id)
+            return true
         } catch {
-            guard !followUps.isStopping else { return }
+            guard !followUps.isStopping else { return true }
             followUps.doneSending(message.id, in: session.id)
-            guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
             errorBySessionID[session.id] = error.localizedDescription
             recordLocalError(error.localizedDescription, for: session.id)
             composerDrafts.tasks.draft(for: session.id).keepDiffComments(sentIn: input.text, images: input.images.map(\.url))
+            return false
         }
     }
 
@@ -1375,50 +1378,50 @@ final class AppModel {
         return CodexComposerDraft(inputs: inputs)
     }
 
+    @discardableResult
     func submitCodex(
         _ draft: CodexComposerDraft,
         action: CodexComposerAction,
         to session: SessionRecord,
         allowing approval: PlanLimit? = nil,
         continuingStart: Bool = false
-    ) async {
+    ) async -> Bool {
         if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
             reportTaskError(limit.message, in: session.id)
-            return
+            return false
         }
         continuations.personActed(on: session.id)
         if session.harness == .codex, CodexComposerCommands.isBuiltin(draft.text) {
-            await submitCodexCommand(draft, action: action, to: session, allowing: approval)
-            return
+            return await submitCodexCommand(draft, action: action, to: session, allowing: approval)
         }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
             guard action == .automatic else {
                 composerDrafts.tasks.draft(for: session.id).notice = L10n.string("Edited messages cannot be queued or steered.")
-                return
+                return false
             }
             await submitConversationEdit(draft, to: session, allowing: approval)
-            return
+            return false
         }
         guard !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else {
             composerDrafts.tasks.draft(for: session.id).keepDiffComments(sentIn: draft.text, images: draft.imageURLs)
-            return
+            return false
         }
         guard session.harness == .codex,
               !draft.isEmpty,
-              store.sessions.contains(where: { $0.id == session.id }) else { return }
+              store.sessions.contains(where: { $0.id == session.id }) else { return false }
         if action != .queue, let refusal = sendRefusal(for: session) {
             keepUnsent(draft, for: session.id, reason: refusal.message)
-            return
+            return false
         }
         if action == .automatic, continuations.accountSwitchesAfterTurn[session.id] != nil {
             queueCodexDraft(draft, for: session)
-            return
+            return true
         }
         let entryID = appendCodexDraftToTranscript(draft, for: session.id)
 
         if action == .queue {
             queueCodexDraft(draft, for: session)
-            return
+            return true
         }
         let followUpMode = FollowUpMode.current(in: preferences)
 
@@ -1426,18 +1429,18 @@ final class AppModel {
             if action == .automatic, followUpMode == .queue,
                codexPresentationBySessionID[session.id]?.activeTurnID != nil {
                 queueCodexDraft(draft, for: session)
-                return
+                return true
             }
             let message = L10n.string("Codex steer is unavailable for this runtime")
             queueCodexDraft(draft, for: session, failureMessage: message)
             errorBySessionID[session.id] = message
             recordLocalError(message, for: session.id)
-            return
+            return false
         }
 
         guard continuingStart || !followUps.waitsForTurnStart(session.id) else {
             holdForTurnStart(draft, action: action, for: session)
-            return
+            return true
         }
         let endsStart = action == .automatic && !continuingStart && followUps.beginTurnStart(session.id)
         defer { if endsStart { turnStartEnded(for: session) } }
@@ -1472,16 +1475,16 @@ final class AppModel {
                     guard followUpMode == .steer else {
                         followUps.doneSending(message.id, in: session.id)
                         queueCodexDraft(draft, for: session)
-                        return
+                        return true
                     }
                     steersRunningTurn = true
-                    guard await followUps.handOver(message, joinsRunningTurn: true, in: session.id) else { return }
+                    guard await followUps.handOver(message, joinsRunningTurn: true, in: session.id) else { return true }
                     try await delivery.steer(message, into: runningTurn, priority: .next)
                 } else {
                     startedTurn = true
                     await markSubmissionStarted(for: session.id)
                     try checkPlanLimit(session, allowing: approval)
-                    guard await followUps.handOver(message, in: session.id) else { return }
+                    guard await followUps.handOver(message, in: session.id) else { return true }
                     try await delivery.start(draft) { try contextualDraft($0, for: session.id) }
                 }
             case .steer:
@@ -1490,25 +1493,27 @@ final class AppModel {
                         L10n.string("Codex steer requires an active turn")
                     )
                 }
-                guard await followUps.handOver(message, joinsRunningTurn: true, in: session.id) else { return }
+                guard await followUps.handOver(message, joinsRunningTurn: true, in: session.id) else { return true }
                 try await delivery.steer(message, into: runningTurn, priority: .next)
             case .queue:
                 break
             }
             followUps.doneSending(message.id, in: session.id)
             if startedTurn { try await contextWasDelivered(to: session.id) }
-            guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            guard store.sessions.contains(where: { $0.id == session.id }) else { return true }
             errorBySessionID.removeValue(forKey: session.id)
+            return true
         } catch {
-            guard !followUps.isStopping else { return }
+            guard !followUps.isStopping else { return true }
             followUps.doneSending(message.id, in: session.id)
-            guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             if action == .automatic, !steersRunningTurn {
                 await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
             }
             queueCodexDraft(draft, for: session, failureMessage: error.localizedDescription)
             errorBySessionID[session.id] = error.localizedDescription
             recordLocalError(error.localizedDescription, for: session.id)
+            return false
         }
     }
 
@@ -2423,31 +2428,33 @@ final class AppModel {
     }
 
     private func submitCodexCommand(_ input: CodexComposerDraft, action: CodexComposerAction, to source: SessionRecord,
-                                    allowing approval: PlanLimit?) async {
+                                    allowing approval: PlanLimit?) async -> Bool {
         let draft = composerDrafts.tasks.draft(for: source.id)
-        guard let session = matchingSession(source) else { return }
+        guard let session = matchingSession(source) else { return false }
         let command = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard command == "/compact" || command == "/review", input.inputs.count == 1,
               action == .automatic, draft.editState == nil, followUps.queue(for: session.id).isEmpty,
               session.status != .running, session.status != .waitingForApproval,
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), beginConversationChange(of: session.id) else {
             draft.notice = L10n.string("Use this command with an empty composer while the chat is idle.")
-            return
+            return false
         }
         defer { endConversationChange(of: session.id) }
         let snapshot = draft.snapshot
         if command == "/review" {
             pendingCodexReview = CodexReviewRequest(session: session, draft: snapshot)
-            return
+            return false
         }
         do {
             let (_, provider, handle) = try await codexProvider(for: session)
-            guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
+            guard matchingSession(session, allowingInitialAttachment: true) != nil else { return false }
             try checkPlanLimit(session, allowing: approval)
             try await provider.compactConversation(in: handle)
             if matchingSession(session, allowingInitialAttachment: true) != nil, draft.snapshot == snapshot { draft.clear() }
+            return true
         } catch {
             if matchingSession(session, allowingInitialAttachment: true) != nil { draft.notice = error.localizedDescription }
+            return false
         }
     }
 
@@ -6288,6 +6295,7 @@ final class AppModel {
 
     func taskMayHaveSettled(_ id: UUID, urgent: Bool = true) {
         taskWaits.wake(id, urgent: urgent)
+        scheduledTasks.taskMayBeFree(id)
     }
 
     private func watchSessionTools() {

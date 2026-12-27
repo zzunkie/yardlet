@@ -2648,6 +2648,7 @@
 "Starting a run…" = "실행을 시작하는 중…";
 "Ran once" = "한 번 실행함";
 "Its time passed while it could not run" = "실행할 수 없는 동안 시간이 지남";
+"Cut off: Yardlet closed while it was starting" = "중단됨: 시작하는 도중 Yardlet이 종료됨";
 "Skipped: the previous run is still going" = "건너뜀: 이전 실행이 아직 진행 중";
 "Skipped: the task was busy" = "건너뜀: 작업이 바빴음";
 "On schedule" = "예약대로";

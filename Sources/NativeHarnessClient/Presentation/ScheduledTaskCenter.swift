@@ -44,6 +44,7 @@ final class ScheduledTaskCenter {
     @ObservationIgnored private var sleeper: Task<Void, Never>?
     @ObservationIgnored private var isUnread = false
     @ObservationIgnored private var isAsleep = false
+    @ObservationIgnored private var looksAgain = false
     @ObservationIgnored private var settlesUntil: ContinuousClock.Instant?
 
     init(repository: any ScheduledTaskRepository = InMemoryScheduledTaskRepository()) {
@@ -144,10 +145,11 @@ final class ScheduledTaskCenter {
             return true
         }
         runningTurns[taskID] = nil
-        guard let index = schedules.firstIndex(where: { $0.state.runs.contains { $0.id == runID } }),
-              let run = schedules[index].state.runs.firstIndex(where: { $0.id == runID }) else { return false }
-        schedules[index].state.runs[run].endedAt = date
-        persist()
+        if let index = schedules.firstIndex(where: { $0.state.runs.contains { $0.id == runID } }),
+           let run = schedules[index].state.runs.firstIndex(where: { $0.id == runID }) {
+            schedules[index].state.runs[run].endedAt = date
+            persist()
+        }
         turnsChanged?()
         return true
     }
@@ -230,6 +232,7 @@ final class ScheduledTaskCenter {
         let now = now()
         let calendar = calendar()
         lastCheck = now
+        looksAgain = false
         if isAsleep { computerWoke() }
         for schedule in schedules where !startingIDs.contains(schedule.id) {
             guard !Task.isCancelled else { return }
@@ -287,6 +290,16 @@ final class ScheduledTaskCenter {
         if schedules.contains(where: { $0.state.wait != nil }) { sleeper?.cancel() }
     }
 
+    func taskMayBeFree(_ id: UUID) {
+        guard schedules(continuing: id).contains(where: { $0.isEnabled && Self.waitsForItsTask($0) }) else { return }
+        looksAgain = true
+        sleeper?.cancel()
+    }
+
+    private static func waitsForItsTask(_ schedule: ScheduledTask) -> Bool {
+        schedule.state.runs.contains { $0.outcome == .deferred }
+    }
+
     private func execute(_ schedule: ScheduledTask, slot: Date?, trigger: ScheduledTaskRun.Trigger) async {
         if let reason = busyReason?(schedule) {
             if let slot, schedule.destination.mode == .continueTask, reason == .targetBusy {
@@ -335,12 +348,22 @@ final class ScheduledTaskCenter {
         }
     }
 
-    func claimStartingSlot(of id: UUID) {
-        guard let slot = startingSlots.removeValue(forKey: id), var current = schedule(id: id) else { return }
+    func claimStartingSlot(of id: UUID) async -> Bool {
+        guard var current = schedule(id: id) else { return false }
+        guard let slot = startingSlots.removeValue(forKey: id) else { return true }
+        let unclaimed = current.state
         current.state.lastSlot = max(current.state.lastSlot ?? slot, slot)
         current.state.wait = nil
         current.state.runs.removeAll { $0.outcome == .deferred && $0.slot == slot }
         replace(current)
+        await repository.settle()
+        guard var kept = schedule(id: id) else { return false }
+        guard Task.isCancelled else { return true }
+        if kept.state == current.state {
+            kept.state = unclaimed
+            replace(kept)
+        }
+        return false
     }
 
     private func record(_ run: ScheduledTaskRun, for id: UUID) {
@@ -394,12 +417,13 @@ final class ScheduledTaskCenter {
         sleeper?.cancel()
     }
 
-    private func delayUntilNextLook() -> Duration {
+    func delayUntilNextLook() -> Duration {
+        guard !looksAgain else { return .milliseconds(10) }
         let now = now()
         let calendar = calendar()
         let longest = min(checkInterval, settlingLeft.map { $0 + .milliseconds(100) } ?? checkInterval)
         let next = schedules.filter { $0.state.wait == nil }
-            .compactMap { ScheduleRunPolicy.nextRun(of: $0, now: now, calendar: calendar) }.min()
+            .compactMap { ScheduleRunPolicy.nextLook(at: $0, now: now, calendar: calendar) }.min()
         guard let next else { return longest }
         let seconds = max(1, next.timeIntervalSince(now) + 1)
         return min(longest, .milliseconds(Int(seconds * 1_000)))

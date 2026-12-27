@@ -226,6 +226,22 @@ final class ScheduleToolTests: XCTestCase {
         XCTAssertEqual(model.scheduledTasks.schedule(id: schedule.id)?.isEnabled, false)
         _ = try await call("update_scheduled_task", ["scheduleId": schedule.id.uuidString, "enabled": true])
         XCTAssertEqual(model.scheduledTasks.schedule(id: schedule.id)?.isEnabled, true)
+        let over = try XCTUnwrap(model.scheduledTasks.add(imported: [ScheduledTask(
+            name: "Over", prompt: "Look once.", trigger: .once(model.scheduledTasks.now().addingTimeInterval(-60)),
+            destination: schedule.destination, origin: ScheduleOrigin(app: .claudeApp, sourceID: "over"))]).first)
+        let revived = try await call("update_scheduled_task", ["scheduleId": over.id.uuidString, "enabled": true])
+        XCTAssertTrue(revived.isError && revived.text.contains("cannot be resumed"), revived.text)
+        XCTAssertEqual(model.scheduledTasks.schedule(id: over.id), over, "Nothing about it changed")
+        let moved = try await call("update_scheduled_task", [
+            "scheduleId": over.id.uuidString, "fireAt": "2026-10-20T09:00:00+09:00", "enabled": false
+        ])
+        XCTAssertTrue(moved.text.contains("paused"), moved.text)
+        XCTAssertEqual(model.scheduledTasks.schedule(id: over.id)?.isEnabled, false, "It says paused and is")
+        let resumed = try await call("update_scheduled_task", ["scheduleId": over.id.uuidString, "enabled": true])
+        XCTAssertFalse(resumed.isError, resumed.text)
+        XCTAssertEqual(model.scheduledTasks.schedule(id: over.id)?.isEnabled, true)
+        model.scheduledTasks.delete([over.id])
+
         let nothing = try await call("update_scheduled_task", ["scheduleId": schedule.id.uuidString])
         XCTAssertTrue(nothing.isError && nothing.text.contains("give at least one of"), nothing.text)
 

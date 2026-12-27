@@ -57,6 +57,10 @@ struct ScheduledTask: Codable, Identifiable, Equatable, Sendable {
         return state.stopReason == .repeatedFailures || state.stopReason == .expired
     }
 
+    var wasCutOff: Bool {
+        state.stopReason == .expired && state.runs.first?.isCutOff == true
+    }
+
     var canResume: Bool {
         !isEnabled && (trigger.isRecurring || state.stopReason == nil)
     }
@@ -166,6 +170,7 @@ struct ScheduledTaskRun: Codable, Equatable, Identifiable, Sendable {
     var mode: ScheduleDestination.Mode?
     var account: AccountAssignment?
     var endedAt: Date?
+    var isCutOff: Bool?
 }
 
 struct ScheduledTurn: Equatable, Sendable {

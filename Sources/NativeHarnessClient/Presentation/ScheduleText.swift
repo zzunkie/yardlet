@@ -70,6 +70,8 @@ enum ScheduleText {
         return "\(name) · \(formatter.string(from: date))"
     }
 
+    static var cutOff: String { L10n.string("Cut off: Yardlet closed while it was starting") }
+
     static func status(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date = Date(),
                        calendar: Calendar = .autoupdatingCurrent) -> String {
         if isStarting { return L10n.string("Starting a run…") }
@@ -78,6 +80,8 @@ enum ScheduleText {
             return L10n.format("Turned off after %lld failed starts", Int64(ScheduleRunPolicy.failureLimit))
         case .finished?:
             return L10n.string("Ran once")
+        case .expired? where schedule.wasCutOff:
+            return cutOff
         case .expired?:
             return L10n.string("Its time passed while it could not run")
         case nil:
@@ -193,6 +197,7 @@ enum ScheduleText {
         case .deferred: return L10n.string("Waiting until the task is available")
         case .expired: return L10n.string("Missed: the task was unavailable for 24 hours")
         case .skipped: return "\(when) · \(skipReason(run.skipReason ?? .previousRunActive))"
+        case .failed where run.isCutOff == true: return "\(when) · \(cutOff)"
         case .failed: return "\(when) · \(couldNotStart(run.failure ?? ""))"
         }
     }

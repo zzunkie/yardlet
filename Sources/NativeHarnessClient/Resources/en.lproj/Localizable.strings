@@ -2734,6 +2734,7 @@
 "Starting a run…" = "Starting a run…";
 "Ran once" = "Ran once";
 "Its time passed while it could not run" = "Its time passed while it could not run";
+"Cut off: Yardlet closed while it was starting" = "Cut off: Yardlet closed while it was starting";
 "Skipped: the previous run is still going" = "Skipped: the previous run is still going";
 "Skipped: the task was busy" = "Skipped: the task was busy";
 "On schedule" = "On schedule";

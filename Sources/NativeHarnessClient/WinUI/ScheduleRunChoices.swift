@@ -124,7 +124,7 @@ final class ScheduleRunChoices: ScheduleRunRows {
     }
 
     private func toShow() -> Shown {
-        let accounts = picks.harness.map { model.connections.choices(for: [$0]).filter(\.canSelect) } ?? []
+        let accounts = picks.harness.map { model.connections.scheduleAccounts(for: $0, saved: picks.accountID) } ?? []
         let named = AppBrowser.isAvailable ? AppBrowser.shared.profiles.namedProfiles : []
         return Shown(
             picks: picks, accounts: accounts.map { Option(value: $0.id, title: $0.title) },

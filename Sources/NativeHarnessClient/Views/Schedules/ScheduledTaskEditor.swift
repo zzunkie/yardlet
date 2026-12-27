@@ -18,6 +18,7 @@ struct ScheduledTaskEditor: View {
     var errorMessage: String? = nil
 
     @State private var draft: ScheduleDraft
+    @State private var refusedAt = Date.distantPast
 
     init(draft: ScheduleDraft, existing: ScheduledTask?, projects: [Project], tasks: [SessionRecord],
          runtimeSelections: RuntimeSelectionStore? = nil, connections: ProviderConnectionStore? = nil,
@@ -43,7 +44,7 @@ struct ScheduledTaskEditor: View {
         self.errorMessage = errorMessage
     }
 
-    private var problem: String? { draft.problem(now: now(), calendar: calendar) }
+    private var problem: String? { draft.problem(now: max(now(), refusedAt), calendar: calendar) }
 
     private var targetTask: SessionRecord? {
         draft.targetTaskID.flatMap { id in tasks.first { $0.id == id } }
@@ -257,9 +258,9 @@ struct ScheduledTaskEditor: View {
 
     private var harnesses: [HarnessDescriptor] { runtimeSelections?.newTaskDescriptors ?? [] }
 
-    private var accountChoices: [AccountChoice] {
+    private var accountChoices: [ScheduleAccountOption] {
         guard let harness = draft.harness else { return [] }
-        return connections?.choices(for: [harness]).filter(\.canSelect) ?? []
+        return connections?.scheduleAccounts(for: harness, saved: draft.accountID) ?? []
     }
 
     private var selectedConnection: ProviderConnection? {
@@ -427,7 +428,10 @@ struct ScheduledTaskEditor: View {
     private var canSubmit: Bool { problem == nil && canSave(draft) }
 
     private func save() {
-        guard canSubmit else { return }
+        guard canSubmit else {
+            refusedAt = now()
+            return
+        }
         onSave(draft.schedule(projects: projects, existing: existing, now: now(), calendar: calendar,
                               targetHarness: draft.mode == .continueTask ? targetTask?.harness : nil))
     }

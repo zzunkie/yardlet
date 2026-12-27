@@ -53,7 +53,7 @@ struct ScheduledTasksMain: View {
         .sheet(item: $state.editor) { request in
             ScheduledTaskEditor(
                 draft: request.draft, existing: request.existing,
-                projects: model.projects.projects.filter { !$0.isHidden },
+                projects: ScheduleDraft.projects(model.projects.projects, for: request.existing),
                 tasks: model.sidebarSessions.sorted { $0.updatedAt > $1.updatedAt },
                 runtimeSelections: model.runtimeSelections, connections: model.connections,
                 models: NewTaskModelSource(catalogs: model.modelCatalogs) {

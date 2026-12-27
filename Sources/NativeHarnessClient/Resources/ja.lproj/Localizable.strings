@@ -2648,6 +2648,7 @@
 "Starting a run…" = "実行を開始しています…";
 "Ran once" = "1 回実行済み";
 "Its time passed while it could not run" = "実行できない間に予定時刻を過ぎました";
+"Cut off: Yardlet closed while it was starting" = "中断: 開始中に Yardlet が終了しました";
 "Skipped: the previous run is still going" = "スキップ: 前回の実行がまだ進行中です";
 "Skipped: the task was busy" = "スキップ: タスクがビジー状態でした";
 "On schedule" = "予定どおり";

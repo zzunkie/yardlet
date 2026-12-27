@@ -110,7 +110,7 @@ final class ScheduleEditorDialog {
 
     private func save(confirmed: Bool) {
         takeTyped()
-        guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
+        guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return check() }
         isSaving = true
         changed()
         let schedule = draft.schedule(
@@ -383,8 +383,13 @@ final class ScheduleEditorDialog {
             eachPanel.children.append(Self.row(L10n.string("Task"), picker.view))
             eachPanel.children.append(note)
         case .newTask:
-            var places: [(value: String, title: String)] = desk.projects.filter { !$0.isHidden }.map {
+            var places: [(value: String, title: String)] = ScheduleDraft.projects(desk.projects, for: existing).map {
                 (value: "project:" + $0.id.uuidString, title: $0.name)
+            }
+            if let destination = existing?.destination, let id = destination.projectID,
+               !places.contains(where: { $0.value == Self.placeKey(.project(id)) }) {
+                places.append((value: Self.placeKey(.project(id)),
+                               title: destination.workspacePath.map { desk.folderTitle($0) } ?? L10n.string("Project")))
             }
             if case let .folder(path) = draft.place {
                 places.append((value: "folder:" + path, title: desk.folderTitle(path)))

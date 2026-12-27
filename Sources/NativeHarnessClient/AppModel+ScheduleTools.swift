@@ -288,6 +288,11 @@ extension AppModel: ScheduleToolHandling {
             return .error("Nothing was updated for scheduled task \(schedule.id.uuidString): give at least one of "
                 + "name, prompt, cronExpression, fireAt, enabled, or where each run goes.")
         }
+        if enabled == true, !schedule.isEnabled, edited.trigger == schedule.trigger, case let .once(moment) = schedule.trigger,
+           !schedule.canResume || moment <= scheduledTasks.now() {
+            return .error("Nothing was updated: this one-off is over (\(Self.stopWords(schedule) ?? "its time passed")), so it "
+                + "cannot be resumed. Give a fireAt that has not passed to run it again.")
+        }
         let promptChanged = edited.prompt != schedule.prompt
         if promptChanged { edited.agentTaskID = caller.hostTaskID }
         if promptChanged || edited.destination != schedule.destination {
@@ -301,9 +306,7 @@ extension AppModel: ScheduleToolHandling {
         }
         if edited != schedule { scheduledTasks.update(edited) }
         if let enabled {
-            if enabled != schedule.isEnabled || (enabled && schedule.state.stopReason != nil) {
-                scheduledTasks.setEnabled(enabled, for: schedule.id)
-            }
+            scheduledTasks.setEnabled(enabled, for: schedule.id)
             parts.append(enabled ? "enabled" : "paused")
         }
         guard let updated = scheduledTasks.schedule(id: schedule.id) else {
@@ -446,7 +449,7 @@ extension AppModel: ScheduleToolHandling {
             nextRunAt: scheduledTasks.nextRun(of: schedule).map(scheduleToolISO),
             lastRunAt: schedule.state.lastRunAt.map(scheduleToolISO),
             waitingFor: schedule.state.wait.map { $0.reason == .network ? "the network" : "the drive of its folder" },
-            stoppedBecause: Self.stopWords(schedule.state.stopReason),
+            stoppedBecause: Self.stopWords(schedule),
             eachRun: isNew ? "new task" : "continues a task",
             continuesTaskId: isNew ? nil : destination.targetTaskID?.uuidString,
             harness: destination.harness.rawValue,
@@ -471,7 +474,7 @@ extension AppModel: ScheduleToolHandling {
         } else {
             lines.append("**Schedule:** \(ScheduleToolText.summary(schedule.trigger, calendar: calendar))")
         }
-        if let stopped = Self.stopWords(schedule.state.stopReason) {
+        if let stopped = Self.stopWords(schedule) {
             lines.append("**Off:** \(stopped)")
         } else if !schedule.isEnabled {
             lines.append("**Paused**")
@@ -502,10 +505,11 @@ extension AppModel: ScheduleToolHandling {
         return lines.joined(separator: "\n")
     }
 
-    private static func stopWords(_ reason: ScheduleStopReason?) -> String? {
-        switch reason {
+    private static func stopWords(_ schedule: ScheduledTask) -> String? {
+        switch schedule.state.stopReason {
         case .repeatedFailures?: "its runs failed to start \(ScheduleRunPolicy.failureLimit) times in a row"
         case .finished?: "it ran once"
+        case .expired? where schedule.wasCutOff: "Yardlet closed while its run was starting, so it may not have run"
         case .expired?: "its time passed while it could not run"
         case nil: nil
         }

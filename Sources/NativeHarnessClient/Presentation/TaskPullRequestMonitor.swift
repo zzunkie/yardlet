@@ -328,7 +328,14 @@ extension AppModel {
                 .pullRequestLinkScan(sessionID: conversation.providerSessionID, previous: previous)
         }, appLinks: { appLinks.links(for: $0.providerSessionID) }))
         pullRequestDetails.isTaskIdle = { [weak self] id in self?.canTakeAutoFix(id) ?? false }
-        pullRequestDetails.deliver = { [weak self] id, message in await self?.deliverAutoFix(message, to: id) ?? false }
+        var failed = Set<String>()
+        pullRequestDetails.deliver = { [weak self] id, message in
+            switch await self?.deliverAutomatically(message, to: id) {
+            case .taken?: true
+            case .refused?, nil: false
+            case .failed?: !failed.insert("\(id)|\(message)").inserted
+            }
+        }
         pullRequestDetails.start(GitHubPullRequestDetailClient(cli: LocalGitHubCLI()))
     }
 
@@ -340,23 +347,32 @@ extension AppModel {
             && !isHeldElsewhere(session)
     }
 
+    enum AutomaticDelivery: Equatable {
+        case taken
+        case refused(String?)
+        case failed(String?)
+    }
+
     func deliverAutoFix(_ message: String, to taskID: UUID) async -> Bool {
+        await deliverAutomatically(message, to: taskID) == .taken
+    }
+
+    func deliverAutomatically(_ message: String, to taskID: UUID) async -> AutomaticDelivery {
         guard canTakeAutoFix(taskID), let session = store.sessions.first(where: { $0.id == taskID }) else {
-            return false
+            return .refused(nil)
         }
         if continuations.holdUntilUsageLimitResets(HarnessUserInput(text: message), for: taskID) != nil
-            || continuations.holdUntilAccountMoves(HarnessUserInput(text: message), for: taskID) { return true }
+            || continuations.holdUntilAccountMoves(HarnessUserInput(text: message), for: taskID) { return .taken }
         if let limit = planLimit(for: session) {
             if errorBySessionID[taskID] != limit.message { reportTaskError(limit.message, in: taskID) }
-            return false
+            return .refused(limit.message)
         }
-        let previousError = errorBySessionID[taskID]
-        if session.harness == .codex {
+        if let refusal = sendRefusal(for: session) { return .refused(refusal.message) }
+        let isTaken = if session.harness == .codex {
             await submitCodex(CodexComposerDraft(inputs: [.text(message)]), action: .automatic, to: session)
         } else {
             await send(HarnessUserInput(text: message), to: session)
         }
-        let error = errorBySessionID[taskID]
-        return error == nil || error == previousError
+        return isTaken ? .taken : .failed(errorBySessionID[taskID])
     }
 }

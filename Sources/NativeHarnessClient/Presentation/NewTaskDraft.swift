@@ -178,6 +178,7 @@ final class NewTaskDraft {
         var titleOverride: String? = nil
         var selectsTask = true
         var isStillShown: @MainActor @Sendable () -> Bool = { true }
+        var isCalledOff: @MainActor @Sendable () -> Bool = { false }
         var windowID: UUID? = nil
         var sentByPerson = false
         var keepsFirstMessage = false

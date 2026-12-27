@@ -271,7 +271,7 @@ final class ScheduleDetailPage {
 
     private static func tint(_ state: ScheduledRunRow.State) -> ThemeColor {
         switch state {
-        case .failed, .notStarted: SidebarStyle.red
+        case .failed, .cutOff, .notStarted: SidebarStyle.red
         case .waiting: SidebarStyle.orange
         default: WindowsTheme.secondaryText
         }

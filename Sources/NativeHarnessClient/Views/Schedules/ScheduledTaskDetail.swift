@@ -212,7 +212,7 @@ struct ScheduledTaskDetail: View {
 
     private func stateTint(_ state: ScheduledRunRow.State) -> Color {
         switch state {
-        case .failed, .notStarted: .red
+        case .failed, .cutOff, .notStarted: .red
         case .waiting: .orange
         default: .secondary
         }

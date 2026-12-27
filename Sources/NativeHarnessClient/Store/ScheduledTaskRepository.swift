@@ -10,10 +10,12 @@ protocol ScheduledTaskRepository {
     func load() throws -> ScheduleSnapshot?
     func save(_ snapshot: ScheduleSnapshot)
     func waitUntilReadable() async
+    func settle() async
 }
 
 extension ScheduledTaskRepository {
     func waitUntilReadable() async {}
+    func settle() async {}
 }
 
 @MainActor
@@ -48,6 +50,8 @@ struct FileScheduledTaskRepository: ScheduledTaskRepository {
     }
 
     func waitUntilReadable() async { await StateFile.waitUntilReadable(fileURL) }
+
+    func settle() async { await StateFileWriter.shared.flushed() }
 
     func save(_ snapshot: ScheduleSnapshot) {
         StateFile.save(fileURL) {

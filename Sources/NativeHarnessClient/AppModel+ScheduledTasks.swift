@@ -22,7 +22,7 @@ extension AppModel {
             guard let id = schedule.destination.targetTaskID, store.sessions.contains(where: { $0.id == id }) else {
                 return nil
             }
-            return canTakeAutoFix(id) && followUps.queue(for: id).isEmpty ? nil : .targetBusy
+            return canTakeAutoFix(id) && followUps.queue(for: id).allSatisfy { $0.state == .failed } ? nil : .targetBusy
         case .newTask:
             guard let taskID = schedule.state.runs.first(where: schedule.startedNewTask)?.taskID,
                   let task = store.sessions.first(where: { $0.id == taskID }) else { return nil }
@@ -58,16 +58,16 @@ extension AppModel {
             guard let id = schedule.destination.targetTaskID, let target = store.sessions.first(where: { $0.id == id }) else {
                 return .failed(L10n.string("The task this schedule continues is no longer in Yardlet."))
             }
-            let previousError = errorBySessionID[id]
             let account = await moveToAccountWithRoom(target)
             guard !Task.isCancelled else { return .cancelled }
             if let limit = planLimit(for: target) { return .failed(limit.message) }
             let text = schedule.runText(sender: scheduleSenderName(schedule),
                                         relation: TaskMessage.relation(of: schedule.agentTaskID?.uuidString ?? "", to: target))
-            scheduledTasks.claimStartingSlot(of: schedule.id)
-            guard await deliverAutoFix(text, to: id) else {
-                let error = errorBySessionID[id]
-                return .failed(error != previousError ? error ?? "" : L10n.string("The message could not be sent."))
+            guard await scheduledTasks.claimStartingSlot(of: schedule.id) else { return .cancelled }
+            switch await deliverAutomatically(text, to: id) {
+            case .taken: break
+            case let .refused(reason), let .failed(reason):
+                return .failed(reason ?? L10n.string("The message could not be sent."))
             }
             result = .started(taskID: id, account: account)
         case .newTask:
@@ -79,6 +79,7 @@ extension AppModel {
             case let .success(value): submission = value
             case let .failure(failure): return .failed(failure.message)
             }
+            submission.isCalledOff = { [scheduledTasks] in scheduledTasks.schedule(id: schedule.id) == nil }
             let harness = submission.harness
             let account = await accountReplacing(
                 submission.connection, harness: harness,
@@ -86,8 +87,8 @@ extension AppModel {
                 automaticAssignmentCandidates(harness: harness, model: nil).map(\.choice)
             }
             if let account { submission.connection = account.connection }
+            guard !Task.isCancelled, await scheduledTasks.claimStartingSlot(of: schedule.id) else { return .cancelled }
             let previousError = bootstrapError
-            guard !Task.isCancelled else { return .cancelled }
             if let profiles = scheduledTasks.browserProfiles {
                 let bp = schedule.destination.browserProfile
                 if bp == "temporary" {
@@ -98,7 +99,6 @@ extension AppModel {
                     profiles.choose(.shared, for: submission.taskID)
                 }
             }
-            scheduledTasks.claimStartingSlot(of: schedule.id)
             do {
                 guard let created = try await createTask(submission) else {
                     let taskID = submission.taskID

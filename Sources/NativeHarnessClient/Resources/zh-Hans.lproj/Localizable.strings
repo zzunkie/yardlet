@@ -2648,6 +2648,7 @@
 "Starting a run…" = "正在启动运行…";
 "Ran once" = "已运行一次";
 "Its time passed while it could not run" = "在无法运行时错过了计划时间";
+"Cut off: Yardlet closed while it was starting" = "已中断：启动过程中 Yardlet 已关闭";
 "Skipped: the previous run is still going" = "已跳过：上一次运行仍在进行中";
 "Skipped: the task was busy" = "已跳过：任务正忙";
 "On schedule" = "按计划运行";
