@@ -1529,6 +1529,7 @@ final class MainWindow {
 
     private func pauseUnseen() {
         agentScreen?.windowHidden(!isSeen)
+        sidebar?.setPaused(!isSeen)
         panes.setPaused(!isSeen || !showsTasks)
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)

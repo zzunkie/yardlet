@@ -3368,6 +3368,7 @@ final class AppModel {
             simulators.taskRemoved(session.id)
             simulatorTools.taskRemoved(session.id)
             pullRequestDetails.forget(session.id)
+            connectorViewHosts.removeValue(forKey: session.id)
             withdrawApprovalNotifications(for: session.id)
             eventsBySessionID.removeValue(forKey: session.id)
             providerActivityBySessionID.removeValue(forKey: session.id)
@@ -3417,7 +3418,10 @@ final class AppModel {
             sessionTools.clearPendingTurnReport(for: session.id)
             sessionTools.cancelPendingTurnReports(forCaller: session.id)
             sessionTools.clearDeliveredTurn(for: session.id)
-            if case .discard = removal { sessionTools.forget(session.id) }
+            if case .discard = removal {
+                sessionTools.forget(session.id)
+                connectorCenter?.appCalls.forget(task: session.id)
+            }
             transcriptSnapshots.remove(for: session.id)
             providerCapabilitiesBySessionID.removeValue(forKey: session.id)
             harnessSwitchesBySessionID.removeValue(forKey: session.id)

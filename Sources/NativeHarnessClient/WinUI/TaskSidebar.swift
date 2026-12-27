@@ -76,6 +76,7 @@ final class TaskSidebar {
     private(set) var chosen: SidebarPlace?
     private var generation = 0
     private var isEnded = false
+    private var unseen = UnseenRedraws()
     private let agents: SidebarAgents?
 
     private let places = SidebarList()
@@ -565,6 +566,10 @@ final class TaskSidebar {
         agents?.fitMotion()
     }
 
+    func setPaused(_ paused: Bool) {
+        if unseen.setPaused(paused) { follow() }
+    }
+
     private func follow() {
         guard !isEnded else { return }
         generation += 1
@@ -574,7 +579,7 @@ final class TaskSidebar {
             read()
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, generation == self.generation else { return }
+                guard let self, generation == self.generation, self.unseen.mayDraw() else { return }
                 self.follow()
             }
         }

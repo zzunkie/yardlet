@@ -185,7 +185,9 @@ final class RailFeed: RailSource {
             guard let sources = await self?.model.readInstructionSources(for: session) else { return }
             let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
             guard !Task.isCancelled, let self else { return }
-            Self.found[session.id] = (git, sources)
+            let listed = Set(self.model.store.sessions.map(\.id))
+            Self.found = Self.found.filter { listed.contains($0.key) }
+            if listed.contains(session.id) { Self.found[session.id] = (git, sources) }
             guard git != self.git || sources != self.sources else { return }
             self.git = git
             self.sources = sources

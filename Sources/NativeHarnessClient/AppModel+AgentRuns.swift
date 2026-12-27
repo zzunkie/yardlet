@@ -734,6 +734,7 @@ extension AppModel {
         }
         run.adapter = nil
         run.handle = nil
+        Task { sessionTools.letGo(of: run) }
     }
 
     private func keepAgentRunIdle(_ run: AgentRun) {
@@ -783,7 +784,11 @@ extension AppModel {
             run.answer = kept.answer
             run.finishTranscript(kept.entries)
             sessionTools.add(run)
-            if kept.state != run.state.word { sessionTools.keep(run) }
+            if kept.state != run.state.word {
+                sessionTools.keep(run, codexTurns: kept.codexTurns)
+            } else if sessionTools.letsGoOfFinishedRuns {
+                run.letGoOfTranscript()
+            }
             if interrupted.tellsCaller { waitedFor.append(interrupted) }
         }
         sessionTools.noteInterrupted(waitedFor)

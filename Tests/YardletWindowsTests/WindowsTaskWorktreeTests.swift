@@ -75,6 +75,79 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
     }
 
+    private func branches(in repository: URL) throws -> Set<String> {
+        let folder = repository.appending(path: ".git/refs/heads/yardlet")
+        return Set((try? FileManager.default.contentsOfDirectory(atPath: folder.nativePath)) ?? [])
+    }
+
+    func testTwoTasksOfOneNameAtTheSameMomentGetTwoWorktrees() async throws {
+        let repository = try repository()
+        let service = try XCTUnwrap(service)
+        async let first = service.create(from: repository, prompt: "Fix the login")
+        async let second = service.create(from: repository, prompt: "Fix the login")
+        let made = try await [first, second]
+        XCTAssertEqual(Set(made.map(\.branch)), ["yardlet/fix-the-login", "yardlet/fix-the-login-2"])
+        XCTAssertEqual(try branches(in: repository), ["fix-the-login", "fix-the-login-2"])
+        for worktree in made { XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "README.md"))) }
+    }
+
+    func testAStartThatFailsTakesAwayOnlyWhatItMade() async throws {
+        let repository = try repository()
+        let uncommitted = repository.appending(path: "uncommitted", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: uncommitted, withIntermediateDirectories: true)
+        let layout = TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory))
+        let copies = (0..<2).map { _ in TaskWorktreeService(layout: layout, environment: Self.environment) }
+        let (made, refused) = await withTaskGroup(of: Result<TaskWorktree, any Error>.self) { group in
+            for copy in copies {
+                for folder in [uncommitted, repository] {
+                    group.addTask {
+                        do { return .success(try await copy.create(from: folder, prompt: "Fix the login")) } catch { return .failure(error) }
+                    }
+                }
+            }
+            return await group.reduce(into: ([TaskWorktree](), [String]())) { all, result in
+                switch result {
+                case let .success(worktree): all.0.append(worktree)
+                case let .failure(error): all.1.append(error.localizedDescription)
+                }
+            }
+        }
+        XCTAssertEqual(made.count, 2, refused.joined(separator: " | "))
+        XCTAssertEqual(Set(made.map(\.branch)).count, 2)
+        XCTAssertEqual(try branches(in: repository), Set(made.map(\.worktreeURL.lastPathComponent)))
+        for worktree in made { XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "README.md"))) }
+        let folder = try XCTUnwrap(made.first).worktreeURL.deletingLastPathComponent()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).count, 2)
+    }
+
+    func testAFailedStartLeavesAnEarlierWorktreeAndBranchAlone() async throws {
+        let repository = try repository()
+        let uncommitted = repository.appending(path: "uncommitted", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: uncommitted, withIntermediateDirectories: true)
+        let earlier = try await service.create(from: repository, prompt: "Fix the login")
+        try git(["branch", "yardlet/fix-the-login-2"], in: repository)
+        do {
+            _ = try await service.create(from: uncommitted, prompt: "Fix the login")
+            XCTFail("The worktree doesn't have the folder")
+        } catch { XCTAssertEqual(error as? TaskWorktreeError, .missingFolder("uncommitted")) }
+        XCTAssertTrue(exists(earlier.worktreeURL.appending(path: "README.md")))
+        XCTAssertEqual(try branches(in: repository), ["fix-the-login", "fix-the-login-2"])
+        let folder = earlier.worktreeURL.deletingLastPathComponent()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), ["fix-the-login"])
+    }
+
+    func testABranchThatIsInTheWayIsNamedAndNothingIsLeft() async throws {
+        let repository = try repository()
+        try git(["branch", "yardlet"], in: repository)
+        do {
+            _ = try await service.create(from: repository, prompt: "Fix the login")
+            XCTFail("Git keeps no branch below another one")
+        } catch let TaskWorktreeError.gitFailed(message) {
+            XCTAssertTrue(message.contains("refs/heads/yardlet"), message)
+        }
+        XCTAssertFalse(exists(root.appending(path: "worktrees/" + TaskWorktreeNaming.slug(from: "가게 앱"))))
+    }
+
     func testAWorktreeOfAnotherUsersRepositoryNamesTheWayIn() async throws {
         let repository = try repository()
         let service = TaskWorktreeService(

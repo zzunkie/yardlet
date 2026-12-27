@@ -135,10 +135,11 @@ final class RemoteHostWindow {
             activity.note(isActive: args?.windowActivationState != .deactivated)
             if args?.windowActivationState == .deactivated { self?.drag.stop() }
         }
-        window.visibilityChanged.addHandler { [activity, log] _, args in
+        window.visibilityChanged.addHandler { [weak self, activity, log] _, args in
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
             log.write("remote window: \(isSeen ? "seen" : "not seen")")
             activity.note(isSeen: isSeen)
+            self?.sidebar?.setPaused(!isSeen)
         }
         WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)

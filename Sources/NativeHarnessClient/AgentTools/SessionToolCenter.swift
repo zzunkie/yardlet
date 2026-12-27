@@ -220,6 +220,10 @@ final class AgentRun: Identifiable {
     @ObservationIgnored var idleSince: ContinuousClock.Instant?
     @ObservationIgnored var idleExpiry: Task<Void, Never>?
     @ObservationIgnored var recordedForEvaluation = false
+    @ObservationIgnored fileprivate var keptWrite: UUID?
+    @ObservationIgnored fileprivate var isKept = false
+    @ObservationIgnored private(set) var finishes = 0
+    private(set) var hasLetGoOfTranscript = false
 
     var isIdle: Bool { idleSince != nil }
 
@@ -327,6 +331,15 @@ final class AgentRun: Identifiable {
         }
         self.entries = expired
         pendingPermissionEntries = []
+        finishes += 1
+    }
+
+    func letGoOfTranscript() {
+        builder = TranscriptBuilder()
+        entries = []
+        pendingPermissionEntries = []
+        if storedCodexState != nil { codexState = nil }
+        hasLetGoOfTranscript = true
     }
 }
 
@@ -340,6 +353,7 @@ final class SessionToolCenter {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let madeTasksKey = "Yardlet.sessionTools.depth"
     @ObservationIgnored var runDirectory: URL?
+    @ObservationIgnored var letsGoOfFinishedRuns = false
     let keptRunWriter = StateFileWriter()
     @ObservationIgnored private var pendingRunWrites: [URL: UUID] = [:]
     @ObservationIgnored var waitCeilingOverride: Duration?
@@ -892,11 +906,24 @@ final class SessionToolCenter {
         defaults.dictionary(forKey: madeTasksKey)?[taskID.uuidString] != nil
     }
 
-    func keptRun(_ id: UUID, hostTaskID: UUID) -> KeptAgentRun? {
-        guard let runDirectory else { return nil }
-        let url = runDirectory.appending(path: hostTaskID.uuidString.lowercased(), directoryHint: .isDirectory)
+    private func keptRunFile(_ id: UUID, hostTaskID: UUID) -> URL? {
+        runDirectory?.appending(path: hostTaskID.uuidString.lowercased(), directoryHint: .isDirectory)
             .appending(path: "\(id.uuidString.lowercased()).json")
+    }
+
+    func keptRun(_ id: UUID, hostTaskID: UUID) -> KeptAgentRun? {
+        guard let url = keptRunFile(id, hostTaskID: hostTaskID) else { return nil }
         if pendingRunWrites[url] != nil { keptRunWriter.flush() }
+        return Self.keptRun(in: url)
+    }
+
+    func readKeptRun(_ id: UUID, hostTaskID: UUID) async -> KeptAgentRun? {
+        guard let url = keptRunFile(id, hostTaskID: hostTaskID) else { return nil }
+        if pendingRunWrites[url] != nil { await keptRunWriter.flushed() }
+        return await Task.detached(priority: .userInitiated) { Self.keptRun(in: url) }.value
+    }
+
+    private nonisolated static func keptRun(in url: URL) -> KeptAgentRun? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -923,25 +950,36 @@ final class SessionToolCenter {
         }
     }
 
-    func keep(_ run: AgentRun) {
-        guard let runDirectory else { return }
-        let folder = runDirectory.appending(path: run.hostTaskID.uuidString.lowercased(), directoryHint: .isDirectory)
-        let file = folder.appending(path: "\(run.id.uuidString.lowercased()).json")
+    func keep(_ run: AgentRun, codexTurns: [KeptCodexTurn]? = nil) {
+        guard !run.hasLetGoOfTranscript, let file = keptRunFile(run.id, hostTaskID: run.hostTaskID) else { return }
         let record = KeptAgentRun(id: run.id, callerID: run.callerID, harness: run.harness.rawValue,
                                   model: run.model, prompt: run.prompt, workspacePath: run.workspaceURL.path(percentEncoded: false),
                                   startedAt: run.startedAt, state: run.state.word, answer: run.answer,
-                                  entries: run.entries)
+                                  entries: run.entries, codexTurns: codexTurns)
         let writeID = UUID()
         pendingRunWrites[file] = writeID
-        keptRunWriter.write(file, done: { [weak self] _ in
+        run.keptWrite = writeID
+        run.isKept = false
+        keptRunWriter.write(file, done: { [weak self, weak run] saved in
             if self?.pendingRunWrites[file] == writeID { self?.pendingRunWrites[file] = nil }
-        }) { [codexState = run.codexState] in
+            guard saved, let run, run.keptWrite == writeID else { return }
+            run.isKept = true
+            self?.letGo(of: run)
+        }) { [codexState = run.codexState, keepsWork = letsGoOfFinishedRuns] in
             var snapshot = record
-            if let codexState { snapshot.entries = CodexTranscriptSnapshotProjection.entries(from: codexState) }
+            if let codexState {
+                snapshot.entries = CodexTranscriptSnapshotProjection.entries(from: codexState)
+                if keepsWork { snapshot.codexTurns = codexState.thread?.turns.map(KeptCodexTurn.init) }
+            }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             try StateFile.write(encoder.encode(snapshot), to: file, isPrivate: true)
         }
+    }
+
+    func letGo(of run: AgentRun) {
+        guard letsGoOfFinishedRuns, run.isKept, run.state.isFinished, !run.isIdle, !run.hasLetGoOfTranscript else { return }
+        run.letGoOfTranscript()
     }
 
     private nonisolated static let antigravityConversationsName = "antigravity-conversations.json"
@@ -1044,6 +1082,7 @@ struct KeptAgentRun: Codable, Equatable {
     var state: String
     var answer: String?
     var entries: [TranscriptEntry]
+    var codexTurns: [KeptCodexTurn]?
 }
 
 extension ConversationPresentation {

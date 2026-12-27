@@ -22,7 +22,12 @@ enum MacConditionReader {
 
     static func load() -> MacLoad {
         let info = ProcessInfo.processInfo
-        return MacLoad(cores: info.activeProcessorCount, physicalMemory: info.physicalMemory, loadAverage: 0,
+#if os(Windows)
+        let loadAverage = WindowsProcessorLoad.shared.loadAverage(cores: info.activeProcessorCount)
+#else
+        let loadAverage = 0.0
+#endif
+        return MacLoad(cores: info.activeProcessorCount, physicalMemory: info.physicalMemory, loadAverage: loadAverage,
                        memoryPressure: memoryPressure(), thermalState: .nominal)
     }
 }

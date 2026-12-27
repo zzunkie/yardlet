@@ -83,20 +83,17 @@ struct TaskDetailPanes {
 
     private func agentRun(_ runID: UUID, session: SessionRecord, links: ConversationLinks) -> ChildConversationPane {
         let model = model, id = session.id, answer = answer
-        let kept = model.sessionTools.run(runID) == nil ? model.keptAgentRun(runID, hostTaskID: id) : nil
+        let page = AgentRunPage(runID, hostTaskID: id, center: model.sessionTools)
         let pane = ChildConversationPane(
             id: runID.uuidString, workspaceURL: session.workspaceURL, links: links,
             source: .live {
-                if let run = model.sessionTools.run(runID) {
-                    let stop: @MainActor () -> Void = { Task { await model.stopAgentRun(run) } }
-                    return .init(presentation: run.presentation(), stop: run.state.isFinished ? nil : stop)
+                var stop: (@MainActor () -> Void)?
+                if let run = model.sessionTools.run(runID), !run.state.isFinished {
+                    stop = { Task { await model.stopAgentRun(run) } }
                 }
-                guard let kept, !kept.entries.isEmpty else {
-                    return .init(missing: L10n.string("This subagent's conversation was not kept."))
-                }
-                return .init(presentation: TranscriptConversationProjection.presentation(
-                    from: kept.entries, harness: HarnessKind(rawValue: kept.harness), status: .ready,
-                    latestTurnIsComplete: kept.state == "completed"))
+                let shown = page.presentation()
+                let missing = page.isMissing ? L10n.string("This subagent's conversation was not kept.") : nil
+                return .init(presentation: shown, stop: stop, missing: missing)
             })
         pane.timeline.respond = { request, response in
             if let session = Self.session(id, in: model) { answer(request, response, session) }

@@ -60,7 +60,15 @@ final class WindowsAgentToolService {
         vault = AppBrowser.isAvailable ? WindowsVault.makeCenter() : nil
         broker.vault = vault
         vault?.onToolsChanged = { [weak broker] in broker?.toolsMayHaveChanged() }
-        broker.startEndpoint = { [unowned self] in try startListener() }
+        if environment.executableURL == nil { QAEventLog.shared.write("agent tools: the helper program is missing") }
+        broker.startEndpoint = { [unowned self] in
+            do {
+                try startListener()
+            } catch {
+                QAEventLog.shared.write("agent tools: not offered: \(QAEventLog.masked(error))")
+                throw error
+            }
+        }
         preferenceChanges = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
         ) { [weak self] _ in
@@ -101,6 +109,7 @@ final class WindowsAgentToolService {
             return WindowsProcessAncestry.process(process, descendsFromAnyOf: roots)
         }
         model.sessionTools.runDirectory = Self.runDirectory()
+        model.sessionTools.letsGoOfFinishedRuns = true
         if model.yardletInstructions == nil { model.yardletInstructions = Self.instructions() }
         model.connectorCenter = connectors
         model.settingsVault = vault
