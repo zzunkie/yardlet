@@ -66,11 +66,14 @@ extension RemoteHostModel {
             closeLog: { [weak self] check in self?.performRailAction(taskID, action: "closeLog", targetID: check.id) },
             rerunFailed: { [weak self] _ in self?.performRailAction(taskID, action: "rerunFailed") },
             requestMerge: { [weak self] kind in
-                self?.performRailAction(taskID, action: "requestMerge", targetID: RemoteRailProjection.mergeKey(kind))
+                guard let self else { return }
+                askedMergeHeads[taskID] = taskRailFacts[taskID]?.pullRequestDetail?.headSHA
+                performRailAction(taskID, action: "requestMerge", targetID: RemoteRailProjection.mergeKey(kind))
             },
             confirmMerge: { [weak self] in
                 guard let self, let facts = taskRailFacts[taskID], let pending = facts.pendingMerge else { return }
-                performRailAction(taskID, action: "confirmMerge", targetID: pending + "|" + (facts.pullRequestDetail?.headSHA ?? ""), confirmed: true)
+                let head = askedMergeHeads[taskID] ?? facts.pullRequestDetail?.headSHA ?? ""
+                performRailAction(taskID, action: "confirmMerge", targetID: pending + "|" + head, confirmed: true)
             },
             cancelMerge: { [weak self] in self?.performRailAction(taskID, action: "cancelMerge") },
             setAutoFix: { [weak self] enabled in

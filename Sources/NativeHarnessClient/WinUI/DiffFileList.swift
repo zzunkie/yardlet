@@ -33,7 +33,7 @@ final class DiffFileList {
     private let menu: @MainActor (DiffFile) -> MenuFlyout?
     private var files: [DiffFile] = []
     private var rows: [Row] = []
-    private var selected: String?
+    private var selected: Int?
 
     init(choose: @escaping @MainActor (DiffFile) -> Void, menu: @escaping @MainActor (DiffFile) -> MenuFlyout?) {
         self.choose = choose
@@ -48,9 +48,9 @@ final class DiffFileList {
         column.sizeChanged.addHandler { [weak self] _, _ in self?.addNearEnd() }
     }
 
-    func show(_ next: [DiffFile], selected path: String?) {
+    func show(_ next: [DiffFile], selected id: DiffFile.ID?) {
         let before = selected
-        selected = path
+        selected = next.firstIndex { $0.id == id }
         if next != files {
             let held = rows.firstIndex { $0.button.focusState != .unfocused }
             let heldPath = held.map { rows[$0].facts.path }
@@ -66,12 +66,13 @@ final class DiffFileList {
             if rows.count < Self.step { addRows() }
             addNearEnd()
             if let held, let last = rows.last {
-                let row = rows.first { $0.facts.path == heldPath } ?? (rows.indices.contains(held) ? rows[held] : last)
+                let isThere = rows.indices.contains(held), stays = isThere && rows[held].facts.path == heldPath
+                let row = (stays ? rows[held] : rows.first { $0.facts.path == heldPath }) ?? (isThere ? rows[held] : last)
                 if row.button.focusState == .unfocused { _ = try? row.button.focus(.programmatic) }
             }
         }
-        guard before != path else { return }
-        for row in rows where row.facts.path == before || row.facts.path == path { mark(row) }
+        guard before != selected else { return }
+        for index in [before, selected] { if let index, rows.indices.contains(index) { mark(rows[index], at: index) } }
     }
 
     private func addNearEnd() {
@@ -88,8 +89,8 @@ final class DiffFileList {
         }
     }
 
-    private func mark(_ row: Row) {
-        let isOn = row.facts.path == selected
+    private func mark(_ row: Row, at index: Int) {
+        let isOn = index == selected
         row.fill.visibility = isOn ? .visible : .collapsed
         try? AutomationProperties.setItemStatus(row.button, isOn ? L10n.string("Selected") : "")
     }
@@ -135,7 +136,7 @@ final class DiffFileList {
         fill.cornerRadius = ConversationStyle.corners(7)
         for part in [fill, button] as [FrameworkElement] { place.children.append(part) }
         let row = Row(facts: Facts(file), view: place, fill: fill, button: button)
-        mark(row)
+        mark(row, at: index)
         return row
     }
 

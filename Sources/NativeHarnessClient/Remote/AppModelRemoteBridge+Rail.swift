@@ -363,8 +363,14 @@ extension AppModelRemoteBridge {
             case "confirmMerge":
                 guard confirmed, let state = model.pullRequestDetails.state(for: session.id),
                       let pending = state.pendingMerge, let sha = state.detail?.headSHA,
-                      targetID == Self.mergeName(pending) + "|" + sha else {
+                      targetID?.hasPrefix(Self.mergeName(pending) + "|") == true else {
                     return RemoteError(.notAllowed, "Read and confirm the current merge and head first")
+                }
+                guard pending == .disableAuto || targetID == Self.mergeName(pending) + "|" + sha else {
+                    model.pullRequestDetails.refuseMerge(taskID: session.id)
+                    invalidateRailCaches(for: session.id)
+                    changeHandler?(.taskRail(taskID))
+                    return RemoteError(.notAllowed, PullRequestDetailCenter.changedSinceAsked, reason: .failed)
                 }
                 await model.pullRequestDetails.confirmMerge(taskID: session.id)
             case "rerunFailed":

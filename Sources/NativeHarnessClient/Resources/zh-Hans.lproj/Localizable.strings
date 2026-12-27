@@ -996,6 +996,7 @@
 "Added" = "已添加";
 "Deleted" = "已删除";
 "Renamed" = "已重命名";
+"Copied file state" = "副本";
 "Modified" = "已修改";
 "Old" = "旧";
 "New" = "新";
@@ -2525,6 +2526,7 @@
 "Turn off auto-merge for #%@?" = "确定关闭 #%@ 的自动合并？";
 "Turn on auto-merge" = "开启自动合并";
 "Turn off auto-merge" = "关闭自动合并";
+"This pull request changed after you were asked, so nothing was merged. Review it and try again." = "确认期间拉取请求发生了变化，因此没有合并。请重新查看后再试。";
 "When this pull request's checks fail, send the task a message to fix them?" = "当此拉取请求的检查失败时，是否向任务发送消息让其修复？";
 "Turn on auto-fix" = "开启自动修复";
 "Not now" = "以后再说";

@@ -93,6 +93,7 @@ final class RailPullRequestParts {
         if state?.detail != nil || state?.problem != nil { state?.isLoading = false }
         state?.lastAsked = nil
         state?.pendingMerge = nil
+        state?.pendingHead = nil
         return state
     }
 

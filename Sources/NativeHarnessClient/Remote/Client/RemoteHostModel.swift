@@ -51,6 +51,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var offersTaskRail = false
     var taskRailFacts: [String: RemoteRailFacts] = [:]
     var runningRailActions: Set<String> = []
+    @ObservationIgnored var askedMergeHeads: [String: String] = [:]
     @ObservationIgnored var readingTaskRails: Set<String> = []
     @ObservationIgnored var dirtyTaskRails: Set<String> = []
     var showsSchedules = false

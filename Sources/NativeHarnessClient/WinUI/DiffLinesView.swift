@@ -107,6 +107,7 @@ final class DiffLinesView {
     private let plus = Button()
     private var plusPlace: (block: Int, line: Int)?
     private var file: DiffFile?
+    private var section: DiffFileSection?
     private var url: URL?
     private var root: String?
     private var lines: [DiffLine] = []
@@ -183,15 +184,22 @@ final class DiffLinesView {
 
     func stop() { reads += 1 }
 
-    func show(_ next: DiffFile, url: URL?, root: String?) {
+    var unsavedComment: DiffComment? {
+        guard var comment = newComment, let words = newCard?.typed, !words.isEmpty else { return nil }
+        comment.body = words
+        return comment
+    }
+
+    func show(_ next: DiffFile, section: DiffFileSection, url: URL?, root: String?, unsaved: DiffComment? = nil) {
         self.url = url
         guard next != file || root != self.root else { return }
-        let isSame = next.path == file?.path && root == self.root
+        let isSame = section == self.section && root == self.root
         let step = isSame ? file.flatMap(next.step(from:)) : nil
         if !isSame {
             newComment = nil
             newCard = nil
             cards = [:]
+            if let unsaved, unsaved.workspaceRoot == root { write(unsaved) }
             _ = try? view.changeView(0, 0, nil, true)
         }
         if let newComment {
@@ -200,6 +208,7 @@ final class DiffLinesView {
             selection = step.flatMap { selection?.moved(by: $0) }
         }
         self.root = root
+        self.section = section
         file = next
         let old = lines, top = isSame ? topLine : nil
         lines = next.shownLines
@@ -356,9 +365,15 @@ final class DiffLinesView {
         let id = lines[index].id
         let chosen = selection.flatMap { $0.ids.contains(id) ? $0 : nil } ?? DiffLineSelection(line: id)
         guard let draft = file.comment(from: chosen.anchor, to: chosen.extent, workspaceRoot: root, body: "") else { return }
-        newComment = draft
+        let card = write(draft)
         selection = chosen
-        let card = ReviewCommentCard(title: draft.lineTitle, isNew: true, onSave: { [weak self] body in
+        layOut(at: topLine)
+        card.focus()
+    }
+
+    @discardableResult
+    private func write(_ draft: DiffComment) -> ReviewCommentCard {
+        let card = ReviewCommentCard(title: draft.lineTitle, text: draft.body, isNew: true, onSave: { [weak self] body in
             guard let self else { return }
             var comment = draft
             comment.body = body
@@ -368,9 +383,9 @@ final class DiffLinesView {
             self?.endNewCard()
             self?.takeKeyboard()
         })
+        newComment = draft
         newCard = card
-        layOut(at: topLine)
-        card.focus()
+        return card
     }
 
     private func endNewCard() {

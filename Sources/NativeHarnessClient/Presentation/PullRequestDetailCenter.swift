@@ -21,6 +21,7 @@ final class PullRequestDetailCenter {
         var mergeMethods: PullRequestMergeMethods?
         var logs: [String: Log] = [:]
         var pendingMerge: PullRequestMergeRequest.Kind?
+        var pendingHead: String?
         var runningAction: String?
         var actionError: String?
     }
@@ -221,9 +222,14 @@ final class PullRequestDetailCenter {
         await refresh(taskID)
     }
 
-    func requestMerge(taskID: UUID, _ kind: PullRequestMergeRequest.Kind) {
-        guard var state = states[taskID], state.detail?.isOpen == true else { return }
+    static var changedSinceAsked: String {
+        L10n.string("This pull request changed after you were asked, so nothing was merged. Review it and try again.")
+    }
+
+    func requestMerge(taskID: UUID, _ kind: PullRequestMergeRequest.Kind, of asked: PullRequestDetail? = nil) {
+        guard var state = states[taskID], let detail = state.detail, detail.isOpen else { return }
         state.pendingMerge = kind
+        state.pendingHead = (asked ?? detail).headSHA
         state.actionError = nil
         states[taskID] = state
     }
@@ -231,17 +237,29 @@ final class PullRequestDetailCenter {
     func cancelMerge(taskID: UUID) {
         guard var state = states[taskID], state.pendingMerge != nil else { return }
         state.pendingMerge = nil
+        state.pendingHead = nil
+        states[taskID] = state
+    }
+
+    func refuseMerge(taskID: UUID) {
+        guard var state = states[taskID] else { return }
+        state.pendingMerge = nil
+        state.pendingHead = nil
+        state.actionError = Self.changedSinceAsked
         states[taskID] = state
     }
 
     func confirmMerge(taskID: UUID) async {
         guard let client, var state = states[taskID], let kind = state.pendingMerge, let detail = state.detail,
               state.runningAction == nil else { return }
+        let head = state.pendingHead
+        guard kind == .disableAuto || detail.headSHA == head else { return refuseMerge(taskID: taskID) }
         state.pendingMerge = nil
+        state.pendingHead = nil
         state.runningAction = "merge"
         state.actionError = nil
         states[taskID] = state
-        let request = PullRequestMergeRequest(url: detail.url, kind: kind, headSHA: detail.headSHA)
+        let request = PullRequestMergeRequest(url: detail.url, kind: kind, headSHA: head)
         record(request.arguments)
         let result = await client.merge(request, in: state.folder)
         if var current = states[taskID], current.url == state.url {
@@ -250,6 +268,8 @@ final class PullRequestDetailCenter {
             states[taskID] = current
         }
         await refresh(taskID)
+        if kind != .disableAuto, case .failure = result, let current = states[taskID], current.url == state.url,
+           current.pendingMerge == nil, current.detail?.headSHA != head { refuseMerge(taskID: taskID) }
     }
 
     func setAutoFix(_ on: Bool, taskID: UUID) {

@@ -16,6 +16,7 @@ final class ComposerAttachments {
     var removeComment: (BrowserComment.ID) -> Void = { _ in }
     var captureReplacement: (BrowserComment.ID) -> (URL) -> Void = { _ in { _ in } }
     var removeReviewComments: () -> Void = {}
+    var removeReviewComment: (UUID) -> Void = { _ in }
     var connectors: () -> ComposerConnectorList? = { nil }
     var refreshConnectors: (@MainActor () async -> Void)?
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
@@ -261,7 +262,22 @@ final class ComposerAttachments {
         }
         try? AutomationProperties.setName(chip, title)
         try? ToolTipService.setToolTip(chip, DiffComment.help(comments))
+        guard comments.count > 1 else { return chip }
+        let choose = ConversationStyle.plainButton(ConversationStyle.icon("\u{E70D}", size: 8), name: L10n.string("Remove…")) {}
+        choose.minWidth = 16
+        choose.verticalAlignment = .center
+        choose.flyout = removalMenu(comments)
+        if let row = chip.child as? StackPanel { row.children.insertAt(2, choose) }
         return chip
+    }
+
+    private func removalMenu(_ comments: [DiffComment]) -> MenuFlyout {
+        let menu = MenuFlyout()
+        for comment in comments {
+            let id = comment.id, words = comment.summary(limit: 60)
+            menu.items.append(TaskActions.item(L10n.format("Remove %@", words)) { [weak self] in self?.removeReviewComment(id) })
+        }
+        return menu
     }
 
     private func chip(_ comment: BrowserComment, remove: @escaping @MainActor () -> Void) -> FrameworkElement {

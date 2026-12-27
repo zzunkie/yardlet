@@ -179,10 +179,12 @@ extension DiffComment {
     }
 
     static func help(_ comments: [DiffComment]) -> String {
-        comments.map { comment in
-            let words = comment.body.split(whereSeparator: \.isNewline).joined(separator: " ")
-            let snippet = words.count > 160 ? String(words.prefix(159)) + "…" : words
-            return "\(comment.path):\(comment.linesLabel) — \(snippet)"
-        }.joined(separator: "\n")
+        comments.map { $0.summary(limit: 160) }.joined(separator: "\n")
+    }
+
+    func summary(limit: Int) -> String {
+        let words = body.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let snippet = words.count > limit ? String(words.prefix(limit - 1)) + "…" : words
+        return "\(path):\(linesLabel) — \(snippet)"
     }
 }

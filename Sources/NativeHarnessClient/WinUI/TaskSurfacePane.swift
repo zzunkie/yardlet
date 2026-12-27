@@ -242,6 +242,9 @@ final class TaskSurfacePane {
             let draft = model.composerDrafts.tasks.draft(for: id)
             return DiffLinesView.Notes(read: { draft.diffComments }, write: { draft.diffComments = $0 })
         }
+        sidePanel.reviewChanged = { [weak self] id in
+            if self?.sessionID == id { self?.railFeed.refresh() }
+        }
         sidePanel.lastTurn = { [model] id in
             model.store.sessions.first { $0.id == id }.map { AppModelRemoteBridge.lastTurn(of: $0, in: model) } ?? .notOffered
         }
@@ -437,7 +440,7 @@ final class TaskSurfacePane {
                 return details.cancelMerge(taskID: id)
             }
             guard details.state(for: id)?.detail?.url == asked.url else { return }
-            details.requestMerge(taskID: id, kind)
+            details.requestMerge(taskID: id, kind, of: asked)
             await details.confirmMerge(taskID: id)
         }
     }

@@ -21,8 +21,85 @@ private actor SlowGitHub: GitHubCLIRunning {
     }
 }
 
+private actor MovingGitHub: GitHubCLIRunning {
+    private var head: String
+    private var headAfterMerging: String?
+    private(set) var merges: [[String]] = []
+
+    init(head: String) { self.head = head }
+
+    func push(_ next: String) { head = next }
+    func pushBeforeMerging(_ next: String) { headAfterMerging = next }
+
+    func run(_ arguments: [String], in directory: URL, timeout: Duration) async throws -> GitHubCLIOutput {
+        if arguments.starts(with: ["pr", "merge"]) {
+            merges.append(arguments)
+            guard let next = headAfterMerging else { return GitHubCLIOutput(status: 0, output: Data(), errorText: "") }
+            head = next
+            return GitHubCLIOutput(status: 1, output: Data(), errorText: "Head branch was modified")
+        }
+        guard arguments.starts(with: ["pr", "view"]) else { return GitHubCLIOutput(status: 0, output: Data("{}".utf8), errorText: "") }
+        let answer = "{\"number\":7,\"url\":\"\(arguments[2])\",\"title\":\"Tidy\",\"state\":\"OPEN\",\"headRefOid\":\"\(head)\"}"
+        return GitHubCLIOutput(status: 0, output: Data(answer.utf8), errorText: "")
+    }
+}
+
 @MainActor
 final class WindowsRailPullRequestTests: XCTestCase {
+    private func opened(_ github: MovingGitHub) async throws -> (PullRequestDetailCenter, UUID, URL) {
+        let center = PullRequestDetailCenter(), task = UUID()
+        let url = try XCTUnwrap(URL(string: "https://github.com/example-org/yardlet/pull/7"))
+        center.start(GitHubPullRequestDetailClient(cli: github), looking: false)
+        center.setState(.init(url: url, folder: FileManager.default.temporaryDirectory), for: task)
+        await center.refresh(task)
+        return (center, task, url)
+    }
+
+    func testOnlyTheCommitThatWasAskedAboutIsMerged() async throws {
+        for kind in [PullRequestMergeRequest.Kind.merge(.squash), .enableAuto(.squash)] {
+            let github = MovingGitHub(head: "aaaa")
+            let (center, task, _) = try await opened(github)
+            let asked = try XCTUnwrap(center.state(for: task)?.detail)
+            center.requestMerge(taskID: task, kind)
+            await github.push("bbbb")
+            await center.refresh(task)
+            XCTAssertEqual(center.state(for: task)?.detail?.headSHA, "bbbb")
+            center.requestMerge(taskID: task, kind, of: asked)
+            await center.confirmMerge(taskID: task)
+            let refused = await github.merges
+            XCTAssertEqual(refused, [])
+            XCTAssertNil(center.state(for: task)?.pendingMerge)
+            XCTAssertNil(center.state(for: task)?.runningAction)
+            XCTAssertEqual(center.state(for: task)?.actionError, PullRequestDetailCenter.changedSinceAsked)
+
+            center.requestMerge(taskID: task, kind)
+            XCTAssertNil(center.state(for: task)?.actionError)
+            await center.confirmMerge(taskID: task)
+            let merges = await github.merges
+            XCTAssertEqual(merges.map { Array($0.suffix(2)) }, [["--match-head-commit", "bbbb"]])
+        }
+    }
+
+    func testACommitGitHubSawFirstIsNamedAsTheReason() async throws {
+        let github = MovingGitHub(head: "aaaa")
+        let (center, task, _) = try await opened(github)
+        await github.pushBeforeMerging("bbbb")
+        center.requestMerge(taskID: task, .merge(.squash))
+        await center.confirmMerge(taskID: task)
+        XCTAssertEqual(center.state(for: task)?.actionError, PullRequestDetailCenter.changedSinceAsked)
+    }
+
+    func testAutoMergeIsTurnedOffWhateverTheCommitIs() async throws {
+        let github = MovingGitHub(head: "aaaa")
+        let (center, task, url) = try await opened(github)
+        center.requestMerge(taskID: task, .disableAuto)
+        await github.push("bbbb")
+        await center.refresh(task)
+        await center.confirmMerge(taskID: task)
+        let merges = await github.merges
+        XCTAssertEqual(merges, [["pr", "merge", url.absoluteString, "--disable-auto"]])
+    }
+
     func testAPullRequestThatChangesWhileItIsReadIsReadToo() async throws {
         let center = PullRequestDetailCenter(), github = SlowGitHub(), task = UUID(), folder = FileManager.default.temporaryDirectory
         let old = try XCTUnwrap(URL(string: "https://github.com/example-org/yardlet/pull/7"))
@@ -56,6 +133,7 @@ final class WindowsRailPullRequestTests: XCTestCase {
         asking.pullRequestState?.isLoading = true
         asking.pullRequestState?.lastAsked = Date()
         asking.pullRequestState?.pendingMerge = .disableAuto
+        asking.pullRequestState?.pendingHead = "aaaa"
         XCTAssertNotEqual(before, asking)
         XCTAssertEqual(RailPullRequestParts.drawn(before), RailPullRequestParts.drawn(asking))
         XCTAssertNil(RailPullRequestParts.drawn(nil))

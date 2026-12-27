@@ -1001,6 +1001,7 @@
 "Added" = "Added";
 "Deleted" = "Deleted";
 "Renamed" = "Renamed";
+"Copied file state" = "Copied";
 "Modified" = "Modified";
 "Old" = "Old";
 "New" = "New";
@@ -2610,6 +2611,7 @@
 "Turn off auto-merge for #%@?" = "Turn off auto-merge for #%@?";
 "Turn on auto-merge" = "Turn on auto-merge";
 "Turn off auto-merge" = "Turn off auto-merge";
+"This pull request changed after you were asked, so nothing was merged. Review it and try again." = "This pull request changed after you were asked, so nothing was merged. Review it and try again.";
 "When this pull request's checks fail, send the task a message to fix them?" = "When this pull request's checks fail, send the task a message to fix them?";
 "Turn on auto-fix" = "Turn on auto-fix";
 "Not now" = "Not now";

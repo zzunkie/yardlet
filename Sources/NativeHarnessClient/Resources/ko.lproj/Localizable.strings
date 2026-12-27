@@ -996,6 +996,7 @@
 "Added" = "추가됨";
 "Deleted" = "삭제됨";
 "Renamed" = "이름 변경됨";
+"Copied file state" = "복사본";
 "Modified" = "수정됨";
 "Old" = "이전";
 "New" = "이후";
@@ -2525,6 +2526,7 @@
 "Turn off auto-merge for #%@?" = "#%@의 자동 병합을 끌까요?";
 "Turn on auto-merge" = "자동 병합 켜기";
 "Turn off auto-merge" = "자동 병합 끄기";
+"This pull request changed after you were asked, so nothing was merged. Review it and try again." = "확인을 묻는 사이에 풀 리퀘스트가 바뀌어 병합하지 않았습니다. 다시 살펴본 뒤 시도해 주세요.";
 "When this pull request's checks fail, send the task a message to fix them?" = "이 풀 리퀘스트의 검사가 실패하면 작업에 고쳐 달라는 메시지를 보낼까요?";
 "Turn on auto-fix" = "자동 수정 켜기";
 "Not now" = "나중에";

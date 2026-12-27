@@ -3,22 +3,68 @@ import UWP
 import WinUI
 import YardletRemote
 
+struct UnsavedReviewComments {
+    struct Place: Hashable {
+        let scope: GitDiffScope
+        let commit: String?
+        let repository: String?
+        let section: DiffFileSection
+
+        init(_ review: DiffReviewPreferences, section: DiffFileSection) {
+            scope = review.scope
+            commit = review.scope == .commit ? review.commit : nil
+            repository = review.scope == .lastTurn ? nil : review.repositoryPath
+            self.section = section
+        }
+
+        func isMissing(from snapshot: DiffSnapshot, of review: DiffReviewPreferences) -> Bool {
+            scope != .lastTurn && self == Place(review, section: section) && !snapshot.isTruncated
+                && !snapshot.files.contains { $0.path == section.path }
+        }
+    }
+
+    private var held: [Place: DiffComment] = [:]
+
+    mutating func keep(_ comment: DiffComment?, at place: Place) { held[place] = comment }
+
+    mutating func take(at place: Place) -> DiffComment? { held.removeValue(forKey: place) }
+
+    mutating func drop(missingFrom snapshot: DiffSnapshot, of review: DiffReviewPreferences) {
+        held = held.filter { !$0.key.isMissing(from: snapshot, of: review) }
+    }
+}
+
 extension DiffReviewPane {
+    func keepUnsaved() {
+        guard let linesPlace else { return }
+        unsaved.keep(lines?.unsavedComment, at: linesPlace)
+    }
+
+    func dropCommentsOnMissingFiles() {
+        unsaved.drop(missingFrom: snapshot, of: review)
+        guard !showsLines, linesPlace?.isMissing(from: snapshot, of: review) == true else { return }
+        lines?.stop()
+        lines = nil
+        linesPlace = nil
+    }
+
     func drawFiles() {
         guard isBeside == true else { return }
-        fileList.show(snapshot.files, selected: review.selectedPath)
+        fileList.show(snapshot.files, selected: chosenFile?.id)
     }
 
     var fileChoices: [PanelPicker.Choice] {
-        snapshot.files.map { file in
-            PanelPicker.Choice(title: file.path, isOn: file.path == review.selectedPath) { [weak self] in self?.pick(file) }
+        let chosen = chosenFile?.id
+        return snapshot.files.map { file in
+            PanelPicker.Choice(title: file.path, isOn: file.id == chosen) { [weak self] in self?.pick(file) }
         }
     }
 
     func pick(_ file: DiffFile) {
-        guard review.selectedPath != file.path else { return }
+        guard chosenFile?.id != file.id else { return }
         asked = nil
         review.selectedPath = file.path
+        section = snapshot.section(of: file)
         drawFiles()
         drawDiff()
     }
@@ -51,7 +97,7 @@ extension DiffReviewPane {
         return PathRules.current.isRelative(file.path) ? root.appending(path: file.path) : URL(filePath: file.path)
     }
 
-    var chosenFile: DiffFile? { snapshot.files.first { $0.path == review.selectedPath } }
+    var chosenFile: DiffFile? { snapshot.file(at: review.selectedPath, section: section) }
 
     func drawDiff(isNew: Bool = false) {
         guard let file = chosenFile else {
@@ -126,7 +172,13 @@ extension DiffReviewPane {
 
     private func showLines(_ file: DiffFile) {
         let lines = lines ?? makeLines()
-        lines.show(file, url: localFile(file), root: (shown?.root ?? workspace)?.standardizedFileURL.nativePath)
+        let section = snapshot.section(of: file), place = UnsavedReviewComments.Place(review, section: section)
+        if place != linesPlace {
+            keepUnsaved()
+            linesPlace = place
+        }
+        lines.show(file, section: section, url: localFile(file),
+                   root: (shown?.root ?? workspace)?.standardizedFileURL.nativePath, unsaved: unsaved.take(at: place))
         guard !showsLines else { return }
         showsLines = true
         diffSlot.child = lines.headed

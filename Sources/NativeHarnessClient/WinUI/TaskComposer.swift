@@ -146,6 +146,10 @@ final class TaskComposer {
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).diffComments = []
         }
+        attachments.removeReviewComment = { [weak self] id in
+            guard let self, let task = self.sessionID else { return }
+            self.model.composerDrafts.tasks.draft(for: task).diffComments.removeAll { $0.id == id }
+        }
         attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
         attachments.commandSearch.source = { [weak self] in self?.commandSource }
         attachments.commandSearch.prepare = { [weak self] in self?.prepareListedCommands() }

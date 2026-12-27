@@ -125,6 +125,110 @@ final class WindowsReviewTests: XCTestCase {
         }
     }
 
+    func testUnstagingACopyLeavesTheFileItCameFromAlone() async throws {
+        try git("config", "diff.renames", "copies")
+        try write("one\ntwo\n", to: "Sources/one.txt")
+        try FileManager.default.createDirectory(at: root.appending(path: "part b"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: root.appending(path: "글 하나.txt"), to: root.appending(path: "part b/copy.txt"))
+        try write("하나\n둘\n셋\n넷\n", to: "글 하나.txt")
+        try git("add", "--all")
+        let staged = try await read(.staged)
+        let copy = try XCTUnwrap(staged.snapshot.files.first { $0.path == "part b/copy.txt" })
+        XCTAssertEqual(copy.oldPath, "글 하나.txt")
+        XCTAssertTrue(copy.isCopy)
+        XCTAssertEqual(copy.status, L10n.string("Copied file state"))
+        XCTAssertEqual(staged.snapshot.files.filter(\.isCopy).count, 1)
+        try await service.mutate(.unstage, workspaceURL: root, expected: staged.snapshot)
+        let after = try await read(.staged)
+        XCTAssertTrue(after.snapshot.isEmpty)
+        let unstaged = try await read(.unstaged)
+        XCTAssertEqual(Set(unstaged.snapshot.files.map(\.path)), ["글 하나.txt", "Sources/one.txt", "part b/copy.txt"])
+    }
+
+    func testAnAnnouncedCopyIsDiscardedWithoutTheFileItCameFrom() async throws {
+        try git("config", "diff.renames", "copies")
+        try write("하나\n둘\n셋\n넷\n", to: "글 하나.txt")
+        try git("add", "--all")
+        try write("하나\n둘\n셋\n넷\n다섯\n", to: "글 하나.txt")
+        try write("하나\n둘\n셋\n넷\n", to: "copy.txt")
+        try git("add", "--intent-to-add", "copy.txt")
+        let seen = try await read(.unstaged)
+        let copies = DiffSnapshot(lines: seen.snapshot.files.filter(\.isCopy).flatMap(\.lines), isTruncated: false)
+        XCTAssertEqual(copies.files.map(\.path), ["copy.txt"])
+        try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "copy.txt").nativePath))
+        XCTAssertEqual(try text(of: "글 하나.txt"), "하나\n둘\n셋\n넷\n")
+    }
+
+    func testEachSectionOfOneFileCanBeChosen() {
+        func diff(_ name: String, _ words: String) -> String {
+            "diff --git a/\(name) b/\(name)\n--- a/\(name)\n+++ b/\(name)\n@@ -1 +1 @@\n-old\n+\(words)\n"
+        }
+        let before = UnifiedDiffParser().parse(diff("a.txt", "one") + diff("b.txt", "two") + diff("a.txt", "three"))
+        XCTAssertEqual(before.files.map { before.section(of: $0).index }, [0, 0, 1])
+        let later = before.section(of: before.files[2])
+        XCTAssertEqual(before.file(at: "a.txt", section: later), before.files[2])
+        XCTAssertEqual(before.file(at: "a.txt", section: nil), before.files[0])
+        XCTAssertEqual(before.file(at: "b.txt", section: later), before.files[1])
+        XCTAssertNil(before.file(at: nil, section: later))
+        let moved = UnifiedDiffParser().parse(diff("0.txt", "new") + diff("a.txt", "one") + diff("a.txt", "four"))
+        XCTAssertEqual(moved.file(at: "a.txt", section: later), moved.files[2])
+        let single = UnifiedDiffParser().parse(diff("a.txt", "one"))
+        XCTAssertEqual(single.file(at: "a.txt", section: later), single.files[0])
+    }
+
+    func testAnUnsavedCommentStaysAsLongAsItsFileIsListed() {
+        func snapshot(_ names: [String], isTruncated: Bool = false) -> DiffSnapshot {
+            UnifiedDiffParser().parse(names.map { "diff --git a/\($0) b/\($0)\n@@ -1 +1 @@\n-old\n+new\n" }.joined(),
+                                      isTruncated: isTruncated)
+        }
+        func place(_ path: String, _ review: DiffReviewPreferences, index: Int = 0) -> UnsavedReviewComments.Place {
+            .init(review, section: DiffFileSection(path: path, index: index))
+        }
+        let line = DiffComment.Anchor(side: .right, line: 1)
+        let comment = DiffComment(path: "a.txt", workspaceRoot: "C:\\work", start: line, end: line, diffHunk: nil, body: "쓰던 글")
+        let unstaged = DiffReviewPreferences(), staged = DiffReviewPreferences(scope: .staged)
+        var held = UnsavedReviewComments()
+        held.keep(comment, at: place("a.txt", unstaged))
+        held.drop(missingFrom: snapshot(["a.txt", "b.txt"]), of: unstaged)
+        held.drop(missingFrom: snapshot([]), of: staged)
+        held.drop(missingFrom: snapshot(["b.txt"], isTruncated: true), of: unstaged)
+        XCTAssertNil(held.take(at: place("a.txt", staged)))
+        XCTAssertNil(held.take(at: place("a.txt", unstaged, index: 1)))
+        XCTAssertEqual(held.take(at: place("a.txt", unstaged)), comment)
+        XCTAssertNil(held.take(at: place("a.txt", unstaged)))
+
+        held.keep(comment, at: place("a.txt", unstaged))
+        held.drop(missingFrom: snapshot([]), of: unstaged)
+        XCTAssertNil(held.take(at: place("a.txt", unstaged)))
+        held.keep(comment, at: place("a.txt", unstaged))
+        held.keep(nil, at: place("a.txt", unstaged))
+        XCTAssertNil(held.take(at: place("a.txt", unstaged)))
+        let turn = DiffReviewPreferences(scope: .lastTurn)
+        held.keep(comment, at: place("a.txt", turn))
+        held.drop(missingFrom: snapshot([]), of: turn)
+        XCTAssertEqual(held.take(at: place("a.txt", turn)), comment)
+    }
+
+    func testACopysHeaderNamesBothFiles() {
+        let files = UnifiedDiffParser().parse("""
+            diff --git a/orig.txt b/part b/copy.txt
+            similarity index 100%
+            copy from orig.txt
+            copy to part b/copy.txt
+            diff --git a/one.txt b/one.txt
+            --- a/one.txt
+            +++ b/one.txt
+            @@ -1 +1,2 @@
+             one
+            +copy from here
+
+            """).files
+        XCTAssertEqual(files.map(\.oldPath), ["orig.txt", "one.txt"])
+        XCTAssertEqual(files.map(\.newPath), ["part b/copy.txt", "one.txt"])
+        XCTAssertEqual(files.map(\.isCopy), [true, false])
+    }
+
     func testAConflictedFileDoesNotRenameTheFileBeforeIt() {
         let read = UnifiedDiffParser().parse("""
             diff --git a/a.bin b/a.bin
@@ -309,6 +413,19 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(seen.snapshot.lines.last?.text.count, 100)
     }
 
+    func testAChangeThatIsCutSaysThereIsMore() async throws {
+        let line = String(repeating: "x", count: 99) + "\n"
+        try write(String(repeating: line, count: 200_000), to: "Sources/one.txt")
+        try write("new\n", to: "new.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertTrue(seen.snapshot.isTruncated)
+        XCTAssertEqual(seen.snapshot.files.map(\.path), ["Sources/one.txt"])
+        let counts = L10n.format("%d file · +%d −%d", 1, seen.snapshot.additionCount, seen.snapshot.deletionCount)
+        XCTAssertEqual(seen.snapshot.countsTitle, L10n.format("%@ or more", counts))
+        let summary = try await service.changeSummary(workspaceURL: root)
+        XCTAssertEqual([summary.changedFiles, summary.additions, summary.untrackedFiles], [1, 200_000, 1])
+    }
+
     func testNewFilesBesideALargeChangeAreCutAtAWholeLine() async throws {
         let line = String(repeating: "가", count: 33) + "\n"
         try write(String(repeating: line, count: 12_000), to: "글 하나.txt")
@@ -330,6 +447,19 @@ final class WindowsReviewTests: XCTestCase {
         let seen = try await read(.unstaged)
         XCTAssertTrue(seen.snapshot.isTruncated)
         XCTAssertEqual(seen.snapshot.files.map(\.path), ["글 하나.txt"])
+    }
+
+    func testARepositoryInsideIsNotCountedAsANewFile() async throws {
+        try FileManager.default.createDirectory(at: root.appending(path: "inner"), withIntermediateDirectories: true)
+        try git("init", "-q", "inner")
+        try write("mine\n", to: "inner/file.txt")
+        let empty = try await service.changeSummary(workspaceURL: root)
+        XCTAssertTrue(empty.isEmpty)
+        try write("new\n", to: "new.txt")
+        let one = try await service.changeSummary(workspaceURL: root)
+        XCTAssertEqual(one.untrackedFiles, 1)
+        let seen = try await read(.unstaged)
+        XCTAssertEqual(seen.snapshot.files.map(\.path), ["new.txt"])
     }
 
     func testReadingTheChangesLeavesTheIndexAlone() async throws {
@@ -430,6 +560,21 @@ final class WindowsReviewTests: XCTestCase {
         func fileText(workspaceURL: URL, revision: String, path: String) async throws -> String? { nil }
         func workingText(_ url: URL) async throws -> String? { nil }
         func mutate(_ action: GitMutation, workspaceURL: URL, expected: DiffSnapshot) async throws {}
+    }
+
+    func testTheOnlyRepositoryAmongTheFoldersIsReviewed() async throws {
+        let plain = root.deletingLastPathComponent().appending(path: "yardlet-plain-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: plain) }
+        try write("one\ntwo\n", to: "Sources/one.txt")
+        let found = try await service.repositories(containing: [plain, root])
+        XCTAssertEqual(found.count, 1)
+        var review = DiffReviewPreferences()
+        let repository = review.resolveRepository(among: found, workspaceURL: plain)
+        XCTAssertEqual(repository, found.first)
+        let read = try await DiffReviewReading.read(review, in: repository, using: service)
+        XCTAssertEqual(read.snapshot.files.map(\.path), ["Sources/one.txt"])
+        XCTAssertEqual(review.resolveRepository(among: [], workspaceURL: plain), plain)
     }
 
     func testCommitsAndTheBranch() async throws {

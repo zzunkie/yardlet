@@ -219,7 +219,7 @@ struct GitReviewScopeTests {
         #expect(review.repositoryPath == nil)
 
         review.repositoryPath = found[1].path(percentEncoded: false)
-        #expect(review.resolveRepository(among: [found[1]], workspaceURL: workspace) == workspace)
+        #expect(review.resolveRepository(among: [found[1]], workspaceURL: workspace) == found[1])
         #expect(review.repositoryPath == nil)
         #expect(review.resolveRepository(among: [], workspaceURL: workspace) == workspace)
     }

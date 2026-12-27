@@ -35,6 +35,7 @@ final class ReviewCommentCard {
         draw()
     }
 
+    var typed: String { isNew ? written : "" }
     var isTyping: Bool { editor.focusState != .unfocused }
 
     func show(_ next: String) {
@@ -65,6 +66,7 @@ final class ReviewCommentCard {
         editor.fontSize = ConversationStyle.calloutSize
         ComposerParts.styleBare(editor)
         editor.minHeight = 20
+        if isNew { editor.text = text }
         editor.placeholderText = L10n.string("Add a comment…")
         try? AutomationProperties.setName(editor, title)
         editor.textChanged.addHandler { [weak self] _, _ in self?.drawAccept() }

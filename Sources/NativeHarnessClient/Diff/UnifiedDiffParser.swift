@@ -24,10 +24,12 @@ struct DiffFile: Codable, Hashable, Identifiable, Sendable {
     var isBinary: Bool { lines.contains { $0.text.hasPrefix("Binary files ") || $0.text == "GIT binary patch" } }
     var isConflicted: Bool { lines.first.map { UnifiedDiffParser.conflictedPath($0.text) != nil } ?? false }
     var isUnreadable: Bool { lines.prefix(3).contains { $0.kind == .metadata && $0.text == UnifiedDiffParser.unreadableMark } }
+    var isCopy: Bool { lines.prefix { $0.kind != .hunkHeader }.contains { $0.kind == .metadata && $0.text.hasPrefix("copy from ") } }
     var status: String {
         if isConflicted { return L10n.string("Merge conflict") }
         if oldPath == nil { return L10n.string("Added") }
         if newPath == nil { return L10n.string("Deleted") }
+        if isCopy { return L10n.string("Copied file state") }
         if oldPath != newPath { return L10n.string("Renamed") }
         return L10n.string("Modified")
     }
@@ -50,6 +52,23 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
     var text: String { lines.map(\.text).joined(separator: "\n") }
+}
+
+struct DiffFileSection: Hashable, Sendable {
+    let path: String
+    let index: Int
+}
+
+extension DiffSnapshot {
+    func section(of file: DiffFile) -> DiffFileSection {
+        DiffFileSection(path: file.path, index: files.count { $0.path == file.path && $0.id < file.id })
+    }
+
+    func file(at path: String?, section: DiffFileSection?) -> DiffFile? {
+        let sections = files.filter { $0.path == path }
+        guard let section, section.path == path, sections.indices.contains(section.index) else { return sections.first }
+        return sections[section.index]
+    }
 }
 
 struct UnifiedDiffParser: Sendable {
@@ -125,6 +144,8 @@ struct UnifiedDiffParser: Sendable {
                 if line.text.hasPrefix("deleted file mode ") { newPath = nil }
                 if line.text.hasPrefix("rename from ") { oldPath = unquote(String(line.text.dropFirst(12))) }
                 if line.text.hasPrefix("rename to ") { newPath = unquote(String(line.text.dropFirst(10))) }
+                if line.text.hasPrefix("copy from ") { oldPath = unquote(String(line.text.dropFirst(10))) }
+                if line.text.hasPrefix("copy to ") { newPath = unquote(String(line.text.dropFirst(8))) }
             }
             return DiffFile(id: start, oldPath: oldPath, newPath: newPath, lines: block)
         }

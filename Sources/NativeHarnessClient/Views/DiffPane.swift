@@ -24,6 +24,7 @@ struct DiffPane: View {
     @State private var isLoading = false
     @State private var reloadTask: Task<Void, Never>?
     @State private var requestID = UUID()
+    @State private var section: DiffFileSection?
     @State private var shownScope: GitDiffScope?
     @State private var loadedRepository: URL?
     @State private var loadedRoot: URL?
@@ -194,7 +195,12 @@ struct DiffPane: View {
     }
 
     private var selectedFile: DiffFile? {
-        snapshot.files.first { $0.path == review.selectedPath } ?? snapshot.files.first
+        snapshot.file(at: review.selectedPath, section: section) ?? snapshot.files.first
+    }
+
+    private func select(_ file: DiffFile) {
+        review.selectedPath = file.path
+        section = snapshot.section(of: file)
     }
 
     private var diffContent: some View {
@@ -203,10 +209,11 @@ struct DiffPane: View {
                 if proxy.size.width < 620 {
                     HStack(spacing: ParitySpace.s8) {
                         Picker(L10n.string("Changed file"), selection: Binding(
-                            get: { selectedFile?.path ?? "" }, set: { review.selectedPath = $0 }
+                            get: { selectedFile?.id ?? 0 },
+                            set: { id in if let file = snapshot.files.first(where: { $0.id == id }) { select(file) } }
                         )) {
                             ForEach(snapshot.files) { file in
-                                Text(file.path).tag(file.path)
+                                Text(file.path).tag(file.id)
                             }
                         }
                         .labelsHidden().pickerStyle(.menu)
@@ -238,7 +245,7 @@ struct DiffPane: View {
                             fileTasks: fileTasks,
                             fileURL: localURL(of: file)
                         )
-                        .id(file.path)
+                        .id(snapshot.section(of: file))
                     }
                 }
                 if snapshot.isTruncated {
@@ -279,7 +286,7 @@ struct DiffPane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 3) {
                 ForEach(snapshot.files) { file in
-                    Button { review.selectedPath = file.path } label: {
+                    Button { select(file) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(file.path).font(.callout.weight(.medium))
                                 .lineLimit(2).truncationMode(.middle)

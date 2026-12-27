@@ -103,6 +103,7 @@ final class TaskSidePanel {
     var attachElement: @MainActor (UUID, BrowserComment) -> Void = { _, _ in }
     var taskTitle: @MainActor (UUID) -> String = { _ in "" }
     var lastTurn: @MainActor (UUID) -> ReviewLastTurn = { _ in .notOffered }
+    var reviewChanged: @MainActor (UUID) -> Void = { _ in }
     var reviewNotes: @MainActor (UUID) -> DiffLinesView.Notes? = { _ in nil }
     var fileTasks: @MainActor (UUID) -> FileTaskServices? = { _ in nil }
     var codexChanges: @MainActor (UUID) -> (@MainActor () -> [CodexChangeHandoff])? = { _ in nil }
@@ -963,7 +964,8 @@ final class TaskSidePanel {
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
-                                      openPage: pageOpener, fileTasks: fileTasks(id), codexChanges: codexChanges(id))
+                                      openPage: pageOpener, changed: { [reviewChanged] in reviewChanged(id) },
+                                      fileTasks: fileTasks(id), codexChanges: codexChanges(id))
     }
 
     private var hostFileOpener: (@MainActor (WorkspaceFileLocation) -> Void)? {

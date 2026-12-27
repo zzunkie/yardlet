@@ -61,7 +61,8 @@ actor GitDiffService {
         let diff: Output
         var unreadable: [String] = []
         if target == .unstaged {
-            (diff, unreadable) = try await workingDiff(Self.plainDiff, of: comparison, in: root, deadline: deadline)
+            (diff, unreadable) = try await workingDiff(Self.plainDiff, of: comparison, in: root, deadline: deadline,
+                                                       stopsWhenFull: true)
         } else {
             diff = try await read(workspaceURL: root, arguments: Self.plainDiff + comparison, deadline: deadline,
                                   keepsLines: true, stopsWhenFull: true)
@@ -123,14 +124,15 @@ actor GitDiffService {
     }
 
     private func workingDiff(_ command: [String], of comparison: [String], in root: URL,
-                             deadline: ContinuousClock.Instant) async throws -> (Output, unreadable: [String]) {
+                             deadline: ContinuousClock.Instant,
+                             stopsWhenFull: Bool = false) async throws -> (Output, unreadable: [String]) {
         try await leavingOutUnreadable(in: root, among: {
             let names = Self.withoutRefresh + ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z"]
             let named = try await read(workspaceURL: root, arguments: names + comparison + ["--"], deadline: deadline)
             return named.status == 0 ? named.text.split(separator: "\0").map(String.init) : []
         }, read: { left in
             try await read(workspaceURL: root, arguments: command + comparison + ["--"], deadline: deadline,
-                           leavingOut: left, keepsLines: true)
+                           leavingOut: left, keepsLines: true, stopsWhenFull: stopsWhenFull)
         })
     }
 
@@ -335,7 +337,7 @@ actor GitDiffService {
         let deadline = ContinuousClock.now + max(processTimeout, Self.changeTimeout)
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         var taken = Self.spellings(of: expected.files.filter(\.isConflicted).map(\.path))
-        let paths = expected.changeableFiles.flatMap { [$0.oldPath, $0.newPath].compactMap { $0 } }
+        let paths = expected.changeableFiles.flatMap { [$0.isCopy ? nil : $0.oldPath, $0.newPath].compactMap { $0 } }
             .filter { taken.insert(Array($0.utf8)).inserted }.sorted()
         guard !paths.isEmpty else { throw GitDiffServiceError.changedSinceReview }
         for path in paths {
@@ -426,7 +428,7 @@ actor GitDiffService {
     }
 
     private static func pathNowAFolder(_ file: DiffFile, in root: URL) -> String? {
-        guard let path = file.oldPath, path != file.newPath else { return nil }
+        guard !file.isCopy, let path = file.oldPath, path != file.newPath else { return nil }
         let place = root.appending(path: path).nativePath
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: place, isDirectory: &isFolder), isFolder.boolValue,
@@ -499,7 +501,7 @@ actor GitDiffService {
         let listing = try await read(workspaceURL: root, arguments: ["ls-files", "--others", "--exclude-standard", "-z"],
                                      deadline: deadline)
         try check(listing, allowed: [0])
-        summary.untrackedFiles = listing.text.split(separator: "\0").count
+        summary.untrackedFiles = listing.text.split(separator: "\0").count { !$0.hasSuffix("/") }
         return summary
     }
 

@@ -44,7 +44,7 @@ struct DiffReviewPreferences: Codable, Equatable {
     mutating func resolveRepository(among repositories: [URL], workspaceURL: URL) -> URL {
         guard repositories.count > 1 else {
             repositoryPath = nil
-            return workspaceURL
+            return repositories.first ?? workspaceURL
         }
         if let match = repositories.first(where: { $0.path(percentEncoded: false) == repositoryPath }) {
             return match

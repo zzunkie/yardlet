@@ -996,6 +996,7 @@
 "Added" = "追加";
 "Deleted" = "削除";
 "Renamed" = "名前変更";
+"Copied file state" = "コピー";
 "Modified" = "変更";
 "Old" = "変更前";
 "New" = "変更後";
@@ -2525,6 +2526,7 @@
 "Turn off auto-merge for #%@?" = "#%@ の自動マージをオフにしますか？";
 "Turn on auto-merge" = "自動マージをオンにする";
 "Turn off auto-merge" = "自動マージをオフにする";
+"This pull request changed after you were asked, so nothing was merged. Review it and try again." = "確認中にプルリクエストが変更されたため、マージしませんでした。もう一度確認してからやり直してください。";
 "When this pull request's checks fail, send the task a message to fix them?" = "このプルリクエストのチェックが失敗したとき、修正を依頼するメッセージをタスクに送信しますか？";
 "Turn on auto-fix" = "自動修正をオンにする";
 "Not now" = "今はしない";

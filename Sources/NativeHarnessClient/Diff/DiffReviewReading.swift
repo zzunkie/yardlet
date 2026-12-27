@@ -63,6 +63,7 @@ struct DiffReviewReading: Equatable, Sendable {
 extension DiffSnapshot {
     var countsTitle: String {
         guard !isEmpty else { return L10n.string("No changes") }
-        return L10n.format(fileCount == 1 ? "%d file · +%d −%d" : "%d files · +%d −%d", fileCount, additionCount, deletionCount)
+        let counts = L10n.format(fileCount == 1 ? "%d file · +%d −%d" : "%d files · +%d −%d", fileCount, additionCount, deletionCount)
+        return isTruncated ? L10n.format("%@ or more", counts) : counts
     }
 }

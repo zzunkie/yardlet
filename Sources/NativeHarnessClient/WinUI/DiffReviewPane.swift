@@ -19,6 +19,7 @@ final class DiffReviewPane {
         var openHostFile: (@MainActor (WorkspaceFileLocation) -> Void)?
         var notes: DiffLinesView.Notes?
         var openPage: (@MainActor (URL) -> Void)?
+        var changed: @MainActor () -> Void = {}
         var fileTasks: FileTaskServices?
         var codexChanges: (@MainActor () -> [CodexChangeHandoff])?
     }
@@ -75,6 +76,9 @@ final class DiffReviewPane {
     var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }
     var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     var shown: Shown?
+    var section: DiffFileSection?
+    var linesPlace: UnsavedReviewComments.Place?
+    var unsaved = UnsavedReviewComments()
     private var repositories: [URL] = []
     private var commits: [GitCommitSummary] = []
     var workspace: URL?
@@ -124,6 +128,8 @@ final class DiffReviewPane {
     }
 
     func forgetLines() {
+        keepUnsaved()
+        linesPlace = nil
         lines?.stop()
         lines = nil
         leaveMarkdown()
@@ -474,6 +480,7 @@ final class DiffReviewPane {
 
     private func choose(_ path: String) {
         review.selectedPath = path
+        section = nil
         guard snapshot.files.contains(where: { $0.path == path }) else { return }
         drawFiles()
         drawDiff()
@@ -507,6 +514,7 @@ final class DiffReviewPane {
             }
             log.write("review: \(action) \(words.map { QAEventLog.masked($0) } ?? "done")")
             isMutating = false
+            context.changed()
             guard !isStopped else { return }
             let isSameRepository = review.repositoryPath == repository
             if let words {
@@ -586,6 +594,9 @@ final class DiffReviewPane {
         log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
         drawBar()
         guard !snapshot.isEmpty else {
+            fileTasks.show(nil)
+            forgetLines()
+            dropCommentsOnMissingFiles()
             showMessage(SidePanelParts.emptyState(title: read.emptyTitle ?? shown.scope.emptyTitle, detail: nil, glyph: nil))
             return
         }
@@ -598,5 +609,6 @@ final class DiffReviewPane {
         }
         drawFiles()
         drawDiff(isNew: isNew)
+        dropCommentsOnMissingFiles()
     }
 }
