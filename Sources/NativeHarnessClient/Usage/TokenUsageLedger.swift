@@ -28,14 +28,16 @@ actor TokenUsageLedger {
 
         var all: [URL] { claude + codex + antigravity + openCode + grok }
 
+        static func name(of path: String) -> String { URL(filePath: path).path }
+
         func source(of path: String) -> (path: String, harness: HarnessKind)? {
             for folder in openCode {
                 let name = PathRules.current.relativePath(of: path, in: folder.path(percentEncoded: false))
                 if name == OpenCodeUsageReader.databaseName || name == OpenCodeUsageReader.databaseName + "-wal" {
-                    return (folder.appending(path: OpenCodeUsageReader.databaseName).path(percentEncoded: false), .openCode)
+                    return (folder.appending(path: OpenCodeUsageReader.databaseName).path, .openCode)
                 }
             }
-            return harness(of: path).map { (path, $0) }
+            return harness(of: path).map { (Self.name(of: path), $0) }
         }
 
         func antigravityConversation(of path: String) -> String? {
@@ -88,10 +90,12 @@ actor TokenUsageLedger {
     private var pendingPaths: Set<String> = []
     private var needsFullScan = false
     private var isReading = false
-    private let calendar: Calendar
+    private let setCalendar: Calendar?
+    private var calendar: Calendar { setCalendar ?? .current }
     private let now: @Sendable () -> Date
     private var store: TokenUsageStore?
     private var files: [String: TokenUsageStore.FileState] = [:]
+    private var rollouts: [String: TokenUsageStore.FileState] = [:]
     private var seen: [Int64: Int64] = [:]
     private var publish: (@Sendable (TokenUsageSummary, UInt64) -> Void)?
     private var lastPublished: TokenUsageSummary?
@@ -100,12 +104,12 @@ actor TokenUsageLedger {
     private(set) var bytesRead: UInt64 = 0
     private(set) var databaseReads = 0
 
-    init(directory: URL, roots: Roots, calendar: Calendar = .current, now: @escaping @Sendable () -> Date = { Date() },
+    init(directory: URL, roots: Roots, calendar: Calendar? = nil, now: @escaping @Sendable () -> Date = { Date() },
          resolve: @escaping Resolve = { _ in Attribution() }) {
         self.directory = directory
         self.roots = roots
         self.resolve = resolve
-        self.calendar = calendar
+        setCalendar = calendar
         self.now = now
     }
 
@@ -137,6 +141,17 @@ actor TokenUsageLedger {
     private func open() throws {
         let store = try TokenUsageStore(url: databaseURL)
         files = try store.fileStates()
+        let renamed = files.filter { Roots.name(of: $0.key) != $0.key }
+        if !renamed.isEmpty {
+            for (path, state) in renamed {
+                files[path] = nil
+                let name = Roots.name(of: path)
+                if files[name].map({ $0.offset < state.offset }) ?? true { files[name] = state }
+            }
+            try store.replaceFiles(with: files)
+        }
+        rollouts = [:]
+        keepRollouts(files)
         seen = try store.seen(since: day(daysBefore: Self.seenDays))
         self.store = store
     }
@@ -148,7 +163,22 @@ actor TokenUsageLedger {
         summarized = nil
         publishedRevision = 0
         files = [:]
+        rollouts = [:]
         seen = [:]
+    }
+
+    func follow(_ roots: Roots) async {
+        guard roots != self.roots else { return }
+        self.roots = roots
+        await scanAll()
+    }
+
+    private func keepRollouts(_ states: [String: TokenUsageStore.FileState]) {
+        for (path, state) in states {
+            let name = (path as NSString).lastPathComponent
+            guard name.hasPrefix("rollout-"), state.offset > rollouts[name]?.offset ?? 0 else { continue }
+            rollouts[name] = state
+        }
     }
 
     func scanAll() async {
@@ -226,7 +256,7 @@ actor TokenUsageLedger {
                 found.append((url, harness, modified))
             }
         }
-        let ordered = found.sorted { $0.modified < $1.modified }.map { ($0.url.path, $0.harness) }
+        let ordered = found.sorted { $0.modified < $1.modified }.map { (Roots.name(of: $0.url.path), $0.harness) }
         return stride(from: 0, to: ordered.count, by: 200).map { Array(ordered[$0..<min($0 + 200, ordered.count)]) }
     }
 
@@ -266,6 +296,7 @@ actor TokenUsageLedger {
             try store.apply(rows: Array(batch.rows.values), scheduleRows: Array(batch.scheduleRows.values),
                             seen: batch.seen, files: batch.files)
             files.merge(batch.files) { $1 }
+            keepRollouts(batch.files)
         } catch {
             seen = (try? store.seen(since: day(daysBefore: Self.seenDays))) ?? seen
             return false
@@ -291,6 +322,11 @@ actor TokenUsageLedger {
         var state = files[path] ?? TokenUsageStore.FileState(inode: inode, offset: 0, carry: nil)
         if state.inode != inode || size < state.offset {
             state = TokenUsageStore.FileState(inode: inode, offset: 0, carry: nil)
+        }
+        if harness == .codex, state.offset == 0, let copied = rollouts[(path as NSString).lastPathComponent],
+           copied.offset <= size {
+            state = TokenUsageStore.FileState(inode: inode, offset: copied.offset, carry: copied.carry)
+            if size == state.offset { batch.files[path] = state }
         }
         guard size > state.offset, let handle = FileHandle(forReadingAtPath: path) else { return }
         defer { try? handle.close() }

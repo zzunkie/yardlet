@@ -64,7 +64,8 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE)
     private static let handleLimit = Int(MAXIMUM_WAIT_OBJECTS)
     private let stopEvent: HANDLE
-    private let folders: [Folder]
+    private var folders: [Folder]
+    private var missing: [URL] = []
     private let latency: TimeInterval
     private let recheck: TimeInterval
     private let onChange: Change
@@ -72,6 +73,7 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     private static let heldFor: TimeInterval = 2 * 86_400
 
     private final class Folder {
+        let url: URL
         let path: String
         let handle: HANDLE
         let event: HANDLE
@@ -80,7 +82,10 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         let request = UnsafeMutablePointer<OVERLAPPED>.allocate(capacity: 1)
         var isReading = false
 
+        var isThere: Bool { path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) != INVALID_FILE_ATTRIBUTES } }
+
         init?(_ url: URL) {
+            self.url = url
             path = ExecutableLookup.current.nativePath(url)
             let opened = path.withCString(encodedAs: UTF16.self) {
                 CreateFileW($0, DWORD(FILE_LIST_DIRECTORY), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
@@ -138,14 +143,14 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     }
 
     init?(roots: [URL], latency: TimeInterval = 2, recheck: TimeInterval = 60, onChange: @escaping Change) {
-        let folders = roots.compactMap(Folder.init).prefix(Self.handleLimit - 1)
-        guard !folders.isEmpty, let stopEvent = CreateEventW(nil, true, false, nil) else { return nil }
-        self.folders = Array(folders)
+        guard !roots.isEmpty, let stopEvent = CreateEventW(nil, true, false, nil) else { return nil }
+        folders = []
         self.stopEvent = stopEvent
         self.latency = latency
         self.recheck = recheck
         self.onChange = onChange
-        folders.forEach { $0.read() }
+        missing = Array(roots.prefix(Self.handleLimit - 1))
+        _ = openMissing()
         let thread = Thread { [self] in run() }
         thread.name = "Yardlet.WindowsFolderWatcher"
         thread.qualityOfService = .utility
@@ -166,7 +171,12 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         var batch = FolderChangeBatch(latency: latency, recheck: recheck, now: Date())
         while true {
             let now = Date()
-            if batch.takesCheck(at: now) { batch.addGrown(grownFiles(), at: now) }
+            if batch.takesCheck(at: now) {
+                batch.addGrown(grownFiles(), at: now)
+                let made = openMissing()
+                order += made
+                if !made.isEmpty { batch.add([], isComplete: false, at: now) }
+            }
             if let (paths, needsRescan) = batch.take(at: now) { onChange(paths, needsRescan) }
             let watched = order.filter(\.isReading)
             let handles: [HANDLE?] = [stopEvent] + watched.map(\.event)
@@ -182,8 +192,25 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
             folder.read()
             batch.add(names.map { folder.path + "\\" + $0 }, isComplete: isComplete, at: Date())
             order.removeAll { $0 === folder }
-            order.append(folder)
+            if folder.isReading || folder.isThere {
+                order.append(folder)
+            } else {
+                folders.removeAll { $0 === folder }
+                missing.append(folder.url)
+            }
         }
+    }
+
+    private func openMissing() -> [Folder] {
+        var made: [Folder] = []
+        missing.removeAll { url in
+            guard let folder = Folder(url) else { return false }
+            folder.read()
+            made.append(folder)
+            return true
+        }
+        folders += made
+        return made
     }
 
     private func grownFiles() -> [String] {

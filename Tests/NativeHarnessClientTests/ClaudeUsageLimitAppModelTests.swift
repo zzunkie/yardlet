@@ -458,6 +458,23 @@ import XCTest
         }
     }
 
+    func testALimitWithoutAnotherAccountToMoveToLeavesTheResetToThePerson() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        fixture.defaults.set(false, forKey: UsageLimitAutoContinuePreference.key)
+        read(fixture.first, used: 0.5, in: model)
+        read(fixture.next, used: 0.2, in: model)
+        model.connections.setInAutomaticAssignment(false, for: model.accountChoice(harness: .claudeCode, connection: fixture.next))
+        model.startAccountMoves()
+        let task = try await limitedTask(in: fixture, resetsAt: Date().addingTimeInterval(20 * 60))
+        let card = try await waitForLimitCard(in: model, task: task)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(model.usageLimitAutoContinue[task.id])
+        XCTAssertNil(model.accountSwitchesAfterTurn[task.id])
+        XCTAssertEqual(model.store.sessions.first?.connection, fixture.first)
+        XCTAssertEqual(model.transcriptBySessionID[task.id]?.last?.id, card)
+    }
+
     func testAnExhaustedQueueUsesAnEligibleSharedAccount() async throws {
         let fixture = try makeFixture()
         let model = fixture.model

@@ -29,6 +29,8 @@ final class TokenUsageCenter {
     @ObservationIgnored private var lastLedgerRevision: UInt64 = 0
     @ObservationIgnored private var ledgerSummaryMatches = false
     @ObservationIgnored var releaseSummaryOffMain: @Sendable (@escaping @Sendable () -> Void) -> Void = TokenUsageCenter.defaultReleaseOffMain
+    @ObservationIgnored private var roots = TokenUsageLedger.Roots()
+    @ObservationIgnored private var timeZoneObserver: (any NSObjectProtocol)?
     @ObservationIgnored let directory: URL
 
     nonisolated static func defaultReleaseOffMain(_ work: @escaping @Sendable () -> Void) {
@@ -56,7 +58,10 @@ final class TokenUsageCenter {
 
     func setEnabled(_ isOn: Bool, roots: TokenUsageLedger.Roots,
                     resolve: @escaping TokenUsageLedger.Resolve = { _ in TokenUsageLedger.Attribution() }) {
-        guard isOn != isEnabled else { return }
+        guard isOn != isEnabled else {
+            if isOn { follow(roots) }
+            return
+        }
         isEnabled = isOn
         if isOn {
             start(roots: roots, resolve: resolve)
@@ -122,6 +127,22 @@ final class TokenUsageCenter {
         Task { await ledger.scheduledTurnsChanged() }
     }
 
+    private func follow(_ roots: TokenUsageLedger.Roots) {
+        guard let ledger, roots != self.roots else { return }
+        startWatching(roots, for: ledger)
+        Task(priority: .utility) { await ledger.follow(roots) }
+    }
+
+    private func startWatching(_ roots: TokenUsageLedger.Roots, for ledger: TokenUsageLedger) {
+        self.roots = roots
+        watcher?.stop()
+        watcher = watch?(roots.all) { paths, rescan in
+            Task {
+                if rescan { await ledger.scanAll() } else { await ledger.changed(paths) }
+            }
+        }
+    }
+
     private func start(roots: TokenUsageLedger.Roots, resolve: @escaping TokenUsageLedger.Resolve) {
         let ledger = TokenUsageLedger(directory: directory, roots: roots, resolve: resolve)
         self.ledger = ledger
@@ -139,11 +160,21 @@ final class TokenUsageCenter {
                 }
             })
         }
-        watcher = watch?(roots.all) { paths, rescan in
-            Task {
-                if rescan { await ledger.scanAll() } else { await ledger.changed(paths) }
+        startWatching(roots, for: ledger)
+        followDays()
+        timeZoneObserver = NotificationCenter.default.addObserver(
+            forName: .NSSystemTimeZoneDidChange, object: nil, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let ledger = self.ledger else { return }
+                self.followDays()
+                await ledger.republish()
             }
         }
+    }
+
+    private func followDays() {
+        midnight?.cancel()
         midnight = Task { [weak self] in
             while !Task.isCancelled {
                 let calendar = Calendar.current
@@ -160,6 +191,8 @@ final class TokenUsageCenter {
         watcher = nil
         midnight?.cancel()
         midnight = nil
+        if let timeZoneObserver { NotificationCenter.default.removeObserver(timeZoneObserver) }
+        timeZoneObserver = nil
         if let ledger { Task { await ledger.stop() } }
         ledger = nil
         lastLedgerRevision = 0

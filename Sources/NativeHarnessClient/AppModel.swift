@@ -2466,7 +2466,10 @@ final class AppModel {
               let handle = handlesBySessionID[session.id] else { return }
         continuations.personActed(on: session.id)
         let isRunning = current.status == .running || current.status == .waitingForApproval
-        if isRunning { continuations.stoppedByPerson.insert(session.id) }
+        if isRunning {
+            continuations.stoppedByPerson.insert(session.id)
+            continuations.cancelUsageLimitAutoContinue(for: session.id)
+        }
         pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
         let pausesQueue = isRunning && followUps.pause(session.id)
         if isRunning { await withdrawSentFollowUps(in: current) }

@@ -277,7 +277,7 @@ final class TaskContinuationCoordinator {
     }
 
     func armAtUsageLimit(_ limit: HarnessRateLimit, for id: UUID) {
-        guard let model, let resetsAt = limit.resetsAt, resetsAt > Date(),
+        guard let model, let resetsAt = limit.resetsAt, resetsAt > Date(), !stoppedByPerson.contains(id),
               usageLimitAutoContinue[id]?.waits(for: resetsAt) != true,
               let session = model.store.sessions.first(where: { $0.id == id }),
               session.harness == .claudeCode else { return }

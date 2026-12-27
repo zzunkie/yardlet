@@ -498,7 +498,7 @@ final class NewTaskPane {
         let limit = draft.planLimit(in: connections)
         let other = harness.flatMap { harness in limit.flatMap { connections.alternative(to: $0, for: harness) } }
         return Controls(harnesses: harnesses, harness: harness, options: optionsNow(),
-                        accounts: choices.map { "\($0.title) \($0.canSelect)" },
+                        accounts: choices.map { "\($0.composerTitle) \($0.canSelect)" },
                         account: harness.flatMap { connections.selection[$0] },
                         needsSignIn: harness.map { harness in
                             runtimeURL != nil && !connections.startsNewTasksAutomatically(for: harness)

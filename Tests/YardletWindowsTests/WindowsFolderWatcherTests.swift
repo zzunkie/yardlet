@@ -23,7 +23,26 @@ final class WindowsFolderWatcherTests: XCTestCase {
         try Data("one\n".utf8).write(to: file)
         try await waitUntil { changes.paths.contains(self.native(file)) }
         XCTAssertFalse(changes.needsRescan)
-        XCTAssertNil(WindowsFolderWatcher(roots: [root.appending(path: "missing")]) { _, _ in })
+        XCTAssertNil(WindowsFolderWatcher(roots: []) { _, _ in })
+    }
+
+    func testAFolderMadeLaterOrMadeAgainIsWatched() async throws {
+        let later = root.appending(path: "later"), changes = Changes()
+        let watcher = try XCTUnwrap(WindowsFolderWatcher(roots: [later], latency: 0.1, recheck: 0.2) {
+            changes.add($0, rescan: $1)
+        })
+        defer { watcher.stop() }
+        for name in ["one.jsonl", "two.jsonl"] {
+            try FileManager.default.createDirectory(at: later, withIntermediateDirectories: true)
+            try await waitUntil { changes.needsRescan }
+            changes.clear()
+            let file = later.appending(path: name)
+            try Data("one\n".utf8).write(to: file)
+            try await waitUntil { changes.paths.contains(self.native(file)) }
+            try FileManager.default.removeItem(at: later)
+            try await Task.sleep(for: .milliseconds(500))
+            changes.clear()
+        }
     }
 
     func testReportsAFileThatAnotherProgramKeepsOpen() async throws {
@@ -116,5 +135,7 @@ final class WindowsFolderWatcherTests: XCTestCase {
                 rescans = rescans || rescan
             }
         }
+
+        func clear() { lock.withLock { (all, rescans) = ([], false) } }
     }
 }

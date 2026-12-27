@@ -358,14 +358,10 @@ final class SignInRow {
     }
 
     private func read(_ harness: HarnessKind) -> Reading {
-        guard let taskID else {
-            let account = signIn.newTaskAccount(harness)
-            return Reading(account: account, phase: signIn.phase(account), isNeeded: signIn.needsSignIn(harness))
-        }
-        let account = signIn.account(ofTask: taskID) ?? signIn.newTaskAccount(harness)
-        let state = account.snapshot?.state
+        let account = taskID.flatMap { signIn.account(ofTask: $0) } ?? signIn.newTaskAccount(harness)
         var phase = signIn.phase(account)
-        if phase == .signedIn, state == .signedOut { phase = nil }
+        if phase == .signedIn, account.snapshot?.state == .signedOut { phase = nil }
+        guard let taskID else { return Reading(account: account, phase: phase, isNeeded: signIn.needsSignIn(harness)) }
         return Reading(account: account, phase: phase, isNeeded: signIn.needsSignIn(task: taskID),
                        other: signIn.otherAccount(forTask: taskID))
     }

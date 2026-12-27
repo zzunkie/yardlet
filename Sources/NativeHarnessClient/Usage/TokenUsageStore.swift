@@ -88,6 +88,37 @@ final class TokenUsageStore {
         return rows
     }
 
+    func replaceFiles(with files: [String: FileState]) throws {
+        try execute("BEGIN")
+        do {
+            try execute("DELETE FROM files")
+            try write(files)
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    private func write(_ files: [String: FileState]) throws {
+        try prepared("INSERT OR REPLACE INTO files VALUES(?, ?, ?, ?)") { statement in
+            for (path, state) in files {
+                sqlite3_reset(statement)
+                sqlite3_bind_text(statement, 1, path, -1, Self.transient)
+                sqlite3_bind_int64(statement, 2, Int64(bitPattern: state.inode))
+                sqlite3_bind_int64(statement, 3, Int64(bitPattern: state.offset))
+                if let carry = state.carry {
+                    _ = carry.withUnsafeBytes { buffer in
+                        sqlite3_bind_blob(statement, 4, buffer.baseAddress, Int32(buffer.count), Self.transient)
+                    }
+                } else {
+                    sqlite3_bind_null(statement, 4)
+                }
+                try step(statement)
+            }
+        }
+    }
+
     func apply(rows: [Row], scheduleRows: [ScheduleRow], seen: [(hash: Int64, output: Int64, day: Int)],
                files: [String: FileState]) throws {
         try execute("BEGIN")
@@ -127,22 +158,7 @@ final class TokenUsageStore {
                     try step(statement)
                 }
             }
-            try prepared("INSERT OR REPLACE INTO files VALUES(?, ?, ?, ?)") { statement in
-                for (path, state) in files {
-                    sqlite3_reset(statement)
-                    sqlite3_bind_text(statement, 1, path, -1, Self.transient)
-                    sqlite3_bind_int64(statement, 2, Int64(bitPattern: state.inode))
-                    sqlite3_bind_int64(statement, 3, Int64(bitPattern: state.offset))
-                    if let carry = state.carry {
-                        _ = carry.withUnsafeBytes { buffer in
-                            sqlite3_bind_blob(statement, 4, buffer.baseAddress, Int32(buffer.count), Self.transient)
-                        }
-                    } else {
-                        sqlite3_bind_null(statement, 4)
-                    }
-                    try step(statement)
-                }
-            }
+            try write(files)
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")

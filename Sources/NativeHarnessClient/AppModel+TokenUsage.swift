@@ -13,6 +13,7 @@ extension AppModel {
                 self.followTokenUsage(defaults: watched)
             }
         }
+        connections.onAccountsChange = { [weak self] in self?.followTokenUsage(defaults: watched) }
         followTokenUsage(defaults: defaults)
     }
 
