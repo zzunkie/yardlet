@@ -51,7 +51,7 @@ struct RailCards {
     var showAll: @MainActor (Bool) -> Void = { _ in }
     var requestCards: RailRequestCards?
     var browserPicture: RailBrowserPicture?
-    var pullRequestParts: RailPullRequestParts?
+    var pullRequestParts: RailPullRequestGroup?
 
     static func isSame(_ kind: SessionRailCardKind, _ a: RailFeed.Reading, _ b: RailFeed.Reading) -> Bool {
         let (left, right) = (a.content, b.content)
@@ -488,10 +488,28 @@ struct RailCards {
             }
         }
         if let pullRequest = changes.pullRequest, let pullRequestActions = actions.pullRequest, let pullRequestParts {
-            list.children.append(RailPullRequest(changes: changes, pullRequest: pullRequest, actions: pullRequestActions,
-                                                 openURL: actions.openURL, parts: pullRequestParts, ticks: ticks,
-                                                 showsPassing: showsAll, showPassing: showAll).element())
+            list.children.append(RailPullRequest(
+                pullRequest: pullRequest, state: changes.pullRequestState, record: changes.autoFix,
+                asksAboutAutoFix: changes.asksAboutAutoFix, actions: pullRequestActions, openURL: actions.openURL,
+                parts: pullRequestParts.parts(of: pullRequest.url), ticks: ticks).element())
+        }
+        for other in changes.otherPullRequests {
+            guard let element = self.other(other) else { continue }
+            list.children.append(ContextUsageDetails.divider())
+            list.children.append(element)
         }
         return list
+    }
+
+    private func other(_ other: SessionRailContent.OtherPullRequest) -> UIElement? {
+        guard let parts = pullRequestParts?.parts(of: other.pullRequest.url) else { return nil }
+        if let settled = other.settled {
+            return RailPullRequest.settled(settled, title: other.state?.detail?.title ?? other.pullRequest.title,
+                                           parts: parts, openURL: actions.openURL)
+        }
+        guard let act = actions.otherPullRequest?(other.pullRequest) else { return nil }
+        return RailPullRequest(pullRequest: other.pullRequest, state: other.state, record: other.autoFix,
+                               asksAboutAutoFix: false, actions: act, openURL: actions.openURL,
+                               parts: parts, ticks: ticks).element()
     }
 }

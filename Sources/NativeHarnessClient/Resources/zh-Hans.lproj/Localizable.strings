@@ -3369,6 +3369,7 @@
 "and %lld more" = "以及另外 %lld 项";
 "Opens in this task's browser" = "在此任务的浏览器中打开";
 "This task's servers" = "此任务的服务器";
+"This task's other pull requests" = "此任务的其他拉取请求";
 "The registry asked Yardlet to wait. Try again in a minute." = "注册表要求 Yardlet 稍候。请一分钟后再试。";
 "The registry answered with an error (%lld)." = "注册表返回了错误（%lld）。";
 "The registry's answer could not be read." = "无法读取注册表的响应。";

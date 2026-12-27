@@ -116,21 +116,22 @@ final class TaskHeader {
         try? Grid.setColumn(hostBadge, 5)
         line.children.append(hostBadge)
         view.visibility = .collapsed
-        let pullRequest = HeaderPullRequest { [weak self] id in self?.actions.pullRequest(of: id) }
+        let pullRequest = HeaderPullRequest { [weak self] id in
+            guard let actions = self?.actions else { return .init() }
+            return .init(actions.pullRequest(of: id), others: actions.otherPullRequests(of: id))
+        }
+        pullRequest.onCount = { [weak self] in self?.fitWidth() }
+        hostBadge.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
         try? Grid.setColumn(pullRequest.view, 2)
         line.children.append(pullRequest.view)
         self.pullRequest = pullRequest
         if let servers { add(servers) }
-        view.sizeChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            let isFolded = self.view.actualWidth < HeaderPanelButtons.foldedWidth
-            let next: Visibility = isFolded ? .collapsed : .visible
-            if self.harnessName.visibility != next { self.harnessName.visibility = next }
-            self.panelButtons.isFolded = isFolded
-            self.fitServers()
+        view.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
+        panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitStatus() }
+        TextScale.shared.follow(self) { [weak self] in
+            self?.fitHeight()
+            self?.fitWidth()
         }
-        panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitServers() }
-        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
     }
 
     private func fitHeight() {
@@ -145,13 +146,29 @@ final class TaskHeader {
             }
             panel.openServer(server)
         }
+        servers.onCount = { [weak self] in self?.fitStatus() }
         try? Grid.setColumn(servers.view, 3)
         line.children.append(servers.view)
         self.servers = servers
     }
 
-    private func fitServers() {
-        servers?.fit(view.actualWidth - (panelButtons.view.visibility == .visible ? panelButtons.view.actualWidth : 0))
+    private func fitWidth() {
+        let isFolded = HeaderPanelButtons.folds(
+            view.actualWidth, showsPullRequest: pullRequest?.isShown ?? false, otherPullRequests: pullRequest?.othersCount ?? 0,
+            hostWidth: hostBadge.visibility == .visible ? hostBadge.actualWidth : 0, textFactor: TextScale.shared.value.ratio(12))
+        let next: Visibility = isFolded ? .collapsed : .visible
+        if harnessName.visibility != next { harnessName.visibility = next }
+        panelButtons.isFolded = isFolded
+        fitStatus()
+    }
+
+    private func fitStatus() {
+        let width = view.actualWidth - (panelButtons.view.visibility == .visible ? panelButtons.view.actualWidth : 0)
+        let extent = HeaderServers.Extent.fitting(width, servers: servers?.count ?? 0,
+                                                  otherPullRequests: pullRequest?.othersCount ?? 0,
+                                                  textFactor: TextScale.shared.value.ratio(12))
+        servers?.fit(extent)
+        pullRequest?.fit(extent)
     }
 
     var dragHandle: ButtonBase { title }
@@ -228,6 +245,7 @@ final class TaskHeader {
     private func showHost(_ host: Host?) {
         guard let host else {
             hostBadge.visibility = .collapsed
+            fitWidth()
             return
         }
         hostName.text = host.name
@@ -235,6 +253,7 @@ final class TaskHeader {
         let line = L10n.format("%@, %@", host.name, SidebarHostStyle.connectionName(host.connection))
         try? AutomationProperties.setName(hostBadge, line)
         hostBadge.visibility = .visible
+        fitWidth()
     }
 
     private func showActivity(_ status: SessionStatus) {

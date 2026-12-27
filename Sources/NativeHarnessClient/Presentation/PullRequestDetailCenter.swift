@@ -72,6 +72,11 @@ final class PullRequestDetailCenter {
         RemoteSidebarMirror.sessionID(for: "\(taskID.uuidString)|\(TaskPullRequest.canonical(url))")
     }
 
+    func isAbout(_ url: URL?, taskID: UUID) -> Bool {
+        guard let state = states[taskID], let url else { return true }
+        return TaskPullRequest.canonical(state.url) == TaskPullRequest.canonical(url)
+    }
+
     func owner(of key: UUID) -> UUID {
         others.first { $0.value.contains(key) }?.key ?? autoFix.record(for: key)?.taskID ?? key
     }
@@ -178,8 +183,8 @@ final class PullRequestDetailCenter {
         guard let client, let runID = check.runID, var state = states[taskID] else { return }
         state.logs[check.id] = .loading
         states[taskID] = state
-        record(["run", "view", runID, "--log-failed"])
-        let result = await client.failedLog(runID: runID, in: state.folder)
+        record(GitHubPullRequestDetailClient.failedLogArguments(runID: runID, of: state.url))
+        let result = await client.failedLog(runID: runID, of: state.url, in: state.folder)
         guard var current = states[taskID], current.url == state.url, current.logs[check.id] == .loading else { return }
         switch result {
         case let .success(text): current.logs[check.id] = .loaded(text)
@@ -203,8 +208,8 @@ final class PullRequestDetailCenter {
         states[taskID] = state
         var error: String?
         for run in runs {
-            record(["run", "rerun", run, "--failed"])
-            if case let .failure(problem) = await client.rerunFailedJobs(runID: run, in: state.folder) {
+            record(GitHubPullRequestDetailClient.rerunArguments(runID: run, of: state.url))
+            if case let .failure(problem) = await client.rerunFailedJobs(runID: run, of: state.url, in: state.folder) {
                 error = problem.message
             }
         }

@@ -176,7 +176,7 @@ final class PullRequestDetailTests: XCTestCase {
 
         await center.rerunFailed(taskID: task, checks: detail.failedChecks)
         let reruns = await fake!.calls.map(\.arguments).filter { $0.starts(with: ["run", "rerun"]) }
-        XCTAssertEqual(reruns, [["run", "rerun", "38870363420", "--failed"]])
+        XCTAssertEqual(reruns, [["run", "rerun", "38870363420", "--failed", "--repo", "github.com/example-org/yardlet"]])
     }
 
     func testAFailedLogOpensAndCloses() async throws {
@@ -195,7 +195,7 @@ final class PullRequestDetailTests: XCTestCase {
         await center.loadLog(taskID: task, check: check)
         XCTAssertEqual(center.state(for: task)?.logs[check.id], .loaded("Run tests\nerror: expected 2, got 3"))
         let calls = await fake.calls.map(\.arguments)
-        XCTAssertTrue(calls.contains(["run", "view", "38870363420", "--log-failed"]))
+        XCTAssertTrue(calls.contains(["run", "view", "38870363420", "--log-failed", "--repo", "github.com/example-org/yardlet"]))
         let draft = PullRequestAutoFixPolicy.draft(for: try XCTUnwrap(center.state(for: task)?.detail),
                                                    logs: [check.id: "error: expected 2, got 3"])
         XCTAssertTrue(draft.hasPrefix("Fix the failing CI checks on feat/session-rail (pull request #341): test."))

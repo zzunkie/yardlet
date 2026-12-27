@@ -39,7 +39,14 @@ final class HeaderPanelButtons {
         }
     }
 
-    static let foldedWidth: Double = 362
+    nonisolated static let foldedWidth: Double = 362
+
+    nonisolated static func folds(_ width: Double, showsPullRequest: Bool = false, otherPullRequests others: Int = 0,
+                                  hostWidth: Double = 0, textFactor: Double = 1) -> Bool {
+        let badge = showsPullRequest ? HeaderServers.Extent.badgeWidth : 0
+        let count = showsPullRequest && others > 0 ? HeaderOtherPullRequests.countWidth : 0
+        return width < foldedWidth + hostWidth + max(1, textFactor) * (badge + count)
+    }
 
     let view = StackPanel()
     private let buttons = Kind.allCases.map { kind in

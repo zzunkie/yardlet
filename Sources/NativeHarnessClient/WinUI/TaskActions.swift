@@ -41,6 +41,10 @@ final class TaskActions {
         session(id).flatMap { source.pullRequest(of: $0) }
     }
 
+    func otherPullRequests(of id: UUID) -> [TaskPullRequest] {
+        session(id).map { source.otherPullRequests(of: $0) } ?? []
+    }
+
     var startsNestedTasks: Bool { model != nil }
 
     var managesWorkspace: Bool { model != nil }

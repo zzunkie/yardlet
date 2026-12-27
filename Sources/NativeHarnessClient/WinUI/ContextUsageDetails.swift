@@ -212,7 +212,7 @@ struct ContextUsageDetails {
         ConversationStyle.text(words, size: captionSize, tone: .secondary, selectable: false)
     }
 
-    private static func divider() -> Border {
+    static func divider() -> Border {
         let line = Border()
         line.height = 1
         line.background = WindowsTheme.separator.brush

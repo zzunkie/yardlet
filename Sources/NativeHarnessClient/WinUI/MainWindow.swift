@@ -40,7 +40,6 @@ final class MainWindow {
                                             makeHeader: { [unowned self] in self.makeHeader() })
     private var surface: TaskSurfacePane { panes.current }
     private lazy var splitTitle = SplitTitle(menu: actions.splitMenu { [splits] in splits.activeSplit })
-    private var pullRequestSession: SessionRecord?
     private var newTask: NewTaskPane?
     private var homeWorkspace: HomeWorkspace?
     private let signIn: HarnessSignIn
@@ -560,7 +559,6 @@ final class MainWindow {
         shownItem = splits.selection
         sidebar?.choose(focused.agent.map(SidebarPlace.personalAgent)
             ?? focused.remote.map { .remoteTask($0.hostID, $0.taskID) } ?? .split(drawing.split.id))
-        model.pullRequests.show(model.pullRequestTargets())
         if let id = focused.sessionID, before?.focusedSessionID != id { Task { await model.store.markRead(id: id) } }
         if focused.isEmpty, before?.focusedPaneID != focused.id || before?.focusedPane.isEmpty == false { newTask.show() }
         let focusedNumber = (drawing.split.panes.firstIndex { $0.id == focused.id } ?? 0) + 1
@@ -1476,10 +1474,6 @@ final class MainWindow {
                 guard let self, self.shown == .task, self.selectedSession == nil else { return }
                 self.showHome()
             }
-        }
-        if session != pullRequestSession {
-            pullRequestSession = session
-            model.pullRequests.show(model.pullRequestTargets())
         }
         guard paneHeader == nil else { return }
         if shown == .task {

@@ -354,7 +354,11 @@ final class TaskSurfacePane {
         actions.openDetail = { [weak self] in self?.sidePanel.open($0) }
         actions.answers = railAnswers(session)
         actions.openSchedule = window.openSchedule
-        actions.pullRequest = pullRequestActions(session)
+        let changes = reading.content.changes
+        actions.pullRequest = pullRequestActions(session.id, of: changes?.pullRequestState?.url ?? changes?.pullRequest?.url)
+        actions.otherPullRequest = { [weak self, id = session.id] in
+            self?.pullRequestActions(PullRequestDetailCenter.key(taskID: id, other: $0.url), of: $0.url)
+        }
         connectStops(reading, to: &actions)
         return actions
     }
@@ -393,8 +397,8 @@ final class TaskSurfacePane {
             })
     }
 
-    private func pullRequestActions(_ session: SessionRecord) -> RailPullRequestActions {
-        let id = session.id, details = model.pullRequestDetails
+    private func pullRequestActions(_ id: UUID, of url: URL?) -> RailPullRequestActions {
+        let details = model.pullRequestDetails
         return RailPullRequestActions(
             refresh: { Task { await details.refresh(id) } },
             loadLog: { check in Task { await details.loadLog(taskID: id, check: check) } },
@@ -403,13 +407,14 @@ final class TaskSurfacePane {
             requestMerge: { [weak self] in self?.confirmMerge($0, in: id) },
             setAutoFix: { details.setAutoFix($0, taskID: id) },
             draftFix: { [weak self] in self?.composer.add($0) })
+            .only { details.isAbout(url, taskID: id) }
     }
 
-    private func confirmMerge(_ kind: PullRequestMergeRequest.Kind, in id: SessionRecord.ID) {
+    private func confirmMerge(_ kind: PullRequestMergeRequest.Kind, in id: UUID) {
         let details = model.pullRequestDetails
-        guard let number = details.state(for: id)?.detail?.number else { return }
+        guard let asked = details.state(for: id)?.detail else { return }
         details.requestMerge(taskID: id, kind)
-        let question = RailPullRequest.question(kind, number: number)
+        let question = RailPullRequest.question(kind, number: asked.number)
         let dialog = ContentDialog()
         dialog.title = question.title
         dialog.primaryButtonText = question.confirm
@@ -420,7 +425,7 @@ final class TaskSurfacePane {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
                 return details.cancelMerge(taskID: id)
             }
-            guard details.state(for: id)?.detail?.number == number else { return }
+            guard details.state(for: id)?.detail?.url == asked.url else { return }
             details.requestMerge(taskID: id, kind)
             await details.confirmMerge(taskID: id)
         }

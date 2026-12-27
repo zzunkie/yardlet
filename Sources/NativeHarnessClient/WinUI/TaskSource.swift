@@ -176,6 +176,11 @@ enum TaskSource {
         }
     }
 
+    func otherPullRequests(of session: SessionRecord) -> [TaskPullRequest] {
+        guard case let .local(model) = self else { return [] }
+        return model.pullRequests.otherPullRequests(for: session.id)
+    }
+
     func accountName(of session: SessionRecord) -> String? {
         switch self {
         case .local: session.connection?.name

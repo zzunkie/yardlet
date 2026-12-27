@@ -3369,6 +3369,7 @@
 "and %lld more" = "ほか %lld 件";
 "Opens in this task's browser" = "このタスクのブラウザで開きます";
 "This task's servers" = "このタスクのサーバー";
+"This task's other pull requests" = "このタスクのほかのプルリクエスト";
 "The registry asked Yardlet to wait. Try again in a minute." = "レジストリから待機を求められました。1 分ほど待ってからもう一度お試しください。";
 "The registry answered with an error (%lld)." = "レジストリがエラー（%lld）を返しました。";
 "The registry's answer could not be read." = "レジストリからの応答を読み取れませんでした。";

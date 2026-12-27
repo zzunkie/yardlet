@@ -30,7 +30,7 @@ final class RailPane {
     private var showsAll: Set<SessionRailCardKind> = []
     private let requestCards = RailRequestCards()
     private let browserPicture = RailBrowserPicture()
-    private let pullRequestParts = RailPullRequestParts()
+    private lazy var pullRequestParts = RailPullRequestGroup { [weak self] in self?.redrawChanges() }
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
     private var connectors: (list: ComposerConnectorList, task: Task<Void, Never>)?
 
@@ -59,6 +59,7 @@ final class RailPane {
     func show(_ next: RailFeed.Reading) {
         if next.session.id != reading?.session.id {
             showsAll = []
+            pullRequestParts.forget()
             for card in cards.values { card.put(nil, drawing: nil) }
             followConnectors(nil)
             makeActions(next).chips.leaveTask()
@@ -102,7 +103,7 @@ final class RailPane {
             body.pullRequestParts = pullRequestParts
             let held = kind == .agents ? requestCards.heldFocus : []
             let place = kind == .changes ? pullRequestParts.leave() : nil
-            let kept = kind == .changes || !held.isEmpty ? nil : card.heldKeyboard()
+            let kept = place != nil || !held.isEmpty ? nil : card.heldKeyboard()
             card.put(body.element(kind), drawing: reading)
             for focus in held { focus.restore() }
             card.restore(kept)
@@ -140,6 +141,11 @@ final class RailPane {
     private func showAll(_ kind: SessionRailCardKind, _ all: Bool) {
         if all { showsAll.insert(kind) } else { showsAll.remove(kind) }
         cards[kind]?.forget()
+        draw()
+    }
+
+    private func redrawChanges() {
+        cards[.changes]?.forget()
         draw()
     }
 

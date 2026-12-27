@@ -25,6 +25,7 @@ final class MainWindows {
     private var hostsGeneration = 0
     private var externalAgentApprovals: ExternalAgentApprovals?
     private var linkNotices: LinkRequestNotices?
+    private let shownPullRequests: ShownPullRequests
     private var isFollowing = false
     private var hasSavedForQuit = false
     var shownArchiveRequest = 0
@@ -38,6 +39,7 @@ final class MainWindows {
         self.model = model
         self.directory = directory
         self.updater = updater
+        shownPullRequests = ShownPullRequests(read: { model.pullRequestTargets() }) { model.pullRequests.show($0) }
         signIn = HarnessSignIn(model: model)
         conversations = TaskConversations(model: model, log: QAEventLog.shared)
     }
@@ -96,6 +98,7 @@ final class MainWindows {
         log.write("tasks: \(model.store.sessions.count)")
         isFollowing = true
         followPairedHosts()
+        shownPullRequests.follow()
         for window in all { window.follow() }
     }
 
@@ -216,7 +219,6 @@ final class MainWindows {
         model.splitWindows.close(window.splits)
         for other in all { other.savePlacement(as: placementKey(of: other.splits)) }
         DesktopWindowPlacement.forget(DesktopWindowPlacement.mainWindowKey(number: all.count + 1))
-        model.pullRequests.show(model.pullRequestTargets())
         tellActivity()
         window.hide()
         onChange()

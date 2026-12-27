@@ -3369,6 +3369,7 @@
 "and %lld more" = "외 %lld개";
 "Opens in this task's browser" = "이 작업의 브라우저에서 엽니다";
 "This task's servers" = "이 작업의 서버";
+"This task's other pull requests" = "이 작업의 다른 풀 리퀘스트";
 "The registry asked Yardlet to wait. Try again in a minute." = "레지스트리가 잠시 기다려 달라고 했습니다. 1분 뒤에 다시 시도하세요.";
 "The registry answered with an error (%lld)." = "레지스트리가 오류로 답했습니다(%lld).";
 "The registry's answer could not be read." = "레지스트리의 답을 읽지 못했습니다.";

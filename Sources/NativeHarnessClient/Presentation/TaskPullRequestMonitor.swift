@@ -215,8 +215,8 @@ final class TaskPullRequestMonitor {
                               occasion: TaskPullRequestRefreshPolicy.Occasion) async {
         let id = target.taskID
         showOthers(for: id)
-        guard focused[id] != nil else { return }
         for link in records[id]?.otherLinks ?? [] {
+            guard focused[id] != nil else { return }
             let subject = Subject.link(link.url.absoluteString)
             let last = lastAnswers[subject]
             var settled = false

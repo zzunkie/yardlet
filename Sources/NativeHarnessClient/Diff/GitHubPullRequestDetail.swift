@@ -344,15 +344,29 @@ struct GitHubPullRequestDetailClient: Sendable {
         return PullRequestMergeMethods.parse(data)
     }
 
-    func failedLog(runID: String, in folder: URL) async -> Result<String, PullRequestCLIProblem> {
-        switch await run(["run", "view", runID, "--log-failed"], in: folder) {
+    static func failedLogArguments(runID: String, of pullRequest: URL) -> [String] {
+        ["run", "view", runID, "--log-failed"] + repositoryArguments(of: pullRequest)
+    }
+
+    static func rerunArguments(runID: String, of pullRequest: URL) -> [String] {
+        ["run", "rerun", runID, "--failed"] + repositoryArguments(of: pullRequest)
+    }
+
+    private static func repositoryArguments(of pullRequest: URL) -> [String] {
+        guard let host = pullRequest.host(percentEncoded: false),
+              let repository = TaskPullRequest.repository(in: pullRequest) else { return [] }
+        return ["--repo", "\(host)/\(repository)"]
+    }
+
+    func failedLog(runID: String, of pullRequest: URL, in folder: URL) async -> Result<String, PullRequestCLIProblem> {
+        switch await run(Self.failedLogArguments(runID: runID, of: pullRequest), in: folder) {
         case let .success(data): .success(Self.tail(String(decoding: data, as: UTF8.self)))
         case let .failure(problem): .failure(problem)
         }
     }
 
-    func rerunFailedJobs(runID: String, in folder: URL) async -> Result<Void, PullRequestCLIProblem> {
-        await run(["run", "rerun", runID, "--failed"], in: folder).map { _ in () }
+    func rerunFailedJobs(runID: String, of pullRequest: URL, in folder: URL) async -> Result<Void, PullRequestCLIProblem> {
+        await run(Self.rerunArguments(runID: runID, of: pullRequest), in: folder).map { _ in () }
     }
 
     func merge(_ request: PullRequestMergeRequest, in folder: URL) async -> Result<Void, PullRequestCLIProblem> {
