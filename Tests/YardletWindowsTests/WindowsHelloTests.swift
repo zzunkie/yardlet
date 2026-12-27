@@ -33,7 +33,7 @@ final class WindowsHelloTests: XCTestCase {
     }
 
     func testTheQuestionCanBelongToAWindow() throws {
-        XCTAssertTrue(WindowsHelloQuestion.usesCOM)
+        XCTAssertTrue(WindowsComponents.stayLoaded)
         guard let verifier: WindowsFoundation.IInspectable = try? RoGetActivationFactory(WindowsHelloQuestion.name) else {
             throw XCTSkip("This Windows has no Windows Hello")
         }
@@ -42,7 +42,7 @@ final class WindowsHelloTests: XCTestCase {
     }
 
     func testTheKeysQuestionCanBelongToAWindowSinceWindows1124H2() throws {
-        XCTAssertTrue(WindowsHelloQuestion.usesCOM)
+        XCTAssertTrue(WindowsComponents.stayLoaded)
         guard ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 10, minorVersion: 0, patchVersion: 26_100)),
               let manager: WindowsFoundation.IInspectable = try? RoGetActivationFactory(WindowsHelloWindow.manager) else {
             throw XCTSkip("This Windows takes no window for the key's question")

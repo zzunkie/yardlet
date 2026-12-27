@@ -664,11 +664,16 @@ struct NativeHarnessClientApp: App {
                     }
 #endif
                     let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
-                    await model.restoreIndex()
+                    await model.restoreIndex(waitsForTitles: false)
                     if !model.usesVisualFixture, model.hasRestoredIndex {
                         MacBrowserHost.shared.startProfileMaintenance()
-                        Task {
+                        let usableRuntimes = Task {
                             await newestRuntimes.value
+                            if model.cliUpdates == nil { model.cliUpdates = CLIUpdateCenter.live(model: model) }
+                            await model.cliUpdates?.checkCutOffUpdates()
+                        }
+                        Task {
+                            await usableRuntimes.value
                             await model.continueWorkInterruptedByRestart()
                         }
                         model.startHarnessMemorySaver()
@@ -680,7 +685,7 @@ struct NativeHarnessClientApp: App {
                         model.pullRequests.setApplicationActive(NSApp.isActive)
                         model.startPullRequestLookups()
                         Task {
-                            await newestRuntimes.value
+                            await usableRuntimes.value
                             model.startScheduledTasks()
                             model.startAccountMoves()
                         }
@@ -703,11 +708,8 @@ struct NativeHarnessClientApp: App {
                             model.remoteControl = remote
                             await remote.start()
                         }
-                        if model.cliUpdates == nil {
-                            let updates = CLIUpdateCenter.live(model: model)
-                            model.cliUpdates = updates
-                            updates.start()
-                        }
+                        await usableRuntimes.value
+                        model.cliUpdates?.start()
                     }
 #if DEBUG
                     if model.usesVisualFixture,

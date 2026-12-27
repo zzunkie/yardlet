@@ -20,17 +20,17 @@ final class YardletApp: XamlApplication {
 
     override class func willStart() {
         WindowsRelaunch.leaveStartFolder()
+        _ = WindowsComponents.stayLoaded
         let displayScale = WindowsDisplayScale.followScreens()
         let timeZone = WindowsTimeZone.adopt()
         let left = HostSessionEnvironment.detachFromHostSession(keeping: QABackground.isOn ? ["CLAUDE_CONFIG_DIR"] : [])
         if VelopackStart.isHook(CommandLine.arguments) { VelopackStart.run(appliesWaitingUpdate: false) }
-        let start = WindowsSingleCopy.start(link: WindowsLinkProtocol.link(in: CommandLine.arguments), click: {
+        let start = WindowsSingleCopy.startAsking(link: WindowsLinkProtocol.link(in: CommandLine.arguments), click: {
             WindowsNotificationLaunch.isClick(CommandLine.arguments) ? WindowsNotificationLaunch.argumentForAnotherCopy() : nil
         })
-        if start == .handedOver { ExitProcess(0) }
-        if start == .administratorsCopy {
+        if !start.opens {
             if let note = start.note { QAEventLog.append(note) }
-            WindowsSingleCopy.tellOfAdministratorsCopy()
+            if start == .administratorsCopy { WindowsSingleCopy.tellOfAdministratorsCopy() }
             ExitProcess(0)
         }
         VelopackStart.run(appliesWaitingUpdate: start == .only)

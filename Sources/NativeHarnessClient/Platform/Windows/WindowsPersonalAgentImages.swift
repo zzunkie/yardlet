@@ -57,7 +57,7 @@ struct PersonalAgentImagePreparation: PersonalAgentFilePreparing {
                 .bgra8, format == .jpeg ? .ignore : .premultiplied, transform, .respectExifOrientation,
                 .colorManageToSRgb)?.get() else { return nil }
             defer { try? bitmap.close() }
-            let stream = InMemoryRandomAccessStream()
+            let stream = WindowsComponents.memoryStream()
             defer { try? stream.close() }
             guard let encoder = try await BitmapEncoder.createAsync(format.encoder, stream)?.get() else { return nil }
             try encoder.setSoftwareBitmap(bitmap)

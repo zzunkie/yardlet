@@ -32,7 +32,7 @@ struct WindowsPixels: Sendable {
     }
 
     nonisolated(nonsending) func png() async throws -> Data? {
-        let stream = InMemoryRandomAccessStream()
+        let stream = WindowsComponents.memoryStream()
         defer { try? stream.close() }
         guard let encoder = try await BitmapEncoder.createAsync(BitmapEncoder.pngEncoderId, stream)?.get() else { return nil }
         try encoder.setPixelData(.bgra8, .premultiplied, UInt32(width), UInt32(height), 96, 96, bytes)

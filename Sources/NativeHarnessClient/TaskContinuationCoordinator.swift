@@ -22,6 +22,7 @@ final class TaskContinuationCoordinator {
         didSet { restartRecordMayHaveChanged() }
     }
     @ObservationIgnored private var keepsRestartRecordCurrent = false
+    @ObservationIgnored private var hasReadRestartRecord = false
     @ObservationIgnored private var restartRecordWrite: Task<Void, Never>?
     @ObservationIgnored var restartRecordDelay: Duration = .seconds(1)
     @ObservationIgnored private(set) var sessionJobRelaunches = Set<UUID>()
@@ -402,7 +403,11 @@ final class TaskContinuationCoordinator {
     func recordWorkForRestart(trigger: RestartTrigger, now: Date = Date()) {
         guard let model, !model.isVisualFixture else { return }
         stopKeepingRestartRecord()
-        RestartResumeRecord(trigger: trigger, recordedAt: now, entries: restartResumeEntries(now: now)).save(to: model.preferences)
+        if !hasReadRestartRecord, RestartResumeRecord.load(from: model.preferences) != nil,
+           !model.store.sessions.contains(where: { $0.status == .running || $0.status == .waitingForApproval }) { return }
+        let entries = restartResumeEntries(now: now)
+        hasReadRestartRecord = true
+        RestartResumeRecord(trigger: trigger, recordedAt: now, entries: entries).save(to: model.preferences)
     }
 
     func restartRecordMayHaveChanged() {
@@ -449,9 +454,18 @@ final class TaskContinuationCoordinator {
                                                                   codex: model.codexPresentationBySessionID[session.id]) : nil
             )
         }
-        let stillToContinue = restartResumesToContinue.values.filter { !leavingOut.contains($0.sessionID) }
+        let stillToContinue = (Array(restartResumesToContinue.values) + unreadRestartEntries).filter { !leavingOut.contains($0.sessionID) }
             .sorted { $0.sessionID.uuidString < $1.sessionID.uuidString }
         return RestartResumePolicy.entries(for: candidates, stillToContinue: stillToContinue, now: now, isOn: true)
+    }
+
+    private var unreadRestartEntries: [RestartResumeRecord.Entry] {
+        guard !hasReadRestartRecord, let model, let record = RestartResumeRecord.load(from: model.preferences) else { return [] }
+        return record.entries.map { entry in
+            var entry = entry
+            entry.interruptedAt = entry.interruptedAt ?? record.recordedAt
+            return entry
+        }
     }
 
     nonisolated static func waitingQuestion(in transcript: [TranscriptEntry], codex: CodexTaskState?) -> RestartQuestion? {
@@ -495,9 +509,11 @@ final class TaskContinuationCoordinator {
     private func continueTurnsCutOffByRestart(now: Date) async {
         guard let model else { return }
         let messages = await model.settleMessagesCutOffByRestart()
+        guard !model.followUps.isStopping else { return }
         let unsent = model.followUps.unsentSessionIDs
         let record = messages.applied(to: RestartResumeRecord.load(from: model.preferences), unsent: unsent,
                                       sessions: model.store.sessions, now: now)
+        hasReadRestartRecord = true
         keepsRestartRecordCurrent = true
         let sendingQueue = Set(model.store.sessions.map(\.id).filter(model.sendsQueueNext)).union(unsent)
         guard record != nil || !sendingQueue.isEmpty else {

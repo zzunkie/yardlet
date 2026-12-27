@@ -1130,6 +1130,37 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(fixtureModel.isRestoringIndex)
     }
 
+    func testTasksAreListedBeforeEveryTranscriptIsReadAndNothingIsSavedOverAnUnreadOne() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let transcripts = UserDefaultsTranscriptRepository(defaults: defaults)
+        let sessions = (0..<60).map { index in
+            SessionRecord(harness: .openCode, workspaceURL: URL(filePath: "/tmp/listed"),
+                          runtimeExecutableURL: URL(filePath: "/nonexistent/opencode"), title: "Task \(index)",
+                          updatedAt: Date(timeIntervalSince1970: Double(1_000 - index)))
+        }
+        for session in sessions {
+            transcripts.save([TranscriptEntry(content: .user(text: "Earlier in \(session.title)"))], for: session.id)
+        }
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository(sessions: sessions)),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+                             transcriptRepository: transcripts, sessionTitleResolver: { _ in nil })
+        let last = try XCTUnwrap(sessions.last)
+        var listed = 0
+        await model.restoreIndex {
+            listed = model.store.sessions.count
+            XCTAssertFalse(model.isRestoringIndex)
+            XCTAssertFalse(model.hasRestoredIndex, "what continues work waits for every transcript")
+            XCTAssertFalse(model.transcript(for: sessions[58].id).entries.isEmpty, "a task opened early shows its conversation")
+            model.mutateTranscript(for: last.id, publishImmediately: true) { $0.appendUser("Now", images: []) }
+        }
+        XCTAssertEqual(listed, sessions.count)
+        XCTAssertTrue(model.hasRestoredIndex)
+        for session in sessions { XCTAssertFalse((model.transcriptBySessionID[session.id] ?? []).isEmpty, session.title) }
+        await model.shutdown()
+        XCTAssertEqual(transcripts.load(for: last.id).map(\.content),
+                       [.user(text: "Earlier in \(last.title)"), .user(text: "Now")])
+    }
+
     func testATaskListThatCouldNotBeReadIsRestoredLater() async throws {
         let defaults = try XCTUnwrap(
             UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests"))

@@ -142,7 +142,7 @@ final class AppModel {
     @ObservationIgnored private(set) var publicationCounts = AppModelPublicationCounts()
     @ObservationIgnored private(set) var eventsBySessionID: [UUID: [HarnessEventEnvelope]] = [:]
     @ObservationIgnored private(set) var providerActivityBySessionID: [UUID: Date] = [:]
-    @ObservationIgnored private var transcriptBuilders: [UUID: TranscriptBuilder] = [:]
+    @ObservationIgnored private let transcriptBuilders = TranscriptBuilderTable()
     @ObservationIgnored private var pendingTranscriptDeltas: [UUID: [PendingTranscriptDelta]] = [:]
     @ObservationIgnored private var transcriptPublicationTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var codexSnapshotCheckpointTasks: [UUID: Task<Void, Never>] = [:]
@@ -391,7 +391,12 @@ final class AppModel {
             if self.taskWaits.isWaiting(on: id), !self.isRunning(id) { self.taskMayHaveSettled(id, urgent: false) }
         }
         for (id, entries) in initialTranscripts { transcripts[id] = entries }
-        transcriptBuilders = initialTranscripts.mapValues { TranscriptBuilder(entries: $0) }
+        for (id, entries) in initialTranscripts { transcriptBuilders[id] = TranscriptBuilder(entries: entries) }
+        transcriptBuilders.readNow = { [weak self] id in
+            guard let self else { return }
+            self.showPersistedTranscript(self.transcriptSnapshots.restoreNow(id, self.transcriptRestoring([id])), for: id)
+        }
+        transcripts.willRead = { [weak transcriptBuilders = self.transcriptBuilders] id in transcriptBuilders?.readIfUnread(id) }
         errorBySessionID = initialErrors
         for (id, state) in initialCodexPresentation { codexPresentations[id] = state }
         followUps.seed(initialCodexQueues)
@@ -501,7 +506,8 @@ final class AppModel {
 
     private(set) var hasRestoredIndex = false
 
-    func restoreIndex(again: Bool = false) async {
+    func restoreIndex(again: Bool = false, waitsForTitles: Bool = true, showsTasksUnread: Bool = false,
+                      onListed: () -> Void = {}) async {
         guard restoresIndexOnLaunch, !hasRestoredIndex else { return }
         isRestoringIndex = true
         do {
@@ -516,12 +522,21 @@ final class AppModel {
             if let archived = store.archivedSessions {
                 composerDrafts.retainSessions(Set(store.sessions.map(\.id)).union(archived.map(\.id)))
             }
-            await loadPersistedTranscripts()
+            let listed = store.sessions.map(\.id)
+            transcriptBuilders.expect(listed, readsWhenAsked: showsTasksUnread)
+            let shown = Set(splitWindows.onScreenSessionIDs + [store.selectedSessionID].compactMap(\.self))
+            await loadPersistedTranscripts(showsTasksUnread ? listed.filter(shown.contains) : listed)
             await loadSavedContextUsage()
-            await loadPersistedGrokSessionMetadata()
             loadPersistedFollowUps()
             restoreQueuedSessionToolStarts()
             loadPersistedCodexHistorySelections()
+            isRestoringIndex = false
+            handlePendingNotificationResponses()
+            handlePendingExternalLinks()
+            onListed()
+            await loadPersistedTranscripts(listed)
+            await loadPersistedGrokSessionMetadata()
+            admitQueuedSessionToolStarts()
             sessionListFollowIsReady = true
             hasRestoredIndex = true
         } catch {
@@ -534,7 +549,9 @@ final class AppModel {
         if !again { Task { await withdrawQuestionsOfLastRun() } }
         handlePendingNotificationResponses()
         handlePendingExternalLinks()
-        if hasRestoredIndex { await reconcilePersistedProviderTitles() }
+        guard hasRestoredIndex else { return }
+        let titles = Task { await reconcilePersistedProviderTitles() }
+        if waitsForTitles { await titles.value }
     }
 
     func projectForNewTask(workspaceURL: URL, projectID: UUID?, registersProject: Bool = false) async -> Project? {
@@ -7531,18 +7548,43 @@ final class AppModel {
     }
 
     func transcript(for id: UUID) -> TranscriptTurns {
-        guard let entries = transcripts[id], !entries.isEmpty else { return .empty }
+        guard let entries = transcriptBySessionID[id], !entries.isEmpty else { return .empty }
         return transcriptTurns.turns(entries, of: id)
     }
 
-    private func loadPersistedTranscripts() async {
+    private static let transcriptsReadAtOnce = 24
+
+    private func loadPersistedTranscripts(_ ids: [UUID]) async {
+        var next = ids.startIndex
+        while next < ids.endIndex {
+            let end = min(next + Self.transcriptsReadAtOnce, ids.endIndex)
+            let unread = ids[next..<end].filter(transcriptBuilders.isUnread)
+            next = end
+            guard !unread.isEmpty else { continue }
+            let restored = await transcriptSnapshots.restore(unread, transcriptRestoring(unread))
+            for id in unread where transcriptBuilders.isUnread(id) { showPersistedTranscript(restored[id], for: id) }
+        }
+    }
+
+    private func showPersistedTranscript(_ builder: TranscriptBuilder?, for id: UUID) {
+        guard var builder, store.sessions.contains(where: { $0.id == id }) else {
+            transcriptBuilders.fill(id, with: nil)
+            return
+        }
+        _ = builder.takeChange()
+        transcriptBuilders.fill(id, with: builder)
+        transcripts[id] = builder.entries
+    }
+
+    private func transcriptRestoring(_ ids: [UUID]) -> TranscriptSnapshotWriter.Restore<TranscriptBuilder> {
+        let ids = Set(ids)
         var grokSessions: [UUID: (providerSessionID: String, root: URL)] = [:]
-        for session in store.sessions where session.harness == .grokBuild {
+        for session in store.sessions where session.harness == .grokBuild && ids.contains(session.id) {
             guard let providerSessionID = session.providerSessionID else { continue }
             grokSessions[session.id] = (providerSessionID,
                                         ProviderSessionTitlePaths.live().forAccount(session.connection).grokSessionsRoot)
         }
-        let restored = await transcriptSnapshots.restore(store.sessions.map(\.id)) { [grokSessions] id, saved in
+        return { [grokSessions] id, saved in
             var repaired: [TranscriptEntry]?
             if let grok = grokSessions[id] {
                 repaired = GrokTranscriptSnapshotProjection.repairedEntries(
@@ -7551,12 +7593,6 @@ final class AppModel {
             }
             let entries = repaired ?? saved
             return (entries.isEmpty ? nil : TranscriptBuilder(entries: entries), repaired)
-        }
-        for session in store.sessions where transcriptBuilders[session.id] == nil {
-            guard let builder = restored[session.id] else { continue }
-            transcripts[session.id] = builder.entries
-            transcriptBuilders[session.id] = builder
-            _ = transcriptBuilders[session.id]?.takeChange()
         }
     }
 

@@ -4,8 +4,13 @@ extension AppModel {
     func startBackgroundWork(afterFinding newestRuntimes: Task<Void, Never>) {
         guard hasRestoredIndex, !usesVisualFixture else { return }
         NetworkWatch.shared.start(reporting: self)
-        Task {
+        let usableRuntimes = Task {
             await newestRuntimes.value
+            startCLIUpdates()
+            if !QABackground.isOn { await cliUpdates?.checkCutOffUpdates() }
+        }
+        Task {
+            await usableRuntimes.value
             await continueWorkInterruptedByRestart()
         }
         startHarnessMemorySaver()
@@ -28,10 +33,9 @@ extension AppModel {
         startRoutingEvaluationLoop()
         WindowsLeftMailFiles.removeLater()
         Task {
-            await newestRuntimes.value
+            await usableRuntimes.value
             startScheduledTasks()
             startAccountMoves()
-            startCLIUpdates()
             startTokenUsage(watch: WindowsFolderWatcher.watch)
         }
         Task {

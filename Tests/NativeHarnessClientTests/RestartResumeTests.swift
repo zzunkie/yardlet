@@ -1189,6 +1189,17 @@ final class RestartResumeTests: XCTestCase {
         await after.shutdown()
     }
 
+    func testAQuitBeforeTheRecordIsReadKeepsIt() async throws {
+        let fixture = try ClaudeFixture()
+        let cut = fixture.session(title: "Cut off", status: .ready, updatedAt: Date())
+        let repository = InMemorySessionRepository(sessions: [cut])
+        RestartResumeRecord(trigger: .update, recordedAt: Date(), entries: [entry(for: cut)]).save(to: fixture.defaults)
+        let early = fixture.model(store: SessionStore(repository: repository))
+        early.recordWorkForRestart(trigger: .quit)
+        XCTAssertEqual(RestartResumeRecord.load(from: fixture.defaults)?.entries.map(\.sessionID), [cut.id])
+        await early.shutdown()
+    }
+
     func testAStoppedTurnIsNotContinuedAgainAndAnUnseenOneIsCounted() async throws {
         let fixture = try ClaudeFixture()
         let shown = fixture.session(title: "Shown", status: .ready, updatedAt: Date())

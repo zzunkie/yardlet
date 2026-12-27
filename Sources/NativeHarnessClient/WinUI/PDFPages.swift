@@ -216,7 +216,7 @@ final class PDFPages {
             defer { try? page.close() }
             let options = PdfPageRenderOptions()
             options.destinationWidth = PDFPagePlaces.drawnWidth(next.width, aspect: aspects[next.page])
-            let stream = InMemoryRandomAccessStream()
+            let stream = WindowsComponents.memoryStream()
             try await page.renderToStreamAsync(stream, options)?.get()
             try stream.seek(0)
             let bitmap = BitmapImage()

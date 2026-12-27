@@ -172,8 +172,12 @@ struct PreferencesCopy {
     func restore() throws -> [String: Any] {
         guard let saved = try StateFile.data(file) else { return [:] }
         if let values = Self.values(saved) { return values }
-        if !saved.isEmpty { KeptFile.keepAside(file) }
-        guard let kept = try StateFile.data(copy), let values = Self.values(kept) else { return [:] }
+        let isKept = saved.isEmpty || KeptFile.keepAside(file)
+        guard let kept = try StateFile.data(copy), let values = Self.values(kept) else {
+            guard isKept else { throw CocoaError(.fileReadCorruptFile) }
+            if !saved.isEmpty { StateFile.reportUnreadable(file) }
+            return [:]
+        }
         try StateFile.write(kept, to: file)
         return values
     }

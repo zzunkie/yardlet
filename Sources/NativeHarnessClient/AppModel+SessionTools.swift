@@ -1834,7 +1834,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                 await self?.startQueuedChildTask(start)
             })
         }
-        admitQueuedSessionToolStarts()
     }
 
     func sessionToolPlaceReachesPast(folder: URL?, project: Project?, caller: SessionToolCaller,

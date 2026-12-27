@@ -6,11 +6,6 @@ import WinSDK
 enum WindowsHelloQuestion {
     static let name: StaticString = "Windows.Security.Credentials.UI.UserConsentVerifier"
 
-    static let usesCOM = {
-        var cookie: CO_MTA_USAGE_COOKIE?
-        return CoIncrementMTAUsage(&cookie) >= 0
-    }()
-
     @MainActor static var mainWindow: @MainActor () -> UInt64? = { nil }
 
     @MainActor
@@ -30,7 +25,7 @@ enum WindowsHelloQuestion {
     }
 
     static func isConfirmed(_ words: String, over window: UInt?) async -> Bool {
-        guard usesCOM else { return false }
+        guard WindowsComponents.stayLoaded else { return false }
         mayComeForward()
         if let window, let question = try? ask(words, over: window) { return await question.isConfirmed() }
         let verifier: __ABI_Windows_Security_Credentials_UI.IUserConsentVerifierStatics? = try? RoGetActivationFactory(name)

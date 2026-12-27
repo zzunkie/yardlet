@@ -41,6 +41,7 @@ final class TaskStateTable<Value> {
     private var presentIDs = Set<UUID>()
     private let membership = Membership()
     var didSet: ((UUID) -> Void)?
+    var willRead: ((UUID) -> Void)?
 
     init(_ values: [UUID: Value] = [:]) {
         for (id, value) in values { self[id] = value }
@@ -104,7 +105,10 @@ final class TaskStateTable<Value> {
 struct TaskStateReader<Value> {
     fileprivate let table: TaskStateTable<Value>
 
-    subscript(id: UUID) -> Value? { table[id] }
+    subscript(id: UUID) -> Value? {
+        table.willRead?(id)
+        return table[id]
+    }
     var isEmpty: Bool { table.isEmpty }
     var dictionary: [UUID: Value] { table.dictionary }
 }

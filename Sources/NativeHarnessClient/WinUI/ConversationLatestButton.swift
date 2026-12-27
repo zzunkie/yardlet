@@ -41,8 +41,34 @@ final class ConversationPlaces {
     struct Place: Equatable {
         var turnID: String
         var offset: Double
+        var share: Double?
 
-        func found(in presentation: ConversationPresentation) -> Place? {
+        init(turnID: String, offset: Double, share: Double? = nil) {
+            self.turnID = turnID
+            self.offset = offset
+            self.share = share
+        }
+
+        init?(_ bookmark: TranscriptReadingBookmark) {
+            guard !bookmark.followsLatest, let id = bookmark.anchorID, bookmark.fraction.isFinite else { return nil }
+            self.init(turnID: id, offset: 0, share: min(max(-1, bookmark.fraction), 1))
+        }
+
+        func bookmark(rowHeight: Double) -> TranscriptReadingBookmark? {
+            guard rowHeight > 0 else { return nil }
+            let share = min(max(-1, offset / rowHeight), 1)
+            return TranscriptReadingBookmark(anchorID: turnID, fraction: (share * 1_000_000).rounded() / 1_000_000,
+                                             followsLatest: false)
+        }
+
+        func distance(rowHeight: Double) -> Double { share.map { $0 * rowHeight } ?? offset }
+
+        func found(in presentation: ConversationPresentation, threadID: String? = nil) -> Place? {
+            if let share {
+                let saved = TranscriptReadingBookmark(anchorID: turnID, fraction: share, followsLatest: false)
+                return ConversationAnchorResolver(presentation: presentation, threadID: threadID).resolve(saved)
+                    .flatMap { Place($0) }
+            }
             if presentation.turns.contains(where: { $0.id == turnID }) { return self }
             guard let whole = ConversationTurnRows.turnID(ofPart: turnID),
                   presentation.turns.contains(where: { $0.id == whole }) else { return nil }

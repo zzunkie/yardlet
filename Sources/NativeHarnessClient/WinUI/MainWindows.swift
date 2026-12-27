@@ -83,16 +83,20 @@ final class MainWindows {
         for splits in model.splitWindows.stores.reversed() { add(splits) }
         Task {
             let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
-            await model.restoreIndex()
-            log.write("tasks: \(model.store.sessions.count)")
+            await model.restoreIndex(waitsForTitles: false, showsTasksUnread: true) { followModel() }
+            if !isFollowing { followModel() }
             onRestored()
             model.startPullRequestLookups()
             model.startBackgroundWork(afterFinding: newestRuntimes)
-            isFollowing = true
-            followPairedHosts()
-            for window in all { window.follow() }
             await restoreLater()
         }
+    }
+
+    private func followModel() {
+        log.write("tasks: \(model.store.sessions.count)")
+        isFollowing = true
+        followPairedHosts()
+        for window in all { window.follow() }
     }
 
     private func showRemoteSettings() {
@@ -116,7 +120,7 @@ final class MainWindows {
         for seconds in [5, 5, 10, 20, 40, 80, 160] where model.storageFailure == nil && !model.hasRestoredIndex {
             try? await Task.sleep(for: .seconds(seconds))
             guard model.store.sessions.isEmpty else { return }
-            await model.restoreIndex(again: true)
+            await model.restoreIndex(again: true, showsTasksUnread: true)
             log.write("tasks later: \(model.store.sessions.count)")
         }
     }
@@ -282,7 +286,10 @@ final class MainWindows {
 
     func saveWindowState() {
         DraftTyping.keepAll()
-        for window in all { window.savePlacement() }
+        for window in all {
+            window.savePlacement()
+            window.keepPlaces()
+        }
         for drafts in hostDrafts.values { drafts.save() }
         model.persistBeforeQuit()
     }

@@ -1547,6 +1547,8 @@ final class MainWindow {
         homeWorkspace?.takePages()
     }
 
+    func keepPlaces() { panes.keepPlaces() }
+
     func savePlacement(as key: String? = nil) {
         if let key { placement.key = key }
         placement.save()

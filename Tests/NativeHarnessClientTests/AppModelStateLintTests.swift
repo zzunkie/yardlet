@@ -3,7 +3,7 @@ import XCTest
 
 final class AppModelStateLintTests: XCTestCase {
     private static let storedPropertyLimit = 228
-    private static let idKeyedDictionaryLimit = 61
+    private static let idKeyedDictionaryLimit = 60
 
     func testAppModelTakesOnNoNewState() throws {
         let properties = try Self.storedProperties(in: Self.appModelSource())

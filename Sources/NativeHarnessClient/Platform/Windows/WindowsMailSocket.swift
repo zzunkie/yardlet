@@ -34,10 +34,6 @@ final class WindowsMailSocket: MailSocket, @unchecked Sendable {
     }
 
     static let pieceSize = 65_536
-    private static let usesCOM = {
-        var cookie: CO_MTA_USAGE_COOKIE?
-        return CoIncrementMTAUsage(&cookie) >= 0
-    }()
 
     private let host: HostName
     private let socket: StreamSocket
@@ -49,7 +45,7 @@ final class WindowsMailSocket: MailSocket, @unchecked Sendable {
     private var output: AnyIOutputStream?
 
     init(host: String, limits: Limits = Limits()) throws {
-        guard Self.usesCOM else { throw MailSocketFailure.unreachable(Self.words(CO_E_NOTINITIALIZED)) }
+        guard WindowsComponents.stayLoaded else { throw MailSocketFailure.unreachable(Self.words(CO_E_NOTINITIALIZED)) }
         do {
             let names: __ABI_Windows_Networking.IHostNameFactory = try RoGetActivationFactory("Windows.Networking.HostName")
             self.host = HostName(fromAbi: try names.CreateHostName(host))

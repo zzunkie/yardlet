@@ -664,7 +664,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and WinGet installs count as installed by hand, so the page says to update them yourself. Windows does not let a
   running program's file be replaced, and a harness can also run outside Yardlet, in a terminal for example, so an
   update waits while a program it would replace is running (`Platform/Windows/WindowsRunningPrograms.swift`). Claude
-  Code's updater moves the running file aside instead, so its update waits only for Yardlet's own tasks. A notice below
+  Code's updater moves the running file aside instead, so its update waits only for Yardlet's own tasks. An update that
+  Yardlet's end cut off leaves its mark in the records (`CLIRunningUpdate`), written to disk before the update starts.
+  The next start checks that CLI as after an update, before it continues or schedules anything, and goes back to the
+  kept version when it is broken; when the CLI can't even be found any more, the kept files go back to their place. A notice below
   the main window's content says when Yardlet went back to an earlier version. The other notices there are the Mac's
   (`WinUI/WindowNotices.swift`): an error from the last action or from a file Yardlet couldn't read or save, drafts that
   couldn't be saved or restored, with Retry, and what an archive or worktree change did. A
@@ -770,10 +773,22 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WM_COPYDATA` to its message-only window, the way a link is handed over) and ends. A copy that is still starting or
   closing has no such window: the start waits for it, and goes on by itself once that copy has ended. When nothing
   answers for four minutes, longer than a first start may take to put the Windows App Runtime in place, or the window
-  is there and does not answer for ten seconds, the app opens anyway and says so in its log, so a stuck process never
-  keeps a person out. A copy that runs with administrator rights can't be reached from a normal start, which Windows
+  is there and does not answer for ten seconds, the start never opens the data a second time: a system message box says
+  that Yardlet is already running and does not answer, and that it can be ended in Task Manager. Retry waits ten
+  seconds more, Cancel ends the start; the other copy is left alone. When Windows can't make the mutex at all, only a
+  copy whose window is there counts as another one, and otherwise the app opens. A copy that runs with administrator rights can't be reached from a normal start, which Windows
   refuses the mutex: if that copy doesn't end within ten seconds, the start says so in a message and ends. Copies with
   another data folder (`LOCALAPPDATA`), as the checks use, are left alone.
+- **Reading the saved tasks.** `AppModel.restoreIndex` (every platform) reads the index, the shown tasks' transcripts
+  and the queues, and then lists the tasks, which is when the window appears filled. The other transcripts follow in
+  small groups off the main thread. Until its turn comes, a transcript is read the moment something needs it
+  (`Store/TranscriptBuilderTable.swift`), so nothing is added to or saved over one that hasn't been read. Restart
+  continuations, schedules, remote control and the following of session lists wait for all of them; the agents' own
+  titles are read last, beside that work.
+- **Reading place.** Where a task's conversation was scrolled is saved in the Mac's bookmarks
+  (`TaskWorkspaceState.transcript` and `codex`: the row at the top and how far into it) whenever the page comes to rest,
+  and `WinUI/ConversationTimeline.swift` returns to it at the first opening after a start. A conversation left at its end
+  opens at its end.
 - **Time zone.** Foundation on Windows names the current time zone from `GetTimeZoneInformation`'s `StandardName`
   (confirmed in swift-foundation's source), which Windows writes in its display language, while ICU maps only the
   zone's registry name (`Korea Standard Time`); on a Korean Windows `TimeZone.current` was GMT, and a chat started at

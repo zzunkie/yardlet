@@ -81,6 +81,36 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertEqual(started, .only)
     }
 
+    func testAStartNeverOpensBesideACopyThatDoesNotAnswer() async throws {
+        let key = key
+        let claim = try WindowsSingleCopy.Claim(key: key)
+        XCTAssertTrue(claim.take(within: 0))
+        let (start, questions) = await Self.startAsking(key: key, answers: [true, false])
+        XCTAssertEqual(start, .besideAnother)
+        XCTAssertFalse(start.opens)
+        XCTAssertEqual(questions, Array(repeating: try XCTUnwrap(start.question), count: 2))
+
+        claim.close()
+        let (next, none) = await Self.startAsking(key: key, answers: [])
+        XCTAssertEqual(next, .only)
+        XCTAssertTrue(next.opens)
+        XCTAssertEqual(none, [])
+    }
+
+    func testAStartWithoutAMutexOpensOnlyWhenNoOtherCopyIsThere() async {
+        let alone = await Self.startUnclaimed(key: key)
+        XCTAssertEqual(alone, .unclaimed(6))
+        XCTAssertTrue(alone.opens)
+        XCTAssertNil(alone.question)
+
+        let opened = expectation(description: "opened")
+        let receiver = WindowsLinkReceiver(key: key, open: { opened.fulfill() }, receive: { _ in XCTFail("no link") })
+        let second = await answering { [key] in await Self.startUnclaimed(key: key) }
+        XCTAssertEqual(second, .handedOver)
+        await fulfillment(of: [opened], timeout: 5)
+        receiver.remove()
+    }
+
     func testAStartOutlastsTheRuntimeOfAnotherCopyBeingInstalled() {
         XCTAssertGreaterThan(WindowsSingleCopy.quietLimit, TimeInterval(WindowsAppRuntimeDeployment.startLimit))
     }
@@ -124,6 +154,28 @@ final class WindowsSingleCopyTests: XCTestCase {
             Thread.detachNewThread {
                 continuation.resume(returning: WindowsSingleCopy.start(link: nil, click: { click }, key: key,
                                                                        quietLimit: quietLimit, deafLimit: deafLimit))
+            }
+        }
+    }
+
+    private nonisolated static func startAsking(key: String, answers: [Bool]) async -> (WindowsSingleCopy.Start, [String]) {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                var questions: [String] = []
+                let start = WindowsSingleCopy.startAsking(link: nil, key: key, quietLimit: 0.3, deafLimit: 0.3) {
+                    questions.append($0)
+                    return questions.count <= answers.count && answers[questions.count - 1]
+                }
+                continuation.resume(returning: (start, questions))
+            }
+        }
+    }
+
+    private nonisolated static func startUnclaimed(key: String) async -> WindowsSingleCopy.Start {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(returning: WindowsSingleCopy.start(nil, refusal: 6, link: nil, click: { nil }, key: key,
+                                                                       quietLimit: 0.3, deafLimit: 0.3))
             }
         }
     }

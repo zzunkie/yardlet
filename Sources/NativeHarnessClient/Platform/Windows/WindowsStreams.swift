@@ -4,7 +4,7 @@ import UWP
 
 enum WindowsStreams {
     nonisolated(nonsending) static func stream(_ data: Data) async throws -> InMemoryRandomAccessStream {
-        let stream = InMemoryRandomAccessStream()
+        let stream = WindowsComponents.memoryStream()
         let writer = DataWriter(try stream.getOutputStreamAt(0))
         try writer.writeBytes([UInt8](data))
         _ = try await writer.storeAsync()?.get()

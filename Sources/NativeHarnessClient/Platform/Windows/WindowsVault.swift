@@ -97,7 +97,7 @@ struct WindowsHelloKey: WindowsVaultKeySource {
     }
 
     private static func manager() throws -> __ABI_Windows_Security_Credentials.IKeyCredentialManagerStatics {
-        guard WindowsHelloQuestion.usesCOM else { throw WindowsVaultSecretStore.Failure.notConfirmed }
+        guard WindowsComponents.stayLoaded else { throw WindowsVaultSecretStore.Failure.notConfirmed }
         return try RoGetActivationFactory(WindowsHelloWindow.manager)
     }
 

@@ -97,6 +97,22 @@ final class WindowsPreferencesTests: XCTestCase {
         XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [damaged])
     }
 
+    @MainActor
+    func testDamagedSettingsWithoutACopyAreTold() async throws {
+        let failures = StateFileFailures.shared
+        failures.reset()
+        failures.isOn = true
+        defer {
+            failures.isOn = false
+            failures.reset()
+        }
+        let plist = folder.appending(path: "\(WindowsPreferences.fileName).plist")
+        try Data("<plist><dict><key>theme".utf8).write(to: plist)
+        _ = WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:]))
+        for _ in 0..<500 where failures.unreadable.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(failures.unreadable, [plist])
+    }
+
     func testTheCopyFollowsTheFileAndGoesWithIt() throws {
         let file = folder.appending(path: "a.plist"), kept = folder.appending(path: "b.plist")
         let copy = PreferencesCopy(file: file, copy: kept)
