@@ -580,7 +580,12 @@ final class AppModel {
         let model = Self.modelOption(submission.providerOptions, harness: submission.harness)
         if let limit = PlanLimit(accountChoice(harness: submission.harness, connection: connection), model: model),
            !submission.sentByPerson || submission.approvedLimit != limit { throw limit }
-        let created = try await createSession(for: submission)
+        var checked = submission
+        if !isVisualFixture, AttachmentCheck.holdsFiles(submission.attachments) {
+            checked.attachments = try await AttachmentCheck.ready(submission.attachments,
+                                                                  for: HarnessComposerInputPolicy(harness: submission.harness))
+        }
+        let created = try await createSession(for: checked)
         if let created, let assignment = submission.accountAssignment {
             accountAssignments.record(assignment, for: created.id)
         }
@@ -1053,14 +1058,30 @@ final class AppModel {
         }
         let wiring = ComposerSessionOptionsProjection.wiring(for: session.harness)
         let options = AppModelRemoteBridge.composerOptions(of: session, in: self)
-        guard let message = composerDrafts.tasks.draft(for: session.id).takeMessage(
-            options: options, action: action, submitsCodexDraft: wiring.submission == .codexDraft,
-            submitsFollowUp: wiring.followUpQueue != nil) else { return nil }
+        let draft = composerDrafts.tasks.draft(for: session.id)
+        let take = {
+            draft.takeMessage(options: options, action: action, submitsCodexDraft: wiring.submission == .codexDraft,
+                              submitsFollowUp: wiring.followUpQueue != nil)
+        }
+        guard !isVisualFixture, AttachmentCheck.holdsFiles(draft.submission.inputs) else {
+            guard let message = take() else { return nil }
+            return Task { await deliver(message, to: session, allowing: approval) }
+        }
+        guard !draft.isCheckingFiles else { return nil }
+        draft.notice = nil
         return Task {
-            switch message {
-            case let .codexDraft(draft, action): await sendPersonsCodexDraft(draft, action: action, to: session, allowing: approval)
-            case let .input(input, action): await sendPersonsMessage(input, action: action, to: session, allowing: approval)
+            let message = await draft.takeWhenReady(for: options.input) {
+                guard !isHeld(session, by: TaskBlocker.holdingOffActions) else { return nil }
+                return take()
             }
+            if let message { await deliver(message, to: session, allowing: approval) }
+        }
+    }
+
+    private func deliver(_ message: ComposerSend, to session: SessionRecord, allowing approval: PlanLimit?) async {
+        switch message {
+        case let .codexDraft(draft, action): await sendPersonsCodexDraft(draft, action: action, to: session, allowing: approval)
+        case let .input(input, action): await sendPersonsMessage(input, action: action, to: session, allowing: approval)
         }
     }
 
@@ -1640,12 +1661,21 @@ final class AppModel {
             markFollowUpFailed(itemID, message: limit.message, in: sessionID)
             return
         }
+        guard let queued = followUps.item(itemID, in: sessionID) else { return }
+        let ready: CodexComposerDraft
+        do {
+            ready = try await withReadyFiles(queued.draft, for: task.harness)
+        } catch {
+            markFollowUpFailed(itemID, message: error.localizedDescription, in: sessionID)
+            return
+        }
         let holds = target.delivery.policy.holdsSentMessages
         let place = followUps.queue(for: sessionID).firstIndex { $0.id == itemID }
         if holds {
             followUps.markSent(itemID, messageID: UUID().uuidString.lowercased(), first: priority == .now, in: sessionID)
         }
-        guard let item = followUps.item(itemID, in: sessionID) else { return }
+        guard var item = followUps.item(itemID, in: sessionID) else { return }
+        item.draft = ready
         do {
             try await target.delivery.steer(item, into: target.turn, priority: priority)
             guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
@@ -1666,6 +1696,11 @@ final class AppModel {
         }
     }
 
+    private func withReadyFiles(_ draft: CodexComposerDraft, for harness: HarnessKind) async throws -> CodexComposerDraft {
+        guard !isVisualFixture, AttachmentCheck.holdsFiles(draft.inputs) else { return draft }
+        return CodexComposerDraft(inputs: try await AttachmentCheck.ready(draft.inputs, for: HarnessComposerInputPolicy(harness: harness)))
+    }
+
     private func startQueuedTurn(with itemID: UUID, in session: SessionRecord, attaching: Bool) async {
         guard let initial = followUps.item(itemID, in: session.id), initial.state != .sent,
               firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
@@ -1674,7 +1709,7 @@ final class AppModel {
         if !initial.isNotFromPerson {
             await settlePendingTurnReportBeforePersonTurn(for: session.id)
         }
-        guard let item = followUps.item(itemID, in: session.id), item.state != .sent,
+        guard var item = followUps.item(itemID, in: session.id), item.state != .sent,
               firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.claim(itemID) else { return }
@@ -1684,6 +1719,15 @@ final class AppModel {
                 pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
             }
             markFollowUpFailed(itemID, message: limit.message, in: session.id)
+            return
+        }
+        do {
+            item.draft = try await withReadyFiles(item.draft, for: session.harness)
+        } catch {
+            if pendingStopAndSendItemBySessionID[session.id] == itemID {
+                pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
+            }
+            markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
             return
         }
         do {
@@ -7995,8 +8039,9 @@ extension AppModel {
         scheduleShellDelivery(for: session.id)
     }
 
-    private func submitConversationEdit(_ input: CodexComposerDraft, to source: SessionRecord,
+    private func submitConversationEdit(_ submitted: CodexComposerDraft, to source: SessionRecord,
                                         allowing approval: PlanLimit? = nil) async {
+        var input = submitted
         let draft = composerDrafts.tasks.draft(for: source.id)
         draft.blockedAction = nil
         if let limit = planLimit(for: source), limit != approval {
@@ -8023,11 +8068,11 @@ extension AppModel {
             composerDrafts.persistNow()
             guard composerDrafts.storageFailure == nil else { throw HarnessAdapterError.capabilityUnavailable("The edit draft could not be saved") }
             if session.harness == .claudeCode {
-                guard case let .send(outgoing) = HarnessComposerInputPolicy(harness: .claudeCode).submission(for: input) else {
+                guard case .send = HarnessComposerInputPolicy(harness: .claudeCode).submission(for: input) else {
                     throw HarnessAdapterError.capabilityUnavailable(L10n.string("This edited attachment cannot be sent."))
                 }
-                _ = try outgoing.encodedImages()
             }
+            input = try await withReadyFiles(input, for: session.harness)
             session = await sessionWithCurrentRuntime(session)
             if edit.preparedProviderSessionID == nil, let planned = edit.plannedProviderSessionID,
                session.providerSessionID == planned {
@@ -8138,7 +8183,7 @@ extension AppModel {
                 try await adapter.send(outgoing, to: handle)
             }
             guard store.sessions.contains(where: { $0.id == session.id }), draft.editState?.id == edit.id else { return }
-            if draft.submission == input { draft.clear() }
+            if draft.submission == submitted { draft.clear() }
             else { draft.editState = nil }
             composerDrafts.persistNow()
             errorBySessionID.removeValue(forKey: session.id)

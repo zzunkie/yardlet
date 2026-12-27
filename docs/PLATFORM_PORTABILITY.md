@@ -315,6 +315,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   offered only as a bitmap is made a PNG first (`DeviceIndependentBitmap`), and each stands as a chip above the text,
   an image as its thumbnail. Files, folders and pictures dropped anywhere on a message box are taken the same way; the
   box says so while they are held over it (`WinUI/ComposerDrop.swift`, `Platform/Windows/WindowsDroppedFiles.swift`).
+  Before a message, a queued message or a new task takes the draft, every file is looked at off the main thread
+  (`AttachmentCheck`, shared with the Mac): a picture goes by its bytes, a HEIC, TIFF or BMP is made a JPEG or PNG
+  (else sent by its path), and a file that is gone, empty or too large leaves the draft as it was and is named.
   "/" at the start of the text lists the harness's slash commands above it
   (`WinUI/ComposerCommandList.swift`), a host's window the ones the host runs from elsewhere; "+" starts one too. The
   list, its order and its keys are the Mac's (`ComposerCommands`, `ComposerTypedLists`): the arrows move, Enter and Tab

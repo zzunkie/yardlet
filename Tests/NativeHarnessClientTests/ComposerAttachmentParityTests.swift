@@ -427,8 +427,10 @@ final class ComposerAttachmentParityTests: XCTestCase {
 
         let failed = FakeClaudeTransport(initializeResponse: .null)
         let first = await openModel(failed)
+        let readme = image.deletingLastPathComponent().appending(path: "README.md")
+        try Data("Parser".utf8).write(to: readme)
         let attachments: [CodexUserInput] = [
-            .localImage(image, detail: .auto), .mention(name: "README.md", path: URL(filePath: "/repo/README.md"))
+            .localImage(image, detail: .auto), .mention(name: "README.md", path: readme)
         ]
         let created = await first.createSession(
             harness: .claudeCode, workspaceURL: image.deletingLastPathComponent(), runtimeExecutableURL: cli,
@@ -446,7 +448,7 @@ final class ComposerAttachmentParityTests: XCTestCase {
         let item = try XCTUnwrap(model.followUps.queue(for: task.id).first)
         XCTAssertEqual(item.state, .failed)
         XCTAssertEqual(item.draft.inputs, [.text("Fix the tests")] + attachments)
-        let text = "Fix the tests\n@/repo/README.md"
+        let text = "Fix the tests\n@\(readme.path(percentEncoded: false))"
         let message = TranscriptEntryContent.user(text: text, images: [.init(url: image.standardizedFileURL)])
         func messages() -> [TranscriptEntryContent] {
             (model.transcriptBySessionID[task.id] ?? []).compactMap { entry in

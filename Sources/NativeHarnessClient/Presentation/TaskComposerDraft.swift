@@ -23,6 +23,7 @@ final class TaskComposerDraft {
     }
     var notice: String?
     var blockedAction: CodexComposerAction?
+    private(set) var isCheckingFiles = false
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
@@ -95,6 +96,43 @@ final class TaskComposerDraft {
         guard let suggestion = shownNextMessageSuggestion(isEnabled: isEnabled, isRunning: isRunning) else { return nil }
         text = suggestion
         return suggestion
+    }
+
+    func takeWhenReady(for policy: HarnessComposerInputPolicy, _ take: () -> ComposerSend?) async -> ComposerSend? {
+        guard !isCheckingFiles else { return nil }
+        isCheckingFiles = true
+        defer { isCheckingFiles = false }
+        let submitted = snapshot
+        var ready = submitted
+        do {
+            let checked = try await AttachmentCheck.ready(submission.inputs, for: policy)
+            ready.attachments = Array(checked.filter { if case .text = $0 { false } else { true } }.prefix(submitted.attachments.count))
+        } catch {
+            notice = error.localizedDescription
+            return nil
+        }
+        let typed = snapshot
+        guard typed != submitted else {
+            if attachments != ready.attachments { attachments = ready.attachments }
+            return take()
+        }
+        guard typed.editState == submitted.editState, typed.isBashMode == submitted.isBashMode else { return nil }
+        apply(ready)
+        let sentComments = sendsComments
+        let message = take()
+        let why = notice
+        if message == nil || snapshot == ready {
+            apply(typed)
+        } else {
+            if typed.text != submitted.text { text = typed.text }
+            attachments = typed.attachments.filter { !submitted.attachments.contains($0) }
+            diffComments = (typed.diffComments ?? []).filter { !sentComments || submitted.diffComments?.contains($0) != true }
+            browserComments = (typed.browserComments ?? []).filter {
+                !sentComments || submitted.browserComments?.contains($0) != true
+            }
+        }
+        notice = why
+        return message
     }
 
     var isMessageEmpty: Bool {

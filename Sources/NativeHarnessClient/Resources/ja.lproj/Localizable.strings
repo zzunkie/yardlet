@@ -1271,6 +1271,11 @@
 "%@ cannot send image attachments" = "%@ は画像添付ファイルを送信できません";
 "%@ does not advertise ACP image prompts" = "%@ は ACP 画像プロンプトの対応を通知していません";
 "Attachment could not be read: %@" = "添付ファイルを読み込めませんでした: %@";
+"This agent can't take %@. Remove it to send the message." = "このエージェントは %@ を受け取れません。取り除くとメッセージを送信できます。";
+"%@ is one too many. One message takes up to %d." = "%@ はこれ以上添付できません。1 件のメッセージで送れるのは %d 個までです。";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@ は一緒に送信できません。1 件のメッセージの画像は合計 %d MB までです。";
+"%@ is too large to send. The limit is %d MB." = "%@ は大きすぎて送信できません。上限は %d MB です。";
+"%@ is empty, so it can't be sent." = "%@ は空のため送信できません。";
 "%@ cannot send this attachment. Remove it to send the message." = "%@ はこの添付ファイルを送信できません。メッセージを送信するには削除してください。";
 "Worktree %@" = "ワークツリー %@";
 "Answer required" = "回答が必要です";
@@ -2229,7 +2234,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "このリンクはすでに使用されたか、有効期限が切れています。接続先の Mac の「設定」›「リモート接続」で新しいリンクを作成してください。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "このリンクはすでに使用されたか、有効期限が切れています。接続先のコンピュータの「設定」›「リモート接続」で新しいリンクを作成してください。";
 "This request was already answered." = "このリクエストにはすでに回答済みです。";
-"This task takes no files." = "このタスクにはファイルを添付できません。";
 "Too many requests. Try again in a moment." = "リクエストが多すぎます。しばらくしてからもう一度お試しください。";
 "Try Again" = "再試行";
 "Waiting for %@…" = "%@ を待機中…";

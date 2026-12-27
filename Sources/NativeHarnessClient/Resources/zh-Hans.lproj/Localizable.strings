@@ -1271,6 +1271,11 @@
 "%@ cannot send image attachments" = "%@ 无法发送图像附件";
 "%@ does not advertise ACP image prompts" = "%@ 未声明支持 ACP 图像提示";
 "Attachment could not be read: %@" = "无法读取附件：%@";
+"This agent can't take %@. Remove it to send the message." = "此智能体无法接收 %@。移除后即可发送消息。";
+"%@ is one too many. One message takes up to %d." = "%@ 超出了数量限制。一条消息最多可发送 %d 个。";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@ 无法一并发送：一条消息中的图片总共不能超过 %d MB。";
+"%@ is too large to send. The limit is %d MB." = "%@ 太大，无法发送。上限为 %d MB。";
+"%@ is empty, so it can't be sent." = "%@ 是空文件，无法发送。";
 "%@ cannot send this attachment. Remove it to send the message." = "%@ 无法发送此附件。请先移除附件再发送消息。";
 "Worktree %@" = "工作树 %@";
 "Answer required" = "需要回答";
@@ -2229,7 +2234,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "此链接已被使用或已过期。请在另一台 Mac 的“设置”›“远程连接”中生成新链接。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "此链接已被使用或已过期。请在另一台电脑的“设置”›“远程连接”中生成新链接。";
 "This request was already answered." = "此请求已有回答。";
-"This task takes no files." = "此任务不接收文件。";
 "Too many requests. Try again in a moment." = "请求过多。请稍后再试。";
 "Try Again" = "重试";
 "Waiting for %@…" = "正在等待 %@…";

@@ -165,7 +165,7 @@ final class NewTaskDraft {
         let id = UUID()
         let taskID = UUID()
         let originalText: String
-        let attachments: [CodexUserInput]
+        var attachments: [CodexUserInput]
         let harness: HarnessKind
         let workspaceURL: URL?
         let projectID: UUID?

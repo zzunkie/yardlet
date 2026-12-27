@@ -523,6 +523,18 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard let model else { return RemoteError(.unavailable, "Yardlet is closing") }
         switch command {
         case let .sendMessage(taskID, text, images, followUp, files):
+            guard let asked = session(taskID) else { return RemoteError(.notFound) }
+            let policy = Self.inputPolicy(asked, in: model)
+            guard var fileInputs = Self.inputs(for: files, policy: policy) else {
+                return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
+            }
+            if !fileInputs.isEmpty {
+                do {
+                    fileInputs = try await AttachmentCheck.ready(fileInputs, for: policy)
+                } catch {
+                    return RemoteError(.notAllowed, error.localizedDescription, reason: .failed)
+                }
+            }
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             if let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
             let action: CodexComposerAction = if let followUp, session.status == .running || session.status == .waitingForApproval {
@@ -534,9 +546,6 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notAllowed, limit.message, reason: .failed)
             }
             var input = HarnessUserInput(text: text)
-            guard let fileInputs = Self.inputs(for: files, policy: Self.inputPolicy(session, in: model)) else {
-                return RemoteError(.notAllowed, "This task takes no such files", reason: .attachments)
-            }
             if !images.isEmpty {
                 guard Self.acceptsImages(session, in: model) else {
                     return RemoteError(.notAllowed, "This task takes no images", reason: .attachments)

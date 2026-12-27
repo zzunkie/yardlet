@@ -75,6 +75,7 @@ final class YardletApp: XamlApplication {
         let console = WindowsConsole.makeHidden()
         let (windows, updater, tray, links, activeCounter, workActivity, quit) = MainActor.assumeIsolated {
             InterfaceFonts.shared.use(ColorTheme.current().font)
+            AttachmentCheck.redrawsPictures(with: WindowsAttachmentPictures.redraw)
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             PrivateFeedbackContext.installedVersion = updater?.currentVersion
             let attention = WindowsApplicationAttention()

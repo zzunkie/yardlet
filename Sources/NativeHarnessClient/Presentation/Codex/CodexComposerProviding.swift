@@ -261,7 +261,7 @@ enum CodexRemoteAttachmentKind: Equatable, Sendable {
 extension CodexUserInput {
     static func localAttachmentKind(for url: URL) -> CodexLocalAttachmentKind {
         switch url.pathExtension.lowercased() {
-        case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff":
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp":
             return .image
         case "wav", "mp3", "m4a", "aac", "flac", "ogg":
             return .audio

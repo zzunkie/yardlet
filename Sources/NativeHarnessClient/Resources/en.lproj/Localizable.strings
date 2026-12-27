@@ -1320,6 +1320,11 @@
 "%@ cannot send image attachments" = "%@ cannot send image attachments";
 "%@ does not advertise ACP image prompts" = "%@ does not advertise ACP image prompts";
 "Attachment could not be read: %@" = "Attachment could not be read: %@";
+"This agent can't take %@. Remove it to send the message." = "This agent can't take %@. Remove it to send the message.";
+"%@ is one too many. One message takes up to %d." = "%@ is one too many. One message takes up to %d.";
+"%@ doesn't fit: the pictures in one message can be up to %d MB together." = "%@ doesn't fit: the pictures in one message can be up to %d MB together.";
+"%@ is too large to send. The limit is %d MB." = "%@ is too large to send. The limit is %d MB.";
+"%@ is empty, so it can't be sent." = "%@ is empty, so it can't be sent.";
 "%@ cannot send this attachment. Remove it to send the message." = "%@ cannot send this attachment. Remove it to send the message.";
 "Worktree %@" = "Worktree %@";
 "Answer required" = "Answer required";
@@ -2297,7 +2302,6 @@
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "This link was already used or has expired. Make a new one in Settings › Remote on the other computer.";
 "This request was already answered." = "This request was already answered.";
-"This task takes no files." = "This task takes no files.";
 "Too many requests. Try again in a moment." = "Too many requests. Try again in a moment.";
 "Try Again" = "Try Again";
 "Waiting for %@…" = "Waiting for %@…";

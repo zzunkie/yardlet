@@ -219,6 +219,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
             sparkle.updateCycleEnded = { [weak self] in self?.sparkleUpdateEnded() }
             sparkle.start()
         }
+        AttachmentCheck.redrawsPictures(with: AttachmentPictures.redraw)
         WindowTooltipRelease.start()
         InterfaceZoomCommands.watchAlternateZoomInKey()
 #if DEBUG
