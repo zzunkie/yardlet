@@ -219,7 +219,8 @@ final class RemoteComposer {
             edit.leaveLostItem(in: draft)
         }
         let (state, text, notice, carried, mentions, editing, fromHost, suggested) = withObservationTracking {
-            (read(taskID), draft.text, draft.notice, draft.attachments, draft.hostMentions, drafts.edits[taskID],
+            _ = model.conversations[taskID]?.isLoaded
+            return (read(taskID), draft.text, draft.notice, draft.attachments, draft.hostMentions, drafts.edits[taskID],
              model.composerStates[taskID]?.notice, model.composerStates[taskID]?.nextMessageSuggestion)
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -476,8 +477,9 @@ final class RemoteComposer {
     }
 
     private func beginQueueEdit(_ itemID: String) {
-        guard queuedEdit == nil, let taskID, let item = shown?.queued.first(where: { $0.id == itemID }) else { return }
-        drafts.queuedEdits[taskID] = .begin(item, in: drafts.draft(for: taskID))
+        guard queuedEdit == nil, let taskID, let item = shown?.queued.first(where: { $0.id == itemID }),
+              let edit = RemoteQueuedEdit.begin(item, unless: drafts.edits[taskID], in: drafts.draft(for: taskID)) else { return }
+        drafts.queuedEdits[taskID] = edit
         redrawQueue()
         focus()
     }

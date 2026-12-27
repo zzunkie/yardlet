@@ -1797,6 +1797,42 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAPersonsCodexMessageThatNeverLeftIsInOnePlaceOnly() async throws {
+        let selection = CodexModelSelection(model: "retired-model", reasoningEffort: "high")
+        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/codex-given-back"),
+            runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Given back",
+            providerSessionID: "old-thread", providerOptions: [CodexModelSelection.storageKey: try XCTUnwrap(selection.storedValue)])
+        let adapter = FakeHarnessAdapter(kind: .codex)
+        let model = try composerRefreshModel(adapter: adapter, sessions: [session])
+        let draft = model.composerDrafts.tasks.draft(for: session.id)
+        func shown() -> [String] {
+            (model.transcriptBySessionID[session.id] ?? []).compactMap { entry in
+                if case let .user(text, _) = entry.content { return text }
+                return nil
+            }
+        }
+        await model.sendPersonsCodexDraft(CodexComposerDraft(inputs: [.text("Keep this")]), action: .automatic, to: session)
+        XCTAssertEqual(draft.text, "Keep this")
+        XCTAssertNotNil(draft.notice)
+        XCTAssertEqual(shown(), [])
+        XCTAssertTrue(model.followUps.queue(for: session.id).isEmpty)
+        XCTAssertNotEqual(model.store.sessions.first?.status, .failed)
+
+        draft.text = "Typed meanwhile"
+        await model.sendPersonsCodexDraft(CodexComposerDraft(inputs: [.text("Keep this")]), action: .automatic, to: session)
+        XCTAssertEqual(draft.text, "Typed meanwhile")
+        XCTAssertEqual(shown(), [])
+        let waiting = try XCTUnwrap(model.followUps.queue(for: session.id).first)
+        XCTAssertEqual(waiting.state, .failed)
+
+        await model.selectCodexModel(.init(model: "test-model", reasoningEffort: "low"), for: session)
+        model.retryQueued(waiting.id, for: session)
+        try await waitUntil { model.followUps.queue(for: session.id).isEmpty && shown() == ["Keep this"] }
+        let submissions = await adapter.codexSubmissions
+        XCTAssertEqual(submissions.map(\.0.text), ["Keep this"])
+        await model.shutdown()
+    }
+
     func testCodexModelSelectionPersistsWithoutSendingAndRestoresBeforeResume() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let repository = InMemorySessionRepository()

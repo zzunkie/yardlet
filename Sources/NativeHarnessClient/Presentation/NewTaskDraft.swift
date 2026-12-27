@@ -254,6 +254,7 @@ final class NewTaskDraft {
             registersProject: workspaceURL != nil && (parentTask == nil || projectID != nil)
         )
         blockedLimit = nil
+        notice = nil
         pendingSubmission = submission
         creationFailed = false
         creationError = nil
@@ -288,7 +289,7 @@ extension NewTaskDraft {
                              catalogs: HarnessModelCatalogStore) -> Bool {
         guard !isCreating, var choice = modelChoices[harness],
               let model = AppModel.modelOption(choice.providerOptions(for: harness), harness: harness),
-              catalogs.offers(model, harness: harness, connection: connection) == false else { return false }
+              catalogs.surelyLacks(model, harness: harness, connection: connection) else { return false }
         choice.model = nil
         choice.effort = nil
         choice.serviceTier = nil

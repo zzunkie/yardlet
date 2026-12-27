@@ -857,6 +857,7 @@ private struct NewTaskComposer: View {
             }
         }
         .onChange(of: selectedConnection) { _, connection in
+            draft.notice = nil
             guard let harness = draft.harness, let models, chosenModel != nil, !startsOnAutomaticAccount,
                   let runtimeURL else { return }
             leaveUnofferedModel()

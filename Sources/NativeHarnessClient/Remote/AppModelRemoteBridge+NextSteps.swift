@@ -43,7 +43,8 @@ extension AppModelRemoteBridge {
             }
             if action == .answer, let busy = busy() { return RemoteError(.busy, busy.message, reason: busy.reason) }
             Task { await model.submitCodex(CodexComposerDraft(inputs: [.text(reply)]),
-                                            action: action == .answerWhileWorking ? .steer : .automatic, to: session) }
+                                            action: action == .answerWhileWorking ? .steer : .automatic, to: session,
+                                            returning: .queue) }
         case .retry:
             guard turn.actions.canRetry else { return RemoteError(.notAllowed) }
             if let busy = busy(false) { return busy }

@@ -1748,10 +1748,12 @@ struct MainWindow: View {
                 Task { await model.implementCodexPlan(plan, in: session) }
             },
             answerQuestion: { answer in
-                Task { await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]), action: .automatic, to: session) }
+                Task { await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]), action: .automatic, to: session,
+                                               returning: .queue) }
             },
             answerQuestionWhileWorking: { answer in
-                Task { await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]), action: .steer, to: session) }
+                Task { await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]), action: .steer, to: session,
+                                               returning: .queue) }
             },
             rewind: ConversationRewindActions(
                 beginCodexEdit: { model.beginCodexEdit($0, in: session) },

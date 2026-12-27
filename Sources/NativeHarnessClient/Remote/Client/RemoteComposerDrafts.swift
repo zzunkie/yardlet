@@ -78,9 +78,10 @@ final class RemoteComposerDrafts {
         guard !isUnread else { return }
         var words: [String: String] = [:]
         for (key, draft) in drafts {
-            let edit = queuedEdits[key]
-            let text = RemoteComposerMentionIndex.message(edit?.kept(draft.text) ?? draft.text,
-                                                          mentions: (edit?.previousMentions ?? []) + draft.hostMentions)
+            let queued = queuedEdits[key], earlier = edits[key]
+            let previous = queued?.previousMentions ?? earlier?.previousMentions ?? []
+            let text = RemoteComposerMentionIndex.message(
+                queued?.kept(draft.text) ?? earlier?.kept(draft.text) ?? draft.text, mentions: previous + draft.hostMentions)
             if !text.isEmpty { words[key] = text }
         }
         let newText = RemoteComposerMentionIndex.message(newTask.text, mentions: newTask.hostMentions)
@@ -108,6 +109,15 @@ struct RemoteQueuedEdit: Equatable {
         draft.attachments = []
         draft.hostMentions = []
         return edit
+    }
+
+    @MainActor
+    static func begin(_ item: RemoteItem, unless editing: RemoteMessageEdit?, in draft: TaskComposerDraft) -> RemoteQueuedEdit? {
+        guard editing == nil else {
+            draft.notice = L10n.string("Send or clear the current draft before editing a queued message.")
+            return nil
+        }
+        return begin(item, in: draft)
     }
 
     @MainActor
@@ -149,12 +159,16 @@ struct RemoteQueuedEdit: Equatable {
         draft.hostMentions = previousMentions + draft.hostMentions.filter { !previousMentions.contains($0) }
     }
 
-    func kept(_ typed: String) -> String {
-        guard isChanged(typed) else { return previousText }
-        return Self.isBlank(previousText) ? typed : previousText + "\n\n" + typed
+    func kept(_ typed: String) -> String { Self.kept(typed, of: text, behind: previousText) }
+
+    static func kept(_ typed: String, of text: String, behind previousText: String) -> String {
+        guard isChanged(typed, from: text) else { return previousText }
+        return isBlank(previousText) ? typed : previousText + "\n\n" + typed
     }
 
-    private func isChanged(_ typed: String) -> Bool { typed != text && !Self.isBlank(typed) }
+    private func isChanged(_ typed: String) -> Bool { Self.isChanged(typed, from: text) }
+
+    private static func isChanged(_ typed: String, from text: String) -> Bool { typed != text && !isBlank(typed) }
 
     private static func isBlank(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -166,13 +180,16 @@ struct RemoteMessageEdit: Equatable {
     let previousText: String
     let previousAttachments: [CodexUserInput]
     var previousMentions: [WorkspaceFileMatch] = []
+    var text = ""
+
+    func kept(_ typed: String) -> String { RemoteQueuedEdit.kept(typed, of: text, behind: previousText) }
 
     @MainActor
     static func begin(turnID: String, text: String, after current: RemoteMessageEdit?,
                       in draft: TaskComposerDraft) -> RemoteMessageEdit {
         let edit = RemoteMessageEdit(turnID: turnID, previousText: current?.previousText ?? draft.text,
                                      previousAttachments: current?.previousAttachments ?? draft.attachments,
-                                     previousMentions: current?.previousMentions ?? draft.hostMentions)
+                                     previousMentions: current?.previousMentions ?? draft.hostMentions, text: text)
         draft.text = text
         draft.attachments = []
         draft.hostMentions = []

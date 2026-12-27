@@ -433,7 +433,7 @@ enum TranscriptConversationProjection {
             if input.isLast, !isBusy { actions.canFork = true }
         }
         if input.isLast, !input.isHead, !isBusy, let last = input.entries.last,
-           TranscriptRecoveryProjection.offersRetry(last, harness: input.harness) {
+           TranscriptRecoveryProjection.offersRetry(last.content, harness: input.harness) {
             actions.canRetry = true
         }
         if input.isLast, let status = input.status, case let .error(error)? = outcome, let entryID = error.entryID,

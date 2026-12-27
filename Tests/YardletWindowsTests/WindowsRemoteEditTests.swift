@@ -123,6 +123,38 @@ final class WindowsRemoteEditTests: XCTestCase {
         XCTAssertEqual(draft.text, "Not sent yet\n\nBuild it again and test")
     }
 
+    func testAQueuedMessageWaitsForTheEditOfAnEarlierOne() {
+        let draft = draft()
+        let earlier = RemoteMessageEdit.begin(turnID: "1", text: "Build it", after: nil, in: draft)
+        XCTAssertNil(RemoteQueuedEdit.begin(queuedItem("Test it"), unless: earlier, in: draft))
+        XCTAssertEqual(draft.text, "Build it")
+        XCTAssertEqual(draft.notice, L10n.string("Send or clear the current draft before editing a queued message."))
+        earlier.cancel(in: draft)
+        XCTAssertEqual(draft.text, "Not sent yet")
+        XCTAssertNotNil(RemoteQueuedEdit.begin(queuedItem("Test it"), unless: nil, in: draft))
+        XCTAssertEqual(draft.text, "Test it")
+    }
+
+    func testADraftUnderAnEditOfAnEarlierMessageIsSaved() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "earlier-edit-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func saved() -> String {
+            let read = RemoteComposerDrafts()
+            read.restore(from: folder)
+            return read.draft(for: "T").text
+        }
+        let drafts = RemoteComposerDrafts()
+        drafts.restore(from: folder)
+        drafts.draft(for: "T").text = "Not sent yet"
+        drafts.edits["T"] = .begin(turnID: "1", text: "Build it", after: nil, in: drafts.draft(for: "T"))
+        drafts.save()
+        XCTAssertEqual(saved(), "Not sent yet")
+        drafts.draft(for: "T").text = "Build it again"
+        drafts.save()
+        XCTAssertEqual(saved(), "Not sent yet\n\nBuild it again")
+    }
+
     func testADraftUnderAQueuedEditIsSavedWithTheWordsOfTheEdit() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "queued-edit-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

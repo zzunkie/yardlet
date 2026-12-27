@@ -915,6 +915,7 @@ final class NewTaskPane {
     }
 
     private func accountChosen() {
+        draft.notice = nil
         refreshSettings()
         guard let harness = chosenHarness, draft.modelChoices[harness]?.model != nil else { return }
         Task {

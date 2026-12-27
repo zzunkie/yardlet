@@ -303,6 +303,16 @@ final class TaskContinuationCoordinator {
         cancelUsageLimitAutoContinue(for: sessionID)
     }
 
+    func takeBackUsageLimitAutoContinue(for id: UUID) {
+        guard let model, let armed = usageLimitAutoContinueHandedOver[id], armed.resetsAt > Date(),
+              let session = model.store.sessions.first(where: { $0.id == id }),
+              session.providerSessionID == armed.providerSessionID, session.connection == armed.connection,
+              case let .usageLimit(limit)? = UsageLimitContinuation.card(in: model.heldTranscript(of: id) ?? [])?.content,
+              armed.waits(for: limit.resetsAt) else { return }
+        usageLimitAutoContinueHandedOver.removeValue(forKey: id)
+        setUsageLimitAutoContinue(true, resetsAt: armed.resetsAt, armedBy: armed.armedBy, for: session)
+    }
+
     func usageLimitHold(of id: UUID) -> Date? {
         usageLimitAutoContinue[id].map(\.resetsAt).flatMap { $0 > Date() ? $0 : nil }
     }

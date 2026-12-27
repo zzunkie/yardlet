@@ -51,23 +51,24 @@ final class WindowsUnsentMessageTests: XCTestCase {
         XCTAssertEqual(shell.text, "")
     }
 
-    func testTheReasonOfAMessageThatCameBackOffersNoRetryAndLeavesWithTheNextOne() throws {
-        var builder = TranscriptBuilder()
-        builder.appendUser("Build it")
-        builder.appendUser("Then this")
-        let second = try XCTUnwrap(builder.entries.last?.id)
-        builder.removeUnstartedMessage(second)
-        builder.apply(.error(message: "The turn did not start", recoverable: true))
-        XCTAssertTrue(TranscriptRecoveryProjection.offersRetry(try XCTUnwrap(builder.entries.last), harness: .claudeCode))
-        builder.markUnsent(nil)
-        let reason = try XCTUnwrap(builder.entries.last)
-        XCTAssertFalse(TranscriptRecoveryProjection.offersRetry(reason, harness: .claudeCode))
-        XCTAssertNil(TranscriptRecoveryProjection.editableRequest(for: reason.id, entries: builder.entries, status: .failed))
-        builder.removeReasonsForUnsentMessages()
-        XCTAssertEqual(builder.entries.count, 1)
-        builder.apply(.error(message: "It broke later", recoverable: true))
-        builder.removeReasonsForUnsentMessages()
-        XCTAssertEqual(builder.entries.count, 2)
+    func testAMessageThatCameBackLeavesTheOutcomeOfTheTurnBefore() throws {
+        var failed = TranscriptBuilder()
+        failed.appendUser("Build it")
+        failed.apply(.error(message: "It broke", recoverable: true))
+        let error = try XCTUnwrap(failed.entries.last)
+        failed.appendUser("Then this")
+        failed.removeUnstartedMessage(try XCTUnwrap(failed.entries.last?.id))
+        XCTAssertEqual(failed.entries.last, error)
+        XCTAssertTrue(TranscriptRecoveryProjection.offersRetry(error.content, harness: .claudeCode))
+        XCTAssertEqual(TranscriptRecoveryProjection.editableRequest(for: error.id, entries: failed.entries, status: .failed),
+                       "Build it")
+
+        let card = TranscriptEntry(content: .usageLimit(HarnessRateLimit(status: .rejected)))
+        var limited = TranscriptBuilder(entries: [TranscriptEntry(content: .user(text: "Build it")), card])
+        limited.appendUser("Then this")
+        XCTAssertNil(UsageLimitContinuation.card(in: limited.entries))
+        limited.removeUnstartedMessage(try XCTUnwrap(limited.entries.last?.id))
+        XCTAssertEqual(UsageLimitContinuation.card(in: limited.entries)?.id, card.id)
     }
 
     func testAnUnsentRequestIsTakenOutWithItsErrorAndNothingElse() throws {
@@ -78,7 +79,7 @@ final class WindowsUnsentMessageTests: XCTestCase {
         let second = try XCTUnwrap(builder.entries.last?.id)
         builder.markUnsent(second)
         builder.apply(.error(message: "The turn did not start", recoverable: true))
-        XCTAssertTrue(TranscriptRecoveryProjection.offersRetry(try XCTUnwrap(builder.entries.last), harness: .claudeCode))
+        XCTAssertTrue(TranscriptRecoveryProjection.offersRetry(try XCTUnwrap(builder.entries.last?.content), harness: .claudeCode))
         builder.removeUnsentRequest(first)
         XCTAssertEqual(builder.entries.count, 3)
         builder.removeUnsentRequest(second)

@@ -92,7 +92,7 @@ final class TaskConversations {
         log.write("answered codex question")
         Task {
             await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]),
-                                    action: whileWorking ? .steer : .automatic, to: session)
+                                    action: whileWorking ? .steer : .automatic, to: session, returning: .queue)
         }
     }
 }

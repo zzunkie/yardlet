@@ -60,6 +60,67 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         XCTAssertFalse(draft.leaveUnofferedModel(of: .claudeCode, on: narrow, catalogs: catalogs))
     }
 
+    func testAnOldListTakesNoModelAway() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "old-models-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "models.json")
+        let account = ProviderConnection(id: "own", name: "own", harness: .claudeCode, providerID: nil, homePath: nil,
+                                         credentialSelector: nil)
+        let earlier = HarnessModelCatalogStore(fileURL: file, environment: [:])
+        earlier.recordClaude([.init(value: "opus", name: "Opus")], for: account)
+        earlier.recordClaude([.init(value: "claude-mythos-5-1", name: "Mythos 5.1")], for: nil)
+        await StateFileWriter.shared.flushed()
+
+        let catalogs = HarnessModelCatalogStore(fileURL: file, environment: [:]), draft = NewTaskDraft()
+        draft.modelChoices[.claudeCode] = NewTaskModelChoice(model: "claude-mythos-5-1")
+        XCTAssertEqual(catalogs.offers("claude-mythos-5-1", harness: .claudeCode, connection: account), false)
+        XCTAssertFalse(draft.leaveUnofferedModel(of: .claudeCode, on: account, catalogs: catalogs))
+        XCTAssertNil(draft.notice)
+        catalogs.recordClaude([.init(value: "opus", name: "Opus")], for: account)
+        XCTAssertTrue(draft.leaveUnofferedModel(of: .claudeCode, on: account, catalogs: catalogs))
+    }
+
+    func testAModelIsKnownByEachOfItsNames() {
+        func saved(_ id: String) -> ProviderConnection {
+            ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil, homePath: nil, credentialSelector: nil)
+        }
+        func option(_ value: String, _ resolved: String? = nil) -> HarnessModelOption {
+            HarnessModelOption(value: value, name: value, resolvedModel: resolved)
+        }
+        let own = saved("own"), older = saved("older"), other = saved("other")
+        let catalogs = HarnessModelCatalogStore(environment: [:])
+        func offers(_ model: String, _ account: ProviderConnection) -> Bool? {
+            catalogs.offers(model, harness: .claudeCode, connection: account)
+        }
+        catalogs.recordClaude([option("default", "claude-opus-5-5-20260901"), option("sonnet", "claude-sonnet-5-6")], for: own)
+        catalogs.recordClaude([option("default"), option("opus")], for: older)
+        catalogs.recordClaude([option("default"), option("opus", "claude-opus-5-5"), option("haiku", "claude-haiku-5-5"),
+                               option("claude-opus-4-1")], for: other)
+        XCTAssertNil(offers("default", own))
+        XCTAssertEqual(offers("opus", own), true)
+        XCTAssertEqual(offers("claude-opus-5-5", own), true)
+        XCTAssertEqual(offers("claude-opus-5-5[1m]", own), true)
+        XCTAssertEqual(offers("claude-opus-4-1", own), false)
+        XCTAssertEqual(offers("haiku", own), false)
+        XCTAssertNil(offers("claude-opus-5-5", older))
+        XCTAssertEqual(offers("claude-haiku-5-5", older), false)
+        XCTAssertNil(offers("claude-opus-3-0", own))
+    }
+
+    func testAnOldNoticeDoesNotStandInFrontOfANewFailure() throws {
+        let draft = NewTaskDraft()
+        draft.chooseChat()
+        draft.harness = .claudeCode
+        draft.text = "Build it"
+        draft.notice = "Earlier"
+        let submission = try XCTUnwrap(draft.beginSubmission(runtimeURL: URL(filePath: "C:\\Tools\\claude.exe")))
+        XCTAssertNil(draft.notice)
+        draft.complete(submission, succeeded: false, error: "No account")
+        XCTAssertTrue(draft.creationFailed)
+        XCTAssertNil(draft.notice)
+    }
+
     func testASearchThatFindsOnlyAccountsToAddDoesNotSayNothingMatches() {
         XCTAssertNil(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: true))
         XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: false),

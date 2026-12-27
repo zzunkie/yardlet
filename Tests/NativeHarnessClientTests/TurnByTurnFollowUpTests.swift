@@ -241,6 +241,26 @@ import XCTest
         XCTAssertEqual(draft.text, "")
     }
 
+    func testAMessageThatCameBackLeavesTheTurnBeforeAsItEnded() async throws {
+        let (adapter, _, model, task) = try await makeFixture("GivenBackAfter")
+        let draft = model.composerDrafts.tasks.draft(for: task.id)
+        await model.sendPersonsMessage(HarnessUserInput(text: "First"), to: task)
+        await adapter.emit(.turnCompleted)
+        await adapter.emit(.sessionStatusChanged(.ready))
+        try await waitUntil {
+            model.store.sessions.first?.status == .ready && model.store.sessions.first?.completionState == .completed
+        }
+        let entries = model.transcriptBySessionID[task.id] ?? []
+        await adapter.failNextSend()
+        await model.sendPersonsMessage(HarnessUserInput(text: "Second"), to: try XCTUnwrap(model.store.sessions.first))
+        XCTAssertEqual(draft.text, "Second")
+        XCTAssertEqual(draft.notice, model.errorBySessionID[task.id])
+        XCTAssertNotNil(draft.notice)
+        XCTAssertEqual((model.transcriptBySessionID[task.id] ?? []).map(\.id), entries.map(\.id))
+        XCTAssertEqual(model.store.sessions.first?.status, .ready)
+        XCTAssertEqual(model.store.sessions.first?.completionState, .completed)
+    }
+
     func testAMessageThatDidNotStartWaitsInTheQueueWhenTheBoxIsInUse() async throws {
         let (adapter, _, model, task) = try await makeFixture("GivenBackBeside")
         let draft = model.composerDrafts.tasks.draft(for: task.id)

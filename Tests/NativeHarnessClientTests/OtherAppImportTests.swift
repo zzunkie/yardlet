@@ -578,7 +578,7 @@ final class OtherAppImportTests: XCTestCase {
         let notice = L10n.string("This conversation is still open in the Claude app. It continues here once you close it there.")
 
         let draft = fixture.model.composerDrafts.tasks.draft(for: task.id)
-        await fixture.model.send(HarnessUserInput(text: "Keep going"), to: task)
+        await fixture.model.send(HarnessUserInput(text: "Keep going"), to: task, returning: .composer)
         XCTAssertEqual(draft.text, "Keep going")
         XCTAssertEqual(draft.notice, notice)
         draft.text = "Keep going, and test it"

@@ -681,19 +681,25 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let previousError = errorBySessionID[target.id]
         let steers = FollowUpPolicy(harness: target.harness)?.steers == true
         if !isRunning { sessionTools.activePersonTurnSessionIDs.remove(target.id) }
+        let isTaken: Bool
         if target.harness == .codex {
-            await submitCodex(CodexComposerDraft(inputs: [.text(text)]), action: isRunning ? .steer : .automatic,
-                              to: target)
+            isTaken = await submitCodex(CodexComposerDraft(inputs: [.text(text)]), action: isRunning ? .steer : .automatic,
+                                        to: target, returning: .sender)
         } else if isRunning {
             guard FollowUpPolicy(harness: target.harness) != nil else {
                 return .undelivered("that task is working and its harness takes no queued messages; send it when "
                     + "the turn ends.")
             }
-            await submitFollowUp(HarnessUserInput(text: text), action: steers ? .steer : .queue, to: target)
+            isTaken = await submitFollowUp(HarnessUserInput(text: text), action: steers ? .steer : .queue, to: target,
+                                           returning: .sender)
         } else {
-            await send(HarnessUserInput(text: text), to: target)
+            isTaken = await send(HarnessUserInput(text: text), to: target, returning: .sender)
         }
         if let error = errorBySessionID[target.id], error != previousError { return .undelivered(error) }
+        guard isTaken else {
+            return .undelivered(sendRefusal(for: target)?.message ?? errorBySessionID[target.id]
+                ?? "that task could not take the message; try again shortly.")
+        }
         guard isRunning else { return .delivered }
         return steers ? .steered : .queued
     }

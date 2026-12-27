@@ -185,14 +185,34 @@ final class HarnessModelCatalogStore {
         guard let wanted = model.map(Self.comparableModel), !wanted.isEmpty else { return nil }
         let scope = Self.scope(for: connection)
         return switch harness {
-        case .claudeCode: Self.offers(wanted, in: claude, scope: scope) { [$0.value, $0.resolvedModel] }
+        case .claudeCode: offersClaude(wanted, scope: scope)
         case .codex: Self.offers(wanted, in: codex, scope: scope) { [$0.model, $0.id] }
         default: nil
         }
     }
 
+    func surelyLacks(_ model: String, harness: HarnessKind, connection: ProviderConnection?) -> Bool {
+        offers(model, harness: harness, connection: connection) == false && !isStale(for: harness, connection: connection)
+    }
+
     static func modelName(_ model: String, harness: HarnessKind) -> String {
         harness == .claudeCode ? ClaudeComposerModelProjection.displayName(model) : model
+    }
+
+    private func offersClaude(_ wanted: String, scope: String) -> Bool? {
+        guard wanted != ClaudeComposerModelProjection.defaultModel else { return nil }
+        let listed = Self.offers(wanted, in: claude, scope: scope) { [$0.value, $0.resolvedModel] }
+        guard listed == false, let own = claude[scope] else { return listed }
+        let family = Self.claudeFamily(wanted)
+        let sameFamily = own.filter { option in
+            [option.value, option.resolvedModel].contains { $0.map(Self.comparableModel).flatMap(Self.claudeFamily) == family }
+        }
+        guard wanted.contains("-") else { return !sameFamily.isEmpty }
+        return sameFamily.contains { $0.resolvedModel == nil && !$0.value.contains("-") } ? nil : false
+    }
+
+    private static func claudeFamily(_ model: String) -> String? {
+        model.split(separator: "-").first { $0 != "claude" && !$0.allSatisfy(\.isNumber) }.map(String.init)
     }
 
     private static func offers<Option>(_ wanted: String, in lists: [String: [Option]], scope: String,
@@ -206,8 +226,11 @@ final class HarnessModelCatalogStore {
     }
 
     private static func comparableModel(_ name: String) -> String {
-        let model = name.trimmingCharacters(in: .whitespaces).lowercased()
-        return model.hasSuffix("[1m]") ? String(model.dropLast(4)) : model
+        var model = name.trimmingCharacters(in: .whitespaces).lowercased()
+        if model.hasSuffix("[1m]") { model = String(model.dropLast(4)) }
+        let parts = model.split(separator: "-")
+        guard parts.count > 1, let date = parts.last, date.count == 8, date.allSatisfy(\.isNumber) else { return model }
+        return parts.dropLast().joined(separator: "-")
     }
 
     func recordClaude(_ models: [HarnessModelOption], for connection: ProviderConnection?) {

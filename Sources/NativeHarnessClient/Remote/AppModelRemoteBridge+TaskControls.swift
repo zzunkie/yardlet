@@ -234,7 +234,7 @@ extension AppModelRemoteBridge {
             switch codex {
             case let .skill(name, path):
                 let draft = CodexComposerDraft(inputs: [.text(arguments ?? "", textElements: []), .skill(name: name, path: URL(filePath: path))])
-                Task { await model.submitCodex(draft, action: .automatic, to: session) }
+                Task { await model.submitCodex(draft, action: .automatic, to: session, returning: .queue) }
                 return .success(nil)
             case .fork, .newChat:
                 let point: BranchPoint = codex == .fork ? .latest : .start
@@ -263,7 +263,7 @@ extension AppModelRemoteBridge {
                 return .success(started.id.uuidString)
             }
             let text = ["/\(name)", arguments].compactMap { $0 }.joined(separator: " ")
-            Task { await model.send(HarnessUserInput(text: text), to: session) }
+            Task { await model.send(HarnessUserInput(text: text), to: session, returning: .queue) }
             return .success(nil)
         default:
             return .failure(RemoteError(.notAllowed))
