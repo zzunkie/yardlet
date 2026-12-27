@@ -155,8 +155,28 @@ enum TaskAccountSwitch {
     static let defaultCodex = ProviderConnection(id: AccountChoice.nativeID(for: .codex), name: HarnessKind.codex.displayName,
         harness: .codex, providerID: nil, homePath: nil, credentialSelector: nil)
 
+    static let defaultClaudeCode = ProviderConnection(id: AccountChoice.nativeID(for: .claudeCode),
+        name: HarnessKind.claudeCode.displayName, harness: .claudeCode, providerID: nil, homePath: nil,
+        credentialSelector: nil)
+
+    static func defaultAccount(for harness: HarnessKind) -> ProviderConnection? {
+        switch harness {
+        case .codex: defaultCodex
+        case .claudeCode: defaultClaudeCode
+        default: nil
+        }
+    }
+
+    static func isDefault(_ connection: ProviderConnection) -> Bool {
+        defaultAccount(for: connection.harness) == connection
+    }
+
     static func binding(for target: ProviderConnection) -> ProviderConnection? {
-        target == defaultCodex ? nil : target
+        isDefault(target) ? nil : target
+    }
+
+    static func target(for binding: ProviderConnection?, harness: HarnessKind) -> ProviderConnection? {
+        binding ?? defaultAccount(for: harness)
     }
 
     static func homes(for session: SessionRecord, target: ProviderConnection, defaultHome: URL) -> (URL, URL)? {
@@ -175,14 +195,20 @@ enum TaskAccountSwitch {
         return (source, destination)
     }
 
-    static func allows(_ connection: ProviderConnection, for session: SessionRecord, defaultHome: URL? = nil) -> Bool {
+    static func allows(_ connection: ProviderConnection, for session: SessionRecord, defaultHome: URL? = nil,
+                       environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         guard connection.harness == session.harness else { return false }
         switch session.harness {
         case .codex:
             return homes(for: session, target: connection, defaultHome: defaultHome ?? CodexEnvironmentPaths.live().nativeHomeURL) != nil
         case .claudeCode:
-            return connection.homePath != nil && connection.credentialSelector == nil
-                && ClaudeConversationStorage.isShared(session.connection, connection)
+            if connection == defaultClaudeCode {
+                return session.connection != nil
+                    && ClaudeConversationStorage.isShared(session.connection, nil, environment: environment)
+            }
+            return session.connection?.id != connection.id && connection.homePath != nil
+                && connection.credentialSelector == nil
+                && ClaudeConversationStorage.isShared(session.connection, connection, environment: environment)
         default:
             return false
         }
@@ -486,7 +512,7 @@ final class ProviderConnectionStore {
     }
 
     func displayName(of connection: ProviderConnection) -> String {
-        if connection == TaskAccountSwitch.defaultCodex { return choice(for: .codex, connection: nil).fullTitle }
+        if TaskAccountSwitch.isDefault(connection) { return choice(for: connection.harness, connection: nil).fullTitle }
         func name(_ choice: AccountChoice) -> String {
             guard let connection = choice.connection, !connection.hasAutomaticName,
                   connection.name.caseInsensitiveCompare(choice.title) != .orderedSame else { return choice.fullTitle }
@@ -648,7 +674,7 @@ final class ProviderConnectionStore {
         let source = accountKey(for: connection)
         var duplicates: [ProviderConnection] = []
         var others: [ProviderConnection] = []
-        let candidates = (connection.harness == .codex ? [TaskAccountSwitch.defaultCodex] : []) + connections
+        let candidates = (TaskAccountSwitch.defaultAccount(for: connection.harness).map { [$0] } ?? []) + connections
         for target in candidates where canMoveTasks(from: connection, to: target) {
             guard let key = accountKey(for: target) else { continue }
             if key == source { duplicates.append(target) } else { others.append(target) }
@@ -657,16 +683,16 @@ final class ProviderConnectionStore {
     }
 
     func canMoveTasks(from source: ProviderConnection, to target: ProviderConnection) -> Bool {
-        guard source.id != target.id, source.harness == target.harness, duplicateOwners[target.id] == nil,
-              taskMoves[target.id] == nil,
+        guard !TaskAccountSwitch.isDefault(source), source.id != target.id, source.harness == target.harness,
+              duplicateOwners[target.id] == nil, taskMoves[target.id] == nil,
               snapshot(for: target.harness, connection: TaskAccountSwitch.binding(for: target))?.state == .signedIn
         else { return false }
         switch source.harness {
         case .claudeCode:
-            return ClaudeConversationStorage.isShared(source, target)
+            return ClaudeConversationStorage.isShared(source, TaskAccountSwitch.binding(for: target),
+                                                      environment: defaultLoginEnvironment)
         case .codex:
-            guard source != TaskAccountSwitch.defaultCodex, let from = codexHome(of: source),
-                  let to = codexHome(of: target) else { return false }
+            guard let from = codexHome(of: source), let to = codexHome(of: target) else { return false }
             return !Project.isSamePath(from, to)
         default:
             return false
@@ -687,7 +713,8 @@ final class ProviderConnectionStore {
     }
 
     func isSameAccount(_ reported: HarnessAccountBroker.ClaudeAccountIdentity?, as connection: ProviderConnection) -> Bool {
-        guard let reported, let account = AccountIdentityProjection.accountKey(snapshot: snapshots[connection.id]) else {
+        let reading = snapshot(for: connection.harness, connection: TaskAccountSwitch.binding(for: connection))
+        guard let reported, let account = AccountIdentityProjection.accountKey(snapshot: reading) else {
             return false
         }
         return AccountIdentityProjection.accountKey(label: reported.displayLabel,
@@ -715,7 +742,7 @@ final class ProviderConnectionStore {
         guard let connection else { return nil }
         let move = taskMoves[connection.id]
         let target = move.flatMap { $0.isUnderway ? $0.target : nil } ?? connection
-        guard target != TaskAccountSwitch.defaultCodex else { return nil }
+        guard !TaskAccountSwitch.isDefault(target) else { return nil }
         guard let owner = duplicateOwners[target.id] else { return target }
         return connections.first { $0.id == owner && $0.harness == target.harness }
     }
@@ -738,7 +765,7 @@ final class ProviderConnectionStore {
             guard let source = connections.first(where: { $0.id == id }),
                   let targetID = move?["target"] ?? value as? String,
                   let target = connections.first(where: { $0.id == targetID })
-                      ?? (source.harness == .codex && targetID == TaskAccountSwitch.defaultCodex.id ? TaskAccountSwitch.defaultCodex : nil)
+                      ?? TaskAccountSwitch.defaultAccount(for: source.harness).flatMap({ $0.id == targetID ? $0 : nil })
             else { continue }
             let expected = move?["account"] ?? accountKey(for: source)
             taskMoves[id] = AccountTaskMove(target: target, isConfirmed: true, expectedAccount: expected)
@@ -918,7 +945,8 @@ final class ProviderConnectionStore {
     }
 
     func remainingFraction(for connection: ProviderConnection) -> Double? {
-        snapshots[connection.id].flatMap(Self.remainingFraction)
+        snapshot(for: connection.harness, connection: TaskAccountSwitch.binding(for: connection))
+            .flatMap(Self.remainingFraction)
     }
 
     nonisolated static func remainingFraction(_ snapshot: HarnessAccountSnapshot) -> Double? {
@@ -1419,7 +1447,8 @@ final class ProviderConnectionStore {
     }
 
     func usageSummary(for connection: ProviderConnection) -> String {
-        guard let snapshot = snapshots[connection.id] else { return L10n.string("Not checked") }
+        guard let snapshot = snapshot(for: connection.harness, connection: TaskAccountSwitch.binding(for: connection))
+        else { return L10n.string("Not checked") }
         return Self.usageSummary(snapshot)
     }
 

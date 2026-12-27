@@ -177,11 +177,12 @@ extension AppModel {
             task.connection, harness: task.harness, model: Self.modelOption(task.providerOptions, harness: task.harness)) {
             automaticMoveTargets(for: task)
         }
-        guard !Task.isCancelled, let account, let connection = account.connection,
+        guard !Task.isCancelled, let account,
+              let target = TaskAccountSwitch.target(for: account.connection, harness: task.harness),
               let current = store.sessions.first(where: { $0.id == task.id }),
               canMoveAutomatically(current), settlesForAccountMove(current) else { return nil }
-        do { try await changeAccount(of: current, to: connection, .automatic) } catch { return nil }
-        guard store.sessions.first(where: { $0.id == task.id })?.connection == connection else { return nil }
+        do { try await changeAccount(of: current, to: target, .automatic) } catch { return nil }
+        guard store.sessions.first(where: { $0.id == task.id })?.connection == account.connection else { return nil }
         accountAssignments.record(account.assignment, for: task.id)
         return account.assignment
     }
