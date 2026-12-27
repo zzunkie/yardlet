@@ -393,6 +393,7 @@ extension AppModel: ScheduleToolHandling {
         var enabled: Bool
         var nextRunAt: String?
         var lastRunAt: String?
+        var waitingFor: String?
         var stoppedBecause: String?
         var eachRun: String
         var continuesTaskId: String?
@@ -444,6 +445,7 @@ extension AppModel: ScheduleToolHandling {
             enabled: schedule.isEnabled,
             nextRunAt: scheduledTasks.nextRun(of: schedule).map(scheduleToolISO),
             lastRunAt: schedule.state.lastRunAt.map(scheduleToolISO),
+            waitingFor: schedule.state.wait.map { $0.reason == .network ? "the network" : "the drive of its folder" },
             stoppedBecause: Self.stopWords(schedule.state.stopReason),
             eachRun: isNew ? "new task" : "continues a task",
             continuesTaskId: isNew ? nil : destination.targetTaskID?.uuidString,

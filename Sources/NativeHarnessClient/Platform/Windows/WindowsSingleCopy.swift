@@ -1,5 +1,6 @@
 import Foundation
 import WinSDK
+import YardletRemote
 
 enum WindowsSingleCopy {
     enum Start: Equatable {
@@ -42,10 +43,10 @@ enum WindowsSingleCopy {
         } catch {
             return error.isDenied ? .administratorsCopy : .unclaimed(error.code)
         }
-        let began = Date()
+        let began = SteadyTime.now
         while !claim.take(within: 0) {
             if WindowsLinkForwarding.forward(link, key: key) { return .handedOver }
-            let waited = Date().timeIntervalSince(began)
+            let waited = SteadyTime.now.timeIntervalSince(began)
             guard waited < (WindowsLinkForwarding.isListening(key: key) ? deafLimit : quietLimit) else {
                 return .besideAnother
             }
@@ -55,12 +56,12 @@ enum WindowsSingleCopy {
     }
 
     private static func claim(key: String, within limit: TimeInterval) throws(Claim.Refusal) -> Claim {
-        let began = Date()
+        let began = SteadyTime.now
         while true {
             do {
                 return try Claim(key: key)
             } catch {
-                guard error.isDenied, Date().timeIntervalSince(began) < limit else { throw error }
+                guard error.isDenied, SteadyTime.now.timeIntervalSince(began) < limit else { throw error }
                 Sleep(pause)
             }
         }

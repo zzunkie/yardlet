@@ -102,7 +102,7 @@ extension RemoteServer {
             lastImage: sameTab ? previous?.lastImage : nil, permit: sameTab ? previous?.permit ?? RemoteTabPermit() : RemoteTabPermit(),
             listOnly: listOnly, framesInFlight: framesInFlight)
         if tabs.flows[id] == nil {
-            tabs.flows[id] = RemoteServerTabs.Flow(interval: configuration.tabFrameInterval, nextCaptureAt: now())
+            tabs.flows[id] = RemoteServerTabs.Flow(interval: configuration.tabFrameInterval, nextCaptureAt: steady())
         }
         tabs.flows[id]?.timer?.cancel()
         tabs.flows[id]?.timer = nil
@@ -218,7 +218,7 @@ extension RemoteServer {
         }
         guard error == nil, tabs.watches[id]?.tabID == tabID, var flow = tabs.flows[id] else { return }
         flow.interval = configuration.tabFrameInterval
-        flow.nextCaptureAt = min(flow.nextCaptureAt, (flow.lookedAt ?? now()).addingTimeInterval(configuration.tabFrameInterval))
+        flow.nextCaptureAt = min(flow.nextCaptureAt, (flow.lookedAt ?? steady()).addingTimeInterval(configuration.tabFrameInterval))
         if flow.timer != nil, !flow.capturing,
            flow.roomAt(allowing: tabs.watches[id]?.framesInFlight ?? 1, timeout: configuration.tabFrameAckTimeout) == nil {
             flow.timer?.cancel()
@@ -256,7 +256,7 @@ extension RemoteServer {
         if let room = flow.roomAt(allowing: watch.framesInFlight, timeout: configuration.tabFrameAckTimeout) {
             wakeAt = max(wakeAt, room)
         }
-        let delay = max(0, wakeAt.timeIntervalSince(now()))
+        let delay = max(0, wakeAt.timeIntervalSince(steady()))
         let generation = watch.generation
         tabs.flows[id]?.timer = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -269,7 +269,7 @@ extension RemoteServer {
         tabs.flows[id]?.timer = nil
         guard var watch = tabs.watches[id], watch.generation == generation, let tabID = watch.tabID,
               var flow = tabs.flows[id], !flow.capturing else { return }
-        let looking = now()
+        let looking = steady()
         flow.unacknowledged.removeAll { looking >= $0.sentAt.addingTimeInterval(configuration.tabFrameAckTimeout) }
         guard flow.unacknowledged.count < watch.framesInFlight else {
             tabs.flows[id] = flow
@@ -277,7 +277,7 @@ extension RemoteServer {
             return
         }
         flow.capturing = true
-        let began = now()
+        let began = steady()
         flow.lookedAt = began
         flow.nextCaptureAt = began.addingTimeInterval(configuration.tabFrameInterval)
         watch.painted = false
@@ -291,7 +291,7 @@ extension RemoteServer {
             scheduleTabFrame(on: id)
             return
         }
-        let time = now()
+        let time = steady()
         switch result {
         case let .success(frame) where frame.image == current.lastImage || frame.image.count > RemoteProtocol.maxTabFrameBytes:
             pace.interval = min(pace.interval * 2, configuration.tabFrameIdleInterval)

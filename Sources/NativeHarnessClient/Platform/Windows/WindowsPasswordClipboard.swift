@@ -4,19 +4,19 @@ import WinSDK
 @MainActor
 enum WindowsPasswordClipboard {
     static let clearAfter: Duration = .seconds(90)
-    private static let tryAgainAfter: Duration = .seconds(1)
-    private static let tries = 10
+    private static let tries = 3
+    private static let triesAtQuit = 10
     private static let marks = [WindowsClipboard.concealedName, WindowsClipboard.historyName, "CanUploadToCloudClipboard"]
-    private static var pending: DWORD?
+    private static let clearing = WindowsClipboardClearing(after: clearAfter) { clear($0, tries: 1) }
 
     @discardableResult
     static func copy(_ value: String) -> Bool {
-        guard open() else { return false }
+        guard open(tries: tries) else { return false }
         EmptyClipboard()
         let isSet = set(Array(value.utf16) + [0], as: UINT(CF_UNICODETEXT))
         for name in marks { set([DWORD(0)], as: WindowsClipboard.format(name)) }
         CloseClipboard()
-        clearLater()
+        clearing.start(GetClipboardSequenceNumber())
         return isSet
     }
 
@@ -26,34 +26,29 @@ enum WindowsPasswordClipboard {
         copy(copied)
     }
 
-    static func clearPending() {
-        guard let number = pending else { return }
-        if GetClipboardSequenceNumber() == number {
-            guard open() else { return }
-            if GetClipboardSequenceNumber() == number { EmptyClipboard() }
-            CloseClipboard()
-        }
-        pending = nil
+    static func clearBeforeQuit() {
+        clearing.finish { clear($0, tries: triesAtQuit) }
     }
 
-    private static func open() -> Bool {
-        for _ in 0..<tries {
+    static func sessionIsBack() {
+        clearing.tryAgainNow()
+    }
+
+    private static func clear(_ number: DWORD, tries: Int) -> Bool {
+        let now = GetClipboardSequenceNumber()
+        guard now == number || now == 0 else { return true }
+        guard open(tries: tries) else { return false }
+        defer { CloseClipboard() }
+        let held = GetClipboardSequenceNumber()
+        return held == number ? EmptyClipboard() : held != 0
+    }
+
+    private static func open(tries: Int) -> Bool {
+        for _ in 1..<tries {
             if OpenClipboard(nil) { return true }
             Sleep(10)
         }
         return OpenClipboard(nil)
-    }
-
-    private static func clearLater() {
-        let number = GetClipboardSequenceNumber()
-        pending = number
-        Task {
-            try? await Task.sleep(for: clearAfter)
-            while pending == number {
-                clearPending()
-                if pending == number { try? await Task.sleep(for: tryAgainAfter) }
-            }
-        }
     }
 
     @discardableResult

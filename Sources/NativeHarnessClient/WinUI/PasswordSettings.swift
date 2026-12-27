@@ -24,6 +24,8 @@ final class PasswordSettings {
     private var drawn: Drawn?
     private nonisolated(unsafe) var changes: [any NSObjectProtocol] = []
 
+    func setPaused(_ paused: Bool) { codes.isPaused = paused }
+
     private struct Drawn: Equatable {
         var items: [VaultItem]
         var query: String
@@ -204,6 +206,9 @@ private final class PasswordCodeList {
     private let vault: VaultCenter
     private let list = Border()
     private var live: [PasswordLiveCode] = []
+    var isPaused = false {
+        didSet { for code in live { code.isPaused = isPaused } }
+    }
     private var secrets: [UUID: OneTimeCodeSecret] = [:]
     private var items: [VaultItem] = []
     private var query = ""
@@ -254,6 +259,7 @@ private final class PasswordCodeList {
             var controls: [FrameworkElement] = []
             if let secret = secrets[item.id] {
                 let code = PasswordLiveCode(vault: vault, secret: secret)
+                code.isPaused = isPaused
                 live.append(code)
                 controls.append(code.view)
             }

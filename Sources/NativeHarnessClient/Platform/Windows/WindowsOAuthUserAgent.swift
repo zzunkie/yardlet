@@ -49,6 +49,8 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     private let port: UInt16
     private let state: String
     private let listening: SOCKET
+    private let arrived: HANDLE
+    private let stopped: HANDLE
     private let onCallback: @MainActor @Sendable () -> Void
     private let lock = NSLock()
     private let finished = DispatchSemaphore(value: 0)
@@ -56,12 +58,20 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     private var outcome: Result<URL, Error>?
     private var waiters: [Foundation.UUID: CheckedContinuation<URL, Error>] = [:]
 
-    private init(listening: SOCKET, port: UInt16, state: String, onCallback: @escaping @MainActor @Sendable () -> Void) {
+    private init(listening: SOCKET, arrived: HANDLE, stopped: HANDLE, port: UInt16, state: String,
+                 onCallback: @escaping @MainActor @Sendable () -> Void) {
         self.listening = listening
+        self.arrived = arrived
+        self.stopped = stopped
         self.port = port
         self.state = state
         self.onCallback = onCallback
         redirectURI = OAuthLoopbackRequest.redirectURI(port: port)
+    }
+
+    deinit {
+        CloseHandle(arrived)
+        CloseHandle(stopped)
     }
 
     static func start(port fixedPort: UInt16? = nil, state: String,
@@ -98,8 +108,14 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(socket, $0, &length) }
         }
         guard named == 0 else { throw failure("getsockname") }
-        let loopback = WindowsOAuthLoopback(listening: socket, port: UInt16(bigEndian: local.sin_port), state: state,
-                                            onCallback: onCallback)
+        guard let arrived = CreateEventW(nil, true, false, nil) else { throw failure("CreateEvent") }
+        guard let stopped = CreateEventW(nil, true, false, nil) else {
+            defer { CloseHandle(arrived) }
+            throw failure("CreateEvent")
+        }
+        let loopback = WindowsOAuthLoopback(listening: socket, arrived: arrived, stopped: stopped,
+                                            port: UInt16(bigEndian: local.sin_port), state: state, onCallback: onCallback)
+        guard WSAEventSelect(socket, arrived, Int32(FD_ACCEPT)) == 0 else { throw failure("WSAEventSelect") }
         held.withLock { _ = $0.insert(loopback.port) }
         let thread = Thread { loopback.serve() }
         thread.name = "Yardlet connector sign-in"
@@ -140,6 +156,7 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
             return !stopping
         }
         finish(.failure(CancellationError()))
+        SetEvent(stopped)
         if first { _ = finished.wait(timeout: .now() + 2) }
     }
 
@@ -160,15 +177,19 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
             finished.signal()
         }
         while !lock.withLock({ stopping }) {
-            var polled = [WSAPOLLFD(fd: listening, events: SHORT(POLLRDNORM), revents: 0)]
-            let ready = WSAPoll(&polled, 1, 50)
-            if ready == SOCKET_ERROR {
-                finish(.failure(Failure(call: "WSAPoll", code: WSAGetLastError())))
+            let events: [HANDLE?] = [stopped, arrived]
+            guard WaitForMultipleObjects(DWORD(events.count), events, false, INFINITE) != WAIT_FAILED else {
+                finish(.failure(Failure(call: "WaitForMultipleObjects", code: Int32(bitPattern: GetLastError()))))
                 return
             }
-            guard ready > 0, polled[0].revents & SHORT(POLLRDNORM) != 0 else { continue }
+            ResetEvent(arrived)
             let connection = accept(listening, nil, nil)
             guard connection != INVALID_SOCKET else { continue }
+            var waits: u_long = 0
+            guard WSAEventSelect(connection, nil, 0) == 0, ioctlsocket(connection, FIONBIO, &waits) == 0 else {
+                closesocket(connection)
+                continue
+            }
             answer(connection)
             closesocket(connection)
         }

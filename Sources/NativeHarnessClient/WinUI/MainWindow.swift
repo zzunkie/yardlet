@@ -1529,6 +1529,7 @@ final class MainWindow {
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)
         newTask?.isUnseen = !isSeen
+        settings?.setPaused(!isSeen)
         runCalendar()
     }
 
@@ -1721,6 +1722,7 @@ final class MainWindow {
         pane.onRemoveHost = { [weak self] hostID in self?.windows.forgetHost(hostID) }
         pane.onOfferUpdate = { [weak self] in self?.windows.onOfferUpdate() }
         pane.onRestart = { [weak self] in self?.windows.onRestart() }
+        pane.setPaused(!isSeen)
         settings = pane
         return pane
     }

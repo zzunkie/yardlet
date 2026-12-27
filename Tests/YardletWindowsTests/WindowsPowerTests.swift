@@ -15,4 +15,13 @@ final class WindowsPowerTests: XCTestCase {
         let release = try XCTUnwrap(WindowsPower.holdAwake("Yardlet's power test"))
         release()
     }
+
+    func testASubagentKeepsThePCAwakeLikeATask() {
+        func awake(_ states: [AgentRun.State], phone: Bool) -> Bool {
+            AppModel.keepsMacAwake(hasRunningWork: false, phoneCanAnswer: phone, sessions: [], subagents: states)
+        }
+        XCTAssertFalse(awake([.waitingForApproval], phone: false), "nobody can answer while the PC is left alone")
+        XCTAssertTrue(awake([.completed, .waitingForApproval], phone: true))
+        XCTAssertFalse(awake([.completed, .stopped, .queued], phone: true))
+    }
 }

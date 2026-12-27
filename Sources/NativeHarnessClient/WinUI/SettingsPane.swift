@@ -205,6 +205,11 @@ final class SettingsPane {
         connect.connect(link: link)
     }
 
+    func setPaused(_ paused: Bool) {
+        remote?.isPaused = paused
+        passwords?.setPaused(paused)
+    }
+
     func windowBecameActive() {
         if section == .notifications, view.isLoaded { notifications.refresh() }
         if section == .vault { passwords?.checkAgain() }

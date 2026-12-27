@@ -105,6 +105,7 @@ final class YardletApp: XamlApplication {
                                             receive: { [weak windows] link in windows?.receive(link) })
             if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { windows.receive(link) }
             directory.startAutoConnect()
+            directory.followNetwork(RemoteHostPlatform.current.watchNetwork)
             attention.front = { [weak windows] in windows?.front?.windowHandle }
             attention.windows = { [weak windows] in windows?.all.map(\.windowHandle) ?? [] }
             attention.onBringForward = { [weak windows] in windows?.front?.cameForward() }
@@ -157,8 +158,12 @@ final class YardletApp: XamlApplication {
                         tray?.remove()
                     },
                     onSleep: { [weak model] asleep in
-                        if asleep { return directory.pauseAutoConnect() }
+                        if asleep {
+                            model?.scheduledTasks.computerSleeps()
+                            return directory.pauseAutoConnect()
+                        }
                         directory.wakeAutoConnect()
+                        model?.scheduledTasks.computerWoke()
                         model?.remoteControl?.computerWoke()
                     },
                     onLock: { WindowsAgentToolService.shared.vault?.lock() },

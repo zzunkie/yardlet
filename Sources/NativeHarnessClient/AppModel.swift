@@ -1943,6 +1943,7 @@ final class AppModel {
 
     var hasRunningWork: Bool {
         !runningShellCommandBySessionID.isEmpty || store.sessions.contains { $0.status == .running }
+            || sessionTools.runs.values.contains { $0.state == .starting || $0.state == .running }
     }
 
     var keepsMacAwake: Bool {
@@ -1950,11 +1951,13 @@ final class AppModel {
         return Self.keepsMacAwake(
             hasRunningWork: hasRunningWork,
             phoneCanAnswer: remote?.isEnabled == true && remote?.devices.isEmpty == false,
-            sessions: store.sessions)
+            sessions: store.sessions, subagents: sessionTools.runs.values.map(\.state))
     }
 
-    nonisolated static func keepsMacAwake(hasRunningWork: Bool, phoneCanAnswer: Bool, sessions: [SessionRecord]) -> Bool {
-        hasRunningWork || (phoneCanAnswer && sessions.contains { $0.status == .waitingForApproval })
+    nonisolated static func keepsMacAwake(hasRunningWork: Bool, phoneCanAnswer: Bool, sessions: [SessionRecord],
+                                          subagents: [AgentRun.State] = []) -> Bool {
+        hasRunningWork || (phoneCanAnswer
+            && (sessions.contains { $0.status == .waitingForApproval } || subagents.contains(.waitingForApproval)))
     }
 
     func runShellCommand(_ command: String, in source: SessionRecord) {

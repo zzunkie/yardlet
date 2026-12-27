@@ -84,11 +84,18 @@ enum ScheduleText {
             break
         }
         guard schedule.isEnabled else { return L10n.string("Paused") }
-        if schedule.state.runs.contains(where: { $0.outcome == .deferred }) {
-            return L10n.string("Waiting until the task is available")
-        }
+        if let waiting = waiting(schedule) { return waiting }
         guard let nextRun else { return L10n.string("No next run") }
         return L10n.format("Next run %@", moment(nextRun, relativeTo: now, calendar: calendar))
+    }
+
+    static func waiting(_ schedule: ScheduledTask) -> String? {
+        switch schedule.state.wait?.reason {
+        case .network?: L10n.string("Waiting for the network")
+        case .drive?: L10n.string("Waiting for the folder’s drive")
+        case nil:
+            schedule.state.runs.contains { $0.outcome == .deferred } ? L10n.string("Waiting until the task is available") : nil
+        }
     }
 
     static func cadence(_ trigger: ScheduleTrigger, calendar: Calendar = .autoupdatingCurrent) -> String {
@@ -120,9 +127,7 @@ enum ScheduleText {
             break
         }
         guard schedule.isEnabled else { return "\(L10n.string("Paused")) · \(cadence)" }
-        if schedule.state.runs.contains(where: { $0.outcome == .deferred }) {
-            return L10n.string("Waiting until the task is available")
-        }
+        if let waiting = waiting(schedule) { return waiting }
         guard let nextRun else { return "\(L10n.string("No next run")) · \(cadence)" }
         return "\(moment(nextRun, relativeTo: now, calendar: calendar)) · \(cadence)"
     }
@@ -130,7 +135,7 @@ enum ScheduleText {
     static func listRow(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date = Date(),
                         calendar: Calendar = .autoupdatingCurrent) -> (time: String?, line: String) {
         guard !isStarting, schedule.isEnabled, schedule.state.stopReason == nil, let nextRun,
-              !schedule.state.runs.contains(where: { $0.outcome == .deferred }) else {
+              waiting(schedule) == nil else {
             return (nil, row(schedule, nextRun: nextRun, isStarting: isStarting, now: now, calendar: calendar))
         }
         return (time(nextRun, in: ScheduleListSections.Day(nextRun, now: now, calendar: calendar), calendar: calendar),
@@ -164,7 +169,7 @@ enum ScheduleText {
     static func railDetail(_ schedule: ScheduledTask, nextRun: Date?, now: Date = Date(),
                            calendar: Calendar = .autoupdatingCurrent) -> String {
         guard schedule.isEnabled, schedule.state.stopReason == nil,
-              !schedule.state.runs.contains(where: { $0.outcome == .deferred }) else {
+              waiting(schedule) == nil else {
             return row(schedule, nextRun: nil, isStarting: false, now: now, calendar: calendar)
         }
         let repeats = schedule.trigger.isRecurring ? summary(schedule.trigger, calendar: calendar, now: now)

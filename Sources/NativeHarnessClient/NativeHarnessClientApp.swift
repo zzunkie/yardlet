@@ -236,10 +236,16 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         guard remoteHosts != nil else { return }
         sleepObservers = [
             center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.remoteHosts?.pauseAutoConnect() }
+                MainActor.assumeIsolated {
+                    self?.remoteHosts?.pauseAutoConnect()
+                    self?.model?.scheduledTasks.computerSleeps()
+                }
             },
             center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.remoteHosts?.wakeAutoConnect() }
+                MainActor.assumeIsolated {
+                    self?.remoteHosts?.wakeAutoConnect()
+                    self?.model?.scheduledTasks.computerWoke()
+                }
             },
         ]
     }
@@ -544,6 +550,7 @@ struct NativeHarnessClientApp: App {
                         appDelegate.remoteHosts = remoteHosts
                         model.followRemoteHosts(remoteHosts)
                         remoteHosts.startAutoConnect()
+                        remoteHosts.followNetwork(RemoteHostPlatform.current.watchNetwork)
                     }
                     if !model.usesVisualFixture, appDelegate.workActivity.lidHelper == nil {
                         let lidHelper = LidSleepHelper.live()

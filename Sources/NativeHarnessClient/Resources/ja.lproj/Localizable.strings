@@ -4017,6 +4017,8 @@
 "Waiting on you" = "応答待ち";
 "Browser page on %@" = "%@ のブラウザページ";
 "Waiting until the task is available" = "タスクが利用可能になるまで待機中";
+"Waiting for the folder’s drive" = "フォルダのあるドライブを待機中";
+"Waiting for the network" = "ネットワーク接続を待機中";
 "Missed: the task was unavailable for 24 hours" = "スキップ: タスクが 24 時間利用できませんでした";
 "Update Yardlet on the host to use this panel." = "このパネルを使用するには、ホスト上の Yardlet をアップデートしてください。";
 "This repository is outside the task's folders." = "このリポジトリはタスクのフォルダ外にあります。";

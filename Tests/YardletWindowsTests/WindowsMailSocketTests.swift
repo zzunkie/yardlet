@@ -213,6 +213,7 @@ private final class LoopbackMailServer: @unchecked Sendable {
     let port: Int
     private let listener: SOCKET
     private let lock = NSLock()
+    private let serving = DispatchGroup()
     private var accepted: [SOCKET] = []
 
     init(connections: Int = 1, greeting: String = "", handler: @escaping Handler) throws {
@@ -232,22 +233,30 @@ private final class LoopbackMailServer: @unchecked Sendable {
         guard bound else { throw Failure(step: "listen") }
         port = Int(UInt16(bigEndian: address.sin_port))
         for _ in 0..<connections {
-            Thread.detachNewThread { [self] in serve(Data(greeting.utf8), handler) }
+            serving.enter()
+            Thread.detachNewThread { [self] in
+                serve(Data(greeting.utf8), handler)
+                serving.leave()
+            }
         }
     }
 
     func stop() {
         closesocket(listener)
-        lock.withLock {
-            for client in accepted { closesocket(client) }
-            accepted = []
-        }
+        lock.withLock { for client in accepted { _ = shutdown(client, SD_BOTH) } }
+        XCTAssertEqual(serving.wait(timeout: .now() + 5), .success)
     }
 
     private func serve(_ greeting: Data, _ handler: Handler) {
         let client = accept(listener, nil, nil)
         guard client != INVALID_SOCKET else { return }
         lock.withLock { accepted.append(client) }
+        defer {
+            lock.withLock {
+                accepted.removeAll { $0 == client }
+                closesocket(client)
+            }
+        }
         func reply(_ data: Data) {
             _ = data.withUnsafeBytes { WinSDK.send(client, $0.bindMemory(to: CChar.self).baseAddress, Int32(data.count), 0) }
         }

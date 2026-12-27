@@ -5,6 +5,9 @@ enum ScheduleRunPolicy {
     static let catchUpWindow: TimeInterval = 7 * 24 * 3_600
     static let onTimeTolerance: TimeInterval = 120
     static let failureLimit = 3
+    static let localModelNetworkWait: TimeInterval = 600
+    private static let modelHostingHarnesses: Set<HarnessKind> = [.openCode, .pi]
+    private static let localModelProviders: Set<String> = ["ollama", "lmstudio", "llama.cpp", "llamacpp", "llama-cpp", "vllm", "mlx"]
     static let runHistoryLimit = 50
 
     enum Decision: Equatable, Sendable {
@@ -39,6 +42,13 @@ enum ScheduleRunPolicy {
         }
     }
 
+    static func waitsForNetwork(_ schedule: ScheduledTask, harness: HarnessKind, model: String?, now: Date) -> Bool {
+        guard modelHostingHarnesses.contains(harness) else { return true }
+        if let provider = model?.split(separator: "/").first, localModelProviders.contains(provider.lowercased()) { return false }
+        guard schedule.trigger.isRecurring, let wait = schedule.state.wait, wait.reason == .network else { return true }
+        return now.timeIntervalSince(wait.since) < localModelNetworkWait
+    }
+
     static func deferralDeadline(of schedule: ScheduledTask, slot: Date, calendar: Calendar) -> Date {
         let window = slot.addingTimeInterval(busyDeferralWindow)
         guard schedule.trigger.isRecurring, let next = schedule.trigger.nextSlot(after: slot, calendar: calendar) else {
@@ -53,6 +63,7 @@ enum ScheduleRunPolicy {
         if let index = state.runs.firstIndex(where: { $0.outcome == .deferred && $0.slot == run.slot }) {
             state.runs.remove(at: index)
         }
+        state.wait = nil
         if let slot = run.slot, run.outcome != .deferred { state.lastSlot = max(state.lastSlot ?? slot, slot) }
         if run.outcome == .started || run.outcome == .failed { state.lastRunAt = run.at }
         state.runs.insert(run, at: 0)
@@ -74,7 +85,7 @@ enum ScheduleRunPolicy {
         }
         if case .once = schedule.trigger, run.slot != nil, run.outcome != .deferred, state.stopReason == nil {
             schedule.isEnabled = false
-            state.stopReason = .finished
+            state.stopReason = run.outcome == .failed ? .expired : .finished
         }
         schedule.state = state
         return schedule
@@ -82,6 +93,7 @@ enum ScheduleRunPolicy {
 
     static func expire(_ schedule: ScheduledTask, slot: Date) -> ScheduledTask {
         var schedule = schedule
+        schedule.state.wait = nil
         guard case .once = schedule.trigger else {
             schedule.state.lastSlot = max(schedule.state.lastSlot ?? slot, slot)
             for index in schedule.state.runs.indices where schedule.state.runs[index].outcome == .deferred {
@@ -103,6 +115,7 @@ enum ScheduleRunPolicy {
         var schedule = schedule
         guard schedule.isEnabled != enabled else { return schedule }
         schedule.isEnabled = enabled
+        schedule.state.wait = nil
         for index in schedule.state.runs.indices where schedule.state.runs[index].outcome == .deferred {
             schedule.state.runs[index].outcome = .skipped
             schedule.state.runs[index].skipReason = .targetBusy
@@ -123,6 +136,7 @@ enum ScheduleRunPolicy {
         result.origin = schedule.origin
         result.updatedAt = now
         result.state = schedule.state
+        result.state.wait = nil
         if edited.trigger != schedule.trigger || edited.destination != schedule.destination {
             result.state.runs.removeAll { $0.outcome == .deferred }
         }

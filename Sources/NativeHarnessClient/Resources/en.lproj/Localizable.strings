@@ -4163,6 +4163,8 @@
 "Browser page on %@" = "Browser page on %@";
 
 "Waiting until the task is available" = "Waiting until the task is available";
+"Waiting for the folder’s drive" = "Waiting for the folder’s drive";
+"Waiting for the network" = "Waiting for the network";
 
 "Missed: the task was unavailable for 24 hours" = "Missed: the task was unavailable for 24 hours";
 

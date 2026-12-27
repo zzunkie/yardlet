@@ -656,6 +656,9 @@ final class WindowsCloseToTray {
         case UINT(WM_WTSSESSION_CHANGE)
             where [WTS_SESSION_LOCK, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT].contains { wParam == WPARAM($0) }:
             onLock()
+        case UINT(WM_WTSSESSION_CHANGE)
+            where [WTS_SESSION_UNLOCK, WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT].contains { wParam == WPARAM($0) }:
+            WindowsPasswordClipboard.sessionIsBack()
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
             QAEventLog.shared.write("power: suspend")
             onLock()

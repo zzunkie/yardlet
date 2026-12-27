@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import WinSDK
+import YardletRemote
 
 enum UpdateCheckPreference {
     static let key = "YardletChecksForUpdates"
@@ -114,7 +115,7 @@ final class WindowsUpdater {
         log("update: applying \(version) once Yardlet quits")
     }
 
-    func waitForTasks(activeTasks: @escaping @MainActor () -> Int, now: @escaping @MainActor () -> Date = { Date() },
+    func waitForTasks(activeTasks: @escaping @MainActor () -> Int, now: @escaping @MainActor () -> Date = { SteadyTime.now },
                       interval: Duration = YardletUpdateWaitPolicy.checkInterval,
                       restart: @escaping @MainActor () -> Void) {
         waiting?.cancel()

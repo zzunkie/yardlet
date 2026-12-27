@@ -60,6 +60,7 @@ public actor RemoteHostConnection {
         public var relayTimeout: TimeInterval = 10
         public var pingInterval: TimeInterval = 25
         public var silenceLimit: TimeInterval = 60
+        public var answerLimit: TimeInterval = 10
         public var backoff: [TimeInterval] = [1, 2, 4, 8, 16, 30]
         public var directRetryInterval: TimeInterval = 60
 
@@ -81,6 +82,7 @@ public actor RemoteHostConnection {
     private var keepalive: Task<Void, Never>?
     private var upgrade: Task<Void, Never>?
     private var pingCounter = 0
+    private var questions = 0
     private var discovered: [String] = []
     private var racing = false
     private var foundWhileRacing = false
@@ -146,9 +148,35 @@ public actor RemoteHostConnection {
             }
             attempt = 0
             connectSoon(after: 0, asked: true)
-        } else if path == .relay {
-            tryDirectUpgrade()
+        } else {
+            askWhetherOpen()
+            if path == .relay { tryDirectUpgrade() }
         }
+    }
+
+    public func askWhetherOpen() {
+        guard running, let socket else { return }
+        questions += 1
+        let asked = RemoteMoment()
+        sendPing(on: socket)
+        expectAnswer(to: questions, asked: asked, on: generation)
+    }
+
+    private func expectAnswer(to question: Int, asked: RemoteMoment, on current: Int) {
+        Task { [weak self, limit = timing.answerLimit] in
+            try? await Task.sleep(for: .seconds(limit), clock: .suspending)
+            await self?.closeUnlessAnswered(question, asked: asked, on: current)
+        }
+    }
+
+    private func closeUnlessAnswered(_ question: Int, asked: RemoteMoment, on current: Int) {
+        guard question == questions, current == generation, let socket, socket.lastReceived.isBefore(asked) else { return }
+        guard !socket.isGettingThrough(within: timing.answerLimit) else {
+            return expectAnswer(to: question, asked: asked, on: current)
+        }
+        generation += 1
+        socket.close()
+        closed(generation, RemoteClientSocket.Closing(code: nil, reason: "Closed"), retryingAfter: 0)
     }
 
     public func update(target: RemoteHostTarget) {
@@ -254,7 +282,7 @@ public actor RemoteHostConnection {
         }
     }
 
-    private func closed(_ current: Int, _ closing: RemoteClientSocket.Closing) {
+    private func closed(_ current: Int, _ closing: RemoteClientSocket.Closing, retryingAfter soon: TimeInterval? = nil) {
         guard current == generation else { return }
         socket = nil
         path = nil
@@ -270,7 +298,7 @@ public actor RemoteHostConnection {
             continuation.yield(.state(.waiting(retryAt: Date(), reason: closing.reason)))
             return
         }
-        let delay = timing.backoff[min(attempt, timing.backoff.count - 1)]
+        let delay = soon ?? timing.backoff[min(attempt, timing.backoff.count - 1)]
         attempt += 1
         continuation.yield(.state(.waiting(retryAt: Date().addingTimeInterval(delay), reason: closing.reason)))
         connectSoon(after: delay)
@@ -289,10 +317,16 @@ public actor RemoteHostConnection {
 
     private func ping(_ current: Int) {
         guard current == generation, let socket else { return }
-        if Date().timeIntervalSince(socket.lastReceived) > timing.silenceLimit {
+        if socket.lastReceived.secondsAwake > timing.silenceLimit {
             socket.close()
-            return
+        } else if socket.lastReceived.seconds > timing.silenceLimit {
+            askWhetherOpen()
+        } else {
+            sendPing(on: socket)
         }
+    }
+
+    private func sendPing(on socket: RemoteClientSocket) {
         pingCounter += 1
         socket.send(RemoteRequestEnvelope(id: "ping-\(pingCounter)", request: .ping).encoded())
     }
@@ -470,7 +504,7 @@ public actor RemoteHostConnection {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(timing.pingInterval))
                 guard !Task.isCancelled else { return }
-                if Date().timeIntervalSince(socket.lastReceived) > timing.silenceLimit { return socket.close() }
+                if socket.lastReceived.secondsAwake > timing.silenceLimit { return socket.close() }
                 count += 1
                 socket.send(RemoteRequestEnvelope(id: "ping-\(count)", request: .ping).encoded())
             }

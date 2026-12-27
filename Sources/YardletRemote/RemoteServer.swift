@@ -455,6 +455,7 @@ public actor RemoteServer {
     private let devices: RemoteDeviceStore
     let audit: RemoteAuditLog?
     let now: @Sendable () -> Date
+    let steady: @Sendable () -> Date
 
     var connections: [UUID: Connection] = [:]
     var tabs = RemoteServerTabs()
@@ -526,7 +527,7 @@ public actor RemoteServer {
         bridge: any RemoteBridge,
         devices: RemoteDeviceStore,
         audit: RemoteAuditLog? = nil,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: (@Sendable () -> Date)? = nil
     ) {
         self.configuration = configuration
         macKey = configuration.macKey
@@ -536,7 +537,8 @@ public actor RemoteServer {
         self.bridge = bridge
         self.devices = devices
         self.audit = audit
-        self.now = now
+        self.now = now ?? { Date() }
+        steady = now ?? { SteadyTime.now }
     }
 
     public func start() async {
@@ -603,7 +605,7 @@ public actor RemoteServer {
             close(id, .rateLimited)
             return
         }
-        connections[id]?.lastReceivedAt = now()
+        connections[id]?.lastReceivedAt = steady()
         if !connection.isProven {
             connections[id]?.isProven = true
             if connection.deviceID != nil { RemoteLog.notice("Remote: \(Self.describe(connection)) connected") }
@@ -716,7 +718,7 @@ public actor RemoteServer {
                 return refuse(.unsupportedVersion, "Update the app to link through an account", .unsupportedVersion)
             }
             guard link == nil, checkingGrant == nil else { return refuse(.busy, "Another link request is waiting", .unavailable) }
-            let time = now()
+            let time = steady()
             linkTimes.removeAll { time.timeIntervalSince($0) >= Self.linkWindow }
             guard linkTimes.count < Self.linksPerWindow else {
                 return refuse(.rateLimited, "Too many link requests; try again later", .rateLimited)
@@ -765,13 +767,13 @@ public actor RemoteServer {
         }
         makeRoomForWaiting()
         let id = UUID()
-        let time = now()
+        let time = steady()
         connections[id] = Connection(channel: channel, deviceID: device.id, path: path, openedAt: time, lastReceivedAt: time,
                                      limiter: RemoteRateLimiter(now: time))
         ensureSweeper()
         var reply = RemoteHandshakeReply(ok: true)
         reply.deviceId = device.id
-        reply.serverTime = RemoteJSON.milliseconds(time)
+        reply.serverTime = RemoteJSON.milliseconds(now())
         reply.paired = paired ? true : nil
         reply.server = configuration.server
         reply.direct = directory.direct
@@ -1330,7 +1332,7 @@ public actor RemoteServer {
         guard isExpectedTerminalAcknowledgement(request, on: id)
                 || isExpectedTabFrameAcknowledgement(request, on: id)
                 || connections[id]?.limiter.admit(isCommand: request.isCommand, isTabTraffic: request.isTabTraffic,
-                                                 isTerminalTraffic: request.isTerminalTraffic, now: now()) == true else {
+                                                 isTerminalTraffic: request.isTerminalTraffic, now: steady()) == true else {
             respond(.failure(envelope.id, RemoteError(.rateLimited)), to: id)
             if let refused = connections[id]?.limiter.refusedInARow, refused >= RemoteRateLimiter.refusalsBeforeClosing {
                 close(id, .rateLimited)
@@ -1434,7 +1436,7 @@ public actor RemoteServer {
                     self.uploads.release(start.files)
                     return nil
                 case let .failure(error):
-                    self.uploads.unclaim(start.files, now: self.now())
+                    self.uploads.unclaim(start.files, now: self.steady())
                     return Self.elevationRefusal(error, mayElevate: mayElevate)
                 }
             } answer: { response in
@@ -2184,7 +2186,7 @@ public actor RemoteServer {
                         answer = data
                         return nil
                     case let .failure(error):
-                        self.uploads.unclaim(ids, now: self.now())
+                        self.uploads.unclaim(ids, now: self.steady())
                         return error
                     }
                 } answer: { $0.data = answer }
@@ -2200,7 +2202,7 @@ public actor RemoteServer {
             }
         case let .uploadFile(part):
             guard let deviceID = connection.deviceID else { return }
-            switch uploads.receive(part, from: deviceID, now: now()) {
+            switch uploads.receive(part, from: deviceID, now: steady()) {
             case let .success(received):
                 var response = RemoteResponse(re: envelope.id)
                 response.uploadId = part.uploadID
@@ -2308,7 +2310,7 @@ public actor RemoteServer {
         }
         let error = await bridge.perform(.sendMessage(taskID: taskID, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                                                       images: images, followUp: followUp, files: files))
-        if error == nil { uploads.release(ids) } else { uploads.unclaim(ids, now: now()) }
+        if error == nil { uploads.release(ids) } else { uploads.unclaim(ids, now: steady()) }
         if error == nil, let key { sentMessages.record(key, now: now()) }
         return error
     }
@@ -2781,7 +2783,7 @@ public actor RemoteServer {
     }
 
     private func lifetime(of connection: Connection) -> String {
-        let time = now()
+        let time = steady()
         return "\(RemoteLog.seconds(time.timeIntervalSince(connection.openedAt))), "
             + "\(RemoteLog.seconds(time.timeIntervalSince(connection.lastReceivedAt))) after the phone's last message"
     }
@@ -2824,7 +2826,7 @@ public actor RemoteServer {
     }
 
     func sweep() {
-        let time = now()
+        let time = steady()
         for (id, connection) in connections {
             let age = time.timeIntervalSince(connection.openedAt)
             if connection.deviceID == nil {
@@ -2837,9 +2839,9 @@ public actor RemoteServer {
             }
         }
         if pairing != nil, livePairing == nil { pairing = nil }
-        if let spent = spentPairing, spent.expiresAt <= time { spentPairing = nil }
+        if let spent = spentPairing, spent.expiresAt <= now() { spentPairing = nil }
         uploads.sweep(now: time)
-        if let request = link?.request, request.expiresAt <= time {
+        if let request = link?.request, request.expiresAt <= now() {
             resolveLink(request.id, approve: false, code: .idle)
         }
         publishStatus()

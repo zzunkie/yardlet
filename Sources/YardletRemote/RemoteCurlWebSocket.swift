@@ -160,7 +160,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     private func open(_ connection: Connection) throws -> [UInt8] {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = SteadyTime.now.addingTimeInterval(timeout)
         let key = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
         guard let target = Self.requestTarget(url), let host = Self.hostHeader(url) else {
             throw Ending(description: "Not a WebSocket address: \(url)")
@@ -170,7 +170,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         var unsent = [UInt8](request.utf8)[...]
         let late = Ending(description: "The server did not answer in time")
         while !unsent.isEmpty {
-            guard Date() < deadline else { throw late }
+            guard SteadyTime.now < deadline else { throw late }
             guard try wait(connection, for: Int16(POLLOUT), until: deadline) else { continue }
             unsent = unsent.dropFirst(try connection.send(unsent))
         }
@@ -188,7 +188,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
                 return Array(received[(end + 4)...])
             }
             guard received.count < 16 * 1024 else { throw Ending(description: "The server's answer is too long") }
-            guard Date() < deadline else { throw late }
+            guard SteadyTime.now < deadline else { throw late }
             guard try wait(connection, for: Int16(POLLIN), until: deadline) else { continue }
             guard let count = try connection.receive(into: &buffer) else { continue }
             guard count > 0 else { throw Ending(description: "The server closed the connection before answering") }
@@ -207,17 +207,17 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             if sending == nil, let next = lock.withLock({ () -> Outgoing? in outgoing.isEmpty ? nil : outgoing.removeFirst() }) {
                 sending = ([UInt8](next.bytes)[...], next.sent, next.isClose)
             }
-            if let closeSent, peerClosed || Date().timeIntervalSince(closeSent) > Self.closeLimit { return }
+            if let closeSent, peerClosed || SteadyTime.now.timeIntervalSince(closeSent) > Self.closeLimit { return }
             if peerClosed, sending == nil, closeSent == nil, !lock.withLock({ closeQueued }) { return }
             var events = peerClosed ? 0 : Int16(POLLIN)
             if sending != nil { events |= Int16(POLLOUT) }
-            let deadline = closeSent.map { $0.addingTimeInterval(Self.closeLimit) } ?? Date().addingTimeInterval(1)
+            let deadline = closeSent.map { $0.addingTimeInterval(Self.closeLimit) } ?? SteadyTime.now.addingTimeInterval(1)
             guard try wait(connection, for: events, until: deadline) else { continue }
             if var current = sending {
                 current.bytes = current.bytes.dropFirst(try connection.send(current.bytes))
                 if current.bytes.isEmpty {
                     if let done = current.sent { callbacks.async { done(nil) } }
-                    if current.isClose { closeSent = Date() }
+                    if current.isClose { closeSent = SteadyTime.now }
                     sending = nil
                 } else {
                     sending = current
@@ -258,7 +258,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private func wait(_ connection: Connection, for events: Int16, until deadline: Date) throws -> Bool {
         var descriptors = [pollfd(fd: connection.socket, events: events, revents: 0),
                            pollfd(fd: wake.read, events: Int16(POLLIN), revents: 0)]
-        let milliseconds = Int32(max(0, min(deadline.timeIntervalSinceNow, 60)) * 1000)
+        let milliseconds = Int32(max(0, min(deadline.timeIntervalSince(SteadyTime.now), 60)) * 1000)
         let ready = poll(&descriptors, nfds_t(descriptors.count), milliseconds)
         if ready < 0 {
             guard errno == EINTR else { throw Ending(description: "poll failed: \(String(cString: strerror(errno)))") }

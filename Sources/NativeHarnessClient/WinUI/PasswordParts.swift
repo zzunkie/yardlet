@@ -171,13 +171,24 @@ final class PasswordLiveCode {
         view.loaded.addHandler { [weak self] _, _ in self?.start() }
         view.unloaded.addHandler { [weak self] _, _ in
             guard let self, !self.view.isLoaded else { return }
-            self.ticking?.cancel()
-            self.ticking = nil
+            self.stop()
         }
     }
 
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            if isPaused { stop() } else if view.isLoaded { start() }
+        }
+    }
+
+    private func stop() {
+        ticking?.cancel()
+        ticking = nil
+    }
+
     private func start() {
-        guard ticking == nil else { return }
+        guard ticking == nil, !isPaused else { return }
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()

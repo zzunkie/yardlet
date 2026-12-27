@@ -4,6 +4,7 @@ import Foundation
 @_spi(WinRTInternal) @preconcurrency import WindowsFoundation
 import WinSDK
 import WinUIApplication
+import YardletRemote
 
 @MainActor
 final class LocalSystemNotificationCenter: SystemNotificationCenter {
@@ -205,8 +206,8 @@ enum WindowsNotificationRegistration {
         var words: [String] = []
         do {
             if let removal = try manager.removeAllAsync() {
-                let deadline = Date().addingTimeInterval(Double(seconds) / 2)
-                while removal.status == .started, Date() < deadline { Sleep(50) }
+                let deadline = SteadyTime.now.addingTimeInterval(Double(seconds) / 2)
+                while removal.status == .started, SteadyTime.now < deadline { Sleep(50) }
                 try removal.getResults()
             }
             words.append("removed the notifications")

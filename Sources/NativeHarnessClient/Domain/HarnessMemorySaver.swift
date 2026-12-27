@@ -34,7 +34,8 @@ enum HarnessMemorySaver {
                               timing: Timing = Timing()) -> MacLoad.MemoryPressure? {
         guard pressure >= .warning else { return nil }
         guard let last else { return pressure }
-        return now.timeIntervalSince(last.at) >= timing.pressureSpacing || pressure > last.pressure ? pressure : nil
+        let isTooSoon = (0..<timing.pressureSpacing).contains(now.timeIntervalSince(last.at))
+        return !isTooSoon || pressure > last.pressure ? pressure : nil
     }
 
     enum Kind: Equatable, Sendable {

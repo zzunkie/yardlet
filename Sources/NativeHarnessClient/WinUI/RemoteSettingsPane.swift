@@ -83,6 +83,8 @@ final class RemoteSettingsPane {
         pairingCard = SettingsGroup([pairingPanel]).view
         view.children.append(pairingCard)
         view.children.append(devicesPanel)
+        view.loaded.addHandler { [weak self] _, _ in self?.runCountdown() }
+        view.unloaded.addHandler { [weak self] _, _ in self?.runCountdown() }
         follow()
         followSwitches()
     }
@@ -188,7 +190,10 @@ final class RemoteSettingsPane {
     private func showPairing(_ pairing: RemoteControlService.Pairing?, visible: Bool, canPair: Bool, pairedName: String?,
                              confirming: RemoteDevice?) {
         pairingCard.visibility = visible ? .visible : .collapsed
-        guard visible else { return }
+        guard visible else {
+            shownPairing = nil
+            return runCountdown()
+        }
         if pairing == nil, let confirming {
             showConfirmation(confirming)
             return
@@ -196,8 +201,8 @@ final class RemoteSettingsPane {
         confirmingDeviceID = nil
         if let pairing, pairing == shownPairing { return }
         shownPairing = pairing
-        countdownTask?.cancel()
         countdown = nil
+        runCountdown()
         copiedNote = nil
         pairingPanel.children.clear()
         guard let pairing else {
@@ -262,6 +267,17 @@ final class RemoteSettingsPane {
         }
         pairingPanel.children.append(row)
         log.write("remote host pairing shown")
+        runCountdown()
+    }
+
+    var isPaused = false {
+        didSet { if isPaused != oldValue { runCountdown() } }
+    }
+
+    private func runCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        guard !isPaused, view.isLoaded, countdown != nil, let pairing = shownPairing else { return }
         countdownTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -353,8 +369,8 @@ final class RemoteSettingsPane {
         if confirmingDeviceID != device.id { pairedChoiceIsFull = true }
         confirmingDeviceID = device.id
         shownPairing = nil
-        countdownTask?.cancel()
         countdown = nil
+        runCountdown()
         copiedNote = nil
         pairingPanel.children.clear()
         let name = SettingsGroup.text(device.name, isTitle: true)

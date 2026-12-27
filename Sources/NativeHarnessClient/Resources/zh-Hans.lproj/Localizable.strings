@@ -4017,6 +4017,8 @@
 "Waiting on you" = "等待你处理";
 "Browser page on %@" = "%@ 上的浏览器页面";
 "Waiting until the task is available" = "正在等待任务可用";
+"Waiting for the folder’s drive" = "正在等待文件夹所在的驱动器";
+"Waiting for the network" = "正在等待网络连接";
 "Missed: the task was unavailable for 24 hours" = "已错过：任务在 24 小时内均不可用";
 "Update Yardlet on the host to use this panel." = "请更新主机上的 Yardlet 以使用此面板。";
 "This repository is outside the task's folders." = "此仓库位于任务文件夹之外。";

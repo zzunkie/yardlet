@@ -16,7 +16,15 @@ final class RailFeed: RailSource {
 
     var onRead: (Reading) -> Void = { _ in }
     var suggestions: TaskSuggestionActions?
-    var isUnseen = false
+    var isUnseen = false {
+        didSet {
+            guard isUnseen != oldValue else { return }
+            work?.cancel()
+            (work, workKey) = (nil, nil)
+            guard !isUnseen, let id, let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+            followWork(of: session)
+        }
+    }
 
     nonisolated static let shortestPause = Duration.milliseconds(500)
     nonisolated static let longestPause = Duration.seconds(3)
@@ -186,6 +194,7 @@ final class RailFeed: RailSource {
     }
 
     private func followWork(of session: SessionRecord) {
+        guard !isUnseen else { return }
         let key = "\(session.status)|\(session.providerSessionID ?? "")|\(model.isAttached(session.id))"
         guard key != workKey else { return }
         workKey = key
@@ -195,11 +204,6 @@ final class RailFeed: RailSource {
         let isRunning = session.status == .running || session.status == .waitingForApproval
         work = Task { [weak self] in
             while !Task.isCancelled {
-                guard let isUnseen = self?.isUnseen else { return }
-                guard !isUnseen else {
-                    try? await Task.sleep(for: .seconds(5))
-                    continue
-                }
                 guard let hasWork = await self?.readWork(of: session) else { return }
                 try? await Task.sleep(for: isRunning || hasWork ? .seconds(5) : .seconds(30))
             }

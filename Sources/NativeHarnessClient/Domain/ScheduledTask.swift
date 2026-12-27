@@ -100,6 +100,7 @@ struct ScheduleRunState: Codable, Equatable, Sendable {
     var lastRunAt: Date?
     var consecutiveFailures = 0
     var stopReason: ScheduleStopReason?
+    var wait: ScheduleWait?
     var runs: [ScheduledTaskRun] = []
 
     init(scanFloor: Date) {
@@ -113,8 +114,19 @@ struct ScheduleRunState: Codable, Equatable, Sendable {
         lastRunAt = try container.decodeIfPresent(Date.self, forKey: .lastRunAt)
         consecutiveFailures = try container.decodeIfPresent(Int.self, forKey: .consecutiveFailures) ?? 0
         stopReason = try container.decodeIfPresent(ScheduleStopReason.self, forKey: .stopReason)
+        wait = try? container.decodeIfPresent(ScheduleWait.self, forKey: .wait)
         runs = try container.decodeIfPresent([ScheduledTaskRun].self, forKey: .runs) ?? []
     }
+}
+
+struct ScheduleWait: Codable, Equatable, Sendable {
+    enum Reason: String, Codable, Sendable {
+        case network
+        case drive
+    }
+
+    var reason: Reason
+    var since: Date
 }
 
 enum ScheduleStopReason: String, Codable, Sendable {

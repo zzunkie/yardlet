@@ -247,6 +247,10 @@ final class RemoteHostModel: Identifiable {
         toConnector { await $0.reconnectNow() }
     }
 
+    func askWhetherOpen() {
+        toConnector { await $0.askWhetherOpen() }
+    }
+
     func pauseReconnecting() {
         guard !isReconnectPaused else { return }
         isReconnectPaused = true

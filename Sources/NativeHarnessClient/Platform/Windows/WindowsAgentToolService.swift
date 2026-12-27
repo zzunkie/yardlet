@@ -197,7 +197,7 @@ final class WindowsAgentToolService {
     }
 
     func shutDown() {
-        WindowsPasswordClipboard.clearPending()
+        WindowsPasswordClipboard.clearBeforeQuit()
         externalAgents?.shutDown()
         connectors.finishSaving()
         listener?.stop()

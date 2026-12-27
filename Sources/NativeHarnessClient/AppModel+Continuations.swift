@@ -69,6 +69,7 @@ extension AppModel {
 
     func networkPathChanged(isSatisfied: Bool) {
         continuations.networkPathChanged(isSatisfied: isSatisfied)
+        scheduledTasks.networkChanged()
     }
 
     func continueTasks(afterSignInOf harness: HarnessKind, connection: ProviderConnection?,
