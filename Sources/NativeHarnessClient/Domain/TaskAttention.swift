@@ -260,6 +260,10 @@ enum TaskAttentionProjection {
         }
     }
 
+    static func waitingCount(in sessions: [SessionRecord], details: [UUID: TaskAttentionDetail]) -> Int {
+        sessions.count { state(of: $0, detail: details[$0.id]) == .waiting }
+    }
+
     static func attentionList(
         in sessions: [SessionRecord],
         details: [UUID: TaskAttentionDetail] = [:],

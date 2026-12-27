@@ -17,6 +17,34 @@ final class WindowsMoreWindowsTests: XCTestCase {
         return windows
     }
 
+    func testATaskThatLeftAnotherComputerLeavesItsTabAndItsSplit() {
+        let splits = SplitStore(), here = UUID()
+        splits.adopt(selection: nil, knownSessionIDs: [here], isFinal: true)
+        let gone = RemoteTaskRef(hostID: "studio", taskID: UUID()), kept = RemoteTaskRef(hostID: "studio", taskID: UUID())
+        splits.activate(.session(here))
+        splits.openInNewTab(.remoteTask(gone))
+        splits.openInNewTab(.remoteTask(kept))
+        splits.selectTab(.remoteTask(gone))
+        splits.removeRemoteTask(gone)
+        XCTAssertEqual(splits.tabs, [.session(here), .remoteTask(kept)])
+        XCTAssertEqual(splits.selection, .remoteTask(kept), "the tab beside it is shown")
+
+        splits.openInNewTab(.remoteTask(gone))
+        XCTAssertEqual(splits.selection, .remoteTask(gone), "a task that came back opens again")
+        splits.closeTab()
+        splits.removeRemoteTask(gone)
+        XCTAssertFalse(splits.canReopenClosedTab)
+
+        splits.selectTab(.session(here))
+        XCTAssertTrue(splits.openRemoteInSplitView(gone))
+        splits.removeRemoteTask(gone)
+        XCTAssertTrue(splits.splits.isEmpty)
+        XCTAssertEqual(splits.selection, .session(here))
+        splits.removeRemoteTask(kept)
+        XCTAssertEqual(splits.tabs, [.session(here)])
+        XCTAssertEqual(splits.selection, .session(here), "the shown task stays")
+    }
+
     func testEachWindowShowsItsOwnTaskAndTheUsedOneIsInFront() {
         let windows = ready(InMemorySplitRepository()), first = windows.front
         var told: [(id: UUID?, isInFront: Bool)] = []

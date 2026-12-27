@@ -18,6 +18,7 @@ struct RecordedPress {
 @MainActor
 final class TaskKeys {
     var shown: () -> (selection: WindowItem, session: SessionRecord?) = { (.home, nil) }
+    var shownRemote: () -> RemoteTaskRef? = { nil }
     var activate: (WindowItem) -> Void = { _ in }
     var newTask: () -> Void = {}
     var openModelMenu: (@MainActor () -> Void)?
@@ -158,7 +159,7 @@ final class TaskKeys {
             if let self { self.sidebar.toggleActivity(in: self.splitter) }
         }
         case let .pinnedRow(number): { [weak self] in self?.showPinned(number - 1) }
-        case .nextTaskNeedingAttention, .togglePinned, .markUnread, .rename, .archive: taskAction(for: command)
+        case .nextTaskNeedingAttention, .togglePinned, .markUnread, .rename, .archive: taskAction(for: command, focused: focused)
         case .openModelMenu: openModelMenu
         case .back: goBack
         case .forward: goForward
@@ -199,11 +200,27 @@ final class TaskKeys {
         return { terminal.toggle() }
     }
 
-    private func taskAction(for command: WindowsShortcut) -> (@MainActor () -> Void)? {
+    private func perform(_ command: WindowsShortcut, on item: WindowItem) {
+        switch item {
+        case let .session(id): actions.perform(command, on: id)
+        case let .split(id): actions.perform(command, onSplit: id)
+        case let .remoteTask(ref): sidebar.hostActions(ref.hostID)?.perform(command, on: ref.taskID)
+        case .home, .personalAgent: break
+        }
+    }
+
+    private func taskAction(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {
         if command == .markUnread || command == .rename, !source.managesTasks { return nil }
         return { [weak self] in
             guard let self else { return }
+            if command != .nextTaskNeedingAttention, let place = self.sidebar.keyboardPlace(of: focused) {
+                if case let .row(item) = place { self.perform(command, on: item) }
+                return
+            }
             let targets = self.targets()
+            if command != .nextTaskNeedingAttention, targets.pin == nil || command != .togglePinned, let remote = self.shownRemote() {
+                return self.perform(command, on: .remoteTask(remote))
+            }
             switch command {
             case .nextTaskNeedingAttention:
                 if let id = targets.sessionNeedingAttention { self.activate(.session(id)) }
@@ -275,12 +292,7 @@ final class TaskKeys {
     }
 
     private func showPinned(_ index: Int) {
-        let lists = source.lists(splits: splits)
-        let rows = SidebarProjection.layout(
-            visibleGroups: lists.groups, allGroups: lists.groups, chats: lists.chats, splits: lists.splits,
-            isFiltering: false, archivedParents: lists.archivedParents).pinned.flatMap(\.rowsWithChildren)
-        guard rows.indices.contains(index) else { return }
-        activate(rows[index].id)
+        if let item = sidebar.pinnedItem(at: index) { activate(item) }
     }
 
     private func targets() -> TaskCommandTargets {

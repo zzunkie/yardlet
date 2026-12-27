@@ -475,6 +475,7 @@ final class SidebarTaskRow {
         if !isSplit, actions.startsNestedTasks { startNested = { [weak actions] in actions?.startNested(under: id) } }
         end.offer(menu: menu, startNested: startNested, split: isSplit ? actions.splitRowButtons(for: id) : nil)
         end.onButton = { [weak actions] in actions?.hoverCard?.dismiss() }
+        if drawn != nil { end.follow() }
     }
 
     private var hoverContent: SidebarHoverCardContent? {

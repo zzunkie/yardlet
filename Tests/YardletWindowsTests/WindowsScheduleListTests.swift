@@ -87,6 +87,53 @@ final class WindowsScheduleListTests: XCTestCase {
         XCTAssertEqual(days.flatMap(\.runs).map(\.title), ["Weekly notes"])
     }
 
+    func testARunThePersonStoppedDoesNotReadAsCompleted() {
+        var task = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Weekly notes", status: .ready)
+        let now = Date.now
+        var schedule = ScheduledTask(name: "Notes", prompt: "Write the notes", trigger: .once(now),
+                                     destination: .init(harness: .codex), isEnabled: true)
+        var run = ScheduledTaskRun(at: now, trigger: .manual, outcome: .started, taskID: task.id)
+        func state() -> ScheduledRunRow.State? {
+            schedule.state.runs = [run]
+            return ScheduledRunRow.rows(for: schedule, task: { _ in task }).first?.state
+        }
+        XCTAssertEqual(state(), .completed, "a run that has not ended yet keeps its words")
+        run.endedAt = now
+        XCTAssertEqual(state(), .stopped)
+        task.completionState = .completed
+        XCTAssertEqual(state(), .completed)
+        task.status = .failed
+        XCTAssertEqual(state(), .failed)
+
+        run.ending = .completed
+        XCTAssertEqual(state(), .completed, "a later turn of the task doesn't change how the run ended")
+        task.status = .ready
+        task.completionState = .none
+        XCTAssertEqual(state(), .completed)
+        task.status = .running
+        XCTAssertEqual(state(), .running)
+    }
+
+    func testAnEarlierRunOfATaskKeepsHowItEnded() {
+        var task = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Weekly notes", status: .running)
+        let now = Date.now
+        var schedule = ScheduledTask(name: "Notes", prompt: "Write the notes", trigger: .once(now),
+                                     destination: .init(harness: .codex), isEnabled: true)
+        func run(_ minutes: Double, _ ending: ScheduledTaskRun.Ending?, ended: Bool = true) -> ScheduledTaskRun {
+            let at = now.addingTimeInterval(-60 * minutes)
+            return ScheduledTaskRun(at: at, trigger: .scheduled, outcome: .started, taskID: task.id, endedAt: ended ? at : nil,
+                                    ending: ending)
+        }
+        schedule.state.runs = [run(0, nil, ended: false), run(10, .completed), run(20, .stopped), run(30, .failed), run(40, nil, ended: false)]
+        func states() -> [ScheduledRunRow.State] { ScheduledRunRow.rows(for: schedule, task: { _ in task }).map(\.state) }
+        XCTAssertEqual(states(), [.running, .completed, .stopped, .failed, .completed])
+        task.status = .failed
+        XCTAssertEqual(states(), [.failed, .completed, .stopped, .failed, .completed])
+        XCTAssertEqual(ScheduledRunRow.rows(for: schedule, task: { _ in nil }).map(\.state), Array(repeating: .gone, count: 5))
+    }
+
     func testARunIsReadOutWithItsTimeAndItsState() {
         var run = ScheduleDetailPage.Run(id: UUID(), time: "Today, 9:00", title: "Weekly notes", detail: "The run failed",
                                          state: .failed, taskID: UUID(), isUnread: false)

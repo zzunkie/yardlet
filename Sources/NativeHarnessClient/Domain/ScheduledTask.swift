@@ -159,6 +159,12 @@ struct ScheduledTaskRun: Codable, Equatable, Identifiable, Sendable {
         case targetBusy
     }
 
+    enum Ending: String, Codable, Sendable {
+        case completed
+        case stopped
+        case failed
+    }
+
     var id = UUID()
     var slot: Date?
     var at: Date
@@ -170,6 +176,7 @@ struct ScheduledTaskRun: Codable, Equatable, Identifiable, Sendable {
     var mode: ScheduleDestination.Mode?
     var account: AccountAssignment?
     var endedAt: Date?
+    var ending: Ending?
     var isCutOff: Bool?
 }
 

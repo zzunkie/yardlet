@@ -18,8 +18,50 @@ final class WindowsProjectRemovalTests: XCTestCase {
         windows.leave([gone, alsoGone])
         XCTAssertEqual(first.selection, .home)
         XCTAssertEqual(second.selection, .home)
-        XCTAssertTrue(second.tabs.contains(split), "the split view stays as a tab")
+        XCTAssertFalse(second.tabs.contains(split))
+        XCTAssertEqual(second.tabs, [.session(kept)], "what is left of the split view stays as a tab")
+        XCTAssertEqual(first.tabs, [])
         XCTAssertEqual(third.selection, .session(other))
+    }
+
+    func testTasksOfAProjectShownAgainOpenAsBefore() {
+        let windows = SplitWindows(repository: InMemorySplitRepository()), window = windows.front
+        windows.restore(knownSessionIDs: [], fallbackSessionID: nil)
+        let back = UUID(), beside = UUID(), kept = UUID()
+        window.activate(.session(kept))
+        window.openInNewTab(.session(beside))
+        window.openInNewTab(.session(back))
+        window.closeTab()
+        window.activate(.session(kept))
+        XCTAssertTrue(window.canReopenClosedTab)
+        windows.leave([back, beside])
+        XCTAssertEqual(window.selection, .session(kept), "a window that shows another task stays")
+        XCTAssertEqual(window.tabs, [.session(kept)])
+        XCTAssertFalse(window.canReopenClosedTab)
+
+        window.openInNewTab(.session(back))
+        XCTAssertEqual(window.selection, .session(back))
+        window.combine(beside, with: back)
+        XCTAssertEqual(window.activeSplit?.sessionIDs, [back, beside])
+        if let split = window.activeSplit { window.dissolve(split.id) }
+        let left = window.selection
+        window.newTab()
+        XCTAssertEqual(window.tabs, [.session(kept), left], "a task of a split view that ended keeps its tab")
+    }
+
+    func testAProjectCountsTheTasksThatEndedWithAResultToday() throws {
+        let project = Project(name: "Site", primaryRoot: URL(filePath: "C:/work/site", directoryHint: .isDirectory))
+        let now = Date.now
+        func task(_ status: SessionStatus, _ completion: SessionCompletionState, daysAgo: Double = 0) -> SessionRecord {
+            SessionRecord(harness: .codex, workspaceURL: project.primaryRoot, runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"),
+                          title: "Task", status: status, updatedAt: now.addingTimeInterval(-daysAgo * 86_400),
+                          completionState: completion, projectID: project.id)
+        }
+        let tasks = [task(.ready, .completed), task(.completed, .completed), task(.ready, .none), task(.ready, .interrupted),
+                     task(.running, .completed), task(.failed, .failed), task(.ready, .completed, daysAgo: 2)]
+        let summary = try XCTUnwrap(NewTaskHomeListsProjection.projectSummaries(
+            groups: [WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: tasks, project: project)], now: now).first)
+        XCTAssertEqual(summary.finishedToday, 2)
     }
 
     func testHomeGoesToAProjectThatIsStillThere() {

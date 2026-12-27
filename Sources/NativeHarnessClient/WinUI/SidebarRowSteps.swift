@@ -37,12 +37,17 @@ enum SidebarRowSteps {
     @MainActor
     static func follow(_ panel: UIElement, lists: @escaping @MainActor () -> [SidebarList]) {
         panel.previewKeyDown.addHandler { _, args in
-            guard let args, args.key == .up || args.key == .down,
+            guard let args, args.key == .up || args.key == .down || args.key == .enter,
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown,
                   let row = args.originalSource as? ListViewItem else { return }
             let lists = lists()
             for (index, list) in lists.enumerated() {
                 guard let place = list.index(of: row) else { continue }
+                guard args.key != .enter else {
+                    args.handled = true
+                    if !args.keyStatus.wasKeyDown { list.onPick(list.keys[place]) }
+                    return
+                }
                 guard let target = target(from: Place(list: index, row: place), by: args.key == .down ? 1 : -1,
                                           in: lists.map(\.keys)) else { return }
                 args.handled = true

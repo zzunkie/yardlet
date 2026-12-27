@@ -42,6 +42,7 @@ final class ScheduledTaskCenter {
         let start: Date
         var runID: UUID?
         var endedAt: Date?
+        var ending: ScheduledTaskRun.Ending?
     }
 
     @ObservationIgnored private var runningTurns: [UUID: RunningTurn] = [:]
@@ -141,10 +142,11 @@ final class ScheduledTaskCenter {
     }
 
     @discardableResult
-    func turnEnded(in taskID: UUID, at date: Date) -> Bool {
+    func turnEnded(in taskID: UUID, at date: Date, as ending: ScheduledTaskRun.Ending? = nil) -> Bool {
         guard var turn = runningTurns[taskID], turn.endedAt == nil else { return false }
         guard let runID = turn.runID else {
             turn.endedAt = date
+            turn.ending = ending
             runningTurns[taskID] = turn
             turnsChanged?()
             return true
@@ -153,6 +155,7 @@ final class ScheduledTaskCenter {
         if let index = schedules.firstIndex(where: { $0.state.runs.contains { $0.id == runID } }),
            let run = schedules[index].state.runs.firstIndex(where: { $0.id == runID }) {
             schedules[index].state.runs[run].endedAt = date
+            schedules[index].state.runs[run].ending = ending
             persist()
         }
         turnsChanged?()
@@ -321,6 +324,7 @@ final class ScheduledTaskCenter {
             if let turn = runningTurns[taskID], turn.scheduleID == schedule.id, turn.runID == nil {
                 if let ended = turn.endedAt {
                     run.endedAt = ended
+                    run.ending = turn.ending
                     runningTurns[taskID] = nil
                 } else {
                     runningTurns[taskID]?.runID = run.id

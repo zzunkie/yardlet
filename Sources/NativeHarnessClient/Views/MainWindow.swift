@@ -1887,7 +1887,7 @@ struct MainWindow: View {
 
     private func newTaskHome(takesDraftWorkspace: Bool) -> some View {
         NewTaskHome(
-            recentSessions: Array(model.store.listedSessions.prefix(6)),
+            recentSessions: Array(model.recentSidebarSessions.prefix(6)),
             projects: projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project),
             draft: newTaskDraft,
             runtimeSelections: model.runtimeSelections,
@@ -2801,7 +2801,7 @@ struct MainWindow: View {
             Button(L10n.string("Archive chats"), role: .destructive) {
                 guard let group = projectToArchive else { return }
                 projectToArchive = nil
-                Task { await model.archive(group.sessions) }
+                Task { await model.archiveChats(of: group) }
             }
         } message: {
             if let group = projectToArchive {
@@ -3156,7 +3156,7 @@ struct MainWindow: View {
                 title: L10n.string("Archive tasks with missing folders…"),
                 subtitle: L10n.string("Tasks"),
                 systemName: "archivebox",
-                action: { confirmMissingFolderArchive(in: model.store.listedSessions) }
+                action: { confirmMissingFolderArchive(in: model.sidebarSessions) }
             ),
             CommandPaletteItem(
                 id: "task-resource-usage",

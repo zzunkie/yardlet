@@ -219,6 +219,27 @@ final class WindowsScheduleWaitTests: XCTestCase {
         XCTAssertFalse(center.turnEnded(in: task, at: clock.now))
     }
 
+    func testARunRemembersHowItEnded() async throws {
+        let clock = Clock(), runs = Runs(), center = center(clock, runs), task = UUID()
+        center.create(once(clock.now.addingTimeInterval(60)))
+        let id = try XCTUnwrap(center.schedules.first?.id)
+        center.start = { [unowned center] schedule, _, _ in
+            center.runTurnStarted(for: schedule.id, in: task)
+            return .started(taskID: task)
+        }
+        await center.runNow(id)
+        XCTAssertNil(center.schedules.first?.state.runs.first?.ending)
+        center.turnEnded(in: task, at: clock.now, as: .stopped)
+        XCTAssertEqual(center.schedules.first?.state.runs.first?.ending, .stopped)
+        center.start = { [unowned center] schedule, _, _ in
+            center.runTurnStarted(for: schedule.id, in: task)
+            center.turnEnded(in: task, at: clock.now, as: .failed)
+            return .started(taskID: task)
+        }
+        await center.runNow(id)
+        XCTAssertEqual(center.schedules.first?.state.runs.map(\.ending), [.failed, .stopped], "also when it ends before it is recorded")
+    }
+
     @MainActor
     private final class SlowRepository: ScheduledTaskRepository {
         let kept = InMemoryScheduledTaskRepository()

@@ -814,10 +814,12 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         let state = TaskAttentionProjection.state(of: session, detail: taskAttentionDetails[id],
                                                   isShellBusy: shellBusySessionIDs.contains(id))
+        let isStopped = state == .idle && session.status != .failed && continuations.stoppedByPerson.contains(id)
         let presentation = sessionToolPresentation(of: session) { $0.indices.suffix(1) }
         return SessionToolOutcome(
             id: id.uuidString, kind: "task", title: session.title,
-            link: SessionToolText.link(title: session.title, taskID: id), state: SessionToolText.stateWord(state),
+            link: SessionToolText.link(title: session.title, taskID: id),
+            state: isStopped ? "stopped" : SessionToolText.stateWord(state),
             ended: !Self.isWorking(session),
             answer: session.status == .running ? nil : Self.latestAnswer(in: presentation).map(Self.answerExcerpt))
     }

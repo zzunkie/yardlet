@@ -49,8 +49,32 @@ final class TaskActions {
 
     var managesWorkspace: Bool { model != nil }
 
+    func perform(_ command: WindowsShortcut, on id: UUID) {
+        guard let session = session(id) else { return }
+        switch command {
+        case .togglePinned: togglePinned(id)
+        case .markUnread: if source.managesTasks, !session.hasUnreadUpdate { markUnread(id) }
+        case .rename: if source.managesTasks { rename(id) }
+        case .archive: archive(id)
+        default: break
+        }
+    }
+
+    func perform(_ command: WindowsShortcut, onSplit id: UUID) {
+        guard let split = splits?.splits.first(where: { $0.id == id }) else { return }
+        switch command {
+        case .togglePinned: togglePinnedSplit(id)
+        case .rename: rename(split)
+        case .archive: archive(split)
+        default: break
+        }
+    }
+
     func rowFacts(of ids: [UUID], isTask: Bool) -> SidebarRowFacts {
-        guard let model else { return SidebarRowFacts() }
+        guard let model else {
+            let shown = isTask ? ids.first.flatMap { pullRequest(of: $0) } : nil
+            return SidebarRowFacts(pullRequest: shown.flatMap(TaskPullRequestRowMark.init))
+        }
         var facts = SidebarRowFacts(cpuPercent: SidebarTaskIndicatorProjection.cpuPercent(
             for: ids, busyCPU: model.resourceMonitor.busyCPU(of: ids)))
         guard isTask, let id = ids.first else { return facts }
@@ -623,7 +647,7 @@ final class TaskActions {
             guard let self else { return }
             self.log.write("archived chats: \(QAEventLog.masked(group.displayName))")
             switch self.source {
-            case let .local(model): _ = await model.archive(group.sessions)
+            case let .local(model): await model.archiveChats(of: group)
             case let .remote(model):
                 guard let id = model.sidebar.projectIDs[group.workspaceURL.standardizedFileURL] else { return }
                 model.send(.projectAction(projectID: id, pinned: nil, archive: true))

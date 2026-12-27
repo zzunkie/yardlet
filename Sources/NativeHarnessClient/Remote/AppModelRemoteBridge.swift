@@ -149,7 +149,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let id = UUID(uuidString: snapshot.tasks[index].id), let session = listed[id] else { continue }
             snapshot.tasks[index].answerLine = model.answerLineBySessionID[id]
             snapshot.tasks[index].latestTurnStartedAt = model.latestTurnBySessionID[id]?.startedAt.map(RemoteJSON.milliseconds)
-            snapshot.tasks[index].completed = session.status == .completed
+            snapshot.tasks[index].completed = TaskAttentionProjection.endedWithResult(session, detail: model.taskAttentionDetails[id])
             snapshot.tasks[index].notices = Self.taskNotices(session, model: model)
             Self.decorateTaskActions(&snapshot.tasks[index], session: session, model: model)
             if acceptsImages(session, in: model) { snapshot.tasks[index].acceptsImages = true }

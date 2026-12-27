@@ -154,6 +154,40 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(note(.offline, autoConnect: false), L10n.string("Offline · Auto-connect off"))
     }
 
+    func testAComputersOrangeCountIsWhatWaitsForThePerson() {
+        func section(_ attention: [RemoteAttention]) -> MultiHostSidebarProjection.Section {
+            let tasks = attention.map {
+                RemoteTask(id: UUID().uuidString, title: "Task", harness: "codex", harnessName: "Codex", projectId: nil,
+                           attention: $0, unread: $0 == .unread, pinned: false, lastActivityAt: 1_800_000_000_000)
+            }
+            return MultiHostSidebarProjection.section(for: .init(
+                id: "studio", name: "Studio", connection: .connected, capabilities: DesktopHostCapabilities(canStartTasks: true),
+                sidebar: RemoteSidebarMirror(hostID: "studio", projects: [], tasks: tasks)), collapsed: [:])
+        }
+        let unread = section([.unread, .unread, .idle])
+        XCTAssertEqual([unread.attentionCount, unread.unreadCount], [0, 2])
+        let both = section([.waiting, .unread, .unread])
+        XCTAssertEqual([both.attentionCount, both.unreadCount], [1, 2])
+    }
+
+    func testTheOpenTaskOfAnotherComputerIsShownPastTheFirstRows() {
+        let ids = (0..<8).map { _ in UUID() }
+        let tasks = ids.enumerated().map { index, id in
+            RemoteTask(id: id.uuidString, title: "Task \(index)", harness: "codex", harnessName: "Codex", projectId: nil,
+                       attention: .idle, unread: false, pinned: false, lastActivityAt: 1_800_000_000_000 - Int64(index) * 1_000)
+        }
+        var remote = MultiHostSidebarProjection.RemoteHost(
+            id: "studio", name: "Studio", connection: .connected, capabilities: DesktopHostCapabilities(canStartTasks: true),
+            sidebar: RemoteSidebarMirror(hostID: "studio", projects: [], tasks: tasks))
+        remote.disclosure.rowLimit = SidebarDisclosure.codexRowLimit
+        func shown() -> [WindowItem] {
+            MultiHostSidebarProjection.section(for: remote, collapsed: [:]).layout.chats?.rows.map(\.id) ?? []
+        }
+        XCTAssertFalse(shown().contains(.session(ids[7])))
+        remote.selection = .session(ids[7])
+        XCTAssertTrue(shown().contains(.session(ids[7])))
+    }
+
     func testASearchKeepsTheProjectsOfOtherComputersWithTheirHits() {
         func task(_ id: String, _ title: String, project: String? = nil) -> RemoteTask {
             RemoteTask(id: id, title: title, harness: "codex", harnessName: "Codex", projectId: project, attention: .idle,

@@ -1222,6 +1222,34 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAStoppedTurnEndsAsAStopAndNotAsAResult() async throws {
+        let folder = URL(filePath: "/tmp/remote-bridge-stops", directoryHint: .isDirectory)
+        for harness in [HarnessKind.claudeCode, .openCode, .pi] {
+            let stopped = SessionRecord(harness: harness, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/agent"),
+                                        title: "Stopped", status: .running)
+            let finished = SessionRecord(harness: harness, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/agent"),
+                                         title: "Finished", status: .running)
+            let said = [TranscriptEntry(content: .user(text: "Go")), TranscriptEntry(content: .assistant(text: "Half", isStreaming: false))]
+            let model = try Self.model(sessions: [stopped, finished], transcripts: [stopped.id: said, finished.id: said])
+            model.continuations.stoppedByPerson.insert(stopped.id)
+            for id in [stopped.id, finished.id] {
+                await model.accept(HarnessEventEnvelope(localSessionID: id, sequence: 1, payload: .turnCompleted))
+                await model.accept(HarnessEventEnvelope(localSessionID: id, sequence: 2, payload: .sessionStatusChanged(.ready)))
+            }
+            let stop = try XCTUnwrap(model.store.sessions.first { $0.id == stopped.id })
+            XCTAssertEqual(stop.status, .ready)
+            XCTAssertEqual(stop.completionState, SessionCompletionState.none)
+            XCTAssertFalse(stop.hasUnreadUpdate)
+            XCTAssertEqual(model.transcripts[stopped.id]?.map(\.content), said.map(\.content), "what was said before the stop stays")
+            XCTAssertNotNil(model.transcripts[stopped.id]?.last?.turnStoppedAt)
+            let end = try XCTUnwrap(model.store.sessions.first { $0.id == finished.id })
+            XCTAssertEqual(end.completionState, .completed)
+            XCTAssertTrue(end.hasUnreadUpdate)
+            XCTAssertNil(model.transcripts[finished.id]?.last?.turnStoppedAt)
+            await model.shutdown()
+        }
+    }
+
     func testScheduledTasksAreTheMacsListAndActThroughItsMenu() async throws {
         let now = Date(timeIntervalSince1970: 1_792_158_000)
         let folder = URL(filePath: "/tmp/remote-bridge-schedules", directoryHint: .isDirectory)

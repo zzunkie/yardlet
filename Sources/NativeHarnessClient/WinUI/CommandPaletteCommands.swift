@@ -67,7 +67,7 @@ struct CommandPaletteCommands {
             items.append(CommandPaletteItem(id: "archive-missing-folders",
                                             title: L10n.string("Archive tasks with missing folders…"),
                                             subtitle: L10n.string("Tasks"), systemName: "archivebox",
-                                            action: { actions.archiveMissingFolderTasks(in: model.store.listedSessions) }))
+                                            action: { actions.archiveMissingFolderTasks(in: model.sidebarSessions) }))
         }
         if let showResourceUsage {
             items.append(CommandPaletteItem(id: "task-resource-usage", title: L10n.string("Task Resource Usage"),

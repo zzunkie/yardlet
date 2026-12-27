@@ -63,7 +63,7 @@ final class MultiHostSidebarTests: XCTestCase {
 
         let full = try XCTUnwrap(layout.section(.remote("full")))
         XCTAssertEqual(full.unreadCount, 1)
-        XCTAssertEqual(full.attentionCount, 2)
+        XCTAssertEqual(full.attentionCount, 1, "only what waits for the person")
         XCTAssertTrue(full.offersNewTask)
         XCTAssertTrue(full.offersHostSettings)
         XCTAssertEqual(full.layout.sections.first?.group.displayName, "App")
@@ -321,7 +321,7 @@ final class MultiHostSidebarTests: XCTestCase {
         ])
         for section in layout.sections {
             XCTAssertEqual(section.unreadCount, 1)
-            XCTAssertEqual(section.attentionCount, 1)
+            XCTAssertEqual(section.attentionCount, 0)
         }
         XCTAssertEqual(layout.pinnedRows.filter { $0.key.host == .local }.map(\.session.title).sorted(),
                        ["Child step", "Parent", "Seen by parent"])

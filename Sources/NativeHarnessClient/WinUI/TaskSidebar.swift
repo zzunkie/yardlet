@@ -21,7 +21,8 @@ enum SidebarPlace: Equatable {
         case let .session(id): self = .task(id)
         case let .split(id): self = .split(id)
         case let .personalAgent(identity): self = .personalAgent(identity)
-        case .home, .remoteTask: return nil
+        case let .remoteTask(ref): self = .remoteTask(ref.hostID, ref.taskID)
+        case .home: return nil
         }
     }
 
@@ -40,17 +41,27 @@ enum SidebarRowKey {
         switch item {
         case let .session(id): task(id)
         case let .split(id): split(id)
-        case .home, .personalAgent, .remoteTask: nil
+        case let .remoteTask(ref): remote(ref.hostID, ref.taskID)
+        case .home, .personalAgent: nil
         }
     }
 
     static func task(_ id: UUID) -> String { "task:" + id.uuidString }
     static func split(_ id: UUID) -> String { "split:" + id.uuidString }
+    static func remote(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
     static func item(_ key: String) -> WindowItem? {
         if key.hasPrefix("task:") { return UUID(uuidString: String(key.dropFirst(5))).map(WindowItem.session) }
         if key.hasPrefix("split:") { return UUID(uuidString: String(key.dropFirst(6))).map(WindowItem.split) }
+        if key.hasPrefix("remote:"), let bar = key.lastIndex(of: "|"), let id = UUID(uuidString: String(key[key.index(after: bar)...])) {
+            return .remoteTask(RemoteTaskRef(hostID: String(key[..<bar].dropFirst(7)), taskID: id))
+        }
         return nil
+    }
+
+    static func item(at index: Int, in keys: [String]) -> WindowItem? {
+        let items = keys.compactMap(item)
+        return items.indices.contains(index) ? items[index] : nil
     }
 }
 
@@ -96,6 +107,7 @@ final class TaskSidebar {
     private let restoring = ProgressRing()
     private let pinnedTitle = SidebarStyle.label(L10n.string("Pinned"), size: SidebarStyle.sectionFontSize, semibold: true)
     private let pinned = SidebarList()
+    private var numberedPins: [String] = []
     private let local: SidebarTaskBody
     private var footer: SidebarAccountFooter?
     private var pinnedRows: [String: SidebarTaskRow] = [:]
@@ -207,7 +219,7 @@ final class TaskSidebar {
     }
 
     private var chosenKey: String? {
-        if case let .remoteTask(hostID, id) = chosen { return Self.remoteKey(hostID, id) }
+        if case let .remoteTask(hostID, id) = chosen { return SidebarRowKey.remote(hostID, id) }
         return chosen?.item.flatMap(SidebarRowKey.key)
     }
 
@@ -271,8 +283,6 @@ final class TaskSidebar {
         reveal.stop()
         onChoose(place)
     }
-
-    private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
     private func make(footer: FrameworkElement) {
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
@@ -502,14 +512,38 @@ final class TaskSidebar {
             markChosen()
             return
         }
-        if key.hasPrefix("remote:"), let bar = key.lastIndex(of: "|"),
-           let id = UUID(uuidString: String(key[key.index(after: bar)...])) {
-            let hostID = String(key[key.index(key.startIndex, offsetBy: 7)..<bar])
-            pick(.remoteTask(hostID, id))
-            return
-        }
         if let place = SidebarRowKey.item(key).flatMap(SidebarPlace.init) { pick(place) }
     }
+
+    enum KeyboardPlace {
+        case row(WindowItem)
+        case other
+    }
+
+    func keyboardPlace(of focused: UIElement?) -> KeyboardPlace? {
+        guard focused?.focusState != .pointer else { return nil }
+        var above: DependencyObject? = focused
+        while let part = above, part != view {
+            if let row = part as? ListViewItem {
+                for list in visibleLists {
+                    guard let index = list.index(of: row) else { continue }
+                    return SidebarRowKey.item(list.keys[index]).map { .row(remoteItem($0, in: list)) } ?? .other
+                }
+            }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return above != nil && focused?.focusState == .keyboard ? .other : nil
+    }
+
+    private func remoteItem(_ item: WindowItem, in list: SidebarList) -> WindowItem {
+        guard case let .session(id) = item,
+              let host = shownHosts.first(where: { $0.visibleLists.contains { $0 === list } }) else { return item }
+        return .remoteTask(RemoteTaskRef(hostID: host.id, taskID: id))
+    }
+
+    func hostActions(_ hostID: String) -> TaskActions? { hosts?.actions(hostID) }
+
+    func pinnedItem(at index: Int) -> WindowItem? { SidebarRowKey.item(at: index, in: numberedPins) }
 
     private func toggleHost(_ host: DesktopHostID) {
         reveal.stop()
@@ -665,7 +699,7 @@ final class TaskSidebar {
                 TaskNavigationProjection.filteredSessions(host.sidebar.sessions, query: $0) { _, _ in false }
             } ?? host.sidebar.sessions
             return sessions.compactMap { session -> SidebarActivityList.RemoteRow? in
-                let key = Self.remoteKey(host.id, session.id), detail = details[session.id]
+                let key = SidebarRowKey.remote(host.id, session.id), detail = details[session.id]
                 let needsPerson = [.waiting, .unread].contains(TaskAttentionProjection.state(of: session, detail: detail))
                 guard needsPerson || key == chosenKey && activityList.holds(key) else { return nil }
                 let place = [host.name, host.sidebar.place(of: session)].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -688,7 +722,7 @@ final class TaskSidebar {
             var remote = remote
             remote.disclosure = folds.projects(of: remote.id).disclosure
             remote.disclosure.searchLimit = SidebarDisclosure.foundRowLimit
-            if query != nil, case let .remoteTask(hostID, id) = chosen, hostID == remote.id { remote.selection = .session(id) }
+            if case let .remoteTask(hostID, id) = chosen, hostID == remote.id { remote.selection = .session(id) }
             return remote
         }
         let details = Dictionary(remotes.map { ($0.id, $0.connection == .connected ? $0.sidebar.details : [:]) },
@@ -724,7 +758,7 @@ final class TaskSidebar {
                 status: SidebarTaskIndicatorProjection.status(of: row.session, detail: details[hostID]?[row.session.id],
                                                               isShellBusy: false),
                 isOffline: row.isOffline)
-            drawing.remotePinned.append((key: Self.remoteKey(hostID, row.session.id), host: hostID, id: row.session.id,
+            drawing.remotePinned.append((key: SidebarRowKey.remote(hostID, row.session.id), host: hostID, id: row.session.id,
                                          state: state))
         }
     }
@@ -768,6 +802,7 @@ final class TaskSidebar {
             pinnedItems.append((key: remote.key, item: row.entry))
         }
         pinned.take(pinnedItems)
+        if !isSearching { numberedPins = pinned.keys }
         pinnedRows = pinnedRows.filter { listedPinned.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
 
@@ -821,10 +856,11 @@ final class TaskSidebar {
             if splits != nil { drops.combining = Array(activityList.rows.values) }
             return drops
         }
-        drops.rows = pinnedRows.values.filter { $0.actions === actions }
+        let nests = query == nil
+        drops.rows = pinnedRows.values.filter { $0.actions === actions && (nests || $0.isSplit) }
         guard local.view.visibility == .visible else { return drops }
         if layout.states.isEmpty {
-            drops.rows += local.rows.values
+            drops.rows += local.rows.values.filter { nests || $0.isSplit }
         } else if splits != nil {
             drops.combining = Array(local.rows.values)
         }

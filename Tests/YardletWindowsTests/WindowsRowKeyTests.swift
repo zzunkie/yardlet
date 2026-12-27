@@ -15,6 +15,25 @@ final class WindowsRowKeyTests: XCTestCase {
         XCTAssertNil(SidebarRowKey.key(.home))
     }
 
+    func testARowOfAnotherComputerLeadsBackToItsTask() {
+        for host in ["studio", "a|b", "192.0.2.7:4711", ""] {
+            let item = WindowItem.remoteTask(RemoteTaskRef(hostID: host, taskID: UUID()))
+            XCTAssertEqual(SidebarRowKey.key(item).flatMap { SidebarRowKey.item($0) }, item, host)
+        }
+        XCTAssertNil(SidebarRowKey.item("remote:studio"))
+        XCTAssertNil(SidebarRowKey.item("remote:studio|1"))
+    }
+
+    func testAPinnedRowsNumberCountsWhatCanBeOpened() {
+        let first = UUID(), second = UUID(), split = UUID(), far = UUID()
+        let keys = [SidebarRowKey.task(first), "family:" + first.uuidString, SidebarRowKey.split(split), SidebarRowKey.task(second),
+                    SidebarRowKey.remote("studio", far)]
+        XCTAssertEqual((0..<6).map { SidebarRowKey.item(at: $0, in: keys) },
+                       [.session(first), .split(split), .session(second), .remoteTask(RemoteTaskRef(hostID: "studio", taskID: far)),
+                        nil, nil])
+        XCTAssertNil(SidebarRowKey.item(at: -1, in: keys))
+    }
+
     func testAnUnknownRowKeyLeadsNowhere() {
         let id = UUID().uuidString
         for key in ["", "task:", "split:", "task:1", "Task:" + id, " task:" + id, id, "family:" + id, "task:split:" + id,

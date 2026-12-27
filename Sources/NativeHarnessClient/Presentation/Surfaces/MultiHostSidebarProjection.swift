@@ -160,7 +160,7 @@ enum MultiHostSidebarProjection {
             host: .local, name: local.name, os: local.os, connection: .connected, autoConnect: true,
             isCollapsed: remotes.isEmpty ? false : collapsed[DesktopHostID.local.disclosureKey] ?? false,
             unreadCount: unreadCount(local.sessions, details: local.details),
-            attentionCount: TaskAttentionProjection.count(in: local.sessions, details: local.details),
+            attentionCount: TaskAttentionProjection.waitingCount(in: local.sessions, details: local.details),
             canStartTasks: capabilities.canStartTasks, hasHostSettings: capabilities.offersHostSettings,
             layout: local.layout, sessions: local.sessions)
         return Layout(sections: [localSection] + remotes.map { section(for: $0, collapsed: collapsed, matching: query) })
@@ -192,7 +192,7 @@ enum MultiHostSidebarProjection {
             host: host, name: remote.name, os: remote.os, connection: remote.connection, autoConnect: remote.autoConnect,
             isCollapsed: collapsed[host.disclosureKey] ?? (remote.connection == .offline),
             unreadCount: isLive ? unreadCount(sessions, details: sidebar.details) : 0,
-            attentionCount: isLive ? TaskAttentionProjection.count(in: sessions, details: sidebar.details) : 0,
+            attentionCount: isLive ? TaskAttentionProjection.waitingCount(in: sessions, details: sidebar.details) : 0,
             canStartTasks: remote.capabilities.canStartTasks, hasHostSettings: remote.capabilities.offersHostSettings,
             cachedAt: isLive ? nil : remote.cachedAt, layout: layout, sessions: sessions)
     }

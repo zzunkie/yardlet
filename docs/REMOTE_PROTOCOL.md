@@ -2807,7 +2807,7 @@ open those unavailable detail views are disabled.
 
 The task snapshot optionally carries `answerLine`, the same cached first line of the latest finished
 answer the host home reads (at most 240 characters plus an ellipsis), `latestTurnStartedAt` in milliseconds
-since 1970, and `completed`, whether the task currently has the host's completed status. Reading these
+since 1970, and `completed`, whether the task's last turn ended with a result. Reading these
 fields never loads history or scans a conversation. The desktop supplies them to `NewTaskHomeActivity`;
 completed tasks keep that status after being read, so the shared home projection counts tasks finished
 today. Older hosts omit these fields and retain the previous home behavior.

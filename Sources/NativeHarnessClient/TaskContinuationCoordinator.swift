@@ -40,6 +40,7 @@ final class TaskContinuationCoordinator {
     @ObservationIgnored var stoppedByPerson = Set<UUID>() {
         didSet { restartRecordMayHaveChanged() }
     }
+    @ObservationIgnored var stoppedTurns = Set<UUID>()
     @ObservationIgnored var startingShellOutput = Set<UUID>() {
         didSet { if startingShellOutput != oldValue { restartRecordMayHaveChanged() } }
     }
@@ -58,6 +59,7 @@ final class TaskContinuationCoordinator {
         usageLimitAutoContinueHandedOver.removeValue(forKey: id)
         usageLimitSwitchErrorBySessionID.removeValue(forKey: id)
         accountSwitchesAfterTurn.removeValue(forKey: id)
+        stoppedTurns.remove(id)
         automaticAccountMoves.removeValue(forKey: id)
         declinedAccountMoves.remove(id)
         forgetAccountMoveHold(id)

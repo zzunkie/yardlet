@@ -444,7 +444,7 @@ final class NewTaskPane {
     }
 
     private func recentShown() -> [String] {
-        model.store.listedSessions.prefix(6).map { session in
+        model.recentSidebarSessions.prefix(6).map { session in
             [session.id.uuidString, session.title, session.status.displayName, model.projects.displayName(for: session)]
                 .joined(separator: "\u{1F}")
         }
@@ -544,7 +544,7 @@ final class NewTaskPane {
     }
 
     private func showRecent(_ isShown: Bool) {
-        let sessions = isShown ? Array(model.store.listedSessions.prefix(6)) : nil
+        let sessions = isShown ? Array(model.recentSidebarSessions.prefix(6)) : nil
         recent.show(sessions, place: { [model] in model.projects.displayName(for: $0) }) { [weak self] in self?.onOpenTask?($0) }
     }
 

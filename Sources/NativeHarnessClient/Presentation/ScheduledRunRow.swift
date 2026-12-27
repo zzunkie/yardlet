@@ -2,7 +2,15 @@ import Foundation
 
 struct ScheduledRunRow: Identifiable, Equatable {
     enum State: Equatable {
-        case deferred, expired, running, waiting, completed, failed, cutOff, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
+        case deferred, expired, running, waiting, completed, stopped, failed, cutOff, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
+
+        init(_ ending: ScheduledTaskRun.Ending) {
+            self = switch ending {
+            case .completed: .completed
+            case .stopped: .stopped
+            case .failed: .failed
+            }
+        }
     }
 
     let id: UUID
@@ -15,7 +23,9 @@ struct ScheduledRunRow: Identifiable, Equatable {
     let switchLine: String?
 
     static func rows(for schedule: ScheduledTask, task: (UUID) -> SessionRecord?) -> [ScheduledRunRow] {
-        schedule.state.runs.map { run in
+        let latest = Dictionary(schedule.state.runs.filter { $0.outcome == .started }.compactMap { run in run.taskID.map { ($0, run) } },
+                                uniquingKeysWith: { $0.at >= $1.at ? $0 : $1 })
+        return schedule.state.runs.map { run in
             let session = run.taskID.flatMap(task)
             let state: State
             switch run.outcome {
@@ -27,9 +37,13 @@ struct ScheduledRunRow: Identifiable, Equatable {
             case .started:
                 switch session?.status {
                 case nil: state = .gone
+                case _? where run.taskID.flatMap({ latest[$0]?.id }) != run.id:
+                    state = run.ending.map(State.init) ?? .completed
+                case .ready? where run.ending == .completed, .failed? where run.ending == .completed: state = .completed
                 case .running?: state = .running
                 case .waitingForApproval?: state = .waiting
                 case .failed?: state = .failed
+                case .ready? where run.endedAt != nil && session?.completionState == SessionCompletionState.none: state = .stopped
                 case .completed?, .ready?: state = .completed
                 }
             }
@@ -63,6 +77,7 @@ struct ScheduledRunRow: Identifiable, Equatable {
         case .running: L10n.string("Running now")
         case .waiting: L10n.string("Needs your attention")
         case .completed: L10n.string("Run completed")
+        case .stopped: L10n.string("Stopped")
         case .failed: L10n.string("Run failed")
         case .cutOff: ScheduleText.cutOff
         case let .skipped(reason): ScheduleText.skipReason(reason)

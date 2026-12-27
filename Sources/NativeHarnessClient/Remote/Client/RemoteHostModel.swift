@@ -33,6 +33,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var connection: Connection = .stopped
     private(set) var closingReason: String?
     private(set) var hasSnapshot = false
+    private(set) var isListCurrent = false
     @ObservationIgnored private(set) var snapshotRequests = 0
     @ObservationIgnored private(set) var snapshotRefusal: RemoteError?
     @ObservationIgnored private(set) var connectionFailure: String?
@@ -297,6 +298,7 @@ final class RemoteHostModel: Identifiable {
             for conversation in conversations.values { conversation.renameHost(host.name) }
             browser.hostName = host.name
             if commandError == Self.message(for: Self.notConnected, host: name) { commandError = nil }
+            isListCurrent = false
             connection = .connected(path)
             resync()
         case let .waiting(retryAt, reason):
@@ -452,6 +454,7 @@ final class RemoteHostModel: Identifiable {
             offersHostMail = response.hostMail == true
             Task { await readMailCalendarState() }
             hasSnapshot = true
+            isListCurrent = true
             hostTakesPresence = response.presence == true
             toldPresence = nil
             tellPresence()

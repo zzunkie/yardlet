@@ -1824,6 +1824,7 @@ final class AppModel {
             }
         } catch {
             interruptFailed = true
+            if isRunning(session.id) { liftStop(of: session.id) }
             if pendingStopAndSendItemBySessionID[session.id] == itemID, isRunning(session.id) {
                 pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
             }
@@ -2831,6 +2832,7 @@ final class AppModel {
             try await adapter.interrupt(handle)
         } catch {
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            if byPerson, self.isRunning(session.id) { liftStop(of: session.id) }
             if pausesQueue { resumeQueue(for: current) }
             errorBySessionID[session.id] = error.localizedDescription
         }
@@ -3387,6 +3389,16 @@ final class AppModel {
         let sessionID: UUID
         var failure: String?
         var worktreeNotice: String?
+    }
+
+    @discardableResult
+    func archiveChats(of group: WorkspaceGroup) async -> [TaskArchiveOutcome] {
+        await archive(group.sessions.compactMap { listed in
+            store.listedSessions.first {
+                $0.id == listed.id && project(for: $0)?.id == group.project?.id
+                    && (group.project != nil || $0.workspaceURL == listed.workspaceURL)
+            }
+        })
     }
 
     @discardableResult
@@ -7385,6 +7397,7 @@ final class AppModel {
             endBrowserHandoffsAfterTurn(in: event.localSessionID)
             if !isRunning(event.localSessionID) {
                 liftStop(of: event.localSessionID)
+                continuations.stoppedTurns.remove(event.localSessionID)
                 if status == .running, !sessionTools.activePersonTurnSessionIDs.contains(event.localSessionID) {
                     sessionTools.noteNewTurnStarted(in: event.localSessionID)
                 }
@@ -7430,7 +7443,11 @@ final class AppModel {
             continuations.acceptTurnCut(cut, for: event.localSessionID, at: event.timestamp)
         case let .nextMessageSuggestion(text):
             acceptNextMessageSuggestion(text, for: event.localSessionID)
+        case .turnStopped:
+            continuations.stoppedTurns.insert(event.localSessionID)
         case .turnCompleted:
+            let wasStopped = continuations.stoppedTurns.remove(event.localSessionID) != nil
+                || continuations.stoppedByPerson.contains(event.localSessionID)
             continuations.usageLimitAutoContinueHandedOver.removeValue(forKey: event.localSessionID)
             guard idleCompactionRuns[event.localSessionID] == nil else {
                 await reloadAttachedProviderCapabilities(for: event.localSessionID)
@@ -7438,21 +7455,22 @@ final class AppModel {
             }
             let task = store.sessions.first(where: { $0.id == event.localSessionID })
             let failed = task?.status == .failed
+            let stopped = !failed && wasStopped
             if !failed, let task, task.harness == .claudeCode,
                connections.snapshot(for: .claudeCode, connection: task.connection)?.state == .paymentRequired,
-               !continuations.stoppedByPerson.contains(task.id),
+               !stopped,
                event.rawProviderEvent.map({ (try? JSONDecoder().decode(JSONValue.self, from: $0))?["is_error"]?.boolValue == false }) ?? true {
                 connections.recordSubscriptionPayment(required: false, for: task.connection)
             }
-            let shouldMarkUnread = !isSessionVisible(event.localSessionID)
+            let shouldMarkUnread = !stopped && !isSessionVisible(event.localSessionID)
             try? await store.updateSession(
                 id: event.localSessionID,
                 hasUnreadUpdate: shouldMarkUnread ? true : nil,
                 readByParent: shouldMarkUnread && !failed && turnEndReachedParent(event.localSessionID),
-                completionState: failed ? nil : .completed
+                completionState: failed ? nil : stopped ? SessionCompletionState.none : .completed
             )
             if shouldMarkUnread { splitWindows.onUnseenUpdate(event.localSessionID) }
-            if !failed {
+            if !failed, !stopped {
                 await postBackgroundNotification(
                     for: event.localSessionID,
                     status: .completed
@@ -7522,6 +7540,7 @@ final class AppModel {
             updatesRecency: !isIdleCompaction && (cause != .providerStatus || status != .ready || endsTurn)
         )
         if marksUnread { splitWindows.onUnseenUpdate(id) }
+        if endsTurn, status == .ready { markStoppedTurn(of: id, at: timestamp) }
         if !isRunning(id) { conversationArchive.turnEnded(id) }
         sessionTools.reportedToParent.remove(id)
         sessionTools.activePersonTurnSessionIDs.remove(id)
@@ -7530,11 +7549,14 @@ final class AppModel {
             let keepsHandoffs = status == .ready && !continuations.stoppedByPerson.contains(id)
             agentTools?.taskTurnEnded(id, keepsBrowserHandoffs: keepsHandoffs)
         }
+        let wasStopped = continuations.stoppedTurns.remove(id) != nil || continuations.stoppedByPerson.contains(id)
         if endsTurn {
             coordinationLog.record(.init(event: "turn-ended", task: id.uuidString,
                                          harness: store.sessions.first { $0.id == id }?.harness.rawValue,
                                          reason: cause.rawValue, status: status.rawValue))
-            if scheduledTasks.turnEnded(in: id, at: timestamp) {
+            let ending: ScheduledTaskRun.Ending = status == .failed ? .failed
+                : wasStopped ? .stopped : .completed
+            if scheduledTasks.turnEnded(in: id, at: timestamp, as: ending) {
                 taskWorkspaces.browserClient()?.scheduledRunEnded(forSession: id)
             }
         }
@@ -7575,6 +7597,13 @@ final class AppModel {
         if follows.contains(.idleCompaction), !isIdleCompaction, status == .ready || status == .failed {
             armIdleCompaction(for: id)
         }
+    }
+
+    private func markStoppedTurn(of id: UUID, at date: Date) {
+        guard continuations.stoppedByPerson.contains(id),
+              store.sessions.first(where: { $0.id == id })?.harness != .codex,
+              let last = transcriptBuilders[id]?.entries.last, last.turnStoppedAt == nil else { return }
+        mutateTranscript(for: id, publishImmediately: true) { $0.markTurnStopped(at: date) }
     }
 
     private static func endsProviderRetry(_ payload: HarnessEventPayload) -> Bool {

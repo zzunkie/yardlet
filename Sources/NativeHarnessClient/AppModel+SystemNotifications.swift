@@ -229,6 +229,11 @@ extension AppModel {
         return projects.visibleGroups(sessions: listed).flatMap(\.sessions) + projects.chats(sessions: listed)
     }
 
+    var recentSidebarSessions: [SessionRecord] {
+        let shown = Set(sidebarSessions.map(\.id))
+        return store.listedSessions.filter { shown.contains($0.id) }
+    }
+
     var attentionBadgeCount: Int {
         TaskAttentionProjection.count(in: sidebarSessions, details: taskAttentionDetails, shellBusy: shellBusySessionIDs)
             + remoteAttentionBadgeCount

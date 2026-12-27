@@ -30,6 +30,7 @@ final class MainWindow {
     private var showsTabs = false
     private var shownItem: WindowItem?
     private var remoteTitles: [RemoteTaskRef: SessionRecord] = [:]
+    private var savedRemotes: Set<RemoteTaskRef>
     private lazy var notices = WindowNotices(model: model, log: log)
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
@@ -96,6 +97,7 @@ final class MainWindow {
 
     init(_ splits: SplitStore, in windows: MainWindows) {
         self.splits = splits
+        savedRemotes = Self.remoteTasks(in: splits)
         self.windows = windows
         model = windows.model
         directory = windows.directory
@@ -234,13 +236,18 @@ final class MainWindow {
             if self.showsTasks, let split = self.activeSplit?.split { return (.split(split.id), session) }
             return (session.map { .session($0.id) } ?? .home, session)
         }
+        keys.shownRemote = { [weak self] in
+            guard let self, self.shown == .remote, let ref = self.splits.shownRemoteTask,
+                  self.shownDetail?.openSession?.id == ref.taskID else { return nil }
+            return ref
+        }
         keys.activate = { [weak self] item in
             switch item {
             case .home: self?.showHome()
             case let .session(id): self?.show(.task(id))
             case let .split(id): self?.show(.split(id))
             case let .personalAgent(identity): self?.show(.personalAgent(identity))
-            case .remoteTask: break
+            case let .remoteTask(ref): self?.show(.remoteTask(ref.hostID, ref.taskID))
             }
         }
         keys.newWindow = { [weak self] in self?.windows.openWindow() }
@@ -460,6 +467,7 @@ final class MainWindow {
                 self.followTabs()
             }
         }
+        if let gone = tabs?.gone, !gone.isEmpty { return leaveRemoteTasks(gone) }
         if let tabs { show(tabs) }
         if let shownItem, selection != shownItem {
             showItem(selection)
@@ -473,6 +481,7 @@ final class MainWindow {
         var isShown = false
         var splitName: String?
         let history: HistoryButtons.State
+        var gone: [RemoteTaskRef] = []
     }
 
     private func show(_ tabs: TabsDrawing) {
@@ -491,6 +500,27 @@ final class MainWindow {
         history.show(tabs.history)
     }
 
+    private static func remoteTasks(in splits: SplitStore) -> Set<RemoteTaskRef> {
+        Set(splits.tabs.compactMap(\.remoteTask) + splits.splits.flatMap(\.remoteTasks))
+    }
+
+    private func isGone(_ ref: RemoteTaskRef) -> Bool {
+        guard !model.isRestoringIndex, remoteTitles[ref] != nil || savedRemotes.contains(ref),
+              let host = directory.liveModel(ref.hostID), host.isConnected, host.isListCurrent, !host.tasks.isEmpty else { return false }
+        return !host.tasks.contains { RemoteSidebarMirror.sessionID(for: $0.id) == ref.taskID }
+    }
+
+    private func leaveRemoteTasks(_ gone: [RemoteTaskRef]) {
+        for ref in gone {
+            splits.removeRemoteTask(ref)
+            remoteTitles[ref] = nil
+            savedRemotes.remove(ref)
+        }
+        log.write("window tabs: \(gone.count) of another computer gone")
+        if shown != .other { showItem(splits.selection) }
+        followTabs()
+    }
+
     private var isShowingTab: Bool { shown != .other && splits.selection != .home }
 
     private func splitName(_ split: SplitGroup) -> String {
@@ -507,13 +537,15 @@ final class MainWindow {
     private func readTabs() -> TabsDrawing {
         let splits = splits, selection = splits.selection, isShowingTab = isShowingTab, split = activeSplit
         let history = HistoryButtons.State(canGoBack: shown == .other || splits.canGoBack, canGoForward: splits.canGoForward)
-        for ref in splits.tabs.compactMap(\.remoteTask) + splits.splits.flatMap(\.remoteTasks) {
+        var gone: [RemoteTaskRef] = []
+        for ref in Self.remoteTasks(in: splits) {
             let sessions = directory.sidebarHost(ref.hostID)?.sidebar.sessions
             if let session = sessions?.first(where: { $0.id == ref.taskID }) { remoteTitles[ref] = session }
+            if isGone(ref) { gone.append(ref) }
         }
         guard !model.isRestoringIndex, splits.showsTabStrip(isShowingTab: isShowingTab) else {
             let name = isShowingTab ? split.map { splitName($0.split) } : nil
-            return TabsDrawing(splitName: name, history: history)
+            return TabsDrawing(splitName: name, history: history, gone: gone)
         }
         let tabs = WindowTabProjection.tabs(
             splits.tabs, sessions: model.store.sessions, splits: splits.splits, details: model.taskAttentionDetails,
@@ -521,7 +553,7 @@ final class MainWindow {
             unreadAgents: Set(model.personalAgentWatch.unread.keys), remoteTasks: remoteTitles)
         let row = WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
                                        canReopenClosed: splits.canReopenClosedTab, looks: agentLooks(splits.tabs))
-        return TabsDrawing(row: row, isShown: true, history: history)
+        return TabsDrawing(row: row, isShown: true, history: history, gone: gone)
     }
 
     private func agentLooks(_ tabs: [WindowItem]) -> [WindowItem: AgentAvatar.Look] {
