@@ -576,13 +576,14 @@ final class AppModelRemoteBridge: RemoteBridge {
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
             }
+            let isFirst: Bool
             switch route {
-            case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
-            case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)
-            case let .codex(response): await model.respondCodex(to: request.id, response: response, in: session)
+            case let .decision(decision): isFirst = await model.respond(to: request.id, decision: decision, in: session)
+            case let .providerAction(action): isFirst = await model.respond(to: request.id, action: action, in: session)
+            case let .codex(response): isFirst = await model.respondCodex(to: request.id, response: response, in: session)
             case .answer, .structured: return RemoteError(.notAllowed)
             }
-            if let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
+            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
             return nil
         case let .stopTurn(taskID):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
@@ -737,8 +738,12 @@ final class AppModelRemoteBridge: RemoteBridge {
                 await model.respond(to: request.id, answer: .denial(reason: note), in: session)
                 return nil
             }
-            if let error = await answer(request, in: session, by: route) { return error }
-            if let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
+            let isFirst: Bool
+            switch await firstAnswer(request, in: session, by: route) {
+            case let .success(first): isFirst = first
+            case let .failure(error): return error
+            }
+            if isFirst, let note { Task { await model.send(HarnessUserInput(text: note), to: session) } }
             return nil
         case let .runScheduledTask(scheduleID, mayElevate):
             let center = model.scheduledTasks
@@ -836,17 +841,22 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     private func answer(_ request: ConversationRequest, in session: SessionRecord,
                         by route: ConversationRequestRoute) async -> RemoteError? {
-        guard let model else { return RemoteError(.unavailable) }
-        if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
-        await model.store.markRead(id: session.id)
-        switch route {
-        case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
-        case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)
-        case let .answer(answer): await model.respond(to: request.id, answer: answer, in: session)
-        case let .codex(response): await model.respondCodex(to: request.id, response: response, in: session)
-        case .structured: return RemoteError(.notAllowed)
-        }
+        if case let .failure(error) = await firstAnswer(request, in: session, by: route) { return error }
         return nil
+    }
+
+    private func firstAnswer(_ request: ConversationRequest, in session: SessionRecord,
+                             by route: ConversationRequestRoute) async -> Result<Bool, RemoteError> {
+        guard let model else { return .failure(RemoteError(.unavailable)) }
+        if let refusal = Self.answerRefusal(request, in: session, model: model) { return .failure(refusal) }
+        await model.store.markRead(id: session.id)
+        return switch route {
+        case let .decision(decision): .success(await model.respond(to: request.id, decision: decision, in: session))
+        case let .providerAction(action): .success(await model.respond(to: request.id, action: action, in: session))
+        case let .answer(answer): .success(await model.respond(to: request.id, answer: answer, in: session))
+        case let .codex(response): .success(await model.respondCodex(to: request.id, response: response, in: session))
+        case .structured: .failure(RemoteError(.notAllowed))
+        }
     }
 
     static func formInput(_ answers: [RemoteQuestionAnswer], for steps: [ConversationQuestionStep]) -> ConversationRequestFormInput? {

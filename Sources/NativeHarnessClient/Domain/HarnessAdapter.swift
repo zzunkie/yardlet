@@ -108,6 +108,8 @@ protocol HarnessTaskTitleSuggesting: Actor {
     func suggestTaskTitle(fromRecentConversation excerpt: String) async throws -> String
 }
 
+struct HarnessRequestAlreadyAnswered: Error {}
+
 enum HarnessAdapterError: Error, Equatable, Sendable {
     case runtimeNotFound(URL?)
     case unsupportedRuntime(version: String)

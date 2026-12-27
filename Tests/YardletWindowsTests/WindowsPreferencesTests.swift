@@ -57,6 +57,30 @@ final class WindowsPreferencesTests: XCTestCase {
         XCTAssertEqual(try written { $0.isEmpty } as NSDictionary, [:])
     }
 
+    func testAValueSetAgainWhileTheFileIsWrittenStays() throws {
+        let opened = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        nonisolated(unsafe) let preferences = opened
+        let goesOn = NSLock(), writer = DispatchGroup()
+        nonisolated(unsafe) var isDone = false
+        DispatchQueue.global().async(group: writer) {
+            while !goesOn.withLock({ isDone }) { _ = preferences.synchronize() }
+        }
+        var lost: [Int] = []
+        let end = ContinuousClock.now + .seconds(3)
+        var turn = 0
+        while turn < 400 || ContinuousClock.now < end {
+            preferences.removeObject(forKey: "turns")
+            preferences.set(turn, forKey: "turns")
+            if turn % 8 == 0 { Thread.sleep(forTimeInterval: 0.002) }
+            if preferences.object(forKey: "turns") as? Int != turn { lost.append(turn) }
+            turn += 1
+        }
+        goesOn.withLock { isDone = true }
+        writer.wait()
+        XCTAssertEqual(lost, [])
+        XCTAssertEqual(try written { $0["turns"] as? Int == turn - 1 } as NSDictionary, ["turns": turn - 1])
+    }
+
     func testAFileLeftHalfWrittenIsTakenFromItsCopy() throws {
         let whole = try PropertyListSerialization.data(fromPropertyList: ["theme": "dark", "size": 240], format: .xml, options: 0)
         for broken in [Data(), Data(whole.prefix(whole.count / 2))] {

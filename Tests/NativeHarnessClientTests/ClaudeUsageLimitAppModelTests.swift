@@ -794,6 +794,34 @@ import XCTest
         XCTAssertEqual(fixture.transports.all.count, 1)
     }
 
+    func testAReplyForARunningTaskThatMovesAfterItsTurnWaitsForTheMove() async throws {
+        let fixture = try makeFixture()
+        let model = fixture.model
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: fixture.shared,
+            runtimeExecutableURL: fixture.cli, title: "Reply", connection: fixture.first)
+        let task = try XCTUnwrap(created, model.errorBySessionID.values.first ?? "Missing task")
+        let transport = try XCTUnwrap(fixture.transports.all.first)
+        func sent(_ text: String) async -> Bool {
+            await transport.sentValues.contains { $0["message"]?["content"]?.stringValue?.contains(text) == true }
+        }
+        await model.send(HarnessUserInput(text: "Go"), to: task)
+        try await waitUntil { model.store.sessions.first?.status == .running }
+        await model.chooseAccount(fixture.next, for: try XCTUnwrap(model.store.sessions.first))
+        XCTAssertEqual(model.accountSwitchesAfterTurn[task.id], fixture.next)
+
+        let delivery = await model.deliverTaskMessage(TaskMessage(senderID: UUID().uuidString, senderName: "Child",
+            body: "The docs are done"), to: task)
+        XCTAssertEqual(delivery, .afterAccountMove)
+        XCTAssertEqual(model.followUps.queue(for: task.id).map(\.state), [.pending])
+        let early = await sent("The docs are done")
+        XCTAssertFalse(early, "It does not go into the turn on the old account")
+
+        model.cancelAccountSwitchAfterTurn(for: task.id)
+        await transport.emit(try json(#"{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s"}"#))
+        try await waitUntil { await sent("The docs are done") }
+        try await waitUntil { model.followUps.queue(for: task.id).isEmpty }
+    }
+
     func testRetriesWarningsAndReportsFollowTheRunningTask() async throws {
         let fixture = try makeFixture()
         let model = fixture.model

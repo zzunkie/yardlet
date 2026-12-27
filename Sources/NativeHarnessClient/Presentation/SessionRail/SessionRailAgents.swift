@@ -154,7 +154,7 @@ struct SessionRailAgents: Equatable {
         agents += children.map { child in
             Agent(id: "task:\(child.id.uuidString)", kind: .childTask(child.id), title: child.title,
                   harnessLabel: child.harness == harness ? nil : child.harness.displayName,
-                  status: child.status, startedAt: child.createdAt, requests: child.requests,
+                  status: child.status, startedAt: child.createdAt, canStop: child.status == .pending, requests: child.requests,
                   questions: child.questions, waitingFor: child.waitingFor)
         }
         guard !agents.isEmpty else { return nil }

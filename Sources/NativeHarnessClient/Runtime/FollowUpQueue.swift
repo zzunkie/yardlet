@@ -537,6 +537,8 @@ final class FollowUpQueueStore {
     @ObservationIgnored private var unsure: [UUID: [OutgoingMessage]] = [:]
     @ObservationIgnored private var takenBack = Set<UUID>()
     @ObservationIgnored private(set) var isStopping = false
+    @ObservationIgnored private var startingTurns = Set<UUID>()
+    @ObservationIgnored private var heldByStart = Set<UUID>()
     @ObservationIgnored private let repository: any CodexQueueRepository
     @ObservationIgnored var queueDidEmpty: (@MainActor (UUID) -> Void)?
     @ObservationIgnored var queueDidChange: (@MainActor (UUID) -> Void)?
@@ -572,6 +574,37 @@ final class FollowUpQueueStore {
 
     func isClaimed(_ itemID: UUID) -> Bool {
         claimed.contains(itemID)
+    }
+
+    func isTurnStarting(_ sessionID: UUID) -> Bool {
+        startingTurns.contains(sessionID)
+    }
+
+    func beginTurnStart(_ sessionID: UUID) -> Bool {
+        guard !waitsForTurnStart(sessionID) else { return false }
+        startingTurns.insert(sessionID)
+        return true
+    }
+
+    func waitsForTurnStart(_ sessionID: UUID) -> Bool {
+        guard startingTurns.contains(sessionID) else { return false }
+        heldByStart.insert(sessionID)
+        return true
+    }
+
+    func endTurnStart(_ sessionID: UUID) {
+        startingTurns.remove(sessionID)
+    }
+
+    func takeHeldByStart(_ sessionID: UUID) -> Bool {
+        !startingTurns.contains(sessionID) && heldByStart.remove(sessionID) != nil
+    }
+
+    func steerNext(_ itemID: UUID, in sessionID: UUID) {
+        guard !claimed.contains(itemID), let index = queues[sessionID]?.firstIndex(where: { $0.id == itemID }),
+              queues[sessionID]?[index].state == .pending else { return }
+        queues[sessionID]?[index].steered = true
+        save(sessionID)
     }
 
     func startSending(_ item: QueuedFollowUp, in sessionID: UUID) {
@@ -803,6 +836,7 @@ final class FollowUpQueueStore {
     }
 
     func discard(_ sessionID: UUID) {
+        heldByStart.remove(sessionID)
         if queues[sessionID] != nil { queues.removeValue(forKey: sessionID) }
         if pausedSessionIDs.contains(sessionID) { pausedSessionIDs.remove(sessionID) }
         outgoing.removeValue(forKey: sessionID)

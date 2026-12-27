@@ -500,7 +500,7 @@ final class TaskContinuationCoordinator {
         restoreUsageLimitAutoContinues(now: now)
         let waitedFor = model.restoreAgentRunsCutOffByQuit()
         await continueTurnsCutOffByRestart(now: now)
-        model.restorePendingTurnReports()
+        model.restorePendingTurnReports(now: now)
         await tellCallersOfAgentRunsCutOffByQuit(waitedFor, now: now)
         await model.deliverShellOutputLeftByLastRun(now: now)
         await relaunchForSessionJobs()
@@ -547,11 +547,15 @@ final class TaskContinuationCoordinator {
         await model.followUps.settle()
         for run in interrupted {
             if RestartResumePreference.isOn(in: model.preferences),
-               now < run.interruptedAt.addingTimeInterval(RestartResumePolicy.maxAge) {
-                await model.notifyCaller(of: run.id, hostTaskID: run.hostTaskID)
+               now < run.interruptedAt.addingTimeInterval(RestartResumePolicy.maxAge),
+               model.store.sessions.contains(where: { $0.id == run.hostTaskID }),
+               let notice = model.agentNotice(of: run.id, hostTaskID: run.hostTaskID) {
+                model.sessionTools.hold(notice)
             }
             model.sessionTools.forgetInterrupted(run.id)
         }
+        guard !model.followUps.isStopping else { return }
+        for hostTaskID in Set(interrupted.map(\.hostTaskID)) { model.sendHeldReplies(to: hostTaskID) }
     }
 
     func continuesWhenOpened(_ id: UUID) -> Bool {

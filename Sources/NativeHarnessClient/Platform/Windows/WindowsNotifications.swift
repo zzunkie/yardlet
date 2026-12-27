@@ -288,6 +288,19 @@ enum WindowsForeground {
         placement.length = UINT(MemoryLayout<WINDOWPLACEMENT>.size)
         guard GetWindowPlacement(window, &placement) else { return }
         _ = SetWindowPlacement(window, &placement)
-        Task { @MainActor in QAEventLog.shared.write("window: back on a screen") }
+        if MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTONULL)) == nil { moveToNearestScreen(window) }
+        let isBack = MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTONULL)) != nil
+        Task { @MainActor in QAEventLog.shared.write(isBack ? "window: back on a screen" : "window: still on no screen") }
+    }
+
+    private static func moveToNearestScreen(_ window: HWND) {
+        var screen = MONITORINFO(), frame = RECT()
+        screen.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+        guard let monitor = MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTONEAREST)),
+              GetMonitorInfoW(monitor, &screen), GetWindowRect(window, &frame) else { return }
+        let work = screen.rcWork
+        let x = max(work.left, min(frame.left, work.right - (frame.right - frame.left)))
+        let y = max(work.top, min(frame.top, work.bottom - (frame.bottom - frame.top)))
+        _ = SetWindowPos(window, nil, x, y, 0, 0, UINT(SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE))
     }
 }

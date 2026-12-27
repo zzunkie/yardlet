@@ -389,7 +389,10 @@ final class CodexApprovalParityTests: XCTestCase {
         XCTAssertFalse(methods.contains("turn/interrupt"))
 
         try await adapter.interrupt(handle)
-        try await adapter.respond(to: "i:3", response: .mcpElicitation(action: .accept), in: handle)
+        do {
+            try await adapter.respond(to: "i:3", response: .mcpElicitation(action: .accept), in: handle)
+            XCTFail("An answered request was answered again")
+        } catch is HarnessRequestAlreadyAnswered {}
         let sentAfter = await transport.sentResponses.count
         XCTAssertEqual(sentAfter, 1)
         let state = try await adapter.presentationState(for: handle)
@@ -427,7 +430,10 @@ final class CodexApprovalParityTests: XCTestCase {
         try await waitUntil { await adapter.activeTurnID(for: handle) == nil }
 
         try await adapter.interrupt(handle)
-        try await adapter.respond(to: "i:4", response: .command(.cancel), in: handle)
+        do {
+            try await adapter.respond(to: "i:4", response: .command(.cancel), in: handle)
+            XCTFail("The answer was taken a second time")
+        } catch is HarnessRequestAlreadyAnswered {}
         let interrupts = await transport.requestMethods.filter { $0 == "turn/interrupt" }
         XCTAssertTrue(interrupts.isEmpty)
         let answers = await transport.sentResponses.count

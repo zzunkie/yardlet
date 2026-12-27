@@ -486,6 +486,7 @@ struct TaskDetail: View {
                 case let .harnessSubtask(activity): subtasks?.stop?(activity)
                 case let .yardletAgent(agentID?, _):
                     if let run = railServices.agents.agentRun(agentID) { railServices.agents.stopAgentRun(run) }
+                case let .childTask(id): railServices.agents.stopChildTask(id)
                 default: break
                 }
             },

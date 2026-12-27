@@ -21,6 +21,7 @@ final class WindowsPreferences: UserDefaults {
     private static let writes = DispatchQueue(label: "yardlet.preferences", qos: .utility)
     private let lock = NSLock()
     private let saving = NSLock()
+    private let changing = NSRecursiveLock()
     private var willWrite = false
     private var known: [String: Any] = [:]
     private var removed: Set<String> = []
@@ -65,8 +66,10 @@ final class WindowsPreferences: UserDefaults {
 
     override func set(_ value: Any?, forKey defaultName: String) {
         guard let value else { return removeObject(forKey: defaultName) }
-        super.set(value, forKey: defaultName)
-        remember(defaultName)
+        changing.withLock {
+            super.set(value, forKey: defaultName)
+            remember(defaultName)
+        }
         changed()
     }
 
@@ -78,12 +81,13 @@ final class WindowsPreferences: UserDefaults {
     }
 
     override func removeObject(forKey defaultName: String) {
-        lock.withLock {
-            known[defaultName] = nil
-            removed.insert(defaultName)
+        changing.withLock {
+            lock.withLock {
+                known[defaultName] = nil
+                removed.insert(defaultName)
+            }
+            super.removeObject(forKey: defaultName)
         }
-        super.removeObject(forKey: defaultName)
-        if super.object(forKey: defaultName) != nil { _ = synchronize() }
         changed()
     }
 
@@ -91,10 +95,12 @@ final class WindowsPreferences: UserDefaults {
         saving.withLock {
             guard !isUnread, copy?.isReadable != false else { return false }
             let isWritten = super.synchronize()
-            let left = lock.withLock { removed }.filter { super.object(forKey: $0) != nil }
-            guard !left.isEmpty else { return isWritten }
-            for name in left { super.removeObject(forKey: name) }
-            return super.synchronize()
+            let hadLeft = changing.withLock {
+                let left = lock.withLock { removed }.filter { super.object(forKey: $0) != nil }
+                for name in left { super.removeObject(forKey: name) }
+                return !left.isEmpty
+            }
+            return hadLeft ? super.synchronize() : isWritten
         }
     }
 

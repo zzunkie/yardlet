@@ -323,6 +323,11 @@ final class AgentRun: Identifiable {
         }
     }
 
+    func hasSettled(_ requestID: String) -> Bool {
+        if let request = codexState?.serverRequestsByID[requestID] { return request.resolution != .pending }
+        return entries.permissionState(of: requestID).map { $0 != .pending } ?? false
+    }
+
     func finishTranscript(_ entries: [TranscriptEntry]) {
         var expired = entries
         for index in expired.indices {
@@ -369,6 +374,17 @@ final class SessionToolCenter {
         var awaitsNewTurn: Bool = false
         var messagedCaller: Bool = false
         var failedBeforeNewTurn: Bool = false
+        var isOld: Bool?
+    }
+
+    struct HeldReply: Codable, Equatable, Sendable {
+        var id: UUID = UUID()
+        var callerTaskID: UUID
+        var senderID: UUID
+        var senderName: String?
+        var body: String
+        var waitsForPerson: Bool?
+        var heldAt: Date?
     }
 
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
@@ -382,10 +398,84 @@ final class SessionToolCenter {
     @ObservationIgnored private var taskWaiters: [UUID: [UUID: Int]] = [:]
     @ObservationIgnored private let pendingTurnReportsKey = "Yardlet.sessionTools.pendingTurnReports"
     @ObservationIgnored private let deliveredTurnIDsKey = "Yardlet.sessionTools.deliveredTurnIDs"
+    @ObservationIgnored private(set) var heldReplies: [HeldReply] = []
+    @ObservationIgnored private var replySenders: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private let heldRepliesKey = "Yardlet.sessionTools.heldReplies"
 
     init(defaults: UserDefaults = .yardlet) {
         self.defaults = defaults
         loadTurnEndReportState()
+        if let data = defaults.data(forKey: heldRepliesKey) {
+            heldReplies = (try? JSONDecoder().decode([HeldReply].self, from: data)) ?? []
+        }
+    }
+
+    func hold(_ reply: HeldReply, now: Date = Date()) {
+        var reply = reply
+        reply.heldAt = now
+        heldReplies.append(reply)
+        persistHeldReplies()
+    }
+
+    func markOldTurnReport(for taskID: UUID) {
+        guard pendingTurnReports[taskID] != nil else { return }
+        pendingTurnReports[taskID]?.isOld = true
+        persistPendingTurnReports()
+    }
+
+    func keepOldRepliesForPerson(now: Date = Date()) {
+        let old = heldReplies.indices.filter { index in
+            heldReplies[index].waitsForPerson != true
+                && heldReplies[index].heldAt.map { now >= $0.addingTimeInterval(RestartResumePolicy.maxAge) } == true
+        }
+        guard !old.isEmpty else { return }
+        for index in old { heldReplies[index].waitsForPerson = true }
+        persistHeldReplies()
+    }
+
+    func nextReply(to callerTaskID: UUID) -> HeldReply? {
+        heldReplies.first { $0.callerTaskID == callerTaskID && $0.waitsForPerson != true }
+    }
+
+    func releaseReplies(to callerTaskID: UUID) -> Bool {
+        var released = false
+        for index in heldReplies.indices
+            where heldReplies[index].callerTaskID == callerTaskID && heldReplies[index].waitsForPerson == true {
+            heldReplies[index].waitsForPerson = nil
+            released = true
+        }
+        if released { persistHeldReplies() }
+        return released
+    }
+
+    func takeReply(_ id: UUID) -> HeldReply? {
+        guard let index = heldReplies.firstIndex(where: { $0.id == id }) else { return nil }
+        let reply = heldReplies.remove(at: index)
+        persistHeldReplies()
+        return reply
+    }
+
+    func forgetReplies(to callerTaskID: UUID, from senderID: UUID? = nil) {
+        let kept = heldReplies.filter { $0.callerTaskID != callerTaskID || (senderID != nil && $0.senderID != senderID) }
+        guard kept.count != heldReplies.count else { return }
+        heldReplies = kept
+        persistHeldReplies()
+    }
+
+    private func persistHeldReplies() {
+        if heldReplies.isEmpty {
+            defaults.removeObject(forKey: heldRepliesKey)
+        } else if let data = try? JSONEncoder().encode(heldReplies) {
+            defaults.set(data, forKey: heldRepliesKey)
+        }
+    }
+
+    func isSendingReplies(to callerTaskID: UUID) -> Bool {
+        replySenders[callerTaskID] != nil
+    }
+
+    func setReplySender(_ task: Task<Void, Never>?, to callerTaskID: UUID) {
+        replySenders[callerTaskID] = task
     }
 
     func pendingTurnReport(for taskID: UUID) -> PendingTurnReport? {
@@ -530,6 +620,8 @@ final class SessionToolCenter {
     func cancelTurnEndWatchers() {
         for entry in turnEndWatchers.values { entry.task.cancel() }
         turnEndWatchers.removeAll()
+        for sender in replySenders.values { sender.cancel() }
+        replySenders.removeAll()
     }
 
     func beginWaiting(callerTaskID: UUID, for targetTaskID: UUID) {
@@ -597,6 +689,21 @@ final class SessionToolCenter {
 
     func isArchivingSelf(_ taskID: UUID) -> Bool {
         archivingSelf.contains(taskID)
+    }
+
+    @ObservationIgnored private var answering: Set<String> = []
+
+    func beginAnswering(_ requestID: String, in taskID: UUID) -> Bool {
+        answering.insert("\(taskID.uuidString) \(requestID)").inserted
+    }
+
+    func endAnswering(_ requestID: String, in taskID: UUID) {
+        answering.remove("\(taskID.uuidString) \(requestID)")
+    }
+
+    func hasSettled(_ requestID: String, in taskID: UUID) -> Bool {
+        requestID.hasPrefix(SessionToolApproval.idPrefix) ? approval(requestID) == nil
+            : runs(hostedBy: taskID).contains { $0.hasSettled(requestID) }
     }
 
     func approvals(for taskID: UUID) -> [SessionToolApproval] {
@@ -935,6 +1042,7 @@ final class SessionToolCenter {
         if stored.removeValue(forKey: taskID.uuidString) != nil { defaults.set(stored, forKey: madeTasksKey) }
         clearPendingTurnReport(for: taskID)
         cancelPendingTurnReports(forCaller: taskID)
+        forgetReplies(to: taskID)
         clearDeliveredTurn(for: taskID)
         pendingAgentRunDeliveries.removeValue(forKey: taskID)
         dequeue(taskID)
@@ -1083,6 +1191,15 @@ struct KeptAgentRun: Codable, Equatable {
     var answer: String?
     var entries: [TranscriptEntry]
     var codexTurns: [KeptCodexTurn]?
+}
+
+extension [TranscriptEntry] {
+    func permissionState(of requestID: String) -> TranscriptPermissionState? {
+        for entry in reversed() {
+            if case let .permission(request, state) = entry.content, request.id == requestID { return state }
+        }
+        return nil
+    }
 }
 
 extension ConversationPresentation {

@@ -694,6 +694,13 @@ threads the same way, in the workspace sandbox asking on request; `readOnly` and
     first message goes into that turn.
   - A queued subagent: `AgentRun.State.queued`, "Pending" on the agent card and the conversation card; stopping it takes
     it out of the queue. A quit ends it as `interrupted`, as one at work (`run_agent` above); it is not queued again.
+  - A child's last reply (a task's or a subagent's) that its calling task cannot take yet, because that task changes its
+    account, is being edited or has used up its plan limit, waits in `Yardlet.sessionTools.heldReplies` and goes once
+    when it can. It is dropped when the calling task is archived or deleted.
+  - Stop: when the person stops a task, its queued child tasks leave the queue; a child already at work goes on. A reply
+    from a child that ends later waits in `heldReplies` (`waitsForPerson`) until the stopped task's next turn, so it
+    does not start the task again. "Stop agent" on a pending child task takes only that one out, and the calling task
+    gets "Ended (stopped)". The first message of a child taken out stays in that task as a message that can be sent again.
 - **Claude Code launch arguments:** The 15 session tools also go into `--allowedTools`, with the task suggestion and
   settings tools, `read_terminal`, `list_task_runs` and `show_widget` (`AgentToolServerLaunch.claudeAllowedTools`; no CLI card; for the
   calls that reach further, for `archive_task`, for each change to the sidebar's projects and for a task's first read of

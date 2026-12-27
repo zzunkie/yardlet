@@ -195,12 +195,23 @@ actor LegacyHarnessProtocolBridge {
         self.interruptEventPolicy = interruptEventPolicy
     }
 
+    static let alreadyAnsweredCode = "yardlet.compat.already_answered"
+
     func handle(_ request: HarnessProtocolRequest) async throws -> HarnessProtocolResponse {
         try HarnessProtocolMethodAdmission.validate(request.method, manifest: manifest)
         try HarnessProtocolRequestSchema.validate(request, manifest: manifest)
         do {
             let result = try await dispatch(request)
             return HarnessProtocolResponse(id: request.id, result: result)
+        } catch is HarnessRequestAlreadyAnswered {
+            return HarnessProtocolResponse(
+                id: request.id,
+                error: HarnessProtocolResponseError(
+                    code: Self.alreadyAnsweredCode,
+                    message: "The request was already answered",
+                    data: nil
+                )
+            )
         } catch {
             return HarnessProtocolResponse(
                 id: request.id,

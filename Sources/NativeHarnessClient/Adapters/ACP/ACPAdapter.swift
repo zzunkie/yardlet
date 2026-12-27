@@ -17,8 +17,12 @@ actor ACPAdapter:
     HarnessSessionForkOnStartConfiguring,
     HarnessReleasedSessionReopening,
     HarnessSharedProcessRecycling {
+    private struct PermissionKey: Hashable, Sendable {
+        let sessionID: UUID
+        let requestID: String
+    }
+
     private struct PermissionContext: Sendable {
-        let localSessionID: UUID
         let transport: any ACPTransport
         let rpcID: JSONValue
         let allowOptionID: String?
@@ -58,7 +62,8 @@ actor ACPAdapter:
     private var promptTasks: [UUID: Task<Void, Never>] = [:]
     private var handles: [UUID: HarnessSessionHandle] = [:]
     private var localSessionIDByProviderID: [String: UUID] = [:]
-    private var permissions: [String: PermissionContext] = [:]
+    private var permissions: [PermissionKey: PermissionContext] = [:]
+    private var answeredPermissions: Set<PermissionKey> = []
     private var activities: [UUID: [String: ACPToolCallState]] = [:]
     private var terminalActivityOrder: [UUID: [String]] = [:]
     private static let maxRetainedTerminalActivities = 128
@@ -408,15 +413,9 @@ actor ACPAdapter:
 
     func interrupt(_ session: HarnessSessionHandle) async throws {
         try requireRegistered(session)
-        let pendingRequestIDs = permissions.compactMap { requestID, context in
-            context.localSessionID == session.localSessionID ? requestID : nil
-        }
-        for requestID in pendingRequestIDs {
-            guard let context = permissions[requestID] else { continue }
-            try await context.transport.send(
-                ACPProtocol.permissionResponse(id: context.rpcID, optionID: nil)
-            )
-            permissions.removeValue(forKey: requestID)
+        for key in permissions.keys where key.sessionID == session.localSessionID {
+            guard let context = permissions[key] else { continue }
+            try await answer(key, context, with: nil)
         }
         try await transport(of: session.localSessionID).send(
             ACPProtocol.cancel(providerSessionID: session.providerSessionID)
@@ -429,17 +428,8 @@ actor ACPAdapter:
         decision: PermissionDecision,
         in session: HarnessSessionHandle
     ) async throws {
-        try requireRegistered(session)
-        guard let context = permissions.removeValue(forKey: permissionRequestID),
-              context.localSessionID == session.localSessionID else {
-            throw HarnessAdapterError.invalidProviderEvent(
-                L10n.string("Unknown or already-resolved ACP permission request")
-            )
-        }
-        let optionID = decision == .allow ? context.allowOptionID : context.denyOptionID
-        try await context.transport.send(
-            ACPProtocol.permissionResponse(id: context.rpcID, optionID: optionID)
-        )
+        let (key, context) = try permission(permissionRequestID, in: session)
+        try await answer(key, context, with: decision == .allow ? context.allowOptionID : context.denyOptionID)
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
@@ -448,23 +438,33 @@ actor ACPAdapter:
         selectedActionID: String,
         in session: HarnessSessionHandle
     ) async throws {
-        try requireRegistered(session)
-        guard let context = permissions.removeValue(forKey: permissionRequestID),
-              context.localSessionID == session.localSessionID else {
-            throw HarnessAdapterError.invalidProviderEvent(
-                L10n.string("Unknown or already-resolved ACP permission request")
-            )
-        }
+        let (key, context) = try permission(permissionRequestID, in: session)
         guard context.optionIDs.contains(selectedActionID) else {
-            permissions[permissionRequestID] = context
             throw HarnessAdapterError.invalidProviderEvent(
                 L10n.string("ACP permission action is not available")
             )
         }
-        try await context.transport.send(
-            ACPProtocol.permissionResponse(id: context.rpcID, optionID: selectedActionID)
-        )
+        try await answer(key, context, with: selectedActionID)
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
+    }
+
+    private func permission(_ requestID: String, in session: HarnessSessionHandle) throws -> (PermissionKey, PermissionContext) {
+        try requireRegistered(session)
+        let key = PermissionKey(sessionID: session.localSessionID, requestID: requestID)
+        if let context = permissions[key] { return (key, context) }
+        if answeredPermissions.contains(key) { throw HarnessRequestAlreadyAnswered() }
+        throw HarnessAdapterError.invalidProviderEvent(L10n.string("Unknown or already-resolved ACP permission request"))
+    }
+
+    private func answer(_ key: PermissionKey, _ context: PermissionContext, with optionID: String?) async throws {
+        permissions.removeValue(forKey: key)
+        answeredPermissions.insert(key)
+        do {
+            try await context.transport.send(ACPProtocol.permissionResponse(id: context.rpcID, optionID: optionID))
+        } catch {
+            if answeredPermissions.remove(key) != nil { permissions[key] = context }
+            throw error
+        }
     }
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
@@ -639,7 +639,8 @@ actor ACPAdapter:
         redeliveries.removeValue(forKey: session.localSessionID)
         heldNotices.removeValue(forKey: session.localSessionID)
         updateStepsInputs.removeValue(forKey: session.localSessionID)
-        permissions = permissions.filter { $0.value.localSessionID != session.localSessionID }
+        permissions = permissions.filter { $0.key.sessionID != session.localSessionID }
+        answeredPermissions = answeredPermissions.filter { $0.sessionID != session.localSessionID }
         activities.removeValue(forKey: session.localSessionID)
         terminalActivityOrder.removeValue(forKey: session.localSessionID)
         capabilityStateByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -1044,8 +1045,9 @@ actor ACPAdapter:
             return
         }
         let requestID = "acp-permission-\(rpcID.stringValue ?? String(rpcID.integerValue ?? 0))"
-        permissions[requestID] = PermissionContext(
-            localSessionID: localSessionID,
+        let key = PermissionKey(sessionID: localSessionID, requestID: requestID)
+        answeredPermissions.remove(key)
+        permissions[key] = PermissionContext(
             transport: transport,
             rpcID: rpcID,
             allowOptionID: allow,
@@ -1393,7 +1395,7 @@ actor ACPAdapter:
             guard !sessions.isEmpty else { continue }
             guard sessions.allSatisfy({ !busySessions.contains($0) }) else { continue }
             let hasPendingACPWork = sessions.contains(where: { promptTasks[$0] != nil || laneMoves[$0] != nil })
-                || permissions.values.contains(where: { sessions.contains($0.localSessionID) })
+                || permissions.keys.contains(where: { sessions.contains($0.sessionID) })
             guard !hasPendingACPWork else { continue }
             let hasOpening = openingLaneByLocalSessionID.values.contains(lane)
             let hasAgentRun = sessions.contains(where: { sessionsWithActiveAgentRuns.contains($0) })

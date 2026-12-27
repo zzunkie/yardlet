@@ -37,6 +37,7 @@ struct SessionRailAgentServices {
     var agentRun: @MainActor (UUID) -> AgentRun? = { _ in nil }
     var keptAgentRun: @MainActor (UUID) -> KeptAgentRun? = { _ in nil }
     var stopAgentRun: @MainActor (AgentRun) -> Void = { _ in }
+    var stopChildTask: @MainActor (UUID) -> Void = { _ in }
     var readCodexThread: @MainActor (String) async throws -> CodexTaskState = { _ in
         throw HarnessAdapterError.capabilityUnavailable(L10n.string("The child conversation could not be read."))
     }

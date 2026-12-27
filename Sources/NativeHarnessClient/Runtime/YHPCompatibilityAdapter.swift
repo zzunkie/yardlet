@@ -26,6 +26,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
     private var nextEventSequence: [UUID: UInt64] = [:]
     private var activityStatuses: [UUID: [String: HarnessProtocolToolCallStatus]] = [:]
     private var permissionActions: [UUID: [String: [HarnessProtocolPermissionAction]]] = [:]
+    private var answeredPermissions: [UUID: Set<String>] = [:]
 
     init(
         adapter: any HarnessAdapter,
@@ -158,6 +159,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
                 L10n.string("This headless runtime does not expose structured permission responses")
             )
         }
+        try refuseSecondAnswer(to: permissionRequestID, in: session)
         let behavior: HarnessProtocolPermissionBehavior = decision == .allow ? .allow : .deny
         let candidates = permissionActions[session.localSessionID]?[permissionRequestID]?
             .filter { $0.behavior == behavior } ?? []
@@ -183,6 +185,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         selectedActionID: String,
         in session: HarnessSessionHandle
     ) async throws {
+        try refuseSecondAnswer(to: permissionRequestID, in: session)
         guard let action = permissionActions[session.localSessionID]?[permissionRequestID]?.first(where: {
             $0.id == selectedActionID
         }) else {
@@ -208,6 +211,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
                 L10n.string("This headless runtime does not expose structured permission responses")
             )
         }
+        try refuseSecondAnswer(to: permissionRequestID, in: session)
         let behavior: HarnessProtocolPermissionBehavior =
             answer.decision == .allow ? .allow : .deny
         let candidates = permissionActions[session.localSessionID]?[permissionRequestID]?
@@ -349,6 +353,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         handles.removeValue(forKey: session.localSessionID)
         activityStatuses.removeValue(forKey: session.localSessionID)
         permissionActions.removeValue(forKey: session.localSessionID)
+        answeredPermissions.removeValue(forKey: session.localSessionID)
         continuations.removeValue(forKey: session.localSessionID)?.finish()
         protocolContinuations.removeValue(forKey: session.localSessionID)?.finish()
         histories.removeValue(forKey: session.localSessionID)
@@ -481,6 +486,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
             var sessionActions = permissionActions[localSessionID] ?? [:]
             sessionActions[permission.id] = permission.actions
             permissionActions[localSessionID] = sessionActions
+            answeredPermissions[localSessionID]?.remove(permission.id)
             let outwardActions = isCompatibilityFallback(permission.actions)
                 ? []
                 : permission.actions.map { action -> PermissionRequestAction in
@@ -569,6 +575,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
             )
         )
         if let error = response.error {
+            if error.code == LegacyHarnessProtocolBridge.alreadyAnsweredCode { throw HarnessRequestAlreadyAnswered() }
             throw HarnessAdapterError.invalidProviderEvent(error.message)
         }
         guard let result = response.result else {
@@ -587,22 +594,33 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         message: String? = nil,
         in session: HarnessSessionHandle
     ) async throws {
-        let _: HarnessProtocolAcknowledgement = try await perform(
-            .permissionRespond,
-            params: HarnessProtocolPermissionResponseParams(
-                localSessionID: session.localSessionID,
-                requestID: permissionRequestID,
-                selectedActionID: selectedActionID,
-                behavior: behavior,
-                updatedInput: updatedInput,
-                message: message,
-                interrupt: false
+        let id = session.localSessionID, actions = permissionActions[id]?.removeValue(forKey: permissionRequestID)
+        if permissionActions[id]?.isEmpty == true { permissionActions.removeValue(forKey: id) }
+        answeredPermissions[id, default: []].insert(permissionRequestID)
+        do {
+            let _: HarnessProtocolAcknowledgement = try await perform(
+                .permissionRespond,
+                params: HarnessProtocolPermissionResponseParams(
+                    localSessionID: id,
+                    requestID: permissionRequestID,
+                    selectedActionID: selectedActionID,
+                    behavior: behavior,
+                    updatedInput: updatedInput,
+                    message: message,
+                    interrupt: false
+                )
             )
-        )
-        permissionActions[session.localSessionID]?.removeValue(forKey: permissionRequestID)
-        if permissionActions[session.localSessionID]?.isEmpty == true {
-            permissionActions.removeValue(forKey: session.localSessionID)
+        } catch {
+            if !(error is HarnessRequestAlreadyAnswered), let actions,
+               answeredPermissions[id]?.remove(permissionRequestID) != nil {
+                permissionActions[id, default: [:]][permissionRequestID] = actions
+            }
+            throw error
         }
+    }
+
+    private func refuseSecondAnswer(to permissionRequestID: String, in session: HarnessSessionHandle) throws {
+        if answeredPermissions[session.localSessionID]?.contains(permissionRequestID) == true { throw HarnessRequestAlreadyAnswered() }
     }
 
     private func nextRequestID() -> String {

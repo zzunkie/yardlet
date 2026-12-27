@@ -562,6 +562,7 @@ import XCTest
         XCTAssertEqual(fixture.transports.all.count, 2)
         XCTAssertNil(model.errorBySessionID[task.id], "No error card")
         if case let .undelivered(reason) = outcome { XCTFail(reason) }
+        try await waitUntil { await restarted.sentValues.count == 2 }
         let sent = await restarted.sentValues.compactMap { $0["message"]?["content"]?.stringValue }
         XCTAssertEqual(sent.count, 2, "Both messages reach the one runtime: \(sent)")
         XCTAssertTrue(sent.contains("Next request"), "\(sent)")

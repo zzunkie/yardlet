@@ -637,6 +637,7 @@ extension AppModel {
             }
             run.builder.resolvePermission(id: requestID, decision: decision)
             if run.state == .waitingForApproval, run.pendingRequests.isEmpty { run.state = .running }
+        } catch is HarnessRequestAlreadyAnswered {
         } catch {
             run.lastError = error.localizedDescription
         }
@@ -653,6 +654,7 @@ extension AppModel {
                CodexTaskReducer().resolveServerRequest(id: requestID, response: result, in: &state) {
                 run.codexState = state
             }
+        } catch is HarnessRequestAlreadyAnswered {
         } catch {
             run.lastError = error.localizedDescription
         }

@@ -19,7 +19,7 @@ final class WindowsReturnToScreenTests: XCTestCase {
         }
     }
 
-    private func report(_ steps: @escaping @Sendable (HWND, Report) -> Void) -> Report {
+    private func report(style: Int32 = 0, _ steps: @escaping @Sendable (HWND, Report) -> Void) -> Report {
         let report = Report(), finished = DispatchSemaphore(value: 0)
         let thread = Thread {
             defer { finished.signal() }
@@ -28,7 +28,7 @@ final class WindowsReturnToScreenTests: XCTestCase {
             }
             guard let desktop, SetThreadDesktop(desktop) else { return }
             let window = "STATIC".withCString(encodedAs: UTF16.self) {
-                CreateWindowExW(0, $0, $0, DWORD(WS_OVERLAPPEDWINDOW), 100, 100, 640, 480, nil, nil, GetModuleHandleW(nil), nil)
+                CreateWindowExW(DWORD(style), $0, $0, DWORD(WS_OVERLAPPEDWINDOW), 100, 100, 640, 480, nil, nil, GetModuleHandleW(nil), nil)
             }
             guard let window else { return }
             report.hasWindow = true
@@ -53,6 +53,23 @@ final class WindowsReturnToScreenTests: XCTestCase {
         try XCTSkipUnless(report.hasWindow, "This session gives no desktop of its own")
         XCTAssertEqual(report.isOnScreen, [false, true, false, true])
         XCTAssertEqual(Set(report.sizes), [[640, 480]])
+    }
+
+    func testAShownWindowComesBackWhateverItsKind() throws {
+        for style in [0, WS_EX_TOOLWINDOW, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE] {
+            for start in [(LONG(-30_000), LONG(300)), (300, 30_000), (30_000, -30_000)] {
+                let report = report(style: Int32(style)) { window, report in
+                    _ = ShowWindow(window, SW_SHOWNOACTIVATE)
+                    SetWindowPos(window, nil, start.0, start.1, 0, 0, UINT(SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER))
+                    report.note(window)
+                    WindowsForeground.returnToScreen(window)
+                    report.note(window)
+                }
+                try XCTSkipUnless(report.hasWindow, "This session gives no desktop of its own")
+                XCTAssertEqual(report.isOnScreen, [false, true], "\(style) \(start)")
+                XCTAssertEqual(Set(report.sizes), [[640, 480]], "\(style) \(start)")
+            }
+        }
     }
 
     func testAWindowOnAScreenStaysWhereItIs() throws {

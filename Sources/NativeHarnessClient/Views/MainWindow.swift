@@ -2489,6 +2489,7 @@ struct MainWindow: View {
         services.agentRun = { model.sessionTools.run($0) }
         services.keptAgentRun = { model.keptAgentRun($0, hostTaskID: session.id) }
         services.stopAgentRun = { run in Task { await model.stopAgentRun(run) } }
+        services.stopChildTask = { id in Task { await model.stopChildTask(id) } }
         services.readCodexThread = { threadID in try await model.readCodexChildThread(threadID, of: session) }
         services.readTaskOutput = { activity in await model.readClaudeTaskOutput(activity, of: session) }
         if session.harness == .claudeCode { services.sessionJobs = { model.sessionJobs(of: session.id) } }

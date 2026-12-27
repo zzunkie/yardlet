@@ -435,6 +435,7 @@ final class TaskSurfacePane {
             case let .yardletAgent(id?, _):
                 guard let run = model.sessionTools.run(id) else { return }
                 controls.stop(agent.controlKey, in: task) { await model.stopAgentRun(run) }
+            case let .childTask(id): controls.stop(agent.controlKey, in: task) { await model.stopChildTask(id) }
             default: break
             }
         }
