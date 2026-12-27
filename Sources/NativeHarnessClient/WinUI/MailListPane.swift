@@ -364,10 +364,7 @@ final class MailListPane {
             return (key: key, item: row.entry)
         }
         rows = kept
-        if list.differs(filled.map(\.key)) {
-            list.empty()
-            list.fill(filled)
-        }
+        list.take(filled)
         list.choose(next.selection.map(Self.key))
     }
 

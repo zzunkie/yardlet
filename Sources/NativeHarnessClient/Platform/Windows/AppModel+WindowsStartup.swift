@@ -36,12 +36,21 @@ extension AppModel {
             await usableRuntimes.value
             startScheduledTasks()
             startAccountMoves()
-            startTokenUsage(watch: WindowsFolderWatcher.watch)
+            startTokenUsage(watch: WindowsFolderWatcher.watch(while: transcriptsMayGrow()))
         }
         Task {
             await linkTasksStartedInTheClaudeAppOnce()
             await newestRuntimes.value
             await followSessionListsIfDue()
+        }
+    }
+
+    private func transcriptsMayGrow() -> WindowsFolderWatcher.Need {
+        WindowsTranscriptGrowth.need { [weak self] in
+            guard let self else { return false }
+            return WindowsTranscriptGrowth.isPossible(
+                isSeen: self.splitWindows.stores.contains { self.splitWindows.isSeen($0.id) }, isWorking: self.hasRunningWork,
+                lastWork: self.store.sessions.map(\.updatedAt).max(), now: Date())
         }
     }
 

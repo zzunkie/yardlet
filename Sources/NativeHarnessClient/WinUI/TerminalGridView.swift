@@ -568,6 +568,7 @@ final class TerminalGridView {
         let last = lastTop, shown = min(terminal.rows, visibleRows), before = top
         top = followsEnd ? last : min(max(top, firstRow), last)
         var hasChanged = top != before
+        moveRows(by: TerminalRowContent.shift(from: before, to: top, rows: rows.count))
         while rows.count < shown {
             let row = Grid()
             row.height = cell.height
@@ -590,6 +591,21 @@ final class TerminalGridView {
         if hasChanged, !links.spans.isEmpty { showLink() }
         drawCursor(cell)
         drawThumb()
+    }
+
+    private func moveRows(by shift: Int) {
+        for _ in 0..<abs(shift) {
+            let row = shift > 0 ? rows.removeFirst() : rows.removeLast()
+            if shift > 0 {
+                lines.children.removeAt(0)
+                lines.children.append(row.view)
+                rows.append(row)
+            } else {
+                lines.children.removeAtEnd()
+                lines.children.insertAt(0, row.view)
+                rows.insert(row, at: 0)
+            }
+        }
     }
 
     private func fill(_ row: Grid, with content: TerminalRowContent, cell: Cell) {

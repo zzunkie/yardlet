@@ -7,6 +7,7 @@ final class ConversationArchiveCoordinator {
 
     let store: any ConversationArchiveStore
     private let streamingDebounce: Duration
+    private let workingDebounce: Duration
     private let blockingLimit: TimeInterval
     private var enrollmentCache: [UUID: Bool] = [:]
     private var enrollmentEpochs: [UUID: UInt64] = [:]
@@ -160,10 +161,12 @@ final class ConversationArchiveCoordinator {
     init(
         store: any ConversationArchiveStore = SQLiteConversationArchiveStore(inMemory: true),
         streamingDebounce: Duration = .seconds(1),
+        workingDebounce: Duration = .seconds(10),
         blockingLimit: TimeInterval = ConversationArchiveCoordinator.blockingLimit
     ) {
         self.store = store
         self.streamingDebounce = streamingDebounce
+        self.workingDebounce = workingDebounce
         self.blockingLimit = blockingLimit
     }
 
@@ -184,6 +187,7 @@ final class ConversationArchiveCoordinator {
         _ entries: [TranscriptEntry],
         change: TranscriptChange?,
         for taskID: UUID,
+        isWorking: Bool = false,
         forceCheckPersistedEnrollment: Bool = false
     ) {
         guard !entries.isEmpty else { return }
@@ -196,9 +200,8 @@ final class ConversationArchiveCoordinator {
         }
 
         mergePendingTranscript(entries, change: change, for: taskID)
-        let isStreaming = Self.changedSliceHasInFlightEntries(entries, change: change)
-        if isStreaming, streamingDebounce > .zero {
-            scheduleDebounce(for: taskID)
+        if streamingDebounce > .zero, isWorking || Self.changedSliceHasInFlightEntries(entries, change: change) {
+            scheduleDebounce(for: taskID, after: isWorking ? workingDebounce : streamingDebounce)
         } else {
             flushPending(for: taskID)
         }
@@ -221,9 +224,24 @@ final class ConversationArchiveCoordinator {
 
         mergePendingCodex(state, force: force, for: taskID)
         if !force, state.activeTurnID != nil, streamingDebounce > .zero {
-            scheduleDebounce(for: taskID)
+            scheduleDebounce(for: taskID, after: workingDebounce)
         } else {
             flushPending(for: taskID)
+        }
+    }
+
+    func turnEnded(_ taskID: UUID) {
+        if enrollmentCache[taskID] == true { flushPending(for: taskID) }
+    }
+
+    func release(_ taskID: UUID) {
+        guard enrollmentCache[taskID] == true else { return }
+        flushPending(for: taskID)
+        let store = self.store
+        let tracker = self.codexDiffTracker
+        enqueue(for: taskID) {
+            await tracker.reset(taskID: taskID)
+            await store.release(taskID)
         }
     }
 
@@ -378,9 +396,8 @@ final class ConversationArchiveCoordinator {
         pendingCodexStates[taskID] = PendingCodexSync(state: state, force: wasForced || force)
     }
 
-    private func scheduleDebounce(for taskID: UUID) {
+    private func scheduleDebounce(for taskID: UUID, after delay: Duration) {
         guard debounceTasks[taskID] == nil else { return }
-        let delay = streamingDebounce
         debounceTasks[taskID] = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }

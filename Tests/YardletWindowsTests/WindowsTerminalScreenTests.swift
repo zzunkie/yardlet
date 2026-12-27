@@ -353,6 +353,23 @@ final class WindowsTerminalScreenTests: XCTestCase {
         return screen
     }
 
+    func testAScrolledScreenFillsOnlyItsNewRows() {
+        func filled(from before: Int, to top: Int, rows count: Int = 10) -> Int {
+            var rows = (0..<count).map { before + $0 }
+            let shift = TerminalRowContent.shift(from: before, to: top, rows: count)
+            for _ in 0..<abs(shift) {
+                if shift > 0 { rows.append(rows.removeFirst()) } else { rows.insert(rows.removeLast(), at: 0) }
+            }
+            return zip(rows, top...).filter { $0 != $1 }.count
+        }
+        XCTAssertEqual(filled(from: 100, to: 100), 0)
+        XCTAssertEqual(filled(from: 100, to: 103), 3)
+        XCTAssertEqual(filled(from: 100, to: 99), 1)
+        XCTAssertEqual(filled(from: 100, to: 109), 9)
+        XCTAssertEqual(filled(from: 100, to: 500), 10)
+        XCTAssertEqual(TerminalRowContent.shift(from: 0, to: 5, rows: 0), 0)
+    }
+
     private static func row(_ row: Int, of screen: WindowsTerminalScreen) -> TerminalRowContent {
         TerminalRowContent(line: screen.terminal.getScrollInvariantLine(row: row), columns: screen.terminal.cols,
                            character: screen.terminal.getCharacter(for:))

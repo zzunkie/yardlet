@@ -168,6 +168,9 @@ enum MarkdownView {
         case let .table(headers, rows, alignments):
             let table = MarkdownTable(AnswerTable(headers: headers, rows: rows, alignments: alignments), tone: tone, at: place)
             return Drawn(element: spaced(table.card()), grow: table.show)
+        case let .code(language, code):
+            let card = MarkdownCode.card(language: language, code: code, at: place)
+            return Drawn(element: spaced(card.view), grow: card.block.grow)
         case .paragraph, .heading, .blockQuote:
             return Drawn(element: element(block, tone: tone, at: place))
         default:
@@ -333,116 +336,44 @@ enum MarkdownView {
 
     private static func codeBlock(language: String?, code: String, at place: Place, action: UIElement? = nil,
                                   findIsHere: (@MainActor (Bool) -> Void)? = nil) -> UIElement {
-        let title = ConversationStyle.text(language ?? L10n.string("Code"), size: ConversationStyle.codeTitleSize,
-                                           tone: .secondary, selectable: false, wraps: false)
-        title.fontFamily = ConversationStyle.codeFont()
-        title.verticalAlignment = .center
-        let copy = ConversationStyle.copyButton(L10n.string("Copy code")) { code }
-        let header = Grid()
-        header.background = WindowsTheme.subtleFill.brush
-        header.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            header.columnDefinitions.append(column)
-        }
-        header.children.append(title)
-        let actions = StackPanel()
-        actions.orientation = .horizontal
-        actions.spacing = 6
-        if let action { actions.children.append(action) }
-        if let run = place.links.run(AgentCommandInTerminal(language: language, code: code)) {
-            actions.children.append(ConversationStyle.runInTerminalButton(run))
-        }
-        actions.children.append(copy)
-        try? Grid.setColumn(actions, 1)
-        header.children.append(actions)
-
-        let window = TranscriptCodeWindow(code)
-        let body = wrapped(window.text, language: language)
-        let menu = [TextMenu.Action(title: L10n.string("Copy code")) { _ in ConversationStyle.copy(code) }]
-        let holder = Border()
-        let rest = StackPanel()
-        var unread = place
-        unread.texts = nil
-        let unfold: @MainActor () -> Void = { [weak texts = place.texts, unread] in
-            let whole = wrapped(code, language: language)
-            var place = unread
-            place.texts = texts
-            place.mark(whole, code, byLine: true, actions: menu, code: code, here: findIsHere)
-            holder.child = whole
-        }
-        let showRest: @MainActor () -> Void = {
-            guard rest.visibility == .visible else { return }
-            rest.visibility = .collapsed
-            unfold()
-        }
-        place.mark(body, window.text, byLine: true, actions: menu, code: window.text,
-                   showRest: window.isTruncated ? showRest : nil, here: findIsHere)
-        holder.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
-        holder.child = body
-
-        let stack = StackPanel()
-        stack.children.append(header)
-        stack.children.append(rule())
-        stack.children.append(holder)
-        if window.isTruncated {
-            let more = HyperlinkButton()
-            more.content = L10n.string("View full code")
-            more.fontSize = ConversationStyle.captionSize
-            more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
-            more.click.addHandler { sender, _ in
-                ((sender as? FrameworkElement)?.parent as? StackPanel)?.visibility = .collapsed
-                unfold()
-            }
-            rest.children.append(rule())
-            rest.children.append(more)
-            stack.children.append(rest)
-        }
-        let frame = Border()
-        frame.background = WindowsTheme.subtleFill.brush
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ConversationStyle.corners(9)
-        frame.child = stack
-        try? AutomationProperties.setName(frame, language ?? L10n.string("Code"))
-        return frame
-    }
-
-    private static func wrapped(_ code: String, language: String?) -> TextBlock {
-        let block = highlighted(code, language: language)
-        block.textWrapping = .wrap
-        return block
+        MarkdownCode.card(language: language, code: code, at: place, action: action, findIsHere: findIsHere).view
     }
 
     static func highlighted(_ code: String, language: String?) -> TextBlock {
+        let block = codeText()
+        color(block, code, codeTokens(in: code, language: language))
+        return block
+    }
+
+    static func codeText() -> TextBlock {
         let block = ConversationStyle.text("", size: ConversationStyle.codeSize, wraps: false)
         block.textTrimming = .none
         block.fontFamily = ConversationStyle.codeFont()
         block.lineHeight = (ConversationStyle.codeSize * 1.25).rounded()
-        color(block, code, Array(TranscriptCodeSyntax.tokens(in: code, language: language).prefix(mostColors)))
         return block
     }
 
-    static func color(_ block: TextBlock, _ code: String, _ tokens: [TranscriptCodeSyntax.Token]) {
-        var cursor = code.startIndex
-        func append(_ words: Substring, color: SolidColorBrush?) {
-            guard !words.isEmpty else { return }
-            let run = Run()
-            run.text = String(words)
-            if let color { run.foreground = color }
-            block.inlines.append(run)
-        }
-        for token in tokens {
-            guard let range = Range(token.range, in: code), range.lowerBound >= cursor else { continue }
-            append(code[cursor..<range.lowerBound], color: nil)
-            append(code[range], color: ConversationStyle.codeColor(token.kind).brush)
-            cursor = range.upperBound
-        }
-        append(code[cursor...], color: nil)
+    static func codeTokens(in code: String, language: String?) -> [TranscriptCodeSyntax.Token] {
+        Array(TranscriptCodeSyntax.tokens(in: code, language: language).prefix(mostColors))
     }
 
-    private static func rule() -> Border {
+    static func color(_ block: TextBlock, _ code: String, _ tokens: [TranscriptCodeSyntax.Token]) {
+        var shown = CodeRuns()
+        show(CodeRuns(code, tokens), in: block, after: &shown)
+    }
+
+    static func show(_ runs: CodeRuns, in block: TextBlock, after shown: inout CodeRuns) {
+        let change = shown.show(runs)
+        for _ in 0..<change.gone { block.inlines.removeAtEnd() }
+        for piece in change.new {
+            let run = Run()
+            run.text = piece.text
+            if let kind = piece.kind { run.foreground = ConversationStyle.codeColor(kind).brush }
+            block.inlines.append(run)
+        }
+    }
+
+    static func rule() -> Border {
         let rule = Border()
         rule.height = 1
         rule.background = WindowsTheme.separator.brush

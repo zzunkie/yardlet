@@ -43,6 +43,7 @@ extension AppModel {
             entries,
             change: change,
             for: sessionID,
+            isWorking: isRunning(sessionID),
             forceCheckPersistedEnrollment: true
         )
     }

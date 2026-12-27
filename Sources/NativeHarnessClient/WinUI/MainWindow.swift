@@ -451,13 +451,33 @@ final class MainWindow {
         guard !isEnded else { return }
         tabsGeneration += 1
         let generation = tabsGeneration
-        let (drawing, isShown, selection, split, name, visits) = withObservationTracking { readTabs() } onChange: { [weak self] in
+        let isSeen = isSeen
+        let (tabs, selection, split) = withObservationTracking {
+            (isSeen ? readTabs() : nil, splits.selection, activeSplit)
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, generation == self.tabsGeneration else { return }
                 self.followTabs()
             }
         }
-        tabRow.show(drawing)
+        if let tabs { show(tabs) }
+        if let shownItem, selection != shownItem {
+            showItem(selection)
+        } else if shownItem != nil, let split, split != panes.drawing {
+            showSplit()
+        }
+    }
+
+    private struct TabsDrawing {
+        var row = WindowTabRow.Drawing()
+        var isShown = false
+        var splitName: String?
+        let history: HistoryButtons.State
+    }
+
+    private func show(_ tabs: TabsDrawing) {
+        let isShown = tabs.isShown
+        tabRow.show(tabs.row)
         if isShown != showsTabs {
             showsTabs = isShown
             chrome?.show(tabs: isShown ? tabRow.view : nil)
@@ -465,15 +485,10 @@ final class MainWindow {
             agentTitle.isBelowTabs = isShown
             archivedTitle.margin = Thickness(left: 12, top: isShown ? 9 : 0, right: 12, bottom: isShown ? 9 : 0)
             placePaneHeaders()
-            log.write("window tabs: \(isShown ? "\(drawing.tabs.count) shown" : "hidden")")
+            log.write("window tabs: \(isShown ? "\(tabs.row.tabs.count) shown" : "hidden")")
         }
-        splitTitle.show(name)
-        history.show(visits)
-        if let shownItem, selection != shownItem {
-            showItem(selection)
-        } else if shownItem != nil, let split, split != panes.drawing {
-            showSplit()
-        }
+        splitTitle.show(tabs.splitName)
+        history.show(tabs.history)
     }
 
     private var isShowingTab: Bool { shown != .other && splits.selection != .home }
@@ -489,8 +504,7 @@ final class MainWindow {
         splits.activeSplit.map { SplitTaskPanes.Drawing(split: $0, maximized: splits.maximizedPane?.id) }
     }
 
-    private func readTabs() -> (drawing: WindowTabRow.Drawing, isShown: Bool, selection: WindowItem,
-                                split: SplitTaskPanes.Drawing?, splitName: String?, history: HistoryButtons.State) {
+    private func readTabs() -> TabsDrawing {
         let splits = splits, selection = splits.selection, isShowingTab = isShowingTab, split = activeSplit
         let history = HistoryButtons.State(canGoBack: shown == .other || splits.canGoBack, canGoForward: splits.canGoForward)
         for ref in splits.tabs.compactMap(\.remoteTask) + splits.splits.flatMap(\.remoteTasks) {
@@ -499,15 +513,15 @@ final class MainWindow {
         }
         guard !model.isRestoringIndex, splits.showsTabStrip(isShowingTab: isShowingTab) else {
             let name = isShowingTab ? split.map { splitName($0.split) } : nil
-            return (WindowTabRow.Drawing(), false, selection, split, name, history)
+            return TabsDrawing(splitName: name, history: history)
         }
         let tabs = WindowTabProjection.tabs(
             splits.tabs, sessions: model.store.sessions, splits: splits.splits, details: model.taskAttentionDetails,
             shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, agentNames: agents?.names ?? [:],
             unreadAgents: Set(model.personalAgentWatch.unread.keys), remoteTasks: remoteTitles)
-        return (WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
-                                     canReopenClosed: splits.canReopenClosedTab, looks: agentLooks(splits.tabs)),
-                true, selection, split, nil, history)
+        let row = WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
+                                       canReopenClosed: splits.canReopenClosedTab, looks: agentLooks(splits.tabs))
+        return TabsDrawing(row: row, isShown: true, history: history)
     }
 
     private func agentLooks(_ tabs: [WindowItem]) -> [WindowItem: AgentAvatar.Look] {
@@ -1520,17 +1534,20 @@ final class MainWindow {
     func openSettings(_ destination: SettingsDestination) { surfaceWindow.openSettings(destination) }
 
     func setSeen(_ isSeen: Bool) {
+        let hasChanged = isSeen != self.isSeen
         self.isSeen = isSeen
         activity.note(isSeen: isSeen)
         if isSeen, isInTray { cameForward() }
         if isSeen { model.resourceMonitor.lookNow() }
         pauseUnseen()
+        if hasChanged { followTabs() }
         if isSeen { WindowsSight.shared.lookSoon() }
     }
 
     private func pauseUnseen() {
         agentScreen?.windowHidden(!isSeen)
         sidebar?.setPaused(!isSeen)
+        header?.isPaused = !isSeen
         panes.setPaused(!isSeen || !showsTasks)
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)

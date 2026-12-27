@@ -41,6 +41,48 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(subtitles, [L10n.string("Chats"), "yardlet"])
     }
 
+    func testOnlyTheRowThatChangedItsPlaceMoves() {
+        func steps(_ old: [String], _ new: [String]) -> SidebarListSteps {
+            let steps = SidebarListSteps(from: old, to: new, by: ==)
+            var rows = old
+            for place in steps.removals { rows.remove(at: place) }
+            for place in steps.insertions { rows.insert(new[place], at: place) }
+            XCTAssertEqual(rows, new)
+            return steps
+        }
+        let rows = (0..<40).map(String.init)
+        let up = steps(rows, ["30"] + rows.filter { $0 != "30" })
+        XCTAssertEqual(up.removals, [30])
+        XCTAssertEqual(up.insertions, [0])
+        XCTAssertEqual(steps(rows, rows + ["new"]).insertions, [40])
+        XCTAssertEqual(steps(rows, rows.filter { $0 != "7" }).removals, [7])
+        let same = steps(rows, rows)
+        XCTAssertTrue(same.removals.isEmpty && same.insertions.isEmpty)
+        XCTAssertEqual(steps(rows, []).removals.count, 40)
+        XCTAssertEqual(steps(["a", "b", "c", "d"], ["d", "x", "b", "a"]).insertions.count, 3)
+    }
+
+    func testPullRequestsAreLookedForOnlyWhenARowOrItsTaskChanged() {
+        typealias Drawn = SidebarPullRequestLooks.Drawn
+        var task = session("Task", minutesAgo: 5)
+        let hidden = session("Folded", minutesAgo: 6), key = SidebarRowKey.task(task.id)
+        let before = Drawn(rows: [[key]], sessions: [task, hidden])
+        task.title = "Named anew"
+        task.hasUnreadUpdate = true
+        task.updatedAt = .now
+        var folded = hidden
+        folded.status = .running
+        XCTAssertEqual(Drawn(rows: [[key]], sessions: [folded, task]), before)
+        XCTAssertNotEqual(Drawn(rows: [[key], ["x"]], sessions: [task]), before)
+        task.status = .running
+        let working = Drawn(rows: [[key]], sessions: [task])
+        XCTAssertNotEqual(working, before)
+        task.status = .waitingForApproval
+        XCTAssertEqual(Drawn(rows: [[key]], sessions: [task]), working)
+        task.providerSessionID = "conversation"
+        XCTAssertNotEqual(Drawn(rows: [[key]], sessions: [task]), working)
+    }
+
     func testAFoundTaskKeepsItsProject() {
         let group = WorkspaceGroup(workspaceURL: folder, sessions: [session("Find me", minutesAgo: 5), session("Other", minutesAgo: 6)],
                                    project: Project(name: "Site", primaryRoot: folder))

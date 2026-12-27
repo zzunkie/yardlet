@@ -141,7 +141,7 @@ final class RailFeed: RailSource {
 
     private func make(_ id: SessionRecord.ID) -> Reading? {
         guard let session = model.store.sessions.first(where: { $0.id == id }) else { return nil }
-        let entries = model.transcript(for: id).railEntries
+        let entries = model.railEntries(for: id)
         let codex = model.codexRailStateBySessionID[id]
         let usage = codex?.thread?.turns.last(where: { $0.tokenUsage != nil })?.tokenUsage
             ?? model.restoredCodexTokenUsageBySessionID[id]

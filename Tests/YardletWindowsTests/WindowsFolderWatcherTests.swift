@@ -61,6 +61,38 @@ final class WindowsFolderWatcherTests: XCTestCase {
         try await waitUntil { changes.paths.contains(self.native(file)) }
     }
 
+    func testRestsWhileNothingCanGrowAndThenTellsWhatGrew() async throws {
+        let file = root.appending(path: "2026/12/open.jsonl")
+        try Data("one\n".utf8).write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        let changes = Changes(), need = Need()
+        let watcher = try XCTUnwrap(WindowsFolderWatcher(roots: [root], latency: 0.1, recheck: 0.2, isNeeded: need.ask) {
+            changes.add($0, rescan: $1)
+        })
+        defer { watcher.stop() }
+        try await waitUntil { need.asked > 0 }
+        try handle.write(contentsOf: Data("two\n".utf8))
+        let asked = need.asked
+        try await waitUntil { need.asked > asked + 2 }
+        need.isThere = true
+        try await waitUntil { changes.paths.contains(self.native(file)) }
+    }
+
+    func testTranscriptsMayGrowWhileSomethingWorksOrIsSeen() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func isPossible(seen: Bool = false, working: Bool = false, ago: TimeInterval? = nil) -> Bool {
+            WindowsTranscriptGrowth.isPossible(isSeen: seen, isWorking: working,
+                                               lastWork: ago.map { now.addingTimeInterval(-$0) }, now: now)
+        }
+        XCTAssertTrue(isPossible(seen: true))
+        XCTAssertTrue(isPossible(working: true, ago: 9_000))
+        XCTAssertTrue(isPossible(ago: WindowsTranscriptGrowth.rest - 1))
+        XCTAssertFalse(isPossible(ago: WindowsTranscriptGrowth.rest))
+        XCTAssertFalse(isPossible())
+    }
+
     func testChangesThatNeverStopAreToldWithinTheLatency() {
         let start = Date(timeIntervalSince1970: 1_000_000)
         var batch = FolderChangeBatch(latency: 2, recheck: 60, now: start)
@@ -119,6 +151,25 @@ final class WindowsFolderWatcherTests: XCTestCase {
     private func waitUntil(_ isDone: () -> Bool) async throws {
         for _ in 0..<100 where !isDone() { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(isDone())
+    }
+
+    private final class Need: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        private var answer = false
+
+        var asked: Int { lock.withLock { count } }
+        var isThere: Bool {
+            get { lock.withLock { answer } }
+            set { lock.withLock { answer = newValue } }
+        }
+
+        @Sendable func ask() -> Bool {
+            lock.withLock {
+                count += 1
+                return answer
+            }
+        }
     }
 
     private final class Changes: @unchecked Sendable {

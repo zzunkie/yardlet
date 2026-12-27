@@ -29,6 +29,10 @@ final class WindowsMoreWindowsTests: XCTestCase {
         second.activate(.session(b))
         XCTAssertEqual(first.selection, .session(a))
         XCTAssertEqual(windows.onScreenSessionIDs, [a, b])
+        XCTAssertEqual(windows.seenSessionIDs, [a, b])
+        windows.isSeen = { $0 == second.id }
+        XCTAssertEqual(windows.seenSessionIDs, [b], "A task in a window nobody sees isn't kept")
+        XCTAssertEqual(windows.onScreenSessionIDs, [a, b])
 
         first.activate(.session(c))
         XCTAssertEqual(told.map(\.id), [a, nil, b, c])

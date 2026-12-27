@@ -140,6 +140,7 @@ final class RemoteHostWindow {
             log.write("remote window: \(isSeen ? "seen" : "not seen")")
             activity.note(isSeen: isSeen)
             self?.sidebar?.setPaused(!isSeen)
+            self?.header?.isPaused = !isSeen
         }
         WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)

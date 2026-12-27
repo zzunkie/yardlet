@@ -58,6 +58,7 @@ struct FolderChangeBatch {
 
 final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     typealias Change = @Sendable (_ paths: [String], _ rescan: Bool) -> Void
+    typealias Need = @Sendable () -> Bool
 
     private static let bufferSize = 64 * 1024
     private static let changes = DWORD(FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME
@@ -68,7 +69,9 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     private var missing: [URL] = []
     private let latency: TimeInterval
     private let recheck: TimeInterval
+    private let isNeeded: Need
     private let onChange: Change
+    private var walkedAt: Date?
     private var held: [String: (size: UInt64, changed: Date)] = [:]
     private static let heldFor: TimeInterval = 2 * 86_400
 
@@ -142,12 +145,14 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         }
     }
 
-    init?(roots: [URL], latency: TimeInterval = 2, recheck: TimeInterval = 60, onChange: @escaping Change) {
+    init?(roots: [URL], latency: TimeInterval = 2, recheck: TimeInterval = 60, isNeeded: @escaping Need = { true },
+          onChange: @escaping Change) {
         guard !roots.isEmpty, let stopEvent = CreateEventW(nil, true, false, nil) else { return nil }
         folders = []
         self.stopEvent = stopEvent
         self.latency = latency
         self.recheck = recheck
+        self.isNeeded = isNeeded
         self.onChange = onChange
         missing = Array(roots.prefix(Self.handleLimit - 1))
         _ = openMissing()
@@ -157,8 +162,8 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         thread.start()
     }
 
-    static func watch(_ roots: [URL], onChange: @escaping Change) -> (any TokenUsageWatching)? {
-        WindowsFolderWatcher(roots: roots, onChange: onChange)
+    static func watch(while isNeeded: @escaping Need) -> TokenUsageWatch {
+        { WindowsFolderWatcher(roots: $0, isNeeded: isNeeded, onChange: $1) }
     }
 
     func stop() {
@@ -172,7 +177,7 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         while true {
             let now = Date()
             if batch.takesCheck(at: now) {
-                batch.addGrown(grownFiles(), at: now)
+                if isNeeded() { batch.addGrown(grownFiles(), at: now) }
                 let made = openMissing()
                 order += made
                 if !made.isEmpty { batch.add([], isComplete: false, at: now) }
@@ -214,21 +219,25 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     }
 
     private func grownFiles() -> [String] {
-        let now = Date()
+        let now = Date(), lastWalk = walkedAt ?? now
+        walkedAt = now
         var grown: [String] = []
+        var found: Set<String> = []
         for folder in folders {
             Self.eachFile(in: folder.path) { path, written in
                 guard path.hasSuffix(".jsonl") || path.hasSuffix("-wal") else { return }
                 let before = held[path]
-                guard now.timeIntervalSince(max(written, before?.changed ?? written)) < Self.heldFor else {
+                guard lastWalk.timeIntervalSince(max(written, before?.changed ?? written)) < Self.heldFor else {
                     held[path] = nil
                     return
                 }
+                found.insert(path)
                 guard let size = Self.size(of: path), size != before?.size else { return }
                 held[path] = (size, before == nil ? written : now)
                 if before != nil { grown.append(path) }
             }
         }
+        for path in held.keys where !found.contains(path) && Self.size(of: path) == nil { held[path] = nil }
         return grown
     }
 

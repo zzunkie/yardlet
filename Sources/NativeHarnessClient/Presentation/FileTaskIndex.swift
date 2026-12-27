@@ -22,6 +22,10 @@ actor FileTaskIndex {
     private var touches: [UUID: FileTouches] = [:]
     private var resolver = FileRepositoryResolver()
     private var keys: [String: FileRepositoryKey] = [:]
+    static let mostTasks = 64
+    static let mostPaths = 4_096
+    var heldTasks: Int { touches.count }
+    var heldPaths: Int { keys.count }
 
     init(repository: FileTouchRepository) {
         self.repository = repository
@@ -35,12 +39,14 @@ actor FileTaskIndex {
         let target = key(for: file)
         let targetPath = FileRepositoryResolver.standardized(file)
         var matches: [Match] = []
+        var asked = Set<UUID>()
         for candidate in candidates {
             let worksThere = candidate.folders.contains { folder in
                 if let repository = target.repository { return resolver.repository(of: folder) == repository }
                 return PathRules.current.isStrictlyInside(targetPath, folder: FileRepositoryResolver.standardized(folder))
             }
             guard worksThere else { continue }
+            asked.insert(candidate.id)
             let folders = candidate.folders.map { URL(filePath: $0, directoryHint: .isDirectory) }
             var marks = FileTouchMarks()
             for (path, pathMarks) in updated(candidate).marksWithOpenCalls
@@ -50,8 +56,13 @@ actor FileTaskIndex {
             }
             if marks.edit != nil || marks.read != nil { matches.append(Match(taskID: candidate.id, marks: marks)) }
         }
+        for id in Array(touches.keys) where touches.count > Self.mostTasks && !asked.contains(id) {
+            touches.removeValue(forKey: id)
+        }
         return matches
     }
+
+    func release(_ taskID: UUID) { touches.removeValue(forKey: taskID) }
 
     func remove(_ taskID: UUID) {
         touches.removeValue(forKey: taskID)
@@ -76,6 +87,7 @@ actor FileTaskIndex {
     private func key(for path: String) -> FileRepositoryKey {
         if let known = keys[path] { return known }
         let key = resolver.key(for: path)
+        if keys.count >= Self.mostPaths { keys.removeAll() }
         keys[path] = key
         return key
     }

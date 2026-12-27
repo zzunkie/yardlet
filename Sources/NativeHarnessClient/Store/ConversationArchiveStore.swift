@@ -42,6 +42,7 @@ protocol ConversationArchiveStore: Sendable {
     func flush()
     func flushed() async
     func close() async
+    func release(_ taskID: UUID) async
 }
 
 extension ConversationArchiveStore {
@@ -50,6 +51,8 @@ extension ConversationArchiveStore {
     }
 
     func close() async { await flushed() }
+
+    func release(_ taskID: UUID) async {}
 }
 
 final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked Sendable {
@@ -64,6 +67,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         var orderKey: Double
         var isFinal: Bool
         var contentHash: String
+        var isUnpaired = false
     }
 
     private struct TaskState {
@@ -80,6 +84,8 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private let queue = DispatchQueue(label: "Yardlet.ConversationArchive", qos: .utility)
     private var database: OpaquePointer?
     private var taskStates: [UUID: TaskState] = [:]
+    private var stateUses: [UUID] = []
+    static let mostStates = 32
     private let log: @Sendable (String) -> Void
     private var lastErrorCode = SQLITE_OK
     private var loggedErrorCodes = Set<Int32>()
@@ -206,9 +212,68 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private func closeLocked() {
         guard !isInMemory else { return }
+        for taskID in taskStates.keys { pairLocked(taskID) }
         sqlite3_close(database)
         database = nil
         taskStates = [:]
+        stateUses = []
+    }
+
+    var heldStates: Int { queue.sync { taskStates.count } }
+
+    func release(_ taskID: UUID) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async {
+                self.pairLocked(taskID)
+                self.dropLocked(taskID)
+                done.resume()
+            }
+        }
+    }
+
+    private func holdLocked(_ state: TaskState, for taskID: UUID) {
+        taskStates[taskID] = state
+        noteUseLocked(taskID)
+        while stateUses.count > Self.mostStates { taskStates.removeValue(forKey: stateUses.removeFirst()) }
+    }
+
+    private func noteUseLocked(_ taskID: UUID) {
+        guard stateUses.last != taskID else { return }
+        stateUses.removeAll { $0 == taskID }
+        stateUses.append(taskID)
+    }
+
+    private func pairLocked(_ taskID: UUID) {
+        let waiting = taskStates[taskID]?.latestByKey.values.filter(\.isUnpaired).map(\.sequence) ?? []
+        guard !waiting.isEmpty, database != nil else { return }
+        let taskKey = taskID.uuidString
+        try? inTransactionLocked {
+            let read = try prepareLocked("SELECT searchable_norm FROM archive_items WHERE seq = ? AND task_id = ?;")
+            defer { sqlite3_finalize(read) }
+            let insert = try prepareLocked("""
+                INSERT OR IGNORE INTO archive_ngrams (gram, task_id, item_seq) VALUES (?, ?, ?);
+                """)
+            defer { sqlite3_finalize(insert) }
+            for sequence in waiting {
+                sqlite3_reset(read)
+                sqlite3_bind_int64(read, 1, sequence)
+                bindText(taskKey, to: 2, in: read)
+                guard try stepRowLocked(read) else { continue }
+                for gram in ConversationArchiveSearchTokenizer.bigrams(of: columnText(read, 0)) {
+                    sqlite3_reset(insert)
+                    bindText(gram, to: 1, in: insert)
+                    bindText(taskKey, to: 2, in: insert)
+                    sqlite3_bind_int64(insert, 3, sequence)
+                    try stepDoneLocked(insert)
+                }
+            }
+            sqlite3_reset(read)
+        }
+    }
+
+    private func dropLocked(_ taskID: UUID) {
+        taskStates.removeValue(forKey: taskID)
+        stateUses.removeAll { $0 == taskID }
     }
 
     private func runOnQueue<T: Sendable>(whenNewer empty: T? = nil, _ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -426,6 +491,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private func loadTaskStateLocked(_ taskID: UUID) throws -> TaskState? {
         if let cached = taskStates[taskID] {
+            noteUseLocked(taskID)
             return cached
         }
         try ensureOpenLocked()
@@ -469,7 +535,8 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                     version: version,
                     orderKey: orderKey,
                     isFinal: isFinal,
-                    contentHash: hash
+                    contentHash: hash,
+                    isUnpaired: !isFinal
                 )
             }
             if kind == ConversationArchiveItemKind.revision.rawValue {
@@ -523,7 +590,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             latestByKey: latestByKey,
             activeKeys: activeKeys
         )
-        taskStates[taskID] = state
+        holdLocked(state, for: taskID)
         return state
     }
 
@@ -580,6 +647,17 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 """)
             defer { sqlite3_finalize(deleteGramStmt) }
 
+            func addPairs(_ grams: Set<String>, to seq: Int64) throws {
+                for gram in grams {
+                    sqlite3_reset(insertGramStmt)
+                    sqlite3_clear_bindings(insertGramStmt)
+                    bindText(gram, to: 1, in: insertGramStmt)
+                    bindText(taskKey, to: 2, in: insertGramStmt)
+                    sqlite3_bind_int64(insertGramStmt, 3, seq)
+                    try stepDoneLocked(insertGramStmt)
+                }
+            }
+
             func insertRow(
                 itemKey: String,
                 version: Int,
@@ -609,15 +687,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 try stepDoneLocked(insertItemStmt)
 
                 let seq = sqlite3_last_insert_rowid(database)
-                let grams = ConversationArchiveSearchTokenizer.bigrams(of: norm)
-                for gram in grams {
-                    sqlite3_reset(insertGramStmt)
-                    sqlite3_clear_bindings(insertGramStmt)
-                    bindText(gram, to: 1, in: insertGramStmt)
-                    bindText(taskKey, to: 2, in: insertGramStmt)
-                    sqlite3_bind_int64(insertGramStmt, 3, seq)
-                    try stepDoneLocked(insertGramStmt)
-                }
+                try addPairs(ConversationArchiveSearchTokenizer.bigrams(of: norm), to: seq)
                 if state.itemCount == 0 {
                     state.minOrderKey = orderKey
                     state.maxOrderKey = orderKey
@@ -743,8 +813,12 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                             bindText(norm, to: 6, in: updateInFlightStmt)
                             sqlite3_bind_int64(updateInFlightStmt, 7, existing.sequence)
                             try stepDoneLocked(updateInFlightStmt)
+                            if existing.isUnpaired {
+                                try addPairs(ConversationArchiveSearchTokenizer.bigrams(of: norm), to: existing.sequence)
+                            }
                             var finalized = existing
                             finalized.isFinal = true
+                            finalized.isUnpaired = false
                             state.latestByKey[item.itemKey] = finalized
                             updatedInFlight += 1
                         } else {
@@ -754,10 +828,14 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                     }
 
                     if !existing.isFinal {
-                        sqlite3_reset(readNormStmt)
-                        sqlite3_clear_bindings(readNormStmt)
-                        sqlite3_bind_int64(readNormStmt, 1, existing.sequence)
-                        let oldNorm = (try stepRowLocked(readNormStmt)) ? columnText(readNormStmt, 0) : ""
+                        var oldNorm = ""
+                        if item.isFinal {
+                            sqlite3_reset(readNormStmt)
+                            sqlite3_clear_bindings(readNormStmt)
+                            sqlite3_bind_int64(readNormStmt, 1, existing.sequence)
+                            if try stepRowLocked(readNormStmt) { oldNorm = columnText(readNormStmt, 0) }
+                            sqlite3_reset(readNormStmt)
+                        }
                         let newNorm = ConversationArchiveSearchTokenizer.normalize(item.searchableText)
                         let payloadJSON = encodePayloadJSON(item.payload)
 
@@ -772,30 +850,26 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                         sqlite3_bind_int64(updateInFlightStmt, 7, existing.sequence)
                         try stepDoneLocked(updateInFlightStmt)
 
-                        let oldGrams = ConversationArchiveSearchTokenizer.bigrams(of: oldNorm)
-                        let newGrams = ConversationArchiveSearchTokenizer.bigrams(of: newNorm)
-                        for removed in oldGrams.subtracting(newGrams) {
-                            sqlite3_reset(deleteGramStmt)
-                            sqlite3_clear_bindings(deleteGramStmt)
-                            bindText(removed, to: 1, in: deleteGramStmt)
-                            bindText(taskKey, to: 2, in: deleteGramStmt)
-                            sqlite3_bind_int64(deleteGramStmt, 3, existing.sequence)
-                            try stepDoneLocked(deleteGramStmt)
-                        }
-                        for added in newGrams.subtracting(oldGrams) {
-                            sqlite3_reset(insertGramStmt)
-                            sqlite3_clear_bindings(insertGramStmt)
-                            bindText(added, to: 1, in: insertGramStmt)
-                            bindText(taskKey, to: 2, in: insertGramStmt)
-                            sqlite3_bind_int64(insertGramStmt, 3, existing.sequence)
-                            try stepDoneLocked(insertGramStmt)
+                        if item.isFinal {
+                            let oldGrams = ConversationArchiveSearchTokenizer.bigrams(of: oldNorm)
+                            let newGrams = ConversationArchiveSearchTokenizer.bigrams(of: newNorm)
+                            for removed in oldGrams.subtracting(newGrams) {
+                                sqlite3_reset(deleteGramStmt)
+                                sqlite3_clear_bindings(deleteGramStmt)
+                                bindText(removed, to: 1, in: deleteGramStmt)
+                                bindText(taskKey, to: 2, in: deleteGramStmt)
+                                sqlite3_bind_int64(deleteGramStmt, 3, existing.sequence)
+                                try stepDoneLocked(deleteGramStmt)
+                            }
+                            try addPairs(existing.isUnpaired ? newGrams : newGrams.subtracting(oldGrams), to: existing.sequence)
                         }
                         state.latestByKey[item.itemKey] = StoredItemMeta(
                             sequence: existing.sequence,
                             version: existing.version,
                             orderKey: existing.orderKey,
                             isFinal: item.isFinal,
-                            contentHash: item.contentHash
+                            contentHash: item.contentHash,
+                            isUnpaired: !item.isFinal
                         )
                         updatedInFlight += 1
                     } else {
@@ -885,7 +959,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             }
         }
 
-        taskStates[taskID] = state
+        holdLocked(state, for: taskID)
         return ConversationArchiveSyncResult(
             insertedCount: inserted,
             updatedInFlightCount: updatedInFlight,
@@ -995,7 +1069,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 state.activeKeys.removeAll()
             }
         }
-        taskStates[taskID] = state
+        holdLocked(state, for: taskID)
     }
 
     private func deleteTaskLocked(_ taskID: UUID) throws {
@@ -1035,7 +1109,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             bindText(taskKey, to: 1, in: deleteTaskStmt)
             try stepDoneLocked(deleteTaskStmt)
         }
-        taskStates.removeValue(forKey: taskID)
+        dropLocked(taskID)
     }
 
     private func loadItemsLocked(

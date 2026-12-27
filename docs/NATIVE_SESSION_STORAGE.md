@@ -289,7 +289,8 @@ read nothing in it, whatever mode the files inside have.
   limit and so take the setting's; a conversation `/clear` starts in its place keeps the task's own.
 - **Next message suggestions (Settings › General):** only the tasks the person looks at ask for them, as Claude Code's
   terminal suggests only while its window has focus. On screen is what the memory saver counts: the window's task or
-  split panes, the side chat it shows, and the tasks the phone shows. A Claude Code CLI asks in its `initialize` when it
+  split panes, the side chat it shows, and the tasks the phone shows. On Windows the memory saver itself keeps such a
+  task only while its window can be seen; one in a minimized, hidden or covered window goes by its limits. A Claude Code CLI asks in its `initialize` when it
   starts for a task on screen or for the person's own message (a task's composer or a new task, on the Mac or the
   phone); one started for a task off screen (another task's message, a schedule, a continuation, an account move) does
   not. Once that task comes on screen, its CLI starts again on the same conversation with no turn, as for a context

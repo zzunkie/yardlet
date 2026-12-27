@@ -827,6 +827,31 @@ final class RestartResumeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testATaskInAWindowNobodySeesGoesByTheSaversLimitsAndComesBack() async throws {
+        let fixture = try ClaudeFixture(), now = Date()
+        let task = fixture.session(title: "Shown", status: .ready, updatedAt: now)
+        let store = SessionStore(sessions: [task], repository: InMemorySessionRepository(sessions: [task]))
+        store.selectedSessionID = task.id
+        let model = fixture.model(store: store)
+        await model.resume(task)
+        await model.checkHarnessMemory(now: now.addingTimeInterval(4 * 3_600), pressure: .critical, physicalMemory: 16 << 30)
+        XCTAssertEqual(model.memorySaverKeeps(task), "on screen")
+        XCTAssertTrue(model.isAttached(task.id))
+
+        model.splitWindows.isSeen = { _ in false }
+        XCTAssertNil(model.memorySaverKeeps(task))
+        XCTAssertEqual(model.sessionToolOnScreenIDs(), [task.id])
+        await model.checkHarnessMemory(now: now.addingTimeInterval(5 * 3_600), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertTrue(model.isAttached(task.id), "It was seen until this look")
+        await model.checkHarnessMemory(now: now.addingTimeInterval(9 * 3_600), pressure: .normal, physicalMemory: 16 << 30)
+        XCTAssertFalse(model.isAttached(task.id))
+
+        model.splitWindows.isSeen = { _ in true }
+        await model.send(HarnessUserInput(text: "Go on"), to: task)
+        XCTAssertTrue(model.isAttached(task.id))
+        await model.shutdown()
+    }
+
     func testWhatHoldsATaskForAnAccountMoveAndForTheMemorySaver() async throws {
         struct Holds: Equatable {
             var move: AccountMoveBlocker?

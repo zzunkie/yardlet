@@ -73,11 +73,11 @@ final class AppModel {
         get { taskShells.launch }
         set { taskShells.launch = newValue }
     }
-    private(set) var codexCapabilitiesBySessionID: [UUID: CodexCapabilityState] = [:]
+    let codexCapabilitiesBySessionID = TaskStateTable<CodexCapabilityState>()
     private(set) var codexStatusBySessionID: [UUID: CodexStatusReading] = [:]
-    private(set) var providerCapabilitiesBySessionID: [UUID: ProviderCapabilityState] = [:]
+    let providerCapabilitiesBySessionID = TaskStateTable<ProviderCapabilityState>()
     private(set) var harnessSwitchesBySessionID: [UUID: HarnessSwitchState] = [:]
-    private(set) var providerUsageBySessionID: [UUID: HarnessProtocolUsage] = [:]
+    let providerUsageBySessionID = TaskStateTable<HarnessProtocolUsage>()
     private(set) var restoredCodexTokenUsageBySessionID: [UUID: CodexThreadTokenUsage] = [:]
     @ObservationIgnored private var savedContextUsage: [UUID: TaskContextUsageSnapshot] = [:]
     @ObservationIgnored private var contextUsageSaves: [UUID: Task<Void, Never>] = [:]
@@ -228,7 +228,7 @@ final class AppModel {
     @ObservationIgnored private let legacyFolderPreferences: LegacyProjectFolderPreferences
     private var notifiedBackgroundStates = Set<String>()
     private(set) var adaptersBySessionID: [UUID: any HarnessAdapter] = [:]
-    private(set) var handlesBySessionID: [UUID: HarnessSessionHandle] = [:]
+    let handlesBySessionID = TaskStateTable<HarnessSessionHandle>()
     private var eventTasksBySessionID: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var agentTools: (any AgentToolLaunchProviding)?
     var connectorCenter: ConnectorCenter?
@@ -381,7 +381,7 @@ final class AppModel {
         continuations.model = self
         transcripts.didSet = { [weak self] id in
             guard let self else { return }
-            let change = self.transcriptTurns.transcriptChanged(id)
+            let change = self.transcriptTurns.transcriptChanged(id, to: self.transcripts.unobservedValue(for: id))
             for entry in self.conversationSearches { entry.search?.transcriptChanged(id, change: change) }
             self.refreshAttentionDetail(for: id)
             if self.taskWaits.isWaiting(on: id), !self.isRunning(id) { self.taskMayHaveSettled(id, urgent: false) }
@@ -412,9 +412,9 @@ final class AppModel {
             guard let self, !self.isRunning(sessionID) else { return }
             self.scheduleFollowUpDrain(for: sessionID)
         }
-        codexCapabilitiesBySessionID = initialCodexCapabilities
-        providerCapabilitiesBySessionID = initialProviderCapabilities
-        providerUsageBySessionID = initialProviderUsage
+        for (id, state) in initialCodexCapabilities { codexCapabilitiesBySessionID[id] = state }
+        for (id, state) in initialProviderCapabilities { providerCapabilitiesBySessionID[id] = state }
+        for (id, usage) in initialProviderUsage { providerUsageBySessionID[id] = usage }
         if self.connections.codexEnvironmentManager == nil {
             self.connections.codexEnvironmentManager = codexEnvironmentManager
         }
@@ -3613,6 +3613,7 @@ final class AppModel {
             simulators.taskRemoved(session.id)
             simulatorTools.taskRemoved(session.id)
             pullRequestDetails.forget(session.id)
+            pullRequests.forget(session.id)
             connectorViewHosts.removeValue(forKey: session.id)
             withdrawApprovalNotifications(for: session.id)
             eventsBySessionID.removeValue(forKey: session.id)
@@ -3656,7 +3657,8 @@ final class AppModel {
                 accountAssignments.remove(for: session.id)
                 conversationArchive.deleteTask(session.id)
             }
-            if case .discard = removal, let fileTaskIndex { await fileTaskIndex.remove(session.id) }
+            if case .archive = removal { conversationArchive.release(session.id) }
+            if case .discard = removal { await fileTaskIndex?.remove(session.id) } else { await fileTaskIndex?.release(session.id) }
             await stopSessionToolWork(for: session.id)
             closeIdleAgentRuns { $0.hostTaskID == session.id }
             sessionTools.activePersonTurnSessionIDs.remove(session.id)
@@ -5154,7 +5156,7 @@ final class AppModel {
         }
         guard !Task.isCancelled, let indexed = try? await store.indexedProviderSessions() else { return }
         let keptListed = sessionListFollowKeptListed()
-        let attached = handlesBySessionID.values.map {
+        let attached = handlesBySessionID.dictionary.values.map {
             SessionListFollow.IndexedSession(harness: $0.harness, providerSessionID: $0.providerSessionID)
         }
         let plan = SessionListFollow.plan(entries, state: SessionListFollow.State(
@@ -6041,7 +6043,7 @@ final class AppModel {
         await StateFileWriter.shared.flushed()
         await simulators.stopForQuit()
         taskWorkspaces.persistNow()
-        let attachments = handlesBySessionID.compactMap { localSessionID, handle in
+        let attachments = handlesBySessionID.dictionary.compactMap { localSessionID, handle in
             adaptersBySessionID[localSessionID].map { ($0, handle) }
         }
         let codexStates = codexPresentations.dictionary
@@ -6674,8 +6676,16 @@ final class AppModel {
         }
     }
 
-    private func memorySaverOnScreenIDs() -> Set<UUID> {
-        var onScreen = sessionToolOnScreenIDs().union(remoteWatchedTaskIDs)
+    private func memorySaverOnScreenIDs() -> Set<UUID> { withSideChats(sessionToolOnScreenIDs()) }
+
+    private func memorySaverSeenIDs() -> Set<UUID> {
+        var seen = Set(splitWindows.seenSessionIDs)
+        if let selected = store.selectedSessionID, splitWindows.isSeen(splitWindows.front.id) { seen.insert(selected) }
+        return withSideChats(seen)
+    }
+
+    private func withSideChats(_ shown: Set<UUID>) -> Set<UUID> {
+        var onScreen = shown.union(remoteWatchedTaskIDs)
         for id in onScreen {
             guard let workspace = taskWorkspaces.loadedState(for: id), workspace.panels.trailingSurfaceID == "sideChat",
                   let side = workspace.sideChatSessionID else { continue }
@@ -6686,7 +6696,9 @@ final class AppModel {
 
     func noteMemorySaverScreen(now: Date = Date()) {
         let onScreen = memorySaverOnScreenIDs()
-        for id in onScreen.union(memorySaverOnScreen) { lastOnScreen[id] = now }
+        let seen = memorySaverSeenIDs()
+        for id in seen.union(memorySaverState.seen) { lastOnScreen[id] = now }
+        memorySaverState.seen = seen
         let changed = onScreen.symmetricDifference(memorySaverOnScreen)
         memorySaverOnScreen = onScreen
         for id in changed {
@@ -6701,7 +6713,7 @@ final class AppModel {
     }
 
     func memorySaverKeeps(_ session: SessionRecord) -> String? {
-        memorySaverOnScreenIDs().contains(session.id) ? "on screen" : workKeepingRuntime(of: session)
+        memorySaverSeenIDs().contains(session.id) ? "on screen" : workKeepingRuntime(of: session)
     }
 
     private func workKeepingRuntime(of session: SessionRecord) -> String? {
@@ -7462,6 +7474,7 @@ final class AppModel {
             updatesRecency: !isIdleCompaction && (cause != .providerStatus || status != .ready || endsTurn)
         )
         if marksUnread { splitWindows.onUnseenUpdate(id) }
+        if !isRunning(id) { conversationArchive.turnEnded(id) }
         sessionTools.reportedToParent.remove(id)
         sessionTools.activePersonTurnSessionIDs.remove(id)
         sessionTools.refuseApprovals(of: id)
@@ -7785,6 +7798,13 @@ final class AppModel {
     func transcript(for id: UUID) -> TranscriptTurns {
         guard let entries = transcriptBySessionID[id], !entries.isEmpty else { return .empty }
         return transcriptTurns.turns(entries, of: id)
+    }
+
+    func railEntries(for id: UUID) -> [TranscriptEntry] {
+        transcripts.willRead?(id)
+        _ = transcriptTurns.railChanges[id]
+        guard let entries = transcripts.unobservedValue(for: id), !entries.isEmpty else { return [] }
+        return transcriptTurns.turns(entries, of: id).railEntries
     }
 
     private static let transcriptsReadAtOnce = 24

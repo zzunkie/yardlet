@@ -168,6 +168,7 @@ final class TaskSidebar {
     }
 
     func columnChanged() {
+        pullRequests?.rowsChanged()
         actions.hoverCard?.dismiss()
         agents?.fitMotion()
         if isShowingActivity, column?.page?.place == .schedules {
@@ -376,6 +377,7 @@ final class TaskSidebar {
             event.addHandler { [weak self] _, _ in self?.pointerIsOverList(isOver) }
         }
         scroller.unloaded.addHandler { [weak self] _, _ in self?.pointerIsOverList(false) }
+        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.pullRequests?.rowsChanged() }
         scroller.viewChanged.addHandler { [weak self] _, args in
             self?.actions.hoverCard?.scrolled()
             if args?.isIntermediate == false { self?.pullRequests?.rowsChanged() }
@@ -559,6 +561,14 @@ final class TaskSidebar {
 
     func setPaused(_ paused: Bool) {
         if unseen.setPaused(paused) { follow() }
+        pauseRows()
+    }
+
+    private func pauseRows() {
+        let paused = unseen.isPaused
+        for row in pinnedRows.values { row.setPaused(paused) }
+        for body in [local] + hostSections.values.map(\.body) { body.setPaused(paused) }
+        activityList.setPaused(paused)
     }
 
     private func follow() {
@@ -576,6 +586,7 @@ final class TaskSidebar {
         }
         let held = SidebarHeldRow(in: [places] + visibleLists)
         draw(drawing)
+        if unseen.isPaused { pauseRows() }
         if let row = held?.restore(in: [places] + visibleLists) { keepPlace(of: row) }
     }
 
@@ -756,10 +767,7 @@ final class TaskSidebar {
             row.show(remote.state)
             pinnedItems.append((key: remote.key, item: row.entry))
         }
-        if pinned.differs(pinnedItems.map(\.key)) {
-            pinned.empty()
-            pinned.fill(pinnedItems)
-        }
+        pinned.take(pinnedItems)
         pinnedRows = pinnedRows.filter { listedPinned.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
 
@@ -786,7 +794,7 @@ final class TaskSidebar {
         markChosen()
         followPin()
         reveal.rowsChanged()
-        pullRequests?.rowsChanged()
+        pullRequests?.rowsDrawn(visibleLists.map(\.keys))
     }
 
     private func followPin() {
@@ -859,10 +867,7 @@ final class TaskSidebar {
             default: drawing.showsHome
             }
         }
-        if places.differs(rows.map(\.key)) {
-            places.empty()
-            places.fill(rows.map { (key: $0.key, item: $0.item) })
-        }
+        places.take(rows.map { (key: $0.key, item: $0.item) })
         places.view.visibility = rows.isEmpty ? .collapsed : .visible
         mailRow.show(hasUnseenMail: drawing.hasUnseenMail)
     }
@@ -1076,6 +1081,11 @@ final class SidebarTaskBody {
         for list in [chats] + projects.values.map(\.list) + groups.values.map(\.list) { list.choose(key) }
     }
 
+    func setPaused(_ paused: Bool) {
+        for row in rows.values { row.setPaused(paused) }
+        for section in projects.values { section.setPaused(paused) }
+    }
+
     var projectHeaders: [SidebarDrops.Header] {
         layout.sections.compactMap { section in
             guard let project = section.group.project, let shown = projects[section.disclosureKey] else { return nil }
@@ -1263,7 +1273,7 @@ final class SidebarTaskBody {
             }
         }
 
-        var plans: [(list: SidebarList, rows: [(key: String, item: SidebarItem)])] = [(chats, items(drawing.chats))]
+        var plans: [(list: SidebarList, rows: [SidebarList.Row])] = [(chats, items(drawing.chats))]
         var sections: [SidebarProjectSection] = []
         var keptKeys = Set<String>()
         for project in drawing.projects {
@@ -1289,9 +1299,7 @@ final class SidebarTaskBody {
         }
         let keptGroups = Set(shownGroups.map(\.key))
         for (key, group) in groups where !keptGroups.contains(key) { plans.append((group.list, [])) }
-        let changed = plans.filter { $0.list.differs($0.rows.map(\.key)) }
-        for plan in changed { plan.list.empty() }
-        for plan in changed { plan.list.fill(plan.rows) }
+        SidebarList.take(plans)
         projects = projects.filter { keptKeys.contains($0.key) }
         rows = rows.filter { listed.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
@@ -1493,6 +1501,8 @@ final class SidebarProjectSection {
         name.foreground = (shown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         SidebarStyle.showCaret(caret, isCollapsed: drawn?.isCollapsed == true, isHovering: shown)
     }
+
+    func setPaused(_ paused: Bool) { end.setPaused(paused) }
 
     func show(_ state: State, foldedTasks: [UUID]) {
         if foldedTasks != self.foldedTasks {

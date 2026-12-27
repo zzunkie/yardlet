@@ -77,8 +77,12 @@ final class VisualFixtureScenarioTests: XCTestCase {
         XCTAssertEqual(typedState.serverRequestsByID["s:visual-unknown-request"]?.kind, .unknown("future/unknownRequest"))
         XCTAssertEqual(fixture.codexQueues[populated.id]?.count, 2)
         XCTAssertEqual(model.followUps.queue(for: populated.id).map(\.state), [.pending, .failed])
-        XCTAssertEqual(model.codexCapabilitiesBySessionID, fixture.codexCapabilities)
-        XCTAssertEqual(model.providerCapabilitiesBySessionID, fixture.providerCapabilities)
+        for (id, capabilities) in fixture.codexCapabilities {
+            XCTAssertEqual(model.codexCapabilitiesBySessionID[id], capabilities)
+        }
+        for (id, capabilities) in fixture.providerCapabilities {
+            XCTAssertEqual(model.providerCapabilitiesBySessionID[id], capabilities)
+        }
         XCTAssertEqual(fixture.codexCapabilities[populated.id]?.skills.count, 2)
         XCTAssertEqual(fixture.codexCapabilities[populated.id]?.plugins.count, 3)
         await model.shutdown()

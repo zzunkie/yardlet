@@ -8,18 +8,28 @@ final class TranscriptTurnsCache {
     private var order: [UUID] = []
     private var publishing: (id: UUID, change: TranscriptChange, runningActivities: [TranscriptEntry]?)?
     private var runningActivities: [UUID: [TranscriptEntry]] = [:]
+    let railChanges = TaskStateTable<Int>()
+    private var railEnds: [UUID: Int] = [:]
 
     func willPublish(_ change: TranscriptChange, runningActivities: [TranscriptEntry]? = nil, for id: UUID) {
         publishing = (id, change, runningActivities)
     }
 
     @discardableResult
-    func transcriptChanged(_ id: UUID) -> TranscriptChange {
+    func transcriptChanged(_ id: UUID, to entries: [TranscriptEntry]? = nil) -> TranscriptChange {
         let change = publishing?.id == id ? publishing?.change ?? .unknown : .unknown
         runningActivities[id] = publishing?.id == id ? publishing?.runningActivities : nil
         publishing = nil
         if let earlier = kept[id] { kept[id]?.change = earlier.change.then(change) }
+        noteRailChange(change, to: entries, of: id)
         return change
+    }
+
+    private func noteRailChange(_ change: TranscriptChange, to entries: [TranscriptEntry]?, of id: UUID) {
+        if let entries, let end = railEnds[id], change.dropped == 0, end <= change.kept, change.kept <= entries.count,
+           !entries[change.kept...].contains(where: SessionRailContent.reads) { return }
+        railEnds[id] = entries.map { ($0.lastIndex(where: SessionRailContent.reads) ?? -1) + 1 }
+        railChanges[id] = (railChanges.unobservedValue(for: id) ?? 0) &+ 1
     }
 
     func runningActivities(in entries: [TranscriptEntry], of id: UUID) -> [TranscriptEntry] {

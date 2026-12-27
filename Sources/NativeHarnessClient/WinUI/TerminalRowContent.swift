@@ -54,6 +54,10 @@ struct TerminalRowContent: Equatable {
 
     init() {}
 
+    static func shift(from before: Int, to top: Int, rows: Int) -> Int {
+        abs(top - before) < rows ? top - before : 0
+    }
+
     init(line: BufferLine?, columns: Int, character: (CharData) -> Character) {
         guard let line else { return }
         let cells = min(line.count, columns)

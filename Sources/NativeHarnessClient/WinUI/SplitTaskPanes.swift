@@ -66,6 +66,7 @@ final class SplitTaskPanes {
     func setPaused(_ paused: Bool) {
         isPaused = paused
         for surface in surfaces { surface.setPaused(paused) }
+        for frame in frames.values { frame.header.isPaused = paused }
     }
 
     var isOnScreen = true {
@@ -225,6 +226,7 @@ final class SplitTaskPanes {
 
     private func makeFrame(_ id: UUID) -> SplitPaneFrame {
         let frame = SplitPaneFrame(id: id, header: makeHeader())
+        frame.header.isPaused = isPaused
         frame.onFocus = { [weak self] in self?.onFocus(id, $0) }
         frame.onClose = { [weak self] in self?.onClose(id) }
         frame.onToggleMaximized = { [weak self] in self?.onToggleMaximized(id) }

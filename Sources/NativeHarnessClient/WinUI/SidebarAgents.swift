@@ -228,10 +228,7 @@ final class SidebarAgents {
             items.append((key: key, item: row.entry))
         }
         rows = kept
-        if list.differs(items.map(\.key)) {
-            list.empty()
-            list.fill(items)
-        }
+        list.take(items)
         ConnectorSetupParts.show(list.view, when: !items.isEmpty)
         markChosen()
     }

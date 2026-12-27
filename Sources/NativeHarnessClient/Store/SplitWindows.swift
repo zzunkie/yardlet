@@ -127,9 +127,12 @@ final class SplitWindows {
         Set(stores.flatMap { $0.split(containing: sessionID)?.sessionIDs ?? [] })
     }
 
-    var onScreenSessionIDs: [UUID] {
+    var onScreenSessionIDs: [UUID] { sessionIDs(in: stores) }
+    var seenSessionIDs: [UUID] { sessionIDs(in: stores.filter { isSeen($0.id) }) }
+
+    private func sessionIDs(in windows: [SplitStore]) -> [UUID] {
         var seen: Set<UUID> = []
-        return stores.flatMap { $0.activeSplit?.sessionIDs ?? [$0.focusedSessionID].compactMap(\.self) }
+        return windows.flatMap { $0.activeSplit?.sessionIDs ?? [$0.focusedSessionID].compactMap(\.self) }
             .filter { seen.insert($0).inserted }
     }
 

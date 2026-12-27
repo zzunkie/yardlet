@@ -85,7 +85,7 @@ final class BackgroundTasksTray {
         readAt = .now
         let (projection, controls, stops) = withObservationTracking {
             let agents = !railLists(.agents), tasks = !railLists(.backgroundTasks)
-            let entries = agents || tasks ? model.transcript(for: sessionID).railEntries : []
+            let entries = agents || tasks ? model.railEntries(for: sessionID) : []
             return (BackgroundTasksProjection(entries: entries, includesAgents: agents, includesTasks: tasks),
                     controls(), stop != nil && model.isAttached(sessionID))
         } onChange: { [weak self] in

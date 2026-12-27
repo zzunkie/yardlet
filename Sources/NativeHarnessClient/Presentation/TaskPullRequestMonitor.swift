@@ -90,6 +90,19 @@ final class TaskPullRequestMonitor {
         return look(at: looks)
     }
 
+    func forget(_ taskID: UUID) {
+        focused[taskID] = nil
+        rows[taskID] = nil
+        homes = homes.compactMapValues { targets in
+            let kept = targets.filter { $0.key != taskID }
+            return kept.isEmpty ? nil : kept
+        }
+        records[taskID] = nil
+        pullRequests.removeValue(forKey: taskID)
+        others.removeValue(forKey: taskID)
+        updateLoop()
+    }
+
     private var homeTargets: [UUID: TaskPullRequestTarget] {
         homes.values.reduce(into: [:]) { merged, targets in merged.merge(targets) { first, _ in first } }
     }
@@ -151,9 +164,10 @@ final class TaskPullRequestMonitor {
     private func look(at looks: [(TaskPullRequestTarget, TaskPullRequestRefreshPolicy.Occasion)]) -> Task<Void, Never> {
         Task { [weak self] in
             guard let self, !looks.isEmpty else { return }
+            let branches = FolderBranches()
             await withTaskGroup(of: Void.self) { group in
                 for (target, occasion) in looks {
-                    group.addTask { await self.look(at: target, occasion: occasion) }
+                    group.addTask { await self.look(at: target, occasion: occasion, branches: branches) }
                 }
             }
         }
@@ -166,7 +180,20 @@ final class TaskPullRequestMonitor {
         } == true
     }
 
-    func look(at target: TaskPullRequestTarget, occasion: TaskPullRequestRefreshPolicy.Occasion) async {
+    private actor FolderBranches {
+        private var reads: [String: Task<String?, Never>] = [:]
+
+        func branch(in folder: URL, read: @escaping @Sendable (URL) -> String?) async -> String? {
+            let key = ProjectSidebarPresentation.normalizedPath(for: folder)
+            if let known = reads[key] { return await known.value }
+            let reading = Task.detached(priority: .utility) { read(folder) }
+            reads[key] = reading
+            return await reading.value
+        }
+    }
+
+    private func look(at target: TaskPullRequestTarget, occasion: TaskPullRequestRefreshPolicy.Occasion,
+                      branches: FolderBranches) async {
         guard let sources, isApplicationActive || occasion == .shown else { return }
         let id = target.taskID
         let previousScan = records[id]?.scan
@@ -174,7 +201,8 @@ final class TaskPullRequestMonitor {
             let scan = target.claudeConversation.flatMap { sources.scanLink($0, previousScan) }
             let links = TaskPullRequestLink.distinct(
                 (scan?.links ?? []) + (target.claudeConversation.map(sources.appLinks) ?? []))
-            return (scan: scan, links: links, branch: links.isEmpty ? sources.gitHubBranch(target.workspaceURL) : nil)
+            let branch = links.isEmpty ? await branches.branch(in: target.workspaceURL, read: sources.gitHubBranch) : nil
+            return (scan: scan, links: links, branch: branch)
         }.value
         guard isShown(target) else { return }
         var record = records[id] ?? Record()

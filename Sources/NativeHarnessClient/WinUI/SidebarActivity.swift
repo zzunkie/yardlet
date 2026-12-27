@@ -53,6 +53,10 @@ final class SidebarActivityList {
 
     func holds(_ key: String) -> Bool { remoteRows[key] != nil }
 
+    func setPaused(_ paused: Bool) {
+        for row in Array(rows.values) + Array(remoteRows.values) { row.setPaused(paused) }
+    }
+
     init() {
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
         header.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
@@ -104,10 +108,7 @@ final class SidebarActivityList {
             row.show(shown.state)
             return (key: shown.key, item: row.entry)
         }
-        if list.differs(items.map(\.key)) {
-            list.empty()
-            list.fill(items)
-        }
+        list.take(items)
         let kept = Set(drawn.map(\.id))
         rows = rows.filter { kept.contains($0.key) }
         let keptRemote = Set(drawnRemote.map(\.key))

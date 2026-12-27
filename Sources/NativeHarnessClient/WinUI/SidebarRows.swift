@@ -155,7 +155,45 @@ final class SidebarList {
         }
     }
 
-    func differs(_ keys: [String]) -> Bool { keys != self.keys }
+    typealias Row = (key: String, item: SidebarItem)
+
+    static func take(_ plans: [(list: SidebarList, rows: [Row])]) {
+        let changed = plans.map { ($0.list, $0.rows, $0.list.steps(to: $0.rows)) }
+        for (list, _, steps) in changed { list.drop(steps.removals) }
+        for (list, rows, steps) in changed { list.add(rows, at: steps.insertions) }
+    }
+
+    func take(_ rows: [Row]) { Self.take([(self, rows)]) }
+
+    private func steps(to new: [Row]) -> SidebarListSteps {
+        SidebarListSteps(from: Array(zip(keys, rows)), to: new.map { ($0.key, $0.item) }) { old, next in
+            old.0 == next.0 && old.1.plate === next.1.plate
+        }
+    }
+
+    private func drop(_ places: [Int]) {
+        guard !places.isEmpty else { return }
+        isQuiet = true
+        for place in places {
+            keys.remove(at: place)
+            rows.remove(at: place).plate.isChosen = false
+            view.items.removeAt(UInt32(place))
+        }
+        markPlates()
+        isQuiet = false
+    }
+
+    private func add(_ new: [Row], at places: [Int]) {
+        guard !places.isEmpty else { return }
+        isQuiet = true
+        for place in places {
+            keys.insert(new[place].key, at: place)
+            rows.insert(new[place].item, at: place)
+            view.items.insertAt(UInt32(place), new[place].item.view)
+        }
+        markPlates()
+        isQuiet = false
+    }
 
     func empty() {
         isQuiet = true
@@ -166,7 +204,7 @@ final class SidebarList {
         isQuiet = false
     }
 
-    func fill(_ filled: [(key: String, item: SidebarItem)]) {
+    func fill(_ filled: [Row]) {
         isQuiet = true
         for row in filled { view.items.append(row.item.view) }
         keys = filled.map(\.key)
@@ -357,6 +395,7 @@ final class SidebarTaskRow {
     }
     private var drawn: State?
     private(set) weak var actions: TaskActions?
+    func setPaused(_ paused: Bool) { end.setPaused(paused) }
     private var readingAhead: Task<Void, Never>?
     private var naming: Task<Void, Never>?
     private var isNamedByKeys = false

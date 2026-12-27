@@ -15,6 +15,33 @@ final class WindowsFileTaskTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    func testWhatAnArchivedOrLongUnaskedTaskTouchedIsReadAgainWhenAsked() async throws {
+        let repository = FileTouchRepository(directoryURL: root.appending(path: "activity"))
+        let index = FileTaskIndex(repository: repository), root = try XCTUnwrap(root)
+        func ask(_ id: UUID, in folder: String, touches: Bool) async -> [UUID] {
+            let folder = root.appending(path: folder), path = folder.appending(path: "a.md").nativePath
+            let touch = FileTouch(path: path, kind: .edit, at: Date(timeIntervalSince1970: 1_000), callID: "call")
+            return await index.matches(for: path, among: [
+                FileTaskIndex.Candidate(id: id, folders: [folder.nativePath], claude: nil, liveTouches: touches ? [touch] : [])
+            ], knownWorktrees: [:]).map(\.taskID)
+        }
+        let ids = (0..<(FileTaskIndex.mostTasks + 10)).map { _ in UUID() }
+        for (place, id) in ids.enumerated() {
+            let found = await ask(id, in: "f\(place)", touches: true)
+            XCTAssertEqual(found, [id])
+        }
+        let held = await index.heldTasks
+        XCTAssertEqual(held, FileTaskIndex.mostTasks)
+        await index.release(ids[3])
+        for place in [0, 3, 40] {
+            let found = await ask(ids[place], in: "f\(place)", touches: false)
+            XCTAssertEqual(found, [ids[place]])
+        }
+        await index.remove(ids[3])
+        let gone = await ask(ids[3], in: "f3", touches: false)
+        XCTAssertEqual(gone, [])
+    }
+
     func testAFileIsTheSameHoweverItsPathIsWrittenAndInAWorktree() async throws {
         let app = root.appending(path: "App"), linked = root.appending(path: "linked")
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)

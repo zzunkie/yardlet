@@ -40,7 +40,6 @@ final class FindableTexts {
         if let menu { block.contextFlyout = menu.flyout }
         entries[key] = Entry(block: block, part: part, shown: shown, unfold: unfold, byLine: byLine, here: here)
         here?(Self.isHere(key, query: query, active: active))
-        marked.remove(key)
         draw(key)
     }
 

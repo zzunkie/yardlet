@@ -7,13 +7,16 @@ final class TaskStateTable<Value> {
     final class Cell: Observable {
         private let registrar = ObservationRegistrar()
         private var storage: Value?
+        private(set) var isRead = false
 
         var value: Value? {
             get {
+                isRead = true
                 registrar.access(self, keyPath: \.value)
                 return storage
             }
             set {
+                isRead = false
                 registrar.withMutation(of: self, keyPath: \.value) { storage = newValue }
             }
         }
@@ -52,6 +55,7 @@ final class TaskStateTable<Value> {
         set {
             let cell = cell(for: id)
             cell.value = newValue
+            if newValue == nil, !cell.isRead { cells[id] = nil }
             defer { didSet?(id) }
             let isPresent = newValue != nil
             guard isPresent != presentIDs.contains(id) else { return }
@@ -59,6 +63,13 @@ final class TaskStateTable<Value> {
             membership.version &+= 1
         }
     }
+
+    subscript(id: UUID, default standard: @autoclosure () -> Value) -> Value {
+        get { self[id] ?? standard() }
+        set { self[id] = newValue }
+    }
+
+    var cellCount: Int { cells.count }
 
     func unobservedValue(for id: UUID) -> Value? {
         cells[id]?.unobservedValue

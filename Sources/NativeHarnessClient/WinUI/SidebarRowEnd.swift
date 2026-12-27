@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import UWP
 import WinUI
 
@@ -34,12 +33,13 @@ final class SidebarRowEnd {
     }
 
     let view = Grid()
-    private(set) var facts = SidebarRowFacts()
+    var facts: SidebarRowFacts { followed.value }
     var onFacts: @MainActor () -> Void = {}
     var onButton: @MainActor () -> Void = {}
-    private let read: @MainActor () -> SidebarRowFacts
+    private let followed: UnseenFacts<SidebarRowFacts>
+    private var renaming: ProgressRing?
+    private var isPaused = false
     private let marks = StackPanel()
-    private var reads = 0
     private var status: SidebarTaskStatus?
     private var isWorktree = false
     private var drawn: [SidebarRowTrailingItem] = []
@@ -54,7 +54,7 @@ final class SidebarRowEnd {
     private static let cell: Double = 14
 
     init(read: @escaping @MainActor () -> SidebarRowFacts) {
-        self.read = read
+        followed = UnseenFacts(SidebarRowFacts(), read: read)
         marks.orientation = .horizontal
         marks.minWidth = Self.cell
         marks.horizontalAlignment = .right
@@ -62,27 +62,27 @@ final class SidebarRowEnd {
         view.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
         view.verticalAlignment = .center
         view.children.append(marks)
+        followed.onChange = { [weak self] isDifferent in
+            self?.draw()
+            if isDifferent { self?.onFacts() }
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        followed.setPaused(paused)
+        renaming?.isActive = !paused
     }
 
     func show(status: SidebarTaskStatus?, isWorktree: Bool = false) {
         self.status = status
         self.isWorktree = isWorktree
-        if reads == 0 { follow() } else { draw() }
+        if followed.reads == 0 { follow() } else { draw() }
     }
 
     func follow() {
-        reads += 1
-        let current = reads
-        facts = withObservationTracking {
-            read()
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.reads == current else { return }
-                let before = self.facts
-                self.follow()
-                if self.facts != before { self.onFacts() }
-            }
-        }
+        followed.follow()
         draw()
     }
 
@@ -185,8 +185,12 @@ final class SidebarRowEnd {
             drawn = items
             drewRenaming = facts.isRenaming
             marks.children.clear()
+            renaming = nil
             if facts.isRenaming {
-                marks.children.append(Self.ring())
+                let ring = ProgressRing()
+                ring.isActive = !isPaused
+                renaming = ring
+                marks.children.append(Self.place(ring: ring))
             } else {
                 for item in items { marks.children.append(Self.mark(item)) }
             }
@@ -194,9 +198,7 @@ final class SidebarRowEnd {
         showButtons()
     }
 
-    private static func ring() -> FrameworkElement {
-        let ring = ProgressRing()
-        ring.isActive = true
+    private static func place(ring: ProgressRing) -> FrameworkElement {
         ring.width = 12
         ring.height = 12
         try? ToolTipService.setToolTip(ring, L10n.string("Renaming…"))
