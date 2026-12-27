@@ -20,9 +20,8 @@ enum RemoteFileReference {
         var line: Int?, column: Int?
         if let match = file.fragment?.wholeMatch(of: /L?([0-9]+)(?:C([0-9]+))?(?:-L?[0-9]+)?/) {
             (line, column) = (Int(match.1), match.2.flatMap { Int($0) })
-        } else if let match = path.wholeMatch(of: /(.*?[^:\/\\]):([0-9]+)(?::([0-9]+))?/) {
-            (line, column) = (Int(match.2), match.3.flatMap { Int($0) })
-            path = String(match.1)
+        } else if let written = TranscriptFileReference.split(path) {
+            (path, line, column) = (written.path, written.line, written.column)
         }
         while path.hasPrefix("./") { path.removeFirst(2) }
         guard !path.isEmpty else { return nil }
@@ -45,8 +44,13 @@ enum RemoteFileReference {
     static func links(in text: AttributedString, of document: RemoteMarkdownDocument? = nil) -> AttributedString {
         var result = text
         for run in text.runs {
-            if let document, let link = run.link {
+            let named = run.link.flatMap { TranscriptFileReference.named($0, in: nil) }
+            if let document, let link = named ?? run.link {
                 result[run.range].link = document.link(link)
+                continue
+            }
+            if let named {
+                result[run.range].link = named
                 continue
             }
             guard let link = run.link, isOnADrive(link), let file = file(link) else { continue }

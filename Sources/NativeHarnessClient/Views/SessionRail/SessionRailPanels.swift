@@ -199,7 +199,7 @@ struct BackgroundOutputPane: View {
 
     private func follow() async {
         while !Task.isCancelled {
-            let next = await read()
+            let next = await read().map { (text: TerminalEscapes.stripped($0.text), isTruncated: $0.isTruncated) }
             guard !Task.isCancelled else { return }
             if next?.text != output?.text || next?.isTruncated != output?.isTruncated { output = next }
             hasRead = true

@@ -143,7 +143,7 @@ final class TaskSurfacePane {
     }
 
     func openFind() -> Bool {
-        timeline.openFind { [weak self] in self?.composer.focus() }
+        conversation.openFind()
     }
 
     private var session: SessionRecord? { conversation.session }
@@ -178,7 +178,7 @@ final class TaskSurfacePane {
         beside.timeline.links.openChanges = { [weak self, weak beside] _ in
             if let task = beside?.session { self?.openChanges(of: task) }
         }
-        return SideChatPane(model: model, conversation: beside, screen: self.beside(beside), log: log)
+        return SideChatPane(model: model, beside: self.beside(beside), log: log)
     }
 
     private func makePanelTask() -> SidePanelTaskPane {
@@ -200,15 +200,15 @@ final class TaskSurfacePane {
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
-        return SidePanelTaskPane(model: model, splits: window.splits, conversation: beside, screen: self.beside(beside),
+        return SidePanelTaskPane(model: model, splits: window.splits, beside: self.beside(beside),
                                  openTask: window.openTask)
     }
 
-    private func beside(_ conversation: TaskConversationPane) -> FrameworkElement {
+    private func beside(_ conversation: TaskConversationPane) -> BesideConversation {
         let beside = BesideConversation(conversation: conversation, agents: agents, log: log)
         besides.append(beside)
         conversation.composer.emphasis = emphasis
-        return beside.view
+        return beside
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {

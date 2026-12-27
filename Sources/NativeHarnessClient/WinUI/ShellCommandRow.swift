@@ -22,7 +22,7 @@ final class ShellCommandRow {
 
         @MainActor init(_ message: ClaudeBashMessage, run: ClaudeShellCommandRun?) {
             command = run?.command ?? message.command
-            output = run?.output ?? message.output
+            output = run.map { TerminalEscapes.stripped($0.output) } ?? message.output
             wasStopped = run?.state == .stopped
             tone = output.isEmpty ? .note : .plain
             switch run?.state {

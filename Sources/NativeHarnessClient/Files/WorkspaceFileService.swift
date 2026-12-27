@@ -90,10 +90,10 @@ struct WorkspaceFileLocation: Equatable, Sendable {
             column = match.2.flatMap { Int($0) }
         }
         if rules.isWindows || !FileManager.default.fileExists(atPath: path),
-           let match = path.firstMatch(of: /:([0-9]+)(?::([0-9]+))?$/) {
-            line = line ?? Int(match.1)
-            column = column ?? match.2.flatMap { Int($0) }
-            path.removeSubrange(match.range)
+           let written = TranscriptFileReference.split(path) {
+            line = line ?? written.line
+            column = column ?? written.column
+            path = written.path
         }
         return (path, line.map { max(1, $0) }, column.map { max(1, $0) })
     }

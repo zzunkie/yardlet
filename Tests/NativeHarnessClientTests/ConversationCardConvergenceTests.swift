@@ -15,7 +15,7 @@ final class ConversationCardConvergenceTests: XCTestCase {
             .map { index, phrase in
                 index > 0 && phrase.first?.isASCII == true ? phrase.prefix(1).lowercased() + phrase.dropFirst() : phrase
             }
-        XCTAssertTrue(new.contains(label: summary.joined(separator: ", "), value: L10n.string("Expanded")), "\(new)")
+        XCTAssertTrue(new.contains(label: (summary + [L10n.format("%lld failed", 1)]).joined(separator: ", "), value: L10n.string("Expanded")), "\(new)")
         let npm = ConversationLineWording.command(ConversationCommand(command: "npm test", status: ""), phase: .running,
                                                   harness: .claudeCode).map(\.text).joined(separator: ", ")
         XCTAssertTrue(new.contains { $0.label.hasPrefix(npm + ", ") && $0.value == L10n.string("Collapsed") },
@@ -53,8 +53,8 @@ final class ConversationCardConvergenceTests: XCTestCase {
         XCTAssertTrue(new.contains(L10n.string("Command"), followedBy: [ran]), "\(new)")
         XCTAssertTrue(new.contains(label: ran, value: L10n.string("Collapsed")), "\(new)")
         XCTAssertTrue(new.contains(L10n.string("File change"), followedBy: [L10n.string("Edited") + " A.swift"]), "\(new)")
-        XCTAssertTrue(new.contains("lookup", followedBy: [L10n.string("Tool call") + " lookup", L10n.string("Input")]),
-                      "\(new)")
+        XCTAssertTrue(new.contains("lookup", followedBy: [L10n.string("Tool call") + " lookup, " + L10n.string("Failed"),
+                                                          L10n.string("Input")]), "\(new)")
         XCTAssertTrue(new.contains { $0.label.hasSuffix("codex app server") || $0.value.hasSuffix("codex app server") }
                       && new.contains { $0.label.hasPrefix(L10n.string("Web search")) || $0.value.hasPrefix(L10n.string("Web search")) },
                       "\(new)")

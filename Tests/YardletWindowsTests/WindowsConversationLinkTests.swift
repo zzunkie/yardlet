@@ -55,6 +55,53 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertEqual(links("`Sources/missing.swift` and `word`"), [])
     }
 
+    func testAFileWithItsLineIsALinkHoweverItIsWritten() throws {
+        for name in ["README.md", "a.swift", "읽어 보기.md", "my_notes.txt"] {
+            try Data("one\ntwo\nthree\n".utf8).write(to: workspace.appending(path: name))
+        }
+        let whole = PathRules.current.nativePath(of: workspace).replacingOccurrences(of: "\\", with: "/")
+        let bash = "/" + whole.prefix(1).lowercased() + whole.dropFirst(2)
+        for (written, name) in [
+            ("[a](a.swift:2)", "a.swift"), ("[a](README.md:2)", "README.md"), ("[a](./README.md:2)", "README.md"),
+            ("[a](<읽어 보기.md:2>)", "읽어 보기.md"), ("[a](my_notes.txt:2)", "my_notes.txt"),
+            ("[a](file:///\(whole)/a.swift:2)", "a.swift"), ("`\(bash)/a.swift:2`", "a.swift"), ("[a](\(bash)/a.swift:2)", "a.swift"),
+            ("[a](\(bash)/a.swift#L2)", "a.swift"), ("[a](file://\(bash)/a.swift:2)", "a.swift")
+        ] {
+            let place = try location(written)
+            XCTAssertEqual(place.relativePath, name, written)
+            XCTAssertEqual(place.line, 2, written)
+        }
+        XCTAssertEqual(try location("[a](a.swift:2:7)").column, 7)
+        XCTAssertEqual(links("`\(bash)/gone.swift:2`"), [])
+        let link = try XCTUnwrap(links("[a](\(bash)/a.swift:2)").first)
+        XCTAssertEqual(ConversationLinkMenu.copiedPath(link), workspace.appending(path: "a.swift").nativePath)
+    }
+
+    func testAnAddressIsNotAFileWithALine() {
+        for address in ["mailto:x", "tel:5", "localhost:3000", "C:12", "a:b", "example.com:8080"] {
+            XCTAssertNil(TranscriptFileReference.named(URL(string: address)!, in: workspace), address)
+        }
+        for address in ["http://localhost:3000", "https://example.test:8080/a.swift:2", "mailto:a@example.test"] {
+            XCTAssertEqual(links("[a](\(address))").map(\.absoluteString), [address])
+        }
+    }
+
+    func testAProgramWithALineBehindItStillRuns() {
+        for name in ["tool.exe:12", "tool.cmd:12:3", "tool.py:1"] {
+            let file = workspace.appending(path: name)
+            XCTAssertTrue(WindowsFileExplorer.runs(TranscriptFileReference.placed(file, in: workspace)), name)
+        }
+        XCTAssertFalse(WindowsFileExplorer.runs(TranscriptFileReference.placed(workspace.appending(path: "a.txt:12"), in: workspace)))
+    }
+
+    func testAPathOfAPairedComputerKeepsItsForm() throws {
+        let link = try XCTUnwrap(URL(string: "/c/work/a.swift:2"))
+        let place = try XCTUnwrap(RemoteFileReference.location(link))
+        XCTAssertEqual(place.relativePath, "/c/work/a.swift")
+        XCTAssertEqual(place.line, 2)
+        XCTAssertEqual(ConversationLinks(workspace: workspace, openFile: { _ in }, filesAreOnHost: true).target(link), link)
+    }
+
     func testAMissingFileBelongsToItsFolderHoweverTheFolderIsNamed() throws {
         var buffer = [WCHAR](repeating: 0, count: 1_024)
         let count = workspace.nativePath.withCString(encodedAs: UTF16.self) { GetShortPathNameW($0, &buffer, 1_024) }

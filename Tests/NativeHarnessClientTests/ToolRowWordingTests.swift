@@ -193,7 +193,7 @@ final class ToolRowWordingTests: XCTestCase {
         host.settle()
         let elements = host.accessibilityElements()
         let words = ConversationLineWording.codex(.unknown(command: "rg -n 'TODO' Sources | head -5"), phase: .failed)
-        XCTAssertTrue(elements.contains(label: words.text, value: L10n.string("Expanded")), "a failed one opens: \(elements)")
+        XCTAssertTrue(elements.contains(label: words.text + ", " + L10n.string("Failed"), value: L10n.string("Expanded")), "a failed one opens: \(elements)")
         XCTAssertTrue(elements.contains { $0.label == original || $0.value == original }, "the whole command: \(elements)")
         XCTAssertTrue(elements.contains { $0.label == L10n.format("Exit code %lld", 2) || $0.value == L10n.format("Exit code %lld", 2) },
                       "\(elements)")
@@ -230,6 +230,8 @@ final class ToolRowWordingTests: XCTestCase {
             ("TodoWrite", ["todos": [["content": "Fix", "status": "pending"]]], .completed, "Updated todos", "할 일 업데이트됨"),
             ("TodoWrite", ["todos": [["content": "Fix", "status": "pending"]]], .failed, "Failed to update todos", "할 일 업데이트 실패"),
             ("TodoWrite", ["todos": [Any]()], .completed, "Cleared todos", "할 일 지워짐"),
+            ("TodoWrite", ["todos": [Any]()], .failed, "Failed to update todos", "할 일 업데이트 실패"),
+            ("mcp__github__create_issue", ["title": "Bug"], .failed, "github: create issue", "github: create issue"),
             ("TodoWrite", ["todos": [Any]()], .running, "Updating todos", "할 일 업데이트 중"),
             ("mcp__github__create_issue", ["title": "Bug"], .completed, "Used github: create issue",
              "github: create issue 사용함"),

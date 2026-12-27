@@ -74,7 +74,7 @@ enum ConversationLinkMenu {
                 return places.fileElsewhere == nil ? [[.copyPath]] : [[.open], [.copyPath]]
             }
             guard WorkspaceFileLocation.isHere(url, from: [workspace].compactMap { $0 }) else { return [[.copyPath]] }
-            let itsApp: [Item] = runs(url) ? [] : [.openInItsApp]
+            let itsApp: [Item] = runs(TranscriptFileReference.placed(url, in: workspace)) ? [] : [.openInItsApp]
             let page: [Item] = places.browserPanel != nil && WorkspaceFileLocation.webPage(url, in: workspace) != nil
                 ? [.openInBrowserPanel] : []
             return [[.open] + page + itsApp + [.revealInFinder], [.copyPath]]

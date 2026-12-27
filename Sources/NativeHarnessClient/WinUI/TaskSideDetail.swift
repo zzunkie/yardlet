@@ -43,7 +43,10 @@ protocol TaskSideDetailPane: AnyObject {
     var headerActions: [FrameworkElement] { get }
     func setPaused(_ paused: Bool)
     func close()
+    var searched: ConversationTimeline? { get }
 }
 
 extension ChildConversationPane: TaskSideDetailPane {}
-extension TaskOutputPane: TaskSideDetailPane {}
+extension TaskOutputPane: TaskSideDetailPane {
+    var searched: ConversationTimeline? { nil }
+}

@@ -77,6 +77,7 @@ struct ConversationStatusLine<Trailing: View, Actions: View, Detail: View>: View
     let accessibilityLabel: String
     let opensForReview: Bool
     let isHistoryMatch: Bool
+    let marksFailure: Bool
     let trailing: Trailing
     let actions: Actions
     let detail: Detail
@@ -89,7 +90,8 @@ struct ConversationStatusLine<Trailing: View, Actions: View, Detail: View>: View
     init(
         words: [ConversationLineWords], phase: ConversationItemPhase, hasDetail: Bool, startsOpen: Bool,
         accessibilityLabel: String, opensForReview: Bool = false,
-        isHistoryMatch: Bool = false, images: [ConversationToolImage] = [], onToggle: ((Bool) -> Void)? = nil,
+        isHistoryMatch: Bool = false, marksFailure: Bool = false,
+        images: [ConversationToolImage] = [], onToggle: ((Bool) -> Void)? = nil,
         @ViewBuilder trailing: () -> Trailing, @ViewBuilder actions: () -> Actions,
         @ViewBuilder detail: () -> Detail
     ) {
@@ -101,6 +103,7 @@ struct ConversationStatusLine<Trailing: View, Actions: View, Detail: View>: View
         self.accessibilityLabel = accessibilityLabel
         self.opensForReview = opensForReview
         self.isHistoryMatch = isHistoryMatch
+        self.marksFailure = marksFailure
         self.trailing = trailing()
         self.actions = actions()
         self.detail = detail()
@@ -120,7 +123,7 @@ struct ConversationStatusLine<Trailing: View, Actions: View, Detail: View>: View
                     }
                     .buttonStyle(.plain)
                     .parityPointer()
-                    .accessibilityLabel(words.map(\.text).joined(separator: ", "))
+                    .accessibilityLabel(ConversationLineWording.spoken(words, marksFailure: marksFailure))
                     .accessibilityValue(L10n.string(showsDetail ? "Expanded" : "Collapsed"))
                 } else {
                     labels(isOpen: false)
@@ -343,6 +346,8 @@ struct ConversationWorkLine: View, Equatable {
         }
     }
 
+    private var marksFailure: Bool { ConversationLineWording.marksFailure(item, harness: harness) }
+
     private func commandLine(_ command: ConversationCommand) -> some View {
         let output = command.output ?? ""
         let words = ConversationLineWording.command(command, phase: item.phase, harness: harness)
@@ -373,8 +378,10 @@ struct ConversationWorkLine: View, Equatable {
             words: words, phase: item.phase,
             hasDetail: !output.isEmpty || showsCommand || failedExit,
             startsOpen: startsOpen,
-            accessibilityLabel: L10n.string("Command"), isHistoryMatch: item.isHistoryMatch, onToggle: record
+            accessibilityLabel: L10n.string("Command"), isHistoryMatch: item.isHistoryMatch,
+            marksFailure: marksFailure, onToggle: record
         ) {
+            if marksFailure { Text(L10n.string("Failed")).foregroundStyle(Color.red) }
             ConversationRunningMark(isShown: item.phase == .running)
                 .centeredOnCapHeight(ofTextSize: ConversationStatusLineFont.size * interfaceScale)
             if command.isApproved { ConversationAllowedMark() }
@@ -397,7 +404,7 @@ struct ConversationWorkLine: View, Equatable {
                         .hoverCopy(L10n.string("Copy command")) { command.command }
                 }
                 if !output.isEmpty {
-                    CodexCommandOutput(text: output, isRunning: item.phase == .running,
+                    CodexCommandOutput(text: TerminalEscapes.stripped(output), isRunning: item.phase == .running,
                                        command: showsCommand ? nil : command.command)
                 }
                 if let exitCode = command.exitCode, exitCode != 0 {
@@ -440,15 +447,13 @@ struct ConversationWorkLine: View, Equatable {
             phase: item.phase, hasDetail: rows.contains(where: \.canExpand) || error != nil,
             startsOpen: startsOpen,
             accessibilityLabel: L10n.string("File change"),
-            opensForReview: true, isHistoryMatch: item.isHistoryMatch, onToggle: record
+            opensForReview: true, isHistoryMatch: item.isHistoryMatch, marksFailure: marksFailure, onToggle: record
         ) {
             if rows.count == 1, let counts = first?.lineCounts {
                 CodexLineCountsText(counts: counts)
                     .font(.system(size: 13 * interfaceScale).monospacedDigit())
             }
-            if item.phase == .failed, rows.allSatisfy({ $0.state != .rejected }) {
-                Text(L10n.string("Failed")).foregroundStyle(Color.red)
-            }
+            if marksFailure { Text(L10n.string("Failed")).foregroundStyle(Color.red) }
             if change.isApproved { ConversationAllowedMark() }
         } actions: {
             ConversationCopyDetailsButton(details: item.copyDetails)
@@ -482,7 +487,7 @@ struct ConversationWorkLine: View, Equatable {
                 || !tool.images.isEmpty || tool.loadsDetailOnOpen || tool.drawsView,
             startsOpen: startsOpen,
             accessibilityLabel: ConversationLineWording.toolAccessibilityLabel(tool),
-            opensForReview: !tool.diffs.isEmpty, isHistoryMatch: item.isHistoryMatch,
+            opensForReview: !tool.diffs.isEmpty, isHistoryMatch: item.isHistoryMatch, marksFailure: marksFailure,
             images: images, onToggle: record
         ) {
             if let connector = tool.connector {
@@ -496,7 +501,7 @@ struct ConversationWorkLine: View, Equatable {
             if item.phase == .running {
                 ProgressView().controlSize(.mini)
                     .centeredOnCapHeight(ofTextSize: ConversationStatusLineFont.size * interfaceScale)
-            } else if item.phase == .failed, !ConversationLineWording.saysFailure(tool, phase: item.phase, harness: harness) {
+            } else if marksFailure {
                 Text(L10n.string("Failed")).foregroundStyle(Color.red)
             }
             if tool.isApproved { ConversationAllowedMark() }

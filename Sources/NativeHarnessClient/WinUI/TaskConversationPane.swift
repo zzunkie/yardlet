@@ -63,6 +63,10 @@ final class TaskConversationPane {
         read()
     }
 
+    func openFind() -> Bool {
+        timeline.openFind { [weak self] in self?.composer.focus() }
+    }
+
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused

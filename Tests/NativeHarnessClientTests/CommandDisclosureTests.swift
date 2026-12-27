@@ -208,6 +208,7 @@ final class CommandDisclosureTests: XCTestCase {
             XCTAssertTrue(elements.contains(label: lint, value: collapsed), "\(elements)")
             XCTAssertFalse(elements.contains(text: "Linting 42 files"), "the live output is folded: \(elements)")
             let build = ConversationLineWording.codex(.unknown(command: "swift build"), phase: .failed).text
+                + ", " + L10n.string("Failed")
             XCTAssertTrue(elements.contains(label: build, value: expanded), "the failed command opens: \(elements)")
             XCTAssertTrue(elements.contains(text: L10n.format("Exit code %lld", Int64(1))), "\(elements)")
         }
@@ -290,10 +291,13 @@ final class CommandDisclosureTests: XCTestCase {
         host.settle(until: { live(line("Run the app", .running), in: host)?.value == collapsed })
         XCTAssertEqual(live(line("Run the app", .running), in: host)?.value, collapsed)
         let settled = Array(two.dropLast(2)) + [ran, bash(third, "c", "swift run", "Run the app", .completed, output: "ok")]
-        let summary = ConversationWorkSummary.title(for: (1...2).map {
-            ConversationItem(id: "\($0)", kind: .command(ConversationCommand(command: "\($0)", status: "")),
-                             phase: .completed, source: Self.source)
-        }, harness: .claudeCode)
+        func workSummary(lastPhase: ConversationItemPhase) -> String {
+            ConversationWorkSummary.title(for: [ConversationItemPhase.completed, lastPhase].enumerated().map {
+                ConversationItem(id: "\($0)", kind: .command(ConversationCommand(command: "\($0)", status: "")),
+                                 phase: $1, source: Self.source)
+            }, harness: .claudeCode)
+        }
+        let summary = workSummary(lastPhase: .completed)
         host.hosting.rootView = view(settled)
         host.settle(until: { value(of: summary, in: host) == collapsed })
         XCTAssertEqual(value(of: summary, in: host), collapsed, "\(host.accessibilityElements())")
@@ -313,10 +317,11 @@ final class CommandDisclosureTests: XCTestCase {
         host.hosting.rootView = view(Array(two.dropLast(2)) + [
             ran, bash(third, "c", "swift run", "Run the app", .failed, output: "Segmentation fault")
         ])
+        let failed = workSummary(lastPhase: .failed)
         host.settle(until: {
-            value(of: summary, in: host) == expanded && value(of: line("Run the app", .failed), in: host) == expanded
+            value(of: failed, in: host) == expanded && value(of: line("Run the app", .failed), in: host) == expanded
         })
-        XCTAssertEqual(value(of: summary, in: host), expanded, "\(host.accessibilityElements())")
+        XCTAssertEqual(value(of: failed, in: host), expanded, "\(host.accessibilityElements())")
         XCTAssertEqual(value(of: line("Run the app", .failed), in: host), expanded)
         XCTAssertTrue(host.accessibilityElements().contains(text: "Segmentation fault"))
     }

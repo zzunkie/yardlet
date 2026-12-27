@@ -31,7 +31,7 @@ enum ClaudeLocalCommand: Equatable {
 
     static func failedCompaction(reason: String, id: String?) -> HarnessContextCompaction {
         let prefix = "Error during compaction:"
-        let trimmed = strippingEscapeSequences(reason).trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = TerminalEscapes.stripped(reason).trimmingCharacters(in: .whitespacesAndNewlines)
         let message = trimmed.hasPrefix(prefix)
             ? String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines) : trimmed
         return HarnessContextCompaction(phase: .failed, message: message.isEmpty ? nil : message, providerID: id)
@@ -58,7 +58,7 @@ enum ClaudeLocalCommand: Equatable {
         }
         let printed = (parts["local-command-stdout"] ?? []) + (parts["local-command-stderr"] ?? [])
         guard !printed.isEmpty, parts["command-message"] == nil, parts["command-args"] == nil else { return nil }
-        let output = printed.map { strippingEscapeSequences($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let output = printed.map { TerminalEscapes.stripped($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.joined(separator: "\n")
         return .output(output)
     }
@@ -66,14 +66,4 @@ enum ClaudeLocalCommand: Equatable {
     private static let tagPattern = try! NSRegularExpression(
         pattern: #"<(command-name|command-message|command-args|local-command-stdout|local-command-stderr)>([\s\S]*?)</\1>"#
     )
-
-    private static let escapeSequencePattern = try! NSRegularExpression(
-        pattern: #"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])"#
-    )
-
-    private static func strippingEscapeSequences(_ text: String) -> String {
-        guard text.contains("\u{1B}") else { return text }
-        return escapeSequencePattern.stringByReplacingMatches(
-            in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: "")
-    }
 }

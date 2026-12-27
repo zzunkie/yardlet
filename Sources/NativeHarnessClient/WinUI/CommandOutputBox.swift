@@ -16,11 +16,11 @@ final class CommandOutputBox {
 
     init(_ item: ConversationItem) { self.item = item }
 
-    var details: String? { item.copyDetails }
+    var details: String? { item.copyDetails.map(TerminalEscapes.stripped) }
 
     private var output: String {
         guard case let .command(command) = item.kind else { return "" }
-        return command.output ?? ""
+        return TerminalEscapes.stripped(command.output ?? "")
     }
 
     func show(_ item: ConversationItem) {

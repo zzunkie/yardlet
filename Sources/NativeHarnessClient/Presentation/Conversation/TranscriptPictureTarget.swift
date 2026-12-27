@@ -11,7 +11,10 @@ enum TranscriptPictureTarget: Equatable {
     init(_ source: String, workspace: URL?) {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.lowercased().hasPrefix("data:") {
-            guard trimmed.lowercased().hasPrefix("data:image/"), let url = URL(string: trimmed) else { self = .none; return }
+            let isDrawing = trimmed.lowercased().hasPrefix("data:image/svg+xml")
+            guard trimmed.lowercased().hasPrefix("data:image/"),
+                  let url = isDrawing ? Self.linkURL(trimmed.replacingOccurrences(of: "#", with: "%23")) : URL(string: trimmed)
+            else { self = .none; return }
             self = .image(url)
             return
         }

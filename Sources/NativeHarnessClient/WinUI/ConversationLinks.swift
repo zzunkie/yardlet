@@ -73,7 +73,9 @@ struct ConversationLinks {
     func target(_ url: URL) -> URL? {
         switch ConversationLinkKind(url) {
         case .task: openTask == nil ? nil : url
-        case .file: openFile != nil && (filesAreOnHost ? RemoteFileReference.location(url) != nil : url.isFileURL) ? url : nil
+        case .file where openFile == nil: nil
+        case .file where filesAreOnHost: RemoteFileReference.location(url) == nil ? nil : url
+        case .file: url.isFileURL ? TranscriptFileReference.placed(url, in: workspace) : nil
         case .web: ConversationLinkPolicy.externalURL(url)
         case .other: opensOnlyPages ? nil : ConversationLinkPolicy.externalURL(url)
         case .place: nil

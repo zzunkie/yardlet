@@ -38,11 +38,14 @@ enum ConversationWorkSummary {
     static func title(
         for items: [ConversationItem], harness: HarnessKind, localize: Localize = { L10n.string($0) }
     ) -> String {
-        switch harness {
+        let title = switch harness {
         case .codex: codexTitle(items, localize: localize)
         case .claudeCode: claudeTitle(items, localize: localize)
         default: plainTitle(items, localize: localize)
         }
+        let failed = items.count { $0.phase == .failed && category(of: $0) != nil }
+        guard failed > 0, !title.isEmpty else { return title }
+        return title + ", " + String(format: localize("%lld failed"), Int64(failed))
     }
 
     static func codexActiveLine(_ items: [ConversationItem], localize: Localize) -> ConversationLineWords? {

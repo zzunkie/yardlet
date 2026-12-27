@@ -18,6 +18,18 @@ extension WorkspaceFileLocation {
         names(aFileHere: rules.path(of: file), from: folders, rules: rules)
     }
 
+    static func onDrive(_ path: String, from workspace: URL?) -> String {
+#if os(Windows)
+        guard let match = path.wholeMatch(of: /\/([A-Za-z])(\/.*)/), let letter = match.1.uppercased().utf8.first else { return path }
+        if let own = workspace.flatMap({ DiskLook.root(of: PathRules.current.path(of: $0)) }), !own.hasPrefix("//"),
+           DiskLook.isQuick(own + path), FileManager.default.fileExists(atPath: own + path) { return own + path }
+        let bit = DWORD(letter - UInt8(ascii: "A"))
+        return GetLogicalDrives() & (1 << bit) == 0 ? path : "\(match.1.uppercased()):\(match.2)"
+#else
+        return path
+#endif
+    }
+
     static func canLookQuickly(at path: String, from workspace: URL?) -> Bool {
         let rules = PathRules.current, isWhole = rules.isAbsolute(path) || rules.isNetworkOrDevice(path)
         return mayLook(at: path, from: workspace) && DiskLook.isQuick(isWhole ? path : workspace.map(rules.path) ?? path)

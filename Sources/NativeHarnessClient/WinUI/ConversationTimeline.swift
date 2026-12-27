@@ -182,11 +182,11 @@ final class ConversationTimeline {
         }
     }
 
-    func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {
+    func openFind(returnFocus: (@MainActor () -> Void)? = nil) -> Bool {
         guard conversationID != nil else { return false }
         let words = selection.words
-        find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) {
-            returnFocus()
+        find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) { [weak self] in
+            if let returnFocus { returnFocus() } else { self?.holdKeyboard() }
             return true
         }
         if let presentation = rows?.presentation ?? shown?.presentation {
@@ -194,6 +194,8 @@ final class ConversationTimeline {
         }
         return true
     }
+
+    var isSearchable: Bool { conversationID != nil }
 
     func findNext(backward: Bool) -> Bool {
         guard find.isPresented else { return false }

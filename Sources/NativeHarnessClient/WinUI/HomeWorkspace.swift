@@ -130,7 +130,7 @@ final class HomeWorkspace {
                                     root: { [weak self] in self?.view })
         let screen = BesideConversation(conversation: beside, agents: agents, log: log)
         self.beside = screen
-        return SidePanelTaskPane(model: model, splits: window.splits, conversation: beside, screen: screen.view,
+        return SidePanelTaskPane(model: model, splits: window.splits, beside: screen,
                                  openTask: window.openTask)
     }
 

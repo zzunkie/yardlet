@@ -21,13 +21,15 @@ enum ConversationWorkLines {
 
     static func statusLine(words: [ConversationLineWords], phase: ConversationItemPhase, name: String,
                            size: Double = ConversationStyle.statusLineSize,
-                           startsOpen: Bool, trailing: [UIElement] = [], actions: [UIElement] = [],
+                           startsOpen: Bool, marksFailure: Bool = false,
+                           trailing: [UIElement] = [], actions: [UIElement] = [],
                            pictures: [ConversationPicture] = [],
                            detail: (@MainActor () -> UIElement)?, made: ConversationWorkFold.MadeToggle? = nil,
                            onToggle: (@MainActor (Bool) -> Void)? = nil) -> UIElement {
         let lines = words.isEmpty ? [ConversationLineWords(verb: name)] : words
         let isOpen = startsOpen && detail != nil
         let caret = detail.map { _ in ConversationStyle.caret(isOpen: isOpen) }
+        let trailing = marksFailure ? [failed()] + trailing : trailing
         let (labels, subjects) = labels(lines, phase: phase, size: size, trailing: trailing, caret: caret)
         let header = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
@@ -38,7 +40,7 @@ enum ConversationWorkLines {
         let panel = StackPanel()
         panel.spacing = 4
         panel.children.append(header)
-        let accessibleName = lines.map(\.text).joined(separator: ", ")
+        let accessibleName = ConversationLineWording.spoken(lines, marksFailure: marksFailure)
         let thumbnails = ConversationImages.thumbnails(pictures)
         if let detail {
             let detailPanel = StackPanel()
@@ -296,6 +298,7 @@ enum ConversationWorkLines {
             }
         }
         return statusLine(words: words, phase: item.phase, name: L10n.string("Command"), startsOpen: startsOpen,
+                          marksFailure: ConversationLineWording.marksFailure(item, harness: context.harness),
                           trailing: trailing, actions: actions, detail: detail, made: context.made, onToggle: record)
     }
 
@@ -306,7 +309,6 @@ enum ConversationWorkLines {
         let error = change.errorMessage.flatMap { $0.isEmpty ? nil : $0 }
         var trailing: [UIElement] = []
         if rows.count == 1, let counts = rows[0].lineCounts { trailing.append(FileChangeView.counts(counts, size: 13)) }
-        if item.phase == .failed, rows.allSatisfy({ $0.state != .rejected }) { trailing.append(failed()) }
         if change.isApproved { trailing.append(allowedMark()) }
         let shown = rows.filter(\.canExpand)
         var detail: (@MainActor () -> UIElement)?
@@ -327,6 +329,7 @@ enum ConversationWorkLines {
                           phase: item.phase,
                           name: shown.isEmpty ? L10n.string("File change") : L10n.format("Toggle diff for %@", names),
                           startsOpen: startsOpen,
+                          marksFailure: ConversationLineWording.marksFailure(item, harness: context.harness),
                           trailing: trailing, actions: actions, detail: detail, made: context.made, onToggle: record)
     }
 
@@ -341,11 +344,7 @@ enum ConversationWorkLines {
             trailing.append(ConnectorIcon.element(connector.connector, presetID: connector.presetID, sources: connector.icons, size: 16))
         }
         if let counts = tool.lineCounts { trailing.append(FileChangeView.counts(counts, size: 13)) }
-        if item.phase == .running {
-            trailing.append(ConversationStyle.spinner())
-        } else if item.phase == .failed, !ConversationLineWording.saysFailure(tool, phase: item.phase, harness: context.harness) {
-            trailing.append(failed())
-        }
+        if item.phase == .running { trailing.append(ConversationStyle.spinner()) }
         if tool.isApproved { trailing.append(allowedMark()) }
         let loadDetail = tool.loadsDetailOnOpen ? context.loadDetail : nil
         let isLoading = loadDetail != nil && tool.output == nil && tool.diff == nil && tool.diffs.isEmpty
@@ -399,7 +398,9 @@ enum ConversationWorkLines {
         }
         if tool.drawsView { detail = viewDetail(item, tool, context: context, otherwise: detail) }
         return statusLine(words: words, phase: item.phase, name: ConversationLineWording.toolAccessibilityLabel(tool),
-                          startsOpen: startsOpen, trailing: trailing, actions: actions, pictures: pictures,
+                          startsOpen: startsOpen,
+                          marksFailure: ConversationLineWording.marksFailure(item, harness: context.harness),
+                          trailing: trailing, actions: actions, pictures: pictures,
                           detail: detail, made: context.made) { open in
             record(open)
             if open { loadDetail?(item.id) }
@@ -425,7 +426,7 @@ enum ConversationWorkLines {
 
     static func outputBox(_ text: String) -> UIElement {
         let pieces = OutputPieces()
-        pieces.show(text)
+        pieces.show(TerminalEscapes.stripped(text))
         let scroller = pieces.makeView()
         scroller.maxHeight = outputHeight
         return outputFrame(scroller)
@@ -456,7 +457,7 @@ enum ConversationWorkLines {
     }
 
     static func errorText(_ text: String) -> TextBlock {
-        let block = ConversationStyle.text(text, size: ConversationStyle.captionSize)
+        let block = ConversationStyle.text(TerminalEscapes.stripped(text), size: ConversationStyle.captionSize)
         block.foreground = ConversationStyle.red.solid.brush
         return block
     }
@@ -486,7 +487,7 @@ enum ConversationWorkLines {
     }
 
     static func copyDetails(_ details: String?) -> [UIElement] {
-        details.map { details in copyDetails { details } } ?? []
+        details.map { details in copyDetails { TerminalEscapes.stripped(details) } } ?? []
     }
 
     private static func copyDetails(_ details: @escaping @MainActor () -> String?) -> [UIElement] {

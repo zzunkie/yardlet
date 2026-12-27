@@ -51,14 +51,22 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
                 continue
             }
             if let file = run.link.flatMap({ Self.fileOnADrive($0) }) {
-                result[run.range].link = file
+                result[run.range].link = TranscriptFileReference.placed(file, in: directory)
+                continue
+            }
+            if let file = run.link.flatMap({ TranscriptFileReference.named($0, in: directory) }) {
+                result[run.range].link = URL(string: file.relativeString, relativeTo: directory)?.absoluteURL
+                continue
+            }
+            if PathRules.current.isWindows, let link = run.link, link.isFileURL {
+                result[run.range].link = TranscriptFileReference.placed(link, in: directory)
                 continue
             }
             guard let link = run.link, link.scheme == nil, !link.relativeString.hasPrefix("#") else { continue }
             let base = link.relativeString.hasPrefix("~/") ? FileManager.default.homeDirectoryForCurrentUser : directory
             let relative = link.relativeString.hasPrefix("~/") ? String(link.relativeString.dropFirst(2)) : link.relativeString
             guard let resolved = URL(string: relative, relativeTo: base)?.absoluteURL else { continue }
-            result[run.range].link = resolved
+            result[run.range].link = PathRules.current.isWindows ? TranscriptFileReference.placed(resolved, in: directory) : resolved
         }
         return result
     }
@@ -154,7 +162,8 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
 
         private static func url(_ destination: String) -> URL? {
             let escaped = destination.replacingOccurrences(of: "%(?![0-9A-Fa-f]{2})", with: "%25", options: .regularExpression)
-            return escaped.addingPercentEncoding(withAllowedCharacters: linkCharacters).flatMap { URL(string: $0) }
+            guard let written = escaped.addingPercentEncoding(withAllowedCharacters: linkCharacters) else { return nil }
+            return URL(string: written) ?? (TranscriptFileReference.namesAFile(destination) ? URL(string: "./" + written) : nil)
         }
 
         private static let linkCharacters = CharacterSet(
@@ -183,20 +192,81 @@ enum TranscriptFileReference {
         return (path, match.2 ?? match.4, match.3 ?? match.5)
     }
 
+    static func split(_ path: String) -> (path: String, line: Int, column: Int?)? {
+        guard let match = path.wholeMatch(of: /(.*?[^:\/\\]):([0-9]+)(?::([0-9]+))?/), let line = Int(match.2) else { return nil }
+        return (String(match.1), line, match.3.flatMap { Int($0) })
+    }
+
+    static func namesAFile(_ destination: String) -> Bool {
+        guard let name = split(destination)?.path, !name.contains(where: { "/\\:".contains($0) }) else { return false }
+        let kind = URL(filePath: name).pathExtension.lowercased()
+        return codeKinds.contains(kind) || SessionRailContent.documentExtensions.contains(kind)
+    }
+
+    static func named(_ link: URL, in workspace: URL?) -> URL? {
+        guard let scheme = link.scheme, scheme.count > 1, !link.absoluteString.contains("/"),
+              let written = link.absoluteString.removingPercentEncoding,
+              let (name, line, column) = split(written), !name.contains(where: { "/\\:".contains($0) }),
+              namesAFile(written) || workspace.map({ holdsFile(name, in: $0) }) == true else { return nil }
+        var file = URLComponents()
+        file.path = "./" + name
+        file.fragment = fragment(line, column)
+        return file.url
+    }
+
+    private static func holdsFile(_ name: String, in workspace: URL) -> Bool {
+        guard WorkspaceFileLocation.canLookQuickly(at: name, from: workspace) else { return false }
+        let file = WorkspaceFileLocation.url(for: name, in: workspace)
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: file.path(percentEncoded: false), isDirectory: &isDirectory)
+            && !isDirectory.boolValue
+    }
+
+    static func placed(_ file: URL, in workspace: URL?) -> URL {
+        guard file.isFileURL, var place = URLComponents(url: file, resolvingAgainstBaseURL: true) else { return file }
+        let rules = PathRules.current
+        var isMoved = false
+        if let (path, line, column) = split(place.path),
+           rules.isWindows || !FileManager.default.fileExists(atPath: place.path) {
+            place.path = path
+            place.fragment = place.fragment ?? fragment(line, column)
+            isMoved = true
+        }
+        let onDrive = WorkspaceFileLocation.onDrive(place.path, from: workspace)
+        if ["", "localhost"].contains(place.host ?? ""), onDrive != place.path {
+            place.path = "/" + onDrive
+            isMoved = true
+        }
+        return isMoved ? place.url ?? file : file
+    }
+
+    private static func fragment(_ line: Int, _ column: Int?) -> String {
+        "L\(line)" + (column.map { "C\($0)" } ?? "")
+    }
+
+    private static let codeKinds: Set<String> = [
+        "bash", "bat", "c", "cc", "cfg", "cmd", "conf", "cpp", "cs", "css", "cxx", "dart", "diff", "ex", "exs", "go", "gradle",
+        "graphql", "h", "hh", "hpp", "ini", "ipynb", "java", "js", "json", "jsonl", "jsx", "kt", "kts", "less", "lock", "log", "lua",
+        "m", "mdx", "mjs", "mm", "patch", "php", "plist", "proto", "ps1", "py", "pyi", "r", "rb", "rs", "rst", "sass", "scala",
+        "scss", "sh", "sql", "strings", "svelte", "swift", "toml", "ts", "tsx", "vue", "xaml", "xml", "yaml", "yml", "zig", "zsh"
+    ]
+
     static func waiting(in text: AttributedString, workspace: URL) -> [String] {
         text.runs.compactMap { run in
             guard run.link == nil, run.inlinePresentationIntent?.contains(.code) == true else { return nil }
             let code = String(text[run.range].characters)
-            guard let (path, _, _) = path(in: code), WorkspaceFileLocation.mayLook(at: path, from: workspace),
+            guard let path = path(in: code).map({ WorkspaceFileLocation.onDrive($0.path, from: workspace) }),
+                  WorkspaceFileLocation.mayLook(at: path, from: workspace),
                   !WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
             return code
         }
     }
 
     static func url(for code: String, in workspace: URL, waiting: Bool = false) -> URL? {
-        guard let (path, line, column) = path(in: code),
-              waiting ? WorkspaceFileLocation.mayLook(at: path, from: workspace)
-                  : WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
+        guard let (written, line, column) = path(in: code) else { return nil }
+        let path = WorkspaceFileLocation.onDrive(written, from: workspace)
+        guard waiting ? WorkspaceFileLocation.mayLook(at: path, from: workspace)
+            : WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
         let file = path.hasPrefix("~/")
             ? FileManager.default.homeDirectoryForCurrentUser.appending(path: String(path.dropFirst(2)))
             : WorkspaceFileLocation.url(for: path, in: workspace)

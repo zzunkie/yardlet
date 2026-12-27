@@ -58,6 +58,7 @@ final class ChildConversationPane {
     }
 
     var headerActions: [FrameworkElement] { [stopButton, refreshButton] }
+    var searched: ConversationTimeline? { hasShown ? timeline : nil }
 
     func close() {
         generation += 1

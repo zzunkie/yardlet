@@ -111,11 +111,12 @@ enum MarkdownView {
 
         @MainActor
         func mark(_ block: TextBlock, _ text: String, byLine: Bool = false, links placed: [ConversationLinks.Placed] = [],
-                  actions: [TextMenu.Action] = [], code: String? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
+                  actions: [TextMenu.Action] = [], code: String? = nil, showRest: (@MainActor () -> Void)? = nil,
+                  here: (@MainActor (Bool) -> Void)? = nil) {
             if let texts {
                 let marker = code == nil || self.marker.isEmpty ? self.marker : self.marker + "\n"
                 texts.add(block, at: .block(path), showing: text, byLine: byLine, links: placed, actions: actions,
-                          part: .init(marker: marker, whole: code, isShown: isShown), unfold: unfold, here: here)
+                          part: .init(marker: marker, whole: code, isShown: isShown, showRest: showRest), unfold: unfold, here: here)
             } else if !placed.isEmpty {
                 TextMenu.offer(on: block, links: placed)
             }
@@ -359,8 +360,24 @@ enum MarkdownView {
         let window = TranscriptCodeWindow(code)
         let body = wrapped(window.text, language: language)
         let menu = [TextMenu.Action(title: L10n.string("Copy code")) { _ in ConversationStyle.copy(code) }]
-        place.mark(body, window.text, byLine: true, actions: menu, code: window.text, here: findIsHere)
         let holder = Border()
+        let rest = StackPanel()
+        var unread = place
+        unread.texts = nil
+        let unfold: @MainActor () -> Void = { [weak texts = place.texts, unread] in
+            let whole = wrapped(code, language: language)
+            var place = unread
+            place.texts = texts
+            place.mark(whole, code, byLine: true, actions: menu, code: code, here: findIsHere)
+            holder.child = whole
+        }
+        let showRest: @MainActor () -> Void = {
+            guard rest.visibility == .visible else { return }
+            rest.visibility = .collapsed
+            unfold()
+        }
+        place.mark(body, window.text, byLine: true, actions: menu, code: window.text,
+                   showRest: window.isTruncated ? showRest : nil, here: findIsHere)
         holder.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
         holder.child = body
 
@@ -374,13 +391,12 @@ enum MarkdownView {
             more.fontSize = ConversationStyle.captionSize
             more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
             more.click.addHandler { sender, _ in
-                let whole = wrapped(code, language: language)
-                place.mark(whole, window.text, byLine: true, actions: menu, code: code, here: findIsHere)
-                holder.child = whole
-                (sender as? HyperlinkButton)?.visibility = .collapsed
+                ((sender as? FrameworkElement)?.parent as? StackPanel)?.visibility = .collapsed
+                unfold()
             }
-            stack.children.append(rule())
-            stack.children.append(more)
+            rest.children.append(rule())
+            rest.children.append(more)
+            stack.children.append(rest)
         }
         let frame = Border()
         frame.background = WindowsTheme.subtleFill.brush

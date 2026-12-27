@@ -146,6 +146,14 @@ enum ConversationImages {
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
         bitmap.autoPlay = false
+        guard !DrawingPictures.isDrawing(data) else {
+            Task {
+                guard let drawn = await DrawingPictures.picture(of: data)?.png else { return }
+                PackagedImage.decode(bitmap, ImagePixelSize(head: drawn), toCover: width, by: height)
+                await PackagedImage.read(drawn, into: bitmap)
+            }
+            return bitmap
+        }
         PackagedImage.decode(bitmap, ImagePixelSize(head: data), toCover: width, by: height)
         Task { await PackagedImage.read(data, into: bitmap) }
         return bitmap
@@ -159,7 +167,8 @@ enum ConversationImages {
                 let size = await AnswerPictureReading.size(ofFile: file)
                 if let size, size.height > Int(height) { bitmap.decodePixelHeight = height }
                 await PackagedImage.read(file, into: bitmap)
-            } else if let data = picture.inlineData {
+            } else if let own = picture.inlineData {
+                let data = await DrawingPictures.picture(of: own)?.png ?? own
                 if let size = ImagePixelSize(head: data), size.height > Int(height) { bitmap.decodePixelHeight = height }
                 await PackagedImage.read(data, into: bitmap)
             }

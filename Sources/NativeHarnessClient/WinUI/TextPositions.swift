@@ -7,16 +7,20 @@ struct TextPositions {
     let length: Int
     private let start: TextPointer
     private let runs: [(run: Run, first: Int, length: Int)]
+    private let runsLeftward: Bool
 
     init?(_ block: TextBlock) {
         guard let start = block.contentStart, let inlines = block.inlines else { return nil }
         var runs: [(run: Run, first: Int, length: Int)] = []
         var length = 0
+        var runsLeftward = false
         func add(_ inline: Inline?) {
             if let run = inline as? Run {
-                let count = run.text.utf16.count
+                let text = run.text
+                let count = text.utf16.count
                 guard count > 0 else { return }
                 runs.append((run, length, count))
+                if !runsLeftward { runsLeftward = Self.runsLeftward(text) }
                 length += count
             } else if let span = inline as? Span {
                 for inside in span.inlines { add(inside) }
@@ -25,6 +29,7 @@ struct TextPositions {
         for inline in inlines { add(inline) }
         self.start = start
         self.runs = runs
+        self.runsLeftward = runsLeftward
         self.length = length
     }
 
@@ -35,12 +40,39 @@ struct TextPositions {
         return runs[count - 1].first + min(Int(offset - begin), runs[count - 1].length)
     }
 
+    nonisolated static func runsLeftward(_ text: String) -> Bool {
+        text.utf16.contains { unit in
+            switch unit {
+            case 0x0590...0x08FF, 0x200F, 0x202B, 0x202E, 0x2067, 0xD802...0xD803, 0xD83A...0xD83B, 0xFB1D...0xFDFF, 0xFE70...0xFEFE:
+                true
+            default: false
+            }
+        }
+    }
+
+    nonisolated static func nearest(to x: Float, among carets: [(index: Int, x: Float)]) -> Int? {
+        carets.min { abs($0.x - x) < abs($1.x - x) }?.index
+    }
+
     func index(at point: WindowsFoundation.Point) -> Int {
+        if runsLeftward { return indexOnLine(at: point) }
         let past = Self.count(of: 0..<length) { isPast($0, point) }
         guard past > 0, let under = edge(past - 1, .forward) else { return 0 }
         guard let next = edge(past, past < length ? .forward : .backward), next.height > 0, abs(next.y - under.y) < 1
         else { return past }
         return point.x > (under.x + next.x) / 2 ? past : past - 1
+    }
+
+    private func indexOnLine(at point: WindowsFoundation.Point) -> Int {
+        let first = Self.count(of: 0..<length) { edge($0, .forward).map { $0.y + $0.height <= point.y } ?? false }
+        let end = first + Self.count(of: first..<length) { edge($0, .forward).map { $0.y <= point.y } ?? false }
+        guard first < end else { return first }
+        let carets = (first..<end).flatMap { index in
+            [(index, edge(index, .forward)), (index + 1, edge(index + 1, .backward))].compactMap { index, edge in
+                edge.map { (index: index, x: $0.x) }
+            }
+        }
+        return Self.nearest(to: point.x, among: carets) ?? first
     }
 
     private func isPast(_ index: Int, _ point: WindowsFoundation.Point) -> Bool {

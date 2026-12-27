@@ -395,9 +395,31 @@ final class TaskSidePanel {
         return { [weak self] in self?.closeTabs([id]) }
     }
 
-    func openFind() -> Bool { filesPane?.openFind() ?? false }
+    func openFind() -> Bool {
+        if let filesPane { return filesPane.openFind() }
+        guard frame.isSearched else { return false }
+        let isOpen = switch content {
+        case let .sideChat(pane): pane.beside.openFind()
+        case let .task(pane): pane.beside.openFind()
+        case let .detail(pane): pane.searched?.openFind() ?? false
+        default: false
+        }
+        return isOpen || frame.hidesConversation
+    }
 
-    func findNext(backward: Bool) -> Bool { filesPane?.findNext(backward: backward) ?? false }
+    func findNext(backward: Bool) -> Bool {
+        if let filesPane { return filesPane.findNext(backward: backward) }
+        guard frame.isSearched else { return false }
+        let searched: ConversationTimeline? = switch content {
+        case let .sideChat(pane): pane.beside.searched
+        case let .task(pane): pane.beside.searched
+        case let .detail(pane): pane.searched
+        default: nil
+        }
+        guard let searched, searched.isSearchable else { return frame.hidesConversation }
+        _ = searched.findNext(backward: backward)
+        return true
+    }
 
     func openHostChanges(_ path: String) {
         guard case let .remote(taskID) = target, let host, state.offered.contains(.review) else { return WindowsBeep.refuse() }

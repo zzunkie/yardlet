@@ -28,7 +28,8 @@ final class SidePanelFrame {
     private static let shadeFill = ThemeColor(light: .ink(0.12), dark: .ink(0.32))
 
     var isShown: Bool { slot.visibility == .visible }
-    private var hidesConversation: Bool { placement?.hidesConversation == true && slot.child != nil }
+    var isSearched: Bool { hasKeyboard || hidesConversation }
+    var hidesConversation: Bool { placement?.hidesConversation == true && slot.child != nil }
 
     init(beside element: FrameworkElement) {
         self.element = element
