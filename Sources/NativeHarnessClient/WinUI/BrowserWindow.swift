@@ -97,6 +97,7 @@ final class BrowserWindow {
 
     func show() {
         QABackground.open(window)
+        WindowsForeground.bring(window.appWindow.id.value)
     }
 
     func dock() {

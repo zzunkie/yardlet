@@ -40,4 +40,13 @@ final class WindowsTrayMarkTests: XCTestCase {
         XCTAssertNil(WindowsTrayMark.coverage(bgra: pixels, side: 32, target: 16))
         XCTAssertNil(WindowsTrayMark.coverage(bgra: [], side: 32, target: 16))
     }
+
+    func testTheMarkTakesTheTextColorOfAContrastTheme() {
+        let yellow = ThemeTone(red: 1, green: 1, blue: 0)
+        let contrast = WindowsContrastColors(window: .black, text: yellow, disabledText: .white, link: .white,
+                                             highlight: .white, highlightText: .black)
+        XCTAssertEqual(WindowsTrayMark.Look.ink(contrast: contrast, taskbarIsLight: true), yellow)
+        XCTAssertEqual(WindowsTrayMark.Look.ink(contrast: nil, taskbarIsLight: true), .black)
+        XCTAssertEqual(WindowsTrayMark.Look.ink(contrast: nil, taskbarIsLight: false), .white)
+    }
 }

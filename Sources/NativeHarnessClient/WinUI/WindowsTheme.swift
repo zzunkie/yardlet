@@ -251,6 +251,23 @@ enum WindowsTheme {
 
     private static func requestPreference() {
         for requested in requestedRoots { requested.root.map(request) }
+        for open in openDialogs { open.dialog.map(request) }
+    }
+
+    private static var openDialogs: [OpenDialog] = []
+
+    fileprivate static func follow(dialog: ContentDialog) {
+        let open = OpenDialog()
+        dialog.opened.addHandler { sender, _ in
+            guard let sender else { return }
+            open.dialog = sender
+            openDialogs.append(open)
+            request(sender)
+        }
+        dialog.closed.addHandler { _, _ in
+            open.dialog = nil
+            openDialogs.removeAll { $0 === open }
+        }
     }
 
     static var requested: ElementTheme {
@@ -290,6 +307,7 @@ extension ContentDialog {
     func place(over root: XamlRoot?) {
         xamlRoot = root
         requestedTheme = WindowsTheme.requested
+        WindowsTheme.follow(dialog: self)
     }
 
     static func width(_ width: Double, over root: XamlRoot?) -> Double {
@@ -306,6 +324,11 @@ private struct ColorFollower {
 @MainActor
 private final class RequestedRoot {
     weak var root: FrameworkElement?
+}
+
+@MainActor
+private final class OpenDialog {
+    var dialog: ContentDialog?
 }
 
 @MainActor

@@ -86,6 +86,19 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(DesktopSidebarWidth.fitting(900, windowWidth: 4000), 520)
     }
 
+    func testTheHoverCardStaysInsideANarrowWindow() {
+        func check(_ rowEnd: Double, in window: Double, left: Double, width: Double, line: UInt = #line) {
+            let place = SidebarHoverCard.place(besideRowEndingAt: rowEnd, windowWidth: window)
+            XCTAssertEqual(place.left, left, line: line)
+            XCTAssertEqual(place.width, width, line: line)
+        }
+        check(232, in: 1_200, left: 236, width: 340)
+        check(439, in: 760, left: 443, width: 309)
+        check(240, in: 507, left: 244, width: 255)
+        check(240, in: 380, left: 152, width: 220)
+        check(240, in: 0, left: 244, width: 340)
+    }
+
     func testAHostSaysUnderItsNameWhyItIsNotConnected() {
         func note(_ connection: DesktopHostConnectionState, autoConnect: Bool = true) -> String? {
             MultiHostSidebarProjection.Section(

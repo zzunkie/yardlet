@@ -712,11 +712,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   taskbar's notification area (`Platform/Windows/WindowsTrayIcon.swift`): `Shell_NotifyIconW` on a hidden window of
   its own (class `YardletTrayWindow`), with the tooltip Yardlet and the Mac menu bar's mark: the light parts of the
   executable's icon, else of `Yardlet.ico` beside it, cut from the dark tile to fill the slot less an eighteenth,
-  in white on a dark taskbar and black on a light one (`SystemUsesLightTheme`), drawn again when that changes
-  (`WM_SETTINGCHANGE` with `ImmersiveColorSet`) or Explorer starts again (`Platform/Windows/WindowsTrayMark.swift`);
-  the whole icon where no mark can be cut out. It is drawn at the taskbar's small icon size for the system scale, read
-  with the thread per-monitor aware for that call, since the app's own thread reads 96 and a 16-pixel icon would be
-  stretched at 150%. A click brings the main window forward as it was left, and marks its task read if it finished while
+  in white on a dark taskbar and black on a light one (`SystemUsesLightTheme`), or in the text color of a contrast
+  theme (`Platform/Windows/WindowsTrayMark.swift`); the whole icon where no mark can be cut out. It is drawn at the
+  small icon size for the scale of the taskbar's monitor, and again when the colors or that scale change or Explorer
+  starts again. A click brings the main window forward as it was left, and marks its task read if it finished while
   hidden; a right click opens a Win32 menu built from the same projection
   as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
   usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. Where the
