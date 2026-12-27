@@ -126,7 +126,7 @@ new task always has somewhere to start). Listed in sidebar order. No folder path
 | `indicator` | the sidebar row's mark, absent when none: `awaitingApproval` (green dot), `needsInput` (orange dot), `failed` (red warning), `usageLimit` (gauge), `running` (gray dot), `unread` (blue dot) |
 | `pendingRequest` | `approval` or `input` while `waiting` |
 | `unread` | the task holds an unread result |
-| `running` | a turn (or a Claude bash command) is running, waiting on a request included: `stopTurn` applies. `attention` `waiting` always comes with `running: true` |
+| `running` | a turn (or a Claude bash command, or a subagent it started with `run_agent`) is running, waiting on a request included: `stopTurn` applies. `attention` `waiting` always comes with `running: true` |
 | `pinned` | listed under Pinned in the sidebar |
 | `lastActivityAt` | last activity |
 | `parentTaskId` | the task the Mac's sidebar draws it under, absent when the sidebar lists it at the top of its list. That is the task it was started from (fork, subagent, a task an agent started) or the person moved it under, past archived tasks the nearest one the same list shows, and past the sidebar's second level the task its own parent sits under. A task whose parent is in another project or Chats, is pinned apart (Pinned is a list of its own), is in a split view or is not in Yardlet has none. A phone nests by it alone, with no rule of its own |
@@ -319,10 +319,12 @@ Clears the task's unread result (idempotent). Errors: `notFound`.
   diffs. Absent when the Mac has nothing to say.
 - `announces: false` on a change to `unread` from `active` or `waiting` that the Mac does not announce itself: a
   turn the person did not ask for, one a queued message follows, or one that leaves a background agent running.
-  Absent otherwise, and from a Mac that does not say.
+  Also on a task that still waits after its newest request was answered, when `requestId` names an earlier one that
+  was told before. Absent otherwise, and from a Mac that does not say.
 - The phone makes its own notifications from these; the Mac uses no push service. Suggested: notify
   on `waiting` (approval or question) and on `active` → `unread` (finished; `indicator` `failed` when
-  it failed) unless `announces` is false, and take a notification back once its task stops waiting.
+  it failed), each unless `announces` is false, and take a notification back once its task stops waiting or its
+  request was answered (`waiting` again with `announces: false`).
 
 ### 5.3 Conversation events
 
@@ -3086,10 +3088,10 @@ Phones and older clients may ignore the flags and the event.
 ## 16. Push notifications
 
 The Mac pushes to a device that registered (§15.6) and **has no open v2 connection**, for these
-`attention` changes (§5.2): a task starts waiting or waits on a newer request (urgent); a task becomes
-unread after `active` or `waiting` (finished or failed; urgent), unless the change says `announces: false`; a task
-stops waiting without becoming unread, or becomes unread with `announces: false` (withdraw a notification; not
-urgent).
+`attention` changes (§5.2): a task starts waiting or waits on a newer request (urgent; not one that was
+told before, with `announces: false`); a task becomes unread after `active` or `waiting` (finished or failed; urgent),
+unless the change says `announces: false`; a task stops waiting without becoming unread, becomes unread with
+`announces: false`, or still waits with `announces: false` (withdraw a notification; not urgent).
 
 `data.y` is `nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, base64url: ChaCha20-Poly1305 with the
 device's push key, associated data the UTF-8 bytes of `yardlet-push/1`, over the UTF-8 JSON
@@ -3103,7 +3105,8 @@ device's push key, associated data the UTF-8 bytes of `yardlet-push/1`, over the
 
 - While a paired desktop says it is in use (`presence`, §18), attention pushes wait: the Mac keeps the latest change
   of each task and sends those, in the order they came, once no desktop is in use (it says so, or its connection
-  ends). A request answered on the desktop meanwhile then withdraws rather than rings. Link requests are not held.
+  ends). A request answered on the desktop meanwhile then withdraws rather than rings; an older one that still waits
+  rings only when no device was told of it yet. Link requests are not held.
 - A handoff whose tab shows a code field (§15.18) carries `codeField` in its `attention` push, never a code.
 - A waiting link request (§15.11) is pushed too, urgent:
   `{"event": "linkRequest", "requestId", "name", "platform", "code", "expiresAt", "macName", "sentAt"}`.

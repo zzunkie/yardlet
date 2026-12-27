@@ -9,7 +9,7 @@ enum RemoteAttentionNotice {
     static func withdrawn(hostID: String, event: RemoteEvent) -> String? {
         guard let taskID = event.taskId,
               event.previousState == .waiting || event.previousState == .unread,
-              event.state != .waiting,
+              event.state != .waiting || event.announces == false,
               notification(hostID: hostID, hostName: "", event: event) == nil else { return nil }
         return identifier(hostID: hostID, taskID: taskID)
     }
@@ -19,7 +19,7 @@ enum RemoteAttentionNotice {
         guard let taskID = event.taskId, let state = event.state else { return nil }
         let body: String
         switch state {
-        case .waiting:
+        case .waiting where event.announces != false:
             body = event.summary ?? (event.pendingRequest == .input ? L10n.string("Waiting for your answer")
                                                                     : L10n.string("Waiting for your approval"))
         case .unread where (event.previousState == .active || event.previousState == .waiting) && event.announces != false:

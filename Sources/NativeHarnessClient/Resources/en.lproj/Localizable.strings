@@ -24,6 +24,7 @@
 "Review the request before sending." = "Review the request before sending.";
 "Action failed" = "Action failed";
 "Active tasks are still running" = "Active tasks are still running";
+"Background work is still running" = "Background work is still running";
 "Attached context" = "Attached context";
 "Add files or photos" = "Add files or photos";
 "Add files" = "Add files";
@@ -60,6 +61,7 @@
 "Collapsed" = "Collapsed";
 "Quit and stop active work" = "Quit and stop active work";
 "Quitting will stop these local tasks:\n%@" = "Quitting will stop these local tasks:\n%@";
+"Quitting ends what these tasks still run in the background:\n%@" = "Quitting ends what these tasks still run in the background:\n%@";
 "A Pi RPC prompt is already running" = "A Pi RPC prompt is already running";
 "ACP agent is not running" = "ACP agent is not running";
 "ACP request failed" = "ACP request failed";
@@ -157,6 +159,7 @@
 "An ACP prompt is already running" = "An ACP prompt is already running";
 "Delete attached Codex task confirmation" = "“%@” will be deleted from Yardlet and Codex.";
 "Archive attached Codex tasks confirmation" = "Connected Codex tasks will also be archived in Codex.";
+"Subtasks that still wait to start will be stopped." = "Subtasks that still wait to start will be stopped.";
 "Approve tool call" = "Approve tool call";
 "Ask this harness…" = "Ask this harness…";
 "Assistant" = "Assistant";

@@ -7,6 +7,7 @@ import WinUI
 final class AppQuit {
     static let shutdownLimit: Swift.Duration = .seconds(5)
     private static let pause: Swift.Duration = .milliseconds(500)
+    private static let readLimit: Swift.Duration = .seconds(1)
     private static let tallest = 320.0
     private enum Stage { case running, asking, leaving, ended }
 
@@ -17,6 +18,8 @@ final class AppQuit {
     private var stage = Stage.running
     private var ending: CheckedContinuation<Bool, Never>?
     private var asked: FrameworkElement?
+    private var codexTerminals: [QuitBackgroundWork] = []
+    private var reading: CheckedContinuation<[QuitBackgroundWork], Never>?
     var bringForward: @MainActor (FrameworkElement?) -> Void = { _ in }
     var onLeave: @MainActor () -> Void = {}
     var onEnd: @MainActor () -> Void = {}
@@ -50,17 +53,45 @@ final class AppQuit {
         ask({ await $0.askToUpdate() }, else: { $0.leave(.whileWatched) })
     }
 
-    private func ask(_ question: @escaping @MainActor (AppQuit) async -> Void, else leave: @MainActor (AppQuit) -> Void) {
+    private func ask(_ question: @escaping @MainActor (AppQuit) async -> Void,
+                     else leave: @escaping @MainActor (AppQuit) -> Void) {
         switch stage {
         case .leaving, .ended: return
         case .asking: bringForward(asked)
         case .running:
-            guard !model.activeLocalSessions.isEmpty else { return leave(self) }
+            codexTerminals = []
+            guard !endsNothing || model.mayHaveCodexTerminals else { return leave(self) }
             stage = .asking
-            WindowsDialogThread.cancelAll()
-            model.bringForwardFromMenuBar()
-            Task { await question(self) }
+            Task {
+                if model.mayHaveCodexTerminals { codexTerminals = await readCodexTerminals() }
+                guard !endsNothing else { return settle { leave(self) } }
+                WindowsDialogThread.cancelAll()
+                model.bringForwardFromMenuBar()
+                await question(self)
+            }
         }
+    }
+
+    private var background: [QuitBackgroundWork] {
+        QuitBackgroundWork.merged(model.backgroundWorkQuitEnds, reading: codexTerminals)
+    }
+
+    private var endsNothing: Bool { model.activeLocalSessions.isEmpty && background.isEmpty }
+
+    private func readCodexTerminals() async -> [QuitBackgroundWork] {
+        await withCheckedContinuation { continuation in
+            reading = continuation
+            Task { finishReading(await model.codexTerminalsQuitEnds()) }
+            Task {
+                try? await Task.sleep(for: Self.readLimit)
+                finishReading([])
+            }
+        }
+    }
+
+    private func finishReading(_ found: [QuitBackgroundWork]) {
+        reading?.resume(returning: found)
+        reading = nil
     }
 
     private func askToQuit() async {
@@ -71,7 +102,7 @@ final class AppQuit {
 
     private func quitDialog(_ active: [SessionRecord]) -> ContentDialog {
         let question = QuitConfirmation(active: active, continuing: model.tasksContinuingAfterRestart(),
-                                        enabledSchedules: model.scheduledTasks.enabledCount)
+                                        background: background, enabledSchedules: model.scheduledTasks.enabledCount)
         let dialog = Self.dialog(question.title, question.message)
         dialog.primaryButtonText = question.quitButton
         dialog.defaultButton = .close
@@ -79,6 +110,11 @@ final class AppQuit {
     }
 
     private func askToUpdate() async {
+        guard !model.activeLocalSessions.isEmpty else {
+            let answer = await answer(naming: "update", quitDialog)
+            guard answer == nil || answer == .primary else { return keepOpen() }
+            return settle { self.leave(.whileWatched) }
+        }
         let answer = await answer(naming: "update", updateDialog)
         guard let answer else { return settle { self.leave(.whileWatched) } }
         switch answer {
@@ -89,7 +125,8 @@ final class AppQuit {
     }
 
     private func updateDialog(_ active: [SessionRecord]) -> ContentDialog {
-        let explanation = YardletUpdateOffer.explanation(active: active, continuing: model.tasksContinuingAfterRestart())
+        let explanation = YardletUpdateOffer.explanation(active: active, continuing: model.tasksContinuingAfterRestart(),
+                                                          background: background)
         let dialog = Self.dialog(YardletUpdateOffer.question(version: updater?.downloaded), explanation)
         dialog.primaryButtonText = YardletUpdateOffer.waitForTasks.title
         dialog.secondaryButtonText = YardletUpdateOffer.installNow.title
@@ -116,8 +153,8 @@ final class AppQuit {
     private func answer(naming name: String,
                         _ make: @MainActor ([SessionRecord]) -> ContentDialog) async -> ContentDialogResult? {
         defer { asked = nil }
-        while case let active = model.activeLocalSessions, !active.isEmpty, let owner = owner(), let root = owner.xamlRoot {
-            let dialog = make(active)
+        while !endsNothing, let owner = owner(), let root = owner.xamlRoot {
+            let dialog = make(model.activeLocalSessions)
             dialog.closeButtonText = L10n.string("Cancel")
             dialog.place(over: root)
             if let operation = try? dialog.showAsync() {

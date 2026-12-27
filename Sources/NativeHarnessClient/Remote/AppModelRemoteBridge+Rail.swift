@@ -80,7 +80,8 @@ extension AppModelRemoteBridge {
 
         guard let current = self.session(taskID) else { return .failure(RemoteError(.notFound)) }
         let currentIsWatched = watchedRails.contains(current.id)
-        let hasActiveWork = !terminals.isEmpty || antigravitySubagents.contains { $0.status == .running }
+        let isWorking = current.status == .running || current.status == .waitingForApproval
+        let hasActiveWork = !terminals.isEmpty || (isWorking && antigravitySubagents.contains { $0.status == .running })
 
         let notStale = currentIsWatched && railStates[current.id]?.cacheGeneration == capturedGeneration
         if notStale {

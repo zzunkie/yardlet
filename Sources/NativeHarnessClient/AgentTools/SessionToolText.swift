@@ -191,6 +191,36 @@ enum SessionToolText {
         )
     }
 
+    static func longConversation(
+        _ presentation: ConversationPresentation, workspaceURL: URL?, turns requested: Int, cursor: String?,
+        limit: Int = SessionToolPolicy.readCharacterLimit
+    ) -> Conversation? {
+        let all = presentation.turns
+        func words(_ index: Int) -> String {
+            block(for: all[index], harness: presentation.harness, workspaceURL: workspaceURL)
+        }
+        func part(of index: Int, _ text: String) -> Conversation {
+            let rest = text.count - limit
+            let earlier = rest > 0 ? "\(cursorPrefix)\(all[index].id)\(partMark)\(rest)"
+                : index > 0 ? cursorPrefix + all[index].id : nil
+            return Conversation(text: String(text.suffix(limit)), cursor: earlier, shownTurns: 1, totalTurns: all.count)
+        }
+        if let cursor, let mark = cursor.range(of: partMark, options: .backwards),
+           let count = Int(cursor[mark.upperBound...]), count > 0 {
+            guard let end = shownTurns(ids: all.map(\.id), turns: 1, cursor: String(cursor[..<mark.lowerBound]))?.upperBound,
+                  all.indices.contains(end) else { return nil }
+            return part(of: end, String(words(end).prefix(count)))
+        }
+        guard let shown = shownTurns(ids: all.map(\.id), turns: requested, cursor: cursor) else { return nil }
+        if let last = shown.last {
+            let text = words(last)
+            if text.count > limit { return part(of: last, text) }
+        }
+        return conversation(presentation, workspaceURL: workspaceURL, turns: requested, cursor: cursor, limit: limit)
+    }
+
+    private static let partMark = "#"
+
     static func shownTurns(ids: [String], turns requested: Int, cursor: String?) -> Range<Int>? {
         var end = ids.count
         if let cursor {

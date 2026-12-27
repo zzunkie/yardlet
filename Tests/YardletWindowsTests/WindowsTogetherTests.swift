@@ -81,6 +81,23 @@ final class WindowsTogetherTests: XCTestCase {
         XCTAssertFalse(later.releaseReplies(to: task))
     }
 
+    func testAReplyThatCouldNotBeDeliveredWaitsForAChangeAndGoesFirst() throws {
+        let suite = "WindowsTogetherTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = SessionToolCenter(defaults: defaults)
+        center.hold(.init(callerTaskID: task, senderID: UUID(), body: "Later"))
+        center.holdUndelivered(.init(callerTaskID: task, senderID: UUID(), body: "First"), untilChange: true)
+        XCTAssertNil(center.nextReply(to: task), "It is not tried again at once")
+        XCTAssertTrue(center.tookNoReply(task))
+        XCTAssertEqual(SessionToolCenter(defaults: defaults).nextReply(to: task)?.body, "First", "The next start tries again")
+        XCTAssertTrue(center.mayTakeReplies(task))
+        XCTAssertFalse(center.mayTakeReplies(task))
+        XCTAssertEqual(center.nextReply(to: task)?.body, "First")
+        center.holdUndelivered(.init(callerTaskID: task, senderID: UUID(), body: "Again"), untilChange: false)
+        XCTAssertEqual(center.nextReply(to: task)?.body, "Again")
+    }
+
     func testAReplyHeldForMoreThanADayWaitsForThePerson() throws {
         let suite = "WindowsTogetherTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

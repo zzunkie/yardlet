@@ -199,9 +199,7 @@ struct SessionRailHost: View {
             let listed = await read()
             guard !Task.isCancelled else { return }
             if listed != antigravitySubagents { antigravitySubagents = listed }
-            let hasRunning = listed.contains { $0.status == .running }
-            let pause: Duration = isTurnRunning || hasRunning ? .seconds(5) : .seconds(30)
-            try? await Task.sleep(for: pause)
+            try? await Task.sleep(for: isTurnRunning ? .seconds(5) : .seconds(30))
         }
     }
 

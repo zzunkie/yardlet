@@ -262,11 +262,17 @@ final class TaskActions {
         if model.containsAttachedCodexTask(tasks) {
             content.children.append(Self.text(L10n.string("Archive attached Codex tasks confirmation")))
         }
+        noteQueuedChildTasks(of: tasks, in: content)
         ask(title: L10n.string("Archive tasks with merged pull requests?"), content: content,
             confirm: L10n.string("Archive tasks")) { [weak self] in
             self?.log.write("archived merged: \(tasks.count) tasks")
             await model.archiveUnlessHeld(tasks)
         }
+    }
+
+    private func noteQueuedChildTasks(of tasks: [SessionRecord], in content: StackPanel) {
+        guard model?.hasQueuedChildTask(tasks) == true else { return }
+        content.children.append(Self.text(L10n.string("Subtasks that still wait to start will be stopped.")))
     }
 
     private func appendRenameFromConversation(of session: SessionRecord, to menu: MenuFlyout) {
@@ -562,8 +568,11 @@ final class TaskActions {
     func archive(_ split: SplitGroup) {
         let members = members(of: split)
         guard let model, !members.isEmpty else { return }
-        ask(title: L10n.string("Archive the split view's tasks?"),
-            content: Self.text(L10n.format("Archive split view confirmation", Int64(members.count))),
+        let content = StackPanel()
+        content.spacing = 8
+        content.children.append(Self.text(L10n.format("Archive split view confirmation", Int64(members.count))))
+        noteQueuedChildTasks(of: members, in: content)
+        ask(title: L10n.string("Archive the split view's tasks?"), content: content,
             confirm: L10n.string("Archive tasks")) { [weak self] in
             guard let self else { return }
             await model.archive(self.members(of: split))
@@ -642,6 +651,7 @@ final class TaskActions {
         if group.sessions.contains(where: { source.isAttached($0) }) {
             content.children.append(Self.text(L10n.string("Archive attached Codex tasks confirmation")))
         }
+        noteQueuedChildTasks(of: group.sessions, in: content)
         ask(title: L10n.string("Archive project chats?"), content: content, confirm: L10n.string("Archive chats")) {
             [weak self] in
             guard let self else { return }
@@ -667,6 +677,7 @@ final class TaskActions {
             if model.containsAttachedCodexTask(plan.tasks) {
                 content.children.append(Self.text(L10n.string("Archive attached Codex tasks confirmation")))
             }
+            noteQueuedChildTasks(of: plan.tasks, in: content)
             let hasTasks = !plan.tasks.isEmpty
             ask(title: L10n.string("Archive tasks with missing folders?"), content: content,
                 confirm: L10n.string(hasTasks ? "Archive tasks" : "OK"), isDefault: !hasTasks, cancels: hasTasks) {

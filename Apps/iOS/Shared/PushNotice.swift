@@ -69,7 +69,7 @@ enum PushNotice {
         if event.event == .linkRequest { return .link }
         guard event.event == .attention else { return nil }
         switch event.state {
-        case .waiting?:
+        case .waiting? where event.announces != false:
             if event.pendingKind == "browserHandoff" { return codeSite(event) == nil ? .browser : .code }
             return event.pendingRequest == .input ? .question : .approval
         case .unread? where (event.previousState == .active || event.previousState == .waiting) && event.announces != false:
@@ -87,12 +87,17 @@ enum PushNotice {
     static func withdraws(_ event: RemoteEvent) -> Bool {
         guard event.event == .attention, kind(of: event) == nil else { return false }
         return (event.previousState == .waiting && event.state != .waiting)
-            || (event.state == .unread && event.announces == false)
+            || (event.state == .unread && event.announces == false) || waitsForAnEarlierRequest(event)
     }
 
     static func outdates(_ event: RemoteEvent) -> Bool {
         guard event.event == .attention, let state = event.state else { return false }
         return (event.previousState == .waiting && state != .waiting) || state == .active || state == .idle
+            || waitsForAnEarlierRequest(event)
+    }
+
+    private static func waitsForAnEarlierRequest(_ event: RemoteEvent) -> Bool {
+        event.previousState == .waiting && event.state == .waiting && event.announces == false
     }
 
     static func allowOnceRequest(_ event: RemoteEvent) -> String? {

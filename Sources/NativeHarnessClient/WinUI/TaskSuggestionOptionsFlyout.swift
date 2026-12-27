@@ -16,6 +16,8 @@ final class TaskSuggestionOptionsFlyout {
     private var modelsRead: AnyHashable?
     private var accountsChecked: AnyHashable?
     private var isAsking = false
+    private var rowMenus: [MenuFlyout] = []
+    private var drawsAfterMenu = false
 
     init(source: any TaskSuggestionOptionsSource, card: FrameworkElement, place: Point) {
         self.source = source
@@ -49,8 +51,13 @@ final class TaskSuggestionOptionsFlyout {
                 self.follow()
             }
         }
-        draw(menus)
+        if rowMenus.contains(where: \.isOpen) { drawsAfterMenu = true } else { draw(menus) }
         prepare(menus)
+    }
+
+    private func rowMenuClosed() {
+        guard drawsAfterMenu, flyout.isOpen, !rowMenus.contains(where: \.isOpen) else { return }
+        follow()
     }
 
     private func prepare(_ menus: TaskSuggestionOptionsMenus) {
@@ -66,6 +73,8 @@ final class TaskSuggestionOptionsFlyout {
 
     private func draw(_ menus: TaskSuggestionOptionsMenus) {
         content.children.clear()
+        rowMenus = []
+        drawsAfterMenu = false
         if let parent = menus.parentLabel {
             content.children.append(ConversationStyle.text(parent, size: 12, tone: .secondary, selectable: false))
         }
@@ -159,6 +168,10 @@ final class TaskSuggestionOptionsFlyout {
         if let menu {
             menu.placement = .bottomEdgeAlignedLeft
             control.flyout = menu
+            rowMenus.append(menu)
+            menu.closed.addHandler { [weak self] _, _ in
+                Task { @MainActor in self?.rowMenuClosed() }
+            }
         }
         try? Grid.setColumn(control, 1)
         line.children.append(control)

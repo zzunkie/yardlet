@@ -3,8 +3,12 @@ import YardletRemote
 
 extension AppModel: BrowserHandoffPresenting {
     func handoffStarted(session: UUID, tabKey: UUID?, reason: String, notice: String, code: BrowserHandoffCode?) {
+        let agentRun = sessionTools.run(session)
+        let session = agentRun?.hostTaskID ?? session
         if let tabKey {
             let workspace = taskWorkspaces.state(for: session)
+            if let agentRun, let client = workspace.browserClient,
+               let tab = client.tab(key: tabKey, forSession: agentRun.id) { client.lend(tab, to: session) }
             workspace.setPanels(TaskSurfaceNavigationProjection.showing(
                 TaskSurfaceNavigationProjection.browserTabID(tabKey), in: workspace.panels))
         }
@@ -33,6 +37,7 @@ extension AppModel: BrowserHandoffPresenting {
             let left = waits.filter { $0.notice != notice }
             browserHandoffWaits[session] = left.isEmpty ? nil : left
         }
+        browserWaitSource?.takeBackSettledTabs()
     }
 
     func answerBrowserHandoff(_ notice: String, done: Bool, in session: UUID) -> Bool {
@@ -41,7 +46,7 @@ extension AppModel: BrowserHandoffPresenting {
     }
 
     func endBrowserWaitsForPersonsMessage(in session: UUID) {
-        for wait in browserHandoffWaits[session] ?? [] {
+        for wait in browserHandoffWaits[session] ?? [] where handoffTab(wait, in: session)?.lentBy == nil {
             answerBrowserWait(wait.notice, in: session, handoff: .personSentMessage, setupAsk: .personSentMessage)
         }
     }
@@ -137,7 +142,7 @@ extension AppModel: BrowserHandoffPresenting {
     }
 
     func handoffWaitCeiling(for session: UUID) -> Duration {
-        let harness = store.sessions.first { $0.id == session }?.harness ?? .claudeCode
+        let harness = store.sessions.first { $0.id == session }?.harness ?? sessionTools.run(session)?.harness ?? .claudeCode
         return sessionToolWaitCeiling(for: harness)
     }
 }

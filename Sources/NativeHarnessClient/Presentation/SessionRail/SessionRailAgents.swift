@@ -146,10 +146,11 @@ struct SessionRailAgents: Equatable {
 
     static func make(harness: HarnessKind, entries: [TranscriptEntry], codexState: CodexTaskState?,
                      antigravitySubagents: [AntigravityConversationStore.Subagent] = [],
-                     runs: [Run] = [], calls: Calls = Calls(), children: [Child] = []) -> SessionRailAgents? {
+                     runs: [Run] = [], calls: Calls = Calls(), children: [Child] = [],
+                     isWorking: Bool = true) -> SessionRailAgents? {
         var agents = subtasks(in: entries, harness: harness)
         agents += codexThreads(in: codexState)
-        agents += Self.antigravitySubagents(antigravitySubagents)
+        agents += Self.antigravitySubagents(antigravitySubagents, isWorking: isWorking)
         agents += yardletAgents(harness: harness, entries: entries, codexState: codexState, runs: runs, read: calls)
         agents += children.map { child in
             Agent(id: "task:\(child.id.uuidString)", kind: .childTask(child.id), title: child.title,
@@ -161,11 +162,13 @@ struct SessionRailAgents: Equatable {
         return SessionRailAgents(agents: ordered(agents))
     }
 
-    private static func antigravitySubagents(_ subagents: [AntigravityConversationStore.Subagent]) -> [Agent] {
+    private static func antigravitySubagents(_ subagents: [AntigravityConversationStore.Subagent],
+                                             isWorking: Bool) -> [Agent] {
         subagents.map { subagent in
             let status: Agent.Status = switch subagent.status {
-            case .running: .running
+            case .running: isWorking ? .running : .idle
             case .completed: .completed
+            case .failed: .failed
             case .stopped: .stopped
             }
             return Agent(

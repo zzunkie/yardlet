@@ -40,7 +40,7 @@ extension AppModel {
     func handleRemoteHostAttention(host: RemoteHostModel, event: RemoteEvent) {
         if RemoteAttentionNotice.withdrawn(hostID: host.id, event: event) != nil {
             if let taskID = event.taskId {
-                withdrawRemoteTaskNotification(hostID: host.id, taskID: taskID)
+                withdrawRemoteTaskNotification(hostID: host.id, taskID: taskID, forgetApprovals: event.state != .waiting)
             }
             return
         }

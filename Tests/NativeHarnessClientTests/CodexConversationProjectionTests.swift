@@ -122,14 +122,14 @@ final class CodexConversationProjectionTests: XCTestCase {
         run.builder.apply(.assistantMessageCompleted("Looking."))
         run.builder.apply(.permissionRequested(PermissionRequest(id: "perm", title: "Run tests", detail: nil, command: "swift test")))
         run.codexState = state([])
-        XCTAssertEqual(run.pendingRequests.map(\.id), ["perm"])
+        XCTAssertEqual(run.pendingRequests.map(\.id), [AgentRun.requestID("perm", of: run.id)])
         XCTAssertEqual(run.pendingRequests.first?.title, L10n.format("%@: %@", run.name, "Run tests"))
         XCTAssertEqual(run.latestAnswer, AppModel.latestAnswer(in: run.presentation()))
 
         var thread = state([turn("turn-1", status: "inProgress", items: [user("u", "Check the build"), answer("a", "Built.")])])
         thread.approvalsByID["waiting"] = approval("waiting", turnID: "turn-1", itemID: nil, resolution: .pending)
         run.codexState = thread
-        XCTAssertEqual(run.pendingRequests.map(\.id), ["waiting"])
+        XCTAssertEqual(run.pendingRequests.map(\.id), [AgentRun.requestID("waiting", of: run.id)])
         XCTAssertEqual(run.pendingRequests.first?.title, L10n.format("%@: %@", run.name, CodexApprovalState.cardTitle))
         XCTAssertEqual(run.latestAnswer, "Built.")
         XCTAssertEqual(run.progressLine, "Built.")

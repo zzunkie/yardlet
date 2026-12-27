@@ -167,7 +167,7 @@ extension TaskWorkspaceState {
             syncBrowserTabs()
         }
         if let tab = client.tab(key: key, forSession: link.session) { return tab }
-        if client.tabs(forSession: link.session).isEmpty {
+        if client.tabs(forSession: link.session).allSatisfy({ $0.lentBy != nil }) {
             rememberSavedBrowserTabs()
             if client.rememberedTabs(forSession: link.session) != nil {
                 try client.restoreTabs(forSession: link.session, viewport: viewport, fronting: key)

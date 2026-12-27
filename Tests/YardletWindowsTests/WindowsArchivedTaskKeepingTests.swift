@@ -34,6 +34,25 @@ final class WindowsArchivedTaskKeepingTests: XCTestCase {
         XCTAssertFalse(store.isPaused(task))
     }
 
+    func testTheMessageOfAChildThatNeverStartedIsKeptWithItsReason() throws {
+        let repository = KeptQueues()
+        let store = FollowUpQueueStore(repository: repository)
+        let first = TaskMessage(senderID: Foundation.UUID().uuidString, senderName: "Parent", body: "Count the files")
+            .text(in: .yardlet)
+        store.append(QueuedFollowUp(draft: CodexComposerDraft(first), state: .failed, failureMessage: "Stopped",
+                                    unstartedEntryID: Foundation.UUID()), to: task)
+        store.setAside(task)
+        XCTAssertTrue(store.queue(for: task).isEmpty)
+
+        let restarted = FollowUpQueueStore(repository: repository)
+        restarted.takeBack(task)
+        let kept = try XCTUnwrap(restarted.queue(for: task).first)
+        XCTAssertEqual(kept.draft.text, first)
+        XCTAssertEqual([kept.state == .failed, kept.isListedInComposer], [true, true])
+        XCTAssertEqual(kept.failureMessage, "Stopped")
+        XCTAssertFalse(restarted.isPaused(task))
+    }
+
     func testOnlyAWorkspaceWithUnsavedEditsIsKept() {
         let repository = InMemoryTaskWorkspaceRepository()
         let store = TaskWorkspaceStore(repository: repository)

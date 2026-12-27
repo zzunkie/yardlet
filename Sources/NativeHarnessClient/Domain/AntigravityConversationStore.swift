@@ -275,7 +275,23 @@ struct AntigravityConversationStore: Sendable {
         enum Status: Equatable, Sendable {
             case running
             case completed
+            case failed
             case stopped
+
+            init(state: String, isAtRest: Bool) {
+                let words = Set(state.uppercased().split(separator: "_").map(String.init))
+                self = if !words.isDisjoint(with: ["FAILED", "ERROR", "ERRORED", "CRASHED"]) {
+                    .failed
+                } else if !words.isDisjoint(with: ["STOPPED", "CANCELLED", "CANCELED"]) {
+                    .stopped
+                } else if isAtRest || !words.isDisjoint(with: ["COMPLETED", "DONE", "FINISHED", "IDLE"]) {
+                    .completed
+                } else if words.contains("KILLED") {
+                    .stopped
+                } else {
+                    .running
+                }
+            }
         }
 
         let conversationID: String
@@ -315,15 +331,9 @@ struct AntigravityConversationStore: Sendable {
             let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
             let startedAt = values?.creationDate ?? values?.contentModificationDate
             let atRest = transcriptURL(conversationID: childID).map(Self.lastRecordIsAtRest(of:)) ?? false
-            let status: Subagent.Status = if atRest {
-                .completed
-            } else if state == "SUBAGENT_STATE_KILLED" {
-                .stopped
-            } else {
-                .running
-            }
             result.append(Subagent(conversationID: childID, role: role, typeName: typeName,
-                                   status: status, startedAt: startedAt, spawnStepIndex: spawnStep))
+                                   status: Subagent.Status(state: state, isAtRest: atRest),
+                                   startedAt: startedAt, spawnStepIndex: spawnStep))
         }
         return result.sorted { left, right in
             let leftDate = left.startedAt ?? .distantPast

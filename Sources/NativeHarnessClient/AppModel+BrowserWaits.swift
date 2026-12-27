@@ -35,10 +35,13 @@ extension AppModel {
 
     func refreshBrowserWaits() {
         guard let client = browserWaitSource else { return }
+        lendWaitingTabsOfSubagents(in: client)
+        client.takeBackSettledTabs()
         var next: [UUID: BrowserTaskWait] = [:]
-        for session in client.sessionsWithTabs where session != TaskWorkspaceStore.mailID {
+        for session in client.sessionsWithTabs where session != TaskWorkspaceStore.mailID && sessionTools.run(session) == nil {
             let waits = client.tabs(forSession: session).compactMap { tab -> (BrowserTab, BrowserPersonWait)? in
-                guard let wait = client.personWait(of: tab), !(wait.agentLed && isInTurn(session)) else { return nil }
+                guard let wait = client.personWait(of: tab),
+                      !(wait.agentLed && (tab.lentBy != nil || isInTurn(session))) else { return nil }
                 return (tab, wait)
             }
             guard let best = waits.min(by: { Self.order($0.1.kind) < Self.order($1.1.kind) }) else { continue }
@@ -60,6 +63,24 @@ extension AppModel {
             }
             let seen = tab.visiblePanelCount > 0 && applicationAttention?.isActive == true
             if wait.wait.kind != .handoff, !seen { announce(wait, in: session) }
+        }
+    }
+
+    func takeBackBrowserTabs(of run: AgentRun) {
+        guard let client = browserWaitSource else { return }
+        client.takeBackTabs(of: run.id)
+        refreshBrowserWaits()
+    }
+
+    private func lendWaitingTabsOfSubagents(in client: BrowserHostClient) {
+        for session in client.sessionsWithTabs {
+            guard let run = sessionTools.run(session), !run.state.isFinished, store.sessions.contains(where: { $0.id == run.hostTaskID })
+            else { continue }
+            for tab in client.tabs(forSession: session) {
+                guard let wait = client.personWait(of: tab), !wait.agentLed else { continue }
+                _ = taskWorkspaces.state(for: run.hostTaskID)
+                client.lend(tab, to: run.hostTaskID)
+            }
         }
     }
 

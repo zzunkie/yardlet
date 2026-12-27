@@ -303,19 +303,21 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         let isForWaitedUpdate = quitIsForWaitedUpdate
         let isForSparkleRelaunch = sparkleRelaunchIsPending && quitComesFromUpdater()
         quitIsForWaitedUpdate = false
-        if !activeSessions.isEmpty {
+        let background = model.usesVisualFixture || isForWaitedUpdate ? [] : model.backgroundWorkQuitEnds
+        if !activeSessions.isEmpty || !background.isEmpty {
             if isForWaitedUpdate {
                 updateToInstall = nil
                 reopensAfterQuit = false
                 updateWait.keepWaiting()
                 return .terminateCancel
             }
-            if isForSparkleRelaunch {
+            if isForSparkleRelaunch, !activeSessions.isEmpty {
                 let choice = promptingForTermination {
                     sparkleUpdatePrompt?(activeSessions) ?? {
                         if !QABackground.isOn { NSApp.activate(ignoringOtherApps: true) }
                         let alert = YardletUpdateOffer.sparkleAlert(version: sparkle?.readyVersion, active: activeSessions,
-                                                                    continuing: model.tasksContinuingAfterRestart())
+                                                                    continuing: model.tasksContinuingAfterRestart(),
+                                                                    background: background)
                         return YardletUpdateOffer.choice(for: alert.runModal(), hasRunningTasks: true)
                     }()
                 }
@@ -333,7 +335,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
                 let shouldTerminate = promptingForTermination {
                     terminationPrompt?(activeSessions) ?? {
                         QuitConfirmation(active: activeSessions, continuing: model.tasksContinuingAfterRestart(),
-                                         enabledSchedules: model.scheduledTasks.enabledCount)
+                                         background: background, enabledSchedules: model.scheduledTasks.enabledCount)
                             .alert().runModal() == .alertFirstButtonReturn
                     }()
                 }

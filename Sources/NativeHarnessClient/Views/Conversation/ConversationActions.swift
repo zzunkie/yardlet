@@ -49,6 +49,17 @@ struct ConversationActions {
         ConversationActions(decide: decide, chooseOption: chooseOption, answer: answer,
                             respondToCodexRequest: respondToCodexRequest, providerNotices: providerNotices)
     }
+
+    func answeringRequests(ofAgentRun runID: UUID) -> ConversationActions {
+        var actions = answeringRequestsOnly
+        actions.decide = { [decide] in decide(AgentRun.requestID($0, of: runID), $1) }
+        actions.chooseOption = chooseOption.map { choose in { choose(AgentRun.requestID($0, of: runID), $1) } }
+        actions.answer = answer.map { answer in { answer(AgentRun.requestID($0, of: runID), $1) } }
+        actions.respondToCodexRequest = { [respondToCodexRequest] in
+            respondToCodexRequest(AgentRun.requestID($0, of: runID), $1)
+        }
+        return actions
+    }
 }
 
 extension ConversationActions {

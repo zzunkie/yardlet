@@ -2810,6 +2810,9 @@ struct MainWindow: View {
                 if model.containsAttachedCodexTask(group.sessions) {
                     Text(L10n.string("Archive attached Codex tasks confirmation"))
                 }
+                if model.hasQueuedChildTask(group.sessions) {
+                    Text(L10n.string("Subtasks that still wait to start will be stopped."))
+                }
             }
         }
         .alert(L10n.string("Archive tasks with missing folders?"), isPresented: Binding(
@@ -2828,6 +2831,9 @@ struct MainWindow: View {
             if model.containsAttachedCodexTask(plan.tasks) {
                 Text(L10n.string("Archive attached Codex tasks confirmation"))
             }
+            if model.hasQueuedChildTask(plan.tasks) {
+                Text(L10n.string("Subtasks that still wait to start will be stopped."))
+            }
         }
         .alert(L10n.string("Archive tasks with merged pull requests?"), isPresented: Binding(
             get: { mergedTasksToArchive != nil },
@@ -2844,6 +2850,9 @@ struct MainWindow: View {
                 Text(SidebarMergedNestedTasks.confirmationList(tasks.map(\.title)))
                 if model.containsAttachedCodexTask(tasks) {
                     Text(L10n.string("Archive attached Codex tasks confirmation"))
+                }
+                if model.hasQueuedChildTask(tasks) {
+                    Text(L10n.string("Subtasks that still wait to start will be stopped."))
                 }
             }
         }
@@ -2890,6 +2899,9 @@ struct MainWindow: View {
         } message: {
             if let split = splitToArchive {
                 Text(L10n.format("Archive split view confirmation", Int64(splitMembers(split).count)))
+                if model.hasQueuedChildTask(splitMembers(split)) {
+                    Text(L10n.string("Subtasks that still wait to start will be stopped."))
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

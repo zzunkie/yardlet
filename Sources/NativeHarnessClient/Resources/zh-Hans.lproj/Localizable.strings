@@ -24,6 +24,7 @@
 "Review the request before sending." = "发送前请检查请求。";
 "Action failed" = "操作失败";
 "Active tasks are still running" = "仍有活动任务正在运行";
+"Background work is still running" = "仍有内容在后台运行";
 "Attached context" = "已附加上下文";
 "Add files or photos" = "添加文件或照片";
 "Add files" = "添加文件";
@@ -60,6 +61,7 @@
 "Collapsed" = "已折叠";
 "Quit and stop active work" = "退出并停止活动工作";
 "Quitting will stop these local tasks:\n%@" = "退出将停止以下本地任务：\n%@";
+"Quitting ends what these tasks still run in the background:\n%@" = "退出将结束以下任务仍在后台运行的内容：\n%@";
 "A Pi RPC prompt is already running" = "已有 Pi RPC 提示正在运行";
 "ACP agent is not running" = "ACP 代理未运行";
 "ACP request failed" = "ACP 请求失败";
@@ -157,6 +159,7 @@
 "An ACP prompt is already running" = "已有 ACP 提示正在运行";
 "Delete attached Codex task confirmation" = "“%@”将从 Yardlet 和 Codex 中删除。";
 "Archive attached Codex tasks confirmation" = "关联的 Codex 任务也会在 Codex 中归档。";
+"Subtasks that still wait to start will be stopped." = "仍在等待开始的子任务会被停止。";
 "Approve tool call" = "批准工具调用";
 "Ask this harness…" = "向此引擎提问…";
 "Assistant" = "助手";

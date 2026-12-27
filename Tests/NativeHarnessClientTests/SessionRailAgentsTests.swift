@@ -287,11 +287,14 @@ final class SessionRailAgentsTests: XCTestCase {
         XCTAssertTrue(card.agents.allSatisfy(\.opensPanel))
 
         let rail = SessionRailContent.make(
-            session: Fixtures.session(.antigravityCLI), projectName: "p",
+            session: Fixtures.session(.antigravityCLI, status: .running), projectName: "p",
             instructionSources: TaskInstructionSources(origin: .detected, paths: []), git: nil,
             options: Self.options(.antigravityCLI), connectors: nil, account: nil, entries: [],
             codexPlan: nil, pullRequest: nil, pullRequestState: nil, antigravitySubagents: subagents
         )
+        let atRest = SessionRailAgents.make(harness: .antigravityCLI, entries: [], codexState: nil,
+                                            antigravitySubagents: subagents, isWorking: false)
+        XCTAssertEqual(atRest?.activeCount, 0, "Nothing runs once the task's own turn is over")
         XCTAssertTrue(rail.cards(SessionRailPreferences()).contains(.agents))
         XCTAssertEqual(rail.rollup(.agents), L10n.format("%lld running", 1))
     }

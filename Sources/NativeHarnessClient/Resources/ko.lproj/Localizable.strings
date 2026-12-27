@@ -24,6 +24,7 @@
 "Review the request before sending." = "요청 내용을 확인한 뒤 전송하세요.";
 "Action failed" = "작업 실패";
 "Active tasks are still running" = "실행 중인 작업이 있습니다";
+"Background work is still running" = "백그라운드에서 실행 중인 항목이 있습니다";
 "Attached context" = "첨부된 컨텍스트";
 "Add files or photos" = "파일 또는 사진 추가";
 "Add files" = "파일 추가";
@@ -60,6 +61,7 @@
 "Collapsed" = "접힘";
 "Quit and stop active work" = "종료하고 실행 중인 작업 중지";
 "Quitting will stop these local tasks:\n%@" = "종료하면 다음 로컬 작업이 중지됩니다:\n%@";
+"Quitting ends what these tasks still run in the background:\n%@" = "종료하면 다음 작업이 백그라운드에서 실행 중인 항목이 끝납니다:\n%@";
 "A Pi RPC prompt is already running" = "Pi RPC 작업이 이미 실행 중입니다";
 "ACP agent is not running" = "ACP 에이전트가 실행 중이 아닙니다";
 "ACP request failed" = "ACP 요청에 실패했습니다";
@@ -157,6 +159,7 @@
 "An ACP prompt is already running" = "ACP 작업이 이미 실행 중입니다";
 "Delete attached Codex task confirmation" = "“%@” 작업을 Yardlet과 Codex에서 삭제합니다.";
 "Archive attached Codex tasks confirmation" = "연결된 Codex 작업은 Codex에서도 보관됩니다.";
+"Subtasks that still wait to start will be stopped." = "아직 시작을 기다리는 하위 작업은 중지됩니다.";
 "Approve tool call" = "도구 실행 승인";
 "Ask this harness…" = "이 하네스에 요청하세요…";
 "Assistant" = "어시스턴트";

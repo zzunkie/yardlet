@@ -41,6 +41,52 @@ final class WindowsRailCardsTests: XCTestCase {
     }
 
     @MainActor
+    func testABackgroundSubagentIsFoundAgainFromItsSavedCall() throws {
+        let id = UUID()
+        for output in ["Started agent \(id.uuidString) on Codex. wait_tasks with this id returns its answer.\n",
+                       "Queued agent \(id.uuidString) on Codex; it starts when there is room.",
+                       "agent_id: \(id.uuidString)\nharness: codex · state: completed\n\nDone."] {
+            var builder = TranscriptBuilder()
+            builder.appendUser("Review the change")
+            builder.apply(.activityStarted(HarnessActivity(
+                id: "call", kind: "mcp__yardlet__run_agent", title: "run_agent",
+                input: #"{"harness":"codex","prompt":"Check the migration","background":true}"#)))
+            builder.apply(.activityCompleted(HarnessActivity(
+                id: "call", kind: "mcp__yardlet__run_agent", title: "run_agent",
+                input: #"{"harness":"codex","prompt":"Check the migration","background":true}"#, output: output)))
+            let agent = try XCTUnwrap(SessionRailAgents.make(harness: .claudeCode, entries: builder.entries,
+                                                             codexState: nil)?.agents.first)
+            XCTAssertEqual(agent.kind, .yardletAgent(agentID: id, prompt: "Check the migration"), output)
+            XCTAssertTrue(agent.opensPanel)
+        }
+        XCTAssertNil(ConversationAgentRunProjection.agentID(inResult: "Started agent soon"))
+        XCTAssertNil(ConversationAgentRunProjection.agentID(inResult: "It said: Started agent \(id.uuidString)"))
+    }
+
+    @MainActor
+    func testAnAntigravitySubagentStopsCountingAsRunning() throws {
+        typealias Subagent = AntigravityConversationStore.Subagent
+        let read: [(String, Bool, Subagent.Status)] = [
+            ("SUBAGENT_STATE_ALIVE", false, .running), ("SUBAGENT_STATE_ALIVE", true, .completed),
+            ("SUBAGENT_STATE_KILLED", false, .stopped), ("SUBAGENT_STATE_KILLED", true, .completed),
+            ("SUBAGENT_STATE_FAILED", false, .failed), ("SUBAGENT_STATE_FAILED", true, .failed),
+            ("SUBAGENT_STATE_ERROR", false, .failed), ("SUBAGENT_STATE_CANCELLED", true, .stopped),
+            ("SUBAGENT_STATE_IDLE", false, .completed), ("SUBAGENT_STATE_IDLE", true, .completed), ("", false, .running)
+        ]
+        for (state, isAtRest, status) in read {
+            XCTAssertEqual(Subagent.Status(state: state, isAtRest: isAtRest), status, state)
+        }
+        let subagents = [Subagent(conversationID: "one", role: "Reviewer", typeName: nil, status: .running,
+                                  startedAt: nil, spawnStepIndex: nil)]
+        for (isWorking, status) in [(true, SessionRailAgents.Agent.Status.running), (false, .idle)] {
+            let agents = try XCTUnwrap(SessionRailAgents.make(harness: .antigravityCLI, entries: [], codexState: nil,
+                                                              antigravitySubagents: subagents, isWorking: isWorking))
+            XCTAssertEqual(agents.agents.map(\.status), [status])
+            XCTAssertEqual(agents.activeCount, isWorking ? 1 : 0)
+        }
+    }
+
+    @MainActor
     func testACardIsDrawnAgainForWhatItShowsAndNothingElse() {
         func redrawn(_ next: RailFeed.Reading) -> Set<SessionRailCardKind> {
             Set(SessionRailCardKind.allCases.filter { !RailCards.isSame($0, reading(), next) })

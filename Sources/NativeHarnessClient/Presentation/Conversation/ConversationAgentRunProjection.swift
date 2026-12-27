@@ -3,6 +3,8 @@ import YardletAgentTools
 
 enum ConversationAgentRunProjection {
     static let agentIDLabel = "agent_id: "
+    static let startedLabel = "Started agent "
+    static let queuedLabel = "Queued agent "
 
     static func subagent(from activity: HarnessActivity, phase: ConversationItemPhase,
                          isApproved: Bool) -> ConversationSubagent? {
@@ -43,8 +45,11 @@ enum ConversationAgentRunProjection {
     }
 
     static func agentID(inResult result: String?) -> String? {
-        guard let result, let range = result.range(of: agentIDLabel) else { return nil }
-        let id = result[range.upperBound...].prefix(36)
+        guard let result else { return nil }
+        let words = [startedLabel, queuedLabel].first(where: result.hasPrefix)
+        guard let start = words.map({ result.index(result.startIndex, offsetBy: $0.count) })
+            ?? result.range(of: agentIDLabel)?.upperBound else { return nil }
+        let id = result[start...].prefix(36)
         return UUID(uuidString: String(id)) == nil ? nil : String(id)
     }
 

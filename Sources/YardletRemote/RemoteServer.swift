@@ -487,6 +487,8 @@ public actor RemoteServer {
     private var published: RemoteSnapshot?
     var bridgeKeepsTerminals: Bool { published?.terminals == true && published?.terminalReattach == true }
     private var tasksDirty = true
+    private var finishesTold: [String: Int64] = [:]
+    private var requestsTold: [String: Set<String>] = [:]
     private var tasksRefresh: Task<Void, Never>?
     private var tasksTimer: Task<Void, Never>?
     private var conversationTimers: [String: Task<Void, Never>] = [:]
@@ -513,6 +515,7 @@ public actor RemoteServer {
     private var removingDeviceIDs: Set<String> = []
     private var pushSender: (@Sendable (RemotePushRequest) async -> RemotePushResult)?
     private var heldPushes: [HeldPush] = []
+    private var rungRequests = RemoteRungRequests()
     private var hasPushDevices = false
     private var macKey: Data?
     private var uploads: RemoteUploadStore
@@ -2710,8 +2713,14 @@ public actor RemoteServer {
         published = snapshot
         guard let previous else { return }
         var changes = Self.taskChanges(from: previous, to: snapshot)
+        let toldAgain = Self.finishesToldAgain(in: changes.attention, told: &finishesTold, tasks: snapshot.tasks)
+            .union(Self.requestsToldAgain(in: changes.attention, told: &requestsTold))
         for index in changes.attention.indices {
             let event = changes.attention[index]
+            if let taskID = event.taskId, toldAgain.contains(taskID) {
+                changes.attention[index].announces = false
+                continue
+            }
             guard event.state == .unread, event.previousState == .active || event.previousState == .waiting,
                   let taskID = event.taskId, !(await bridge.announcesFinish(of: taskID)) else { continue }
             changes.attention[index].announces = false
@@ -2722,8 +2731,40 @@ public actor RemoteServer {
         }
         if pushesAttention { await push(changes.attention) }
         for taskID in changes.tasks?.removedTaskIds ?? [] {
+            rungRequests.forget(taskID)
             await refreshConversation(taskID)
         }
+    }
+
+    static func finishesToldAgain(in events: [RemoteEvent], told: inout [String: Int64], tasks: [RemoteTask]) -> Set<String> {
+        guard !events.isEmpty else { return [] }
+        var again = Set<String>()
+        for event in events {
+            guard let taskID = event.taskId else { continue }
+            let turn = tasks.first { $0.id == taskID }?.latestTurnStartedAt ?? 0
+            switch (event.previousState, event.state) {
+            case (.unread?, .waiting?): told[taskID] = turn
+            case (.waiting?, .waiting?): break
+            case (.waiting?, .unread?):
+                if told.removeValue(forKey: taskID) == turn { again.insert(taskID) }
+            default: told[taskID] = nil
+            }
+        }
+        return again
+    }
+
+    static func requestsToldAgain(in events: [RemoteEvent], told: inout [String: Set<String>]) -> Set<String> {
+        var again = Set<String>()
+        for event in events {
+            guard let taskID = event.taskId else { continue }
+            guard event.state == .waiting else {
+                told[taskID] = nil
+                continue
+            }
+            guard let request = event.requestId else { continue }
+            if !told[taskID, default: []].insert(request).inserted { again.insert(taskID) }
+        }
+        return again
     }
 
     static func taskChanges(from old: RemoteSnapshot, to new: RemoteSnapshot) -> (tasks: RemoteEvent?, attention: [RemoteEvent]) {
@@ -2864,11 +2905,13 @@ public actor RemoteServer {
         let had = pushesAttention
         let stored = await devices.all()
         hasPushDevices = stored.contains { $0.push != nil }
+        if !hasPushDevices { rungRequests = RemoteRungRequests() }
         if pushesAttention, !had, published == nil { await refreshTasks(force: false) }
     }
 
     static func pushes(_ event: RemoteEvent) -> (push: Bool, urgent: Bool) {
         switch (event.previousState, event.state) {
+        case (_, .waiting?) where event.announces == false: (true, false)
         case (_, .waiting?): (true, true)
         case (.active?, .unread?) where event.announces == false: (false, false)
         case (.waiting?, .unread?) where event.announces == false: (true, false)
@@ -2880,6 +2923,10 @@ public actor RemoteServer {
 
     private func push(_ events: [RemoteEvent]) async {
         let worth = events.compactMap { event -> (RemoteEvent, Bool)? in
+            guard let event = rungRequests.worthPushing(event) else {
+                heldPushes.removeAll { $0.payload.taskId == event.taskId }
+                return nil
+            }
             let decision = Self.pushes(event)
             return decision.push ? (event, decision.urgent) : nil
         }
@@ -2896,6 +2943,7 @@ public actor RemoteServer {
                 heldPushes.append(HeldPush(payload: payload, urgent: urgent, collapse: collapse))
                 continue
             }
+            rungRequests.pushed(payload)
             await deliver(payload, urgent: urgent, collapse: collapse)
         }
     }
@@ -2914,6 +2962,7 @@ public actor RemoteServer {
         guard !isDesktopInUse, !heldPushes.isEmpty else { return }
         let held = heldPushes
         heldPushes = []
+        for push in held { rungRequests.pushed(push.payload) }
         for push in held { await deliver(push.payload, urgent: push.urgent, collapse: push.collapse) }
     }
 

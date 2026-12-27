@@ -150,8 +150,12 @@ struct ProcessEnvironmentCache {
         let key = Key(processID: entry.processID, start: entry.startMicroseconds)
         if let environment = known[key] { return environment }
         let read = table.environment(Self.variables, of: entry.processID)
-        known[key] = read
+        if !read.isEmpty || !Self.isStarting(entry) { known[key] = read }
         return read
+    }
+
+    static func isStarting(_ entry: ProcessTableEntry, now: Date = .now) -> Bool {
+        abs(now.timeIntervalSince1970 - Double(entry.startMicroseconds) / 1_000_000) < 5
     }
 
     mutating func forgetEnded(_ entries: [ProcessTableEntry]) {

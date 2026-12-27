@@ -17,6 +17,10 @@ extension AppModel {
         case let .success(value): harness = value
         case let .failure(error): return error.result("Not started")
         }
+        let stops = sessionTools.stops(of: caller.hostTaskID)
+        guard mayStartAgentRun(for: caller, stops: stops) else {
+            return .failure("Not started: the task that asked for it was stopped or is gone.", .refused, retry: .no)
+        }
         guard case let .bool(clean) = arguments["clean"] ?? .bool(false) else {
             return .failure("Not started: clean must be a boolean.", .invalidArguments, retry: .withChanges)
         }
@@ -75,6 +79,9 @@ extension AppModel {
         case let .success(value): account = value
         case let .failure(error): return error.result("Not started")
         }
+        guard mayStartAgentRun(for: caller, stops: stops) else {
+            return .failure("Not started: the task that asked for it was stopped or is gone.", .refused, retry: .no)
+        }
         let model = arguments["model"]?.stringValue?.trimmingCharacters(in: .whitespaces)
         let run = AgentRun(callerID: caller.id, hostTaskID: caller.hostTaskID, harness: harness,
                            model: model?.isEmpty == false ? model : nil, prompt: prompt, workspaceURL: folder,
@@ -100,8 +107,8 @@ extension AppModel {
                 }
             })
             if background {
-                return .text("Queued agent \(run.id.uuidString) on \(harness.displayName); it starts when there is "
-                    + "room. wait_tasks with this id waits for it.\n" + account.toolLines)
+                return .text(ConversationAgentRunProjection.queuedLabel + "\(run.id.uuidString) on \(harness.displayName); "
+                    + "it starts when there is room. wait_tasks with this id waits for it.\n" + account.toolLines)
             }
             return .text(await agentRunAnswer(run, caller: caller))
         }
@@ -113,10 +120,17 @@ extension AppModel {
             return .error("Not started: \(error.localizedDescription)")
         }
         if background, !run.state.isFinished {
-            return .text("Started agent \(run.id.uuidString) on \(harness.displayName). wait_tasks with this id "
-                + "returns its answer.\n" + account.toolLines)
+            return .text(ConversationAgentRunProjection.startedLabel + "\(run.id.uuidString) on \(harness.displayName). "
+                + "wait_tasks with this id returns its answer.\n" + account.toolLines)
         }
         return .text(await agentRunAnswer(run, caller: caller))
+    }
+
+    private func mayStartAgentRun(for caller: SessionToolCaller, stops: Int) -> Bool {
+        let host = caller.hostTaskID
+        guard store.sessions.contains(where: { $0.id == host }), sessionTools.run(caller.id)?.state.isFinished != true,
+              sessionTools.stops(of: host) == stops else { return false }
+        return !continuations.stoppedByPerson.contains(host) || (caller.id != host && !isRunning(host))
     }
 
     private func agentRunAnswer(_ run: AgentRun, caller: SessionToolCaller) async -> String {
@@ -184,7 +198,9 @@ extension AppModel {
         try connection?.validate(for: run.harness)
         let adapter = await registry.adapter(for: run.harness, executableURL: runtime,
                                              environmentScope: .native, connection: connection)
+        guard run.state == .starting else { return }
         _ = try await adapter.probeRuntime()
+        guard run.state == .starting else { return }
         if let launch = adapter as? any HarnessLaunchOptionConfiguring {
             var launchOptions = options
             if run.harness == .claudeCode { launchOptions[ClaudeLaunchOption.nextMessageSuggestions] = ClaudeLaunchOption.off }
@@ -195,6 +211,7 @@ extension AppModel {
             let scope = await connectorScope(for: SessionRecord(
                 id: run.id, harness: run.harness, workspaceURL: run.workspaceURL, runtimeExecutableURL: runtime,
                 title: run.label, connection: connection))
+            guard run.state == .starting else { return }
             let server = agentTools?.agentToolServer(for: run.id, workspaceRoots: [run.workspaceURL],
                                                      connectorScope: scope)
             await configurable.setAgentToolServer(server, for: run.id)
@@ -216,8 +233,10 @@ extension AppModel {
                 throw SessionToolError(message: "\(run.harness.displayName) cannot start a clean session.")
             }
         }
+        guard run.state == .starting else { return }
         let handle = try await adapter.createSession(
             CreateHarnessSessionRequest(localSessionID: run.id, workspaceURL: run.workspaceURL, initialPrompt: nil))
+        guard run.state == .starting else { return await adapter.close(handle) }
         run.adapter = adapter
         run.handle = handle
         if run.harness == .antigravityCLI { sessionTools.noteAntigravityConversation(handle.providerSessionID, of: run) }
@@ -236,6 +255,7 @@ extension AppModel {
             _ = try await provider.selectModel(selection, for: handle)
         } else if !options.isEmpty, run.harness != .claudeCode, let provider = adapter as? any ProviderCapabilityProviding {
             for (key, value) in options.sorted(by: { $0.key < $1.key }) {
+                guard run.state == .starting else { return }
                 do {
                     _ = try await provider.setProviderOption(id: key, value: value, in: handle)
                 } catch where key == ClaudeLaunchOption.model {
@@ -243,7 +263,9 @@ extension AppModel {
                 }
             }
         }
+        guard run.state == .starting else { return }
         let events = await adapter.events(for: handle)
+        guard run.state == .starting else { return }
         run.consumers.append(Task { [weak self, weak run] in
             for await envelope in events {
                 guard let self, let run else { return }
@@ -254,6 +276,7 @@ extension AppModel {
         })
         if let codex = adapter as? any CodexPresentationProviding {
             let states = try await codex.presentationStates(for: handle)
+            guard run.state == .starting else { return }
             run.consumers.append(Task { [weak self, weak run] in
                 for await state in states {
                     guard let self, let run else { return }
@@ -665,7 +688,9 @@ extension AppModel {
     func stopAgentRun(_ run: AgentRun) async {
         closeIdleAgentRun(run)
         guard !run.state.isFinished else { return }
-        if let adapter = run.adapter, let handle = run.handle { try? await adapter.interrupt(handle) }
+        if run.state == .running || run.state == .waitingForApproval, let adapter = run.adapter, let handle = run.handle {
+            try? await adapter.interrupt(handle)
+        }
         finishAgentRun(run, state: .stopped)
     }
 
@@ -691,6 +716,8 @@ extension AppModel {
         run.stopAwaitingSteeredTurn()
         run.steerTakenAtTurnEnd = false
         run.isStartingTurn = false
+        agentTools?.taskTurnEnded(run.id, keepsBrowserHandoffs: false)
+        takeBackBrowserTabs(of: run)
         if !staysOpen { closeAgentRunSession(run) }
         if !run.isEvaluationJudge {
             sessionTools.noteEnded(run.id)
@@ -731,6 +758,7 @@ extension AppModel {
         for consumer in run.consumers { consumer.cancel() }
         run.consumers = []
         agentTools?.releaseAgentTools(for: run.id)
+        if taskWorkspaces.loadedState(for: run.id) != nil { taskWorkspaces.remove(for: run.id) }
         if let adapter = run.adapter, let handle = run.handle {
             Task { await adapter.close(handle) }
         }

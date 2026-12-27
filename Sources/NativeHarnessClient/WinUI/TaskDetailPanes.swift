@@ -96,6 +96,8 @@ struct TaskDetailPanes {
                 return .init(presentation: shown, stop: stop, missing: missing)
             })
         pane.timeline.respond = { request, response in
+            var request = request
+            request.id = AgentRun.requestID(request.id, of: runID)
             if let session = Self.session(id, in: model) { answer(request, response, session) }
         }
         return pane

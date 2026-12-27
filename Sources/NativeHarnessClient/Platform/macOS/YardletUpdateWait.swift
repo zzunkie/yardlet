@@ -29,10 +29,11 @@ extension YardletUpdateOffer {
     }
 
     @MainActor
-    static func sparkleAlert(version: String?, active: [SessionRecord], continuing: Set<UUID>) -> NSAlert {
+    static func sparkleAlert(version: String?, active: [SessionRecord], continuing: Set<UUID>,
+                             background: [QuitBackgroundWork] = []) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = question(version: version)
-        alert.informativeText = explanation(active: active, continuing: continuing)
+        alert.informativeText = explanation(active: active, continuing: continuing, background: background)
         for choice in choices(hasRunningTasks: true) { alert.addButton(withTitle: choice.title) }
         return alert
     }

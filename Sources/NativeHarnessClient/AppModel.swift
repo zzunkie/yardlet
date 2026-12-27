@@ -1318,7 +1318,7 @@ final class AppModel {
             return false
         }
         continuations.handOverUsageLimitAutoContinue(for: session.id)
-        continuations.personActed(on: session.id)
+        if place != .sender { continuations.personActed(on: session.id) }
         if continuations.usageLimitSwitchErrorBySessionID[session.id] != nil {
             continuations.usageLimitSwitchErrorBySessionID.removeValue(forKey: session.id)
         }
@@ -1461,7 +1461,7 @@ final class AppModel {
     @discardableResult
     func submitFollowUp(_ input: HarnessUserInput, action: CodexComposerAction, to source: SessionRecord,
                         allowing approval: PlanLimit? = nil, returning place: UnsentMessagePlace = .conversation) async -> Bool {
-        continuations.personActed(on: source.id)
+        if place != .sender { continuations.personActed(on: source.id) }
         switch FollowUpPolicy(harness: source.harness) {
         case .codex?:
             var input = input
@@ -1497,7 +1497,7 @@ final class AppModel {
             keepAtLimit(draft, limit, action: action, place: place, in: session.id)
             return false
         }
-        continuations.personActed(on: session.id)
+        if place != .sender { continuations.personActed(on: session.id) }
         if session.harness == .codex, CodexComposerCommands.isBuiltin(draft.text) {
             return await submitCodexCommand(draft, action: action, to: session, allowing: approval)
         }
@@ -1807,6 +1807,9 @@ final class AppModel {
         }
         var interruptFailed = false
         do {
+            if isRunning(session.id), handlesBySessionID[session.id] != nil {
+                continuations.stoppedByPerson.insert(session.id)
+            }
             await stopSessionToolWork(for: session.id, stopping: false)
             guard store.sessions.contains(where: { $0.id == session.id }),
                   let adapter = adaptersBySessionID[session.id],
@@ -2226,7 +2229,7 @@ final class AppModel {
     }
 
     var shellBusySessionIDs: Set<UUID> {
-        Set(runningShellCommandBySessionID.keys)
+        Set(runningShellCommandBySessionID.keys).union(sessionTools.hostsOfUnfinishedRuns)
     }
 
     private func linkCodexParentIfNeeded(for id: UUID) {
@@ -2264,7 +2267,10 @@ final class AppModel {
         if latestTurns[id] != latestTurn { latestTurns[id] = latestTurn }
         let transcript = transcripts[id].map(TaskAttentionDetail.reading) ?? .none
         var detail = codexPresentations[id].map { TaskAttentionDetail.reading($0).merged(over: transcript) } ?? transcript
-        if sessionToolWaits ?? sessionToolWaitsForPerson(in: id) { detail.pendingRequest = .approval }
+        if sessionToolWaits ?? sessionToolWaitsForPerson(in: id) {
+            detail.pendingRequest = .approval
+            detail.idleRequest = .approval
+        }
         if continuations.asksRestartQuestion(in: id) { detail.idleRequest = .input }
         if continuations.connectionResumes[id]?.isWaiting == true { detail.isReconnecting = true }
         if let wait = browserWaits[id] { detail.browserWait = wait.wait }
@@ -3031,6 +3037,7 @@ final class AppModel {
     ) async -> SessionRecord? {
         guard let session = store.sessions.first(where: { $0.id == session.id }) else { return nil }
         bootstrapError = nil
+        if ifStillEligible == nil { leaveStartQueue(session.id) }
         var archivedInProvider = false
         var heldForArchive = false
         defer { if heldForArchive { endConversationChange(of: session.id) } }
@@ -3041,6 +3048,7 @@ final class AppModel {
                 guard current.providerSessionID == session.providerSessionID, current.connection == session.connection,
                       ifStillEligible(current), beginConversationChange(of: current.id) else { return nil }
                 heldForArchive = true
+                leaveStartQueue(session.id)
             }
             if let (provider, providerSessionID) = lifecycle {
                 try await provider.archiveProviderSession(providerSessionID: providerSessionID)
@@ -3154,6 +3162,7 @@ final class AppModel {
         guard var missing else {
             if let previous = missingTaskFolders[session.id] {
                 missingTaskFolders.removeValue(forKey: session.id)
+                retryUndeliveredReplies(to: session.id)
                 if let draft = composerDrafts.tasks.existingDraft(for: session.id),
                    draft.notice == previous.localizedDescription {
                     draft.notice = nil
@@ -3639,7 +3648,13 @@ final class AppModel {
         conversationArchive.deleteTask(id)
     }
 
+    private func leaveStartQueue(_ id: UUID) {
+        stopQueuedChildTask(id, tellsCaller: false)
+        stopQueuedChildTasks(of: id)
+    }
+
     private func removeSessionState(for session: SessionRecord, removal: SessionRemoval) async {
+        leaveStartQueue(session.id)
         if let side = taskWorkspaces.loadedState(for: session.id)?.sideChatSessionID, store.isTemporary(side),
            let child = store.sessions.first(where: { $0.id == side }) {
             await removeSessionState(for: child, removal: .discard)
@@ -3719,6 +3734,7 @@ final class AppModel {
             if case .discard = removal { await fileTaskIndex?.remove(session.id) } else { await fileTaskIndex?.release(session.id) }
             await stopSessionToolWork(for: session.id)
             closeIdleAgentRuns { $0.hostTaskID == session.id }
+            sessionTools.letGoOfRuns(hostedBy: session.id)
             sessionTools.activePersonTurnSessionIDs.remove(session.id)
             sessionTools.clearPendingTurnReport(for: session.id)
             sessionTools.cancelPendingTurnReports(forCaller: session.id)
@@ -7445,8 +7461,9 @@ final class AppModel {
             acceptNextMessageSuggestion(text, for: event.localSessionID)
         case .turnStopped:
             continuations.stoppedTurns.insert(event.localSessionID)
+            sessionTools.noteStop(of: event.localSessionID)
         case .turnCompleted:
-            let wasStopped = continuations.stoppedTurns.remove(event.localSessionID) != nil
+            let wasStopped = continuations.stoppedTurns.contains(event.localSessionID)
                 || continuations.stoppedByPerson.contains(event.localSessionID)
             continuations.usageLimitAutoContinueHandedOver.removeValue(forKey: event.localSessionID)
             guard idleCompactionRuns[event.localSessionID] == nil else {
@@ -7574,6 +7591,7 @@ final class AppModel {
         if follows.contains(.autoFix) { pullRequestDetails.taskBecameIdle(id) }
         if follows.contains(.toolChanges) { simulatorTools.taskTurnEnded(id) }
         taskMayHaveSettled(id)
+        if cause != .notStarted { retryUndeliveredReplies(to: id) }
         if let parentID = store.sessions.first(where: { $0.id == id })?.parentTaskID {
             taskMayHaveSettled(parentID)
         }
@@ -7648,18 +7666,28 @@ final class AppModel {
 
     private func clearBackgroundNotificationDeduplication(for sessionID: UUID) {
         let prefix = "\(sessionID.uuidString):"
-        notifiedBackgroundStates = notifiedBackgroundStates.filter { !$0.hasPrefix(prefix) }
-        dockAttention?.forgetApprovals(in: sessionID)
+        let open = Set(sessionToolRequests(in: sessionID).map(\.id))
+        let told = Set(open.map { "\(prefix)\(SessionStatus.waitingForApproval.rawValue):\($0)" })
+        notifiedBackgroundStates = notifiedBackgroundStates.filter { !$0.hasPrefix(prefix) || told.contains($0) }
+        dockAttention?.forgetApprovals(in: sessionID, except: open)
+    }
+
+    func notifyOfHeldRequest(_ requestID: String, in sessionID: UUID) async {
+        guard let session = store.sessions.first(where: { $0.id == sessionID }),
+              pendingApproval(requestID, in: session) != nil else { return }
+        await postBackgroundNotification(for: sessionID, status: .waitingForApproval, asking: requestID)
     }
 
     private func postBackgroundNotification(
         for sessionID: UUID,
         status: SessionStatus,
         detail: String? = nil,
-        isMessageUnsent: Bool = false
+        isMessageUnsent: Bool = false,
+        asking askedID: String? = nil
     ) async {
         guard let session = store.sessions.first(where: { $0.id == sessionID }) else { return }
-        let request = status == .waitingForApproval ? newestPendingApproval(in: session) : nil
+        let request = status == .waitingForApproval
+            ? askedID.flatMap { pendingApproval($0, in: session) } ?? newestPendingApproval(in: session) : nil
         guard let kind = TaskNotificationKind(status, asksQuestion: request?.asksQuestion == true),
               kind.notifies(whileShown: isSessionVisible(sessionID), in: preferences),
               status != .completed || announcesCompletion(of: session) else { return }
@@ -7667,7 +7695,7 @@ final class AppModel {
         let key = "\(sessionID.uuidString):\(status.rawValue)" + (requestID.map { ":\($0)" } ?? "")
         guard notifiedBackgroundStates.insert(key).inserted else { return }
 
-        let asking = request == nil ? nil : AppModelRemoteBridge.requestSummary(of: session, in: self)
+        let asking = request == nil ? nil : AppModelRemoteBridge.requestSummary(of: session, in: self, requestID: requestID)
             .flatMap(\.summary).map { "\(session.title): \($0)" }
         let title: String
         let body: String
@@ -7698,7 +7726,7 @@ final class AppModel {
             + (requestID.map { "-\($0)" } ?? "")
         var offersAllowOnce = false
         if status == .waitingForApproval {
-            guard current.status == .waitingForApproval else { return }
+            guard current.status == .waitingForApproval || sessionToolWaitsForPerson(in: sessionID) else { return }
             offersAllowOnce = requestID.flatMap { pendingApproval($0, in: current)?.allowOnce } != nil
             approvalNotificationIDs[sessionID, default: [:]][requestID ?? ""] = identifier
         }
@@ -7737,9 +7765,12 @@ final class AppModel {
     }
 
     func hasBackgroundTasks(_ sessionID: UUID) -> Bool {
-        guard let entries = transcripts[sessionID] else { return false }
-        let running = transcriptTurns.runningActivities(in: entries, of: sessionID)
-        return !BackgroundTasksProjection(entries: running).rows.isEmpty
+        !backgroundTasks(of: sessionID).isEmpty
+    }
+
+    func backgroundTasks(of sessionID: UUID) -> [BackgroundTasksProjection.Row] {
+        guard let entries = transcripts[sessionID] else { return [] }
+        return BackgroundTasksProjection(entries: transcriptTurns.runningActivities(in: entries, of: sessionID)).rows
     }
 
     private enum PendingTranscriptDelta {

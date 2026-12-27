@@ -224,6 +224,7 @@ final class AgentRun: Identifiable {
     @ObservationIgnored fileprivate var isKept = false
     @ObservationIgnored private(set) var finishes = 0
     private(set) var hasLetGoOfTranscript = false
+    @ObservationIgnored var leavesOnceKept = false
 
     var isIdle: Bool { idleSince != nil }
 
@@ -318,14 +319,22 @@ final class AgentRun: Identifiable {
         }
         return requests.map { request in
             var request = request
+            request.id = Self.requestID(request.id, of: id)
             request.title = L10n.format("%@: %@", name, request.title)
             return request
         }
     }
 
-    func hasSettled(_ requestID: String) -> Bool {
-        if let request = codexState?.serverRequestsByID[requestID] { return request.resolution != .pending }
-        return entries.permissionState(of: requestID).map { $0 != .pending } ?? false
+    nonisolated static let requestIDPrefix = "yardlet-agent-request-"
+
+    nonisolated static func requestID(_ providerID: String, of runID: UUID) -> String {
+        "\(requestIDPrefix)\(runID.uuidString):\(providerID)"
+    }
+
+    func providerRequestID(_ requestID: String) -> String? {
+        let prefix = Self.requestID("", of: id)
+        guard requestID.hasPrefix(prefix), pendingRequests.contains(where: { $0.id == requestID }) else { return nil }
+        return String(requestID.dropFirst(prefix.count))
     }
 
     func finishTranscript(_ entries: [TranscriptEntry]) {
@@ -400,6 +409,7 @@ final class SessionToolCenter {
     @ObservationIgnored private let deliveredTurnIDsKey = "Yardlet.sessionTools.deliveredTurnIDs"
     @ObservationIgnored private(set) var heldReplies: [HeldReply] = []
     @ObservationIgnored private var replySenders: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var callersThatTookNoReply = Set<UUID>()
     @ObservationIgnored private let heldRepliesKey = "Yardlet.sessionTools.heldReplies"
 
     init(defaults: UserDefaults = .yardlet) {
@@ -416,6 +426,18 @@ final class SessionToolCenter {
         heldReplies.append(reply)
         persistHeldReplies()
     }
+
+    func holdUndelivered(_ reply: HeldReply, untilChange: Bool, now: Date = Date()) {
+        var reply = reply
+        reply.heldAt = reply.heldAt ?? now
+        heldReplies.insert(reply, at: 0)
+        if untilChange { callersThatTookNoReply.insert(reply.callerTaskID) }
+        persistHeldReplies()
+    }
+
+    func tookNoReply(_ callerTaskID: UUID) -> Bool { callersThatTookNoReply.contains(callerTaskID) }
+
+    func mayTakeReplies(_ callerTaskID: UUID) -> Bool { callersThatTookNoReply.remove(callerTaskID) != nil }
 
     func markOldTurnReport(for taskID: UUID) {
         guard pendingTurnReports[taskID] != nil else { return }
@@ -434,7 +456,8 @@ final class SessionToolCenter {
     }
 
     func nextReply(to callerTaskID: UUID) -> HeldReply? {
-        heldReplies.first { $0.callerTaskID == callerTaskID && $0.waitsForPerson != true }
+        guard !callersThatTookNoReply.contains(callerTaskID) else { return nil }
+        return heldReplies.first { $0.callerTaskID == callerTaskID && $0.waitsForPerson != true }
     }
 
     func releaseReplies(to callerTaskID: UUID) -> Bool {
@@ -459,6 +482,7 @@ final class SessionToolCenter {
         let kept = heldReplies.filter { $0.callerTaskID != callerTaskID || (senderID != nil && $0.senderID != senderID) }
         guard kept.count != heldReplies.count else { return }
         heldReplies = kept
+        if !kept.contains(where: { $0.callerTaskID == callerTaskID }) { callersThatTookNoReply.remove(callerTaskID) }
         persistHeldReplies()
     }
 
@@ -703,7 +727,14 @@ final class SessionToolCenter {
 
     func hasSettled(_ requestID: String, in taskID: UUID) -> Bool {
         requestID.hasPrefix(SessionToolApproval.idPrefix) ? approval(requestID) == nil
-            : runs(hostedBy: taskID).contains { $0.hasSettled(requestID) }
+            : requestID.hasPrefix(AgentRun.requestIDPrefix) && agentRequest(requestID, in: taskID) == nil
+    }
+
+    func agentRequest(_ requestID: String, in taskID: UUID) -> (run: AgentRun, providerID: String)? {
+        for run in runs(hostedBy: taskID) {
+            if let providerID = run.providerRequestID(requestID) { return (run, providerID) }
+        }
+        return nil
     }
 
     func approvals(for taskID: UUID) -> [SessionToolApproval] {
@@ -920,6 +951,10 @@ final class SessionToolCenter {
         runs.values.compactMap { run in run.idleSince.map { (run, $0) } }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
+    var hostsOfUnfinishedRuns: Set<UUID> {
+        Set(runs.values.lazy.filter { !$0.state.isFinished }.map(\.hostTaskID))
+    }
+
     func runs(hostedBy taskID: UUID) -> [AgentRun] {
         runs.values.filter { $0.hostTaskID == taskID }.sorted { $0.startedAt < $1.startedAt }
     }
@@ -942,9 +977,30 @@ final class SessionToolCenter {
 
     var allStarted: [UUID] { Array(starters.keys) }
 
+    @ObservationIgnored private var stops: [UUID: Int] = [:]
+
+    func noteStop(of taskID: UUID) { stops[taskID, default: 0] += 1 }
+
+    func stops(of taskID: UUID) -> Int { stops[taskID] ?? 0 }
+
+    @ObservationIgnored private var knownRequests: [UUID: [String]] = [:]
+
+    func newRequests(among ids: [String], in taskID: UUID) -> [String] {
+        let known = knownRequests[taskID] ?? []
+        let new = ids.filter { !known.contains($0) }
+        knownRequests[taskID] = ids.isEmpty ? nil : known.filter(ids.contains) + new
+        return new
+    }
+
+    func newestRequest(among ids: [String], in taskID: UUID) -> String? {
+        let known = knownRequests[taskID] ?? []
+        return ids.last { !known.contains($0) } ?? known.last(where: ids.contains)
+    }
+
     struct QueuedStart {
         let id: UUID
         let callerID: UUID
+        var hostTaskID: UUID?
         let firstMessage: String?
         var laterMessages: [String] = []
         let start: @MainActor (QueuedStart) async -> Void
@@ -985,20 +1041,31 @@ final class SessionToolCenter {
         return true
     }
 
-    func keptQueuedChildren() -> [(id: UUID, callerID: UUID, firstMessage: String, laterMessages: [String])] {
+    struct KeptQueuedChild: Equatable {
+        let id: UUID
+        let callerID: UUID
+        let hostTaskID: UUID?
+        let firstMessage: String
+        let laterMessages: [String]
+    }
+
+    func keptQueuedChildren() -> [KeptQueuedChild] {
         (defaults.array(forKey: queueKey) as? [[String: Any]] ?? []).compactMap { item in
             guard let id = (item["id"] as? String).flatMap(UUID.init(uuidString:)),
                   let caller = (item["caller"] as? String).flatMap(UUID.init(uuidString:)),
                   let first = item["first"] as? String else { return nil }
-            return (id, caller, first, item["later"] as? [String] ?? [])
+            return KeptQueuedChild(id: id, callerID: caller, hostTaskID: (item["host"] as? String).flatMap(UUID.init(uuidString:)),
+                                   firstMessage: first, laterMessages: item["later"] as? [String] ?? [])
         }
     }
 
     private func persistQueue() {
         let kept: [[String: Any]] = queue.compactMap { start in
             guard let first = start.firstMessage else { return nil }
-            return ["id": start.id.uuidString, "caller": start.callerID.uuidString, "first": first,
-                    "later": start.laterMessages]
+            var item: [String: Any] = ["id": start.id.uuidString, "caller": start.callerID.uuidString, "first": first,
+                                       "later": start.laterMessages]
+            if let host = start.hostTaskID { item["host"] = host.uuidString }
+            return item
         }
         if kept.isEmpty { defaults.removeObject(forKey: queueKey) } else { defaults.set(kept, forKey: queueKey) }
     }
@@ -1044,6 +1111,7 @@ final class SessionToolCenter {
         cancelPendingTurnReports(forCaller: taskID)
         forgetReplies(to: taskID)
         clearDeliveredTurn(for: taskID)
+        stops[taskID] = nil
         pendingAgentRunDeliveries.removeValue(forKey: taskID)
         dequeue(taskID)
         keepRunning { $0.hostTaskID != taskID }
@@ -1073,6 +1141,7 @@ final class SessionToolCenter {
             guard saved, let run, run.keptWrite == writeID else { return }
             run.isKept = true
             self?.letGo(of: run)
+            if run.leavesOnceKept { self?.runs[run.id] = nil }
         }) { [codexState = run.codexState, keepsWork = letsGoOfFinishedRuns] in
             var snapshot = record
             if let codexState {
@@ -1082,6 +1151,12 @@ final class SessionToolCenter {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             try StateFile.write(encoder.encode(snapshot), to: file, isPrivate: true)
+        }
+    }
+
+    func letGoOfRuns(hostedBy taskID: UUID) {
+        for run in runs(hostedBy: taskID) where run.state.isFinished {
+            if run.isKept { runs[run.id] = nil } else { run.leavesOnceKept = true }
         }
     }
 

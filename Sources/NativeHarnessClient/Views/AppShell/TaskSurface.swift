@@ -523,7 +523,7 @@ struct TaskDetail: View {
         case let .agentRun(id, title):
             AgentRunPane(title: title, run: railServices?.agents.agentRun(id),
                          kept: railServices?.agents.agentRun(id) == nil ? railServices?.agents.keptAgentRun(id) : nil,
-                         workspaceURL: session.workspaceURL, actions: conversationActions.answeringRequestsOnly,
+                         workspaceURL: session.workspaceURL, actions: conversationActions.answeringRequests(ofAgentRun: id),
                          onStop: railServices.map { services in { services.agents.stopAgentRun($0) } },
                          onClose: workspaceState.closePanelDetail)
                 .id(id)

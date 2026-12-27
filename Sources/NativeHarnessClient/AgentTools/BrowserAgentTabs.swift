@@ -75,9 +75,9 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
     func resolve(_ tabID: String, for sessionID: UUID) throws -> (id: String, note: String?) {
         let client = try requireClient(for: sessionID)
         try restoreLostTabs(for: sessionID, in: client)
-        if client.tabs(forSession: sessionID).contains(where: { String($0.id) == tabID }) { return (tabID, nil) }
+        if client.agentTabs(forSession: sessionID).contains(where: { String($0.id) == tabID }) { return (tabID, nil) }
         if let went = BrowserTabID(tabID).flatMap(client.departure(of:)), went.session == sessionID,
-           case .reopened(let key, let cause) = went.departure, let tab = client.tab(key: key, forSession: sessionID) {
+           case .reopened(let key, let cause) = went.departure, let tab = client.agentTabs(forSession: sessionID).first(where: { $0.key == key }) {
             return (String(tab.id), "tabId \"\(tabID)\" is now tabId \"\(tab.id)\": \(Self.describe(cause)), and it was opened again in its "
                 + "place as the same tab of the task's browser panel. Calls that name tabId \"\(tabID)\" go to tabId \"\(tab.id)\".")
         }
@@ -92,7 +92,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         let client = try requireClient(for: sessionID)
         try restoreLostTabs(for: sessionID, in: client)
         let active = client.agentTab(forSession: sessionID)
-        let tabs = client.tabs(forSession: sessionID)
+        let tabs = client.agentTabs(forSession: sessionID)
         return (tabs.map { info($0, active: active, in: client) }, tabs.contains { $0.isPanelAttached })
     }
 
@@ -117,7 +117,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
     }
 
     func personTab(for sessionID: UUID) -> BrowserAgentTabInfo? {
-        guard let client = client(), let tab = client.personUsedTab(forSession: sessionID) else { return nil }
+        guard let client = client(), let tab = client.personUsedTab(forSession: sessionID), tab.lentBy == nil else { return nil }
         return info(tab, active: client.agentTab(forSession: sessionID), in: client)
     }
 
@@ -142,7 +142,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
 
     func closeAll(for sessionID: UUID) {
         guard let client = client() else { return }
-        for tab in client.tabs(forSession: sessionID) { forget(tab.id) }
+        for tab in client.agentTabs(forSession: sessionID) { forget(tab.id) }
         client.closeTabs(forSession: sessionID)
     }
 
@@ -158,7 +158,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
     func endAgentTurn(for sessionID: UUID, keepsHandoffs: Bool) -> Set<UUID> {
         client()?.endAgentTurn(forSession: sessionID)
         var kept: Set<UUID> = []
-        for tab in client()?.tabs(forSession: sessionID) ?? [] {
+        for tab in client()?.agentTabs(forSession: sessionID) ?? [] {
             tab.endAgentTurnWaits(keepsHandoff: keepsHandoffs)
             if let handoff = tab.handoff, handoff.outlivedTurn { kept.insert(handoff.id) }
         }
@@ -166,7 +166,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
     }
 
     func endAgentEmulation(for sessionID: UUID) async {
-        for tab in client()?.tabs(forSession: sessionID) ?? [] { await tab.endAgentEmulation() }
+        for tab in client()?.agentTabs(forSession: sessionID) ?? [] { await tab.endAgentEmulation() }
     }
 
     private func requireClient(for sessionID: UUID) throws -> BrowserHostClient {
@@ -184,14 +184,14 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
     }
 
     private func existingTab(_ tabID: String, for sessionID: UUID, in client: BrowserHostClient) throws -> BrowserTab {
-        guard let tab = client.tabs(forSession: sessionID).first(where: { String($0.id) == tabID }) else {
+        guard let tab = client.agentTabs(forSession: sessionID).first(where: { String($0.id) == tabID }) else {
             throw missing(tabID, for: sessionID, in: client)
         }
         return tab
     }
 
     private func restoreLostTabs(for sessionID: UUID, in client: BrowserHostClient) throws {
-        guard client.tabs(forSession: sessionID).isEmpty, client.rememberedTabs(forSession: sessionID) != nil else { return }
+        guard client.agentTabs(forSession: sessionID).isEmpty, client.rememberedTabs(forSession: sessionID) != nil else { return }
         _ = try start { try client.restoreTabs(forSession: sessionID, viewport: .offscreenDefault) }
     }
 
@@ -209,7 +209,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
         case nil: "This task has no tabId \"\(tabID)\", and no tab of this task has had that id since Yardlet started."
         }
         let active = client.agentTab(forSession: sessionID)
-        let open = client.tabs(forSession: sessionID)
+        let open = client.agentTabs(forSession: sessionID)
         let tabs = open.map { tab in
             "tabId \"\(tab.id)\" (\(Self.origin(of: tab.currentURL ?? "about:blank"))\(tab === active ? ", active" : ""))"
         }

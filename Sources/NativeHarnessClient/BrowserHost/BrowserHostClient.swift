@@ -133,21 +133,22 @@ final class BrowserHostClient {
     }
 
     func openTab(forSession session: UUID, url: String, viewport: BrowserViewport, byAgent: Bool = false) throws -> BrowserTab {
-        if let tab = tab(forSession: session) { return tab }
+        if let tab = agentTab(forSession: session) { return tab }
         let tab = try open(url: url, viewport: viewport, session: session, key: UUID(), after: nil)
         tab.openedByAgent = byAgent
-        frontedTabs[session] = tab.id
+        if lentFront(forSession: session) == nil { frontedTabs[session] = tab.id }
         reschedule()
         notifySession(session)
         return tab
     }
 
     func newTab(forSession session: UUID, url: String, viewport: BrowserViewport, select: Bool,
-                key: UUID = UUID(), after: BrowserTab? = nil, byAgent: Bool = false) throws -> BrowserTab {
-        guard tabs(forSession: session).count < Self.maxTabsPerSession else { throw BrowserTabLimitError() }
+                key: UUID = UUID(), after: BrowserTab? = nil, byAgent: Bool = false,
+                lentBy owner: UUID? = nil) throws -> BrowserTab {
+        guard hasRoom(forSession: owner ?? session) else { throw BrowserTabLimitError() }
         guard tab(key: key, forSession: session) == nil else { throw BrowserTabKeyInUseError() }
         let tab = try open(url: url, viewport: viewport, session: session, key: key,
-                           after: after.flatMap { $0.session == session ? $0.id : nil })
+                           after: after.flatMap { $0.session == session ? $0.id : nil }, lentBy: owner)
         tab.openedByAgent = byAgent
         if select || frontedTabs[session].flatMap({ tabs[$0] }) == nil {
             keepAgentTab(inSession: session, as: tab.id)
@@ -156,6 +157,10 @@ final class BrowserHostClient {
         reschedule()
         notifySession(session)
         return tab
+    }
+
+    private func hasRoom(forSession session: UUID) -> Bool {
+        agentTabs(forSession: session).count < Self.maxTabsPerSession
     }
 
     func tab(key: UUID, forSession session: UUID) -> BrowserTab? {
@@ -198,8 +203,8 @@ final class BrowserHostClient {
 
     @discardableResult
     func selectForAgent(_ tab: BrowserTab) -> BrowserTab? {
-        guard let session = tab.session, tabs[tab.id] === tab else { return nil }
-        if let used = personUsedTab(forSession: session), used !== tab {
+        guard let session = tab.session, tabs[tab.id] === tab, tab.lentBy == nil else { return nil }
+        if let used = personUsedTab(forSession: session) ?? lentFront(forSession: session), used !== tab {
             if agentFronts[session] != tab.id {
                 agentFronts[session] = tab.id
                 notifySession(session)
@@ -212,8 +217,46 @@ final class BrowserHostClient {
     }
 
     func agentTab(forSession session: UUID) -> BrowserTab? {
-        if let id = agentFronts[session], let tab = tabs[id], tab.session == session { return tab }
-        return tab(forSession: session)
+        if let used = agentUsedTab(forSession: session), used.lentBy == session { return used }
+        if let id = agentFronts[session], let tab = tabs[id], tab.session == session, tab.lentBy == nil { return tab }
+        if let front = tab(forSession: session), front.lentBy == nil { return front }
+        return agentTabs(forSession: session).first
+    }
+
+    func agentTabs(forSession session: UUID) -> [BrowserTab] {
+        tabs(forSession: session).filter { $0.lentBy == nil }
+            + tabs.values.filter { $0.lentBy == session }.sorted { $0.id < $1.id }
+    }
+
+    private func lentFront(forSession session: UUID) -> BrowserTab? {
+        frontedTabs[session].flatMap { tabs[$0] }.flatMap { $0.lentBy == nil ? nil : $0 }
+    }
+
+    func lend(_ tab: BrowserTab, to host: UUID) {
+        guard tabs[tab.id] === tab, tab.lentBy == nil, let owner = tab.session, owner != host else { return }
+        let saved = remembered[host]
+        tab.lentBy = owner
+        keepAgentTab(inSession: host, as: tab.id)
+        carry(tab, from: owner, to: host, select: true)
+        remembered[host] = saved
+        agentUsedTabs[owner] = tab.id
+    }
+
+    func takeBackSettledTabs() {
+        let lent = Dictionary(grouping: tabs.values.filter { $0.lentBy != nil }, by: \.lentBy)
+        for (owner, tabs) in lent {
+            guard let owner, tabs.allSatisfy({ personWait(of: $0) == nil && $0.isSetupAskSettled }) else { continue }
+            takeBackTabs(of: owner)
+        }
+    }
+
+    func takeBackTabs(of owner: UUID) {
+        for tab in tabs.values.filter({ $0.lentBy == owner }).sorted(by: { $0.id < $1.id }) {
+            let wasUsed = agentUsedTabs[owner] == tab.id
+            tab.lentBy = nil
+            guard let host = tab.session, host != owner else { continue }
+            carry(tab, from: host, to: owner, select: wasUsed)
+        }
     }
 
     func agentUsedTab(forSession session: UUID) -> BrowserTab? {
@@ -257,7 +300,7 @@ final class BrowserHostClient {
     }
 
     func endAgentTurn(forSession session: UUID) {
-        let held = tabs(forSession: session).filter(\.isInAgentTurn)
+        let held = agentTabs(forSession: session).filter(\.isInAgentTurn)
         if !held.isEmpty {
             for tab in held { tab.leaveAgentTurn() }
             enforceHiddenBudget()
@@ -269,7 +312,7 @@ final class BrowserHostClient {
     }
 
     private func opensBehind(from opener: BrowserTab, session: UUID) -> Bool {
-        guard let used = personUsedTab(forSession: session), used !== opener else { return false }
+        guard let used = personUsedTab(forSession: session) ?? lentFront(forSession: session), used !== opener else { return false }
         return true
     }
 
@@ -311,7 +354,7 @@ final class BrowserHostClient {
 
     @discardableResult
     func restoreTabs(forSession session: UUID, viewport: BrowserViewport, fronting key: UUID? = nil) throws -> BrowserTab? {
-        guard tabs(forSession: session).isEmpty, let saved = remembered[session] else { return nil }
+        guard tabs(forSession: session).allSatisfy({ $0.lentBy != nil }), let saved = remembered[session] else { return nil }
         remembered[session] = nil
         let addresses = Array(saved.addresses.prefix(Self.maxTabsPerSession))
         let asked = key.flatMap { key in addresses.indices.first { saved.key(at: $0) == key } }
@@ -325,11 +368,15 @@ final class BrowserHostClient {
             opened.append(tab)
         }
         if opened.indices.contains(front) {
-            frontedTabs[session] = opened[front].id
+            if lentFront(forSession: session) == nil {
+                frontedTabs[session] = opened[front].id
+            } else {
+                agentFronts[session] = opened[front].id
+            }
         }
         reschedule()
         notifySession(session)
-        return tab(forSession: session)
+        return opened.indices.contains(front) ? opened[front] : nil
     }
 
     @discardableResult
@@ -339,7 +386,7 @@ final class BrowserHostClient {
         var order = sessionOrder[session] ?? []
         let index = order.firstIndex(of: tab.id) ?? order.count
         let wasFront = frontedTabs[session] == tab.id
-        noteDeparture(of: tab, from: session,
+        noteDeparture(of: tab, from: tab.lentBy ?? session,
                       .reopened(key: tab.key, cause: cause ?? (tab.openFailure != nil ? .couldNotOpen : .notResponding)))
         tabs.removeValue(forKey: tab.id)
         connection?.send(.close(tab: tab.id))
@@ -348,7 +395,7 @@ final class BrowserHostClient {
         order.removeAll { $0 == tab.id }
         sessionOrder[session] = order
         let replacement = try open(url: url, viewport: tab.viewport ?? .offscreenDefault, session: session, key: tab.key,
-                                   after: nil, at: min(index, order.count))
+                                   after: nil, at: min(index, order.count), lentBy: tab.lentBy)
         replacement.visitedAddress = tab.visitedAddress
         replacement.carryAudio(from: tab)
         replacement.openedByAgent = tab.openedByAgent
@@ -356,7 +403,8 @@ final class BrowserHostClient {
         replacement.revisits = tab.revisits
         if wasFront || frontedTabs[session].flatMap({ tabs[$0] }) == nil { frontedTabs[session] = replacement.id }
         if agentFronts[session] == tab.id { agentFronts[session] = replacement.id }
-        if agentUsedTabs[session] == tab.id { agentUsedTabs[session] = replacement.id }
+        let user = tab.lentBy ?? session
+        if agentUsedTabs[user] == tab.id { agentUsedTabs[user] = replacement.id }
         reschedule()
         notifySession(session)
         return replacement
@@ -399,7 +447,11 @@ final class BrowserHostClient {
 
     func move(_ tab: BrowserTab, toSession target: UUID, select: Bool) throws {
         guard tabs[tab.id] === tab, let source = tab.session, source != target else { return }
-        guard tabs(forSession: target).count < Self.maxTabsPerSession else { throw BrowserTabLimitError() }
+        guard hasRoom(forSession: target) else { throw BrowserTabLimitError() }
+        carry(tab, from: source, to: target, select: select)
+    }
+
+    private func carry(_ tab: BrowserTab, from source: UUID, to target: UUID, select: Bool) {
         var order = sessionOrder[source] ?? []
         if let index = order.firstIndex(of: tab.id) {
             order.remove(at: index)
@@ -434,7 +486,7 @@ final class BrowserHostClient {
     }
 
     func closeTabs(forSession session: UUID) {
-        for tab in tabs(forSession: session) { close(tab) }
+        for tab in tabs(forSession: session) + tabs.values.filter({ $0.lentBy == session }) { close(tab) }
         remembered[session] = nil
         closedAddresses[session] = nil
         frontedTabs[session] = nil
@@ -539,7 +591,7 @@ final class BrowserHostClient {
         openIfPending(tab)
         tab.onAgentActivity?()
         tab.tellAgentObservers()
-        if let session = tab.session {
+        if let session = tab.lentBy ?? tab.session {
             onAgentActivity?(session, tab.id)
             if agentUsedTabs[session] != tab.id || tab.isMuted != wasMuted {
                 agentUsedTabs[session] = tab.id
@@ -586,7 +638,7 @@ final class BrowserHostClient {
     func openBlockedPopup(_ popup: BrowserBlockedPopup, from tab: BrowserTab) {
         guard tabs[tab.id] === tab, tab.blockedPopupRequests.contains(popup),
               !tab.openingBlockedPopups.contains(popup.id),
-              let session = tab.session, tabs(forSession: session).count < Self.maxTabsPerSession else { return }
+              let session = tab.session, hasRoom(forSession: tab.lentBy ?? session) else { return }
         if popup.id < 0 {
             tab.forgetBlockedPopup(popup.id)
             openWindow(popup.url, from: tab, background: false, userGesture: true, retained: popup)
@@ -638,7 +690,7 @@ final class BrowserHostClient {
     }
 
     func chromiumWindows(forSession session: UUID) -> [BrowserChromiumWindow] {
-        chromiumWindows.filter { window in window.tab.flatMap { tabs[$0] }?.session == session }
+        chromiumWindows.filter { window in window.tab.flatMap { tabs[$0] }.flatMap { $0.lentBy ?? $0.session } == session }
     }
 
     @discardableResult
@@ -784,16 +836,17 @@ final class BrowserHostClient {
     }
 
     private func open(url: String, viewport: BrowserViewport, session: UUID?, key: UUID, after: BrowserTabID?,
-                      at position: Int? = nil, loads: Bool = true) throws -> BrowserTab {
+                      at position: Int? = nil, loads: Bool = true, lentBy owner: UUID? = nil) throws -> BrowserTab {
         idleTask?.cancel()
         idleTask = nil
         let connection = try currentConnection()
         let tab = BrowserTab(id: nextTabID, client: self, session: session, key: key)
         tab.viewport = viewport
+        tab.lentBy = owner
         nextTabID += 1
         tabs[tab.id] = tab
         if let session {
-            remembered[session] = nil
+            if owner == nil { remembered[session] = nil }
             var order = sessionOrder[session] ?? []
             if let position { order.insert(tab.id, at: min(position, order.count)) }
             else if let after, let index = order.firstIndex(of: after) { order.insert(tab.id, at: index + 1) }
@@ -810,7 +863,7 @@ final class BrowserHostClient {
     private func close(_ tab: BrowserTab, as departure: BrowserTabDeparture = .closed) {
         let waited = personWait(of: tab) != nil
         guard tabs.removeValue(forKey: tab.id) != nil else { return }
-        if let session = tab.session { noteDeparture(of: tab, from: session, departure) }
+        if let session = tab.lentBy ?? tab.session { noteDeparture(of: tab, from: session, departure) }
         defer { if waited { onPersonWaitsChange?() } }
         tab.isClosing = false
         if let chooser = tab.fileDialog { connection?.send(.fileDialogResult(tab: tab.id, dialog: chooser.id, paths: nil)) }
@@ -851,7 +904,8 @@ final class BrowserHostClient {
             if let tab = try? newTab(forSession: session, url: retained == nil ? url : "about:blank",
                                      viewport: opener.viewport ?? .offscreenDefault,
                                      select: !background && !behind,
-                                     byAgent: retained?.openedByAgent == true || opener.isDrivenByAgent) {
+                                     byAgent: retained?.openedByAgent == true || opener.isDrivenByAgent,
+                                     lentBy: opener.lentBy) {
                 tab.inherit(from: opener, retained: retained)
                 if retained != nil { connection?.send(.navigate(tab: tab.id, url: url)) }
                 if !background { placeOpened(tab, behind: behind, agentsOpener: agentsOpener, session: session) }
@@ -872,7 +926,7 @@ final class BrowserHostClient {
         let retained = opener?.blockedPopupRequests.first { $0.id == id }
         opener?.forgetBlockedPopup(id)
         guard tabs[id] == nil else { return }
-        guard let opener, let session = opener.session, tabs(forSession: session).count < Self.maxTabsPerSession else {
+        guard let opener, let session = opener.session, hasRoom(forSession: opener.lentBy ?? session) else {
             connection?.send(.close(tab: id))
             guard let opener, retained == nil else { return }
             connection?.send(.navigate(tab: opener.id, url: url))
@@ -1064,6 +1118,7 @@ final class BrowserHostClient {
             releasingBrowsers.removeAll()
             chromiumWindows = []
             onChromiumWindowsChange?()
+            Set(tabs.values.compactMap(\.lentBy)).forEach(takeBackTabs)
             connection = nil
             isHostEnding = false
             hostProcessID = nil
@@ -1232,6 +1287,8 @@ final class BrowserTab {
     let id: BrowserTabID
     let key: UUID
     fileprivate(set) var session: UUID?
+    fileprivate(set) var lentBy: UUID?
+    fileprivate var isSetupAskSettled: Bool { vaultSetupAsk == nil || vaultSetupAsk?.answer != nil }
     private weak var client: BrowserHostClient?
     private(set) var isClosed = false
     private(set) var currentURL: String?
@@ -1616,6 +1673,7 @@ final class BrowserTab {
         openerRefusedDownloads = retained?.refusedDownloads == true || opener.refusesDownloads
         tellDownloads()
         linkGroup = opener.linkGroup
+        lentBy = opener.lentBy
         if opener.vaultFills.showsScriptedDocument { vaultFills.noteScript(in: nil) }
     }
 

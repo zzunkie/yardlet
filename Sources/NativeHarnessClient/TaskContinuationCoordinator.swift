@@ -665,6 +665,10 @@ final class TaskContinuationCoordinator {
         forgetConnectionResume(id)
     }
 
+    func otherWorkStarted(in id: UUID) {
+        personActed(on: id)
+    }
+
     func networkPathChanged(isSatisfied: Bool) {
         guard isNetworkAvailable != isSatisfied else { return }
         isNetworkAvailable = isSatisfied
@@ -905,6 +909,11 @@ final class TaskContinuationCoordinator {
     func continueTasks(afterSignInOf harness: HarnessKind, connection: ProviderConnection?,
                        isFirstReading: Bool = false) async {
         guard let model else { return }
+        defer {
+            for session in model.store.sessions where session.harness == harness && session.connection == connection {
+                model.retryUndeliveredReplies(to: session.id)
+            }
+        }
         for session in model.store.sessions where session.harness == harness && session.connection == connection {
             guard session.status != .running, session.status != .waitingForApproval else { continue }
             let failedForSignIn = model.errorBySessionID[session.id].map(ProviderSignIn.asksToSignIn) == true

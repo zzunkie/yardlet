@@ -697,7 +697,7 @@ enum ConversationSubagentRoute: Equatable, Sendable {
 }
 
 struct ConversationRequest: Identifiable, Equatable, Sendable {
-    let id: String
+    var id: String
     var title: String
     var detail: String? = nil
     var command: String? = nil

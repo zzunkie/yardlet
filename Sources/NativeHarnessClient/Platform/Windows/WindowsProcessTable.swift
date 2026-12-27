@@ -17,6 +17,7 @@ struct LiveProcessTable: ProcessTableReading {
     }
 
     func entries() -> [ProcessTableEntry] {
+        ListeningPorts.shared.forget()
         guard let snapshot = CreateToolhelp32Snapshot(DWORD(TH32CS_SNAPPROCESS), 0), snapshot != INVALID_HANDLE_VALUE else {
             return []
         }
@@ -175,6 +176,10 @@ private final class ListeningPorts: @unchecked Sendable {
             }
             return ports[processID] ?? []
         }
+    }
+
+    func forget() {
+        lock.withLock { readAt = -TimeInterval.infinity }
     }
 
     private static func read() -> [Int32: [Int]] {

@@ -43,6 +43,176 @@ final class WindowsBrowserAgentTests: XCTestCase {
         ]), mainFrame: nil)
     }
 
+    func testATabHandedOverByASubagentIsInItsTasksPanelUntilThePersonAnswers() throws {
+        let host = UUID(), subagent = UUID(), neighbor = UUID()
+        let client = BrowserHostClient { SilentHost() }
+        let tabs = BrowserAgentTabs { client }
+        let hostPage = try tabs.page(for: host, tabID: nil)
+        let page = try tabs.page(for: subagent, tabID: nil)
+        let neighborPage = try tabs.page(for: neighbor, tabID: nil)
+        let tab = try XCTUnwrap(client.tabs(forSession: subagent).first)
+
+        XCTAssertNotNil(page.handOff("로그인해 주세요."))
+        client.lend(tab, to: host)
+        XCTAssertEqual(client.tab(forSession: host)?.key, tab.key)
+        XCTAssertTrue(client.tabs(forSession: subagent).isEmpty)
+        XCTAssertEqual(try tabs.page(for: host, tabID: nil).tabID, hostPage.tabID)
+        XCTAssertEqual(try tabs.tabs(for: host).tabs.map(\.id), [String(hostPage.tabID)])
+        XCTAssertThrowsError(try tabs.page(for: host, tabID: String(tab.id)))
+        XCTAssertThrowsError(try tabs.page(for: neighbor, tabID: String(tab.id)))
+        XCTAssertEqual(try tabs.page(for: neighbor, tabID: nil).tabID, neighborPage.tabID)
+        XCTAssertEqual(try tabs.page(for: subagent, tabID: nil).tabID, page.tabID)
+        XCTAssertEqual(try tabs.page(for: subagent, tabID: String(tab.id)).tabID, page.tabID)
+
+        _ = tabs.endAgentTurn(for: host, keepsHandoffs: true)
+        XCTAssertEqual(tab.handoff?.outlivedTurn, false)
+        client.takeBackSettledTabs()
+        XCTAssertEqual(tab.session, host)
+        tab.answerHandoff(.done)
+        client.takeBackSettledTabs()
+        XCTAssertEqual(tab.session, subagent)
+        XCTAssertNil(tab.lentBy)
+        XCTAssertEqual(client.tabs(forSession: host).map(\.id), [hostPage.tabID])
+
+        client.lend(tab, to: host)
+        client.closeTabs(forSession: subagent)
+        XCTAssertTrue(tab.isClosed)
+        XCTAssertEqual(client.tabs(forSession: host).map(\.id), [hostPage.tabID])
+    }
+
+    func testATaskWithoutATabOfItsOwnGetsAFreshOneBehindALentTab() throws {
+        let host = UUID(), subagent = UUID()
+        let client = BrowserHostClient { SilentHost() }
+        let tabs = BrowserAgentTabs { client }
+        let lentID = try tabs.page(for: subagent, tabID: nil).tabID
+        let lent = try XCTUnwrap(client.tabs(forSession: subagent).first)
+        _ = lent.handOff(reason: "로그인해 주세요.")
+        client.lend(lent, to: host)
+
+        XCTAssertTrue(try tabs.tabs(for: host).tabs.isEmpty)
+        let own = try tabs.page(for: host, tabID: nil).tabID
+        XCTAssertNotEqual(own, lentID)
+        XCTAssertEqual(client.tab(forSession: host)?.id, lentID, "The panel stays on the lent tab")
+        XCTAssertEqual(try tabs.page(for: host, tabID: nil).tabID, own)
+        XCTAssertEqual(try tabs.tabs(for: host).tabs.map(\.id), [String(own)])
+        XCTAssertTrue(try tabs.newTab(for: host, foreground: true).isActive)
+        XCTAssertTrue(try tabs.select(String(own), for: host).isActive)
+        XCTAssertEqual(client.tab(forSession: host)?.id, lentID)
+        XCTAssertNil(tabs.personTab(for: host))
+        XCTAssertThrowsError(try tabs.select(String(lentID), for: host))
+        XCTAssertThrowsError(try tabs.close(String(lentID), for: host))
+        XCTAssertEqual(try tabs.page(for: subagent, tabID: nil).tabID, lentID)
+    }
+
+    func testTheSavedTabsOfATaskComeBackBehindALentTab() throws {
+        let host = UUID(), subagent = UUID()
+        let client = BrowserHostClient { SilentHost() }
+        let tabs = BrowserAgentTabs { client }
+        client.rememberTabs(BrowserRememberedTabs(addresses: ["https://one.test/", "https://two.test/"], fronted: 1), forSession: host)
+        _ = try tabs.page(for: subagent, tabID: nil)
+        let lent = try XCTUnwrap(client.tabs(forSession: subagent).first)
+        _ = lent.handOff(reason: "로그인해 주세요.")
+        client.lend(lent, to: host)
+
+        let page = try tabs.page(for: host, tabID: nil)
+        let own = client.agentTabs(forSession: host)
+        XCTAssertEqual(own.count, 2)
+        XCTAssertEqual(page.tabID, own.last?.id)
+        XCTAssertEqual(try tabs.page(for: host, tabID: nil).tabID, page.tabID)
+        XCTAssertEqual(client.tab(forSession: host)?.id, lent.id)
+    }
+
+    func testATabIsLentAndGivenBackHoweverManyTabsThereAre() throws {
+        let host = UUID(), subagent = UUID()
+        let client = BrowserHostClient { SilentHost() }
+        let tabs = BrowserAgentTabs { client }
+        for _ in 0..<BrowserHostClient.maxTabsPerSession { _ = try tabs.newTab(for: host, foreground: false) }
+        let id = try tabs.newTab(for: subagent, foreground: false).id
+        let lent = try XCTUnwrap(client.tabs(forSession: subagent).first)
+
+        client.lend(lent, to: host)
+        XCTAssertEqual(lent.session, host)
+        XCTAssertEqual(lent.lentBy, subagent)
+        XCTAssertEqual(client.tabs(forSession: host).count, BrowserHostClient.maxTabsPerSession + 1)
+        client.openFromPage("https://sign-in.test/", in: lent, background: false)
+        XCTAssertEqual(client.agentTabs(forSession: subagent).count, 2, "A page the lent tab opens counts for its subagent")
+        for _ in 2..<BrowserHostClient.maxTabsPerSession { _ = try tabs.newTab(for: subagent, foreground: false) }
+        XCTAssertThrowsError(try tabs.newTab(for: subagent, foreground: false))
+        XCTAssertThrowsError(try tabs.newTab(for: host, foreground: false))
+
+        client.takeBackTabs(of: subagent)
+        XCTAssertNil(lent.lentBy)
+        XCTAssertEqual(lent.session, subagent)
+        XCTAssertTrue(client.agentTabs(forSession: subagent).contains { String($0.id) == id })
+        XCTAssertEqual(client.tabs(forSession: subagent).count, BrowserHostClient.maxTabsPerSession)
+        XCTAssertEqual(client.tabs(forSession: host).count, BrowserHostClient.maxTabsPerSession)
+    }
+
+    func testALentTabThatOpensAgainIsKnownOnlyToItsSubagent() throws {
+        let host = UUID(), subagent = UUID()
+        let client = BrowserHostClient { SilentHost() }
+        let tabs = BrowserAgentTabs { client }
+        let old = try tabs.page(for: subagent, tabID: nil).tabID
+        let lent = try XCTUnwrap(client.tabs(forSession: subagent).first)
+        client.lend(lent, to: host)
+        let again = try client.replace(lent, url: "about:blank")
+        XCTAssertEqual(try tabs.resolve(String(old), for: subagent).id, String(again.id))
+        XCTAssertThrowsError(try tabs.resolve(String(old), for: host))
+        XCTAssertThrowsError(try tabs.resolve(String(again.id), for: host))
+        XCTAssertTrue(client.agentUsedTab(forSession: subagent) === again)
+        client.closeTab(again, as: .closedByPerson)
+        XCTAssertEqual(client.departure(of: again.id)?.session, subagent)
+        XCTAssertEqual(client.departure(of: again.id)?.departure, .closedByPerson)
+    }
+
+    func testALentTabGoesBackToItsSubagentWhenTheBrowserEnds() throws {
+        let host = UUID(), subagent = UUID()
+        let connection = SilentHost()
+        let client = BrowserHostClient { connection }
+        let tabs = BrowserAgentTabs { client }
+        let own = try tabs.page(for: host, tabID: nil).tabID
+        let old = try tabs.page(for: subagent, tabID: nil).tabID
+        connection.eventHandler?(.address(tab: own, url: "https://own.test/"))
+        connection.eventHandler?(.address(tab: old, url: "https://lent.test/"))
+        let ownKey = try XCTUnwrap(client.tabs(forSession: host).first).key
+        let lent = try XCTUnwrap(client.tabs(forSession: subagent).first)
+        let panel = TaskWorkspaceState()
+        panel.attachBrowser(client, session: host)
+        client.lend(lent, to: host)
+        XCTAssertEqual(Set(TaskSurfaceNavigationProjection.browserKeys(in: panel.panels)), [ownKey, lent.key])
+
+        connection.eventHandler?(.terminated(reason: "gone"))
+        XCTAssertEqual(client.rememberedTabs(forSession: host)?.addresses, ["https://own.test/"])
+        XCTAssertEqual(client.rememberedTabs(forSession: subagent)?.addresses, ["https://lent.test/"])
+        XCTAssertEqual(TaskSurfaceNavigationProjection.browserKeys(in: panel.panels), [ownKey])
+        XCTAssertThrowsError(try tabs.resolve(String(old), for: host))
+        let again = try tabs.resolve(String(old), for: subagent).id
+        XCTAssertEqual(client.agentTabs(forSession: subagent).map { String($0.id) }, [again])
+        XCTAssertEqual(client.agentTabs(forSession: subagent).map(\.key), [lent.key])
+    }
+
+    func testTheSavedTabsOfATaskOutliveWhatALentTabOpens() throws {
+        let host = UUID(), subagent = UUID(), first = UUID(), second = UUID()
+        let client = BrowserHostClient { SilentHost() }
+        let tabs = BrowserAgentTabs { client }
+        client.rememberTabs(BrowserRememberedTabs(addresses: ["https://one.test/", "https://two.test/"], keys: [first, second],
+                                                  fronted: 0), forSession: host)
+        let panel = TaskWorkspaceState()
+        panel.attachBrowser(client, session: host)
+        _ = try tabs.page(for: subagent, tabID: nil)
+        let lent = try XCTUnwrap(client.tabs(forSession: subagent).first)
+        client.lend(lent, to: host)
+        client.openFromPage("https://sign-in.test/", in: lent, background: false)
+        _ = try client.replace(lent, url: "about:blank")
+        XCTAssertEqual(client.agentTabs(forSession: subagent).count, 2)
+        XCTAssertEqual(client.rememberedTabs(forSession: host)?.keys, [first, second])
+
+        let opened = try panel.openBrowserEngineTab(second, viewport: .offscreenDefault)
+        XCTAssertEqual(opened?.key, second)
+        XCTAssertEqual(client.agentTabs(forSession: host).map(\.key), [first, second])
+        XCTAssertNil(client.rememberedTabs(forSession: host))
+    }
+
     func testAWaitForAQuietNetworkEndsWithItsTab() async {
         tools.pollInterval = .milliseconds(10)
         startRequest("a")

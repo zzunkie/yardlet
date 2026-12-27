@@ -214,7 +214,8 @@ struct SessionRailContent: Equatable {
             changes: hasChanges ? changes : nil,
             agents: SessionRailAgents.make(harness: session.harness, entries: entries, codexState: codexState,
                                            antigravitySubagents: antigravitySubagents,
-                                           runs: agentRuns, calls: agentCalls, children: childTasks),
+                                           runs: agentRuns, calls: agentCalls, children: childTasks,
+                                           isWorking: session.status == .running || session.status == .waitingForApproval),
             suggestions: suggestionResolution.map { resolution in
                 ConversationTaskSuggestionProjection.suggestions(in: entries, codexState: codexState)
                     .filter { resolution($0.id) == nil }

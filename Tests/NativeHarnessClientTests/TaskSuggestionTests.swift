@@ -468,6 +468,79 @@ final class TaskSuggestionTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAStartInAFolderThatIsGoneSaysSoAndMakesNoTask() async throws {
+        let fixture = try WorktreeFixture()
+        defer { fixture.remove() }
+        let here = fixture.root.appending(path: "here", directoryHint: .isDirectory)
+        let chosen = fixture.root.appending(path: "chosen", directoryHint: .isDirectory)
+        for folder in [here, chosen] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let model = makeModel(worktrees: fixture.service())
+        model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .openCode)
+        let source = try await model.store.createSession(
+            harness: .openCode, workspaceURL: here, runtimeExecutableURL: URL(filePath: "/tmp/opencode"),
+            title: "Rewrite the queue")
+        let chip = suggestion(startsInNewWorktree: false)
+        let start = try XCTUnwrap(try? model.suggestedTaskStart(for: chip, from: source).get())
+        let choice = model.suggestedTaskChoice(for: chip, start: start, in: source.id)
+            .moving(to: chosen, project: nil, isRepository: { _ in false }, registersProject: false)
+        func gone(_ folder: URL) -> TaskSuggestionStore.Progress {
+            .failed(L10n.format("The folder %@ is no longer there.", ProjectSidebarPresentation.displayPath(for: folder)))
+        }
+
+        try FileManager.default.removeItem(at: here)
+        await model.startTaskSuggestion(chip, from: source.id)
+        let inherited = try XCTUnwrap(start.place.folder)
+        XCTAssertEqual(model.taskSuggestions.progress(of: chip.id, in: source.id), gone(inherited))
+
+        try FileManager.default.removeItem(at: chosen)
+        model.taskSuggestions.setChoice(choice, of: chip.id, in: source.id)
+        await model.startTaskSuggestion(chip, from: source.id)
+        XCTAssertEqual(model.taskSuggestions.progress(of: chip.id, in: source.id), gone(chosen))
+        XCTAssertEqual(model.store.sessions.map(\.id), [source.id], "No task was made")
+        XCTAssertNil(model.taskSuggestions.resolution(of: chip.id, in: source.id), "Start can try again")
+
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        await model.startTaskSuggestion(chip, from: source.id)
+        XCTAssertEqual(model.taskSuggestions.resolution(of: chip.id, in: source.id)?.outcome, .started)
+        await model.shutdown()
+    }
+
+    func testAChosenFolderCountsWhenTheOneTheAgentNamedIsGone() async throws {
+        let fixture = try WorktreeFixture()
+        defer { fixture.remove() }
+        let here = fixture.root.appending(path: "here", directoryHint: .isDirectory)
+        let named = fixture.root.appending(path: "named", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: here, withIntermediateDirectories: true)
+        let model = makeModel(worktrees: fixture.service())
+        model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .openCode)
+        let source = try await model.store.createSession(
+            harness: .openCode, workspaceURL: here, runtimeExecutableURL: URL(filePath: "/tmp/opencode"),
+            title: "Rewrite the queue")
+        var chip = suggestion(startsInNewWorktree: false)
+        chip.cwd = named.path(percentEncoded: false)
+        let start = try XCTUnwrap(try? model.suggestedTaskStart(for: chip, from: source).get())
+        let folder = try XCTUnwrap(start.place.folder)
+        let gone = TaskSuggestionStore.Progress.failed(
+            L10n.format("The folder %@ is no longer there.", ProjectSidebarPresentation.displayPath(for: folder)))
+
+        await model.startTaskSuggestion(chip, from: source.id)
+        XCTAssertEqual(model.taskSuggestions.progress(of: chip.id, in: source.id), gone)
+        model.taskSuggestions.setProgress(nil, of: chip.id, in: source.id)
+        let options = try XCTUnwrap(model.taskSuggestionOptions(chip, from: source, askForFolder: { $0(nil) }),
+                                    "Options open, so another folder can be chosen")
+        XCTAssertEqual(model.taskSuggestions.progress(of: chip.id, in: source.id), gone)
+        options.save(options.choice().moving(to: here, project: nil, isRepository: { _ in false }, registersProject: false))
+        XCTAssertNil(model.taskSuggestions.progress(of: chip.id, in: source.id))
+
+        await model.startTaskSuggestion(chip, from: source.id)
+        let resolution = try XCTUnwrap(model.taskSuggestions.resolution(of: chip.id, in: source.id))
+        let task = try XCTUnwrap(model.store.sessions.first { $0.id == resolution.startedTaskID })
+        XCTAssertEqual(task.workspaceURL.standardizedFileURL, here.standardizedFileURL)
+        await model.shutdown()
+    }
+
     func testDoItHereSendsTheSuggestionToItsTaskAsTheClaudeAppDoes() async throws {
         let adapter = SuggestionRecordingAdapter()
         let model = makeModel(adapter: adapter)

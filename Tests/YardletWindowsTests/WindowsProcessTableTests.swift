@@ -67,9 +67,39 @@ final class WindowsProcessTableTests: XCTestCase {
         let process = try child("ping -n 20 127.0.0.1", environment: ["YARDLET_TOOLS_SESSION": "작업=1", "Codex_Thread_Id": "abc"])
         try NativeProcessTree.run(process, asAgent: true)
         defer { NativeProcessTree.terminate(process: process) }
-        let read = LiveProcessTable().environment(["YARDLET_TOOLS_SESSION", "CODEX_THREAD_ID", "NOT_THERE"], of: process.processIdentifier)
+        var read: [String: String] = [:]
+        for _ in 0..<50 where read.isEmpty {
+            read = LiveProcessTable().environment(["YARDLET_TOOLS_SESSION", "CODEX_THREAD_ID", "NOT_THERE"], of: process.processIdentifier)
+            if read.isEmpty { Thread.sleep(forTimeInterval: 0.1) }
+        }
         XCTAssertEqual(read, ["YARDLET_TOOLS_SESSION": "작업=1", "CODEX_THREAD_ID": "abc"])
         XCTAssertEqual(LiveProcessTable().environment(["PATH"], of: 3), [:])
+    }
+
+    private final class LateTable: ProcessTableReading, @unchecked Sendable {
+        var variables: [String: String] = [:]
+        var reads = 0
+
+        func entries() -> [ProcessTableEntry] { [] }
+        func usage(of processID: Int32) -> ProcessUsageReading? { nil }
+        func environment(_ names: Set<String>, of processID: Int32) -> [String: String] {
+            reads += 1
+            return variables
+        }
+    }
+
+    func testAProcessThatIsOnlyStartingIsReadAgain() {
+        let table = LateTable(), now = Int64(Date().timeIntervalSince1970 * 1_000_000)
+        let starting = ProcessTableEntry(processID: 8, parentID: 4, startMicroseconds: now)
+        let settled = ProcessTableEntry(processID: 12, parentID: 4, startMicroseconds: now - 60_000_000)
+        var cache = ProcessEnvironmentCache()
+        XCTAssertEqual(cache.environment(of: starting, table: table), [:])
+        XCTAssertEqual(cache.environment(of: settled, table: table), [:])
+        table.variables = ["CODEX_THREAD_ID": "abc"]
+        XCTAssertEqual(cache.environment(of: starting, table: table), ["CODEX_THREAD_ID": "abc"])
+        XCTAssertEqual(cache.environment(of: settled, table: table), [:])
+        XCTAssertEqual(cache.environment(of: starting, table: table), ["CODEX_THREAD_ID": "abc"])
+        XCTAssertEqual(table.reads, 3)
     }
 
     func testAnEnvironmentBlockEndsAtItsEmptyVariable() {
@@ -82,6 +112,7 @@ final class WindowsProcessTableTests: XCTestCase {
         var data = WSADATA()
         XCTAssertEqual(WSAStartup(0x0202, &data), 0)
         defer { WSACleanup() }
+        XCTAssertEqual(LiveProcessTable().listeningPorts(of: 3), [])
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         XCTAssertNotEqual(listener, INVALID_SOCKET)
         defer { closesocket(listener) }
@@ -96,8 +127,8 @@ final class WindowsProcessTableTests: XCTestCase {
         }
         XCTAssertTrue(bound)
         let port = Int(UInt16(bigEndian: address.sin_port))
-        Thread.sleep(forTimeInterval: 1.1)
-        XCTAssertTrue(LiveProcessTable().listeningPorts(of: own).contains(port), "\(port)")
+        _ = LiveProcessTable().entries()
+        XCTAssertTrue(LiveProcessTable().listeningPorts(of: own).contains(port), "A new look at the programs finds a server that just began")
         XCTAssertEqual(LiveProcessTable().listeningPorts(of: 3), [])
     }
 

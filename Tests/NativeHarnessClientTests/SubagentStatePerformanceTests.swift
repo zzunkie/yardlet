@@ -42,7 +42,7 @@ final class SubagentStatePerformanceTests: XCTestCase {
             }
             model.acceptAgentRun(state, in: run)
         }
-        XCTAssertEqual(model.sessionToolRequests(in: host.id).map(\.id), ["waiting"])
+        XCTAssertEqual(model.sessionToolRequests(in: host.id).map(\.id), [AgentRun.requestID("waiting", of: runs[1].id)])
 
         var states: [CodexTaskState] = []
         var streaming = longThread(id: "run-0")

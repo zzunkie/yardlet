@@ -38,9 +38,10 @@ final class DockAttention {
         return true
     }
 
-    func forgetApprovals(in sessionID: UUID) {
+    func forgetApprovals(in sessionID: UUID, except open: Set<String> = []) {
         let prefix = "\(sessionID.uuidString):"
-        announcedApprovals = announcedApprovals.filter { !$0.hasPrefix(prefix) }
+        let kept = Set(open.map { Self.key($0, sessionID) })
+        announcedApprovals = announcedApprovals.filter { !$0.hasPrefix(prefix) || kept.contains($0) }
     }
 
     private static func key(_ requestID: String, _ sessionID: UUID) -> String {

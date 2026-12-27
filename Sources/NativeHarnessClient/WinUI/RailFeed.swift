@@ -269,6 +269,6 @@ final class RailFeed: RailSource {
             self.subagents = subagents
             read()
         }
-        return !terminals.isEmpty || subagents.contains { $0.status == .running }
+        return !terminals.isEmpty
     }
 }

@@ -851,7 +851,7 @@ final class FollowUpQueueStore {
     }
 
     func setAside(_ sessionID: UUID) {
-        let kept = queue(for: sessionID).filter { !$0.isNotFromPerson }.map { item in
+        let kept = queue(for: sessionID).filter(\.isListedInComposer).map { item in
             var item = item.heldAgain
             item.steered = nil
             return item
@@ -859,14 +859,14 @@ final class FollowUpQueueStore {
         discard(sessionID)
         guard !kept.isEmpty else { return }
         repository.save(kept, for: sessionID)
-        repository.setPaused(true, for: sessionID)
+        if kept.contains(where: { !$0.isNotFromPerson }) { repository.setPaused(true, for: sessionID) }
     }
 
     func takeBack(_ sessionID: UUID) {
         let kept = repository.load(for: sessionID)
         guard !kept.isEmpty, queues[sessionID] == nil else { return }
         queues[sessionID] = kept
-        pausedSessionIDs.insert(sessionID)
+        if holdsPersonsMessage(sessionID) { pausedSessionIDs.insert(sessionID) }
     }
 
     func savedShellDeliveries(for sessionID: UUID) -> [ClaudeShellDelivery] {

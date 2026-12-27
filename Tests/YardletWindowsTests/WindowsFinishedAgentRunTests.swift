@@ -50,6 +50,96 @@ final class WindowsFinishedAgentRunTests: XCTestCase {
         return state
     }
 
+    func testALongConversationIsReadInPagesFromItsEnd() async throws {
+        let run = finishedRun(try state(commands: 40, output: 10))
+        center.keep(run)
+        try await waitUntil { run.hasLetGoOfTranscript }
+        let kept = await center.readKeptRun(run.id, hostTaskID: host)
+        let presentation = try XCTUnwrap(kept?.presentation())
+        func read(_ cursor: String?, limit: Int) -> SessionToolText.Conversation? {
+            SessionToolText.longConversation(presentation, workspaceURL: nil, turns: 4, cursor: cursor, limit: limit)
+        }
+        let whole = try XCTUnwrap(read(nil, limit: 100_000))
+        XCTAssertNil(whole.cursor)
+        XCTAssertTrue(whole.text.contains("다 봤어요."))
+
+        var page = try XCTUnwrap(read(nil, limit: 300))
+        XCTAssertTrue(page.text.contains("다 봤어요."), "The answer comes first")
+        var joined = page.text
+        while let cursor = page.cursor {
+            page = try XCTUnwrap(read(cursor, limit: 300))
+            joined = page.text + joined
+        }
+        XCTAssertEqual(joined, whole.text)
+        XCTAssertNil(read("before:nothing#20", limit: 300))
+        XCTAssertNil(read("before:nothing", limit: 300))
+    }
+
+    func testTheRunsOfAnArchivedTaskLeaveMemoryOnceTheirFileIsWritten() async throws {
+        let run = finishedRun(try state(commands: 1, output: 10))
+        let other = AgentRun(callerID: host, hostTaskID: UUID(), harness: .codex, prompt: "Other",
+                             workspaceURL: URL(filePath: "C:\\work", directoryHint: .isDirectory), depth: 1)
+        other.state = .completed
+        center.add(other)
+        center.keep(run)
+        center.letGoOfRuns(hostedBy: host)
+        for _ in 0..<200 where center.run(run.id) != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(center.run(run.id))
+        XCTAssertNotNil(center.run(other.id))
+        XCTAssertEqual(center.keptRun(run.id, hostTaskID: host)?.answer, "다 봤어요.")
+    }
+
+    func testEachQuestionOfTheSubagentsOfATaskIsNewOnce() {
+        XCTAssertEqual(center.newRequests(among: ["second"], in: host), ["second"])
+        XCTAssertEqual(center.newRequests(among: ["first", "second"], in: host), ["first"])
+        XCTAssertEqual(center.newRequests(among: ["first", "second"], in: host), [])
+        XCTAssertEqual(center.newRequests(among: ["first"], in: UUID()), ["first"])
+        XCTAssertEqual(center.newRequests(among: ["first"], in: host), [])
+        XCTAssertEqual(center.newRequests(among: [], in: host), [])
+        XCTAssertEqual(center.newRequests(among: ["first"], in: host), ["first"], "Asked again after an answer")
+    }
+
+    func testTheNewestQuestionOfATaskIsTheOneThatCameLast() {
+        XCTAssertEqual(center.newestRequest(among: ["first", "second"], in: host), "second")
+        _ = center.newRequests(among: ["second"], in: host)
+        XCTAssertEqual(center.newestRequest(among: ["first", "second"], in: host), "first", "Not noted yet, so it is new")
+        _ = center.newRequests(among: ["first", "second"], in: host)
+        XCTAssertEqual(center.newestRequest(among: ["first", "second"], in: host), "first")
+        _ = center.newRequests(among: ["first", "second", "third"], in: host)
+        XCTAssertEqual(center.newestRequest(among: ["first", "second", "third"], in: host), "third")
+        XCTAssertEqual(center.newestRequest(among: ["first", "second"], in: host), "first")
+        XCTAssertEqual(center.newestRequest(among: ["second"], in: host), "second")
+        XCTAssertNil(center.newestRequest(among: [], in: host))
+    }
+
+    func testAQueuedChildKeepsTheTaskItsSubagentWorkedForOverARestart() throws {
+        let child = UUID(), caller = UUID()
+        center.enqueue(SessionToolCenter.QueuedStart(id: child, callerID: caller, hostTaskID: host, firstMessage: "하나 더",
+                                                     laterMessages: ["문서도"]) { _ in })
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        XCTAssertEqual(SessionToolCenter(defaults: defaults).keptQueuedChildren(), [
+            .init(id: child, callerID: caller, hostTaskID: host, firstMessage: "하나 더", laterMessages: ["문서도"])
+        ])
+        center.dequeue(child)
+        XCTAssertTrue(SessionToolCenter(defaults: defaults).keptQueuedChildren().isEmpty)
+
+        defaults.set([["id": child.uuidString, "caller": caller.uuidString, "first": "하나 더"]],
+                     forKey: "Yardlet.sessionTools.queued")
+        let earlier = try XCTUnwrap(SessionToolCenter(defaults: defaults).keptQueuedChildren().first)
+        XCTAssertEqual(earlier.id, child)
+        XCTAssertNil(earlier.hostTaskID)
+        defaults.removeObject(forKey: "Yardlet.sessionTools.queued")
+    }
+
+    func testARunThatStillWorksStaysWhenItsTaskLetsGo() {
+        let run = AgentRun(callerID: host, hostTaskID: host, harness: .codex, prompt: "Go on",
+                           workspaceURL: URL(filePath: "C:\\work", directoryHint: .isDirectory), depth: 1)
+        run.state = .running
+        center.add(run)
+        center.letGoOfRuns(hostedBy: host)
+        XCTAssertNotNil(center.run(run.id))
+    }
+
     private func finishedRun(_ state: CodexTaskState) -> AgentRun {
         let run = AgentRun(callerID: host, hostTaskID: host, harness: .codex, prompt: "코드를 살펴봐 줘",
                            workspaceURL: URL(filePath: "C:\\work", directoryHint: .isDirectory), depth: 1)

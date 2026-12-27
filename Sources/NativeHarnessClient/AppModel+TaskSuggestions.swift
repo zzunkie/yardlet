@@ -81,11 +81,17 @@ extension AppModel: TaskSuggestionToolHandling {
         let place = SuggestedTaskPlace.of(suggestion, from: parent, in: projects.projects,
                                           worktreeByDefault: { draft.startsInNewWorktree(projectID: $0) },
                                           isRepository: { RememberedFolders.shared.isInRepository($0) })
-        if let folder = place.folder, suggestion.cwd != nil, !RememberedFolders.shared.isFolder(folder) {
-            return .failure(SuggestedTaskStartFailure(message:
-                L10n.format("The folder %@ is no longer there.", ProjectSidebarPresentation.displayPath(for: folder))))
-        }
         return .success(SuggestedTaskStart(parent: parent, place: place))
+    }
+
+    private func noteGoneFolder(of choice: TaskSuggestionStartChoice, for suggestionID: String, in sourceID: UUID) {
+        guard let folder = choice.place.folder, !RememberedFolders.shared.isFolder(folder),
+              taskSuggestions.progress(of: suggestionID, in: sourceID)?.isUnderWay != true else { return }
+        taskSuggestions.setProgress(.failed(Self.goneFolderMessage(folder)), of: suggestionID, in: sourceID)
+    }
+
+    private static func goneFolderMessage(_ folder: URL) -> String {
+        L10n.format("The folder %@ is no longer there.", ProjectSidebarPresentation.displayPath(for: folder))
     }
 
     func refreshSuggestedFolder(of suggestion: ConversationTaskSuggestion, from sourceID: UUID) async {
@@ -153,6 +159,9 @@ extension AppModel: TaskSuggestionToolHandling {
 
     func startTaskSuggestion(_ suggestion: ConversationTaskSuggestion, from sourceID: UUID) async {
         await refreshSuggestedFolder(of: suggestion, from: sourceID)
+        if let chosen = taskSuggestions.choice(of: suggestion.id, in: sourceID)?.place.folder {
+            await RememberedFolders.shared.refresh(chosen)
+        }
         guard let source = store.sessions.first(where: { $0.id == sourceID }),
               taskSuggestions.resolution(of: suggestion.id, in: sourceID) == nil,
               taskSuggestions.progress(of: suggestion.id, in: sourceID)?.isUnderWay != true else { return }
@@ -166,6 +175,10 @@ extension AppModel: TaskSuggestionToolHandling {
         let parent = start.parent
         let choice = suggestedTaskChoice(for: suggestion, start: start, in: sourceID)
         let harness = choice.harness, place = choice.place
+        if let folder = place.folder, !RememberedFolders.shared.isFolder(folder) {
+            taskSuggestions.setProgress(.failed(Self.goneFolderMessage(folder)), of: suggestion.id, in: sourceID)
+            return
+        }
         guard let runtime = runtimeSelections.selectedURL(for: harness) else {
             taskSuggestions.setProgress(.failed(L10n.format("%@ is not available in Yardlet.", harness.displayName)),
                                         of: suggestion.id, in: sourceID)
@@ -226,6 +239,7 @@ extension AppModel: TaskSuggestionToolHandling {
             taskSuggestions.setProgress(.failed(failure.message), of: suggestion.id, in: source.id)
             return nil
         }
+        noteGoneFolder(of: suggestedTaskChoice(for: suggestion, start: start, in: source.id), for: suggestion.id, in: source.id)
         let parent = start.parent
         let connections = connections, runtimes = runtimeSelections
         return TaskSuggestionOptionsContext(
@@ -244,7 +258,14 @@ extension AppModel: TaskSuggestionToolHandling {
             isRepository: { RememberedFolders.shared.isInRepository($0) },
             asksForWorktree: suggestion.startsInNewWorktree,
             askForFolder: askForFolder,
-            save: { self.taskSuggestions.setChoice($0, of: suggestion.id, in: source.id) },
+            save: { choice in
+                if let earlier = self.suggestedTaskChoice(for: suggestion, start: start, in: source.id).place.folder,
+                   self.taskSuggestions.progress(of: suggestion.id, in: source.id) == .failed(Self.goneFolderMessage(earlier)) {
+                    self.taskSuggestions.setProgress(nil, of: suggestion.id, in: source.id)
+                }
+                self.taskSuggestions.setChoice(choice, of: suggestion.id, in: source.id)
+                self.noteGoneFolder(of: choice, for: suggestion.id, in: source.id)
+            },
             start: { choice in
                 self.taskSuggestions.setChoice(choice, of: suggestion.id, in: source.id)
                 Task { await self.startTaskSuggestion(suggestion, from: source.id) }

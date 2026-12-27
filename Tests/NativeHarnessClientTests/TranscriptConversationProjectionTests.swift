@@ -262,6 +262,7 @@ final class TranscriptConversationProjectionTests: XCTestCase {
             func checkRequests(line: UInt = #line) {
                 let projected = run.presentation().turns.flatMap(\.requests).map { request in
                     var named = request
+                    named.id = AgentRun.requestID(request.id, of: run.id)
                     named.title = L10n.format("%@: %@", run.name, request.title)
                     return named
                 }

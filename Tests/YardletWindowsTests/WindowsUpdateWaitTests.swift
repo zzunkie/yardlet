@@ -14,6 +14,34 @@ final class WindowsUpdateWaitTests: XCTestCase {
         }
     }
 
+    func testTheQuitQuestionNamesWhatIdleTasksStillRun() {
+        let folder = URL(filePath: "C:/work", directoryHint: .isDirectory)
+        let running = SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: folder, title: "Upload queue")
+        let server = QuitBackgroundWork(taskID: UUID(), title: "Site", names: ["npm run dev", "localhost:3000"])
+        let named = L10n.format("Quitting ends what these tasks still run in the background:\n%@",
+                                "• Site: npm run dev, localhost:3000")
+        let alone = QuitConfirmation(active: [], continuing: [], background: [server])
+        XCTAssertEqual(alone.title, L10n.string("Background work is still running"))
+        XCTAssertEqual(alone.message, named)
+        XCTAssertEqual(alone.quitButton, L10n.string("Quit and stop active work"))
+        let both = QuitConfirmation(active: [running], continuing: [running.id], background: [server])
+        XCTAssertEqual(both.title, L10n.string("Active tasks are still running"))
+        XCTAssertEqual(both.message, QuitConfirmation(active: [running], continuing: [running.id]).message + "\n\n" + named)
+        XCTAssertEqual(both.quitButton, L10n.string("Quit and continue later"))
+    }
+
+    func testTheTerminalsCodexNamesJoinTheServersOfTheSameTask() {
+        let codex = UUID(), claude = UUID(), other = UUID()
+        let known = [QuitBackgroundWork(taskID: codex, title: "Codex", names: ["localhost:3000"]),
+                     QuitBackgroundWork(taskID: claude, title: "Claude", names: ["npm test"])]
+        let read = [QuitBackgroundWork(taskID: codex, title: "Codex", names: ["npm run dev", "localhost:3000"]),
+                    QuitBackgroundWork(taskID: other, title: "Other", names: ["cargo watch"])]
+        XCTAssertEqual(QuitBackgroundWork.merged(known, reading: read), [
+            QuitBackgroundWork(taskID: codex, title: "Codex", names: ["localhost:3000", "npm run dev"]), known[1], read[1]
+        ])
+        XCTAssertEqual(QuitBackgroundWork.merged(known, reading: []), known)
+    }
+
     func testADownloadedUpdateIsOfferedAndInstallsOnceWhenYardletEnds() async {
         let source = Source()
         let updater = WindowsUpdater(manager: source, log: { _ in })

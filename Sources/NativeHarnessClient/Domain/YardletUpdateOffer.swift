@@ -42,7 +42,7 @@ enum YardletUpdateOffer: Equatable {
         L10n.string("Tasks are still running. Yardlet can wait until they finish, then install and restart on its own.")
     }
 
-    static func explanation(active: [SessionRecord], continuing: Set<UUID>) -> String {
-        canWait + "\n\n" + QuitConfirmation(active: active, continuing: continuing).message
+    static func explanation(active: [SessionRecord], continuing: Set<UUID>, background: [QuitBackgroundWork] = []) -> String {
+        canWait + "\n\n" + QuitConfirmation(active: active, continuing: continuing, background: background).message
     }
 }

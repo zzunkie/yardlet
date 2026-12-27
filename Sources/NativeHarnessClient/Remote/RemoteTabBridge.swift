@@ -114,9 +114,7 @@ final class RemoteTabBridge {
         }
         listTold.remove(session)
         let saved = client.tabs(forSession: session).isEmpty ? client.rememberedTabs(forSession: session) : nil
-        if opening, saved != nil {
-            _ = try? client.restoreTabs(forSession: session, viewport: .offscreenDefault)
-        }
+        if opening { _ = try? client.restoreTabs(forSession: session, viewport: .offscreenDefault) }
         var listed: [RemoteBrowserTab] = []
         var open: [BrowserTab?] = []
         if !opening, let saved {

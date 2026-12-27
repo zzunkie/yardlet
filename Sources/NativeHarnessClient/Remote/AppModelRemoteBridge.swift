@@ -214,8 +214,9 @@ final class AppModelRemoteBridge: RemoteBridge {
         return harness
     }
 
-    static func requestSummary(of session: SessionRecord, in model: AppModel) -> (summary: String?, kind: String)? {
-        switch newestRequest(of: session, in: model) {
+    static func requestSummary(of session: SessionRecord, in model: AppModel,
+                               requestID: String? = nil) -> (summary: String?, kind: String)? {
+        switch pendingRequest(requestID, of: session, in: model) {
         case let .held(request)?:
             (RemoteTaskProjection.requestSummary(request), RemoteTaskProjection.requestKind(request))
         case let .permission(request)?:
@@ -226,7 +227,7 @@ final class AppModelRemoteBridge: RemoteBridge {
     }
 
     static func requestLine(of session: SessionRecord, in model: AppModel) -> NewTaskHomeRequestLine? {
-        switch newestRequest(of: session, in: model) {
+        switch pendingRequest(nil, of: session, in: model) {
         case let .held(request)?: requestLine(request)
         case let .permission(request)?: requestLine(request)
         case nil: nil
@@ -261,8 +262,8 @@ final class AppModelRemoteBridge: RemoteBridge {
         case permission(PermissionRequest)
     }
 
-    private static func newestRequest(of session: SessionRecord, in model: AppModel) -> PendingRequest? {
-        guard let requestID = model.newestPendingApproval(in: session)?.id else { return nil }
+    private static func pendingRequest(_ requestID: String?, of session: SessionRecord, in model: AppModel) -> PendingRequest? {
+        guard let requestID = requestID ?? model.newestPendingApproval(in: session)?.id else { return nil }
         if let request = model.heldRequests(in: session.id).first(where: { $0.id == requestID }) {
             return .held(request)
         }

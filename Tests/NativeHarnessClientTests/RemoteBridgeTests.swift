@@ -1222,6 +1222,33 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testATurnStoppedToSendAMessageIsNoResultAndTheNextOneIs() async throws {
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-bridge-send-now", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "/tmp/agent"), title: "Stopped", status: .running)
+        let model = try Self.model(sessions: [task], transcripts: [task.id: [TranscriptEntry(content: .user(text: "Go"))]])
+        let stops = model.sessionTools.stops(of: task.id)
+        var sequence: UInt64 = 0
+        func accept(_ payloads: HarnessEventPayload...) async {
+            for payload in payloads {
+                sequence += 1
+                await model.accept(HarnessEventEnvelope(localSessionID: task.id, sequence: sequence, payload: payload))
+            }
+        }
+        func completion() -> SessionCompletionState? { model.store.sessions.first { $0.id == task.id }?.completionState }
+        func isUnread() -> Bool? { model.store.sessions.first { $0.id == task.id }?.hasUnreadUpdate }
+        await accept(.turnStopped, .turnCompleted)
+        XCTAssertEqual(completion(), SessionCompletionState.none)
+        XCTAssertEqual(isUnread(), false)
+        XCTAssertTrue(model.continuations.stoppedTurns.contains(task.id), "the end of the turn still knows that it was stopped")
+        XCTAssertEqual(model.sessionTools.stops(of: task.id), stops + 1)
+        await accept(.sessionStatusChanged(.ready))
+        XCTAssertFalse(model.continuations.stoppedTurns.contains(task.id))
+        await accept(.sessionStatusChanged(.running), .turnCompleted, .sessionStatusChanged(.ready))
+        XCTAssertEqual(completion(), .completed)
+        XCTAssertEqual(isUnread(), true)
+        await model.shutdown()
+    }
+
     func testAStoppedTurnEndsAsAStopAndNotAsAResult() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-stops", directoryHint: .isDirectory)
         for harness in [HarnessKind.claudeCode, .openCode, .pi] {
@@ -1246,6 +1273,9 @@ final class RemoteBridgeTests: XCTestCase {
             XCTAssertEqual(end.completionState, .completed)
             XCTAssertTrue(end.hasUnreadUpdate)
             XCTAssertNil(model.transcripts[finished.id]?.last?.turnStoppedAt)
+            model.continuations.stoppedByPerson.remove(stopped.id)
+            XCTAssertEqual(model.sessionToolOutcome(of: stopped.id).state, "stopped", "as after a restart")
+            XCTAssertNotEqual(model.sessionToolOutcome(of: finished.id).state, "stopped")
             await model.shutdown()
         }
     }
