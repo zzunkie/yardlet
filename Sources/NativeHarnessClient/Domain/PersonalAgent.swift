@@ -567,6 +567,7 @@ enum PersonalAgentRoomUpdate: Equatable, Sendable {
 protocol PersonalAgentClient: Actor {
     func agents() async throws -> [PersonalAgent]
     func messages(for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage
+    func rereadMessages(for agent: PersonalAgent) async throws
     func replies(to rootID: String, for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage
     func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate>
     func roomUpdates(for agents: [PersonalAgent]) async -> AsyncStream<PersonalAgentRoomUpdate>
@@ -604,6 +605,8 @@ protocol PersonalAgentClient: Actor {
 }
 
 extension PersonalAgentClient {
+    func rereadMessages(for agent: PersonalAgent) async throws {}
+
     func image(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> Data {
         throw PersonalAgentFailure.attachmentUnavailable
     }

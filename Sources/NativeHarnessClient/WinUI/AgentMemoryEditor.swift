@@ -48,13 +48,38 @@ final class AgentMemoryEditor {
 }
 
 @MainActor
-private enum AgentMemoryDrafts {
+final class AgentMemoryDrafts {
     struct Key: Hashable {
         let agent: PersonalAgentIdentity
         let kind: PersonalAgentMemoryFile.Kind
     }
 
-    static var kept: [Key: String] = [:]
+    private struct Entry {
+        weak var window: AnyObject?
+        var draft: PersonalAgentMemoryDraft
+    }
+
+    static let shared = AgentMemoryDrafts()
+    private var kept: [Key: [Entry]] = [:]
+
+    func take(_ key: Key, for window: AnyObject) -> PersonalAgentMemoryDraft? {
+        guard var entries = kept[key], let index = entries.firstIndex(where: { $0.window === window })
+            ?? entries.firstIndex(where: { $0.window == nil }) else { return nil }
+        entries[index].window = window
+        kept[key] = entries
+        return entries[index].draft
+    }
+
+    func keep(_ draft: PersonalAgentMemoryDraft?, insteadOf old: PersonalAgentMemoryDraft?, at key: Key, for window: AnyObject) {
+        var entries = kept[key] ?? []
+        let index = entries.firstIndex { $0.window === window }
+        if let draft {
+            if let index { entries[index].draft = draft } else { entries.append(Entry(window: window, draft: draft)) }
+        } else if let index, entries[index].draft == old {
+            entries.remove(at: index)
+        }
+        kept[key] = entries.isEmpty ? nil : entries
+    }
 }
 
 @MainActor
@@ -79,13 +104,16 @@ private final class AgentMemoryRow {
     private let save: Button
     private var file: PersonalAgentMemoryFile
     private let place: AgentMemoryDrafts.Key
-    private var draft: String? { didSet { AgentMemoryDrafts.kept[place] = draft } }
+    private var draft: PersonalAgentMemoryDraft? {
+        didSet { AgentMemoryDrafts.shared.keep(draft, insteadOf: oldValue, at: place, for: center) }
+    }
+    private var failure: PersonalAgentFailure?
     private var isSaving = false
 
     init(_ file: PersonalAgentMemoryFile, center: PersonalAgentCenter, agent: PersonalAgentIdentity,
          toggle: @escaping @MainActor () -> Void) {
         place = .init(agent: agent, kind: file.kind)
-        draft = AgentMemoryDrafts.kept[place]
+        draft = AgentMemoryDrafts.shared.take(place, for: center)
         self.file = file
         self.center = center
         let line = Grid()
@@ -111,10 +139,10 @@ private final class AgentMemoryRow {
     }
 
     func show(_ next: PersonalAgentMemoryFile, isSaving: Bool, failure: PersonalAgentFailure?) {
-        if draft == Self.plain(next.text) { draft = nil }
+        if draft?.text == Self.plain(next.text) { draft = nil }
         file = next
         self.isSaving = isSaving
-        problem.text = failure?.message ?? next.failure?.message ?? ""
+        self.failure = failure
         draw()
     }
 
@@ -150,13 +178,13 @@ private final class AgentMemoryRow {
         YardletInstructionsSettings.normalizedNewlines(text)
     }
 
-    private var text: String { draft ?? Self.plain(file.text) }
-    private var isEdited: Bool { draft.map { $0 != Self.plain(file.text) } ?? false }
+    private var text: String { draft?.text ?? Self.plain(file.text) }
+    private var isEdited: Bool { draft.map { $0.text != Self.plain(file.text) } ?? false }
 
     private func typed() {
         let typed = Self.plain(field.text)
         guard typed != text else { return }
-        draft = typed
+        draft = typed == Self.plain(file.text) ? nil : PersonalAgentMemoryDraft(text: typed, base: draft?.base ?? file)
         draw()
     }
 
@@ -183,6 +211,7 @@ private final class AgentMemoryRow {
             length.text = size.words
             length.foreground = (size.isOver ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         }
+        problem.text = (failure ?? file.failure ?? draft?.problem(beside: file))?.message ?? ""
         ConnectorSetupParts.show(problem, when: !problem.text.isEmpty)
         ConnectorSetupParts.show(ring, when: isSaving)
         ConnectorSetupParts.enable(revert, !isSaving)
@@ -201,11 +230,11 @@ private final class AgentMemoryRow {
 
     private func keep() {
         typed()
-        guard isEdited, !isSaving else { return }
-        let file = file, words = text
-        let saved = file.text.contains("\r\n") ? words.replacingOccurrences(of: "\n", with: "\r\n") : words
+        guard isEdited, !isSaving, let draft else { return }
+        let words = draft.text
+        let saved = draft.base.text.contains("\r\n") ? words.replacingOccurrences(of: "\n", with: "\r\n") : words
         Task { [weak self, center] in
-            guard await center.saveMemoryFile(file, text: saved), let self, self.draft == words else { return }
+            guard await center.saveMemoryFile(draft.base, text: saved), let self, self.draft == draft else { return }
             self.draft = nil
             self.draw()
         }

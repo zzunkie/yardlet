@@ -5,7 +5,7 @@ struct PersonalAgentMemoryEditor: View {
     let details: PersonalAgentDetails
     let center: PersonalAgentCenter
     @State private var open: PersonalAgentMemoryFile.Kind?
-    @State private var drafts: [PersonalAgentMemoryFile.Kind: String] = [:]
+    @State private var drafts: [PersonalAgentMemoryFile.Kind: PersonalAgentMemoryDraft] = [:]
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
@@ -16,12 +16,12 @@ struct PersonalAgentMemoryEditor: View {
             }
         }
         .onChange(of: files.map(\.revision)) { _, _ in
-            drafts = drafts.filter { kind, text in files.first { $0.kind == kind }.map { $0.text != text } ?? false }
+            drafts = drafts.filter { kind, draft in files.first { $0.kind == kind }.map { $0.text != draft.text } ?? false }
         }
     }
 
     private func row(_ file: PersonalAgentMemoryFile) -> some View {
-        let edited = drafts[file.kind].map { $0 != file.text } ?? false
+        let edited = drafts[file.kind].map { $0.text != file.text } ?? false
         return Button {
             open = open == file.kind ? nil : file.kind
         } label: {
@@ -62,8 +62,11 @@ struct PersonalAgentMemoryEditor: View {
     }
 
     private func fileEditor(_ file: PersonalAgentMemoryFile) -> some View {
-        let text = Binding(get: { drafts[file.kind] ?? file.text }, set: { drafts[file.kind] = $0 })
-        let edited = drafts[file.kind].map { $0 != file.text } ?? false
+        let text = Binding(get: { drafts[file.kind]?.text ?? file.text }, set: { typed in
+            drafts[file.kind] = typed == file.text ? nil
+                : PersonalAgentMemoryDraft(text: typed, base: drafts[file.kind]?.base ?? file)
+        })
+        let edited = drafts[file.kind].map { $0.text != file.text } ?? false
         let saving = details.savingMemory.contains(file.kind)
         return VStack(alignment: .leading, spacing: 6) {
             TextEditor(text: text)
@@ -89,7 +92,7 @@ struct PersonalAgentMemoryEditor: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            if let failure = details.memoryFailures[file.kind] {
+            if let failure = details.memoryFailures[file.kind] ?? drafts[file.kind]?.problem(beside: file) {
                 Text(failure.message).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -102,8 +105,8 @@ struct PersonalAgentMemoryEditor: View {
                 }
                 .disabled(saving)
                 Button(L10n.string("Save")) {
-                    let value = text.wrappedValue
-                    Task { if await center.saveMemoryFile(file, text: value) { drafts[file.kind] = nil } }
+                    let value = text.wrappedValue, base = drafts[file.kind]?.base ?? file
+                    Task { if await center.saveMemoryFile(base, text: value) { drafts[file.kind] = nil } }
                 }
                 .parityPrimaryActionButton()
                 .controlSize(.small)

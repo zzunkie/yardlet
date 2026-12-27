@@ -161,7 +161,7 @@ struct PersonalAgentsContent: View {
                             refresh: {
                                 if center.failure ?? center.providerFailures[agent.provider] != nil { onRetry() }
                                 else {
-                                    Task { await center.refreshConversation() }
+                                    Task { await center.refreshConversation(rereads: true) }
                                     center.refreshDetails()
                                 }
                             },

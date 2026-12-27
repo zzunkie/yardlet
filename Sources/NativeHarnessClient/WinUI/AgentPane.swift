@@ -61,7 +61,7 @@ final class AgentPane {
     let view = Grid()
     let toolbar: Grid
     var isCovered = false {
-        didSet { if isCovered != oldValue { fitMotion() } }
+        didSet { if isCovered != oldValue { fitRest() } }
     }
     private let agents: PersonalAgentsWindowState
     private let files: AgentFiles
@@ -127,7 +127,9 @@ final class AgentPane {
         isShown = true
         center.setVisible(!isHidden)
         if isNew { openAtEnd() }
+        fitRest()
         followHeading()
+        composer.follow()
         followMessages()
         followReplies()
         replies.follow()
@@ -141,20 +143,26 @@ final class AgentPane {
         messageReads += 1
         focusReads += 1
         replies.stop()
-        fitMotion()
+        composer.stop()
+        fitRest()
         stopOpening()
         center.setVisible(false)
     }
 
     func windowHidden(_ isHidden: Bool) {
         self.isHidden = isHidden
-        fitMotion()
+        fitRest()
         if isShown { center.setVisible(!isHidden) }
     }
 
     func showDetails(isOn: Bool) { AgentParts.mark(details, isOn: isOn) }
 
-    private func fitMotion() { avatar.isPaused = isHidden || !isShown || isCovered }
+    private func fitRest() {
+        let rests = isHidden || !isShown || isCovered
+        avatar.isPaused = rests
+        list.isPaused = rests
+        replies.isPaused = rests
+    }
 
     private func stopOpening() {
         files.stop()
@@ -354,7 +362,6 @@ final class AgentPane {
         status.text = next.status ?? ""
         ConnectorSetupParts.show(status, when: next.status != nil)
         ConnectorSetupParts.show(avatar.view, when: next.look != nil)
-        fitMotion()
         if let look = next.look { avatar.show(look, motion: next.motion) }
         let page = next.agent.flatMap { $0.capabilities.contains(.originalApp) ? DotsLinks.web(for: $0) : nil }
         ConnectorSetupParts.show(web, when: page != nil)
@@ -495,7 +502,7 @@ final class AgentPane {
     private func reload() {
         guard let agent = center.selected else { return agents.reconnect() }
         if (center.failure ?? center.providerFailures[agent.provider]) != nil { return agents.reconnect() }
-        Task { [center] in await center.refreshConversation() }
+        Task { [center] in await center.refreshConversation(rereads: true) }
         center.refreshDetails()
     }
 

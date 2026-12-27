@@ -82,10 +82,13 @@ profile's display name, else its name; its identity is the machine's `install_id
 
 Each profile is one room. Its conversation is the profile's **Bot Chat** session (`canonical_session`), else its
 newest one; a profile without either starts one at the first message with `session.create` (source `gui` when the
-gateway lists it, else `tui`, and the `client` label when accepted). Opening the room attaches with
+gateway lists it, else `tui`, and the `client` label when accepted). Every window and the watch for new messages take
+that session over as soon as it exists, so a second window does not start another one. Opening the room attaches with
 `session.resume`, which also restores a turn still running (`inflight`) and the questions still open (`prompts`,
-`open_requests`); later reads come from what the connection keeps and `session.history` after each turn. Streamed
-text shows as the agent's bubble while it arrives. A message is `prompt.submit` with the draft's request ID as
+`open_requests`); later reads come from what the connection keeps and `session.history` after each turn. **Refresh
+conversation** asks `session.history` as well, unless a turn runs. Streamed text shows as the agent's bubble while it
+arrives and stays, also through a lost connection or a history that could not be read, until the history has a newer
+reply. A message whose delivery is unknown counts as sent once a newer row of the history has its words. A message is `prompt.submit` with the draft's request ID as
 `submission_id`, so a retry is never admitted twice; while a turn runs it is `session.steer` into that turn, and
 the composer's Stop button sends `session.interrupt` (`prompt.cancel` when no generation is known). Files and
 replies are not offered. The app's watch for new messages holds one connection per profile and reads a room after
@@ -117,7 +120,8 @@ own row, with **Try again**, and leaves the other files editable; `USER.md` and
 `MEMORY.md` show their size against Hermes's limits (1,375 and 2,200 characters) and say when an edit goes over.
 Only these three names in the profile's own folder are read or written: a profile name outside Hermes's naming,
 a folder or file that is a symbolic link or not a plain file, a file over 256 KB or not UTF-8 text, or a path that
-leads out of the profile is refused, and a file that changed since it was read is not overwritten. Every folder on
+leads out of the profile is refused, and a file that changed since the edit began is not overwritten, also when it was
+read again or saved from another window meanwhile: the editor says so and keeps the typed text. Every folder on
 the way is opened without following links; a write goes to a new private file in the same folder, checks that the
 original is still the file it read, and renames over it. A file Yardlet creates is readable only by the person. Only the person's Save writes
 them; nothing the agent says reaches this path. Hermes reads memory at the start of a session, so a saved change

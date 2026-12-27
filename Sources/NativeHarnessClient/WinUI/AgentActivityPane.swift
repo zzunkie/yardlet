@@ -57,7 +57,11 @@ final class AgentActivityPane {
 
     var isPaused: Bool {
         get { timeline.isPaused }
-        set { timeline.isPaused = newValue }
+        set {
+            guard newValue != timeline.isPaused else { return }
+            timeline.isPaused = newValue
+            if newValue { stop() } else { follow() }
+        }
     }
 
     func stop() { reads += 1 }

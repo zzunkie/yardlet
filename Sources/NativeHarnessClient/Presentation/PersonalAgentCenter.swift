@@ -209,6 +209,8 @@ final class PersonalAgentCenter {
         watch?.setShown(isVisible ? selectedID : nil, by: ObjectIdentifier(self))
     }
 
+    func windowCameForward() { watch?.windowCameForward(of: ObjectIdentifier(self)) }
+
     func reveal(_ id: PersonalAgentIdentity) async {
         if agents.contains(where: { $0.id == id }) {
             preferredID = nil
@@ -453,7 +455,7 @@ final class PersonalAgentCenter {
     }
 
     @discardableResult
-    func refreshConversation(older: Bool = false) async -> Bool {
+    func refreshConversation(older: Bool = false, rereads: Bool = false) async -> Bool {
         guard let agent = selected, let reader = client, let state = conversations[agent.id], !state.isLoading else { return false }
         let before = older ? state.before : nil
         if older && before == nil { return false }
@@ -469,6 +471,7 @@ final class PersonalAgentCenter {
         var succeeded = false
         let epoch = state.replies.beginRead()
         do {
+            if rereads { try await reader.rereadMessages(for: agent) }
             let page = try await reader.messages(for: agent, before: before)
             guard current == generation, !Task.isCancelled else { return false }
             let previousIDs = Set(state.messages.map(\.id))

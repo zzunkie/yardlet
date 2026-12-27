@@ -34,7 +34,7 @@ final class AgentComposer {
     private let chipRow = ScrollViewer()
     private static let veil = ThemeColor(light: .ink(0.35), dark: .ink(0.35))
     private let plus = MailParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files or photos")) {}
-    private let stop = MailParts.iconButton("\u{E978}", name: L10n.string("Stop")) {}
+    private let stopButton = MailParts.iconButton("\u{E978}", name: L10n.string("Stop")) {}
     private let ring = ConnectorSetupParts.ring(14)
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Send message"))
     private var conversation: PersonalAgentConversation?
@@ -68,9 +68,9 @@ final class AgentComposer {
         plus.click.addHandler { [weak self] _, _ in self?.chooseFiles() }
         card.leading.children.append(plus)
         ring.verticalAlignment = .center
-        stop.click.addHandler { [weak self] _, _ in self?.stopTurn() }
+        stopButton.click.addHandler { [weak self] _, _ in self?.stopTurn() }
         sendButton.click.addHandler { [weak self] _, _ in self?.send() }
-        for control in [stop, ring, sendButton] as [FrameworkElement] { card.trailing.children.append(control) }
+        for control in [stopButton, ring, sendButton] as [FrameworkElement] { card.trailing.children.append(control) }
 
         ComposerKeys.prepare(card.field, send: { [weak self] in self?.send() })
         card.field.loaded.addHandler { [weak self] _, _ in
@@ -102,7 +102,9 @@ final class AgentComposer {
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
 
-    private func follow() {
+    func stop() { follows += 1 }
+
+    func follow() {
         follows += 1
         let current = follows
         let next = withObservationTracking { read() } onChange: { [weak self] in
@@ -138,8 +140,8 @@ final class AgentComposer {
         card.field.isReadOnly = next.isLocked
         ConnectorSetupParts.enable(plus, !next.isLocked && next.allowsFiles
             && next.files.count < PersonalAgentFileRules.maximumCount)
-        if !next.isWorking, stop.focusState != .unfocused { focus() }
-        ConnectorSetupParts.show(stop, when: next.isWorking)
+        if !next.isWorking, stopButton.focusState != .unfocused { focus() }
+        ConnectorSetupParts.show(stopButton, when: next.isWorking)
         ConnectorSetupParts.show(ring, when: next.isSending)
         sendButton.opacity = next.isPending ? 0 : 1
         sendButton.isHitTestVisible = !next.isPending

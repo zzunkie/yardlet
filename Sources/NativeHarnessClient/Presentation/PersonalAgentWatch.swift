@@ -104,7 +104,14 @@ final class PersonalAgentWatch {
     func setShown(_ identity: PersonalAgentIdentity?, by reporter: ObjectIdentifier) {
         guard shown[reporter] != identity else { return }
         shown[reporter] = identity
-        guard let identity else { return }
+        if let identity { markSeen(identity) }
+    }
+
+    func windowCameForward(of reporter: ObjectIdentifier) {
+        if let identity = shown[reporter] { markSeen(identity) }
+    }
+
+    private func markSeen(_ identity: PersonalAgentIdentity) {
         for isRequest in [false, true] {
             pending.removeValue(forKey: PersonalAgentAnnouncement.identifier(room: identity, isRequest: isRequest))?
                 .task.cancel()

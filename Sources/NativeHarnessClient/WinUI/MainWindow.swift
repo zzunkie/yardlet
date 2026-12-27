@@ -326,6 +326,7 @@ final class MainWindow {
             if args?.windowActivationState != .deactivated {
                 self.settings?.windowBecameActive()
                 self.notices.windowCameForward()
+                self.agents?.center.windowCameForward()
             }
         }
         QABackground.open(window)

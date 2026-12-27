@@ -82,6 +82,10 @@ actor PersonalAgentRouter: PersonalAgentClient {
         try await client(for: agent).messages(for: agent, before: before)
     }
 
+    func rereadMessages(for agent: PersonalAgent) async throws {
+        try await client(for: agent).rereadMessages(for: agent)
+    }
+
     func replies(to rootID: String, for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
         guard agent.capabilities.contains(.replies) else { throw PersonalAgentFailure.unavailable }
         return try await client(for: agent).replies(to: rootID, for: agent, before: before)

@@ -92,20 +92,29 @@ struct HermesMemoryFiles: Sendable {
     }
 
     func read(_ kind: PersonalAgentMemoryFile.Kind, profile: String) throws -> PersonalAgentMemoryFile {
+        try open(kind, profile: profile).file
+    }
+
+    private func open(_ kind: PersonalAgentMemoryFile.Kind,
+                      profile: String) throws -> (file: PersonalAgentMemoryFile, encoding: WorkspaceFileEncoding) {
         let path = try components(kind, profile: profile)
         let root = folders.resolvedRoot
         let files = ScopedFiles(root: root)
         guard files.isDirectory(["profiles", profile]) else { throw PersonalAgentFailure.memoryRefused }
         guard let file = files.openRegularFile(path) else {
             guard try isAbsent(path, in: root) else { throw PersonalAgentFailure.memoryRefused }
-            return PersonalAgentMemoryFile(kind: kind, text: "", revision: Self.absent, characterLimit: Self.characterLimit(kind))
+            return (PersonalAgentMemoryFile(kind: kind, text: "", revision: Self.absent,
+                                            characterLimit: Self.characterLimit(kind)), .utf8)
         }
         guard file.size <= Int64(Self.byteLimit) else { throw PersonalAgentFailure.fileTooLarge }
         let data = try file.read(Self.byteLimit + 1, at: 0)
         guard data.count <= Self.byteLimit else { throw PersonalAgentFailure.fileTooLarge }
-        guard let text = String(data: data, encoding: .utf8) else { throw PersonalAgentFailure.memoryUnreadable }
-        return PersonalAgentMemoryFile(kind: kind, text: text, revision: Self.revision(data),
-                                       characterLimit: Self.characterLimit(kind))
+        let mark = WorkspaceFileEncoding.utf8Mark, isMarked = data.starts(with: mark)
+        guard let text = String(data: isMarked ? Data(data.dropFirst(mark.count)) : data, encoding: .utf8) else {
+            throw PersonalAgentFailure.memoryUnreadable
+        }
+        return (PersonalAgentMemoryFile(kind: kind, text: text, revision: Self.revision(data),
+                                        characterLimit: Self.characterLimit(kind)), isMarked ? .utf8WithMark : .utf8)
     }
 
     func readAll(profile: String) throws -> [PersonalAgentMemoryFile] {
@@ -124,10 +133,9 @@ struct HermesMemoryFiles: Sendable {
 
     func write(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
                profile: String) throws -> PersonalAgentMemoryFile {
-        let data = Data(text.utf8)
-        guard data.count <= Self.byteLimit else { throw PersonalAgentFailure.fileTooLarge }
         let path = try components(kind, profile: profile)
-        let current = try read(kind, profile: profile)
+        let (current, encoding) = try open(kind, profile: profile)
+        guard let data = encoding.data(text), data.count <= Self.byteLimit else { throw PersonalAgentFailure.fileTooLarge }
         guard current.revision == revision else { throw PersonalAgentFailure.memoryChanged }
         let root = folders.resolvedRoot
         let files = ScopedFiles(root: root)

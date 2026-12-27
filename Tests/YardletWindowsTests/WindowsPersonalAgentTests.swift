@@ -50,6 +50,31 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(PersonalAgentPictureRules.redrawnSide(width: 900, height: 400, byteCount: 2 * 1024 * 1024), 900)
     }
 
+    func testOnlyAPictureOfAKnownAndModestSizeIsAnAvatar() {
+        XCTAssertEqual(PersonalAgentPictureRules.avatarSize(Self.bitmap(width: 2048, height: 40)), .init(width: 2048, height: 40))
+        XCTAssertNil(PersonalAgentPictureRules.avatarSize(Self.bitmap(width: 40, height: 2049)))
+        XCTAssertNil(PersonalAgentPictureRules.avatarSize(Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)))
+        XCTAssertNil(PersonalAgentPictureRules.avatarSize(Data()))
+    }
+
+    @MainActor
+    func testComingBackToTheWindowTakesTheNotificationOfItsAgentAway() {
+        let watch = PersonalAgentWatch(), window = NSObject(), other = NSObject()
+        let atlas = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "atlas", roomID: "atlas")
+        var withdrawn: [PersonalAgentIdentity] = []
+        watch.withdraw = { withdrawn.append($0) }
+        watch.setShown(atlas, by: ObjectIdentifier(window))
+        watch.setShown(atlas, by: ObjectIdentifier(window))
+        XCTAssertEqual(withdrawn, [atlas])
+        watch.windowCameForward(of: ObjectIdentifier(other))
+        XCTAssertEqual(withdrawn, [atlas])
+        watch.windowCameForward(of: ObjectIdentifier(window))
+        XCTAssertEqual(withdrawn, [atlas, atlas])
+        watch.setShown(nil, by: ObjectIdentifier(window))
+        watch.windowCameForward(of: ObjectIdentifier(window))
+        XCTAssertEqual(withdrawn, [atlas, atlas])
+    }
+
     func testWhatIsKeptComesBackAndForgettingLeavesNothing() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

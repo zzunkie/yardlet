@@ -16,6 +16,9 @@ final class AgentMessageList {
     }
     private var requests: [String: AgentRequestCard] = [:]
     private var questions: [String: AgentOptionQuestion] = [:]
+    var isPaused = false {
+        didSet { for card in requests.values { card.isPaused = isPaused } }
+    }
 
     var view: StackPanel { rows.view }
 
@@ -91,6 +94,7 @@ final class AgentMessageList {
                     respond: { [center] item, result in Task { await center.respond(to: item, with: result) } },
                     check: { [center] item in Task { await center.checkInputRequest(item) } },
                     openLink: { [doors] in doors.openWeb($0) }))
+                requests[id]?.isPaused = isPaused
             }
             if let card = requests[id] { views.append(card.claimed(by: panel)) }
         }

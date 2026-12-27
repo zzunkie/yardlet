@@ -182,6 +182,7 @@ final class SidebarAgents {
         guard next != drawn else { return }
         let old = drawn
         drawn = next
+        if old?.rows.isEmpty == false, next.rows.isEmpty || old?.accountID != next.accountID { AgentAvatar.forgetPictures() }
         hover(isHovering)
         ConnectorSetupParts.show(unread, when: !next.isExpanded && next.hasUnread)
         let words = [L10n.string(next.isExpanded ? "Expanded" : "Collapsed"), next.hasUnread ? L10n.string("Unread") : ""]

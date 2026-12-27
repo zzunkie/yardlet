@@ -98,6 +98,10 @@ final class AgentReplyPanel {
     private var reads = 0
 
     var isOpen: Bool { shown != nil }
+    var isPaused: Bool {
+        get { list.isPaused }
+        set { list.isPaused = newValue }
+    }
 
     init(_ center: PersonalAgentCenter, doors: AgentMessageList.Doors, log: QAEventLog) {
         self.center = center

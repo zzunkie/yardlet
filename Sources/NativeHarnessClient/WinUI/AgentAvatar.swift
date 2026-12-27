@@ -42,6 +42,8 @@ final class AgentAvatar {
         let pet: Task<Pet?, Never>
     }
 
+    private static var pictures: [Data: BitmapImage] = [:]
+    private static var decoding: [Data: Task<Void, Never>] = [:]
     private static var readings: [ObjectIdentifier: Reading] = [:]
     private static let settings = UWP.UISettings()
 
@@ -95,14 +97,7 @@ final class AgentAvatar {
         let old = self.look
         self.look = look
         letter.text = look.name.first.map { String($0).uppercased() } ?? "·"
-        if old?.picture != look.picture {
-            picture.children.clear()
-            if let data = look.picture {
-                let image = PackagedImage.element(data, size: size)
-                image.stretch = .uniformToFill
-                picture.children.append(image)
-            }
-        }
+        if old?.picture != look.picture { showPicture(look.picture) }
         guard old == nil || old?.sheet !== look.sheet else { return }
         pet = nil
         drawPet()
@@ -113,6 +108,46 @@ final class AgentAvatar {
             self.pet = pet
             drawPet()
         }
+    }
+
+    private func showPicture(_ data: Data?) {
+        if let data, let known = Self.pictures[data] { return draw(known) }
+        draw(nil)
+        guard let data else { return }
+        Task {
+            await Self.read(data)
+            guard look?.picture == data, let read = Self.pictures[data] else { return }
+            draw(read)
+        }
+    }
+
+    private func draw(_ bitmap: BitmapImage?) {
+        picture.children.clear()
+        letter.visibility = bitmap == nil ? .visible : .collapsed
+        guard let bitmap else { return }
+        let image = Image()
+        image.width = size
+        image.height = size
+        image.stretch = .uniformToFill
+        image.source = bitmap
+        picture.children.append(image)
+    }
+
+    static func forgetPictures() { pictures = [:] }
+
+    private static func read(_ data: Data) async {
+        if let known = decoding[data] { return await known.value }
+        let task = Task {
+            defer { decoding[data] = nil }
+            guard let pixels = PersonalAgentPictureRules.avatarSize(data) else { return }
+            let bitmap = BitmapImage()
+            PackagedImage.decode(bitmap, pixels, toCover: 128, by: 128)
+            guard await PackagedImage.read(data, into: bitmap) else { return }
+            if pictures.count >= 24 { pictures = [:] }
+            pictures[data] = bitmap
+        }
+        decoding[data] = task
+        await task.value
     }
 
     private static func pet(of sheet: PersonalAgentSpriteSheet) async -> Pet? {

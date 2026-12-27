@@ -41,6 +41,12 @@ final class AgentRequestCard {
     private var showsParameters = false
     private var answered: String?
     private var isClosed = false
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            if isPaused { ticking?.cancel() } else { showTimeLeft() }
+        }
+    }
 
     private var words: PersonalAgentRequestWords { PersonalAgentRequestWords(item) }
 
@@ -275,7 +281,15 @@ final class AgentRequestCard {
         for (id, button) in buttons { button.isEnabled = item.phase == .answerable && answers[id] == true }
     }
 
+    private func showTimeLeft() {
+        guard !isClosed, let timeLeft, let deadline = item.deadline else { return }
+        timeLeft.text = PersonalAgentRequestWords.timeLeft(until: deadline, now: Date())
+        countDown(to: deadline)
+    }
+
     private func countDown(to deadline: Date) {
+        ticking?.cancel()
+        guard !isPaused else { return }
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))

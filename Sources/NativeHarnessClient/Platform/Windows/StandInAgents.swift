@@ -296,7 +296,8 @@ actor StandInAgents: PersonalAgentClient {
                         for agent: PersonalAgent) async throws -> PersonalAgentMemoryFile {
         try await Task.sleep(for: .milliseconds(600))
         let old = memory[agent.id.agentID]?[kind.rawValue]
-        guard let old, "\(old.revision)" == revision, !text.contains("refuse") else { throw PersonalAgentFailure.unavailable }
+        guard let old, !text.contains("refuse") else { throw PersonalAgentFailure.unavailable }
+        guard "\(old.revision)" == revision else { throw PersonalAgentFailure.memoryChanged }
         let new = (text: text, revision: old.revision + 1)
         memory[agent.id.agentID]?[kind.rawValue] = new
         await QAEventLog.shared.write("stand-in agents: \(kind.rawValue) saved with \(text.count) characters")
