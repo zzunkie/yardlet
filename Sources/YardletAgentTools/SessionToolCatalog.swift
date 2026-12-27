@@ -119,15 +119,15 @@ package enum SessionToolCatalog {
             title: "Send message to task",
             description: "Send a message to another Yardlet task or a run_agent subagent, which answers with its own "
                 + "model, permissions and account. An idle one starts a turn on it; a running one reads it at its next "
-                + "step. Its final reply is delivered here automatically once the turn finishes (no separate report "
-                + "needed). A subagent stays open 15 minutes after it ends. No slash commands. Another project asks "
-                + "unless this task runs without asking.",
+                + "step. A child task's final reply is delivered here automatically once the turn finishes (no separate "
+                + "report needed). A subagent stays open 15 minutes after it ends. No slash commands. Another project "
+                + "asks unless this task runs without asking.",
             inputSchema: object([
                 "task_id": property("string", "The receiving task's id from list_tasks, or an agent id from run_agent."),
                 "message": property("string", "The message."),
                 "person_quotes": personQuotes,
                 "quote_latest_person_message": quoteLatestPersonMessage,
-                "notify": property("boolean", "Default true (false when replying to a parent or current caller): "
+                "notify": property("boolean", "Default true for child tasks of this task, false for other tasks: "
                     + "deliver the final reply to this task once the turn finishes.")
             ], required: ["task_id", "message"]),
             readOnly: false,
