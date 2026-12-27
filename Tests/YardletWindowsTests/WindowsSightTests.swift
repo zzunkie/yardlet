@@ -37,6 +37,44 @@ struct WindowsSightTests {
     }
 
     @Test
+    func hundredsOfWindowsLeaveWhatEachOfThemLeaves() {
+        func pieces(of area: Area, without cover: Area) -> [Area] {
+            let top = max(area.top, cover.top), bottom = min(area.bottom, cover.bottom)
+            let left = max(area.left, cover.left), right = min(area.right, cover.right)
+            guard left < right, top < bottom else { return [area] }
+            return [Area(left: area.left, top: area.top, right: area.right, bottom: top),
+                    Area(left: area.left, top: bottom, right: area.right, bottom: area.bottom),
+                    Area(left: area.left, top: top, right: left, bottom: bottom),
+                    Area(left: right, top: top, right: area.right, bottom: bottom)].filter { $0.left < $0.right && $0.top < $0.bottom }
+        }
+        func isReadable(_ area: Area) -> Bool {
+            area.right - area.left >= Area.smallest && area.bottom - area.top >= Area.smallest
+        }
+        var state: UInt64 = 20_261_227
+        func next(_ limit: Int32) -> Int32 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int32(truncatingIfNeeded: (state >> 33) % UInt64(limit))
+        }
+        var answers: Set<Bool> = []
+        for size: Int32 in [20, 60, 200] {
+            let covers = (0..<300).map { _ in
+                let left = next(1920), top = next(1080)
+                return Area(left: left, top: top, right: left + 1 + next(size), bottom: top + 1 + next(size))
+            }
+            for count in [0, 10, 100, 300] {
+                let some = Array(covers.prefix(count))
+                var expected = [window]
+                for cover in some { expected = expected.flatMap { pieces(of: $0, without: cover) } }
+                expected = expected.filter(isReadable)
+                #expect(window.uncovered(on: [screen], by: some) == expected)
+                #expect(window.uncovered(on: [screen], by: some + [screen]).isEmpty)
+                answers.insert(expected.isEmpty)
+            }
+        }
+        #expect(answers.contains(false))
+    }
+
+    @Test
     func whatWaitsHappensOnceWhenItsWindowIsSeen() {
         var seen: Set<UInt64> = [], told: [String] = []
         let sight = WindowsSight(sees: { seen.contains($0) }, mayBeUncovered: { _ in false })

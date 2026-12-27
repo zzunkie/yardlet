@@ -28,6 +28,18 @@ final class TaskErrorNoticeTests: XCTestCase {
                                                codexTaskState: retried), heldElsewhere)
     }
 
+    func testASignInIsAskedForUnlessTheLastTurnAsksForIt() throws {
+        let error = JSONValue.object(["message": .string("Please run /login")])
+        let text = try XCTUnwrap(CodexTurnErrorPresentation(error)).text
+        XCTAssertTrue(TaskErrorNotice.offersAWayOn(text, harness: .codex))
+        let failed = try codexState(latest: failedTurn(error))
+        XCTAssertNil(TaskErrorNotice.message(text, harness: .codex, entries: localEntries, codexTaskState: failed))
+        let retried = CodexTaskState(thread: try thread([try failedTurn(error), try retryTurn()]))
+        XCTAssertEqual(TaskErrorNotice.message(text, harness: .codex, entries: localEntries, codexTaskState: retried), text)
+        XCTAssertEqual(TaskErrorNotice.message(text, harness: .codex, entries: localEntries,
+                                               codexTaskState: CodexTaskState(thread: try thread([]))), text)
+    }
+
     func testATranscriptConversationShowsItsErrorsInlineAndAnEmptyOneShowsTheCard() throws {
         XCTAssertNil(TaskErrorNotice.message("Harness process exited (3): boom", harness: .claudeCode,
                                              entries: localEntries, codexTaskState: nil))

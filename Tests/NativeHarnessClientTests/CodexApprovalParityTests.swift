@@ -368,6 +368,31 @@ final class CodexApprovalParityTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAMessageThatComesBackAnswersNothing() async throws {
+        let fixture = try CommandFixture(routed: false)
+        defer { fixture.cleanup() }
+        let model = fixture.model, transport = fixture.transport, id = fixture.session.id
+        await model.submitCodex(CodexComposerDraft(inputs: [.text("Clean the build")]), action: .automatic,
+                                to: fixture.session)
+        await transport.emit(method: "turn/started", params: .object(["threadId": .string("original"),
+            "turn": .object(["id": .string("turn-1"), "status": .string("inProgress"), "items": .array([])])]))
+        try await waitUntil { model.codexPresentationBySessionID[id]?.activeTurnID == "turn-1" }
+        await transport.emitServerRequest(id: .integer(9), method: "item/commandExecution/requestApproval", params: .object([
+            "threadId": .string("original"), "turnId": .string("turn-1"), "itemId": .string("cmd-1"),
+            "command": .string("rm -rf build")
+        ]))
+        try await waitUntil { model.store.sessions.first.map { model.pendingApprovals(in: $0).count } == 1 }
+
+        await model.sendPersonsCodexDraft(CodexComposerDraft(inputs: [.text("What does it delete?")]), action: .automatic,
+                                          to: try XCTUnwrap(model.store.sessions.first))
+        let answered = await transport.sentResponses
+        XCTAssertTrue(answered.isEmpty, "the agent never read the message, so its request still waits")
+        XCTAssertEqual(model.pendingApprovals(in: try XCTUnwrap(model.store.sessions.first)).count, 1)
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: id).text, "What does it delete?")
+        await model.shutdown()
+    }
+
     func testStoppingWithOnlyARequestLeftAnswersItInsteadOfFailing() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],

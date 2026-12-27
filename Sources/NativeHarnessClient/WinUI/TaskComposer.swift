@@ -504,9 +504,10 @@ final class TaskComposer {
 
     func compact(_ options: ComposerSessionOptions) -> ContextUsageDetails.Compact? {
         guard let path = options.compact, let shown else { return nil }
+        let isEditing = sessionID.map { model.composerDrafts.tasks.draft(for: $0).editState != nil } == true
         let reason = shown.isRunning ? L10n.format("Available when %@ finishes this turn", options.harnessName)
-            : L10n.string("Available when reconnected")
-        return .init(title: L10n.string("Compact session"), isAvailable: !shown.isRunning && shown.isAttached,
+            : L10n.string(isEditing ? "A message is being edited in this task." : "Available when reconnected")
+        return .init(title: L10n.string("Compact session"), isAvailable: !shown.isRunning && !isEditing && shown.isAttached,
                      reason: reason) { [weak self] in
             guard let self, let session = self.session else { return }
             switch path {

@@ -220,7 +220,7 @@ final class SessionForkAndResetTests: XCTestCase {
         let draft = model.composerDrafts.tasks.draft(for: fixture.parent.id)
         draft.text = "Edited request"
         try fixture.setUserBlocks([image(2)])
-        await model.send(HarnessUserInput.projecting(draft.submission).input, to: fixture.parent)
+        await model.send(HarnessUserInput.projecting(draft.submission).input, to: fixture.parent, returning: .composer)
         XCTAssertEqual(model.store.sessions.first?.providerSessionID, fixture.parent.providerSessionID)
         XCTAssertNotNil(draft.editState)
         XCTAssertNotNil(draft.notice)
@@ -677,6 +677,37 @@ final class SessionForkAndResetTests: XCTestCase {
         XCTAssertEqual(inputs.map(\.text), ["Edited request"])
         XCTAssertNil(draft.editState)
         XCTAssertEqual(model.store.sessions.count, 1)
+        await model.shutdown()
+    }
+
+    func testWhatComesFromElsewhereNeverEntersAnOpenEdit() async throws {
+        let fixture = try ForkFixture()
+        defer { fixture.cleanup() }
+        let adapter = ForkRecordingAdapter()
+        let model = try fixture.model(adapter)
+        await model.beginClaudeEdit("Original request", in: fixture.parent)
+        let draft = model.composerDrafts.tasks.draft(for: fixture.parent.id)
+        let fromTask = await model.send(HarnessUserInput(text: "From a task"), to: fixture.parent, returning: .sender)
+        XCTAssertFalse(fromTask)
+        XCTAssertNil(draft.notice)
+        let fromApp = await model.send(HarnessUserInput(text: "From the app"), to: fixture.parent)
+        XCTAssertFalse(fromApp)
+        XCTAssertEqual(draft.notice, L10n.string("A message is being edited in this task."))
+        XCTAssertTrue(model.followUps.queue(for: fixture.parent.id).isEmpty)
+        let fromPhone = await model.send(HarnessUserInput(text: "From a phone"), to: fixture.parent, returning: .queue)
+        XCTAssertTrue(fromPhone)
+        XCTAssertEqual(model.followUps.queue(for: fixture.parent.id).map(\.draft.text), ["From a phone"])
+        XCTAssertNotNil(draft.editState)
+        XCTAssertEqual(draft.text, "Original request")
+        XCTAssertEqual(model.store.sessions.first?.providerSessionID, fixture.parent.providerSessionID)
+        let before = await adapter.sentInputs
+        XCTAssertTrue(before.isEmpty)
+        draft.text = "Edited request"
+        await model.send("Edited request", to: fixture.parent)
+        XCTAssertNil(draft.editState)
+        let after = await adapter.sentInputs
+        XCTAssertEqual(after.map(\.text), ["Edited request"])
+        XCTAssertEqual(model.followUps.queue(for: fixture.parent.id).map(\.draft.text), ["From a phone"])
         await model.shutdown()
     }
 

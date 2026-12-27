@@ -20,6 +20,19 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         }
     }
 
+    func testAPaidSubscriptionIsToldApartFromASignIn() {
+        let store = ProviderConnectionStore()
+        var told: [String] = []
+        store.onSignedIn = { _, _, _ in told.append("signed in") }
+        store.onSubscriptionPaid = { harness, connection in told.append("\(harness.rawValue) paid \(connection == nil)") }
+        store.recordSubscriptionPayment(required: true, for: nil)
+        XCTAssertEqual(told, [])
+        store.recordSubscriptionPayment(required: false, for: nil)
+        XCTAssertEqual(told, ["\(HarnessKind.claudeCode.rawValue) paid true"])
+        store.recordSubscriptionPayment(required: false, for: nil)
+        XCTAssertEqual(told.count, 1)
+    }
+
     func testASignedOutAccountKeepsItsSavedName() {
         func choice(_ name: String, known: String?) -> AccountChoice {
             let saved = ProviderConnection(id: "saved", name: name, harness: .claudeCode, providerID: nil,
@@ -106,6 +119,74 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         XCTAssertNil(offers("claude-opus-5-5", older))
         XCTAssertEqual(offers("claude-haiku-5-5", older), false)
         XCTAssertNil(offers("claude-opus-3-0", own))
+    }
+
+    func testAShortNameNobodyListsIsKnownByItsFamily() {
+        func saved(_ id: String) -> ProviderConnection {
+            ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil, homePath: nil, credentialSelector: nil)
+        }
+        func option(_ value: String, _ resolved: String) -> HarnessModelOption {
+            HarnessModelOption(value: value, name: value, resolvedModel: resolved)
+        }
+        let wide = saved("wide"), narrow = saved("narrow"), unread = saved("unread")
+        let catalogs = HarnessModelCatalogStore(environment: [:])
+        catalogs.recordClaude([option("default", "claude-opus-5-5"), option("sonnet", "claude-sonnet-5-6")], for: wide)
+        catalogs.recordClaude([option("default", "claude-sonnet-5-6"), option("haiku", "claude-haiku-5-5")], for: narrow)
+        func offers(_ model: String, _ account: ProviderConnection) -> Bool? {
+            catalogs.offers(model, harness: .claudeCode, connection: account)
+        }
+        XCTAssertEqual(offers("opus", wide), true)
+        XCTAssertEqual(offers("opus", narrow), false)
+        XCTAssertNil(offers("opus", unread))
+        XCTAssertNil(offers("mythos", wide))
+        XCTAssertNil(offers("claude-opus-4-1", narrow))
+        XCTAssertTrue(catalogs.surelyLacks("opus", harness: .claudeCode, connection: narrow))
+        XCTAssertFalse(catalogs.surelyLacks(nil, harness: .claudeCode, connection: narrow))
+    }
+
+    func testAnAccountWhoseListWasNeverReadIsReadBeforeItIsChosen() {
+        func saved(_ id: String, _ harness: HarnessKind = .claudeCode) -> ProviderConnection {
+            ProviderConnection(id: id, name: id, harness: harness, providerID: nil, homePath: nil, credentialSelector: nil)
+        }
+        let read = saved("read"), unread = saved("unread")
+        let catalogs = HarnessModelCatalogStore(environment: [:])
+        catalogs.recordClaude([HarnessModelOption(value: "default", name: "Default"),
+                               HarnessModelOption(value: "claude-mythos-5-1", name: "Mythos 5.1")], for: read)
+        XCTAssertFalse(catalogs.mayLack("claude-mythos-5-1", harness: .claudeCode, connection: read))
+        XCTAssertTrue(catalogs.mayLack("claude-mythos-5-1", harness: .claudeCode, connection: unread))
+        XCTAssertFalse(catalogs.surelyLacks("claude-mythos-5-1", harness: .claudeCode, connection: unread))
+        XCTAssertFalse(catalogs.mayLack("default", harness: .claudeCode, connection: unread))
+        XCTAssertTrue(catalogs.mayLack("gpt-5.6", harness: .codex, connection: saved("codex", .codex)))
+        XCTAssertFalse(catalogs.mayLack("gemini", harness: .antigravityCLI, connection: saved("agy", .antigravityCLI)))
+        catalogs.recordClaude([HarnessModelOption(value: "default", name: "Default")], for: unread)
+        XCTAssertTrue(catalogs.mayLack("claude-mythos-5-1", harness: .claudeCode, connection: unread))
+        XCTAssertTrue(catalogs.surelyLacks("claude-mythos-5-1", harness: .claudeCode, connection: unread))
+    }
+
+    func testAListThatDidNotComeIsNotWaitedForAtEveryStart() async {
+        let account = ProviderConnection(id: "own", name: "own", harness: .claudeCode, providerID: nil, homePath: nil,
+                                         credentialSelector: nil)
+        let catalogs = HarnessModelCatalogStore(environment: [:]), start = Date()
+        func gaveNoAnswer(after seconds: Double) -> Bool {
+            catalogs.gaveNoAnswer(for: .claudeCode, connection: account, now: start.addingTimeInterval(seconds))
+        }
+        XCTAssertFalse(gaveNoAnswer(after: 60))
+        await catalogs.refreshIfStale(for: .claudeCode, connection: account) {
+            catalogs.noteNotAsked(for: .claudeCode, connection: account)
+        }
+        XCTAssertFalse(gaveNoAnswer(after: 60), "an account that could not be asked is asked at the next start")
+        await catalogs.refreshIfStale(for: .claudeCode, connection: account) {
+            XCTAssertFalse(gaveNoAnswer(after: 2), "a second start may still wait for the same read")
+            XCTAssertTrue(gaveNoAnswer(after: 60))
+        }
+        XCTAssertTrue(gaveNoAnswer(after: 2), "a read that failed at once isn't tried again at the next start")
+        XCTAssertTrue(gaveNoAnswer(after: 60))
+        XCTAssertFalse(gaveNoAnswer(after: 1_000))
+        XCTAssertFalse(gaveNoAnswer(after: -3_600), "a clock that was set back doesn't keep the account from being asked")
+        await catalogs.refreshIfStale(for: .claudeCode, connection: account) {
+            catalogs.recordClaude([HarnessModelOption(value: "opus", name: "Opus")], for: account)
+        }
+        XCTAssertFalse(gaveNoAnswer(after: 60))
     }
 
     func testAnOldNoticeDoesNotStandInFrontOfANewFailure() throws {

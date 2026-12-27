@@ -216,6 +216,10 @@ extension AppModelRemoteBridge {
         if model.isHeld(session, by: TaskBlocker.holdingOffActions) {
             return .failure(RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing))
         }
+        if Self.speaksToTheAgent(name),
+           model.composerDrafts.tasks.existingDraft(for: session.id)?.editState != nil {
+            return .failure(RemoteError(.busy, "A message is being edited on the \(HostWords.kind)", reason: .editing))
+        }
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return .failure(RemoteError(.busy, "Another app holds this conversation", reason: .otherApp))
         case .folderMissing?: return .failure(RemoteError(.unavailable, "The task's folder no longer exists", reason: .folderMissing))
@@ -243,9 +247,6 @@ extension AppModelRemoteBridge {
                 }
                 return .success(started.id.uuidString)
             case .compact:
-                if model.composerDrafts.tasks.draft(for: session.id).editState != nil {
-                    return .failure(RemoteError(.busy, "A message is being edited on the \(HostWords.kind)", reason: .editing))
-                }
                 if !model.followUps.queue(for: session.id).isEmpty {
                     return .failure(RemoteError(.busy, "Messages wait in the task's queue", reason: .queue))
                 }
@@ -268,6 +269,10 @@ extension AppModelRemoteBridge {
         default:
             return .failure(RemoteError(.notAllowed))
         }
+    }
+
+    static func speaksToTheAgent(_ command: String) -> Bool {
+        !["clear", "fork", "new", "plan-mode"].contains(command) && !command.hasPrefix("service-tier:")
     }
 
     private static func isRunning(_ session: SessionRecord) -> Bool {

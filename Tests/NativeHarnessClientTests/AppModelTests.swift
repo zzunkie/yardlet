@@ -671,6 +671,28 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAFirstCodexMessageThatNeverBeganIsSentAgainByRetry() async throws {
+        let adapter = FakeHarnessAdapter(kind: .codex)
+        let model = try composerRefreshModel(adapter: adapter)
+        addTeardownBlock { await model.shutdown() }
+        let created = await model.createSession(harness: .codex, workspaceURL: URL(filePath: "/tmp/never-began"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Never began")
+        let task = try XCTUnwrap(created)
+        await adapter.suspendAndFailNextCodexSubmission()
+        let send = Task { await model.send(HarnessUserInput(text: "Fix the tests"), to: task, returning: .sender) }
+        try await waitUntil { await adapter.isCodexSubmissionBlocked }
+        await adapter.releaseSuspendedCodexSubmission()
+        let arrived = await send.value
+        XCTAssertFalse(arrived)
+        XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
+
+        await model.retryTurn("", in: try XCTUnwrap(model.store.sessions.first))
+        let sent = await adapter.sentPrompts
+        XCTAssertEqual(sent, ["Fix the tests"])
+        let prompts = (model.transcriptBySessionID[task.id] ?? []).filter { if case .user = $0.content { true } else { false } }
+        XCTAssertEqual(prompts.count, 1)
+    }
+
     func testRemovingAnUnsentFirstMessageLeavesNoTurnToRetry() async throws {
         let adapter = FakeHarnessAdapter(kind: .openCode)
         let model = try composerRefreshModel(adapter: adapter)
@@ -3616,6 +3638,14 @@ final class AppModelTests: XCTestCase {
             failedQueue.first?.failureMessage,
             L10n.string("Codex steer requires an active turn")
         )
+        func shown() -> [TranscriptEntry] {
+            (model.transcriptBySessionID[session.id] ?? []).filter { if case .user = $0.content { true } else { false } }
+        }
+        XCTAssertTrue(shown().isEmpty, "A message in the queue does not stand in the conversation as well")
+        await model.submitCodex(CodexComposerDraft(inputs: [.text("From another task")]), action: .steer, to: session,
+                                returning: .sender)
+        XCTAssertEqual(shown().map(\.isUnsent), [true])
+        XCTAssertEqual(model.followUps.queue(for: session.id).count, 1)
         await model.shutdown()
     }
 

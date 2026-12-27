@@ -151,6 +151,7 @@ extension AppModel {
         if !due.isEmpty {
             await refreshAccountReadings(of: .claudeCode)
             for listed in due {
+                await refreshModelLists(forMoving: listed)
                 now = Date()
                 guard let task = store.sessions.first(where: { $0.id == listed.id }), task.connection == listed.connection,
                       canMoveAutomatically(task), accountHeadroom(of: task, now: now)?.isNearlySpent == true else { continue }
@@ -179,6 +180,7 @@ extension AppModel {
         guard !connections.connections(for: .claudeCode).isEmpty, !continuations.stoppedByPerson.contains(id) else { return }
         let wasArmed = continuations.usageLimitAutoContinue[id] != nil
         await refreshAccountReadings(of: .claudeCode)
+        if let task = store.sessions.first(where: { $0.id == id }) { await refreshModelLists(forMoving: task) }
         guard !continuations.stoppedByPerson.contains(id), !wasArmed || continuations.usageLimitAutoContinue[id] != nil else { return }
         guard movesTasksToAccountsWithRoom, let task = store.sessions.first(where: { $0.id == id }),
               canMoveAutomatically(task), !automaticMoveTargets(for: task).isEmpty, limitCard(of: id)?.id == card,
@@ -235,12 +237,21 @@ extension AppModel {
 
     func accountWithRoom(for task: SessionRecord, now: Date) -> AccountStart? {
         let model = Self.modelOption(task.providerOptions, harness: task.harness)
-        let candidates = automaticMoveTargets(for: task).map { routingCandidate($0, harness: task.harness, model: model) }
+        let candidates = automaticMoveTargets(for: task).filter { mayOffer(model, $0, harness: task.harness) }
+            .map { routingCandidate($0, harness: task.harness, model: model) }
         guard let pick = AccountRouting.pick(candidates, model: model, now: now), pick.basis != .nearlySpent,
               pick.choice.connection != nil else { return nil }
         return AccountStart(connection: pick.choice.connection, assignment: AccountAssignment(
             choice: pick.choice, origin: .automatic, pick: pick,
             replacing: accountChoice(harness: task.harness, connection: task.connection), at: now))
+    }
+
+    private func refreshModelLists(forMoving task: SessionRecord) async {
+        guard let model = Self.modelOption(task.providerOptions, harness: task.harness) else { return }
+        let targets = automaticMoveTargets(for: task)
+        guard !targets.isEmpty else { return }
+        await refreshOldModelLists(of: task.harness, lacking: model,
+                                   among: [accountChoice(harness: task.harness, connection: task.connection)] + targets)
     }
 
     func automaticMoveTargets(for task: SessionRecord) -> [AccountChoice] {

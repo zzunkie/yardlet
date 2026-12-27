@@ -254,6 +254,7 @@ struct TaskDetail: View {
                     harness: session.harness, message: notice, recoverable: true,
                     onShowHarnessSettings: session.harness == .codex
                         ? onShowCodexCapabilities : conversationActions.showHarnessSettings,
+                    signIn: conversationActions.signIn,
                     providerNotices: conversationActions.providerNotices
                 )
                 .conversationColumn()
@@ -446,7 +447,7 @@ struct TaskDetail: View {
             onPrepareSettings: composerActions.prepareProviderSettings,
             accountMenu: railServices?.accountMenu,
             compact: .make(options: options, actions: promptActions, isRunning: isRunning,
-                           isAttached: isProviderAttached),
+                           isEditing: composerDraft.editState != nil, isAttached: isProviderAttached),
             connectors: composerConnectors,
             refreshConnectors: composerActions.refreshConnectors,
             backgroundTasks: activityActions,

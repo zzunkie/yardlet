@@ -163,6 +163,18 @@ final class RemoteTaskControlsTests: XCTestCase {
         XCTAssertEqual(turns.map { $0.actions.editLatest?.text }, [nil, "Request 2"])
 
         let hostDraft = host.composerDrafts.tasks.draft(for: session.id)
+        hostDraft.editState = ConversationEditState(session: session, targetID: "turn-2", previousID: "turn-1",
+                                                    originalText: "Request 2", draft: hostDraft.snapshot, entries: [])
+        let whileEditing = await client.response(to: .runComposerCommand(taskID: taskID, command: "compact", arguments: nil))
+        XCTAssertEqual(whileEditing.error?.reason, .editing)
+        let waits = await host.submitCodex(CodexComposerDraft(inputs: [.text("Use the skill")]), action: .automatic,
+                                           to: session, returning: .queue)
+        XCTAssertTrue(waits)
+        XCTAssertNotNil(hostDraft.editState)
+        let waiting = try XCTUnwrap(host.followUps.queue(for: session.id).first)
+        XCTAssertEqual(waiting.draft.text, "Use the skill")
+        host.followUps.remove(waiting.id, from: session.id)
+        hostDraft.editState = nil
         hostDraft.text = "Words typed on the host"
         hostDraft.notice = "Local notice"
         let exhausted = HarnessAccountSnapshot.exhaustedPlan(for: session)

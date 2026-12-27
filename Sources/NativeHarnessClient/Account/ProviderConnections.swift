@@ -318,6 +318,7 @@ final class ProviderConnectionStore {
     @ObservationIgnored var defaultLoginEnvironment = ProcessInfo.processInfo.environment
     @ObservationIgnored var onSignedIn: ((_ harness: HarnessKind, _ connection: ProviderConnection?,
                                           _ isFirstReading: Bool) -> Void)?
+    @ObservationIgnored var onSubscriptionPaid: ((_ harness: HarnessKind, _ connection: ProviderConnection?) -> Void)?
     @ObservationIgnored var accountsRoot = CodexEnvironmentPaths.live().yardletRootURL.appending(path: "connections")
     @ObservationIgnored var homeURL = FileManager.default.homeDirectoryForCurrentUser
     @ObservationIgnored var moveToTrash: @MainActor (URL) async throws -> Void = { url in
@@ -955,7 +956,11 @@ final class ProviderConnectionStore {
                                 before: AccountAuthState?, reading: HarnessAccountSnapshot?) {
         guard reading?.state == .signedIn || reading?.state == .paymentRequired else { return }
         replaceSignedOutDefaultSelection(for: harness)
-        guard reading?.state == .signedIn, before != .signedIn, before != .paymentRequired else { return }
+        guard reading?.state == .signedIn, before != .signedIn else { return }
+        guard before != .paymentRequired else {
+            onSubscriptionPaid?(harness, connection)
+            return
+        }
         onSignedIn?(harness, connection, before == nil)
     }
 

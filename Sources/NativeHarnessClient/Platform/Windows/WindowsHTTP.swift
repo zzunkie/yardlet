@@ -188,19 +188,20 @@ struct WindowsHTTP: @unchecked Sendable {
             && setOption(request, Self.answerTimeout, &limit, size) != 0
     }
 
+    func noteCertificateFaults(of request: Handle) {
+        _ = setCallback(request, { _, context, status, details, _ in
+            guard status == WindowsHTTP.secureFailure, let faults = UnsafeMutablePointer<DWORD>(bitPattern: context),
+                  let details else { return }
+            faults.pointee |= details.load(as: DWORD.self)
+        }, Self.secureFailure, 0)
+    }
+
     func send(_ request: Handle) -> Bool {
         send(request, headers: "Accept: \(TranscriptWebImageLoader.accepted)", body: UnsafeRawBufferPointer(start: nil, count: 0)) && receive(request)
     }
 
     func send(_ request: Handle, headers: String, body: UnsafeRawBufferPointer,
               certificateFaults: UnsafeMutablePointer<DWORD>? = nil) -> Bool {
-        if certificateFaults != nil {
-            _ = setCallback(request, { _, context, status, details, _ in
-                guard status == WindowsHTTP.secureFailure, let faults = UnsafeMutablePointer<DWORD>(bitPattern: context),
-                      let details else { return }
-                faults.pointee |= details.load(as: DWORD.self)
-            }, Self.secureFailure, 0)
-        }
         let context = UInt(bitPattern: certificateFaults)
         return headers.withCString(encodedAs: UTF16.self) { text in
             sendRequest(request, headers.isEmpty ? nil : text, DWORD(headers.utf16.count),

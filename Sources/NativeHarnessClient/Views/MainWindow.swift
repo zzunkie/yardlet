@@ -2695,6 +2695,7 @@ struct MainWindow: View {
         .focusedSceneValue(\.yardletConversationFind, conversationFind)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             MacShortcutPreferences.shared.readSystemAssignments(pinned: pinnedRows(lists).map(\.title), menu: NSApp.mainMenu)
+            personalAgents.windowCameForward()
             Task { await model.refreshVisibleProviderTitles() }
         }
         .onChange(of: model.store.selectedSessionID) { previous, current in

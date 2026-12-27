@@ -18,6 +18,20 @@ final class WindowsUnsentMessageTests: XCTestCase {
         XCTAssertEqual(draft.submission, message)
     }
 
+    func testOnlyWhatWaitsForAnEditMayWaitBesideIt() {
+        let message = CodexComposerDraft(inputs: [.text("From a phone")])
+        XCTAssertTrue(QueuedFollowUp(draft: message, unstartedEntryID: UUID()).canWaitForEdit)
+        XCTAssertFalse(QueuedFollowUp(draft: message).canWaitForEdit)
+        for state in [QueuedFollowUpState.failed, .sent] {
+            XCTAssertFalse(QueuedFollowUp(draft: message, state: state, unstartedEntryID: UUID()).canWaitForEdit)
+        }
+    }
+
+    func testACommandOfAnotherDeviceThatSpeaksToTheAgentIsKnown() {
+        let commands = ["compact", "skill:review", "fork", "new", "plan-mode", "service-tier:fast", "clear", "my-command"]
+        XCTAssertEqual(commands.filter(AppModelRemoteBridge.speaksToTheAgent), ["compact", "skill:review", "my-command"])
+    }
+
     func testCommentsComeBackAsCommentsAndNotAsWords() {
         let draft = TaskComposerDraft()
         let comment = DiffComment(path: "a.swift", workspaceRoot: nil, start: .init(side: .right, line: 1),

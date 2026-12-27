@@ -80,6 +80,8 @@ struct QueuedFollowUp: Identifiable, Sendable {
         self._isNotFromPerson = Self.isNotFromPerson(draft.text)
     }
 
+    var canWaitForEdit: Bool { state == .pending && unstartedEntryID != nil }
+
     var waitsToBeSteered: Bool { state == .pending && steered == true }
 
     var isNotFromPerson: Bool { _isNotFromPerson }

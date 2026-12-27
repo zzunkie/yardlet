@@ -19,6 +19,9 @@ struct TranscriptErrorCard: View {
         !ProviderSignIn.needsSubscriptionPayment(message, harness: harness) && ProviderSignIn.asksToSignIn(message)
     }
     private var offeredSignIn: ConversationSignIn? { asksToSignIn ? signIn : nil }
+    private var unarchive: (@MainActor () async -> Void)? {
+        CodexThreadArchived.explains(message) ? providerNotices?.unarchive : nil
+    }
 
     var body: some View {
         let recovery = providerNotices?.paymentRecovery(for: message, harness: harness)
@@ -39,7 +42,7 @@ struct TranscriptErrorCard: View {
                 }
             }
             if onRetry != nil || onEditRequest != nil || onShowHarnessSettings != nil || offeredSignIn != nil
-                || recovery != nil || sendFeedback != nil {
+                || recovery != nil || unarchive != nil || sendFeedback != nil {
                 ControlRowLayout(spacing: 8, rowSpacing: 8) {
                     recoveryActions(recovery)
                 }
@@ -111,6 +114,11 @@ struct TranscriptErrorCard: View {
                 Button(L10n.format("Continue with %@", target.name), action: target.action)
                     .parityPointer()
             }
+        }
+        if let unarchive {
+            Button(L10n.string("Unarchive")) { Task { await unarchive() } }
+                .parityProminentButton()
+                .parityPointer()
         }
         if let onRetry {
             Button(L10n.string("Retry"), action: onRetry)

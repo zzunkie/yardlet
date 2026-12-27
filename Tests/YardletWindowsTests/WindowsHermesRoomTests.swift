@@ -140,6 +140,36 @@ final class WindowsHermesRoomTests: XCTestCase {
         reading.cancel()
     }
 
+    @MainActor
+    func testHalfAnAnswerIsNotAnnounced() async throws {
+        let gateway = RoomGateway(), started = HermesStartedSessions(), hermes = service(gateway, started)
+        gateway.answer("profiles.list", .object(["profiles": .array([.object([
+            "name": .string("alpha"), "path": .string(root.appending(path: "profiles/alpha").nativePath)])])]))
+        let watch = PersonalAgentWatch()
+        var told: [String] = []
+        watch.coalescing = .milliseconds(10)
+        watch.announce = { told.append($0.preview) }
+        watch.follow(.init(key: "pc", accountChoiceID: "pc")) { PersonalAgentRouter([(.hermes, hermes)]) }
+        for _ in 0..<500 where gateway.calls("client.capabilities") < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(100))
+        gateway.answer("session.resume", .object(["session_id": .string("s1"), "running": .bool(true),
+            "messages": .array([Self.row(1, "user", "질문")]),
+            "inflight": .object(["assistant": .string("절반"), "streaming": .bool(true)])]))
+        started.note("s1", of: PathRules.current.path(of: root) + "|alpha")
+        for _ in 0..<500 where gateway.calls("session.resume") < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(told, [])
+        XCTAssertTrue(watch.unread.isEmpty)
+        gateway.answer("session.history", .object(["messages": .array([Self.row(1, "user", "질문"),
+                                                                       Self.row(2, "assistant", "절반과 나머지")])]))
+        gateway.push(event: "message.complete", session: "s1")
+        for _ in 0..<500 where told.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(told, ["절반과 나머지"])
+        watch.stop()
+        await hermes.stop()
+    }
+
     private func waitUntil(_ condition: () async throws -> Bool) async throws {
         for _ in 0..<500 {
             if try await condition() { return }

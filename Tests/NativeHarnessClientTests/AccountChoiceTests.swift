@@ -198,6 +198,24 @@ import XCTest
         await model.continueTasks(afterSignInOf: .codex, connection: nil, isFirstReading: true)
         XCTAssertNil(model.errorBySessionID[task.id])
         XCTAssertEqual(model.store.sessions.first { $0.id == task.id }?.status, .ready)
+        XCTAssertNotEqual(model.store.sessions.first { $0.id == task.id }?.completionState, .failed)
+    }
+
+    func testAPaidSubscriptionTakesItsErrorAway() async throws {
+        let fixture = try signInFixture(.claudeCode, connections: ProviderConnectionStore())
+        let model = fixture.model
+        let made = await model.createSession(harness: .claudeCode, workspaceURL: fixture.draft.workspaceURL!,
+                                             runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: "Unpaid")
+        let task = try XCTUnwrap(made, model.bootstrapError ?? "Missing task")
+        let refusal = "Your payment is past due"
+        model.errorBySessionID[task.id] = refusal
+        try await model.store.updateSession(id: task.id, status: .failed)
+        await model.continuations.clearPaymentErrors(of: .codex, connection: nil)
+        XCTAssertEqual(model.errorBySessionID[task.id], refusal)
+        await model.continuations.clearPaymentErrors(of: .claudeCode, connection: nil)
+        XCTAssertNil(model.errorBySessionID[task.id])
+        XCTAssertEqual(model.store.sessions.first { $0.id == task.id }?.status, .ready)
+        XCTAssertEqual(model.store.sessions.first { $0.id == task.id }?.completionState, SessionCompletionState.none)
     }
 
     func testOnlyASignInAfterAKnownReadingOrANewCLIVersionEndsIdleCLIs() async throws {

@@ -14,6 +14,26 @@ final class WindowsTaskErrorTests: XCTestCase {
         XCTAssertFalse(SignInRow.isOffered(for: "The connection was lost.", harness: .codex))
     }
 
+    func testAMessageThatCameBackLeavesACardWithAWayOn() {
+        let archived = "session 1 is archived. Run `codex unarchive 1` to unarchive it first."
+        func entry(_ content: TranscriptEntryContent) -> TranscriptEntry { TranscriptEntry(content: content) }
+        func shown(_ error: String, _ harness: HarnessKind, _ entries: [TranscriptEntry]) -> String? {
+            TaskErrorNotice.message(error, harness: harness, entries: entries, codexTaskState: nil)
+        }
+        let request = entry(.user(text: "Build it"))
+        for (error, harness) in [(ProviderSignIn.prompt, HarnessKind.claudeCode), (ProviderSignIn.prompt, .codex),
+                                 (unpaid, .claudeCode), (archived, .codex)] {
+            let told = entry(.error(message: error, recoverable: true))
+            XCTAssertEqual(shown(error, harness, []), error)
+            XCTAssertEqual(shown(error, harness, [request]), error)
+            XCTAssertNil(shown(error, harness, [request, told]), "The card in the conversation has the buttons")
+            XCTAssertEqual(shown(error, harness, [request, told, request]), error)
+            XCTAssertEqual(shown(error, harness, [request, entry(.error(message: "Timed out", recoverable: true))]), error)
+        }
+        XCTAssertNil(shown("Timed out", .claudeCode, [request]))
+        XCTAssertNil(shown(unpaid, .codex, [request]))
+    }
+
     func testAProxyThatWantsASignInIsNoSignedOutAccount() {
         let refused = "Failed to authenticate. API Error: 407 Proxy Authentication Required"
         XCTAssertFalse(SignInRow.isOffered(for: refused, harness: .claudeCode))

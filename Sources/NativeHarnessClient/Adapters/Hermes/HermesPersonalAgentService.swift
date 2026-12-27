@@ -421,7 +421,8 @@ actor HermesPersonalAgentService: PersonalAgentClient {
         let known = Set(room.history.map(\.id))
         var messages = room.history + room.sent.filter { !known.contains($0.id) }
         if let inflight = room.inflight, !inflight.trimmed.isEmpty {
-            messages.append(PersonalAgentMessage(id: "inflight-" + (room.sessionID ?? room.profile), author: .agent,
+            let id = PersonalAgentMessage.unfinishedPrefix + (room.sessionID ?? room.profile)
+            messages.append(PersonalAgentMessage(id: id, author: .agent,
                                                  text: inflight, createdAt: nil, isDeleted: false, attachments: []))
         }
         for prompt in room.prompts.values.sorted(by: { $0.id < $1.id }) {

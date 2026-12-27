@@ -297,6 +297,9 @@ struct PersonalAgentMessage: Identifiable, Equatable, Sendable, Codable {
     var replyPreview: PersonalAgentReplyPreview? = nil
     var updatedAt: Date? = nil
 
+    static let unfinishedPrefix = "inflight-"
+    var isUnfinished: Bool { id.hasPrefix(Self.unfinishedPrefix) }
+
     func supersedes(_ other: PersonalAgentMessage, epoch: Int, otherEpoch: Int) -> Bool {
         if isDeleted != other.isDeleted { return isDeleted }
         if let mine = updatedAt, let theirs = other.updatedAt, mine != theirs { return mine > theirs }

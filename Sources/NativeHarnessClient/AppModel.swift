@@ -465,6 +465,9 @@ final class AppModel {
         self.connections.onSignedIn = { [weak self] harness, connection, isFirstReading in
             Task { await self?.continuations.continueTasks(afterSignInOf: harness, connection: connection, isFirstReading: isFirstReading) }
         }
+        self.connections.onSubscriptionPaid = { [weak self] harness, connection in
+            Task { await self?.continuations.clearPaymentErrors(of: harness, connection: connection) }
+        }
         resourceMonitor.request = { [weak self] in self?.taskResourceRequest() ?? TaskResourceRequest() }
         resourceMonitor.describe = { [weak self] in self?.taskResourceDescription($0) }
         ScheduleNameDirectory.shared.describeTask = { [weak self] id in await self?.scheduleCardTask(id) }
@@ -1173,12 +1176,12 @@ final class AppModel {
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
         let place: UnsentMessagePlace = fromRemote ? .queue : .composer
-        if action == .automatic {
+        let isTaken = if action == .automatic {
             await send(input, to: session, allowing: approval, returning: place)
         } else {
             await submitFollowUp(input, action: action, to: session, allowing: approval, returning: place)
         }
-        if let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
+        if isTaken, let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
     }
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord,
@@ -1191,8 +1194,8 @@ final class AppModel {
         let waits = draft.isEmpty ? nil : waitsForPersonsMessage(draft.text, in: session.id)
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
-        await submitCodex(draft, action: action, to: session, allowing: approval, returning: .composer)
-        if let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
+        let isTaken = await submitCodex(draft, action: action, to: session, allowing: approval, returning: .composer)
+        if isTaken, let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
     }
 
     private func personMessageLeft(_ id: UUID) {
@@ -1245,9 +1248,21 @@ final class AppModel {
         let reason = error.localizedDescription, draft = composerDrafts.tasks.draft(for: id)
         if giveBack(message, to: place, in: id, reason: reason, takenOut: entryID), error is PlanLimit {
             draft.blockedAction = action
-        } else {
+        } else if !isToldOnACard(error, in: id) {
             draft.notice = TranscriptRecoveryProjection.errorSummary(reason)
         }
+    }
+
+    private func isToldOnACard(_ error: any Error, in id: UUID) -> Bool {
+        guard !(error is PlanLimit), let session = store.sessions.first(where: { $0.id == id }) else { return false }
+        return TaskErrorNotice.offersAWayOn(error.localizedDescription, harness: session.harness)
+    }
+
+    private func noteRefusedSignIn(_ error: any Error, in session: SessionRecord) {
+        let message = error.localizedDescription
+        guard ProviderSignIn.asksToSignIn(message), !ProviderSignIn.needsSubscriptionPayment(message, harness: session.harness),
+              connections.choice(for: session.harness, connection: session.connection).snapshot?.state != .signedOut else { return }
+        continuations.noteSignInRefused(message, for: session.id)
     }
 
     private func turnNeverRan(_ id: UUID, before: SessionRecord?, error: any Error) async {
@@ -1268,6 +1283,21 @@ final class AppModel {
         giveBack(message, to: place, in: id, reason: nil)
     }
 
+    private func waitForEdit(_ message: CodexComposerDraft, from place: UnsentMessagePlace, in id: UUID) -> Bool {
+        switch place {
+        case .queue:
+            guard !message.isEmpty, store.sessions.contains(where: { $0.id == id }) else { return false }
+            followUps.append(QueuedFollowUp(draft: message, unstartedEntryID: UUID()), to: id)
+            return true
+        case .conversation:
+            giveBackHeld(message, to: place, in: id)
+            composerDrafts.tasks.draft(for: id).notice = L10n.string("A message is being edited in this task.")
+            return false
+        case .composer, .sender:
+            return false
+        }
+    }
+
     @discardableResult
     func send(_ input: HarnessUserInput, to session: SessionRecord, allowing approval: PlanLimit? = nil,
               continuingStart: Bool = false, returning place: UnsentMessagePlace = .conversation) async -> Bool {
@@ -1276,7 +1306,7 @@ final class AppModel {
             return false
         }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
-            guard place != .sender else { return false }
+            guard place == .composer else { return waitForEdit(Self.codexDraft(from: input), from: place, in: session.id) }
             await submitConversationEdit(CodexComposerDraft(inputs: [.text(input.text)]
                 + input.images.map { $0.composerInput(detail: .auto) }
                 + input.mentions.compactMap(CodexUserInput.localMention(for:))
@@ -1400,6 +1430,7 @@ final class AppModel {
             guard !followUps.isStopping else { return true }
             followUps.doneSending(message.id, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
+            noteRefusedSignIn(error, in: session)
             let isGivenBack = !reachedAgent && place.isPersons
             if isGivenBack {
                 returnUnsent(Self.codexDraft(from: input), action: .automatic, to: place, in: session.id, because: error)
@@ -1411,8 +1442,11 @@ final class AppModel {
                     if isGivenBack { builder.removeUnstartedMessage(entryID) } else { builder.markUnsent(entryID) }
                 }
             }
-            await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
-            errorBySessionID[session.id] = error.localizedDescription
+            await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription,
+                            isMessageUnsent: isGivenBack)
+            if !isGivenBack || isToldOnACard(error, in: session.id) {
+                errorBySessionID[session.id] = error.localizedDescription
+            }
             if isGivenBack {
                 await turnNeverRan(session.id, before: before, error: error)
             } else {
@@ -1468,6 +1502,7 @@ final class AppModel {
             return await submitCodexCommand(draft, action: action, to: session, allowing: approval)
         }
         if composerDrafts.tasks.draft(for: session.id).editState != nil {
+            guard place == .composer else { return waitForEdit(draft, from: place, in: session.id) }
             guard action == .automatic else {
                 composerDrafts.tasks.draft(for: session.id).notice = L10n.string("Edited messages cannot be queued or steered.")
                 return false
@@ -1518,7 +1553,7 @@ final class AppModel {
         let endsStart = action == .automatic && !continuingStart && followUps.beginTurnStart(session.id)
         defer { if endsStart { turnStartEnded(for: session) } }
         let followsRunningTurn = isRunning(session.id)
-        let before = store.sessions.first { $0.id == session.id }
+        var before = store.sessions.first { $0.id == session.id }
         let message = QueuedFollowUp(draft: draft, unstartedEntryID: entryID)
         followUps.startSending(message, in: session.id)
         if action == .automatic, !followsRunningTurn {
@@ -1557,6 +1592,7 @@ final class AppModel {
                     try await delivery.steer(message, into: runningTurn, priority: .next)
                 } else {
                     startedTurn = true
+                    if followsRunningTurn { before = store.sessions.first { $0.id == session.id } }
                     await markSubmissionStarted(for: session.id)
                     try checkPlanLimit(session, allowing: approval)
                     guard await followUps.handOver(message, in: session.id) else { return true }
@@ -1583,20 +1619,28 @@ final class AppModel {
             guard !followUps.isStopping else { return true }
             followUps.doneSending(message.id, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
+            noteRefusedSignIn(error, in: session)
             let isGivenBack = !reachedAgent && place.isPersons
             if isGivenBack {
                 returnUnsent(draft, action: action, to: place, in: session.id, because: error, takenOut: entryID)
             } else if !reachedAgent, place != .sender {
                 giveBack(draft, to: .queue, in: session.id, reason: error.localizedDescription, takenOut: entryID)
             }
-            if isGivenBack, let entryID {
-                mutateTranscript(for: session.id, publishImmediately: true) { $0.removeUnstartedMessage(entryID) }
+            if !reachedAgent, let entryID {
+                mutateTranscript(for: session.id, publishImmediately: true) { builder in
+                    if place == .sender { builder.markUnsent(entryID) } else { builder.removeUnstartedMessage(entryID) }
+                }
             }
-            let endsTurn = action == .automatic && !steersRunningTurn
+            let joinsRunningTurn = steersRunningTurn
+                || (followsRunningTurn && !startedTurn && handlesBySessionID[session.id] != nil)
+            let endsTurn = action == .automatic && !joinsRunningTurn
             if endsTurn {
-                await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
+                await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription,
+                                isMessageUnsent: isGivenBack)
             }
-            errorBySessionID[session.id] = error.localizedDescription
+            if !isGivenBack || isToldOnACard(error, in: session.id) {
+                errorBySessionID[session.id] = error.localizedDescription
+            }
             if !isGivenBack {
                 recordLocalError(error.localizedDescription, for: session.id)
             } else if endsTurn {
@@ -1628,6 +1672,7 @@ final class AppModel {
         input.text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return false }
         if action != .automatic, composerDrafts.tasks.draft(for: session.id).editState != nil {
+            guard place == .composer else { return waitForEdit(Self.codexDraft(from: input), from: place, in: session.id) }
             composerDrafts.tasks.draft(for: session.id).notice = L10n.string("Edited messages cannot be queued or steered.")
             return false
         }
@@ -2015,6 +2060,7 @@ final class AppModel {
             }
             await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
             markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
+            noteRefusedSignIn(error, in: session)
         }
     }
 
@@ -2458,7 +2504,7 @@ final class AppModel {
     func retryTurn(_ turnID: String, in session: SessionRecord) async {
         guard continuations.retryingSessionIDs.insert(session.id).inserted else { return }
         defer { continuations.retryingSessionIDs.remove(session.id) }
-        if session.harness == .codex {
+        if session.harness == .codex, codexPresentationBySessionID[session.id]?.thread?.turns.isEmpty == false {
             await retryCodexTurn(turnID, in: session)
         } else {
             await retryTranscriptTurn(in: session)
@@ -5941,7 +5987,9 @@ final class AppModel {
         guard !isVisualFixture else { return }
         if let connection {
             await connections.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections, useRecent: true)
-            guard connections.duplicateOwners[connection.id] == nil, !connections.heldAccountReads.contains(connection.id) else { return }
+            guard connections.duplicateOwners[connection.id] == nil, !connections.heldAccountReads.contains(connection.id) else {
+                return modelCatalogs.noteNotAsked(for: harness, connection: connection)
+            }
         }
         do { try connection?.validate(for: harness) } catch { return }
         switch harness {
@@ -7449,7 +7497,7 @@ final class AppModel {
     }
 
     func turnEnded(_ id: UUID, as status: SessionStatus, cause: TurnEndCause, at timestamp: Date = Date(),
-                   notificationDetail: String? = nil) async {
+                   notificationDetail: String? = nil, isMessageUnsent: Bool = false) async {
         let follows = cause.followUps
         let isIdleCompaction = idleCompactionRuns[id] != nil
         if isIdleCompaction, status != .running, status != .waitingForApproval { idleCompactionRuns[id]?.ended = true }
@@ -7496,7 +7544,7 @@ final class AppModel {
         }
         if follows.contains(.approvalNotifications) { withdrawAnsweredApprovalNotifications(for: id) }
         if follows.contains(.notification), follows.contains(.unreadMark), !isIdleCompaction {
-            await postBackgroundNotification(for: id, status: status, detail: notificationDetail)
+            await postBackgroundNotification(for: id, status: status, detail: notificationDetail, isMessageUnsent: isMessageUnsent)
         }
         if (follows.contains(.queue) && status == .ready) || (cause == .notStarted && followUps.takeHeldByStart(id)) {
             scheduleFollowUpDrain(for: id)
@@ -7578,7 +7626,8 @@ final class AppModel {
     private func postBackgroundNotification(
         for sessionID: UUID,
         status: SessionStatus,
-        detail: String? = nil
+        detail: String? = nil,
+        isMessageUnsent: Bool = false
     ) async {
         guard let session = store.sessions.first(where: { $0.id == sessionID }) else { return }
         let request = status == .waitingForApproval ? newestPendingApproval(in: session) : nil
@@ -7603,6 +7652,9 @@ final class AppModel {
         case .completed:
             title = L10n.string("Task completed")
             body = L10n.format("%@ finished.", session.title)
+        case .failed where isMessageUnsent:
+            title = L10n.string("Message not sent")
+            body = detail.map { "\(session.title): \(Self.shownFailure($0))" } ?? session.title
         case .failed:
             title = L10n.string("Task failed")
             body = detail.map { L10n.format("%@ failed: %@", session.title, Self.shownFailure($0)) }
@@ -8470,7 +8522,7 @@ extension AppModel {
             endConversationChange(of: session.id)
         }
         do {
-            guard followUps.queue(for: session.id).isEmpty else {
+            guard followUps.queue(for: session.id).allSatisfy(\.canWaitForEdit) else {
                 throw HarnessAdapterError.capabilityUnavailable("Remove queued messages before editing")
             }
             composerDrafts.persistNow()

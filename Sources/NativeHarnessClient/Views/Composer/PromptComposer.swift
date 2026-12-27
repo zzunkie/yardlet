@@ -153,7 +153,7 @@ struct PromptComposer: View {
 
     private var compactAction: ComposerContextUsageDetails.Compact? {
         ComposerContextUsageDetails.Compact.make(options: options, actions: actions, isRunning: isRunning,
-                                                 isAttached: isProviderAttached)
+                                                 isEditing: composerDraft.editState != nil, isAttached: isProviderAttached)
     }
 
     private var bashModeAvailable: Bool {
@@ -790,7 +790,7 @@ struct ComposerFollowUpMenuRow: View {
 extension ComposerContextUsageDetails.Compact {
     @MainActor
     static func make(options: ComposerSessionOptions, actions: ComposerActions, isRunning: Bool,
-                     isAttached: Bool) -> ComposerContextUsageDetails.Compact? {
+                     isEditing: Bool, isAttached: Bool) -> ComposerContextUsageDetails.Compact? {
         let run: () -> Void
         switch options.compact {
         case let .providerCommand(command)?:
@@ -802,10 +802,10 @@ extension ComposerContextUsageDetails.Compact {
             return nil
         }
         return ComposerContextUsageDetails.Compact(
-            isAvailable: !isRunning && isAttached,
+            isAvailable: !isRunning && !isEditing && isAttached,
             unavailableReason: isRunning
                 ? L10n.format("Available when %@ finishes this turn", options.harnessName)
-                : L10n.string("Available when reconnected"),
+                : L10n.string(isEditing ? "A message is being edited in this task." : "Available when reconnected"),
             run: run
         )
     }

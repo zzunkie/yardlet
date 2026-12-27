@@ -890,6 +890,16 @@ final class TaskContinuationCoordinator {
         Task { await model.connections.check(account, policy: .refresh, runtimeSelections: model.runtimeSelections) }
     }
 
+    func clearPaymentErrors(of harness: HarnessKind, connection: ProviderConnection?) async {
+        guard let model else { return }
+        for session in model.store.sessions where session.harness == harness && session.connection == connection {
+            guard session.status != .running, session.status != .waitingForApproval,
+                  let error = model.errorBySessionID[session.id],
+                  ProviderSignIn.needsSubscriptionPayment(error, harness: harness) else { continue }
+            await takeErrorAway(of: session)
+        }
+    }
+
     func continueTasks(afterSignInOf harness: HarnessKind, connection: ProviderConnection?,
                        isFirstReading: Bool = false) async {
         guard let model else { return }
@@ -900,10 +910,14 @@ final class TaskContinuationCoordinator {
             if model.handlesBySessionID[session.id] != nil {
                 await model.endRuntimeToSaveMemory(session.id, evenOnScreen: true, reason: .signIn)
             }
-            if failedForSignIn {
-                model.errorBySessionID.removeValue(forKey: session.id)
-                try? await model.store.updateSession(id: session.id, status: .ready)
-            }
+            if failedForSignIn { await takeErrorAway(of: session) }
         }
+    }
+
+    private func takeErrorAway(of session: SessionRecord) async {
+        model?.errorBySessionID.removeValue(forKey: session.id)
+        try? await model?.store.updateSession(
+            id: session.id, status: .ready,
+            completionState: session.completionState == .failed ? SessionCompletionState.none : nil)
     }
 }

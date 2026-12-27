@@ -55,6 +55,8 @@ final class HarnessModelCatalogStore {
 
     @ObservationIgnored private var modelRefreshes: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var refreshedAt: [String: Date] = [:]
+    @ObservationIgnored private var readsStarted: [String: Date] = [:]
+    @ObservationIgnored private var emptyReads: [String: Date] = [:]
     @ObservationIgnored private var importedAt: [String: Date] = [:]
     private final class FileStamp: Sendable {
         let date = Mutex<Date?>(nil)
@@ -124,7 +126,7 @@ final class HarnessModelCatalogStore {
 
     func isStale(for harness: HarnessKind, connection: ProviderConnection?, now: Date = Date()) -> Bool {
         let key = Self.catalogKey(harness, Self.scope(for: connection))
-        return refreshedAt[key].map { now.timeIntervalSince($0) >= 900 } ?? true
+        return refreshedAt[key].map { !(0..<900).contains(now.timeIntervalSince($0)) } ?? true
     }
 
     func refreshIfStale(for harness: HarnessKind, connection: ProviderConnection?,
@@ -133,12 +135,25 @@ final class HarnessModelCatalogStore {
         guard isStale(for: harness, connection: connection) else { return }
         let key = Self.catalogKey(harness, Self.scope(for: connection))
         if let refresh = modelRefreshes[key] { return await refresh.value }
+        readsStarted[key] = Date()
         let refresh = Task {
             await read()
             modelRefreshes[key] = nil
+            let wasAsked = readsStarted.removeValue(forKey: key) != nil
+            emptyReads[key] = wasAsked && isStale(for: harness, connection: connection) ? Date() : nil
         }
         modelRefreshes[key] = refresh
         await refresh.value
+    }
+
+    func gaveNoAnswer(for harness: HarnessKind, connection: ProviderConnection?, now: Date = Date()) -> Bool {
+        let key = Self.catalogKey(harness, Self.scope(for: connection))
+        if let started = readsStarted[key] { return !(0..<8).contains(now.timeIntervalSince(started)) }
+        return emptyReads[key].map { (0..<900).contains(now.timeIntervalSince($0)) } ?? false
+    }
+
+    func noteNotAsked(for harness: HarnessKind, connection: ProviderConnection?) {
+        readsStarted[Self.catalogKey(harness, Self.scope(for: connection))] = nil
     }
 
     func recordClaudeContextWindow(_ tokens: UInt64, model: String) {
@@ -191,8 +206,18 @@ final class HarnessModelCatalogStore {
         }
     }
 
-    func surelyLacks(_ model: String, harness: HarnessKind, connection: ProviderConnection?) -> Bool {
+    func surelyLacks(_ model: String?, harness: HarnessKind, connection: ProviderConnection?) -> Bool {
         offers(model, harness: harness, connection: connection) == false && !isStale(for: harness, connection: connection)
+    }
+
+    func mayLack(_ model: String, harness: HarnessKind, connection: ProviderConnection?) -> Bool {
+        let scope = Self.scope(for: connection)
+        let isUnread = switch harness {
+        case .claudeCode: claude[scope] == nil && Self.comparableModel(model) != ClaudeComposerModelProjection.defaultModel
+        case .codex: codex[scope] == nil
+        default: false
+        }
+        return isUnread || offers(model, harness: harness, connection: connection) == false
     }
 
     static func modelName(_ model: String, harness: HarnessKind) -> String {
@@ -202,12 +227,16 @@ final class HarnessModelCatalogStore {
     private func offersClaude(_ wanted: String, scope: String) -> Bool? {
         guard wanted != ClaudeComposerModelProjection.defaultModel else { return nil }
         let listed = Self.offers(wanted, in: claude, scope: scope) { [$0.value, $0.resolvedModel] }
-        guard listed == false, let own = claude[scope] else { return listed }
-        let family = Self.claudeFamily(wanted)
-        let sameFamily = own.filter { option in
+        guard listed != true, let own = claude[scope], let family = Self.claudeFamily(wanted) else { return listed }
+        func isOfFamily(_ option: HarnessModelOption) -> Bool {
             [option.value, option.resolvedModel].contains { $0.map(Self.comparableModel).flatMap(Self.claudeFamily) == family }
         }
-        guard wanted.contains("-") else { return !sameFamily.isEmpty }
+        let sameFamily = own.filter(isOfFamily)
+        guard wanted.contains("-") else {
+            if !sameFamily.isEmpty { return true }
+            return listed == false || claude.values.contains { $0.contains(where: isOfFamily) } ? false : nil
+        }
+        guard listed == false else { return nil }
         return sameFamily.contains { $0.resolvedModel == nil && !$0.value.contains("-") } ? nil : false
     }
 

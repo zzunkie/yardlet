@@ -723,6 +723,11 @@ private struct NewTaskComposer: View {
         draft.harness.map { ModelSettingsContext(harness: $0, connection: selectedConnection, workspace: draft.workspaceURL) }
     }
 
+    private struct AccountForNewTask: Equatable {
+        let connection: ProviderConnection?
+        let isAutomatic: Bool
+    }
+
     private var selectedConnection: ProviderConnection? {
         draft.harness.flatMap { connections?.selected(for: $0) }
     }
@@ -856,7 +861,8 @@ private struct NewTaskComposer: View {
                                                       workspaceURL: context.workspace)
             }
         }
-        .onChange(of: selectedConnection) { _, connection in
+        .onChange(of: AccountForNewTask(connection: selectedConnection, isAutomatic: startsOnAutomaticAccount)) { _, account in
+            let connection = account.connection
             draft.notice = nil
             guard let harness = draft.harness, let models, chosenModel != nil, !startsOnAutomaticAccount,
                   let runtimeURL else { return }

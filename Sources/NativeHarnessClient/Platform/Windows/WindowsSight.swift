@@ -178,9 +178,11 @@ final class WindowsSight {
         }
 
         func uncovered(on screens: [Area], by covers: [Area]) -> [Area] {
-            covers.reduce(screens.map(common).filter { !$0.isEmpty }) { left, cover in
-                left.flatMap { $0.without(cover) }
-            }.filter(\.isReadable)
+            var left = screens.map(common).filter(\.isReadable)
+            for cover in covers where !left.isEmpty {
+                left = left.flatMap { $0.without(cover) }.filter(\.isReadable)
+            }
+            return left
         }
     }
 }

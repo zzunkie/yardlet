@@ -224,7 +224,8 @@ final class PersonalAgentWatch {
         let room = agent.id.roomKey
         var state = rooms[room] ?? Room()
         let fresh = state.isBaselined ? messages.filter { message in
-            guard message.author == .agent, !message.isDeleted, !state.seen.contains(message.id) else { return false }
+            guard message.author == .agent, !message.isDeleted, !message.isUnfinished,
+                  !state.seen.contains(message.id) else { return false }
             guard let newest = state.newest, let created = message.createdAt else { return true }
             return created > newest
         } : []

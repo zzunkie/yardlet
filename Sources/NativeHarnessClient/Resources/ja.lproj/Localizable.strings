@@ -740,6 +740,7 @@
 "Task completed" = "タスクが完了しました";
 "%@ finished." = "%@ が完了しました。";
 "Task failed" = "タスクが失敗しました";
+"Message not sent" = "メッセージを送信できませんでした";
 "%@ failed: %@" = "%@ が失敗しました: %@";
 "%@ failed." = "%@ が失敗しました。";
 "Settings" = "設定";

@@ -4361,6 +4361,7 @@ final class SessionToolTests: XCTestCase {
         let waitedChild = try XCTUnwrap(model.store.sessions.first {
             $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
         })
+        try await waitUntil { await fixture.adapter.prompts(for: waitedChild.id).count == 1 }
         await fixture.adapter.emit(.assistantMessageCompleted("sha256:abc"), for: waitedChild.id)
         await fixture.adapter.emit(.turnCompleted, for: waitedChild.id)
         await fixture.adapter.emit(.sessionStatusChanged(.ready), for: waitedChild.id)

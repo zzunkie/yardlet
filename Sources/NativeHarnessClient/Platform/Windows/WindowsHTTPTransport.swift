@@ -206,10 +206,19 @@ private final class WindowsHTTPCall: @unchecked Sendable {
         let body = UnsafeMutableRawBufferPointer.allocate(byteCount: content.count, alignment: 1)
         content.copyBytes(to: body)
         defer { body.deallocate() }
+        let faults = UnsafeMutablePointer<DWORD>.allocate(capacity: 1)
+        faults.initialize(to: 0)
+        defer { faults.deallocate() }
         defer { http.close(connection) }
         var signIn: WindowsHTTP.ProxyKey?
         if !isDirect, case let .named(_, _, key) = Self.proxy { signIn = key }
         guard let handle = http.request(url, method: request.httpMethod ?? "GET", on: connection, proxySignIn: signIn) else { throw URLError(.badURL) }
+        guard http.prepare(handle, timeout: request.timeoutInterval) else {
+            let failure = WindowsHTTPTransport.failure(GetLastError())
+            http.close(handle)
+            throw failure
+        }
+        http.noteCertificateFaults(of: handle)
         lock.withLock { held = handle }
         defer {
             lock.withLock {
@@ -217,10 +226,6 @@ private final class WindowsHTTPCall: @unchecked Sendable {
                 held = nil
             }
         }
-        guard http.prepare(handle, timeout: request.timeoutInterval) else { throw WindowsHTTPTransport.failure(GetLastError()) }
-        let faults = UnsafeMutablePointer<DWORD>.allocate(capacity: 1)
-        faults.initialize(to: 0)
-        defer { faults.deallocate() }
         try wait(certificateFaults: faults) {
             http.send(handle, headers: WindowsHTTPTransport.headers(of: request), body: UnsafeRawBufferPointer(body), certificateFaults: faults)
         }
