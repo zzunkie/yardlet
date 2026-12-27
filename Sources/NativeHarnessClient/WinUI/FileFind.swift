@@ -3,26 +3,47 @@ import WinUI
 
 struct FileMatches: Equatable, Sendable {
     let starts: [Int]
-    let length: Int
+    private let ends: [Int]
 
     private static let folded: [UInt16] = (0...UInt16.max).map { unit in
         guard let scalar = Unicode.Scalar(unit), scalar.properties.changesWhenLowercased else { return unit }
         let lower = Array(scalar.properties.lowercaseMapping.utf16)
-        return lower.count == 1 ? lower[0] : unit
+        return lower[0]
     }
 
     init(of query: String, in text: String, matchCase: Bool = false) {
-        var wanted = Array(query.utf16), units = Array(text.utf16)
+        var units = Array(text.utf16)
+        var spellings: [[UInt16]] = []
+        for spelling in [query, query.precomposedStringWithCanonicalMapping, query.decomposedStringWithCanonicalMapping]
+        where !spellings.contains(Array(spelling.utf16)) { spellings.append(Array(spelling.utf16)) }
         if !matchCase {
             Self.folded.withUnsafeBufferPointer { folded in
-                for index in wanted.indices { wanted[index] = folded[Int(wanted[index])] }
+                for spelling in spellings.indices {
+                    for index in spellings[spelling].indices { spellings[spelling][index] = folded[Int(spellings[spelling][index])] }
+                }
                 units.withUnsafeMutableBufferPointer { units in
                     for index in units.indices { units[index] = folded[Int(units[index])] }
                 }
             }
         }
-        length = wanted.count
-        starts = units.withUnsafeBufferPointer { units in wanted.withUnsafeBufferPointer { Self.starts(of: $0, in: units) } }
+        var found: [Range<Int>] = []
+        units.withUnsafeBufferPointer { units in
+            for spelling in spellings {
+                let starts = spelling.withUnsafeBufferPointer { Self.starts(of: $0, in: units) }
+                found += starts.map { $0..<$0 + spelling.count }
+            }
+        }
+        if spellings.count > 1 {
+            found.sort { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }
+            var end = 0
+            found = found.filter { range in
+                guard range.lowerBound >= end else { return false }
+                end = range.upperBound
+                return true
+            }
+        }
+        starts = found.map(\.lowerBound)
+        ends = found.map(\.upperBound)
     }
 
     private static func starts(of wanted: UnsafeBufferPointer<UInt16>, in units: UnsafeBufferPointer<UInt16>) -> [Int] {
@@ -43,10 +64,10 @@ struct FileMatches: Equatable, Sendable {
         FileMatches(of: query, in: text, matchCase: matchCase)
     }
 
-    func range(_ index: Int) -> Range<Int> { starts[index]..<starts[index] + length }
+    func range(_ index: Int) -> Range<Int> { starts[index]..<ends[index] }
 
     func indices(in range: Range<Int>) -> Range<Int> {
-        let first = FileRows.first(in: starts.indices) { starts[$0] + length > range.lowerBound }
+        let first = FileRows.first(in: ends.indices) { ends[$0] > range.lowerBound }
         return first..<max(first, FileRows.first(in: starts.indices) { starts[$0] >= range.upperBound })
     }
 

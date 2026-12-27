@@ -192,8 +192,12 @@ struct FileRows: Sendable {
     }
 
     private func aligned(_ offset: Int, down: Bool) -> Int {
-        guard offset > 0, offset < length, UTF16.isTrailSurrogate(unit(offset)) else { return offset }
-        return down ? offset - 1 : offset + 1
+        var place = offset
+        while place > 0, place < length,
+              String.Index(text.utf16.index(text.startIndex, offsetBy: place), within: text) == nil {
+            place += down ? -1 : 1
+        }
+        return place
     }
 }
 

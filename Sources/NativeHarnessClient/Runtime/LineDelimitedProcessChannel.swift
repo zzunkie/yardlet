@@ -167,7 +167,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
             lock.withLock {
                 guard !finished else { return }
                 stderrTail.append(chunk)
-                if stderrTail.count > stderrLimit { stderrTail = Data(stderrTail.suffix(stderrLimit)) }
+                if stderrTail.count > stderrLimit { stderrTail = Data(stderrTail.suffix(stderrLimit).drop { $0 & 0xC0 == 0x80 }) }
             }
         }
 

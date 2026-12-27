@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct TaskWorktreeLayout: Equatable, Sendable {
     let rootURL: URL
@@ -56,7 +57,8 @@ enum TaskWorktreeNaming {
             }
             slug = candidate
         }
-        return slug.isEmpty ? fallback : slug
+        guard !slug.isEmpty else { return fallback }
+        return PathRules.current.isWindows && PathRules.isReadAsAnotherNameOnWindows(slug) ? "\(fallback)-\(slug)" : slug
     }
 
     static func candidates(for slug: String, limit: Int = 50) -> [String] {

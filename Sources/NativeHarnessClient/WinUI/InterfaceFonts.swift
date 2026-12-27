@@ -9,6 +9,7 @@ final class InterfaceFonts {
     static let shared = InterfaceFonts()
 
     private(set) var value = InterfaceFont.system
+    @ObservationIgnored let language = L10n.cefBrowserLocale().locale
 
     private init() {}
 
@@ -33,6 +34,7 @@ final class InterfaceFonts {
         host.horizontalContentAlignment = .stretch
         host.verticalContentAlignment = .stretch
         host.content = content
+        host.language = language
         give(to: host)
         return host
     }

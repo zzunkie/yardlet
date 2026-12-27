@@ -205,7 +205,7 @@ enum BrowserAddressRanking {
         let allowsTopLevelDomain = term.contains(".")
         var score = 0
         for word in occurrences(of: term, in: text) {
-            let atWordStart = starts.contains(word)
+            let atWordStart = starts.contains(word) || isWrittenWithoutSpaces(text[word])
             if word >= queryStart {
                 if atWordStart { score += 5 }
             } else if word >= pathStart {
@@ -222,7 +222,7 @@ enum BrowserAddressRanking {
     static func titleTermScore(_ term: String, title: String) -> Int {
         let text = Array(title.lowercased())
         let starts = Set(wordStarts(text).sorted().prefix(20))
-        return occurrences(of: term, in: text).filter(starts.contains).count * 8
+        return occurrences(of: term, in: text).filter { starts.contains($0) || isWrittenWithoutSpaces(text[$0]) }.count * 8
     }
 
     private static func wordStarts(_ text: [Character]) -> Set<Int> {
@@ -230,6 +230,11 @@ enum BrowserAddressRanking {
     }
 
     private static func isWordCharacter(_ character: Character) -> Bool { character.isLetter || character.isNumber }
+
+    private static func isWrittenWithoutSpaces(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first else { return false }
+        return scalar.properties.isIdeographic || (0x3041...0x30FF).contains(scalar.value)
+    }
 
     private static func occurrences(of term: String, in text: [Character]) -> [Int] {
         let characters = Array(term)

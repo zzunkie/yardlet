@@ -306,6 +306,7 @@ extension ContentDialog {
     @MainActor
     func place(over root: XamlRoot?) {
         xamlRoot = root
+        language = InterfaceFonts.shared.language
         requestedTheme = WindowsTheme.requested
         WindowsTheme.follow(dialog: self)
     }
