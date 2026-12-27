@@ -164,6 +164,31 @@ final class WindowsRemoteTerminalTests: XCTestCase {
         XCTAssertEqual(TerminalGrid.allowed(columns: 1, rows: 900), TerminalGrid(columns: 2, rows: 300))
     }
 
+    func testEachViewHasASizeOfItsOwn() async {
+        let session = Fixture.session(), first = NSObject(), second = NSObject()
+        let one = TerminalViewer.view(ObjectIdentifier(first)), two = TerminalViewer.view(ObjectIdentifier(second))
+        for view in [first, second] { session.show(on: view, .init(changed: {}, copy: { _ in })) }
+        session.request(one, columns: 120, rows: 30)
+        session.request(two, columns: 70, rows: 20)
+        XCTAssertEqual(session.size.columns, 120)
+        session.bringForward(two)
+        XCTAssertEqual(session.size.columns, 70)
+        session.type([], from: one)
+        session.request(two, columns: 72, rows: 20)
+        session.bringForward(two)
+        XCTAssertEqual(session.size.columns, 120)
+        session.request(.remote("a"), columns: 40, rows: 40)
+        session.use(.remote("a"))
+        session.bringForward(one)
+        XCTAssertEqual(session.size.columns, 40)
+        session.removeViewer(.remote("a"))
+        XCTAssertEqual(session.size.columns, 120)
+        session.hide(from: first)
+        await Self.wait(5) { session.size.columns == 72 }
+        XCTAssertEqual(session.size, TerminalGrid(columns: 72, rows: 20))
+        XCTAssertTrue(session.hasVisiblePanel)
+    }
+
     func testATallerShellKeepsItsCursorInView() {
         XCTAssertEqual(TerminalGridView.firstShownRow(cursor: 20, of: 24, visible: 24), 0)
         XCTAssertEqual(TerminalGridView.firstShownRow(cursor: 3, of: 40, visible: 24), 0)

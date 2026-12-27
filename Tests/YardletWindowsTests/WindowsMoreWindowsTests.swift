@@ -53,6 +53,38 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(windows.stores.count, 1)
     }
 
+    func testFoldsOfAllWindowsAreKeptTogether() throws {
+        let name = "more-windows-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let folds = SidebarFolds(defaults: defaults)
+        folds.projects.collapse("folder:/a")
+        folds.setHost("host:one", isCollapsed: true)
+        folds.projects.collapse("folder:/b")
+        folds.setHost("host:two", isCollapsed: true)
+        folds.setHost("host:one", isCollapsed: false)
+        XCTAssertTrue(folds.projects(of: "one") === folds.projects(of: "one"))
+        let next = SidebarFolds(defaults: defaults)
+        XCTAssertEqual(next.projects.collapsedKeys, ["folder:/a", "folder:/b"])
+        XCTAssertEqual(next.hosts, ["host:one": false, "host:two": true])
+        next.keepHosts(["host:two"])
+        XCTAssertEqual(SidebarFolds(defaults: defaults).hosts, ["host:two": true])
+    }
+
+    func testATaskInASidePanelTabIsShownBesideItsOwner() {
+        let workspace = TaskWorkspaceState(), beside = UUID(), other = UUID()
+        XCTAssertFalse(workspace.showsBeside(beside))
+        workspace.setPanels(.init(trailingSurfaceID: TaskSurfaceNavigationProjection.taskTabID(beside)))
+        XCTAssertTrue(workspace.showsBeside(beside))
+        XCTAssertFalse(workspace.showsBeside(other))
+        workspace.sideChatSessionID = other
+        XCTAssertFalse(workspace.showsBeside(other))
+        workspace.setPanels(.init(trailingSurfaceID: "sideChat"))
+        XCTAssertTrue(workspace.showsBeside(other))
+        XCTAssertFalse(workspace.showsBeside(beside))
+        workspace.setPanels(.init(trailingTabs: ["sideChat"]))
+        XCTAssertFalse(workspace.showsBeside(other))
+    }
+
     func testATaskOpensInTheWindowThatShowsIt() {
         let windows = ready(InMemorySplitRepository()), first = windows.front, a = UUID(), b = UUID()
         first.activate(.session(a))

@@ -53,7 +53,8 @@ final class TaskSurfacePane {
     private var besides: [BesideConversation] = []
     private let railChips = ComposerOptionChips()
     private let agentControls = TaskAgentControls()
-    private lazy var agents = TaskAgentDoors(model: model, conversations: conversations, controls: agentControls) { [weak self] in
+    private lazy var agents = TaskAgentDoors(model: model, conversations: conversations, controls: agentControls,
+                                             openTask: window.openTask) { [weak self] in
         self?.view
     }
     private lazy var railFeed = RailFeed(model: model, controls: agentControls)
@@ -137,6 +138,11 @@ final class TaskSurfacePane {
         sidePanel.isPaused = isUnseen
     }
 
+    func setOnScreen(_ isOnScreen: Bool) {
+        sidePanel.isOnScreen = isOnScreen
+        terminal.isOnScreen = isOnScreen
+    }
+
     func windowChanged(isActive: Bool) {
         composer.refreshFolder()
         if isActive { railFeed.refresh() }
@@ -200,6 +206,7 @@ final class TaskSurfacePane {
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
+        beside.composer.onContinueElsewhere = { [weak self] in self?.sidePanel.openTask($0) }
         return SidePanelTaskPane(model: model, splits: window.splits, beside: self.beside(beside),
                                  openTask: window.openTask)
     }
@@ -255,6 +262,7 @@ final class TaskSurfacePane {
         terminal.windowHandle = window.handle
         sidePanel.windowHandle = window.handle
         sidePanel.isInFront = window.isInFront
+        terminal.isInFront = window.isInFront
         terminal.onLeave = { [weak self] in self?.composer.focus() }
         sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
@@ -298,7 +306,7 @@ final class TaskSurfacePane {
         } else {
             window.openTask(item.id)
         }
-        Task { [model] in await model.revealCall(item.callID, in: item.id) }
+        Task { [model, asking = window.splits.id] in await model.revealCall(item.callID, in: item.id, window: asking) }
     }
 
     private func connectBackgroundTasks() {

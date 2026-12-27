@@ -214,7 +214,7 @@ final class TaskConversationPane {
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
                     !model.store.sessions.isEmpty, notices,
                     session.map { model.canBranch($0) } ?? false,
-                    place == .sideChat ? nil : session.flatMap { model.conversationPlaceRequests[$0.id] },
+                    session.flatMap { wantedPlace(in: $0.id) },
                     session.map { conversations.startsCodexTurns(in: $0) } ?? false,
                     session.map { conversations.canRetry(in: $0) } ?? false)
         } onChange: { [weak self] in
@@ -234,7 +234,7 @@ final class TaskConversationPane {
             timeline.signIn = session.map { ConversationSignInDoor(signIn: signIn, taskID: $0.id) }
             timeline.suggestions = session.map { session in
                 model.taskSuggestionActions(for: session, askForFolder: window.askForFolder,
-                                            openTask: { [weak self] in self?.model.revealTask($0) })
+                                            openTask: window.openTask)
             }
             onDraw(session)
         }
@@ -272,6 +272,12 @@ final class TaskConversationPane {
                 log.write(line)
             }
         }
+    }
+
+    private func wantedPlace(in id: UUID) -> ConversationPlaceRequest? {
+        guard let request = model.conversationPlaceRequests[id] else { return nil }
+        guard let asking = request.window else { return place == .sideChat ? nil : request }
+        return place == .task && asking == window.splits.id ? request : nil
     }
 
     private func reading(of session: SessionRecord)

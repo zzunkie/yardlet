@@ -13,7 +13,7 @@ final class BrowserHostClient {
     private var isHostEnding = false
     private var tabs: [BrowserTabID: BrowserTab] = [:]
     private let maxLiveHiddenTabs: Int
-    var currentTask: () -> UUID? = { nil }
+    var currentTasks: () -> Set<UUID> = { [] }
     private var releasingBrowsers = Set<BrowserTabID>()
     private var nextTabID = 1
     private var idleTask: Task<Void, Never>?
@@ -714,11 +714,11 @@ final class BrowserHostClient {
     private func demotionCandidates() -> [BrowserMemorySaver.Candidate] {
         let now = SuspendingClock.now
         let windowed = Set(chromiumWindows.compactMap(\.tab))
-        let current = currentTask()
+        let current = currentTasks()
         return tabs.values.compactMap { tab in
             guard var candidate = tab.memorySaverCandidate(now: now, hasChromiumWindow: windowed.contains(tab.id),
                                                            retryAfter: memorySaverTiming.retryAfter) else { return nil }
-            candidate.inactiveTask = current != tab.session
+            candidate.inactiveTask = tab.session.map { !current.contains($0) } ?? !current.isEmpty
             return candidate
         }
     }

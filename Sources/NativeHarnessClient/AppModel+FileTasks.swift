@@ -3,6 +3,7 @@ import Foundation
 struct ConversationPlaceRequest: Equatable, Sendable {
     let id = UUID()
     let callID: String
+    var window: UUID?
 }
 
 extension AppModel {
@@ -80,7 +81,7 @@ extension AppModel {
             : PathRules.current.url(for: path, in: URL(filePath: folder, directoryHint: .isDirectory)).path(percentEncoded: false)
     }
 
-    func revealCall(_ callID: String, in id: UUID) async {
+    func revealCall(_ callID: String, in id: UUID, window: UUID? = nil) async {
         guard let session = store.sessions.first(where: { $0.id == id }) else { return }
         switch session.harness {
         case .claudeCode:
@@ -105,7 +106,7 @@ extension AppModel {
             break
         }
         guard store.sessions.contains(where: { $0.id == id }) else { return }
-        conversationPlaceRequests[id] = ConversationPlaceRequest(callID: callID)
+        conversationPlaceRequests[id] = ConversationPlaceRequest(callID: callID, window: window)
     }
 
     func finishConversationPlace(_ request: ConversationPlaceRequest, in id: UUID) {

@@ -16,7 +16,7 @@ struct TaskFolderMissingNotice {
 
     @MainActor
     static func local(_ missing: TaskFolderMissing, for session: SessionRecord, model: AppModel,
-                      openTask: @escaping @MainActor (SessionRecord.ID) -> Void = { _ in },
+                      openTask: (@MainActor (SessionRecord.ID) -> Void)? = nil,
                       pickFolder: @escaping @MainActor (@escaping @MainActor (URL) -> Void) -> Void) -> Self {
         let id = session.id
         var notice = Self(missing: missing, isRecreating: model.recoveringTaskFolders.contains(id),
@@ -27,9 +27,9 @@ struct TaskFolderMissingNotice {
         guard !model.store.isTemporary(id) else { return notice }
         let continueTask: @MainActor (URL) -> Void = { folder in
             Task {
-                guard let task = await model.continueInAnotherFolder(id, to: folder),
-                      model.store.selectedSessionID == task.id else { return }
-                openTask(task.id)
+                guard let task = await model.continueInAnotherFolder(id, to: folder, selects: openTask == nil),
+                      task.id != id else { return }
+                openTask?(task.id)
             }
         }
         if let origin = missing.availableOrigin { notice.continueInOrigin = { continueTask(origin) } }

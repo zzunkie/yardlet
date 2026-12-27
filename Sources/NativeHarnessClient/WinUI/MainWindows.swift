@@ -17,6 +17,7 @@ final class MainWindows {
     let updater: WindowsUpdater?
     let signIn: HarnessSignIn
     let conversations: TaskConversations
+    let folds = SidebarFolds()
     private(set) var all: [MainWindow] = []
     private let log = QAEventLog.shared
     private var active: Set<UUID> = []
@@ -61,6 +62,9 @@ final class MainWindows {
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
         model.splitWindows.isSeen = { [weak self] id in
             self?.all.first { $0.splits.id == id }.map { WindowsSight.isSeen($0.windowHandle) } ?? true
+        }
+        model.splitWindows.showsHome = { [weak self] id in
+            self?.all.contains { $0.splits.id == id && $0.showsHomeWorkspace } ?? false
         }
         model.splitWindows.onUnseenUpdate = { [weak self] in self?.readWhenSeen($0) }
         AppBrowser.shared.openSettings = { [weak self] destination in

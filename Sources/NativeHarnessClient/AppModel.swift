@@ -318,10 +318,13 @@ final class AppModel {
         self.connections = connections ?? ProviderConnectionStore()
         self.modelCatalogs = modelCatalogs ?? HarnessModelCatalogStore()
         self.composerDrafts = ComposerDrafts(repository: composerDraftRepository)
-        browserClient()?.currentTask = { [weak store] in store?.selectedSessionID }
         self.taskWorkspaces = TaskWorkspaceStore(repository: taskWorkspaceRepository, browserClient: browserClient)
         self.taskSuggestions = TaskSuggestionStore(repository: taskSuggestionRepository)
-        self.splitWindows = SplitWindows(repository: splitRepository)
+        let splitWindows = SplitWindows(repository: splitRepository)
+        self.splitWindows = splitWindows
+        browserClient()?.currentTasks = { [weak store, weak splitWindows] in
+            Set((splitWindows?.onScreenSessionIDs ?? []) + [store?.selectedSessionID].compactMap(\.self))
+        }
         self.projects = ProjectStore(
             repository: projectRepository,
             chatWorkspaceHome: chatWorkspaceHome ?? (isVisualFixture
@@ -1018,15 +1021,17 @@ final class AppModel {
     func isSessionVisible(_ id: UUID) -> Bool {
         splitWindows.shown(in: taskWindowIDs).contains { window in
             guard let selected = window === splits ? store.selectedSessionID : window.focusedSessionID else { return false }
-            if selected == id { return splitWindows.isSeen(window.id) }
-            let workspace = taskWorkspaces.state(for: selected)
-            return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id && splitWindows.isSeen(window.id)
+            return (selected == id || taskWorkspaces.state(for: selected).showsBeside(id)) && splitWindows.isSeen(window.id)
+        } || splitWindows.stores.contains {
+            splitWindows.showsHome($0.id) && taskWorkspaces.state(for: TaskWorkspaceStore.draftID).showsBeside(id)
+                && splitWindows.isSeen($0.id)
         }
     }
 
     func isSessionDrawn(_ id: UUID) -> Bool {
         isSessionVisible(id) || splitWindows.shown(in: taskWindowIDs).contains {
-            $0.maximizedPane == nil && $0.activeSplit?.sessionIDs.contains(id) == true && splitWindows.isSeen($0.id)
+            $0.maximizedPane == nil && splitWindows.isSeen($0.id)
+                && $0.activeSplit?.sessionIDs.contains { $0 == id || taskWorkspaces.state(for: $0).showsBeside(id) } == true
         }
     }
 
@@ -3065,7 +3070,7 @@ final class AppModel {
     }
 
     @discardableResult
-    func continueInAnotherFolder(_ id: UUID, to folder: URL) async -> SessionRecord? {
+    func continueInAnotherFolder(_ id: UUID, to folder: URL, selects: Bool = true) async -> SessionRecord? {
         guard let source = store.sessions.first(where: { $0.id == id }), !store.isTemporary(id),
               !isHeld(source, by: [.change, .accountSwitch, .conversationChange]),
               taskFolderMissing(source) != nil, recoveringTaskFolders.insert(id).inserted else { return nil }
@@ -3122,7 +3127,7 @@ final class AppModel {
                 next.text = draft.text
                 next.attachments = draft.attachments
             }
-            if store.selectedSessionID == selection { store.selectedSessionID = child.id }
+            if selects, store.selectedSessionID == selection { store.selectedSessionID = child.id }
             return child
         } catch {
             if store.sessions.contains(where: { $0.id == id }) {
@@ -5285,19 +5290,20 @@ final class AppModel {
         return (session, activity)
     }
 
-    func openCodexSubagent(threadID: String, from sourceSession: SessionRecord) async {
+    @discardableResult
+    func openCodexSubagent(threadID: String, from sourceSession: SessionRecord, selects: Bool = true) async -> UUID? {
         guard sourceSession.harness == .codex,
               !threadID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let sourceSession = matchingSession(sourceSession) else { return }
+              let sourceSession = matchingSession(sourceSession) else { return nil }
         if let existingID = TaskLineage.task(continuing: threadID, harness: .codex, among: store.sessions,
                                              environmentScope: sourceSession.environmentScope,
                                              connection: sourceSession.connection),
            let existing = store.sessions.first(where: { $0.id == existingID }) {
-            store.selectedSessionID = existing.id
+            if selects { store.selectedSessionID = existing.id }
             if existing.parentTaskID == nil, existing.id != sourceSession.id {
                 _ = try? await store.linkParents([existing.id: sourceSession.id])
             }
-            return
+            return existing.id
         }
 
         if isVisualFixture {
@@ -5315,7 +5321,7 @@ final class AppModel {
                 )
                 guard matchingSession(sourceSession) != nil else {
                     try? await discardSession(id: child.id)
-                    return
+                    return nil
                 }
                 let parentThreadID = codexPresentationBySessionID[sourceSession.id]?.thread?.id
                     ?? sourceSession.providerSessionID
@@ -5349,11 +5355,12 @@ final class AppModel {
                     serverRequestsByID: [:],
                     lastAppliedSequence: nil
                 )
-                store.selectedSessionID = child.id
+                if selects { store.selectedSessionID = child.id }
+                return child.id
             } catch {
                 updateCodexActionError(error, for: sourceSession.id)
             }
-            return
+            return nil
         }
         do {
             let child = try await store.createSession(
@@ -5370,20 +5377,22 @@ final class AppModel {
             do {
                 guard matchingSession(sourceSession) != nil else {
                     try? await discardSession(id: child.id)
-                    return
+                    return nil
                 }
                 try await attach(child, resumesExistingSession: true)
                 guard matchingSession(sourceSession) != nil else {
                     await removeSessionState(for: child, removal: .discard)
-                    return
+                    return nil
                 }
-                store.selectedSessionID = child.id
+                if selects { store.selectedSessionID = child.id }
+                return child.id
             } catch {
                 try? await discardSession(id: child.id)
                 throw error
             }
         } catch {
             updateCodexActionError(error, for: sourceSession.id)
+            return nil
         }
     }
 

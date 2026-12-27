@@ -64,6 +64,8 @@ final class TerminalGridView {
             }
         }
     }
+    private var isAttached = false
+    private var viewer: TerminalViewer { .view(ObjectIdentifier(self)) }
     private var isFocused = false
     private var focusesWhenLoaded = false
     private var typing = TerminalTyping()
@@ -137,6 +139,7 @@ final class TerminalGridView {
     }
 
     func attach() {
+        isAttached = true
         session.show(on: self, .init(changed: { [weak self] in self?.outputChanged() },
                                      copy: { _ = ConversationStyle.copy($0) }, ring: { WindowsBeep.refuse() }))
         showFailure()
@@ -147,7 +150,13 @@ final class TerminalGridView {
         #endif
     }
 
+    func takeSize() {
+        fit()
+        if isAttached { session.bringForward(viewer) }
+    }
+
     func detach() {
+        isAttached = false
         focusesWhenLoaded = false
         isSelecting = false
         pointerLeft()
@@ -363,7 +372,7 @@ final class TerminalGridView {
         if bytes == [0x0D] { followOutput() }
         selection = nil
         followsEnd = true
-        session.type(bytes)
+        session.type(bytes, from: viewer)
         setNeedsDraw()
     }
 
@@ -449,7 +458,7 @@ final class TerminalGridView {
     }
 
     private func clear() {
-        session.clear()
+        session.clear(from: viewer)
         selection = nil
         followsEnd = true
         setNeedsDraw()
@@ -523,7 +532,7 @@ final class TerminalGridView {
         let width = view.actualWidth - Self.padding.left - Self.padding.right
         let height = view.actualHeight - Self.padding.top - Self.padding.bottom
         visibleRows = max(2, Int(height / cell.height))
-        session.resize(columns: Int(width / cell.width), rows: visibleRows)
+        if isAttached { session.request(viewer, columns: Int(width / cell.width), rows: visibleRows) }
         setNeedsDraw()
     }
 
@@ -793,7 +802,7 @@ final class TerminalGridView {
         let flags = terminal.encodeButton(button: button, release: release, shift: TaskKeys.isShiftDown, meta: TaskKeys.isAltDown,
                                           control: TaskKeys.isControlDown)
         let row = min(max(place.row - endTop, 0), terminal.rows - 1)
-        session.point(takesOver: takesOver, releasing: release && !moved ? button : 0) {
+        session.point(from: viewer, takesOver: takesOver, releasing: release && !moved ? button : 0) {
             $0.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: row)
         }
     }
@@ -931,7 +940,7 @@ final class TerminalGridView {
             let key = TerminalKeys.Press(key: lines > 0 ? 0x26 : 0x28)
             guard case let .send(bytes)? = TerminalKeys.action(for: key, hasSelection: false,
                                                                applicationCursor: terminal.applicationCursor) else { return }
-            for _ in 0..<abs(lines) { session.type(bytes) }
+            for _ in 0..<abs(lines) { session.type(bytes, from: viewer) }
         } else {
             scroll(by: -lines)
         }

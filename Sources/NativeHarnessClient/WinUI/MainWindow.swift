@@ -71,6 +71,7 @@ final class MainWindow {
     private var shown = Shown.task {
         didSet {
             model.setShowsTasks(showsTasks && !isInTray, inWindow: windowID)
+            placePages()
             pauseUnseen()
             if shown != oldValue { followTabs() }
         }
@@ -78,7 +79,7 @@ final class MainWindow {
     private var isSplitShown = false
     private var shownBody: UIElement?
     private var showsTasks: Bool { shown == .task || (isSplitShown && shown != .other) }
-    private var showsHomeWorkspace: Bool { shown == .newTask && !isSplitShown }
+    var showsHomeWorkspace: Bool { shown == .newTask && !isSplitShown }
     private var shownDetail: RemoteHostDetail? {
         guard shown == .remote else { return nil }
         return isSplitShown ? (panes.focusedGuest as? RemotePaneGuest)?.detail : shownHost.flatMap { hostDetails[$0] }
@@ -153,7 +154,7 @@ final class MainWindow {
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
         let agentRows = makeAgentRows()
         let sidebar = TaskSidebar(source: .local(model), splits: splits, actions: actions, account: accountSource(),
-                                  hosts: hosts, agents: agentRows)
+                                  hosts: hosts, agents: agentRows, folds: windows.folds)
         sidebar.onChoose = { [weak self] place in
             self?.comeToFront()
             self?.show(place)
@@ -1031,7 +1032,8 @@ final class MainWindow {
                 self?.settings?.setUpConnector("gmail")
             },
             browser: { [model] in model.taskWorkspaces.mail },
-            windowHandle: { [weak self] in self?.windowHandle ?? 0 }), log: log)
+            windowHandle: { [weak self] in self?.windowHandle ?? 0 },
+            isInFront: { [weak self] in self?.isFront ?? false }), log: log)
         mail = pane
         return pane
     }
@@ -1536,9 +1538,16 @@ final class MainWindow {
 
     func take(_ press: TerminalKeys.Press) -> Bool { keys?.take(press) ?? false }
 
+    private func placePages() {
+        if !showsTasks { panes.isOnScreen = false }
+        homeWorkspace?.isOnScreen = showsHomeWorkspace
+        if showsTasks { panes.isOnScreen = true }
+    }
+
     func takePages() {
         panes.takePages()
         homeWorkspace?.takePages()
+        if isShowingMail { mail?.takePage() }
     }
 
     func keepPlaces() { panes.keepPlaces() }

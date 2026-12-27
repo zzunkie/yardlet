@@ -32,6 +32,9 @@ final class HomeWorkspace {
         sidePanel.windowHandle = window.handle
         sidePanel.onCover = { [slot] in slot.padding = Thickness(left: 0, top: 0, right: $0, bottom: 0) }
         sidePanel.isInFront = window.isInFront
+        terminal.isInFront = window.isInFront
+        sidePanel.isOnScreen = false
+        terminal.isOnScreen = false
         terminal.windowHandle = window.handle
         sidePanel.onLeave = { [weak self] in self?.home.focus() }
         terminal.onLeave = { [weak self] in self?.home.focus() }
@@ -83,7 +86,15 @@ final class HomeWorkspace {
         beside?.conversation.end()
     }
 
+    var isOnScreen = false {
+        didSet {
+            sidePanel.isOnScreen = isOnScreen
+            terminal.isOnScreen = isOnScreen
+        }
+    }
+
     func takePages() {
+        guard isOnScreen else { return }
         sidePanel.takePage()
         terminal.takeSize()
     }
@@ -125,9 +136,10 @@ final class HomeWorkspace {
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
+        beside.composer.onContinueElsewhere = { [weak self] in self?.sidePanel.openTask($0) }
         beside.setPaused(isPaused)
         let agents = TaskAgentDoors(model: model, conversations: beside.conversations, controls: TaskAgentControls(),
-                                    root: { [weak self] in self?.view })
+                                    openTask: window.openTask, root: { [weak self] in self?.view })
         let screen = BesideConversation(conversation: beside, agents: agents, log: log)
         self.beside = screen
         return SidePanelTaskPane(model: model, splits: window.splits, beside: screen,

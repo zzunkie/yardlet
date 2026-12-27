@@ -158,9 +158,10 @@ final class NativeTerminalSession: NativeSurfaceResource {
     func show(on viewer: AnyObject, _ display: Display) { displays[ObjectIdentifier(viewer)] = display }
 
     func hide(from viewer: AnyObject) {
-        displays[ObjectIdentifier(viewer)] = nil
+        let id = ObjectIdentifier(viewer)
+        displays[id] = nil
         Task {
-            if displays.isEmpty { removeViewer(.panel) }
+            if displays[id] == nil { removeViewer(.view(id)) }
         }
     }
 
@@ -269,8 +270,9 @@ final class NativeTerminalSession: NativeSurfaceResource {
         }
     }
 
-    func point(takesOver: Bool = true, releasing button: Int = 0, _ report: (Terminal) -> Void) {
-        if takesOver { use(.panel) }
+    func point(from viewer: TerminalViewer = .panel, takesOver: Bool = true, releasing button: Int = 0,
+               _ report: (Terminal) -> Void) {
+        if takesOver { use(viewer) }
         isPointing = true
         releasedButton = button
         report(screen.terminal)
@@ -284,12 +286,12 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     func tell(_ words: String) { actionError = words }
 
-    func type(_ bytes: [UInt8]) {
-        use(.panel)
+    func type(_ bytes: [UInt8], from viewer: TerminalViewer = .panel) {
+        use(viewer)
         send(bytes)
     }
 
-    func clear() {
+    func clear(from viewer: TerminalViewer = .panel) {
         let terminal = screen.terminal, row = terminal.getCursorLocation().y
         defer { terminal.clearScrollback() }
         guard !terminal.isCurrentBufferAlternate else { return }
@@ -298,21 +300,20 @@ final class NativeTerminalSession: NativeSurfaceResource {
             return
         }
         let clearsItself = hosting != nil || Self.isPowerShell(launch.executable) && !WindowsPseudoConsole.isScreenReaderOn
-        if isAtPrompt, clearsItself { return type([0x0C]) }
+        if isAtPrompt, clearsItself { return type([0x0C], from: viewer) }
         screen.clearAboveCursor()
     }
 
     func resize(columns: Int, rows: Int) { request(.panel, columns: columns, rows: rows) }
 
     func request(_ viewer: TerminalViewer, columns: Int, rows: Int) {
-        let next = TerminalGrid.allowed(columns: columns, rows: rows)
-        guard let hosting else {
-            viewers.request(viewer, next)
-            return applyViewerSize()
-        }
-        size = next
-        hosting.resize(columns: next.columns, rows: next.rows)
-        fitScreen(to: hostSize ?? next)
+        viewers.request(viewer, TerminalGrid.allowed(columns: columns, rows: rows))
+        applyViewerSize()
+    }
+
+    func bringForward(_ viewer: TerminalViewer) {
+        viewers.bringForward(viewer)
+        applyViewerSize()
     }
 
     func use(_ viewer: TerminalViewer) {
@@ -324,8 +325,12 @@ final class NativeTerminalSession: NativeSurfaceResource {
     }
 
     private func applyViewerSize() {
-        guard let next = viewers.shown, next != size else { return }
+        guard let next = viewers.shown, next != size || hosting != nil else { return }
         size = next
+        if let hosting {
+            hosting.resize(columns: next.columns, rows: next.rows)
+            return fitScreen(to: hostSize ?? next)
+        }
         console?.resize(next)
         onResize?(next)
         fitScreen(to: next)

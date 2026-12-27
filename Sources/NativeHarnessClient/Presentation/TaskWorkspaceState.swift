@@ -201,6 +201,7 @@ final class TaskWorkspaceState {
             isExpanded = newValue.isExpanded
         }
     }
+    var isPanelExpanded: Bool { isExpanded }
     var review: DiffReviewPreferences { didSet { if review != oldValue { onChange?() } } }
     var sideChatSessionID: UUID?
     var railFolds: SessionRailFolds { didSet { if railFolds != oldValue { onChange?() } } }
@@ -508,6 +509,12 @@ final class TaskWorkspaceState {
     func leaveTerminal() {
         if terminalStartRequested { terminalStartRequested = false }
         if terminalHandoff != nil { terminalHandoff = nil }
+    }
+
+    func showsBeside(_ taskID: UUID) -> Bool {
+        guard let shown = panels.trailingSurfaceID else { return false }
+        return shown == "sideChat" ? sideChatSessionID == taskID
+            : TaskSurfaceNavigationProjection.taskID(inTab: shown) == taskID
     }
 
     func showPanelDetail(_ detail: TaskPanelDetail) {

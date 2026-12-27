@@ -123,6 +123,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(model.store.sessions.first(where: { $0.id == child.id })).hasUnreadUpdate)
         workspace.setPanels(.init(trailingTabs: ["sideChat"]))
         XCTAssertFalse(model.isSessionVisible(child.id))
+        let besideID = TaskSurfaceNavigationProjection.taskTabID(child.id)
+        workspace.setPanels(.init(trailingSurfaceID: besideID, trailingTabs: ["sideChat", besideID]))
+        XCTAssertTrue(model.isSessionVisible(child.id), "A task in a side panel tab is seen")
+        workspace.setPanels(.init(trailingTabs: ["sideChat"]))
         XCTAssertTrue(model.isAttached(child.id))
         await adapter.emit(.error(message: "Side chat failed", recoverable: true), for: child.id, sequence: 11)
         try await waitUntil {

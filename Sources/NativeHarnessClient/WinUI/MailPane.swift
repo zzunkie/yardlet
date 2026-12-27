@@ -13,6 +13,7 @@ final class MailPane {
         var addGoogleAccounts: @MainActor () -> Void = {}
         var browser: @MainActor () -> TaskWorkspaceState? = { nil }
         var windowHandle: @MainActor () -> UInt64
+        var isInFront: @MainActor () -> Bool = { true }
     }
 
     private enum Content: Equatable {
@@ -220,11 +221,16 @@ final class MailPane {
             let panel = BrowserPanel(session: TaskWorkspaceStore.mailID, workspace: workspace, client: client, log: log,
                                      attach: nil) { [weak self] in self?.closeBrowser() }
             panel.windowHandle = doors.windowHandle
+            panel.isInFront = doors.isInFront
             browser = (workspace, panel)
         }
         frame.show(browser?.panel.view)
         fitList()
         browser?.panel.start()
+    }
+
+    func takePage() {
+        browser?.panel.takePage()
     }
 
     private func closeBrowser() {

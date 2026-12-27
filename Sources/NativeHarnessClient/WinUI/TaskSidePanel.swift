@@ -92,6 +92,9 @@ final class TaskSidePanel {
     var isPaused = false {
         didSet { if isPaused != oldValue { content?.setPaused(isPaused) } }
     }
+    var isOnScreen = true {
+        didSet { if isOnScreen != oldValue, case let .browser(panel) = content { panel.isResting = !isOnScreen } }
+    }
     private let dragOwner = UUID()
     var makeDetail: (@MainActor (TaskSideDetail, Target) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
@@ -585,6 +588,7 @@ final class TaskSidePanel {
             _ = workspace.panels
             _ = workspace.sideDetail
             _ = workspace.hasRepository
+            _ = workspace.isPanelExpanded
             return workspace.isBrowserPoppedOut
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -924,6 +928,7 @@ final class TaskSidePanel {
         if !frame.isShown { frame.show(body) }
         if case let .browser(panel) = content {
             panel.windowHandle = windowHandle
+            panel.isResting = !isOnScreen
             panel.start()
         } else if case let .hostBrowser(pane) = content {
             pane.windowHandle = windowHandle

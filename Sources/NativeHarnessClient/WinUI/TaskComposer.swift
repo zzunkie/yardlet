@@ -411,7 +411,9 @@ final class TaskComposer {
     private func showMissingFolder() {
         guard let session, let state = shown?.missingFolder else { return missingFolder.show(nil) }
         missingFolder.show(.local(state.missing, for: session, model: model,
-                                  openTask: { [weak self] in self?.onContinueElsewhere?($0) },
+                                  openTask: { [weak self] next in
+            if let self, self.session?.id == session.id { self.onContinueElsewhere?(next) }
+        },
                                   pickFolder: { [weak self] use in
             guard let window = self?.windowHandle() else { return }
             Task {

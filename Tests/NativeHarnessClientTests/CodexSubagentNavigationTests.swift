@@ -178,7 +178,8 @@ final class CodexSubagentNavigationTests: XCTestCase {
         XCTAssertTrue(blocked)
         try await app.store.updateSession(id: parent.id, providerSessionID: "changed-parent", setProviderSessionID: true)
         await adapter.releaseSuspendedResumeSession()
-        await opening.value
+        let opened = await opening.value
+        XCTAssertNil(opened)
         XCTAssertEqual(app.store.sessions.map(\.id), [parent.id])
         XCTAssertEqual(app.store.sessions.first?.providerSessionID, "changed-parent")
         XCTAssertEqual(app.composerDrafts.tasks.draft(for: parent.id).text, "Parent draft")

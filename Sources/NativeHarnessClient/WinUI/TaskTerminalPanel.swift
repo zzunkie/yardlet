@@ -62,6 +62,7 @@ final class TaskTerminalPanel {
     var onState: @MainActor () -> Void = {}
     var onLeave: @MainActor () -> Void = {}
     var windowHandle: @MainActor () -> UInt64 = { 0 }
+    var isInFront: @MainActor () -> Bool = { true }
     var isBesidePanel: @MainActor () -> Bool = { false }
     var attachSelection: (@MainActor (_ selection: String, _ title: String) -> Void)?
     let sideView = Border()
@@ -75,6 +76,12 @@ final class TaskTerminalPanel {
     private(set) var isShown = false
     var isPaused = false {
         didSet { for grid in grids.values { grid.isPaused = isPaused } }
+    }
+    var isOnScreen = true {
+        didSet {
+            guard isOnScreen != oldValue else { return }
+            for id in placed { if isOnScreen { grids[id].map(attach) } else { grids[id]?.detach() } }
+        }
     }
     private var isInSidePanel = false
     private var location = TerminalLocation.current()
@@ -153,7 +160,8 @@ final class TaskTerminalPanel {
     }
 
     func takeSize() {
-        for id in placed { grids[id]?.fit() }
+        guard isOnScreen else { return }
+        for id in placed { grids[id]?.takeSize() }
     }
 
     func willLeaveSidePanel() {
@@ -326,7 +334,7 @@ final class TaskTerminalPanel {
         for id in placed where !ids.contains(id) { grids[id]?.detach() }
         let shown = ids.compactMap { id in grid(id).map { (id: id, grid: $0) } }
         screens.show(shown.map { ($0.id, $0.grid.view) }, isStacked: isInSidePanel)
-        for (id, grid) in shown where !placed.contains(id) { grid.attach() }
+        if isOnScreen { for (id, grid) in shown where !placed.contains(id) { attach(grid) } }
         placed = ids
         log.write("terminal: \(ids.count) on screen")
         let wanted = keyboardWanted.map { .now < $0 } == true ? drawing.shown : nil
@@ -336,6 +344,11 @@ final class TaskTerminalPanel {
             session.focusesWhenShown = false
             Task { grid.focus() }
         }
+    }
+
+    private func attach(_ grid: TerminalGridView) {
+        grid.attach()
+        if isInFront() { grid.takeSize() }
     }
 
     private func grid(_ id: UUID) -> TerminalGridView? {

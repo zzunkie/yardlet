@@ -559,6 +559,11 @@ struct MainWindow: View {
         showSchedules()
     }
 
+    private func openingContinuation(besides ownerID: UUID?) -> (@MainActor (SessionRecord.ID) -> Void)? {
+        guard let ownerID else { return nil }
+        return { id in openInSidePanel(id, ownerID: ownerID) }
+    }
+
     private var scheduledTaskRowActions: ScheduledTaskRowActions {
         let center = model.scheduledTasks
         return ScheduledTaskRowActions(
@@ -1590,7 +1595,10 @@ struct MainWindow: View {
             await model.followDetachedConversation(for: session)
         }
         .environment(\.taskFolderMissing, model.missingTaskFolders[session.id].map { missing in
-            TaskFolderMissingNotice.local(missing, for: session, model: model) { use in
+            TaskFolderMissingNotice.local(
+                missing, for: session, model: model,
+                openTask: homeReply == nil ? openingContinuation(besides: filePanelOwnerID) : nil
+            ) { use in
                 if let folder = NewTaskDestination.askForFolder(prompt: L10n.string("Continue")) { use(folder) }
             }
         })

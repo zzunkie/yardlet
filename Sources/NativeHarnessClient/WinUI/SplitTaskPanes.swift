@@ -68,11 +68,16 @@ final class SplitTaskPanes {
         for surface in surfaces { surface.setPaused(paused) }
     }
 
+    var isOnScreen = true {
+        didSet { if isOnScreen != oldValue { for surface in surfaces { surface.setOnScreen(isOnScreen) } } }
+    }
+
     func windowChanged(isActive: Bool) {
         for surface in surfaces where !surface.isResting { surface.windowChanged(isActive: isActive) }
     }
 
     func takePages() {
+        guard isOnScreen else { return }
         for surface in surfaces where !surface.isResting {
             surface.sidePanel.takePage()
             surface.terminal.takeSize()
@@ -194,6 +199,7 @@ final class SplitTaskPanes {
     private func addSurface() -> TaskSurfacePane {
         let surface = makeSurface()
         if isPaused { surface.setPaused(true) }
+        if !isOnScreen { surface.setOnScreen(false) }
         surfaces.append(surface)
         return surface
     }

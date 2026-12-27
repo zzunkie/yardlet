@@ -114,24 +114,22 @@ final class TaskSidebar {
     private let localHeader = SidebarHostHeader()
     private let hostsPanel = StackPanel()
     private var hostSections: [String: SidebarHostSection] = [:]
-    private var hostDisclosures: [String: SidebarDisclosureStore] = [:]
     private var shownHosts: [SidebarHostSection] = []
     private let connectAnother = Button()
-    private var collapsedHosts: [String: Bool]
-    private static let collapsedHostsKey = "Yardlet.sidebar.collapsedHosts"
+    private let folds: SidebarFolds
 
     init(source: TaskSource, splits: SplitStore? = nil, actions: TaskActions, footer: FrameworkElement,
-         hosts: SidebarHostSource? = nil, agents: SidebarAgents? = nil) {
+         hosts: SidebarHostSource? = nil, agents: SidebarAgents? = nil, folds: SidebarFolds? = nil) {
         self.source = source
         self.splits = splits
         self.actions = actions
         self.hosts = hosts
         self.agents = agents
         conversationSearch = source.conversationSearch()
-        disclosure = source.managesProjects ? SidebarDisclosureStore() : SidebarDisclosureStore(defaults: nil)
+        let folds = folds ?? SidebarFolds(defaults: nil)
+        self.folds = folds
+        disclosure = folds.projects
         local = SidebarTaskBody(actions: actions, disclosure: disclosure, managesProjects: source.managesProjects)
-        collapsedHosts = hosts == nil ? [:]
-            : (UserDefaults.yardlet.dictionary(forKey: Self.collapsedHostsKey) as? [String: Bool] ?? [:])
         make(footer: footer)
         if case let .local(model) = source {
             pullRequests = SidebarPullRequestLooks(model: model) { [weak self] in self?.tasksInView() ?? [] }
@@ -146,9 +144,10 @@ final class TaskSidebar {
     }
 
     convenience init(source: TaskSource, splits: SplitStore, actions: TaskActions, account: SidebarAccountSource,
-                     hosts: SidebarHostSource, agents: SidebarAgents?) {
+                     hosts: SidebarHostSource, agents: SidebarAgents?, folds: SidebarFolds) {
         let footer = SidebarAccountFooter(source: account)
-        self.init(source: source, splits: splits, actions: actions, footer: footer.view, hosts: hosts, agents: agents)
+        self.init(source: source, splits: splits, actions: actions, footer: footer.view, hosts: hosts, agents: agents,
+                  folds: folds)
         self.footer = footer
     }
 
@@ -475,7 +474,7 @@ final class TaskSidebar {
     private func find(_ query: String?) {
         guard query != self.query else { return }
         self.query = query
-        for folds in [disclosure] + hostDisclosures.values { folds.forgetSearch() }
+        folds.forgetSearch()
         if query == nil { conversationSearch?.clear() }
         follow()
         guard chosenRow == nil else { return reveal.start() }
@@ -515,16 +514,8 @@ final class TaskSidebar {
         let key = host.disclosureKey
         let isCollapsed = host == .local ? localHeader.drawn?.isCollapsed ?? false
             : hostSections[host.remoteID ?? ""]?.header.drawn?.isCollapsed ?? false
-        collapsedHosts[key] = !isCollapsed
-        UserDefaults.yardlet.set(collapsedHosts, forKey: Self.collapsedHostsKey)
+        folds.setHost(key, isCollapsed: !isCollapsed)
         follow()
-    }
-
-    private func hostDisclosure(_ hostID: String) -> SidebarDisclosureStore {
-        if let store = hostDisclosures[hostID] { return store }
-        let store = SidebarDisclosureStore(defaults: nil)
-        hostDisclosures[hostID] = store
-        return store
     }
 
     private struct PlaceRow {
@@ -684,14 +675,14 @@ final class TaskSidebar {
                            local: MultiHostSidebarProjection.LocalHost) {
         let remotes = remotes.map { remote in
             var remote = remote
-            remote.disclosure = hostDisclosure(remote.id).disclosure
+            remote.disclosure = folds.projects(of: remote.id).disclosure
             remote.disclosure.searchLimit = SidebarDisclosure.foundRowLimit
             if query != nil, case let .remoteTask(hostID, id) = chosen, hostID == remote.id { remote.selection = .session(id) }
             return remote
         }
         let details = Dictionary(remotes.map { ($0.id, $0.connection == .connected ? $0.sidebar.details : [:]) },
                                  uniquingKeysWith: { first, _ in first })
-        let multi = MultiHostSidebarProjection.layout(local: local, remotes: remotes, collapsed: collapsedHosts, matching: query)
+        let multi = MultiHostSidebarProjection.layout(local: local, remotes: remotes, collapsed: folds.hosts, matching: query)
         for section in multi.sections {
             switch section.host {
             case .local:
@@ -707,7 +698,7 @@ final class TaskSidebar {
                 drawing.remoteHosts.append(RemoteHostDrawing(
                     id: id, header: header,
                     body: SidebarTaskBody.drawing(section.layout, details: details[id] ?? [:], shellBusy: [],
-                                                  folds: hostDisclosure(id),
+                                                  folds: folds.projects(of: id),
                                                   hostGroups: remotes.first { $0.id == id }?.sidebar.groups ?? [])))
             }
         }
@@ -903,23 +894,18 @@ final class TaskSidebar {
             ordered.append(section)
         }
         hostSections = hostSections.filter { kept.contains($0.key) }
-        hostDisclosures = hostDisclosures.filter { kept.contains($0.key) }
+        folds.keepProjects(of: kept)
         if ordered.map(ObjectIdentifier.init) != shownHosts.map(ObjectIdentifier.init) {
             shownHosts = ordered
             hostsPanel.children.clear()
             for section in ordered { hostsPanel.children.append(section.view) }
         }
         guard let paired = hosts?.directory.hosts.map(\.id) else { return }
-        let keys = Set([DesktopHostID.local.disclosureKey] + paired.map { DesktopHostID.remote($0).disclosureKey })
-        let pruned = collapsedHosts.filter { keys.contains($0.key) }
-        if pruned.count != collapsedHosts.count {
-            collapsedHosts = pruned
-            UserDefaults.yardlet.set(collapsedHosts, forKey: Self.collapsedHostsKey)
-        }
+        folds.keepHosts(Set([DesktopHostID.local.disclosureKey] + paired.map { DesktopHostID.remote($0).disclosureKey }))
     }
 
     private func makeHostSection(_ hostID: String, actions: TaskActions?) -> SidebarHostSection {
-        let section = SidebarHostSection(id: hostID, actions: actions, disclosure: hostDisclosure(hostID))
+        let section = SidebarHostSection(id: hostID, actions: actions, disclosure: folds.projects(of: hostID))
         let host = DesktopHostID.remote(hostID)
         section.header.onToggle = { [weak self] in self?.toggleHost(host) }
         section.header.onNewTask = { [weak self] in self?.hostEvents.newTask(host) }

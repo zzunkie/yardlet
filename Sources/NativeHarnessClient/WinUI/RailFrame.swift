@@ -36,6 +36,7 @@ final class RailFrame {
     private var taskID: UUID?
     private var place = Place.hidden
     private var isPaused = false
+    private var switchReads = 0
 
     init(conversation: UIElement, pane: RailPane, feed: any RailSource, workspaces: TaskWorkspaceStore, log: QAEventLog) {
         self.pane = pane
@@ -69,8 +70,23 @@ final class RailFrame {
         guard id != taskID else { return }
         if let taskID { window.forget(taskID) }
         taskID = id
-        if let id { _ = workspaces.state(for: id) }
+        followSwitch()
         fit()
+    }
+
+    private func followSwitch() {
+        switchReads += 1
+        let read = switchReads
+        guard let taskID else { return }
+        let workspace = workspaces.state(for: taskID)
+        withObservationTracking { _ = workspace.showsSessionRail } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, read == self.switchReads else { return }
+                self.followSwitch()
+                self.onToggle()
+                self.fit()
+            }
+        }
     }
 
     func takeSwitch(of other: RailFrame) {

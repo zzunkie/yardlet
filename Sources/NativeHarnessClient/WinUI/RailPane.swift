@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UWP
 import WinUI
 
@@ -67,6 +68,7 @@ final class RailPane {
         }
         let isNew = reading?.session.id != next.session.id
         reading = next
+        if isNew { followFolds() }
         requestCards.keep(next.content.agents?.agents ?? [])
         draw()
         if isNew { log.write("session rail cards: \(order.map(\.rawValue).joined(separator: " "))") }
@@ -76,9 +78,25 @@ final class RailPane {
         stack.margin = Thickness(left: isRaised ? 12 : 4, top: 12, right: 12, bottom: 16)
     }
 
+    private var foldReads = 0
+    private var drawnFolds = SessionRailFolds()
     private var folds: SessionRailFolds {
         get { reading.map { workspaces.state(for: $0.session.id).railFolds } ?? SessionRailFolds() }
         set { if let reading { workspaces.state(for: reading.session.id).railFolds = newValue } }
+    }
+
+    private func followFolds() {
+        foldReads += 1
+        let read = foldReads
+        guard let reading else { return }
+        let workspace = workspaces.state(for: reading.session.id)
+        withObservationTracking { _ = workspace.railFolds } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, read == self.foldReads else { return }
+                self.followFolds()
+                if !self.isPaused, self.folds != self.drawnFolds { self.draw() }
+            }
+        }
     }
 
     private func draw() {
@@ -86,6 +104,7 @@ final class RailPane {
         let content = reading.content
         let kinds = content.cards(preferences.preferences).filter(Self.drawnKinds.contains)
         let folds = folds
+        drawnFolds = folds
         let actions = makeActions(reading)
         for kind in kinds {
             let card = cards[kind] ?? make(kind)
@@ -225,7 +244,9 @@ final class RailPane {
             guard isPaused != oldValue else { return }
             runClock()
             followConnectors()
-            if !isPaused { tick(halfMinute: true) }
+            guard !isPaused else { return }
+            if folds != drawnFolds { draw() }
+            tick(halfMinute: true)
         }
     }
 

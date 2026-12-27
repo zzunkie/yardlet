@@ -101,6 +101,13 @@ final class BrowserPanel {
     private let attach: (@MainActor (BrowserComment) -> Void)?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var isInFront: @MainActor () -> Bool = { true }
+    var isResting = false {
+        didSet {
+            guard isResting != oldValue, !isStopped else { return }
+            if isResting { rest() } else { comeBack() }
+        }
+    }
+    private weak var restedTab: BrowserTab?
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
     private var isKeyboardElsewhere = false
@@ -158,8 +165,25 @@ final class BrowserPanel {
         Self.all.removeAll { $0.panel === self }
     }
 
+    private func rest() {
+        restedTab = tab
+        if let tab { release(tab) }
+    }
+
+    private func comeBack() {
+        let rested = restedTab, message = errorMessage, address = errorAddress
+        restedTab = nil
+        follow()
+        if tab == nil { open() }
+        guard let tab, tab === rested, let message, errorMessage == nil,
+              address.map({ BrowserURLPolicy.sameAddress(tab.currentURL, $0) }) ?? true else { return }
+        errorMessage = message
+        errorAddress = address
+        draw()
+    }
+
     func takePage() {
-        guard !isStopped, let tab, tab.panel !== self else { return }
+        guard !isStopped, !isResting, let tab, tab.panel !== self else { return }
         take(tab)
         passwords?.adopt(tab)
         wallet?.adopt(tab)
@@ -265,7 +289,7 @@ final class BrowserPanel {
     }
 
     private func open() {
-        guard let key else { return }
+        guard let key, !isResting else { return }
         do {
             let existed = client.tab(key: key, forSession: session) != nil
             let opened = try workspace.openBrowserEngineTab(key, viewport: viewport)
@@ -286,7 +310,7 @@ final class BrowserPanel {
     private func tabsChanged() {
         guard !isStopped else { return }
         downloads.endRunning(outside: Set(client.tabs(forSession: session).map(\.id)))
-        guard let key else { return }
+        guard let key, !isResting else { return }
         let current = client.tab(key: key, forSession: session)
         if current !== tab {
             if let tab { release(tab) }
@@ -376,7 +400,9 @@ final class BrowserPanel {
         pointer.hide()
         hasPageKeyboard = false
         statusText = nil
-        if tab.panel == nil { Self.all.lazy.compactMap(\.panel).first { $0.tab === tab }?.takePage() }
+        guard tab.panel == nil else { return }
+        let others = Self.all.compactMap(\.panel).filter { $0.tab === tab }
+        (others.first { $0.isInFront() } ?? others.first)?.takePage()
     }
 
     private func used(_ use: WebPage.Use, on tab: BrowserTab) {
@@ -1043,7 +1069,7 @@ extension BrowserPanel {
     }
 
     private func draw() {
-        guard !isStopped else { return }
+        guard !isStopped, !isResting else { return }
         let isLoading = pageHere?.isLoading ?? false
         BrowserPanelParts.enable(back, tab?.canGoBack ?? false)
         BrowserPanelParts.enable(forward, tab?.canGoForward ?? false)
