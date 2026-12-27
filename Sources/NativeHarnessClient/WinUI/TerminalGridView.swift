@@ -155,7 +155,7 @@ final class TerminalGridView {
         session.hide(from: self)
     }
 
-    func focus() { focusesWhenLoaded = (try? input.focus(.programmatic)) != true }
+    func focus(by state: FocusState = .programmatic) { focusesWhenLoaded = (try? input.focus(state)) != true }
 
     static func isInput(_ element: Control?) -> Bool {
         (element as? TextBox).flatMap { try? AutomationProperties.getAutomationId($0) } == inputID
@@ -716,7 +716,7 @@ final class TerminalGridView {
     private func handlePointer() {
         view.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.screen) else { return }
-            self.focus()
+            self.focus(by: .pointer)
             self.holdsMenu = false
             let properties = point.properties
             let button: Int

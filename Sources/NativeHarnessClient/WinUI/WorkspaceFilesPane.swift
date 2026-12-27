@@ -215,6 +215,7 @@ final class WorkspaceFilesPane {
             part.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
             part.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
         }
+        fileSlot.pointerPressed.addHandler { [weak self] _, _ in _ = try? self?.preview?.focus(.pointer) }
         view.children.append(fileSlot)
         try? Grid.setRow(message, 3)
         view.children.append(message)

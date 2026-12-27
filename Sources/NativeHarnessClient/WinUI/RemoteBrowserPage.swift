@@ -91,8 +91,8 @@ final class RemoteBrowserPage {
         for field in [input, secret] as [WinUI.Control] { try? AutomationProperties.setName(field, name) }
     }
 
-    func focus() {
-        _ = try? (isSecret ? secret : input as WinUI.Control).focus(.programmatic)
+    func focus(by state: FocusState = .programmatic) {
+        _ = try? (isSecret ? secret : input as WinUI.Control).focus(state)
     }
 
     var isSecret = false {
@@ -208,7 +208,7 @@ extension RemoteBrowserPage {
     private func handlePointer() {
         view.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.view) else { return }
-            self.focus()
+            self.focus(by: .pointer)
             guard point.properties?.isLeftButtonPressed == true else { return }
             args.handled = true
             _ = try? self.view.capturePointer(args.pointer)

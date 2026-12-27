@@ -86,9 +86,21 @@ extension AppModel {
         guard projects.project(id: project.id)?.isHidden == false else {
             return .text("Project \"\(project.name)\" (projectId: \(project.id.uuidString)) is already hidden.")
         }
-        projects.hide(project.id)
+        hide(project)
         return .text("Project \"\(project.name)\" (projectId: \(project.id.uuidString)) is hidden from the sidebar"
             + taskCountWords(project) + ". Its folder, tasks and schedules stay; show_project shows it again.")
+    }
+
+    func removeProject(_ id: UUID) {
+        guard let project = projects.project(id: id) else { return }
+        hide(project)
+        splitWindows.leave(Set(store.sessions.filter { self.project(for: $0)?.id == id }.map(\.id)))
+    }
+
+    private func hide(_ project: Project) {
+        projects.hide(project.id)
+        let draft = composerDrafts.home
+        if draft.projectID == nil, let folder = draft.workspaceURL, project.contains(root: folder) { draft.projectID = project.id }
     }
 
     func showProject(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {

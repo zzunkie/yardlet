@@ -59,10 +59,7 @@ final class BrowserAgentHold {
         try? AutomationProperties.setName(view, L10n.string("The agent is using this tab"))
         view.children.append(raised)
         draw(isAnswering: false)
-        view.pointerPressed.addHandler { [weak self] _, args in
-            args?.handled = true
-            self?.answer()
-        }
+        view.pointerPressed.addHandler { [weak self] _, _ in self?.answer() }
         view.pointerWheelChanged.addHandler { _, args in args?.handled = true }
         view.sizeChanged.addHandler { [weak self] _, args in
             self?.fit(Double(args?.newSize.width ?? 0))

@@ -967,7 +967,7 @@ final class NewTaskPane {
                     ? unstartedError ?? (model.bootstrapError != previousError ? model.bootstrapError : nil)
                         ?? L10n.string("The task could not start.")
                     : nil
-                draft.complete(submission, succeeded: created != nil, error: failure)
+                draft.complete(submission, succeeded: created != nil || unstartedError != nil, error: failure)
                 if created != nil {
                     log.write("new task started")
                     onStarted?(submission.taskID)

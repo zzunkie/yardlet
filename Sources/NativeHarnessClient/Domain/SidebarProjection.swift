@@ -180,12 +180,17 @@ struct SidebarDisclosure: Equatable, Sendable {
     var collapsedKeys: Set<String> = []
     var revealedPages: [String: Int] = [:]
     var rowLimit: Int?
+    var searchLimit: Int?
 
     static let codexRowLimit = 5
     static let pageSize = 10
+    static let foundRowLimit = 50
 
-    func limit(for key: String) -> Int? {
-        rowLimit.map { $0 + Self.pageSize * (revealedPages[key] ?? 0) }
+    static func searchKey(_ key: String) -> String { "search:" + key }
+
+    func limit(for key: String, isFiltering: Bool = false) -> Int? {
+        guard isFiltering else { return rowLimit.map { $0 + Self.pageSize * (revealedPages[key] ?? 0) } }
+        return searchLimit.map { $0 * (1 + (revealedPages[Self.searchKey(key)] ?? 0)) }
     }
 }
 
@@ -283,8 +288,8 @@ enum SidebarProjection {
         var listedRows = state == nil ? [] : chatList.map { $0.listed(from: .chats) }
         let allChatRows = state == nil ? sorted(chatList) : []
         let chats = allChatRows.isEmpty ? nil : SidebarChats(
-            rows: isFiltering ? allChatRows : visibleRows(
-                allChatRows, limit: disclosure.limit(for: SidebarChats.disclosureKey), selection: selection),
+            rows: visibleRows(allChatRows, limit: disclosure.limit(for: SidebarChats.disclosureKey, isFiltering: isFiltering),
+                              selection: selection),
             allRows: allChatRows)
 
         let visibleByURL = Dictionary(
@@ -308,14 +313,8 @@ enum SidebarProjection {
             guard isFiltering ? !allRows.isEmpty : (shownGroup != nil || !allRows.isEmpty) else { continue }
             let disclosureKey = disclosureKey(for: group)
             let isCollapsed = !isFiltering && disclosure.collapsedKeys.contains(disclosureKey)
-            let rows: [SidebarRow]
-            if isCollapsed {
-                rows = []
-            } else if isFiltering {
-                rows = allRows
-            } else {
-                rows = visibleRows(allRows, limit: disclosure.limit(for: disclosureKey), selection: selection)
-            }
+            let rows = isCollapsed ? [] : visibleRows(
+                allRows, limit: disclosure.limit(for: disclosureKey, isFiltering: isFiltering), selection: selection)
             sections.append(SidebarSection(
                 group: shownGroup ?? group, rows: rows, allRows: allRows,
                 isCollapsed: isCollapsed, disclosureKey: disclosureKey
@@ -346,8 +345,8 @@ enum SidebarProjection {
             let allRows = sorted(listed)
             let key = SidebarStateSection.disclosureKey(for: state)
             let isCollapsed = !isFiltering && disclosure.collapsedKeys.contains(key)
-            let shown = isCollapsed ? [] : isFiltering ? allRows
-                : visibleRows(allRows, limit: disclosure.limit(for: key), selection: selection)
+            let shown = isCollapsed ? [] : visibleRows(
+                allRows, limit: disclosure.limit(for: key, isFiltering: isFiltering), selection: selection)
             return SidebarStateSection(state: state, rows: shown, allRows: allRows, isCollapsed: isCollapsed)
         }
     }

@@ -2640,7 +2640,7 @@ final class AppModel {
     func archive(_ session: SessionRecord) async {
         worktreeNotice = nil
         guard let archived = await archiveTask(session) else { return }
-        await cleanUpWorktree(afterArchiving: archived)
+        await cleanUpWorktree(of: archived)
     }
 
     @discardableResult
@@ -2676,7 +2676,7 @@ final class AppModel {
     }
 
     @discardableResult
-    private func cleanUpWorktree(afterArchiving session: SessionRecord) async -> String? {
+    private func cleanUpWorktree(of session: SessionRecord) async -> String? {
         let layout = worktrees.layout
         guard !isVisualFixture,
               !store.sessions.contains(where: { $0.id == session.id }),
@@ -3030,7 +3030,7 @@ final class AppModel {
         }
         if let firstFailure { bootstrapError = firstFailure }
         for session in archived {
-            let notice = await cleanUpWorktree(afterArchiving: session)
+            let notice = await cleanUpWorktree(of: session)
             if let index = outcomes.firstIndex(where: { $0.sessionID == session.id }) {
                 outcomes[index].worktreeNotice = notice
             }
@@ -3218,6 +3218,7 @@ final class AppModel {
 
     func delete(_ session: SessionRecord) async {
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+        worktreeNotice = nil
         bootstrapError = nil
         do {
             if let (provider, handle) = attachedSessionLifecycle(for: session.id) {
@@ -3229,8 +3230,9 @@ final class AppModel {
             bootstrapError = error.localizedDescription
             return
         }
-        guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+        guard let session = store.sessions.first(where: { $0.id == session.id }) else { return }
         await removeSessionState(for: session, removal: .discard)
+        await cleanUpWorktree(of: session)
     }
 
     private enum SessionRemoval {

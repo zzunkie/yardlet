@@ -132,6 +132,10 @@ final class SplitWindows {
             .filter { seen.insert($0).inserted }
     }
 
+    func leave(_ sessionIDs: Set<UUID>) {
+        for splits in stores where sessionIDs.contains(where: { splits.shows($0) }) { splits.showNewTask() }
+    }
+
     func removeSession(_ id: UUID) {
         for splits in stores { splits.removeSession(id) }
     }

@@ -3553,8 +3553,11 @@ final class SessionToolTests: XCTestCase {
         XCTAssertNil(app.hidden)
         XCTAssertEqual(listed.projects.first { $0.name == "site" }?.tasks, 2)
 
+        model.composerDrafts.home.projectID = nil
+        model.composerDrafts.home.workspaceURL = fixture.site.primaryRoot
         let hidden = await call(model, "hide_project", ["project": "Site"], from: fixture.caller)
         XCTAssertFalse(hidden.isError, hidden.text)
+        XCTAssertEqual(model.composerDrafts.home.projectID, fixture.site.id, "Home knows which project it has to leave")
         XCTAssertTrue(hidden.text.contains("hidden from the sidebar, with its 2 tasks"), hidden.text)
         XCTAssertEqual(model.projects.project(id: fixture.site.id)?.isHidden, true)
         XCTAssertFalse(model.sidebarSessions.contains { $0.id == fixture.other.id }, "Its tasks leave the sidebar with it")

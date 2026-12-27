@@ -302,6 +302,6 @@ final class SidebarHostSection {
         empty.visibility = state.isCollapsed || hasRows ? .collapsed : .visible
         empty.opacity = body.view.opacity
         body.offersNewTask = state.offersNewTask
-        body.draw(drawing)
+        body.draw(drawing, filtering: isSearching)
     }
 }

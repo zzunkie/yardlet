@@ -283,10 +283,10 @@ final class FileLinesView: FileTextView {
     private func followPointer() {
         page.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, args.pointer?.pointerDeviceType != .touch,
-                  let point = try? args.getCurrentPoint(self.view),
-                  point.properties?.isLeftButtonPressed == true else { return }
-            args.handled = true
+                  let point = try? args.getCurrentPoint(self.view) else { return }
             _ = try? self.view.focus(.pointer)
+            guard point.properties?.isLeftButtonPressed == true else { return }
+            args.handled = true
             _ = try? self.page.capturePointer(args.pointer)
             self.press(at: point.position)
         }

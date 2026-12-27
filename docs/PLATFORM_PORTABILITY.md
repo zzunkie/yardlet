@@ -213,7 +213,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar
   (`WinUI/TaskSidebar.swift`) is the Mac's, 240 wide until its edge is dragged between 240 and 520, a width every
   window keeps, and hidden or shown again with Ctrl+B or Ctrl+\ (`WinUI/SidebarSplitter.swift`; the edge starts below the title bar): Home and Search tasks at the top, then Pinned, Chats and Projects, each
-  project under its name, which collapses it and opens its menu, listing five tasks until Show more, and each task
+  project under its name, which collapses it and opens its menu, listing five tasks until Show more (while a search runs, the first 50 it
+  found, and the open one), and each task
   nested under the task it was started from, joined to it by the Mac's family guide, with its harness's mark, its
   title (semibold while unread, until the window shows it) and its state at the end; a collapsed family ends in the
   Mac's line counting what it hides (`SidebarFamilySummary`), which opens it again. A working task's dot fades as the

@@ -1902,7 +1902,8 @@ struct MainWindow: View {
                     store.selectedSessionID == selectedAtStart && splits.selection == shownAtStart
                         && splits.activeSplit?.focusedPane == paneAtStart
                 }
-                return try await model.createTask(submission)
+                let created = try await model.createTask(submission)
+                return created ?? store.sessions.first { $0.id == submission.taskID && model.errorBySessionID[$0.id] != nil }
             },
             onReadCommands: { workspace, runtime, connection in
                 try await model.readHomeComposerCommands(workspaceURL: workspace, runtimeURL: runtime, connection: connection)
@@ -2832,13 +2833,7 @@ struct MainWindow: View {
             Button(L10n.string("Remove project"), role: .destructive) {
                 guard let group = projectToRemove else { return }
                 projectToRemove = nil
-                if let id = group.project?.id { projects.hide(id) }
-                if newTaskDraft.workspaceURL?.standardizedFileURL == group.workspaceURL.standardizedFileURL {
-                    newTaskDraft.workspaceURL = nil
-                }
-                if model.store.selectedSession?.workspaceURL == group.workspaceURL {
-                    model.store.selectedSessionID = nil
-                }
+                if let id = group.project?.id { model.removeProject(id) }
             }
         } message: {
             if let group = projectToRemove {

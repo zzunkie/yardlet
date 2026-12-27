@@ -257,12 +257,14 @@ final class MainWindows {
         saveBeforeQuit()
         for hostWindow in Array(hostWindows.values) { hostWindow.close() }
         TaskResourceWindow.close()
+        BrowserWindows.shared.close()
         for window in all { window.hide() }
     }
 
     func close() {
         for hostWindow in Array(hostWindows.values) { hostWindow.close() }
         TaskResourceWindow.close()
+        BrowserWindows.shared.close()
         for window in all { window.close() }
     }
 

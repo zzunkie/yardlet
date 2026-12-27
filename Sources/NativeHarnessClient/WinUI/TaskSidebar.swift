@@ -474,6 +474,7 @@ final class TaskSidebar {
     private func find(_ query: String?) {
         guard query != self.query else { return }
         self.query = query
+        for folds in [disclosure] + hostDisclosures.values { folds.forgetSearch() }
         if query == nil { conversationSearch?.clear() }
         follow()
         guard chosenRow == nil else { return reveal.start() }
@@ -612,9 +613,11 @@ final class TaskSidebar {
         let waiting = Set(listed.lazy.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: details[$0.id]) != nil
         }.map(\.id))
+        var folds = disclosure.disclosure
+        folds.searchLimit = SidebarDisclosure.foundRowLimit
         let layout = SidebarProjection.layout(
             visibleGroups: visibleGroups, allGroups: groups, chats: visibleChats, allChats: allChats,
-            splits: lists.splits, isFiltering: query != nil, disclosure: disclosure.disclosure,
+            splits: lists.splits, isFiltering: query != nil, disclosure: folds,
             selection: chosen?.item ?? .home, waiting: waiting,
             archivedParents: lists.archivedParents, state: state)
 
@@ -677,6 +680,8 @@ final class TaskSidebar {
         let remotes = remotes.map { remote in
             var remote = remote
             remote.disclosure = hostDisclosure(remote.id).disclosure
+            remote.disclosure.searchLimit = SidebarDisclosure.foundRowLimit
+            if query != nil, case let .remoteTask(hostID, id) = chosen, hostID == remote.id { remote.selection = .session(id) }
             return remote
         }
         let details = Dictionary(remotes.map { ($0.id, $0.connection == .connected ? $0.sidebar.details : [:]) },
@@ -1046,6 +1051,7 @@ final class SidebarTaskBody {
     private var shownGroupKeys: [String] = []
     private(set) var rows: [UUID: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
+    private var isFiltering = false
 
     init(actions: TaskActions?, disclosure: SidebarDisclosureStore, managesProjects: Bool, isUnderHost: Bool = false) {
         self.actions = actions
@@ -1059,7 +1065,7 @@ final class SidebarTaskBody {
         view.children.append(chats.view)
         TaskSidebar.showMore(in: chatsMore)
         chatsMore.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
-        chatsMore.click.addHandler { [weak self] _, _ in self?.disclosure.showMore(SidebarChats.disclosureKey) }
+        chatsMore.click.addHandler { [weak self] _, _ in self?.showMore(SidebarChats.disclosureKey) }
         view.children.append(chatsMore)
         makeProjectsTitle()
         view.children.append(projectsTitle)
@@ -1240,6 +1246,7 @@ final class SidebarTaskBody {
     }
 
     func draw(_ drawing: Drawing, filtering: Bool = false) {
+        isFiltering = filtering
         layout = drawing.layout
         projectGroups = Dictionary(drawing.projects.map { ($0.key, $0.group) }) { first, _ in first }
         var listed = Set<UUID>()
@@ -1332,10 +1339,14 @@ final class SidebarTaskBody {
         projectsTitle.visibility = listsProjects.map { $0 || isMakingProject } == true ? .visible : .collapsed
     }
 
+    private func showMore(_ key: String) {
+        disclosure.showMore(isFiltering ? SidebarDisclosure.searchKey(key) : key)
+    }
+
     private func makeGroup(_ key: String) -> SidebarStateGroup {
         let group = SidebarStateGroup(key: key)
         group.onToggle = { [weak self] in self?.disclosure.toggle(key) }
-        group.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
+        group.onShowMore = { [weak self] in self?.showMore(key) }
         group.list.onPick = { [weak self] picked in self?.pickRow(picked) }
         return group
     }
@@ -1345,7 +1356,7 @@ final class SidebarTaskBody {
             actions?.rowFacts(of: tasks, isTask: false) ?? SidebarRowFacts()
         }
         section.onToggle = { [weak self] in self?.disclosure.toggle(key) }
-        section.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
+        section.onShowMore = { [weak self] in self?.showMore(key) }
         section.list.onPick = { [weak self] picked in self?.pickRow(picked) }
         let group: @MainActor () -> WorkspaceGroup? = { [weak self] in self?.projectGroups[key] }
         section.newTask.visibility = offersNewTask ? .visible : .collapsed
