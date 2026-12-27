@@ -30,6 +30,24 @@ extension FrameworkElement {
             rest()
         }
     }
+
+    func followNearness(within distance: Double, _ moved: @escaping @MainActor (_ isNear: Bool) -> Void) {
+        let last = LastNearness()
+        effectiveViewportChanged.addHandler { sender, args in
+            guard let sender, let args else { return }
+            last.isNear = args.bringIntoViewDistanceY < sender.actualHeight + distance
+            moved(last.isNear)
+        }
+        loaded.addHandler { _, _ in
+            if last.isNear { moved(true) }
+        }
+        onLeavingPage { moved(false) }
+    }
+}
+
+@MainActor
+private final class LastNearness {
+    var isNear = false
 }
 
 @MainActor

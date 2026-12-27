@@ -98,6 +98,7 @@ enum ConversationStyle {
         block.fontSize = size
         block.foreground = brush(tone)
         block.textWrapping = wraps ? .wrap : .noWrap
+        block.textReadingOrder = .detectFromContent
         if !wraps { block.textTrimming = .characterEllipsis }
         block.isTextSelectionEnabled = selectable
         if semibold { block.fontWeight = UWP.FontWeight(weight: 600) }

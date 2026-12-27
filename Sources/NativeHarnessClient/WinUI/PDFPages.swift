@@ -27,6 +27,14 @@ struct PDFPagePlaces {
         UInt32(max(1, min(Double(pixels), (longestDrawn / max(aspect, 0.01)).rounded())))
     }
 
+    static func filled(_ aspects: [Double?]) -> [Double]? {
+        guard var last = aspects.lazy.compactMap(\.self).first else { return nil }
+        return aspects.map {
+            last = $0 ?? last
+            return last
+        }
+    }
+
     func shown(from offset: Double, height: Double, beside: Int = 1) -> Range<Int> {
         guard !tops.isEmpty else { return 0..<0 }
         let first = tops.indices.first { tops[$0] + heights[$0] > offset } ?? tops.count - 1
@@ -59,41 +67,82 @@ final class PDFPages {
     static func view(_ url: URL, name: String, home: FilePreviews.Home = .thisPC,
                      openPage: (@MainActor (URL) -> Void)? = nil,
                      ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
-                     unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
-        let place = Border()
+                     unavailable: @escaping @MainActor (String) -> UIElement) -> UIElement {
+        let place = Border(), opening = Opening()
         place.child = FilePreviews.loading()
-        Task {
-            guard let pages = await open(url) else {
-                place.child = unavailable()
-                return
+        place.loaded.addHandler { sender, _ in
+            guard let place = sender as? Border else { return }
+            opening.start {
+                do {
+                    let pages = try await open(url)
+                    try Task.checkCancellation()
+                    let scroller = pages.scroller(name: name)
+                    SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, home: home, openPage: openPage) }
+                    place.child = scroller
+                    ready(scroller)
+                    QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    QAEventLog.shared.write("files pdf: not opened: \(QAEventLog.masked(error))")
+                    place.child = unavailable(words(for: error))
+                }
             }
-            let scroller = pages.scroller(name: name)
-            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, home: home, openPage: openPage) }
-            place.child = scroller
-            ready(scroller)
-            QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")
         }
+        place.onLeavingPage { opening.stop() }
         return place
     }
 
-    private static func open(_ url: URL) async -> PDFPages? {
-        guard let document = await document(url), document.pageCount > 0 else { return nil }
-        var aspects: [Double] = []
-        for index in 0..<document.pageCount {
-            guard let page = try? document.getPage(index) else { return nil }
-            aspects.append(page.size.width > 0 ? Double(page.size.height / page.size.width) : 1)
-            try? page.close()
-            if index % 50 == 49 { await Task.yield() }
+    @MainActor
+    private final class Opening {
+        private var task: Task<Void, Never>?
+        private var isDone = false
+
+        func start(_ work: @escaping @MainActor () async -> Void) {
+            guard task == nil, !isDone else { return }
+            task = Task {
+                await work()
+                if !Task.isCancelled { isDone = true }
+            }
         }
+
+        func stop() {
+            guard !isDone else { return }
+            task?.cancel()
+            task = nil
+        }
+    }
+
+    private static func words(for error: any Swift.Error) -> String {
+        let isLocked = (error as? WindowsFoundation.Error)?.hr == Int32(bitPattern: 0x8007_052B)
+        return L10n.string(isLocked ? "This PDF has a password" : "Preview unavailable for this file")
+    }
+
+    private static func open(_ url: URL) async throws -> PDFPages {
+        nonisolated(unsafe) let document = try await document(url)
+        try Task.checkCancellation()
+        guard let aspects = PDFPagePlaces.filled(try await aspects(of: document)) else { throw WorkspaceFileError.unsupported }
         return PDFPages(document, aspects: aspects)
     }
 
-    private static func document(_ url: URL) async -> PdfDocument? {
-        if let data = await bytes(of: url), let stream = try? await WindowsStreams.stream(data) {
-            return try? await PdfDocument.loadFromStreamAsync(stream)?.get()
+    @concurrent private nonisolated static func aspects(of document: PdfDocument) async throws -> [Double?] {
+        try (0..<document.pageCount).map { index in
+            try Task.checkCancellation()
+            guard let page = try? document.getPage(index) else { return nil }
+            defer { try? page.close() }
+            return page.size.width > 0 ? Double(page.size.height / page.size.width) : nil
         }
-        guard let file = try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get() else { return nil }
-        return try? await PdfDocument.loadFromFileAsync(file)?.get()
+    }
+
+    private static func document(_ url: URL) async throws -> PdfDocument {
+        let document: PdfDocument?
+        if let data = await bytes(of: url), let stream = try? await WindowsStreams.stream(data) {
+            document = try await PdfDocument.loadFromStreamAsync(stream)?.get()
+        } else {
+            let file = try await StorageFile.getFileFromPathAsync(url.nativePath)?.get()
+            document = try await PdfDocument.loadFromFileAsync(file)?.get()
+        }
+        guard let document else { throw WorkspaceFileError.unsupported }
+        return document
     }
 
     @concurrent private nonisolated static func bytes(of url: URL) async -> Data? {
@@ -138,6 +187,7 @@ final class PDFPages {
         scroller.unloaded.addHandler { sender, _ in
             guard let scroller = sender as? ScrollViewer, !scroller.isLoaded else { return }
             self.followScale(of: nil)
+            self.wanted = []
         }
         scroller.viewChanged.addHandler { sender, _ in
             if let scroller = sender as? ScrollViewer { self.look(at: scroller) }

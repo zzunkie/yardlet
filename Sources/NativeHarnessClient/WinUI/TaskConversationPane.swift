@@ -50,6 +50,7 @@ final class TaskConversationPane {
         self.signIn = signIn
         timeline = ConversationTimeline(answersFromComposer: true, fadesTop: place == .task)
         composer = TaskComposer(model: model, log: log, place: place)
+        timeline.isKept = true
         if place == .home { timeline.surface = .home }
         errorCard = TaskErrorCard(signIn: signIn, log: log, surface: timeline.surface)
         placeParts()
@@ -97,9 +98,11 @@ final class TaskConversationPane {
     }
 
     func end() {
+        timeline.isKept = false
         setPaused(true)
         sessionID = nil
         leave()
+        EmbeddedPages.shared.parkForgotten()
     }
 
     var session: SessionRecord? {

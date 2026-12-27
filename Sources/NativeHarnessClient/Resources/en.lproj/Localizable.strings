@@ -1136,6 +1136,7 @@
 "The file or folder doesn't exist." = "The file or folder doesn't exist.";
 "“%@” doesn't exist." = "“%@” doesn't exist.";
 "Preview unavailable for this file" = "Preview unavailable for this file";
+"This PDF has a password" = "This PDF has a password";
 "File list is limited" = "File list is limited";
 "Large file: shown without syntax highlighting or editing" = "Large file: shown without syntax highlighting or editing";
 "Large file: not editable here" = "Large file: not editable here";
@@ -1143,6 +1144,7 @@
 "Outside the task's folder: not editable here" = "Outside the task's folder: not editable here";
 "Mixed line endings or unusual characters: not editable here" = "Mixed line endings or unusual characters: not editable here";
 "Not UTF-8: what doesn't decode shows as �, not editable here" = "Not UTF-8: what doesn't decode shows as �, not editable here";
+"Not saved as UTF-8: not editable here" = "Not saved as UTF-8: not editable here";
 
 "None" = "None";
 

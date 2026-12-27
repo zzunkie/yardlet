@@ -462,7 +462,7 @@ final class WorkspaceFilesPane {
         case .image: FilePreviews.image(media.url, in: workspace, name: name, home: home(of: path), ready: ready,
                                           unavailable: unavailable)
         case .pdf: PDFPages.view(media.url, name: name, home: home(of: path), openPage: localFile(path) == nil ? nil : openPage,
-                                 ready: ready, unavailable: unavailable)
+                                 ready: ready) { [weak self] in self?.noPreview($0, of: path) ?? Border() }
         case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio, unavailable: unavailable)
         }
     }
@@ -485,16 +485,17 @@ final class WorkspaceFilesPane {
             switch read {
             case let .markdown(file):
                 let page = FilePreviews.markdown(file, name: document.path, links: self.links(from: document.path))
-                self.fileSlot.child = self.fileFrame(page)
+                self.fileSlot.child = self.fileFrame(page, band: FilePreviews.gaps(in: document).map { PanelBand.make($0) })
                 self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
                 self.offerKeyboard(to: page)
             case let .table(table):
                 let openSource: @MainActor () -> Void = { [weak self] in self?.state.selectFileView(.source) }
-                let band = table.notice.map { notice in
-                    PanelBand.make(L10n.string(notice == .limited ? "Table preview is limited"
-                                               : "Table preview stopped at a malformed row"),
-                                   actions: [(L10n.string("View source"), openSource)])
+                let notice = table.notice.map {
+                    L10n.string($0 == .limited ? "Table preview is limited" : "Table preview stopped at a malformed row")
                 }
+                let words = [FilePreviews.gaps(in: document), notice].compactMap(\.self)
+                let band = words.isEmpty ? nil : PanelBand.make(words.joined(separator: "\n"),
+                                                                actions: [(L10n.string("View source"), openSource)])
                 let page = FileTable.make(table, name: document.path)
                 self.fileSlot.child = self.fileFrame(page.view, band: band)
                 if let scroller = page.scroller { self.offerKeyboard(to: scroller) }
@@ -582,7 +583,8 @@ final class WorkspaceFilesPane {
         if RemoteFileReference.isAbsolute(document.path) {
             return L10n.string("Outside the task's folder: not editable here")
         }
-        if document.isLossy { return L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") }
+        if let gaps = FilePreviews.gaps(in: document) { return gaps }
+        if document.isLossy { return L10n.string("Not saved as UTF-8: not editable here") }
         if !document.isEditable { return L10n.string("Large file: shown without syntax highlighting or editing") }
         if EditableFileText.isTooLong(document) { return L10n.string("Large file: not editable here") }
         return L10n.string("Mixed line endings or unusual characters: not editable here")

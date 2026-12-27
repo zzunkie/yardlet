@@ -36,6 +36,16 @@ enum EmbeddedPageScript {
     (() => {
       if (window === window.top) { return; }
       \(PageScroll.script(hand: "window.parent.postMessage({ yardletScroll: text }, '*')"))
+      window.addEventListener('click', (event) => {
+        const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+        const place = link && !event.defaultPrevented ? link.getAttribute('href').trim() : '';
+        if (!place.startsWith('#')) { return; }
+        event.preventDefault();
+        let name = place.slice(1);
+        try { name = decodeURIComponent(name); } catch (error) {}
+        const target = name && (document.getElementById(name) || document.getElementsByName(name)[0]);
+        if (target) { target.scrollIntoView(); } else if (!name || name === 'top') { window.scrollTo(0, 0); }
+      });
     })();
     """
 }

@@ -125,7 +125,7 @@ final class MarkdownTable {
         }
         let alignments = table.now.alignments
         text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
-        case .leading: .left
+        case .leading: .detectFromContent
         case .center: .center
         case .trailing: .right
         }

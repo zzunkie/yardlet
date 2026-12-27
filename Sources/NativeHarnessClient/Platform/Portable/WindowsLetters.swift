@@ -52,5 +52,25 @@ struct WindowsLetters: Hashable, Sendable {
             return String(decoding: units.prefix(Int(written)), as: UTF16.self)
         }
     }
+
+    static let ofThisPC: UINT = {
+        var digits = [WCHAR](repeating: 0, count: 8)
+        let count = GetLocaleInfoW(GetSystemDefaultLCID(), LCTYPE(LOCALE_IDEFAULTANSICODEPAGE), &digits, Int32(digits.count))
+        return UINT(String(decoding: digits.prefix(max(0, Int(count) - 1)), as: UTF16.self)) ?? 0
+    }()
+
+    static func olderText(_ data: Data, onPCWith page: UINT = ofThisPC) -> String? {
+        let own = [0, 1252, UINT(CP_UTF8)].contains(page) ? [] : [WindowsLetters(codePage: page)]
+        let others = page != 1252 ? [korean] : hasSyllable(data) ? [korean, windowsCP1252] : [windowsCP1252]
+        return (own + others).lazy.compactMap { $0.text(data) }.first { !$0.unicodeScalars.contains(where: isNoLetter) }
+    }
+
+    private static func hasSyllable(_ data: Data) -> Bool {
+        zip(data, data.dropFirst()).contains { (0xB0...0xC8).contains($0) && (0xA1...0xFE).contains($1) }
+    }
+
+    private static func isNoLetter(_ scalar: Unicode.Scalar) -> Bool {
+        (0x80...0x9F).contains(scalar.value) || (0xF8F0...0xF8FF).contains(scalar.value)
+    }
 }
 #endif

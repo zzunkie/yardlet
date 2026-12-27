@@ -39,17 +39,13 @@ final class DiagramBlock {
         let view = Grid()
         view.children.append(block.code)
         view.children.append(block.frame)
-        view.effectiveViewportChanged.addHandler { sender, args in
-            guard let sender, let args else { return }
-            block.moved(isNear: args.bringIntoViewDistanceY < sender.actualHeight + nearby)
-        }
+        view.followNearness(within: nearby) { block.moved(isNear: $0) }
         view.sizeChanged.addHandler { _, change in
             if let change { block.fit(Double(change.newSize.width)) }
         }
         view.actualThemeChanged.addHandler { sender, _ in
             if let sender { block.themeChanged(isDark: sender.actualTheme == .dark) }
         }
-        view.onLeavingPage { block.moved(isNear: false) }
         block.look()
         return view
     }

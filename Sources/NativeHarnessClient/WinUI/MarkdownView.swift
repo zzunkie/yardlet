@@ -277,6 +277,7 @@ enum MarkdownView {
                       links: ConversationLinks) -> (block: TextBlock, links: [ConversationLinks.Placed]) {
         let block = ConversationStyle.text("", size: size, tone: tone)
         block.lineHeight = ConversationStyle.proseLineHeight(size)
+        block.textAlignment = .detectFromContent
         let words = links.words(content), files = RememberedFileLinks.shared
         guard let (names, folder) = links.waitingFiles(in: words) else { return (block, fill(block, with: words, links: links)) }
         Task {

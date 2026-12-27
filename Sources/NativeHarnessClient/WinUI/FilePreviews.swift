@@ -14,6 +14,10 @@ enum FilePreviews {
         return ring
     }
 
+    static func gaps(in document: WorkspaceFileDocument) -> String? {
+        document.hasGaps ? L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") : nil
+    }
+
     enum Home {
         case here(open: @MainActor (URL) -> Void)
         case host(path: @MainActor () -> String)

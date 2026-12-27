@@ -73,14 +73,14 @@ final class AgentFileDialog {
 
     private func preview(of file: URL) async -> UIElement {
         let name = file.lastPathComponent
-        let unavailable: @MainActor () -> UIElement = {
-            SidePanelParts.emptyState(title: L10n.string("Preview unavailable for this file"), detail: nil,
-                                      glyph: RailCards.glyph(file))
+        let empty: @MainActor (String) -> UIElement = {
+            SidePanelParts.emptyState(title: $0, detail: nil, glyph: RailCards.glyph(file))
         }
+        let unavailable: @MainActor () -> UIElement = { empty(L10n.string("Preview unavailable for this file")) }
         if let media = WorkspaceFileMedia(file) {
             return switch media.kind {
             case .image: FilePreviews.image(media.url, name: name, unavailable: unavailable)
-            case .pdf: PDFPages.view(media.url, name: name, unavailable: unavailable)
+            case .pdf: PDFPages.view(media.url, name: name, unavailable: empty)
             case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio,
                                                    unavailable: unavailable)
             }
@@ -95,19 +95,27 @@ final class AgentFileDialog {
             return (preview, document, FileRows(document))
         }.value
         switch read {
-        case let (.markdown(markdown), _, _)?: return FilePreviews.markdown(markdown, name: name, links: ConversationLinks())
-        case let (.table(table), _, _)?: return FileTable.make(table, name: name).view
+        case let (.markdown(markdown), document, _)?:
+            return Self.page(FilePreviews.markdown(markdown, name: name, links: ConversationLinks()),
+                             under: FilePreviews.gaps(in: document))
+        case let (.table(table), document, _)?:
+            return Self.page(FileTable.make(table, name: name).view, under: FilePreviews.gaps(in: document))
         case let (.sourceOnly, document, rows)?:
             let lines = FileLinesView(document, rows: rows ?? FileRows(document), bookmark: nil) { _ in }
             self.lines = lines
-            guard document.isPartial else { return lines.view }
-            let page = Grid()
-            MailParts.rows(page, [SidebarStyle.auto, SidebarStyle.star])
-            page.children.append(PanelBand.make(L10n.string("Large file: only its beginning is shown")))
-            try? Grid.setRow(lines.view, 1)
-            page.children.append(lines.view)
-            return page
+            return Self.page(lines.view, under: document.isPartial ? L10n.string("Large file: only its beginning is shown")
+                                 : FilePreviews.gaps(in: document))
         case nil: return unavailable()
         }
+    }
+
+    private static func page(_ content: FrameworkElement, under words: String?) -> FrameworkElement {
+        guard let words else { return content }
+        let page = Grid()
+        MailParts.rows(page, [SidebarStyle.auto, SidebarStyle.star])
+        page.children.append(PanelBand.make(words))
+        try? Grid.setRow(content, 1)
+        page.children.append(content)
+        return page
     }
 }

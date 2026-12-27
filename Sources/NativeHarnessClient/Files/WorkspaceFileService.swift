@@ -158,6 +158,7 @@ struct WorkspaceFileDocument: Sendable {
     let encoding: WorkspaceFileEncoding
     let isPartial: Bool
     let isLossy: Bool
+    let hasGaps: Bool
     let isEditable: Bool
 
     init(id: UUID = UUID(), path: String, text: String, sourceDigest: String? = nil, encoding: WorkspaceFileEncoding = .utf8,
@@ -170,6 +171,7 @@ struct WorkspaceFileDocument: Sendable {
         self.encoding = encoding
         self.isPartial = isPartial
         self.isLossy = isLossy
+        hasGaps = isLossy && text.unicodeScalars.contains("\u{FFFD}")
         self.isEditable = isEditable && !isPartial && !isLossy
         (utf16Length, lineStarts, paragraphStarts) = Self.lines(in: text)
         switch highlight {
@@ -377,7 +379,12 @@ enum WorkspaceFileService {
         } else if let text = String(data: words, encoding: .utf8) {
             decoded = text
         } else {
-            decoded = String(decoding: words, as: UTF8.self)
+            #if os(Windows)
+            let older = encoding == .utf8 ? WindowsLetters.olderText(words) : nil
+            #else
+            let older: String? = nil
+            #endif
+            decoded = older ?? String(decoding: words, as: UTF8.self)
             isLossy = true
         }
         guard let decoded else { throw WorkspaceFileError.unsupported }

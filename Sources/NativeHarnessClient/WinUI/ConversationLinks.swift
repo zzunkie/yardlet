@@ -38,7 +38,7 @@ struct ConversationLinks {
         var links = self
         links.runInTerminal = nil
         links.startSuggestedTask = nil
-        links.pages = EmbeddedPageActions()
+        links.pages = EmbeddedPageActions(conversation: pages.conversation, comesBack: pages.comesBack)
         return links
     }
 

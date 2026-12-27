@@ -53,6 +53,7 @@ final class ConversationTimeline {
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var startsTurns = true
+    var isKept = false
     var offersRetry = true
     private var drawnOffers = [true, true]
     private var drawnSkips: Set<String> = []
@@ -62,6 +63,8 @@ final class ConversationTimeline {
         var links = links
         links.workspace = workspaceURL
         links.pages.scroll = { [weak self] in self?.wheel.turn($0) }
+        links.pages.conversation = { [weak self] in self?.conversationID }
+        links.pages.comesBack = { [weak self] in self.map { $0.isKept || $0.view.isLoaded } == true }
         links.pages.keepPlace = { [weak self] _, change in
             if let self { self.keepPlace(change) } else { change() }
         }
@@ -280,6 +283,7 @@ final class ConversationTimeline {
             shown = nil
             rows = nil
             self.conversationID = conversationID
+            EmbeddedPages.shared.parkForgotten()
             opensAtEnd = true
             news = ConversationNews()
             speech = ConversationSpeech()

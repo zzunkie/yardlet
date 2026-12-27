@@ -167,7 +167,7 @@ final class ImageViewer {
     }
 
     private func canvas() -> Grid {
-        image.stretch = .fill
+        image.stretch = .uniform
         image.contextFlyout = menu()
         image.doubleTapped.addHandler { [weak self] _, args in
             guard let self, let zoom = self.zoom else { return }

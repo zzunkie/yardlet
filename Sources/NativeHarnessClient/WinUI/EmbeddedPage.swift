@@ -5,6 +5,24 @@ import UWP
 import WinUI
 import YardletAgentTools
 
+struct EmbeddedPageHeights {
+    static let calm: Duration = .seconds(2)
+
+    private var last: ContinuousClock.Instant?
+    private var changes = 0
+
+    func wait(at now: ContinuousClock.Instant) -> Duration {
+        guard let last, now - last < Self.calm else { return .zero }
+        let pause: Duration = changes <= 20 ? .milliseconds(33) : changes <= 40 ? .milliseconds(250) : .seconds(1)
+        return max(.zero, pause - (now - last))
+    }
+
+    mutating func changed(at now: ContinuousClock.Instant) {
+        if let last, now - last < Self.calm { changes += 1 } else { changes = 1 }
+        last = now
+    }
+}
+
 @MainActor
 final class EmbeddedPage {
     enum State {
@@ -40,6 +58,7 @@ final class EmbeddedPage {
         var menu: @MainActor () -> [MenuAction] = { [] }
     }
 
+    nonisolated static let domain = ".invalid"
     private static let lowestHeight = 24.0
     private static let answerLimit: Duration = .seconds(10)
     private static let menuNames: Set<String> = ["cut", "copy", "paste", "selectAll"]
@@ -52,6 +71,7 @@ final class EmbeddedPage {
     private(set) var hasBorder = true
     private(set) var html: String?
     var onChange: (@MainActor () -> Void)?
+    var comesBack: (@MainActor () -> Bool)?
     private weak var panel: WinUI.Panel?
     private weak var expandedPanel: WinUI.Panel?
     fileprivate private(set) var closeDialog: (@MainActor () -> Void)?
@@ -60,6 +80,9 @@ final class EmbeddedPage {
     private var limit: Task<Void, Never>?
     private var isDark = WindowsTheme.isDark
     private var isPressed = false
+    private var heights = EmbeddedPageHeights()
+    private var nextHeight: Double?
+    private var settling: Task<Void, Never>?
 
     init(height: Double, maximumHeight: Double, doors: Doors, load: @escaping @MainActor () async throws -> Contents) {
         self.height = height
@@ -76,6 +99,7 @@ final class EmbeddedPage {
     }
 
     func expand(in panel: WinUI.Panel?, close: (@MainActor () -> Void)? = nil) {
+        settle()
         expandedPanel = panel
         closeDialog = close
         place()
@@ -139,6 +163,7 @@ final class EmbeddedPage {
         stop()
         change(to: .failed)
         closing?.close()
+        closeDialog?()
     }
 
     private func stop() {
@@ -146,7 +171,9 @@ final class EmbeddedPage {
         opening = nil
         limit?.cancel()
         limit = nil
+        settle()
         live = nil
+        html = nil
         EmbeddedPages.shared.ended(self)
     }
 
@@ -179,6 +206,8 @@ final class EmbeddedPage {
         switch kind {
         case var .connector(host):
             host.mayOpenLink = { [weak self] in self?.isPressed == true }
+            let openLink = host.openLink
+            host.openLink = { if Self.isOutside($0) { openLink($0) } }
             let bridge = MCPAppBridge(host: host, context: MCPAppHostContext(isDark: isDark, maximumHeight: Int(maximumHeight))) {
                 [weak live] message in live?.post(message)
             }
@@ -186,7 +215,7 @@ final class EmbeddedPage {
             live.connector = bridge
         case .visualization:
             let bridge = CodexVisualizationBridge(
-                openLink: { [weak self] url in if self?.isPressed == true { self?.doors.openLink(url) } },
+                openLink: { [weak self] in if self?.isPressed == true, Self.isOutside($0) { self?.doors.openLink($0) } },
                 followUp: { [weak self] text in if self?.isPressed == true { self?.doors.followUp?(text) } },
                 saveState: { [weak self] in self?.doors.saveState($0) })
             bridge.onHeight = { [weak self] height in
@@ -202,7 +231,22 @@ final class EmbeddedPage {
     private func reported(_ reported: Double) {
         guard !isExpanded else { return }
         let height = min(max(reported.rounded(.up), Self.lowestHeight), maximumHeight)
-        guard height != self.height else { return }
+        nextHeight = height == self.height ? nil : height
+        guard nextHeight != nil, settling == nil else { return }
+        let wait = heights.wait(at: .now)
+        guard wait > .zero else { return settle() }
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            if !Task.isCancelled { self?.settle() }
+        }
+    }
+
+    private func settle() {
+        settling?.cancel()
+        settling = nil
+        guard let height = nextHeight else { return }
+        nextHeight = nil
+        heights.changed(at: .now)
         self.height = height
         onChange?()
     }
@@ -231,9 +275,13 @@ final class EmbeddedPage {
         live.visualization?.receive(rest)
     }
 
+    nonisolated static func isOutside(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host?.lowercased() else { return false }
+        return host != "invalid" && !host.hasSuffix(domain)
+    }
+
     fileprivate func open(_ address: String, from live: LivePage) {
-        guard self.live === live, let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-        else { return }
+        guard self.live === live, let url = URL(string: address), Self.isOutside(url) else { return }
         isPressed = true
         defer { isPressed = false }
         live.visualization?.open(url)
@@ -273,7 +321,7 @@ private final class LivePage: PageInDialog {
         case .connector: EmbeddedPageScript.connector
         case .visualization: EmbeddedPageScript.visualization
         }
-        pages = MCPAppPages(scheme: "https", domain: ".invalid", html: contents.html, policy: contents.policy, script: script)
+        pages = MCPAppPages(scheme: "https", domain: EmbeddedPage.domain, html: contents.html, policy: contents.policy, script: script)
         view.defaultBackgroundColor = UWP.Color(a: 0, r: 0, g: 0, b: 0)
         view.horizontalAlignment = .stretch
         view.verticalAlignment = .stretch
@@ -454,6 +502,10 @@ final class EmbeddedPages {
     fileprivate func ended(_ page: EmbeddedPage) {
         guard let index = entries.firstIndex(where: { $0.page === page }), !entries[index].isSeen else { return }
         entries.remove(at: index).leaving?.cancel()
+    }
+
+    func parkForgotten() {
+        for entry in entries where !entry.isSeen && !entry.page.isExpanded && entry.page.comesBack?() == false { entry.page.park() }
     }
 
     private func parkBeyondLimit() {

@@ -131,6 +131,10 @@ final class WindowsAnswerPictureTests: XCTestCase {
         let exif: [UInt8] = Array("Exif".utf8) + [0, 0] + Array("II".utf8) + [42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
         let turned: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE1, 0, UInt8(exif.count + 2)] + exif
         XCTAssertEqual(ImagePixelSize(head: Data(turned + frame)), .init(width: 900, height: 1_600), "A camera's picture held upright")
+        let adobe: [UInt8] = Array("http://ns.adobe.com/xap/1.0/".utf8) + [0, 1, 2]
+        let described: [UInt8] = [0xFF, 0xE1, 0, UInt8(adobe.count + 2)] + adobe
+        XCTAssertEqual(ImagePixelSize(head: Data(turned + described + frame)), .init(width: 900, height: 1_600))
+        XCTAssertEqual(ImagePixelSize(head: Data(plain + described + frame)), .init(width: 1_600, height: 900))
         let webP: [UInt8] = Array("RIFF".utf8) + [0, 0, 0, 0] + Array("WEBPVP8X".utf8) + [10, 0, 0, 0, 0, 0, 0, 0, 0x3F, 0x06, 0, 0x83, 0x03, 0]
         XCTAssertEqual(ImagePixelSize(head: Data(webP)), .init(width: 1_600, height: 900))
         for cut in [0, 3, 12, 18] { XCTAssertNil(ImagePixelSize(head: Data(png.prefix(cut)))) }

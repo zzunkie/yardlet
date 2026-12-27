@@ -7,6 +7,8 @@ import YardletRemote
 struct EmbeddedPageActions {
     var draft: (@MainActor (String) -> Void)?
     var scroll: (@MainActor (PageScroll) -> Void)?
+    var conversation: (@MainActor () -> String?)?
+    var comesBack: (@MainActor () -> Bool)?
     var keepPlace: (@MainActor (_ block: FrameworkElement, _ change: @MainActor () -> Void) -> Void)?
 
     @MainActor
@@ -103,6 +105,8 @@ final class EmbeddedPageBlock {
         self.page = page
         self.keptHeight = keptHeight
         self.actions = actions
+        let conversation = actions.conversation?()
+        page.comesBack = { actions.conversation?() == conversation && actions.comesBack?() != false }
     }
 
     private func build(source: String?, openFile: (@MainActor () -> Void)?) -> UIElement {
@@ -143,11 +147,8 @@ final class EmbeddedPageBlock {
         let view = Grid()
         view.children.append(stage)
         view.children.append(failurePlace)
-        view.effectiveViewportChanged.addHandler { sender, args in
-            guard let sender, let args else { return }
-            self.moved(isNear: args.bringIntoViewDistanceY < sender.actualHeight + Self.nearby)
-        }
-        view.onLeavingPage { self.moved(isNear: false) }
+        view.followNearness(within: Self.nearby) { self.moved(isNear: $0) }
+        view.onLeavingPage { self.leave() }
         view.actualThemeChanged.addHandler { sender, _ in
             if let sender { self.page.setDark(sender.actualTheme == .dark) }
         }
@@ -158,7 +159,13 @@ final class EmbeddedPageBlock {
     private func moved(isNear: Bool) {
         guard isNear != self.isNear else { return }
         self.isNear = isNear
-        if isNear { EmbeddedPages.shared.seen(page) } else if !page.isExpanded { EmbeddedPages.shared.left(page) }
+        if isNear { EmbeddedPages.shared.seen(page) } else { leave() }
+    }
+
+    private func leave() {
+        guard !page.isExpanded else { return }
+        EmbeddedPages.shared.left(page)
+        if page.comesBack?() == false { page.park() }
     }
 
     private func changed() {
@@ -216,7 +223,7 @@ final class EmbeddedPageBlock {
         Task {
             await EmbeddedPageDialog.show(page, title: title, over: root)
             update()
-            if !isNear { EmbeddedPages.shared.left(page) }
+            if !isNear { leave() }
         }
     }
 

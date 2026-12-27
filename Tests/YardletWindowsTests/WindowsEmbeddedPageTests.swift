@@ -69,6 +69,43 @@ final class WindowsEmbeddedPageTests: XCTestCase {
         XCTAssertNil(pages.answer(to: nil))
     }
 
+    func testAPageThatKeepsChangingItsHeightIsFollowedMoreAndMoreSlowly() {
+        var heights = EmbeddedPageHeights(), now = ContinuousClock.now
+        XCTAssertEqual(heights.wait(at: now), .zero)
+        heights.changed(at: now)
+        XCTAssertEqual(heights.wait(at: now), .milliseconds(33))
+        XCTAssertEqual(heights.wait(at: now + .milliseconds(20)), .milliseconds(13))
+        XCTAssertEqual(heights.wait(at: now + .milliseconds(40)), .zero)
+        for _ in 0..<20 {
+            now += .milliseconds(33)
+            heights.changed(at: now)
+        }
+        XCTAssertEqual(heights.wait(at: now), .milliseconds(250))
+        for _ in 0..<20 {
+            now += .milliseconds(250)
+            heights.changed(at: now)
+        }
+        XCTAssertEqual(heights.wait(at: now), .seconds(1))
+        now += .seconds(1)
+        heights.changed(at: now)
+        XCTAssertEqual(heights.wait(at: now), .seconds(1), "Slowing it down does not count as calm")
+        now += EmbeddedPageHeights.calm
+        XCTAssertEqual(heights.wait(at: now), .zero)
+        heights.changed(at: now)
+        XCTAssertEqual(heights.wait(at: now), .milliseconds(33))
+    }
+
+    func testALinkToThePageItselfIsNoPageOfTheWeb() throws {
+        let pages = MCPAppPages(scheme: "https", domain: EmbeddedPage.domain, html: "", policy: "")
+        for url in [pages.viewURL, pages.outerURL, try XCTUnwrap(URL(string: "#part", relativeTo: pages.viewURL)).absoluteURL,
+                    pages.viewURL.appending(path: "next.html"), URL(string: "file:///C:/a.html")!, URL(string: "https:")!] {
+            XCTAssertFalse(EmbeddedPage.isOutside(url), url.absoluteString)
+        }
+        for address in ["https://example.com/a#part", "HTTP://EXAMPLE.COM", "https://invalid.example.com/"] {
+            XCTAssertTrue(EmbeddedPage.isOutside(try XCTUnwrap(URL(string: address))), address)
+        }
+    }
+
     @MainActor
     private final class Heard {
         var links: [String] = []

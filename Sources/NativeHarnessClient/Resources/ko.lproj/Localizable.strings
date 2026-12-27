@@ -1111,6 +1111,7 @@
 "The file or folder doesn't exist." = "파일이나 폴더가 없습니다.";
 "“%@” doesn't exist." = "“%@”이(가) 없습니다.";
 "Preview unavailable for this file" = "이 파일은 미리 볼 수 없습니다";
+"This PDF has a password" = "암호가 걸린 PDF입니다";
 "File list is limited" = "파일 목록의 일부만 표시됩니다";
 "Large file: shown without syntax highlighting or editing" = "파일이 커서 문법 강조와 편집 없이 표시합니다";
 "Large file: not editable here" = "파일이 커서 여기서는 편집할 수 없습니다";
@@ -1118,6 +1119,7 @@
 "Outside the task's folder: not editable here" = "작업 폴더 밖의 파일이라 여기서는 편집할 수 없습니다";
 "Mixed line endings or unusual characters: not editable here" = "줄바꿈이 섞였거나 특수한 문자가 있어 여기서는 편집할 수 없습니다";
 "Not UTF-8: what doesn't decode shows as �, not editable here" = "UTF-8이 아닌 글자는 �로 보이며, 여기서는 편집할 수 없습니다";
+"Not saved as UTF-8: not editable here" = "UTF-8로 저장된 파일이 아니어서 여기서는 편집할 수 없습니다";
 "None" = "없음";
 "Minimal" = "최소";
 "Low" = "낮음";

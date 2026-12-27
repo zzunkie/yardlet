@@ -47,6 +47,44 @@ final class WindowsFileMarkTests: XCTestCase {
         XCTAssertFalse(lossy.text.unicodeScalars.contains("\u{FEFF}"))
     }
 
+    private func read(_ bytes: [UInt8], as name: String) throws -> WorkspaceFileDocument {
+        try Data(bytes).write(to: folder.appending(path: name))
+        return try WorkspaceFileService.read(.init(relativePath: name), in: folder)
+    }
+
+    func testAnOlderKoreanTableIsReadAndNeverWritten() throws {
+        let korean: [UInt8] = [0xC0, 0xCC, 0xB8, 0xA7, 0x2C, 0xB0, 0xAA, 0x0D, 0x0A, 0xB0, 0xA1, 0x2C, 0x31, 0x0D, 0x0A]
+        for page: UInt32 in [0, 949, 1252, 65001] {
+            XCTAssertEqual(WindowsLetters.olderText(Data(korean), onPCWith: page), "이름,값\r\n가,1\r\n", "\(page)")
+        }
+        let older = try read([0x81, 0x41, 0x0D, 0x0A], as: "table.csv")
+        XCTAssertFalse(older.isEditable)
+        XCTAssertTrue(older.isLossy)
+    }
+
+    func testTheOlderLettersOfThePCComeFirst() {
+        let japanese = Data([0x82, 0xA0, 0x82, 0xA2])
+        XCTAssertEqual(WindowsLetters.olderText(japanese, onPCWith: 932), "あい")
+        XCTAssertEqual(WindowsLetters.olderText(Data([0x63, 0x61, 0x66, 0xE9, 0x2C]), onPCWith: 1252), "café,")
+        let quoted = Data([0x93, 0x49, 0x74, 0x92, 0x73, 0x94, 0x20, 0x96, 0x20, 0x64, 0x6F, 0x6E, 0x92, 0x74])
+        XCTAssertEqual(WindowsLetters.olderText(quoted, onPCWith: 1252), "“It’s” – don’t")
+        XCTAssertNil(WindowsLetters.olderText(Data([0x63, 0x61, 0x66, 0xE9, 0x2C]), onPCWith: 949))
+        XCTAssertNil(WindowsLetters.olderText(Data([0x61, 0x81, 0x20]), onPCWith: 1252))
+    }
+
+    func testLettersOfNoKindSaySo() throws {
+        let broken = try read([0x61, 0xFF, 0xFF, 0x2C, 0x81, 0x20, 0x0A], as: "broken.csv")
+        XCTAssertTrue(broken.hasGaps)
+        XCTAssertFalse(broken.isEditable)
+        let whole = try read(Array("값 \u{FFFD}".utf8), as: "whole.txt")
+        XCTAssertFalse(whole.hasGaps)
+        XCTAssertTrue(whole.isEditable)
+        let wide = try read([0xFF, 0xFE, 0x00, 0xAC], as: "wide.txt")
+        XCTAssertEqual(wide.text, "가")
+        XCTAssertEqual(wide.encoding, .utf16LittleEndian)
+        XCTAssertTrue(wide.isEditable)
+    }
+
     private struct EarlierDraft: Codable, Equatable {
         enum Encoding: String, Codable { case utf8, utf16LittleEndian, utf16BigEndian }
         var text: String

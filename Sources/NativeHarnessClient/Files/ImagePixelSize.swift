@@ -73,7 +73,7 @@ struct ImagePixelSize: Equatable, Sendable {
                 continue
             }
             guard let length = big(bytes, at + 2, 2), length >= 2 else { return nil }
-            if kind == 0xE1 { turned = isTurned(bytes, exif: at + 4) }
+            if kind == 0xE1, isTurned(bytes, exif: at + 4) { turned = true }
             if (0xC0...0xCF).contains(kind), ![0xC4, 0xC8, 0xCC].contains(kind) {
                 guard let height = big(bytes, at + 5, 2), let width = big(bytes, at + 7, 2) else { return nil }
                 return turned ? Self(width: height, height: width) : Self(width: width, height: height)

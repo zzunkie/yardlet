@@ -16,6 +16,12 @@ final class WindowsPDFPageTests: XCTestCase {
         XCTAssertEqual(places.shown(from: 2_100, height: 500, beside: 4), 1..<11)
     }
 
+    func testAPageThatCannotBeReadStandsAsHighAsTheOneBeforeIt() {
+        XCTAssertEqual(PDFPagePlaces.filled([nil, 1.5, nil, 0.5, nil]), [1.5, 1.5, 1.5, 0.5, 0.5])
+        XCTAssertNil(PDFPagePlaces.filled([nil, nil]))
+        XCTAssertNil(PDFPagePlaces.filled([]))
+    }
+
     func testAVeryLongPageIsDrawnNarrower() {
         XCTAssertEqual(PDFPagePlaces.drawnWidth(1_500, aspect: 1.414), 1_500)
         XCTAssertEqual(PDFPagePlaces.drawnWidth(4_096, aspect: 1.65), 4_096)
