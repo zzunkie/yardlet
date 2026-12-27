@@ -132,6 +132,13 @@ final class WindowsDrivesAndSharesTests: XCTestCase {
         XCTAssertEqual(WorkspaceFileListing.walkedFiles(in: share)?.sorted(), files)
         XCTAssertEqual(try WorkspaceFileService.index(in: root).paths.sorted(), files)
 
+        let deep = share.appending(path: "안쪽/deep", directoryHint: .isDirectory)
+        for words in ["하나", "둘"] {
+            try KeptFile.replace(deep.appending(path: "saved.txt", directoryHint: .notDirectory), with: Data(words.utf8))
+            XCTAssertEqual(try Data(contentsOf: root.appending(path: "안쪽/deep/saved.txt")), Data(words.utf8))
+        }
+        XCTAssertEqual(try WorkspaceFileService.index(in: deep).paths.sorted(), ["saved.txt", "third.md"])
+
         let gone = share.appending(path: "gone", directoryHint: .isDirectory)
         let words = L10n.format("The folder %@ can't be reached now.", gone.nativePath)
         XCTAssertThrowsError(try WorkspaceFileService.index(in: gone)) { XCTAssertEqual($0.localizedDescription, words) }

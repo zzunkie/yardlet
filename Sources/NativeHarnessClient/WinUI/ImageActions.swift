@@ -3,6 +3,7 @@ import UWP
 @preconcurrency import WindowsFoundation
 import WinAppSDK
 import WinUI
+import YardletRemote
 
 @MainActor
 enum ImageActions {
@@ -33,7 +34,7 @@ enum ImageActions {
         guard let file = await WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
                                                                    name: ImageFileKind.fileName(for: name, data: data)) else { return nil }
         do {
-            try await Task.detached(priority: .userInitiated) { try data.write(to: file, options: .atomic) }.value
+            try await Task.detached(priority: .userInitiated) { try KeptFile.replace(file, with: data) }.value
             QAEventLog.shared.write("image saved: \(data.count) bytes")
             return nil
         } catch {

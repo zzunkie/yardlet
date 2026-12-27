@@ -62,7 +62,7 @@ final class AgentFileDialog {
                                                                     name: source.lastPathComponent) else { return }
         do {
             try await Task.detached(priority: .userInitiated) {
-                try Data(contentsOf: source).write(to: place, options: .atomic)
+                try KeptFile.replace(place, with: Data(contentsOf: source))
                 DownloadMark.set(on: place)
             }.value
             ConnectorSetupParts.show(nil, in: problem)

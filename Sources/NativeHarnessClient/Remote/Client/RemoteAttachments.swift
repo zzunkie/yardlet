@@ -18,7 +18,7 @@ enum RemoteAttachments {
     static func write(_ png: Data) -> URL? {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = folder.appending(path: "Image \(UUID().uuidString.prefix(8)).png")
-        guard (try? png.write(to: url, options: [.atomic])) != nil else { return nil }
+        guard (try? KeptFile.replace(url, with: png)) != nil else { return nil }
         return url
     }
 

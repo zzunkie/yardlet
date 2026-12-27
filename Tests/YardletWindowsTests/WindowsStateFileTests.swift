@@ -31,7 +31,75 @@ final class WindowsStateFileTests: XCTestCase {
     func testAFileThatStaysOpenIsReportedAsNotSaved() throws {
         let reader = try openedByAnotherProgram()
         defer { CloseHandle(reader.handle) }
-        XCTAssertThrowsError(try StateFile.write(Data("new".utf8), to: file))
+        XCTAssertThrowsError(try StateFile.write(Data("new".utf8), to: file)) {
+            XCTAssertEqual(WindowsSystemErrorWords.of($0 as NSError), WindowsErrorWords.known(DWORD(ERROR_SHARING_VIOLATION), about: "state.json"))
+        }
+        XCTAssertEqual(try names(in: folder), ["state.json"])
+    }
+
+    func testAFolderWithAKoreanNameIsSavedToAlthoughAnUnfinishedSaveIsLeftInIt() throws {
+        let korean = folder.appending(path: "한글 저장", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: korean, withIntermediateDirectories: true)
+        let thread = String(repeating: "0", count: max(0, 5 - "\(GetCurrentThreadId())".count)) + "\(GetCurrentThreadId())"
+        let left = ".dat.nosync\(String(GetCurrentProcessId(), radix: 16, uppercase: true)).a\(thread)"
+        try Data("left".utf8).write(to: korean.appending(path: left))
+        let saved = korean.appending(path: "state.json")
+        for words in ["하나", "둘"] {
+            try StateFile.write(Data(words.utf8), to: saved)
+            XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), words)
+        }
+        XCTAssertEqual(try names(in: korean), [left, "state.json"])
+    }
+
+    func testAFileIsReplacedWhileAnotherProgramReadsItAndAllowsThat() throws {
+        let reader = try openedByAnotherProgram(sharing: FILE_SHARE_READ | FILE_SHARE_DELETE)
+        defer { CloseHandle(reader.handle) }
+        try StateFile.write(Data("new".utf8), to: file)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "new")
+    }
+
+    func testAProtectedFileAndOneWithALongPathAreReplaced() throws {
+        let deep = (1...6).reduce(folder!) { url, _ in url.appending(path: String(repeating: "깊", count: 40), directoryHint: .isDirectory) }
+        try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+        let far = deep.appending(path: "state.json")
+        for words in ["old", "new"] { try StateFile.write(Data(words.utf8), to: far) }
+        XCTAssertEqual(try Data(contentsOf: far), Data("new".utf8))
+        XCTAssertEqual(try names(in: deep), ["state.json"])
+        _ = file.nativePath.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_READONLY)) }
+        try StateFile.write(Data("new".utf8), to: file)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "new")
+    }
+
+    func testAProtectedFolderInTheWayStaysAsItWas() throws {
+        let inTheWay = folder.appending(path: "folder", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inTheWay, withIntermediateDirectories: true)
+        let attributes = { inTheWay.nativePath.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } }
+        _ = inTheWay.nativePath.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_READONLY)) }
+        let before = attributes()
+        XCTAssertThrowsError(try StateFile.write(Data("new".utf8), to: inTheWay))
+        XCTAssertEqual(attributes(), before)
+        XCTAssertEqual(try names(in: folder), ["folder", "state.json"])
+        _ = inTheWay.nativePath.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_NORMAL)) }
+    }
+
+    func testAFolderThatIsGoneIsReportedAtOnce() {
+        let start = Date()
+        let gone = folder.appending(path: "gone/state.json", directoryHint: .notDirectory)
+        XCTAssertFalse(KeptFile.exists(gone))
+        XCTAssertThrowsError(try KeptFile.replace(gone, with: Data("new".utf8))) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileNoSuchFile)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.3)
+    }
+
+    func testAPlaceOnAShareKeepsItsServer() {
+        let name = String(repeating: "a", count: 240)
+        let places = [#"\\server\share\pic.png"#: #"\\server\share\pic.png"#, #"C:\a\..\b\pic.png"#: #"C:\b\pic.png"#,
+                      #"\\server\share\"# + name: #"\\?\UNC\server\share\"# + name, #"C:\"# + name: #"\\?\C:\"# + name]
+        for (path, expected) in places {
+            let wide = KeptFile.wide(URL(filePath: path, directoryHint: .notDirectory))
+            XCTAssertEqual(String(decoding: wide.dropLast(), as: UTF16.self), expected)
+        }
     }
 
     func testOnlyOldUnfinishedSavesAreRemoved() throws {
@@ -120,6 +188,10 @@ final class WindowsStateFileTests: XCTestCase {
         XCTAssertEqual(try TokenUsageStore(url: database).fileStates(), [:])
     }
 
+    private func names(in folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).sorted()
+    }
+
     private func setAside(_ name: String) throws -> [Data] {
         try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("\(name)-unreadable-") }
@@ -130,10 +202,10 @@ final class WindowsStateFileTests: XCTestCase {
         let handle: HANDLE
     }
 
-    private func openedByAnotherProgram() throws -> Reader {
+    private func openedByAnotherProgram(sharing: Int32 = FILE_SHARE_READ) throws -> Reader {
         let handle = file.withUnsafeFileSystemRepresentation { path in
             String(cString: path!).withCString(encodedAs: UTF16.self) {
-                CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), 0, nil)
+                CreateFileW($0, DWORD(GENERIC_READ), DWORD(sharing), nil, DWORD(OPEN_EXISTING), 0, nil)
             }
         }
         return Reader(handle: try XCTUnwrap(handle == INVALID_HANDLE_VALUE ? nil : handle))

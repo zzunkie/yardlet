@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct CodexVisualizationFolders: Sendable {
     let codexHome: URL
@@ -112,6 +113,6 @@ struct CodexVisualizationFolders: Sendable {
             return
         }
         try? manager.createDirectory(at: listURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? (paths.joined(separator: "\n") + "\n").write(to: listURL, atomically: true, encoding: .utf8)
+        try? KeptFile.replace(listURL, with: Data((paths.joined(separator: "\n") + "\n").utf8))
     }
 }

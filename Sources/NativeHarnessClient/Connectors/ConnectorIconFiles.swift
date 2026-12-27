@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import YardletRemote
 
 struct ConnectorIconFiles: Sendable {
     var fetch: @Sendable (URL) async throws -> Data
@@ -37,7 +38,7 @@ struct ConnectorIconFiles: Sendable {
         guard let directory, let file = file(url), let miss = miss(url) else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if let data {
-            try? data.write(to: file, options: .atomic)
+            try? KeptFile.replace(file, with: data)
             try? FileManager.default.removeItem(at: miss)
         } else {
             try? Data().write(to: miss)

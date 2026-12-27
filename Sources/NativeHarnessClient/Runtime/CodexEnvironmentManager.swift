@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import YardletRemote
 
 struct CodexEnvironmentPaths: Equatable, Sendable {
     let nativeHomeURL: URL
@@ -334,7 +335,7 @@ actor CodexEnvironmentManager {
         if !replaced {
             lines.insert(replacement, at: rootEnd)
         }
-        try lines.joined(separator: "\n").write(to: configURL, atomically: true, encoding: .utf8)
+        try KeptFile.replace(configURL, with: Data(lines.joined(separator: "\n").utf8))
     }
 
     private func snapshotFingerprint(
@@ -431,6 +432,6 @@ actor CodexEnvironmentManager {
     private func writeManifest(_ snapshot: CodexEnvironmentSnapshot) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(snapshot).write(to: paths.manifestURL, options: .atomic)
+        try KeptFile.replace(paths.manifestURL, with: encoder.encode(snapshot))
     }
 }

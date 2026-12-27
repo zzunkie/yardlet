@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YardletRemote
 
 @MainActor
 @Observable
@@ -493,7 +494,7 @@ final class BrowserTaskProfiles {
         }
         let pruned = prune(state)
         guard changed, let output = try? JSONSerialization.data(withJSONObject: pruned) else { return }
-        try? output.write(to: file, options: .atomic)
+        try? KeptFile.replace(file, with: output)
     }
 
     private func save() {

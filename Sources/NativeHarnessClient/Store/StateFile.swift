@@ -87,22 +87,13 @@ enum StateFile {
         if isPrivate {
             try writePrivately(contents, to: file)
         } else {
-            try replace(file, with: contents)
+            try KeptFile.replace(file, with: contents)
         }
-    }
-
-    private static func replace(_ file: URL, with contents: Data) throws {
-        try KeptFile.patiently { try contents.write(to: file, options: .atomic) }
-        #if os(Windows)
-        guard let handle = try? FileHandle(forWritingTo: file) else { return }
-        try? handle.synchronize()
-        try? handle.close()
-        #endif
     }
 
     private static func writePrivately(_ contents: Data, to file: URL) throws {
         #if os(Windows)
-        try replace(file, with: contents)
+        try KeptFile.replace(file, with: contents)
         #else
         let temporary = file.deletingLastPathComponent()
             .appending(path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp").path(percentEncoded: false)

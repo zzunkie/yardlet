@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 @MainActor
 final class TaskShellProcess: NativeSurfaceResource, TaskShell {
@@ -166,7 +167,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
     private func type(_ command: TaskShellCommand) {
         guard let commandFolder else { return failStart(L10n.string("The shell exited before it was ready")) }
         do {
-            try Data(command.text.utf8).write(to: commandFolder.appending(path: "command"), options: .atomic)
+            try KeptFile.replace(commandFolder.appending(path: "command"), with: Data(command.text.utf8))
         } catch {
             current = nil
             return command.report(ShellCommandResult(output: "", launchError: error.localizedDescription))

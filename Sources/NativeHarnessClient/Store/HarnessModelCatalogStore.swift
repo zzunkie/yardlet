@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Synchronization
+import YardletRemote
 
 struct HarnessModelSettingsLocations: Equatable, Sendable {
     var claudeConfigDirectory: URL
@@ -338,7 +339,7 @@ final class HarnessModelCatalogStore {
                 withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let data = try JSONEncoder().encode(snapshot)
             try modificationStamp.date.withLock { stamp in
-                try data.write(to: fileURL, options: .atomic)
+                try KeptFile.replace(fileURL, with: data)
                 stamp = Self.modificationDate(fileURL)
             }
         }

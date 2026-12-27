@@ -1,6 +1,7 @@
 import Crypto
 import Foundation
 import WinSDK
+import YardletRemote
 
 protocol WindowsVaultKeySource: Sendable {
     func answer(to challenge: Data, creating: Bool) throws -> Data
@@ -117,11 +118,7 @@ final class WindowsVaultSecretStore: VaultSecretStoring, @unchecked Sendable {
 
     private func put(_ data: Data, as name: String) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = file(name)
-        try StateFile.patiently { try data.write(to: url, options: .atomic) }
-        guard let handle = try? FileHandle(forWritingTo: url) else { return }
-        try? handle.synchronize()
-        try? handle.close()
+        try KeptFile.replace(file(name), with: data)
     }
 
     private func removeFile(_ name: String) throws {

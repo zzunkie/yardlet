@@ -13,6 +13,9 @@ enum RemotePrivateFile {
         try KeptFile.prepareToReplace(fileURL)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
+        #if os(Windows)
+        try KeptFile.replace(fileURL, with: data)
+        #else
         let temporary = folder.appendingPathComponent(".remote-state-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temporary) }
         #if canImport(Darwin) || canImport(Glibc)
@@ -36,23 +39,13 @@ enum RemotePrivateFile {
         guard rename(temporary.path, fileURL.path) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
-        #elseif os(Windows)
-        let source = Array(temporary.path.utf16) + [0]
-        let destination = Array(fileURL.path.utf16) + [0]
-        try KeptFile.patiently {
-            let replaced = source.withUnsafeBufferPointer { from in
-                destination.withUnsafeBufferPointer { to in
-                    MoveFileExW(from.baseAddress, to.baseAddress, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-                }
-            }
-            guard replaced else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
-        }
         #else
         if FileManager.default.fileExists(atPath: fileURL.path) {
             _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporary, options: [.usingNewMetadataOnly])
         } else {
             try FileManager.default.moveItem(at: temporary, to: fileURL)
         }
+        #endif
         #endif
     }
 }
@@ -61,14 +54,13 @@ package enum KeptFile {
     private static let unread = Unread()
     private static let writeWaits: [TimeInterval] = [0.02, 0.05, 0.1, 0.2]
     private static let readWaits: [TimeInterval] = writeWaits + [0.4, 0.8]
+    private static let lasting: [CocoaError.Code] = [.fileReadNoSuchFile, .fileNoSuchFile, .fileWriteOutOfSpace, .fileWriteVolumeReadOnly]
 
     package static func exists(_ file: URL) -> Bool {
-        let path = file.path(percentEncoded: false)
-        if FileManager.default.fileExists(atPath: path) { return true }
         #if os(Windows)
-        return file.path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } != INVALID_FILE_ATTRIBUTES
+        GetFileAttributesW(wide(file)) != INVALID_FILE_ATTRIBUTES
         #else
-        return false
+        FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
         #endif
     }
 
@@ -92,6 +84,110 @@ package enum KeptFile {
         try patiently { try FileManager.default.removeItem(at: file) }
     }
 
+    package static func replace(_ file: URL, with data: Data) throws {
+        #if os(Windows)
+        let letters = (0..<6).map { _ in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".randomElement()! }
+        let name = ".dat.nosync\(String(GetCurrentProcessId(), radix: 16, uppercase: true)).\(String(letters))"
+        let staged = wide(file.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory))
+        var isStaged = false
+        defer { DeleteFileW(staged) }
+        try patiently {
+            if !isStaged { try stage(data, at: staged, for: file) }
+            isStaged = true
+            try move(staged, onto: wide(file), for: file)
+        }
+        #else
+        try data.write(to: file, options: .atomic)
+        #endif
+    }
+
+    #if os(Windows)
+    private static func stage(_ data: Data, at staged: [UInt16], for file: URL) throws {
+        guard let handle = CreateFileW(staged, DWORD(GENERIC_WRITE), DWORD(FILE_SHARE_READ), nil, DWORD(CREATE_ALWAYS),
+                                       DWORD(FILE_ATTRIBUTE_NORMAL), nil),
+              handle != INVALID_HANDLE_VALUE else { throw notSaved(file, GetLastError()) }
+        defer { CloseHandle(handle) }
+        try data.withUnsafeBytes { bytes in
+            var start = 0
+            while start < bytes.count {
+                var count: DWORD = 0
+                guard WriteFile(handle, bytes.baseAddress! + start, DWORD(min(bytes.count - start, 1 << 26)), &count, nil),
+                      count > 0 else { throw notSaved(file, GetLastError()) }
+                start += Int(count)
+            }
+        }
+        guard !FlushFileBuffers(handle) else { return }
+        let code = GetLastError()
+        guard unflushable.contains(Int32(bitPattern: code)) else { throw notSaved(file, code) }
+    }
+
+    private static func move(_ staged: [UInt16], onto target: [UInt16], for file: URL) throws {
+        guard let handle = CreateFileW(staged, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                                       DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil),
+              handle != INVALID_HANDLE_VALUE else { throw notSaved(file, GetLastError()) }
+        let code = rename(handle, to: target)
+        CloseHandle(handle)
+        guard let code else { return }
+        guard code != ERROR_ACCESS_DENIED, code != ERROR_SHARING_VIOLATION else { throw notSaved(file, code) }
+        let attributes = GetFileAttributesW(target)
+        let isProtected = attributes != INVALID_FILE_ATTRIBUTES
+            && attributes & DWORD(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY) == DWORD(FILE_ATTRIBUTE_READONLY)
+        if isProtected { SetFileAttributesW(target, attributes & ~DWORD(FILE_ATTRIBUTE_READONLY)) }
+        guard MoveFileExW(staged, target, DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) else {
+            let code = GetLastError()
+            if isProtected { SetFileAttributesW(target, attributes) }
+            throw notSaved(file, code)
+        }
+    }
+
+    private static let renameFlagIgnoringReadOnly: Int32 = 0x40
+    private static let unflushable = [ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER, ERROR_CALL_NOT_IMPLEMENTED]
+
+    private static func rename(_ handle: HANDLE, to target: [UInt16]) -> DWORD? {
+        let nameSize = (target.count - 1) * MemoryLayout<UInt16>.size
+        let size = MemoryLayout<FILE_RENAME_INFO>.size + target.count * MemoryLayout<UInt16>.size
+        return withUnsafeTemporaryAllocation(byteCount: size, alignment: MemoryLayout<FILE_RENAME_INFO>.alignment) { buffer in
+            guard let start = buffer.baseAddress, let place = MemoryLayout<FILE_RENAME_INFO>.offset(of: \.FileName) else {
+                return DWORD(ERROR_INVALID_PARAMETER)
+            }
+            let info = start.bindMemory(to: FILE_RENAME_INFO.self, capacity: 1)
+            info.pointee.Flags = DWORD(FILE_RENAME_FLAG_POSIX_SEMANTICS | FILE_RENAME_FLAG_REPLACE_IF_EXISTS
+                | renameFlagIgnoringReadOnly)
+            info.pointee.RootDirectory = nil
+            info.pointee.FileNameLength = DWORD(nameSize)
+            target.withUnsafeBytes { start.advanced(by: place).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+            return SetFileInformationByHandle(handle, FileRenameInfoEx, info, DWORD(size)) ? nil : GetLastError()
+        }
+    }
+
+    private static func notSaved(_ file: URL, _ code: DWORD) -> any Error {
+        let reason: CocoaError.Code = switch Int32(bitPattern: code) {
+        case ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: .fileNoSuchFile
+        case ERROR_ACCESS_DENIED: .fileWriteNoPermission
+        case ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL: .fileWriteOutOfSpace
+        case ERROR_WRITE_PROTECT: .fileWriteVolumeReadOnly
+        default: .fileWriteUnknown
+        }
+        return CocoaError(reason, userInfo: [NSFilePathErrorKey: PathRules.current.nativePath(of: file),
+                                             NSUnderlyingErrorKey: NSError(domain: "org.swift.Foundation.WindowsError", code: Int(code))])
+    }
+
+    static func wide(_ file: URL) -> [UInt16] {
+        let written = PathRules.current.nativePath(of: file)
+        var path = written.withCString(encodedAs: UTF16.self) { name in
+            let size = GetFullPathNameW(name, 0, nil, nil)
+            let letters = [UInt16](unsafeUninitializedCapacity: Int(size)) { buffer, count in
+                count = min(Int(GetFullPathNameW(name, size, buffer.baseAddress, nil)), buffer.count)
+            }
+            return letters.isEmpty ? written : String(decoding: letters, as: UTF16.self)
+        }
+        if path.utf16.count >= 240, !path.hasPrefix(#"\\?\"#) {
+            path = path.hasPrefix(#"\\"#) ? #"\\?\UNC\"# + path.dropFirst(2) : #"\\?\"# + path
+        }
+        return Array(path.utf16) + [0]
+    }
+    #endif
+
     package static func patiently<Value>(_ body: () throws -> Value) throws -> Value {
         try patiently(writeWaits, body)
     }
@@ -99,8 +195,8 @@ package enum KeptFile {
     private static func patiently<Value>(_ waits: [TimeInterval], _ body: () throws -> Value) throws -> Value {
         #if os(Windows)
         for wait in waits {
-            do { return try body() } catch CocoaError.fileReadNoSuchFile {
-                throw CocoaError(.fileReadNoSuchFile)
+            do { return try body() } catch let error as CocoaError where lasting.contains(error.code) {
+                throw error
             } catch { Thread.sleep(forTimeInterval: wait) }
         }
         #endif

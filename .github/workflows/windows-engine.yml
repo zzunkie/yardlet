@@ -176,6 +176,7 @@ jobs:
         shell: pwsh
         env:
           YARDLET_WINDOWS_TESTS: "1"
+          YARDLET_SHARE_QA: "1"
         run: |
           swift build --build-tests --force-resolved-versions -Xswiftc -continue-building-after-errors 2>&1 |
             Tee-Object -FilePath test-build.log
