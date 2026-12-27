@@ -221,6 +221,15 @@ final class SessionRailRenderingTests: XCTestCase {
             ("auto-merge-passing", Self.pullRequestState(PullRequestDetailTests.viewJSON(
                 mergeState: "CLEAN", lintStatus: "COMPLETED", lintConclusion: "SUCCESS",
                 autoMerge: #"{"mergeMethod":"SQUASH"}"#, testConclusion: "SUCCESS")), PullRequestAutoFixRecord(choice: .off)),
+            ("awaiting-review", Self.pullRequestState(PullRequestDetailTests.viewJSON(
+                lintStatus: "COMPLETED", lintConclusion: "SUCCESS", testConclusion: "SUCCESS")
+                .replacingOccurrences(of: #"{"autoMergeRequest""#, with: """
+                {"author":{"login":"author"},"comments":[{"author":{"login":"author"},"createdAt":"2026-10-17T08:00:00Z"}],
+                 "reviews":[{"author":{"login":"reviewer"},"state":"CHANGES_REQUESTED","submittedAt":"2026-10-16T08:10:00Z"}],
+                 "autoMergeRequest"
+                """)), PullRequestAutoFixRecord(choice: .off)),
+            ("merged-with-a-request", Self.pullRequestState(PullRequestDetailTests.viewJSON(
+                state: "MERGED", lintStatus: "COMPLETED", lintConclusion: "SUCCESS", testConclusion: "SUCCESS")), nil),
             ("no-gh", Self.pullRequestState("", problem: .notInstalled), nil)
         ]
         for (name, state, autoFix) in states {

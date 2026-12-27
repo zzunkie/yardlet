@@ -2650,6 +2650,7 @@
 "The task's environment, settings, context, changes and progress beside the conversation." = "The task's environment, settings, context, changes and progress beside the conversation.";
 "Approved by %@" = "Approved by %@";
 "Changes requested by %@" = "Changes requested by %@";
+"Waiting for %@ to review again" = "Waiting for %@ to review again";
 "autoFix.prompt.ask" = "Ask";
 "autoFix.prompt.never" = "Don't ask";
 "Open in its app" = "Open in its app";

@@ -6,6 +6,7 @@ struct TaskPullRequestBadge: Equatable, Sendable {
         case merged
         case approved
         case changesRequested
+        case awaitingReview
         case checksFailing
 
         var systemName: String {
@@ -14,6 +15,7 @@ struct TaskPullRequestBadge: Equatable, Sendable {
             case .merged: "arrow.triangle.merge"
             case .approved: "checkmark.circle"
             case .changesRequested: "xmark.circle"
+            case .awaitingReview: "person.crop.circle.badge.clock"
             case .checksFailing: "exclamationmark.circle"
             }
         }
@@ -51,6 +53,7 @@ struct TaskPullRequestBadge: Equatable, Sendable {
         case .open:
             switch pullRequest.review {
             case .changesRequested: (glyph, tone) = (.changesRequested, .failure)
+            case .awaitingReview: (glyph, tone) = (.awaitingReview, .neutral)
             case .approved: (glyph, tone) = (.approved, .success)
             case nil: (glyph, tone) = (.pullRequest, .success)
             }
@@ -107,6 +110,7 @@ struct TaskPullRequestBadge: Equatable, Sendable {
     static func label(_ review: TaskPullRequest.Review) -> String {
         switch review {
         case .changesRequested: L10n.string("Changes requested")
+        case .awaitingReview: L10n.string("Waiting for review")
         case .approved: L10n.string("Pull request review approved")
         }
     }

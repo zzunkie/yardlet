@@ -38,6 +38,7 @@ struct PullRequestDetail: Equatable, Sendable {
         enum Decision: String, Equatable, Sendable {
             case approved = "APPROVED"
             case changesRequested = "CHANGES_REQUESTED"
+            case awaitingReview = "AWAITING_REVIEW"
             case commented = "COMMENTED"
             case dismissed = "DISMISSED"
             case pending = "PENDING"
@@ -110,6 +111,8 @@ struct PullRequestDetail: Equatable, Sendable {
 
     var isOpen: Bool { state == .open || state == .draft }
 
+    var standingReviews: [Review] { isOpen ? reviews : reviews.filter { $0.decision == .approved } }
+
     var summary: TaskPullRequest {
         TaskPullRequest(number: number, url: url, repository: nil, state: state, checks: checksState, review: review)
     }
@@ -163,7 +166,8 @@ struct PullRequestMergeMethods: Equatable, Sendable {
 enum GitHubPullRequestDetailParser {
     static let fields = [
         "number", "url", "title", "state", "isDraft", "headRefName", "baseRefName", "headRefOid", "mergeable",
-        "mergeStateStatus", "reviewDecision", "latestReviews", "autoMergeRequest", "statusCheckRollup"
+        "mergeStateStatus", "reviewDecision", "autoMergeRequest", "statusCheckRollup",
+        PullRequestReviewTurn.fields
     ].joined(separator: ",")
 
     static func parse(_ data: Data) -> PullRequestDetail? {
@@ -171,13 +175,16 @@ enum GitHubPullRequestDetailParser {
               let summary = GitHubPullRequestStatus.parse(data, source: .transcriptLink),
               let state = summary.state else { return nil }
         let checks = Self.checks(object["statusCheckRollup"] as? [[String: Any]] ?? [])
-        let reviews = (object["latestReviews"] as? [[String: Any]] ?? []).compactMap { review -> PullRequestDetail.Review? in
+        let latest = (object["latestReviews"] as? [[String: Any]] ?? []).compactMap { review -> PullRequestDetail.Review? in
             guard let decision = (review["state"] as? String).flatMap(PullRequestDetail.Review.Decision.init(rawValue:))
             else { return nil }
             let author = (review["author"] as? [String: Any])?["login"] as? String ?? ""
             return PullRequestDetail.Review(author: author, decision: decision,
                                             submittedAt: date(review["submittedAt"]))
         }
+        let answered = PullRequestReviewTurn(object).answered
+        let reviews = latest.filter { !answered.contains($0.author) }
+            + answered.map { PullRequestDetail.Review(author: $0, decision: .awaitingReview, submittedAt: nil) }
         let autoMerge = ((object["autoMergeRequest"] as? [String: Any])?["mergeMethod"] as? String)
             .flatMap { PullRequestDetail.MergeMethod(rawValue: $0.uppercased()) }
             ?? ((object["autoMergeRequest"] as? [String: Any]) != nil ? .squash : nil)

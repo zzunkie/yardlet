@@ -16,6 +16,7 @@ struct TaskPullRequest: Equatable, Sendable {
 
     enum Review: String, Equatable, Sendable, CaseIterable {
         case changesRequested
+        case awaitingReview
         case approved
     }
 
@@ -228,8 +229,48 @@ enum ClaudePullRequestLinkScanner {
     }
 }
 
+struct PullRequestReviewTurn: Equatable, Sendable {
+    static let fields = "author,reviews,latestReviews,comments"
+
+    let requesters: [String]
+    let answered: [String]
+
+    var isReviewers: Bool { !requesters.isEmpty && answered.count == requesters.count }
+
+    init(_ object: [String: Any]) {
+        func login(_ entry: [String: Any]) -> String? {
+            ((entry["author"] as? [String: Any])?["login"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        let isOpen = (object["state"] as? String)?.uppercased() == "OPEN"
+        let owner = login(object)
+        var heard: [String: String] = [:]
+        var opinions: [String: (state: String, date: String)] = [:]
+        var order: [String] = []
+        func hear(_ name: String, at date: String) { heard[name] = max(heard[name] ?? "", date) }
+        for review in isOpen ? object["reviews"] as? [[String: Any]] ?? [] : [] {
+            guard let name = login(review), let date = review["submittedAt"] as? String else { continue }
+            hear(name, at: date)
+            guard name != owner, let state = (review["state"] as? String)?.uppercased(),
+                  ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].contains(state),
+                  date >= opinions[name]?.date ?? "" else { continue }
+            if opinions[name] == nil { order.append(name) }
+            opinions[name] = (state, date)
+        }
+        for comment in object["comments"] as? [[String: Any]] ?? [] {
+            guard let name = login(comment), let date = comment["createdAt"] as? String else { continue }
+            hear(name, at: date)
+        }
+        let listed = (object["latestReviews"] as? [[String: Any]]).map { Set($0.compactMap(login)) }
+        let replied = owner.flatMap { heard[$0] } ?? ""
+        requesters = order.filter { opinions[$0]?.state == "CHANGES_REQUESTED" }
+        answered = requesters.filter { name in
+            listed?.contains(name) == false || replied > heard[name] ?? ""
+        }
+    }
+}
+
 enum GitHubPullRequestStatus {
-    static let fields = "number,url,state,isDraft,reviewDecision,statusCheckRollup,title"
+    static let fields = "number,url,state,isDraft,reviewDecision,statusCheckRollup,title," + PullRequestReviewTurn.fields
 
     static func parse(_ data: Data, source: TaskPullRequest.Source) -> TaskPullRequest? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -243,7 +284,7 @@ enum GitHubPullRequestStatus {
         default: state = nil
         }
         let review: TaskPullRequest.Review? = switch (object["reviewDecision"] as? String)?.uppercased() {
-        case "CHANGES_REQUESTED": .changesRequested
+        case "CHANGES_REQUESTED": PullRequestReviewTurn(object).isReviewers ? .awaitingReview : .changesRequested
         case "APPROVED": .approved
         default: nil
         }

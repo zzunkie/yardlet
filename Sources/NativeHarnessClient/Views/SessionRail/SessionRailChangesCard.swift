@@ -220,17 +220,18 @@ struct SessionRailPullRequestView: View {
     }
 
     @ViewBuilder private func reviews(_ detail: PullRequestDetail) -> some View {
-        let decided = detail.reviews.filter { $0.decision == .approved || $0.decision == .changesRequested }
+        let decided = detail.standingReviews.compactMap { review in
+            Self.reviewLine(review.decision).map { (text: L10n.format($0.text, review.author), symbol: $0.symbol, color: $0.color) }
+        }
         if !decided.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                ForEach(Array(decided.enumerated()), id: \.offset) { _, review in
+                ForEach(Array(decided.enumerated()), id: \.offset) { _, line in
                     Label {
-                        Text(L10n.format(review.decision == .approved ? "Approved by %@" : "Changes requested by %@",
-                                         review.author))
+                        Text(line.text)
                             .foregroundStyle(.secondary)
                     } icon: {
-                        Image(systemName: review.decision == .approved ? "checkmark.circle" : "xmark.circle")
-                            .foregroundStyle(review.decision == .approved ? .green : .red)
+                        Image(systemName: line.symbol)
+                            .foregroundStyle(line.color)
                     }
                     .font(.parity(.caption, scale: interfaceScale))
                 }
@@ -239,6 +240,17 @@ struct SessionRailPullRequestView: View {
             Label(L10n.string("Waiting for review"), systemImage: "person.crop.circle.badge.clock")
                 .font(.parity(.caption, scale: interfaceScale))
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    private static func reviewLine(
+        _ decision: PullRequestDetail.Review.Decision
+    ) -> (text: String, symbol: String, color: Color)? {
+        switch decision {
+        case .approved: ("Approved by %@", "checkmark.circle", .green)
+        case .changesRequested: ("Changes requested by %@", "xmark.circle", .red)
+        case .awaitingReview: ("Waiting for %@ to review again", "person.crop.circle.badge.clock", .secondary)
+        case .commented, .dismissed, .pending: nil
         }
     }
 

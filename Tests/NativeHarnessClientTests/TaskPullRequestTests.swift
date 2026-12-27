@@ -207,6 +207,56 @@ final class TaskPullRequestTests: XCTestCase {
         ["__typename": "StatusContext", "context": "ci", "state": state]
     }
 
+    func testRequestedChangesWaitForTheReviewerOnceTheyAreAnswered() throws {
+        typealias Entry = (login: String, state: String, day: Int)
+        func reviews(_ entries: [Entry]) -> [[String: Any]] {
+            entries.map { ["author": ["login": $0.login], "state": $0.state, "submittedAt": "2026-12-\($0.day)T10:00:00Z"] }
+        }
+        func read(_ given: [Entry], latest: [String]? = nil, comments: [(String, Int)] = [],
+                  state: String = "OPEN") throws -> PullRequestDetail {
+            var last: [String: Entry] = [:]
+            for entry in given { last[entry.login] = entry }
+            let shown = (latest ?? last.keys.sorted()).compactMap { last[$0] }
+            let object: [String: Any] = [
+                "number": 77, "url": "https://github.com/o/r/pull/77", "title": "A change", "state": state,
+                "reviewDecision": "CHANGES_REQUESTED", "author": ["login": "me"],
+                "reviews": reviews(given), "latestReviews": reviews(shown),
+                "comments": comments.map { ["author": ["login": $0.0], "createdAt": "2026-12-\($0.1)T10:00:00Z"] }
+            ]
+            let data = try JSONSerialization.data(withJSONObject: object)
+            let detail = try XCTUnwrap(GitHubPullRequestDetailParser.parse(data))
+            XCTAssertEqual(detail.review, GitHubPullRequestStatus.parse(data, source: .transcriptLink)?.review)
+            return detail
+        }
+        func decisions(_ detail: PullRequestDetail) -> [String] { detail.standingReviews.map { "\($0.author) \($0.decision)" }.sorted() }
+        let asked: Entry = ("ann", "CHANGES_REQUESTED", 11)
+
+        XCTAssertEqual(try read([asked]).review, .changesRequested)
+        XCTAssertEqual(try read([asked], comments: [("me", 10)]).review, .changesRequested, "commented before the review")
+        XCTAssertEqual(try read([asked], comments: [("bot", 12)]).review, .changesRequested, "someone else's comment")
+        let answered = try read([asked], comments: [("me", 12)])
+        XCTAssertEqual(answered.review, .awaitingReview)
+        XCTAssertEqual(decisions(answered), ["ann awaitingReview"])
+        XCTAssertEqual(try read([asked, ("me", "COMMENTED", 12)]).review, .awaitingReview, "a reply in a review thread")
+        XCTAssertEqual(try read([asked], comments: [("me", 12), ("ann", 13)]).review, .changesRequested, "they came back")
+        XCTAssertEqual(try read([asked, ("ann", "CHANGES_REQUESTED", 13)], comments: [("me", 12)]).review, .changesRequested)
+
+        let again = try read([asked], latest: [])
+        XCTAssertEqual(again.review, .awaitingReview, "asked for another review")
+        XCTAssertEqual(decisions(again), ["ann awaitingReview"])
+
+        let two: [Entry] = [asked, ("ben", "CHANGES_REQUESTED", 13)]
+        let one = try read(two, comments: [("me", 12)])
+        XCTAssertEqual(one.review, .changesRequested, "one of two is still unanswered")
+        XCTAssertEqual(decisions(one), ["ann awaitingReview", "ben changesRequested"])
+        XCTAssertEqual(try read(two, comments: [("me", 14)]).review, .awaitingReview)
+        XCTAssertEqual(decisions(try read([asked, ("ann", "APPROVED", 13)], comments: [("me", 14)])), ["ann approved"])
+        for state in ["MERGED", "CLOSED"] {
+            let settled = try read([asked, ("ben", "APPROVED", 13)], comments: [("me", 12)], state: state)
+            XCTAssertEqual(decisions(settled), ["ben approved"], "nobody is waited for once it is \(state)")
+        }
+    }
+
     func testGhOutputReadsEachState() throws {
         func parse(_ data: Data) throws -> TaskPullRequest {
             try XCTUnwrap(GitHubPullRequestStatus.parse(data, source: .transcriptLink))
@@ -255,8 +305,8 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(none, .none)
         let calls = await fake.calls
         XCTAssertEqual(calls.map(\.arguments), [
-            ["pr", "view", "https://github.com/o/r/pull/77", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup,title"],
-            ["pr", "view", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup,title"]
+            ["pr", "view", "https://github.com/o/r/pull/77", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup,title,author,reviews,latestReviews,comments"],
+            ["pr", "view", "--json", "number,url,state,isDraft,reviewDecision,statusCheckRollup,title,author,reviews,latestReviews,comments"]
         ])
         XCTAssertEqual(calls.map(\.directory), [folder, folder])
 
@@ -635,6 +685,10 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(badge(.closed).tone, .failure)
         XCTAssertEqual(badge(.open, review: .changesRequested).glyph, .changesRequested)
         XCTAssertEqual(badge(.open, review: .changesRequested).tone, .failure)
+        XCTAssertEqual(badge(.open, review: .awaitingReview).glyph, .awaitingReview)
+        XCTAssertEqual(badge(.open, review: .awaitingReview).tone, .neutral)
+        XCTAssertEqual(badge(.open, review: .awaitingReview).facts.last, L10n.string("Waiting for review"))
+        XCTAssertEqual(mark(.open, checks: .failing, review: .awaitingReview)?.glyph, .checksFailing)
         XCTAssertEqual(badge(.open, review: .approved).glyph, .approved)
         XCTAssertEqual(badge(.open, checks: .failing).checksTone, .failure)
         XCTAssertEqual(badge(.open, checks: .pending).checksTone, .pending)
@@ -674,7 +728,7 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(badge(.open, checks: .failing).glyph, .pullRequest,
                        "The title bar keeps the state's glyph and shows checks as its dot")
         XCTAssertEqual(Set([TaskPullRequestBadge.Glyph.pullRequest, .merged, .approved, .changesRequested,
-                            .checksFailing].map(\.systemName)).count, 5, "each mark has its own symbol")
+                            .awaitingReview, .checksFailing].map(\.systemName)).count, 6, "each mark has its own symbol")
         XCTAssertEqual(mark(.open, checks: .failing)?.help, ([L10n.format("PR #%@", "3"),
             L10n.string("Pull request state open"), L10n.string("Checks failing")]).joined(separator: " · "))
         XCTAssertEqual(mark(.open, checks: .failing)?.accessibilityName, ([L10n.format("Pull request #%@", "3"),

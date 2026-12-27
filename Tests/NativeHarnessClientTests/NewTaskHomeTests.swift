@@ -198,6 +198,7 @@ final class NewTaskHomeTests: XCTestCase {
 
         func pill(_ pr: TaskPullRequest) -> String { NewTaskPullRequestRow(session: tasks[0], pullRequest: pr).pill.title }
         XCTAssertEqual(pill(pullRequest(1, checks: .failing, review: .changesRequested)), L10n.string("Changes requested"))
+        XCTAssertEqual(pill(pullRequest(1, checks: .passing, review: .awaitingReview)), L10n.string("Waiting for review"))
         XCTAssertEqual(pill(pullRequest(1, checks: .failing, review: .approved)), L10n.string("Checks failing"))
         XCTAssertEqual(pill(pullRequest(1, checks: .pending)), L10n.string("Checks running"))
         XCTAssertEqual(pill(pullRequest(1, checks: .passing, review: .approved)), L10n.string("Pull request review approved"))
