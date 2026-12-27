@@ -66,6 +66,14 @@ extension RemoteHostModel {
         archiveCursor = answer.cursor
     }
 
+    func loadArchivedTasks(upTo pages: Int, while isMissing: @MainActor () -> Bool) async {
+        for _ in 0..<pages {
+            guard let cursor = archiveCursor, isMissing() else { return }
+            await loadArchivedTasks(reset: false)
+            guard archiveCursor != cursor else { return }
+        }
+    }
+
     func restoreTask(_ record: ArchivedSessionRecord) async {
         restoringArchived.insert(record.id)
         defer { restoringArchived.remove(record.id) }

@@ -284,7 +284,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
   chosen, unless the focus is in a text field. Ctrl+, opens Settings. Ctrl+F opens find in the shown task's
-  conversation, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
+  conversation, in an open archived one or in the reply on Home, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
   search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. With the keyboard in an
   open file's text, all three search that file (`WinUI/FileFind.swift`). Ctrl+S saves the file the side panel shows, and
   Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+\, or Ctrl+B outside a

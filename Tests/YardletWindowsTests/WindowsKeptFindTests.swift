@@ -33,6 +33,16 @@ final class WindowsKeptFindTests: XCTestCase {
         XCTAssertEqual(find.scrollRequest, scroll)
     }
 
+    func testAPageAnswersOnlyTheTextItWasAskedFor() {
+        let found = BrowserFindResult(matches: 5, activeMatch: 1, isFinal: true, text: "ab", matchesCase: false)
+        XCTAssertTrue(found.answers("ab", matchCase: false))
+        XCTAssertFalse(found.answers("ab", matchCase: true))
+        XCTAssertFalse(found.answers("abc", matchCase: false))
+        XCTAssertFalse(found.answers("", matchCase: false))
+        let empty = BrowserFindResult(matches: 0, activeMatch: 0, isFinal: true, text: "", matchesCase: false)
+        XCTAssertFalse(empty.answers("", matchCase: false))
+    }
+
     func testASearchCutOffByLeavingRunsOnReturn() async {
         let find = ConversationFindModel(), found = source(["one apple"])
         find.debounce = .seconds(60)

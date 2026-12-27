@@ -99,9 +99,10 @@ struct CarriedKeyPress {
 @MainActor
 enum ComposerKeys {
     static let maximumHeight: Double = 200
+    typealias Lists = @MainActor (_ key: ComposerListKey, _ otherwise: @escaping @MainActor () -> Void) -> Bool
 
     static func prepare(_ field: TextBox, isMarkdown: @escaping @MainActor () -> Bool = { true },
-                        list: (@MainActor (ComposerListKey) -> Bool)? = nil,
+                        list: Lists? = nil,
                         suggestion: (@MainActor () -> Bool)? = nil,
                         send: @escaping @MainActor () -> Void,
                         alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil) {
@@ -111,6 +112,20 @@ enum ComposerKeys {
         if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
         let markdown = ComposerMarkdownKeys(isOn: isMarkdown)
         markdown.follow(field)
+        func answer(_ action: ComposerReturnKey?, in field: TextBox) {
+            switch action {
+            case .send: send()
+            case .alternate: if alternate?() != true { send() }
+            case .newline: if !markdown.takeNewline(in: field) { insertLine(in: field) }
+            case nil: break
+            }
+        }
+        func action(for key: VirtualKey, in field: TextBox) -> ComposerReturnKey? {
+            TaskKeys.chord(key).flatMap {
+                ComposerReturnKey.resolve($0, keys: ComposerSendKeys.shared.choice.keys, draft: field.text,
+                                          table: WindowsShortcutPreferences.shared.table)
+            }
+        }
         var carried = CarriedKeyPress()
         field.gotFocus.addHandler { _, _ in carried.fieldTookKeyboard(whileDown: isDown(VK_RETURN) || isDown(VK_ESCAPE)) }
         field.previewKeyUp.addHandler { _, args in
@@ -123,10 +138,13 @@ enum ComposerKeys {
                 return
             }
             markdown.keyPressed()
-            if let list, let key = ComposerListKey.pressed(args.key, in: .composer), list(key) {
-                args.handled = true
-                carried.didAct()
-                return
+            if let list, let key = ComposerListKey.pressed(args.key, in: .composer) {
+                let pressed = key == .choose ? action(for: args.key, in: field) : nil
+                if list(key, { answer(pressed, in: field) }) {
+                    args.handled = true
+                    carried.didAct()
+                    return
+                }
             }
             if args.key == .escape {
                 if let escape, escape() { args.handled = true }

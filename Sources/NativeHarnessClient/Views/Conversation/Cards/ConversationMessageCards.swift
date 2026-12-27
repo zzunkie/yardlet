@@ -34,7 +34,7 @@ struct ConversationSentMessage: View {
 
     private func noticeLine(_ words: String, symbol: String, label: String) -> some View {
         Label {
-            Text(words)
+            ConversationNoticeText(itemID: itemID, words: words)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         } icon: {
@@ -194,6 +194,22 @@ struct ConversationSentMessage: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
+    }
+}
+
+private struct ConversationNoticeText: View {
+    let itemID: String
+    let words: String
+
+    @Environment(\.conversationFind) private var find
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let slot = find?.slot(for: .unit(itemID))
+        var text = AttributedString(words)
+        let fraction = ConversationFindStyle.mark(&text, query: slot?.query, active: slot?.active, key: .text,
+                                                  scheme: colorScheme)
+        return Text(text).conversationFindAnchor(fraction)
     }
 }
 

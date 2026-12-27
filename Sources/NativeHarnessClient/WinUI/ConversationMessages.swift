@@ -15,10 +15,9 @@ enum ConversationMessages {
                      links: ConversationLinks = ConversationLinks(), choices: ConversationDisclosureChoices? = nil) -> UIElement {
         let fold = Fold(choices: choices, key: "sent:" + item.id)
         if let notice = item.backgroundTaskNotice {
-            let line = ConversationStyle.line(
-                ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
-                ConversationStyle.text(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
-            )
+            let words = ConversationStyle.text(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
+            texts?.add(words, at: .text, showing: notice.summary)
+            let line = ConversationStyle.line(ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12), words)
             try? AutomationProperties.setName(line, L10n.string("Background task"))
             return line
         }

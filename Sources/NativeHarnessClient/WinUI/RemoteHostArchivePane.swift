@@ -12,12 +12,18 @@ final class RemoteHostArchivePane {
     private var listedTasks: Set<String>?
     private var wasConnected = false
     private var needsReading = false
+    private static let mostPages = 50
+    private var isReadingOn = false
+    private var searchedInVain: String?
     private var isShown = false
     private var generation = 0
 
     init(model: RemoteHostModel, log: QAEventLog) {
         self.model = model
         self.log = log
+        list.onSearch = { [weak self] in
+            if self?.isShown == true { self?.follow() }
+        }
         list.onUnarchive = { [weak self] in self?.restore($0) }
         more = ConversationStyle.grayButton(L10n.string("Load more")) { [weak self] in self?.readMore() }
         more.horizontalAlignment = .center
@@ -32,6 +38,7 @@ final class RemoteHostArchivePane {
         listedTasks = nil
         wasConnected = false
         needsReading = false
+        searchedInVain = nil
         follow()
     }
 
@@ -45,7 +52,7 @@ final class RemoteHostArchivePane {
     private func follow() {
         generation += 1
         let current = generation
-        let (state, hasMore, isConnected, tasks, isOffered, isReading) = withObservationTracking {
+        let (read, hasMore, isConnected, tasks, isOffered, isReading) = withObservationTracking {
             (ArchivedTaskList.State(
                 records: model.archivedTasks,
                 projects: Dictionary((model.archivedTasks ?? []).map {
@@ -60,20 +67,48 @@ final class RemoteHostArchivePane {
             }
         }
         guard isOffered else { return list.page.onBack() }
-        list.show(state)
         list.page.foot.visibility = hasMore ? .visible : .collapsed
         more.isEnabled = isConnected
 
         if isConnected, !wasConnected || listedTasks != tasks { needsReading = true }
         wasConnected = isConnected
         listedTasks = tasks
-        if needsReading, isConnected, !isReading {
-            needsReading = false
-            read()
+        if isConnected, !isReading {
+            if needsReading {
+                needsReading = false
+                self.read()
+            } else if hasMore {
+                readOn()
+            }
+        }
+        var state = read
+        state.isReadingOn = isReadingOn
+        list.show(state)
+    }
+
+    private var findsNothing: Bool {
+        guard isShown, !list.query.isEmpty, let records = model.archivedTasks else { return false }
+        return ArchivedTaskList.matches(records, query: list.query) {
+            model.archiveProjectNames[$0.id] ?? L10n.string("Chats")
+        }.isEmpty
+    }
+
+    private func readOn() {
+        guard !isReadingOn, searchedInVain != list.query, findsNothing else { return }
+        isReadingOn = true
+        Task { [weak self, model, log] in
+            await model.loadArchivedTasks(upTo: Self.mostPages) { self?.findsNothing == true }
+            guard let self else { return }
+            isReadingOn = false
+            guard isShown else { return }
+            if findsNothing { searchedInVain = list.query }
+            log.write("host archived tasks: \(model.archivedTasks?.count ?? 0) read to search")
+            follow()
         }
     }
 
     private func read(reset: Bool = true) {
+        searchedInVain = nil
         Task { [weak self, model, log] in
             await model.loadArchivedTasks(reset: reset)
             guard self?.isShown == true else { return }

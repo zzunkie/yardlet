@@ -201,6 +201,12 @@ struct BrowserFindResult: Codable, Equatable, Sendable {
     var matches: Int
     var activeMatch: Int
     var isFinal: Bool
+    var text: String? = nil
+    var matchesCase: Bool? = nil
+
+    func answers(_ text: String, matchCase: Bool) -> Bool {
+        !text.isEmpty && self.text == text && matchesCase == matchCase
+    }
 }
 
 enum BrowserFrameLayer: String, Codable, Equatable, Sendable {

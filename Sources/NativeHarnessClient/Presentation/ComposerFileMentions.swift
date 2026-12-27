@@ -61,13 +61,18 @@ final class ComposerFileMentionSearch {
     @ObservationIgnored private var search: Task<Void, Never>?
     @ObservationIgnored private var roots: [URL] = []
     @ObservationIgnored private let index: WorkspaceFileSearchIndex
+    @ObservationIgnored private let patience: Duration
+    @ObservationIgnored private var waitingPress: (take: (WorkspaceFileMatch) -> Void, otherwise: () -> Void)?
+    @ObservationIgnored private var wait: Task<Void, Never>?
+    @ObservationIgnored private var hasWaited = false
 
-    init(index: WorkspaceFileSearchIndex = .shared) {
+    init(index: WorkspaceFileSearchIndex = .shared, patience: Duration = .seconds(1)) {
         self.index = index
+        self.patience = patience
     }
 
     var highlightedMatch: WorkspaceFileMatch? {
-        matches.indices.contains(highlightedIndex) ? matches[highlightedIndex] : nil
+        !isSearching && matches.indices.contains(highlightedIndex) ? matches[highlightedIndex] : nil
     }
 
     func update(query: String?, roots: [URL],
@@ -77,6 +82,8 @@ final class ComposerFileMentionSearch {
         self.query = query
         self.roots = roots
         failed = false
+        stopWaiting()
+        hasWaited = false
         guard let query, !query.isEmpty, externalSearch != nil || !roots.isEmpty else {
             matches = []
             highlightedIndex = 0
@@ -96,7 +103,34 @@ final class ComposerFileMentionSearch {
             failed = result.failed
             highlightedIndex = 0
             isSearching = false
+            guard let press = waitingPress else { return }
+            stopWaiting()
+            if let match = highlightedMatch { press.take(match) } else { press.otherwise() }
         }
+    }
+
+    func press(take: @escaping (WorkspaceFileMatch) -> Void, otherwise: @escaping () -> Void = {}) -> Bool {
+        if let match = highlightedMatch {
+            take(match)
+            return true
+        }
+        guard isSearching, !hasWaited else { return false }
+        waitingPress = (take, otherwise)
+        guard wait == nil else { return true }
+        let patience = patience
+        wait = Task { [weak self] in
+            try? await Task.sleep(for: patience)
+            guard !Task.isCancelled, let self else { return }
+            stopWaiting()
+            hasWaited = true
+        }
+        return true
+    }
+
+    private func stopWaiting() {
+        wait?.cancel()
+        wait = nil
+        waitingPress = nil
     }
 
     func moveHighlight(by offset: Int) {

@@ -66,6 +66,14 @@ final class ArchivedTasksPane {
         if isShown { follow() }
     }
 
+    func openFind() -> Bool {
+        reading != nil && refusal.visibility == .collapsed && timeline.openFind()
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        reading != nil && timeline.findNext(backward: backward)
+    }
+
     private func makePage() {
         MailParts.rows(view, [SidebarStyle.star, SidebarStyle.auto])
         view.children.append(timeline.view)

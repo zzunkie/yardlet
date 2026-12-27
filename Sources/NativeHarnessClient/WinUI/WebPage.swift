@@ -490,6 +490,7 @@ extension WebPage {
 
     private func contentLoading(_ args: CoreWebView2ContentLoadingEventArgs) {
         isErrorPage = args.isErrorPage
+        stopFinding()
         if !BrowserTabAddress.isBlank(address) { openedFor = nil }
         if !isErrorPage { showDocument() }
     }
@@ -989,9 +990,10 @@ extension WebPage {
     }
 
     private func tellFind() {
-        guard findOptions != nil, let found = finder.flatMap({ try? WebViewCalls.matches(of: $0) }) else { return }
+        guard let findOptions, let found = finder.flatMap({ try? WebViewCalls.matches(of: $0) }) else { return }
         tell(.findResult(tab: tab, result: BrowserFindResult(
-            matches: max(0, found.count), activeMatch: max(0, found.active), isFinal: true)))
+            matches: max(0, found.count), activeMatch: max(0, found.active), isFinal: true,
+            text: findOptions.text, matchesCase: findOptions.matchCase)))
     }
 
     private func zoom(_ action: BrowserZoomAction) {

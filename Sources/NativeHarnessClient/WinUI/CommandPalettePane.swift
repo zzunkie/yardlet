@@ -26,6 +26,7 @@ final class CommandPalettePane {
     private var selected: Int?
     private var query = ""
     private var returnFocus: HeldFocus?
+    private var returnToPage: (@MainActor () -> Void)?
 
     var isShown: Bool { root != nil }
 
@@ -118,6 +119,7 @@ final class CommandPalettePane {
         self.offer = offer
         self.root = root
         returnFocus = focused.flatMap { HeldFocus([$0]) }
+        returnToPage = focused == nil ? WebPageKeys.returnToPage : nil
         try? Grid.setColumnSpan(view, max(1, Int32(root.columnDefinitions.size)))
         try? Grid.setRowSpan(view, max(1, Int32(root.rowDefinitions.size)))
         root.children.append(view)
@@ -138,6 +140,8 @@ final class CommandPalettePane {
         rows.clear(isShown: false)
         returnFocus?.restore()
         returnFocus = nil
+        returnToPage?()
+        returnToPage = nil
     }
 
     private func typed() {

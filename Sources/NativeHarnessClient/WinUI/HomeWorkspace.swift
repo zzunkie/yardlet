@@ -156,7 +156,10 @@ final class HomeWorkspace {
                await model.antigravitySubagents(of: session).contains(where: { UUID(uuidString: $0.conversationID) == id }) {
                 return window.openTask(session.id)
             }
-            guard let task = await model.task(linkedBy: link) else { return log.write("task link: not found") }
+            guard let task = await model.task(linkedBy: link) else {
+                log.write("task link: not found")
+                return WindowsExternalApps.openMissingTask(link)
+            }
             switch place {
             case .newTab: window.actions()?.openInNewTab?(task.id)
             case .splitView: window.actions()?.openInSplitView?(task.id)

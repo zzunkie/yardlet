@@ -10,6 +10,7 @@ final class ArchivedTaskList {
         var problem: String?
         var restoring: Set<UUID> = []
         var canRestore = true
+        var isReadingOn = false
         var shown: UUID?
     }
 
@@ -37,7 +38,8 @@ final class ArchivedTaskList {
     private var lines: [String: ArchivedTaskLine] = [:]
     private var order: [ArchivedSessionRecord] = []
     private var state = State()
-    private var query = ""
+    private(set) var query = ""
+    var onSearch: () -> Void = {}
     private var limit = ArchivedTaskList.step
 
     init(onOpen: (@MainActor (ArchivedSessionRecord) -> Void)? = nil) {
@@ -77,7 +79,10 @@ final class ArchivedTaskList {
         draw()
     }
 
-    func clearSearch() { search.text = "" }
+    func clearSearch() {
+        search.text = ""
+        searchChanged()
+    }
 
     private func searchChanged() {
         let words = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,6 +90,7 @@ final class ArchivedTaskList {
         query = words
         limit = Self.step
         draw()
+        onSearch()
     }
 
     private func showMore() {
@@ -108,7 +114,7 @@ final class ArchivedTaskList {
         let shown = Self.matches(state.records ?? [], query: query) { projects[$0.id] ?? "" }
         problem.text = state.problem ?? ""
         problemLine.visibility = state.problem == nil ? .collapsed : .visible
-        let isLoading = state.records == nil && state.problem == nil
+        let isLoading = state.records == nil ? state.problem == nil : state.isReadingOn && shown.isEmpty
         status.text = isLoading ? L10n.string("Loading archived tasks…")
             : state.records == nil || !shown.isEmpty ? ""
             : L10n.string(query.isEmpty ? "No archived tasks." : "No matching archived tasks.")

@@ -142,10 +142,10 @@ final class RemoteComposer {
             let draft = self.drafts.draft(for: taskID)
             return self.queuedEdit == nil || !draft.attachments.isEmpty ? (draft, shown.inputPolicy) : nil
         }
-        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+        let lists: ComposerKeys.Lists = { [weak self] key, otherwise in
             guard let self else { return false }
             self.textChanged()
-            return self.commandList.take(key) || self.mentionList.take(key)
+            return self.commandList.take(key) || self.mentionList.take(key, otherwise: otherwise)
         }
         ComposerKeys.prepare(field, list: lists,
                              suggestion: { [weak self] in self?.takeSuggestion() ?? false },

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -19,6 +20,24 @@ final class WindowsArchivedTaskListTests: XCTestCase {
         XCTAssertEqual(found("PARSER"), [codex])
         XCTAssertEqual(found("office"), [claude])
         XCTAssertEqual(found("nothing"), [])
+    }
+
+    func testReadingOnForASearchEndsWhenNothingMoreCanBeRead() async {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        var asked = 0
+        await model.loadArchivedTasks(upTo: 5) {
+            asked += 1
+            return true
+        }
+        XCTAssertEqual(asked, 0)
+        model.archiveCursor = "40"
+        await model.loadArchivedTasks(upTo: 5) {
+            asked += 1
+            return true
+        }
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(model.archiveCursor, "40")
     }
 
     func testARowNamesItsProjectAndTheShortNameOfTheHarness() {

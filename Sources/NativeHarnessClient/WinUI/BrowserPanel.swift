@@ -518,11 +518,15 @@ final class BrowserPanel {
         case .pageCrashed:
             statusText = nil
             clearError()
-        case .externalAppHandled, .newDocument:
+        case .externalAppHandled:
             alwaysAllowsApp = false
+        case .newDocument:
+            alwaysAllowsApp = false
+            findResult = nil
         case .remoteDownloadStopped(_, let name):
             showNotice(L10n.format("%@ was not downloaded: it started after this tab was used from another device. Download it here to keep it.", name))
         case .findResult(_, let result):
+            guard findRow.view.visibility == .visible, result.answers(findRow.text, matchCase: findRow.matchesCase) else { break }
             findResult = result
         case .failed(let message, let failed, let limit):
             errorMessage = failed == nil ? message : BrowserPanelText.message(for: BrowserTabOpenFailure(message: message, limit: limit))
@@ -704,14 +708,16 @@ extension BrowserPanel {
         focusPage()
     }
 
-    private func focusPage() {
+    func focusPage() {
         guard let tab else { return }
         tab.send(.focus(tab: tab.id, isFocused: true))
     }
 
     private func openFind() {
         guard tab != nil else { return }
+        let wasOpen = findRow.view.visibility == .visible
         findRow.open()
+        if !wasOpen, !findRow.text.isEmpty { find(findRow.text, matchCase: findRow.matchesCase) }
     }
 
     private func findAgain(backward: Bool) {

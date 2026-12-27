@@ -42,6 +42,11 @@ enum TaskLink: Equatable, Sendable {
         URL(string: "#\(id.uuidString)")!
     }
 
+    var outsideURL: URL? {
+        if case let .codexThread(id) = self { return URL(string: "codex://threads/\(id)") }
+        return nil
+    }
+
     var opensElsewhere: Bool {
         if case .codexThread = self { return true }
         return false

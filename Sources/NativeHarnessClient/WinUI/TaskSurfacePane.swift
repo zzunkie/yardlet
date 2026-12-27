@@ -289,7 +289,10 @@ final class TaskSurfacePane {
                 sidePanel.open(.panel(.antigravitySubagent(subagent.conversationID, title: subagent.displayTitle)))
                 return
             }
-            guard let task = await model.task(linkedBy: link) else { return log.write("task link: not found") }
+            guard let task = await model.task(linkedBy: link) else {
+                log.write("task link: not found")
+                return WindowsExternalApps.openMissingTask(link)
+            }
             log.write("task link: \(QAEventLog.masked(task.title))")
             switch place {
             case .newTab: window.actions()?.openInNewTab?(task.id)

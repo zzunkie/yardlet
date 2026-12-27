@@ -171,10 +171,10 @@ final class NewTaskPane {
         }
 
         let field = card.field
-        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+        let lists: ComposerKeys.Lists = { [weak self] key, otherwise in
             guard let self else { return false }
             self.textChanged()
-            return self.commandList.take(key) || self.mentionList.take(key)
+            return self.commandList.take(key) || self.mentionList.take(key, otherwise: otherwise)
         }
         ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.startTask() })
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
@@ -606,6 +606,10 @@ final class NewTaskPane {
         if id == nil { _ = try? card.field.focus(.programmatic) } else { reply?.focus() }
         redrawLists()
     }
+
+    func openFind() -> Bool { replyTaskID != nil && reply?.openFind() == true }
+
+    func findNext(backward: Bool) -> Bool { replyTaskID != nil && reply?.findNext(backward: backward) == true }
 
     func closeReply() {
         if replyTaskID != nil { showReply(nil) }

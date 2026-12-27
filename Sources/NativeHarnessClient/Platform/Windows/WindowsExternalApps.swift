@@ -18,6 +18,12 @@ final class WindowsExternalApps: BrowserExternalApps {
         }
     }
 
+    static func openMissingTask(_ link: TaskLink) {
+        let apps = WindowsExternalApps()
+        guard let url = link.outsideURL, apps.appName(for: url) != nil else { return WindowsBeep.refuse() }
+        apps.open(url)
+    }
+
     nonisolated static func registered(_ kind: ASSOCSTR, for name: String) -> String? {
         let flags = name.hasPrefix(".") ? 0 : isProtocol
         return name.withCString(encodedAs: UTF16.self) { name -> String? in

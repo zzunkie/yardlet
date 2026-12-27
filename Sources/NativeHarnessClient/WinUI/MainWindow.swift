@@ -295,7 +295,9 @@ final class MainWindow {
             switch self.shown {
             case .task: return self.surface.openFind()
             case .remote: return self.shownDetail?.openFind() ?? false
-            case .newTask, .agent, .other: return false
+            case .newTask: return self.newTask?.openFind() ?? false
+            case .other: return self.archived?.openFind() ?? false
+            case .agent: return false
             }
         }
         keys.findNext = { [weak self] backward in
@@ -303,7 +305,9 @@ final class MainWindow {
             switch self.shown {
             case .task: return self.surface.timeline.findNext(backward: backward)
             case .remote: return self.shownDetail?.findNext(backward: backward) ?? false
-            case .newTask, .agent, .other: return false
+            case .newTask: return self.newTask?.findNext(backward: backward) ?? false
+            case .other: return self.archived?.findNext(backward: backward) ?? false
+            case .agent: return false
             }
         }
         self.keys = keys

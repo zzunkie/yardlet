@@ -311,4 +311,12 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertEqual(ConversationLinkMenu.copiedPath(file), PathRules.current.nativePath(of: file))
         XCTAssertFalse(ConversationLinkMenu.copiedPath(file).contains("/"))
     }
+
+    func testOnlyALinkToACodexTaskHasAnAppOutside() throws {
+        let codex = try XCTUnwrap(TaskLink(XCTUnwrap(URL(string: "codex://threads/019a-b_c"))))
+        XCTAssertEqual(codex.outsideURL?.absoluteString, "codex://threads/019a-b_c")
+        for link in [TaskLink.task(UUID()), .conversation(UUID()), .claudeDesktopSession("local_1")] {
+            XCTAssertNil(link.outsideURL)
+        }
+    }
 }

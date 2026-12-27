@@ -17,6 +17,11 @@ enum WebPageKeys {
         if let page { view = page } else if view === old { view = nil }
     }
 
+    static var returnToPage: (@MainActor () -> Void)? {
+        guard let panel, panel.hasPageKeyboard else { return nil }
+        return { [weak panel] in panel?.focusPage() }
+    }
+
     static var opensBehind: Bool { TaskKeys.isControlDown && !TaskKeys.isShiftDown }
 
     static func take(_ message: MSG) -> Bool {

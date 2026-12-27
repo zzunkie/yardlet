@@ -324,15 +324,16 @@ final class BrowserFindRow {
         add("\u{E711}", L10n.string("Close")) { [weak self] in self?.close() }
         try? Grid.setColumn(buttons, 3)
         view.children.append(buttons)
-        field.previewKeyDown.addHandler { [weak self] _, args in
+        view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
-            let goesBack = TaskKeys.command(args.key, in: .findBar) == .previousFindMatch
-            switch args.key {
-            case .escape: self.close()
-            case _ where goesBack, .enter: self.step(goesBack)
-            default: return
+            if args.key == .escape {
+                args.handled = true
+                return self.close()
             }
+            let goesBack = TaskKeys.command(args.key, in: .findBar) == .previousFindMatch
+            guard goesBack || args.key == .enter, self.field.focusState != .unfocused else { return }
             args.handled = true
+            self.step(goesBack)
         }
     }
 

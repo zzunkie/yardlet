@@ -30,6 +30,7 @@ final class ComposerMentionList {
     private var showsRoot = false
     private var dismissedText: String?
     private var drawn: Drawn?
+    private var highlighted = 0
     private var generation = 0
     private var text: String { YardletInstructionsSettings.normalizedNewlines(field.text) }
 
@@ -62,15 +63,19 @@ final class ComposerMentionList {
         follow()
     }
 
-    func take(_ key: ComposerListKey) -> Bool {
+    func take(_ key: ComposerListKey, otherwise: @escaping @MainActor () -> Void = {}) -> Bool {
         guard token != nil else { return false }
         switch key {
         case .previous, .next:
             guard !search.matches.isEmpty else { return false }
             search.moveHighlight(by: key == .next ? 1 : -1)
         case .complete, .choose:
-            guard let match = search.highlightedMatch else { return false }
-            choose(match)
+            let text = text
+            return search.press(take: { [weak self] match in
+                if self?.text == text { self?.choose(match) }
+            }, otherwise: { [weak self] in
+                if key == .choose, self?.text == text { otherwise() }
+            })
         case .dismiss:
             dismissedText = text
             update()
@@ -103,11 +108,13 @@ final class ComposerMentionList {
                 self.follow()
             }
         }
+        let moves = next == drawn && highlight != highlighted
+        highlighted = highlight
         if next != drawn {
             drawn = next
             draw(next)
         }
-        rows.highlight(highlight, bringsIntoView: highlight > 0)
+        rows.highlight(highlight, bringsIntoView: moves || highlight > 0)
     }
 
     private func draw(_ state: Drawn) {

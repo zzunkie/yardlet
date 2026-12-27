@@ -72,6 +72,10 @@ final class NewTaskHomeReplyPane {
         conversation.composer.focus()
     }
 
+    func openFind() -> Bool { beside.openFind() }
+
+    func findNext(backward: Bool) -> Bool { beside.searched?.findNext(backward: backward) ?? false }
+
     func add(_ text: String) {
         conversation.composer.add(text)
     }

@@ -178,10 +178,10 @@ final class TaskComposer {
         }
         attachments.onConnectorSignIn = { [weak self] id in self?.signInConnector(id) }
         attachments.onManageConnectors = { [weak self] adding in self?.onManageConnectors?(adding) }
-        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+        let lists: ComposerKeys.Lists = { [weak self] key, otherwise in
             guard let self else { return false }
             self.textChanged()
-            return self.commandList.take(key) || self.mentionList.take(key)
+            return self.commandList.take(key) || self.mentionList.take(key, otherwise: otherwise)
         }
         ComposerKeys.prepare(field, isMarkdown: { [weak self] in self?.card.isShellMode == false }, list: lists,
                              suggestion: { [weak self] in self?.takeSuggestion() ?? false },

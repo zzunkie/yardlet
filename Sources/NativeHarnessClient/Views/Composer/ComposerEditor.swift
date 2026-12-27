@@ -332,9 +332,10 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             return true
         }
         if let mention = typedMention {
-            guard let match = fileMentions.highlightedMatch else { return false }
-            insertMention(match, replacing: mention)
-            return true
+            let text = draft.text
+            return fileMentions.press(take: { match in
+                if draft.text == text { insertMention(match, replacing: mention) }
+            })
         }
         let modifiers = MacShortcutPreferences.shared.snapshot.overrides[MacShortcut.complete.id] == nil
             ? EventModifiers(shortcutFlags: event.modifierFlags) : []
@@ -389,14 +390,22 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             commands?.choose(command)
         } else if let query = typedCommandQuery, commands?.neverText.contains(query.lowercased()) == true {
             return
-        } else if let mention = typedMention, let match = fileMentions.highlightedMatch {
-            insertMention(match, replacing: mention)
         } else {
-            switch key {
-            case .send: onSubmit()
-            case .alternate: (onAlternateSubmit ?? onSubmit)()
-            case .newline: fieldContext.insertLine(into: draft)
-            }
+            let text = draft.text
+            if let mention = typedMention, fileMentions.press(take: { match in
+                if draft.text == text { insertMention(match, replacing: mention) }
+            }, otherwise: {
+                if draft.text == text { answerReturn(key) }
+            }) { return }
+            answerReturn(key)
+        }
+    }
+
+    private func answerReturn(_ key: ComposerReturnKey) {
+        switch key {
+        case .send: onSubmit()
+        case .alternate: (onAlternateSubmit ?? onSubmit)()
+        case .newline: fieldContext.insertLine(into: draft)
         }
     }
 
