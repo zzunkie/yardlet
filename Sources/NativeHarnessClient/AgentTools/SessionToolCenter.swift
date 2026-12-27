@@ -911,6 +911,7 @@ final class SessionToolCenter {
         clearDeliveredTurn(for: taskID)
         pendingAgentRunDeliveries.removeValue(forKey: taskID)
         dequeue(taskID)
+        keepRunning { $0.hostTaskID != taskID }
         for run in runs(hostedBy: taskID) {
             dequeue(run.id)
             runs[run.id] = nil
@@ -978,20 +979,61 @@ extension SessionToolCenter {
     }
 
     private static let interruptedKey = "Yardlet.sessionTools.interrupted"
+    private static let runningKey = "Yardlet.sessionTools.running"
+
+    func noteRunning(_ run: AgentRun, now: Date = Date()) {
+        guard !run.isEvaluationJudge, !run.state.isFinished else { return }
+        let noted = InterruptedRun(id: run.id, hostTaskID: run.hostTaskID, interruptedAt: now, tellsCaller: run.notifiesCaller)
+        saveNotes(notes(Self.runningKey).filter { $0.id != run.id } + [noted], under: Self.runningKey)
+        keep(run)
+    }
+
+    func noteEnded(_ id: UUID) {
+        keepRunning { $0.id != id }
+    }
+
+    private func keepRunning(where stays: (InterruptedRun) -> Bool) {
+        let running = notes(Self.runningKey)
+        let left = running.filter(stays)
+        if left.count != running.count { saveNotes(left, under: Self.runningKey) }
+    }
+
+    private func notes(_ key: String) -> [InterruptedRun] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([InterruptedRun].self, from: data)) ?? []
+    }
+
+    private func saveNotes(_ runs: [InterruptedRun], under key: String) {
+        guard !runs.isEmpty, let data = try? JSONEncoder().encode(runs) else { return defaults.removeObject(forKey: key) }
+        defaults.set(data, forKey: key)
+    }
 
     func noteInterrupted(_ runs: [InterruptedRun]) {
-        guard !runs.isEmpty, let data = try? JSONEncoder().encode(runs) else { return }
-        defaults.set(data, forKey: Self.interruptedKey)
+        guard !runs.isEmpty else { return }
+        let known = Set(runs.map(\.id))
+        saveNotes(notes(Self.interruptedKey).filter { !known.contains($0.id) } + runs, under: Self.interruptedKey)
+    }
+
+    func forgetInterrupted(_ id: UUID) {
+        saveNotes(notes(Self.interruptedKey).filter { $0.id != id }, under: Self.interruptedKey)
     }
 
     func takeInterrupted() -> [InterruptedRun] {
-        defer { defaults.removeObject(forKey: Self.interruptedKey) }
-        guard let data = defaults.data(forKey: Self.interruptedKey) else { return [] }
-        return (try? JSONDecoder().decode([InterruptedRun].self, from: data)) ?? []
+        defer {
+            defaults.removeObject(forKey: Self.interruptedKey)
+            defaults.removeObject(forKey: Self.runningKey)
+        }
+        let quit = notes(Self.interruptedKey)
+        let known = Set(quit.map(\.id))
+        return quit + notes(Self.runningKey).filter { !known.contains($0.id) }
     }
 }
 
 struct KeptAgentRun: Codable, Equatable {
+    static let cutOffStates = Set([AgentRun.State.queued, .starting, .running, .waitingForApproval, .interrupted].map(\.word))
+
+    var wasCutOff: Bool { Self.cutOffStates.contains(state) }
+
     var id: UUID
     var callerID: UUID
     var harness: String

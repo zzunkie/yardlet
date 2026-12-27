@@ -1665,6 +1665,7 @@
 "%@ key: %@. %@ key: %@." = "%@ キー: %@。%@ キー: %@。";
 "While a turn runs, %@ sends this way and %@ the other way" = "ターンの実行中は、%@ でこの方法で送信し、%@ でもう一方の方法で送信します";
 "Claude Code did not take this message." = "Claude Code はこのメッセージを受け付けませんでした。";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "このメッセージの送信中に Yardlet が終了したため、届いていない可能性があります。返答がなければ、もう一度送信してください。";
 "Antigravity did not take this message." = "Antigravity はこのメッセージを受け付けませんでした。";
 "Delivered · Antigravity reads it at its next step" = "送信済み · 次のステップで Antigravity が読み込みます";
 "Send now: Antigravity reads it at its next step without stopping" = "今すぐ送信: 停止せずに次のステップで Antigravity が読み込みます";

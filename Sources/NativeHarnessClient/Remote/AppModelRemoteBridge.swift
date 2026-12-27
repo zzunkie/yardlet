@@ -1165,11 +1165,12 @@ final class AppModelRemoteBridge: RemoteBridge {
             originalText: text, attachments: attachments, harness: harness, workspaceURL: folder, projectID: project?.id,
             runtimeURL: runtime, connection: account.map(\.connection) ?? connection,
             accountAssignment: account?.assignment, startsInNewWorktree: worktree,
-            providerOptions: providerOptions, selectsTask: false, sentByPerson: true)
+            providerOptions: providerOptions, selectsTask: false, sentByPerson: true,
+            keepsFirstMessage: true)
         let previousError = model.bootstrapError
         do {
             guard let created = try await model.createTask(submission) else {
-                Self.discard(stored)
+                if !model.store.sessions.contains(where: { $0.id == submission.taskID }) { Self.discard(stored) }
                 let reason = model.bootstrapError != previousError ? model.bootstrapError : nil
                 return .failure(RemoteError(.internal, reason ?? "The task did not start", reason: reason == nil ? nil : .failed))
             }

@@ -88,6 +88,7 @@ final class LinuxHost {
         HostOutput.line("Stopping…")
         DispatchQueue.global().asyncAfter(deadline: .now() + 20) { exit(1) }
         Task {
+            model.followUps.stopForQuit()
             model.recordWorkForRestart(trigger: .quit)
             control?.stop()
             await remote.shutdown()

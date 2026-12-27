@@ -272,6 +272,7 @@ final class MainWindows {
         guard !hasSavedForQuit else { return }
         hasSavedForQuit = true
         DraftTyping.keepAll()
+        model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         model.mailbox.putWritingAside()
         directory.persistNow()

@@ -1665,6 +1665,7 @@
 "%@ key: %@. %@ key: %@." = "%@ 키: %@. %@ 키: %@.";
 "While a turn runs, %@ sends this way and %@ the other way" = "턴이 실행 중일 때 %@ 키는 이 방식으로, %@ 키는 다른 방식으로 보냅니다";
 "Claude Code did not take this message." = "Claude Code가 이 메시지를 받지 않았습니다.";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "이 메시지를 보내는 중에 Yardlet이 종료되어 전달되지 않았을 수 있습니다. 답이 없으면 다시 보내세요.";
 "Antigravity did not take this message." = "Antigravity가 이 메시지를 받지 않았습니다.";
 "Delivered · Antigravity reads it at its next step" = "전달됨 · Antigravity가 다음 단계에서 읽음";
 "Send now: Antigravity reads it at its next step without stopping" = "지금 보내기: 멈추지 않고 Antigravity가 다음 단계에서 읽습니다";

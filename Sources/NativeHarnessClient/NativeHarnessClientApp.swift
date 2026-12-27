@@ -346,6 +346,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         isShuttingDown = true
+        model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updateToInstall == nil && !sparkleRelaunchIsPending ? .quit : .update)
         Task { @MainActor in
             NativeSurfaceResourceRegistry.shared.stopAll()

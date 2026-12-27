@@ -57,6 +57,7 @@ extension AppModel {
     }
 
     func finishSavesBeforeQuit() {
+        composerDrafts.persistNow()
         StateFileWriter.shared.finish()
         if let preferences = preferences as? WindowsPreferences {
             preferences.writeNow()

@@ -567,6 +567,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         if let explicitNotify = Self.bool(arguments["notify"]), caller.id == run.callerID, caller.id == caller.hostTaskID {
             run.notifiesCaller = explicitNotify
+            sessionTools.noteRunning(run)
         }
         let text = caller.id == run.callerID && quoted.quotes.isEmpty ? message
             : TaskMessage(senderID: caller.senderID, senderName: caller.title, body: message, quotes: quoted.quotes)

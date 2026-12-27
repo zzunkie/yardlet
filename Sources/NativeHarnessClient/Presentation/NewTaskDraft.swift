@@ -180,6 +180,7 @@ final class NewTaskDraft {
         var isStillShown: @MainActor @Sendable () -> Bool = { true }
         var windowID: UUID? = nil
         var sentByPerson = false
+        var keepsFirstMessage = false
         var approvedLimit: PlanLimit? = nil
         var parentTaskID: UUID? = nil
         var takesDraftWorkspace = false

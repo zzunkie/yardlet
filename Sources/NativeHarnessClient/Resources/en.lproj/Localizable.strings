@@ -1730,6 +1730,7 @@
 "%@ key: %@. %@ key: %@." = "%@ key: %@. %@ key: %@.";
 "While a turn runs, %@ sends this way and %@ the other way" = "While a turn runs, %@ sends this way and %@ the other way";
 "Claude Code did not take this message." = "Claude Code did not take this message.";
+"Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered." = "Yardlet closed while this message was being sent, so it may not have arrived. Send it again if it was not answered.";
 "Antigravity did not take this message." = "Antigravity did not take this message.";
 "Delivered · Antigravity reads it at its next step" = "Delivered · Antigravity reads it at its next step";
 "Send now: Antigravity reads it at its next step without stopping" = "Send now: Antigravity reads it at its next step without stopping";
