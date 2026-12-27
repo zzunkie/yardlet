@@ -85,6 +85,10 @@ final class ConnectorAccountList {
         ConnectorSetupParts.show(view, when: !accounts.isEmpty)
     }
 
+    func leave() {
+        for row in rows { row.leave() }
+    }
+
     private enum Mail { case none, shown, missing }
 
     @MainActor
@@ -224,7 +228,10 @@ final class ConnectorAccountList {
             return button
         }
 
+        func leave() { calendarWork?.cancel() }
+
         private func close() {
+            leave()
             entry = nil
             appPassword = nil
             work = nil
@@ -307,11 +314,15 @@ final class ConnectorAccountList {
             let work = ConnectorWork()
             self.work = work
             calendarWork = work
+            let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() }
+            let close = SettingsGroup.button(L10n.string("Close")) { [weak self] in self?.close() }
+            work.onChange = { [weak work] in
+                ConnectorSetupParts.show(cancel, when: work?.isBusy == true)
+                ConnectorSetupParts.show(close, when: work?.isBusy != true)
+            }
             open([
                 SettingsGroup.text(L10n.string("Sign in to Google for Yardlet Calendar"), isTitle: true),
-                ConnectorSetupParts.ending(work.problem, [
-                    work.ring, SettingsGroup.button(L10n.string("Close")) { [weak self] in self?.close() }
-                ])
+                ConnectorSetupParts.ending(work.problem, [work.ring, cancel, close])
             ])
             work.run { [weak self, weak work] in
                 guard let self else { return }

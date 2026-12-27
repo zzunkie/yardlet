@@ -1393,6 +1393,7 @@
 "Reload tools" = "ツールを再読み込み";
 "Disconnect" = "接続解除";
 "Remove" = "削除";
+"This couldn't be saved, so nothing was changed: %@" = "保存できなかったため、何も変更していません: %@";
 "More for %@" = "%@ の詳細オプション";
 "Name" = "名前";
 "MCP server URL" = "MCP サーバー URL";

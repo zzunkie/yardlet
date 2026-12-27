@@ -136,6 +136,7 @@ final class ConnectorAddDialog {
     }
 
     private func leavePage() {
+        page?.leave()
         page = nil
         generation += 1
     }

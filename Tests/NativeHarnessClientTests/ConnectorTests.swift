@@ -83,6 +83,29 @@ final class ConnectorTests: XCTestCase {
         XCTAssertFalse(MCPReplyWatch(id: nil).isAnswered(try answer(202, "application/json"), Data()))
     }
 
+    func testAReplyIsTakenHoweverTheBytesOfTheStreamCome() throws {
+        let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
+        let stream = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                   headerFields: ["Content-Type": "text/event-stream"]))
+        for end in ["\n", "\r\n", "\r"] {
+            let before = ": hello\(end)\(end)event: message\(end)data: {\"id\":2,\"result\":{}}\(end)\(end)"
+            let answer = "event: message\(end)data: {\"id\":3,\(end)data: \"result\":{\"word\":\"\u{AC00}\"}}\(end)\(end)"
+            for after in [": ping\(end)", ": ping\(end)\(end)", "data: {\"id\":4,", "\(end)\(end)"] {
+                let watch = MCPReplyWatch(id: 3)
+                XCTAssertTrue(watch.isAnswered(stream, Data((before + answer + after).utf8)), "\(end.utf8.map(\.self)) \(after)")
+            }
+            let whole = Data((before + answer).utf8)
+            for first in 0..<whole.count {
+                let watch = MCPReplyWatch(id: 3)
+                let isEarly = end == "\r\n" && first == whole.count - 1
+                XCTAssertEqual(watch.isAnswered(stream, whole.prefix(first)), isEarly, "\(first)")
+                XCTAssertEqual(watch.isAnswered(stream, whole), !isEarly, "\(first)")
+            }
+            XCTAssertEqual(try MCPHTTPClient.reply(to: 3, in: whole + Data(": ping\(end)".utf8), contentType: "text/event-stream")["result"]?["word"],
+                           .string("\u{AC00}"))
+        }
+    }
+
     func testCancellingEndsTheFirstRequestOnceNobodyWaitsForIt() async throws {
         let server = SilentConnectorServer()
         let client = MCPHTTPClient(endpoint: try XCTUnwrap(URL(string: "https://tools.example/mcp")), transport: server,

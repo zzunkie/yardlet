@@ -11,6 +11,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
     private let work = ConnectorWork()
     private let calendar = SettingsGroup.button(L10n.string("Sign in to Google for Yardlet Calendar")) {}
     private let calendarWork = ConnectorWork()
+    private let calendarCancel = SettingsGroup.button(L10n.string("Cancel")) {}
     private let calendarLine: StackPanel
     private let accounts: ConnectorAccountList
     private let signIn: Button
@@ -24,7 +25,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
     init(center: ConnectorCenter, service: LocalConnectorService?, openMail: @escaping @MainActor () -> Void) {
         self.center = center
         accounts = ConnectorAccountList(center: center, provider: .google)
-        calendarLine = ConnectorSetupParts.line([calendar, calendarWork.ring])
+        calendarLine = ConnectorSetupParts.line([calendar, calendarWork.ring, calendarCancel])
         sharedServices = service.map { [$0] } ?? Set(LocalConnectorService.googleDefaults)
         signIn = ConversationStyle.prominentButton(L10n.string("Sign in with Google")) {}
         save = SettingsGroup.button(L10n.string("Save")) {}
@@ -81,6 +82,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         calendar.click.addHandler { [weak self] _, _ in
             self?.calendarWork.run { [weak self] in try await self?.center.signInGoogleCalendarUI() }
         }
+        calendarCancel.click.addHandler { [weak self] _, _ in self?.calendarWork.cancel() }
         personal.id.focusWhenShown()
         signIn.click.addHandler { [weak self] _, _ in self?.addAccount() }
         personal.confirm(with: signIn) { [weak self] in self?.addAccount() }
@@ -94,6 +96,11 @@ final class GoogleConnectorPage: ConnectorServicePage {
         }
     }
 
+    func leave() {
+        calendarWork.cancel()
+        accounts.leave()
+    }
+
     func refresh() {
         accounts.refresh()
         let saved = center.googleAppClientID
@@ -102,6 +109,8 @@ final class GoogleConnectorPage: ConnectorServicePage {
         savedID.text = saved ?? ""
         ConnectorSetupParts.show(calendarLine, when: center.googleBuiltInApp != nil)
         calendar.isEnabled = !calendarWork.isBusy
+        if !calendarWork.isBusy, calendarCancel.focusState != .unfocused { _ = try? calendar.focus(.programmatic) }
+        ConnectorSetupParts.show(calendarCancel, when: calendarWork.isBusy)
         save.isEnabled = shared.draft.valid && !work.isBusy
         remove.isEnabled = !work.isBusy
         ConnectorSetupParts.show(remove, when: saved != nil)

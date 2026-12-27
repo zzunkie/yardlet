@@ -1393,6 +1393,7 @@
 "Reload tools" = "重新加载工具";
 "Disconnect" = "断开连接";
 "Remove" = "移除";
+"This couldn't be saved, so nothing was changed: %@" = "无法保存，因此未作任何更改：%@";
 "More for %@" = "更多 %@ 选项";
 "Name" = "名称";
 "MCP server URL" = "MCP 服务器 URL";

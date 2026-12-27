@@ -1448,6 +1448,7 @@
 "Reload tools" = "Reload tools";
 "Disconnect" = "Disconnect";
 "Remove" = "Remove";
+"This couldn't be saved, so nothing was changed: %@" = "This couldn't be saved, so nothing was changed: %@";
 "More for %@" = "More for %@";
 "Name" = "Name";
 "MCP server URL" = "MCP server URL";

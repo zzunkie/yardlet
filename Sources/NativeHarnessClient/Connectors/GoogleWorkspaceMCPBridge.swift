@@ -131,7 +131,7 @@ enum GoogleWorkspaceMCPBridge {
         return id
     }
 
-    static func augmentResult(name: String, result: ToolJSON,
+    static func augmentResult(name: String, result: ToolJSON, transport: (any ConnectorHTTPTransport)? = nil,
                               configuration: URLSessionConfiguration = .ephemeral) async throws -> ToolJSON {
         guard name == "read_slide_page_thumbnail", result["isError"] != .bool(true),
               var object = result.objectValue, let content = object["content"]?.arrayValue else { return result }
@@ -141,7 +141,8 @@ enum GoogleWorkspaceMCPBridge {
                   let address = json["contentUrl"]?.stringValue, let url = URL(string: address),
                   ThumbnailDownload.allows(url) else { continue }
             do {
-                let image = try await thumbnail(url: url, configuration: configuration)
+                let image = if let transport { try await thumbnail(url: url, transport: transport) }
+                    else { try await thumbnail(url: url, configuration: configuration) }
                 guard image.starts(with: pngSignature) else { return result }
                 object["content"] = .array(content + [.object([
                     "type": .string("image"), "mimeType": .string("image/png"),
@@ -154,6 +155,19 @@ enum GoogleWorkspaceMCPBridge {
             }
         }
         return result
+    }
+
+    private static func thumbnail(url: URL, transport: any ConnectorHTTPTransport) async throws -> Data {
+        var url = url
+        for _ in 0..<10 {
+            let (data, response) = try await transport.send(URLRequest(url: url, timeoutInterval: 60), maximumBytes: imageLimit)
+            if (200..<300).contains(response.statusCode) { return data }
+            guard [301, 302, 303, 307, 308].contains(response.statusCode),
+                  let next = response.value(forHTTPHeaderField: "Location").flatMap({ URL(string: $0, relativeTo: url)?.absoluteURL }),
+                  ThumbnailDownload.allows(next) else { break }
+            url = next
+        }
+        throw URLError(.badServerResponse)
     }
 
     private static func thumbnail(url: URL, configuration: URLSessionConfiguration) async throws -> Data {

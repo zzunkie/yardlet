@@ -6,7 +6,60 @@ import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
+private struct Unreachable: ConnectorHTTPTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
+}
+
+private final class WaitingBrowser: OAuthUserAgent, @unchecked Sendable {
+    private let lock = NSLock()
+    private var started: WindowsOAuthLoopback?
+    private var isOpen = false
+
+    var loopback: WindowsOAuthLoopback? { lock.withLock { isOpen ? started : nil } }
+
+    func startLoopback(port: UInt16?, state: String) async throws -> any OAuthLoopbackReceiving {
+        let loopback = try WindowsOAuthLoopback.start(state: state)
+        lock.withLock { started = loopback }
+        return loopback
+    }
+
+    func open(_ url: URL) async -> Bool {
+        lock.withLock { isOpen = true }
+        return true
+    }
+
+    func confirm(_ confirmation: ConnectorSignInConfirmation) async -> Bool { false }
+}
+
 final class WindowsConnectorSignInTests: XCTestCase {
+    @MainActor
+    func testACalendarSignInThatIsCancelledFreesItsPortAndConnectsNothing() async throws {
+        let account = ConnectorRecord(name: "Gmail", slug: "gmail", serverURL: try XCTUnwrap(URL(string: "https://mail.example")),
+                                      localService: .gmail, account: "person@example.test")
+        for signsInAgain in [false, true] {
+            let browser = WaitingBrowser(), credentials = InMemoryConnectorCredentialStore()
+            var environment = ConnectorCenter.Environment(
+                repository: InMemoryConnectorRepository(records: signsInAgain ? [account] : []), credentials: credentials,
+                http: Unreachable(), userAgent: browser, sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1")
+            environment.googleBuiltInApp = .init(clientID: "made-up.apps.googleusercontent.com", clientSecret: "made-up")
+            let center = ConnectorCenter(environment: environment)
+            let signIn = Task { try await center.signInGoogleCalendarUI(account: signsInAgain ? account.id : nil) }
+            for _ in 0..<500 where browser.loopback == nil { try await Task.sleep(for: .milliseconds(20)) }
+            let port = UInt16(try XCTUnwrap(browser.loopback?.redirectURI.port))
+            if signsInAgain { center.cancelConnect(account.id) } else { signIn.cancel() }
+            do {
+                try await signIn.value
+                XCTFail("The sign-in was cancelled")
+            } catch {
+                XCTAssertTrue(error is CancellationError)
+            }
+            try WindowsOAuthLoopback.start(port: port, state: "next").stop()
+            XCTAssertEqual(center.connectors.count, signsInAgain ? 1 : 0)
+            XCTAssertTrue(center.calendarAccounts().isEmpty)
+            XCTAssertNil(try credentials.load(account.id))
+        }
+    }
+
     func testTheCredentialStoreKeepsOneSealedFilePerConnector() throws {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "yardlet-connector-credentials-\(Foundation.UUID().uuidString)", directoryHint: .isDirectory)

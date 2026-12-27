@@ -42,6 +42,7 @@ struct ConnectorRecord: Codable, Equatable, Identifiable, Sendable {
     var googleAgentDisabled: Bool?
     var serverIcons: [MCPServerIcon]?
     var tokenHeader: String?
+    var tokenPrefix: String?
     var program: ConnectorProgram?
     var mailServer: MailServerSettings?
     var approvedSignIn: ApprovedSignIn?
@@ -97,7 +98,7 @@ struct ConnectorRecord: Codable, Equatable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, slug, serverURL, authorization, status, tools, toolsUpdatedAt, presetID, oauthClientID, scope
-        case authorizationParameters, tokenQueryParameter, localService, account, serverIcons, tokenHeader, program, mailServer
+        case authorizationParameters, tokenQueryParameter, localService, account, serverIcons, tokenHeader, tokenPrefix, program, mailServer
         case googleOAuthClientID, googleAgentDisabled, googleMailboxSignIn
         case googleUISignIn = "hasGoogleUISignIn"
         case workspaceToolEndpoints

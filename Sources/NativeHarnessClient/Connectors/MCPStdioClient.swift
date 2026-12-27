@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import YardletAgentTools
 
@@ -29,19 +30,30 @@ enum MCPStdioError: Error, Equatable, LocalizedError {
 }
 
 actor MCPStdioClient {
+    private struct Waiting {
+        let answer: CheckedContinuation<ToolJSON, Error>
+        let method: String
+        let heardBefore: Int
+    }
+
     private let launcher: any MCPStdioLaunching
     private let clientVersion: String
+    private let pingLimit: Duration
     private var channel: (any MCPStdioChannel)?
     private var reader: Task<Void, Never>?
-    private var pending: [Int64: CheckedContinuation<ToolJSON, Error>] = [:]
-    private var initialized = false
+    private var pending: [Int64: Waiting] = [:]
+    private(set) var initialized = false
     private var initialization: Task<Void, Error>?
+    private var initializingCalls: Set<UUID> = []
+    private var heard = 0
+    private var isSilent = false
     private var nextID: Int64 = 1
     private var lastReason = ""
 
-    init(launcher: any MCPStdioLaunching, clientVersion: String) {
+    init(launcher: any MCPStdioLaunching, clientVersion: String, pingLimit: Duration = .seconds(30)) {
         self.launcher = launcher
         self.clientVersion = clientVersion
+        self.pingLimit = pingLimit
     }
 
     func listTools() async throws -> [ToolJSON] {
@@ -67,40 +79,59 @@ actor MCPStdioClient {
     func close() {
         let channel = channel
         stop(MCPStdioError.exited(""))
+        initialization?.cancel()
+        initialization = nil
         channel?.terminate()
     }
 
     private func request(_ method: String, _ params: ToolJSON) async throws -> ToolJSON {
         try await initializeIfNeeded()
+        if isSilent {
+            try await endIfHung()
+            try await initializeIfNeeded()
+        }
         return try await send(method, params)
     }
 
     private func initializeIfNeeded() async throws {
         guard !initialized else { return }
-        let task: Task<Void, Error>
-        if let initialization {
-            task = initialization
-        } else {
-            task = Task {
-                defer { self.initialization = nil }
-                try await self.start()
-            }
-            initialization = task
-        }
-        let (outcome, report) = AsyncThrowingStream.makeStream(of: Void.self)
-        Task {
-            do {
-                try await task.value
-                report.finish()
-            } catch {
-                report.finish(throwing: error)
+        let call = UUID(), task = initialization ?? Task { try await self.start() }
+        initialization = task
+        initializingCalls.insert(call)
+        defer {
+            initializingCalls.remove(call)
+            if initialization == task {
+                if !Task.isCancelled {
+                    initialization = nil
+                } else if initializingCalls.isEmpty {
+                    if initialized { initialization = nil } else { close() }
+                }
             }
         }
-        for try await _ in outcome {}
+        try await task.valueUnlessCancelled()
         try Task.checkCancellation()
     }
 
+    private func endIfHung() async throws {
+        let asked = channel
+        let ping = Task { try await self.send("ping", .object([:])) }
+        let limit = pingLimit
+        let timer = Task {
+            try await Task.sleep(for: limit)
+            ping.cancel()
+        }
+        defer {
+            timer.cancel()
+            ping.cancel()
+        }
+        _ = try? await ping.valueUnlessCancelled()
+        try Task.checkCancellation()
+        guard isSilent, let asked, channel === asked, pending.values.allSatisfy({ $0.method == "ping" }) else { return }
+        close()
+    }
+
     private func start() async throws {
+        try Task.checkCancellation()
         if channel == nil {
             let channel: any MCPStdioChannel
             do {
@@ -111,7 +142,7 @@ actor MCPStdioClient {
             self.channel = channel
             reader = Task { [weak self] in
                 for await line in channel.lines {
-                    await self?.receive(line)
+                    await self?.receive(line, from: channel)
                 }
                 await self?.serverExited(channel)
             }
@@ -125,6 +156,7 @@ actor MCPStdioClient {
                 "version": .string(clientVersion)
             ])
         ]))
+        try Task.checkCancellation()
         try write(.object(["jsonrpc": .string("2.0"), "method": .string("notifications/initialized")]))
         initialized = true
     }
@@ -135,7 +167,7 @@ actor MCPStdioClient {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard !Task.isCancelled else { return continuation.resume(throwing: CancellationError()) }
-                pending[id] = continuation
+                pending[id] = Waiting(answer: continuation, method: method, heardBefore: heard)
                 do {
                     try write(.object([
                         "jsonrpc": .string("2.0"),
@@ -144,7 +176,7 @@ actor MCPStdioClient {
                         "params": params
                     ]))
                 } catch {
-                    pending.removeValue(forKey: id)?.resume(throwing: error)
+                    pending.removeValue(forKey: id)?.answer.resume(throwing: error)
                 }
             }
         } onCancel: {
@@ -153,13 +185,14 @@ actor MCPStdioClient {
     }
 
     private func cancel(_ id: Int64) {
-        guard let continuation = pending.removeValue(forKey: id) else { return }
+        guard let waiting = pending.removeValue(forKey: id) else { return }
+        if waiting.heardBefore == heard { isSilent = true }
         try? write(.object([
             "jsonrpc": .string("2.0"),
             "method": .string("notifications/cancelled"),
             "params": .object(["requestId": .integer(id), "reason": .string("The caller cancelled the request.")])
         ]))
-        continuation.resume(throwing: CancellationError())
+        waiting.answer.resume(throwing: CancellationError())
     }
 
     private func write(_ message: ToolJSON) throws {
@@ -173,8 +206,10 @@ actor MCPStdioClient {
         }
     }
 
-    private func receive(_ line: String) {
-        guard let message = try? JSONDecoder().decode(ToolJSON.self, from: Data(line.utf8)) else { return }
+    private func receive(_ line: String, from sender: any MCPStdioChannel) {
+        guard channel === sender, let message = try? JSONDecoder().decode(ToolJSON.self, from: Data(line.utf8)) else { return }
+        heard += 1
+        isSilent = false
         let id: Int64? = if case .integer(let value) = message["id"] { value } else { nil }
         if let method = message["method"]?.stringValue {
             guard let requestID = message["id"], requestID != .null else { return }
@@ -185,7 +220,7 @@ actor MCPStdioClient {
             try? write(reply)
             return
         }
-        guard let id, let continuation = pending.removeValue(forKey: id) else { return }
+        guard let id, let continuation = pending.removeValue(forKey: id)?.answer else { return }
         if let error = message["error"] {
             let code: Int64 = if case .integer(let value) = error["code"] { value } else { 0 }
             continuation.resume(throwing: MCPStdioError.rpc(code: code, message: error["message"]?.stringValue ?? "Error \(code)"))
@@ -206,9 +241,10 @@ actor MCPStdioClient {
         channel = nil
         reader = nil
         initialized = false
+        isSilent = false
         let waiting = pending
         pending.removeAll()
-        for continuation in waiting.values { continuation.resume(throwing: failure) }
+        for call in waiting.values { call.answer.resume(throwing: failure) }
     }
 
     static func reason(_ text: String) -> String {
@@ -233,6 +269,7 @@ struct ProcessMCPStdioLauncher: MCPStdioLaunching {
 final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
     let lines: AsyncStream<String>
     private let channel: LineDelimitedProcessChannel
+    private let writes = DispatchQueue(label: "Yardlet connector program input")
     private static let errorLimit = 4_096
 
     init(executable: URL, arguments: [String], environment: [String: String]? = nil, directory: URL? = nil) throws {
@@ -254,7 +291,10 @@ final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
     }
 
     func send(_ message: Data) throws {
-        try channel.write(message + Data("\n".utf8))
+        guard channel.isRunning else { throw MCPStdioError.exited("") }
+        writes.async { [channel] in
+            do { try channel.write(message + Data("\n".utf8)) } catch { channel.end(after: .seconds(1)) }
+        }
     }
 
     func errorTail() -> String {

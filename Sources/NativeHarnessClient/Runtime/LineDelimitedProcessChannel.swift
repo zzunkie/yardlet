@@ -77,11 +77,11 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     }
 
     func end(after grace: Duration) {
-        try? input.close()
         let process = process
         Self.endings.asyncAfter(deadline: .now() + grace / .seconds(1)) {
             NativeProcessTree.terminate(process: process)
         }
+        try? input.close()
     }
 
     private static let endings = DispatchQueue(label: "Yardlet process channel endings", attributes: .concurrent)

@@ -64,11 +64,79 @@ extension URLSessionConnectorTransport {
             guard !isAnswered(http, data) else { return (data, http) }
             for try await byte in bytes {
                 data.append(byte)
-                if byte == 0x0A, isAnswered(http, data) { break }
+                if byte == 0x0A || byte == 0x0D, isAnswered(http, data) { break }
             }
             return (data, http)
         } catch {
             throw ProxySignIn.named(error)
+        }
+    }
+}
+#else
+extension URLSessionConnectorTransport {
+    func send(_ request: URLRequest,
+              until isAnswered: @escaping @Sendable (HTTPURLResponse, Data) -> Bool) async throws -> (Data, HTTPURLResponse) {
+        let (results, completion) = AsyncThrowingStream<(Data, HTTPURLResponse), Error>.makeStream()
+        let receiver = StreamedConnectorResponse(isAnswered: isAnswered, redirects: session.delegate as? any URLSessionTaskDelegate,
+                                                 completion: completion)
+        let streamed = URLSession(configuration: session.configuration, delegate: receiver, delegateQueue: nil)
+        defer { streamed.invalidateAndCancel() }
+        streamed.dataTask(with: request).resume()
+        var iterator = results.makeAsyncIterator()
+        let result = try await iterator.next()
+        try Task.checkCancellation()
+        guard let result else { throw URLError(.badServerResponse) }
+        return result
+    }
+}
+
+private final class StreamedConnectorResponse: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let isAnswered: @Sendable (HTTPURLResponse, Data) -> Bool
+    private let redirects: (any URLSessionTaskDelegate)?
+    private let completion: AsyncThrowingStream<(Data, HTTPURLResponse), Error>.Continuation
+    private var response: HTTPURLResponse?
+    private var body = Data()
+
+    init(isAnswered: @escaping @Sendable (HTTPURLResponse, Data) -> Bool, redirects: (any URLSessionTaskDelegate)?,
+         completion: AsyncThrowingStream<(Data, HTTPURLResponse), Error>.Continuation) {
+        self.isAnswered = isAnswered
+        self.redirects = redirects
+        self.completion = completion
+    }
+
+    private func finishIfAnswered() -> Bool {
+        guard let response, isAnswered(response, body) else { return false }
+        completion.yield((body, response))
+        completion.finish()
+        return true
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        self.response = response as? HTTPURLResponse
+        completionHandler(finishIfAnswered() ? .cancel : .allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        body.append(data)
+        if finishIfAnswered() { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard let redirects else { return completionHandler(request) }
+        redirects.urlSession(session, task: task, willPerformHTTPRedirection: response, newRequest: request,
+                             completionHandler: completionHandler)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            completion.finish(throwing: ProxySignIn.named(error))
+        } else if let response = task.response as? HTTPURLResponse {
+            completion.yield((body, response))
+            completion.finish()
+        } else {
+            completion.finish(throwing: URLError(.badServerResponse))
         }
     }
 }
@@ -78,6 +146,7 @@ final class MCPReplyWatch: @unchecked Sendable {
     private let id: Int64?
     private let lock = NSLock()
     private var readBytes = 0
+    private var eventEnds = EventStreamEnds()
 
     init(id: Int64?) {
         self.id = id
@@ -88,11 +157,38 @@ final class MCPReplyWatch: @unchecked Sendable {
         guard (200..<300).contains(response.statusCode), type?.lowercased().contains("text/event-stream") == true else { return false }
         guard let id else { return true }
         return lock.withLock {
-            guard data.count > readBytes, data.suffix(2) == Data("\n\n".utf8) || data.suffix(3) == Data("\n\r\n".utf8) else { return false }
-            let news = Data(data.dropFirst(readBytes))
-            readBytes = data.count
+            let end = eventEnds.last(in: data)
+            guard end > readBytes else { return false }
+            let news = Data(data.prefix(end).dropFirst(readBytes))
+            readBytes = end
             return (try? MCPHTTPClient.reply(to: id, in: news, contentType: type)) != nil
         }
+    }
+}
+
+struct EventStreamEnds {
+    private var seen = 0
+    private var end = 0
+    private var isLineEmpty = true
+    private var isAfterReturn = false
+
+    mutating func last(in data: Data) -> Int {
+        for byte in data.dropFirst(seen) {
+            seen += 1
+            switch byte {
+            case 0x0A where isAfterReturn:
+                if end == seen - 1 { end = seen }
+                isAfterReturn = false
+            case 0x0A, 0x0D:
+                if isLineEmpty { end = seen }
+                isLineEmpty = true
+                isAfterReturn = byte == 0x0D
+            default:
+                isLineEmpty = false
+                isAfterReturn = false
+            }
+        }
+        return end
     }
 }
 
@@ -359,7 +455,7 @@ actor MCPHTTPClient {
     }
 
     static func eventStreamMessages(_ data: Data) -> [ToolJSON] {
-        let text = String(decoding: data, as: UTF8.self)
+        let text = String(decoding: data, as: UTF8.self).unicodeScalars
         var messages: [ToolJSON] = []
         var lines: [String] = []
         func flush() {
@@ -367,7 +463,8 @@ actor MCPHTTPClient {
             guard !lines.isEmpty, let message = try? JSONDecoder().decode(ToolJSON.self, from: Data(lines.joined(separator: "\n").utf8)) else { return }
             messages.append(contentsOf: message.arrayValue ?? [message])
         }
-        for line in text.linesAtLineFeeds.map(\.withoutTrailingReturn) {
+        let returns = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.last == "\r" ? $0.dropLast() : $0 }
+        for line in returns.flatMap({ $0.split(separator: "\r", omittingEmptySubsequences: false) }).map(String.init) {
             if line.isEmpty {
                 flush()
             } else if line.hasPrefix("data:") {

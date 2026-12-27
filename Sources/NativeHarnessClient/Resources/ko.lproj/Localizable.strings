@@ -1393,6 +1393,7 @@
 "Reload tools" = "도구 목록 다시 읽기";
 "Disconnect" = "연결 해제";
 "Remove" = "제거";
+"This couldn't be saved, so nothing was changed: %@" = "저장하지 못해 아무것도 바꾸지 않았습니다: %@";
 "More for %@" = "%@ 더 보기";
 "Name" = "이름";
 "MCP server URL" = "MCP 서버 URL";
