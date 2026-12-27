@@ -7,7 +7,8 @@ extension Terminal {
         var row = buffer.totalLinesTrimmed
         while let line = getScrollInvariantLine(row: row) {
             let continues = getScrollInvariantLine(row: row + 1)?.isWrapped == true
-            text += line.translateToString(trimRight: !continues, skipNullCellsFollowingWide: true)
+            text += line.translateToString(trimRight: !continues, skipNullCellsFollowingWide: true,
+                                           characterProvider: getCharacter(for:))
             if !continues { text += "\n" }
             row += 1
         }
@@ -21,7 +22,8 @@ extension Terminal {
         var row = first
         while row < endRow, let line = getScrollInvariantLine(row: row) {
             let continues = getScrollInvariantLine(row: row + 1)?.isWrapped == true
-            current += line.translateToString(trimRight: !continues, skipNullCellsFollowingWide: true)
+            current += line.translateToString(trimRight: !continues, skipNullCellsFollowingWide: true,
+                                              characterProvider: getCharacter(for:))
             if !continues {
                 lines.append(Self.droppingTrailingWhitespace(current.replacingOccurrences(of: "\u{0}", with: " ")))
                 current = ""

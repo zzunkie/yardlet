@@ -1031,6 +1031,9 @@
 "%@ attaches a terminal selection to your message." = "터미널에서 고른 부분을 메시지에 붙이는 단축키: %@";
 "Attach Selection to Message" = "선택 영역을 메시지에 붙이기";
 "Paste" = "붙여 넣기";
+"Paste %lld lines?" = "%lld줄을 붙여 넣을까요?";
+"Each line runs as soon as it is pasted." = "붙여 넣으면 각 줄이 바로 실행됩니다.";
+"Control characters in the pasted text were left out." = "붙여 넣은 텍스트에서 제어 문자를 뺐습니다.";
 "Terminal (%@):" = "터미널(%@):";
 "Rename terminal" = "터미널 이름 변경";
 "Close terminal?" = "터미널을 닫을까요?";

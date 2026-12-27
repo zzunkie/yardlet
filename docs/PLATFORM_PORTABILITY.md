@@ -565,9 +565,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   SwiftTerm has no view for Windows, so `WinUI/TerminalGridView.swift` draws each row's text at the columns the parser
   gives it, in the Mac's colors (`TerminalPalette`), and a text box with no look of its own takes the typing, so an
   input method composes there. While the terminal has the keyboard, Ctrl with a letter and the function keys go to the
-  shell instead of the window, except Ctrl+J or the key chosen in its place. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
-  something is selected, Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message
-  (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›
+  shell instead of the window, except Ctrl+J or the key chosen in its place; any other key that is no shortcut of the
+  window goes to the shell as xterm sends it. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
+  something is selected. A program that asked for bracketed paste gets every paste in its marks; for any other, several
+  lines are asked about first, because each would run at once, and control characters are left out of every paste
+  (`Platform/Windows/TerminalPaste.swift`). A program that asked for the mouse gets every button and the wheel, unless
+  Shift is held or the view is scrolled back. ConPTY places text by row and column, so Clear sends Ctrl+L to PowerShell
+  at its prompt and otherwise empties only the rows above the cursor, which stays where the program has it.
+  Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›
   "Share the terminal with agents" is on. A code block offers Run in terminal as on the Mac
   (`TerminalCodeBlockCommand`), one marked as PowerShell too, and so does a command an agent ran. What is written for
   PowerShell goes in as it is; anything else goes through Git Bash unless PowerShell certainly reads it the same way,

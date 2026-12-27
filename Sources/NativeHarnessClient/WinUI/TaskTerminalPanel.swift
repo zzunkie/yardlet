@@ -346,6 +346,11 @@ final class TaskTerminalPanel {
         grid.windowHandle = { [weak self] in self?.windowHandle() ?? 0 }
         grid.canOpenLink = { session.leads(to: $0) }
         grid.openLink = { session.open($0) { _ = WindowsBrowser.openLink($0) } }
+        grid.confirmPaste = { [weak self] paste, action in
+            self?.ask(L10n.format("Paste %lld lines?", Int64(paste.lineCount)),
+                      L10n.string("Each line runs as soon as it is pasted.") + "\n\n" + paste.beginning,
+                      confirm: L10n.string("Paste"), isDefault: true, action)
+        }
         if attachSelection != nil {
             grid.attachSelection = { [weak self] selection in
                 guard let self else { return }

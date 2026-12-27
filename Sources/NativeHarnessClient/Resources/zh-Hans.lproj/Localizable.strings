@@ -1031,6 +1031,9 @@
 "%@ attaches a terminal selection to your message." = "按 %@ 可将终端所选内容附加到消息中。";
 "Attach Selection to Message" = "将所选内容附加到消息";
 "Paste" = "粘贴";
+"Paste %lld lines?" = "要粘贴 %lld 行吗？";
+"Each line runs as soon as it is pasted." = "粘贴后，每一行都会立即运行。";
+"Control characters in the pasted text were left out." = "已去掉粘贴文本中的控制字符。";
 "Terminal (%@):" = "终端（%@）：";
 "Rename terminal" = "重命名终端";
 "Close terminal?" = "关闭终端？";

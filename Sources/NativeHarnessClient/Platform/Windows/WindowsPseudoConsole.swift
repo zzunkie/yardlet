@@ -11,6 +11,11 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     private static let consoleAttribute: DWORD_PTR = 0x0002_0016
     private static let endedByYardlet: UINT = 0xC000_013A
 
+    static var isScreenReaderOn: Bool {
+        var isOn = WindowsBool(false)
+        return SystemParametersInfoW(UINT(SPI_GETSCREENREADER), 0, &isOn, 0) && isOn.boolValue
+    }
+
     let processID: Int32
     private let input: HANDLE
     private let output: HANDLE

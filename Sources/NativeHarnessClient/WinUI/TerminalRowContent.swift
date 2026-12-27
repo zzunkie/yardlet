@@ -74,7 +74,7 @@ struct TerminalRowContent: Equatable {
                 : isBlank || Self.isSteady(shown) ? .narrow : .single
             let text = isBlank ? String(repeating: " ", count: width) : String(shown)
             if kind != .single, segments.last?.kind == kind, blanks == 0 || kind == .narrow, end + blanks == column {
-                if blanks > 0 { append(String(repeating: " ", count: blanks), style: style) }
+                if blanks > 0 { append(String(repeating: " ", count: blanks), style: style.drawsBlanks ? Style() : style) }
                 append(text, style: style)
             } else {
                 segments.append(Segment(column: column, kind: kind, pieces: [Piece(text: text, style: style)]))

@@ -34,9 +34,10 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var viewers = TerminalViewerSizes()
     @ObservationIgnored private var displays: [ObjectIdentifier: Display] = [:]
     @ObservationIgnored private var isRemoteOrigin = false
-    @ObservationIgnored private(set) var takesKeyRecords = false
+    @ObservationIgnored private var keyRecords = KeyRecordRequests()
     @ObservationIgnored private var hostSize: TerminalGrid?
     @ObservationIgnored private var isPointing = false
+    @ObservationIgnored private var releasedButton = 0
     @ObservationIgnored private var taskID: UUID?
     @ObservationIgnored private var console: WindowsPseudoConsole?
     @ObservationIgnored private var output: TerminalOutputBuffer?
@@ -51,12 +52,12 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var startWaits: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private let isQuick: (URL) -> Bool
 
-    private static let keyRecordRequest = Array("\u{1B}[?9001h".utf8)
     private static let firstPromptLimit = Duration.seconds(45)
 
     struct Display {
         let changed: @MainActor () -> Void
         let copy: @MainActor (String) -> Void
+        var ring: @MainActor () -> Void = {}
     }
 
     init(workspaceURL: URL, launch: ShellLaunchEnvironment = .userLoginShell(), taskID: UUID? = nil,
@@ -94,7 +95,10 @@ final class NativeTerminalSession: NativeSurfaceResource {
     var screenRepaint: Data? {
         guard started else { return nil }
         return TerminalRepaint.bytes(of: screen.terminal, cursorHidden: screen.isCursorHidden)
+            + Data("\u{1B}[?9001\(takesKeyRecords ? "h" : "l")".utf8)
     }
+
+    var takesKeyRecords: Bool { keyRecords.isOn }
 
     var statusText: String {
         if let hostStatus { return hostStatus }
@@ -173,7 +177,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         startFailure = nil
         lastOutputAt = nil
         commandSentAt = nil
-        takesKeyRecords = false
+        keyRecords = KeyRecordRequests()
         hostSize = nil
         screen = WindowsTerminalScreen(size: size)
         screen.onAnswer = { [weak self] in self?.answer($0) }
@@ -256,7 +260,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
         if let hosting { hosting.send(bytes[...]) } else { console?.write(bytes) }
     }
 
-    private func answer(_ bytes: ArraySlice<UInt8>) {
+    private func answer(_ answer: ArraySlice<UInt8>) {
+        let bytes = TerminalMouse.released(releasedButton, in: answer)
         if let hosting {
             if isPointing, isRunning { hosting.send(bytes) }
         } else {
@@ -264,10 +269,12 @@ final class NativeTerminalSession: NativeSurfaceResource {
         }
     }
 
-    func point(takesOver: Bool = true, _ report: (Terminal) -> Void) {
+    func point(takesOver: Bool = true, releasing button: Int = 0, _ report: (Terminal) -> Void) {
         if takesOver { use(.panel) }
         isPointing = true
+        releasedButton = button
         report(screen.terminal)
+        releasedButton = 0
         isPointing = false
     }
 
@@ -275,9 +282,24 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     func send(_ text: String) { send(Array(text.utf8)) }
 
+    func tell(_ words: String) { actionError = words }
+
     func type(_ bytes: [UInt8]) {
         use(.panel)
         send(bytes)
+    }
+
+    func clear() {
+        let terminal = screen.terminal, row = terminal.getCursorLocation().y
+        defer { terminal.clearScrollback() }
+        guard !terminal.isCurrentBufferAlternate else { return }
+        guard hosting == nil || takesKeyRecords else {
+            if row > 0 { terminal.feed(text: "\u{1B}[\(row)S\u{1B}[\(row)A") }
+            return
+        }
+        let clearsItself = hosting != nil || Self.isPowerShell(launch.executable) && !WindowsPseudoConsole.isScreenReaderOn
+        if isAtPrompt, clearsItself { return type([0x0C]) }
+        screen.clearAboveCursor()
     }
 
     func resize(columns: Int, rows: Int) { request(.panel, columns: columns, rows: rows) }
@@ -351,8 +373,11 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     static func typed(_ command: String, in shell: String?) -> String? {
         guard command.unicodeScalars.contains(where: PowerShellText.isKey) else { return command }
-        let name = shell.map { ExecutableLookup.current.programName(of: $0).lowercased() }
-        return name == "pwsh" || name == "powershell" ? "Invoke-Expression " + PowerShellText.typed(command) : nil
+        return shell.map(isPowerShell) == true ? "Invoke-Expression " + PowerShellText.typed(command) : nil
+    }
+
+    private static func isPowerShell(_ program: String) -> Bool {
+        ["pwsh", "powershell"].contains(ExecutableLookup.current.programName(of: program).lowercased())
     }
 
     static func pasted(_ text: String, bracketed: Bool) -> String {
@@ -415,9 +440,10 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     private func feed(_ bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }
-        if lastOutputAt == nil, hosting == nil { takesKeyRecords = bytes.firstRange(of: Self.keyRecordRequest) != nil }
+        keyRecords.follow(bytes)
         lastOutputAt = .now
         screen.terminal.feed(byteArray: bytes)
+        if screen.takeBell() { displays.values.first?.ring() }
         onOutput?(bytes[...])
         screenChanged()
     }

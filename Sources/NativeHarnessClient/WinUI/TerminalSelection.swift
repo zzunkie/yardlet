@@ -42,18 +42,19 @@ struct TerminalSelection: Equatable {
         return start < end ? start..<end : nil
     }
 
-    func text(line: (Int) -> BufferLine?) -> String {
+    func text(in terminal: Terminal) -> String {
         guard !isEmpty else { return "" }
         var text = ""
         for row in range.lowerBound.row...range.upperBound.row {
-            guard let content = line(row) else { continue }
+            guard let content = terminal.getScrollInvariantLine(row: row) else { continue }
             let isLast = row == range.upperBound.row
-            let continues = !isLast && line(row + 1)?.isWrapped == true
+            let continues = !isLast && terminal.getScrollInvariantLine(row: row + 1)?.isWrapped == true
             let start = row == range.lowerBound.row ? range.lowerBound.column : 0
             let end = isLast ? min(range.upperBound.column, content.count) : content.count
             if start < end {
                 text += content.translateToString(trimRight: !continues, startCol: start, endCol: end,
-                                                  skipNullCellsFollowingWide: true)
+                                                  skipNullCellsFollowingWide: true,
+                                                  characterProvider: terminal.getCharacter(for:))
                     .replacingOccurrences(of: "\0", with: " ")
             }
             if !continues, !isLast { text += "\r\n" }
@@ -70,8 +71,19 @@ struct TerminalSelection: Equatable {
         return TerminalSelection(Place(row: place.row, column: start)..<Place(row: place.row, column: end), by: .word)
     }
 
-    static func line(_ row: Int, width: Int) -> TerminalSelection {
-        TerminalSelection(Place(row: row, column: 0)..<Place(row: row, column: width), by: .line)
+    static func line(_ row: Int, width: Int, line: (Int) -> BufferLine?) -> TerminalSelection {
+        var first = row, last = row
+        while line(first)?.isWrapped == true, line(first - 1) != nil { first -= 1 }
+        while line(last + 1)?.isWrapped == true { last += 1 }
+        return TerminalSelection(Place(row: first, column: 0)..<Place(row: last, column: width), by: .line)
+    }
+
+    static func edge(at column: Double, in line: BufferLine?, width: Int) -> Int {
+        let cell = min(max(Int(column.rounded(.down)), 0), max(width - 1, 0))
+        guard let line, cell < line.count else { return min(max(Int(column.rounded()), 0), width) }
+        let start = isTrailing(line, cell) ? cell - 1 : cell
+        let count = max(1, Int(line[start].width))
+        return column - Double(start) < Double(count) / 2 ? start : min(start + count, width)
     }
 
     static func scrollStep(y: Double, height: Double, cell: Double, page: Int) -> Int {

@@ -1031,6 +1031,9 @@
 "%@ attaches a terminal selection to your message." = "%@ でターミナルの選択範囲をメッセージに添付できます。";
 "Attach Selection to Message" = "選択範囲をメッセージに添付";
 "Paste" = "ペースト";
+"Paste %lld lines?" = "%lld行をペーストしますか？";
+"Each line runs as soon as it is pasted." = "ペーストすると、各行がすぐに実行されます。";
+"Control characters in the pasted text were left out." = "ペーストしたテキストの制御文字は取り除かれました。";
 "Terminal (%@):" = "ターミナル (%@):";
 "Rename terminal" = "ターミナルの名前を変更";
 "Close terminal?" = "ターミナルを閉じますか？";
