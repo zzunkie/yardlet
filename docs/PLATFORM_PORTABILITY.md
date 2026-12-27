@@ -865,8 +865,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`RemoteHostModel.railComposerOptions`) and Compact, files and pictures sent up as the host takes them
   (`RemoteAttachments`), the host's queue with the actions it offers for each message (`RemoteQueuedRow`), queue or
   steer and Stop while a turn runs, and a slash command the host runs from elsewhere when typed; each task's words are
-  kept in the host's cache folder (`RemoteComposerDrafts`). A handoff's card offers no Show Tab, which opens the
-  Mac's browser panel (`ConversationPresentation.withoutShowTab`). The client is the
+  kept in the host's cache folder (`RemoteComposerDrafts`). A handoff's card offers Show Tab, which shows the
+  tab in the side panel (`RemoteBrowserPane`). The client is the
   engine's `RemoteHostDirectory` and `RemoteHostModel`; `Platform/Windows/WindowsRemoteClientKeys.swift` keeps each
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. A host is found on the
   network with Windows' own DNS-SD (`Platform/Windows/WindowsHostDiscovery.swift`), and reached there, at the direct

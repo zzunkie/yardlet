@@ -288,7 +288,7 @@ final class RemoteTaskPane {
         }
         timeline.notices = shown.limit
         timeline.problem = task?.notices?.error ?? error
-        timeline.show(presentation.withoutShowTab(), conversationID: taskID,
+        timeline.show(presentation, conversationID: taskID,
                       isLoading: !conversation.isLoaded)
         showNotices(task?.notices, harness: conversation.harness)
         refusal.text = error ?? ""

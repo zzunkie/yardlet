@@ -552,25 +552,4 @@ extension ConversationPresentation {
         presentation.pendingRequestIDs.remove(id)
         return presentation
     }
-
-    func withoutShowTab() -> ConversationPresentation {
-        var presentation = self
-        var left = pendingRequestIDs.count
-        for index in turns.indices.reversed() {
-            guard left > 0 else { break }
-            left -= turns[index].requests.count
-            for request in turns[index].requests.indices
-                where turns[index].requests[request].responses.contains(where: \.showsTab) {
-                presentation.turns[index].requests[request].responses.removeAll(where: \.showsTab)
-            }
-        }
-        return presentation
-    }
-}
-
-private extension ConversationRequestResponse {
-    var showsTab: Bool {
-        if case let .providerAction(action) = route { return action.id.hasPrefix(RemoteTurnProjection.Route.showTab) }
-        return false
-    }
 }
