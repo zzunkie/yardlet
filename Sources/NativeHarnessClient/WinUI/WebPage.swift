@@ -528,6 +528,7 @@ extension WebPage {
                 tell(.loadEnd(tab: tab, url: navigationAddress, status: 401))
             } else {
                 let error = WebPageRules.loadError(args.webErrorStatus, httpStatus: status)
+                QAEventLog.shared.write("web page: \(error.name), status \(args.webErrorStatus.rawValue)")
                 tell(.loadError(tab: tab, url: navigationAddress, code: error.code, message: error.name))
             }
             showDocument(keepingSignIns: waitsForSignIn)

@@ -216,6 +216,18 @@ final class WindowsSettingsTests: XCTestCase {
         XCTAssertTrue(store.isInAutomaticAssignment(choice))
     }
 
+    func testHiddenKeysAreExplainedInTheWordsOfTheOtherComputer() {
+        let mac = "Always on in a build that is not team-signed."
+        func note(_ values: [String: String], _ isAllowed: Bool?) -> String {
+            RemoteHostSettings.keyHidingNote(.init(values: values, credentialHidingAllowedBuild: isAllowed))
+        }
+        XCTAssertEqual(note([:], false), HostWords.keyHidingFixed)
+        XCTAssertEqual(note([YardletSetting.keepWorkingWithLidClosed.id: YardletSetting.off], false), L10n.string(mac))
+        XCTAssertEqual(note([YardletSetting.simulator.id: YardletSetting.on], false), L10n.string(mac), "a Mac without a lid")
+        XCTAssertEqual(note([:], nil), L10n.string(mac))
+        XCTAssertEqual(RemoteHostSettings.keyHidingNote(nil), L10n.string(mac))
+    }
+
     func testTheListOfPagesStandsAboveThePageOnlyWhereItIsNarrow() {
         XCTAssertNil(SettingsPageFrame.listHeight(width: 479, height: 640))
         XCTAssertNil(SettingsPageFrame.listHeight(width: 0, height: 0), "the page has no size yet")

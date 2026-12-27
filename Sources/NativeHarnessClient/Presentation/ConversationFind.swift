@@ -299,7 +299,7 @@ final class ConversationFindModel {
         let count = Int64(result.matches.count)
         return result.isCapped
             ? L10n.format("%lld / %lld+ results", active, count)
-            : L10n.format("%lld / %lld results", active, count)
+            : L10n.format(count == 1 ? "%lld / %lld result" : "%lld / %lld results", active, count)
     }
 
     func open(selection: String? = nil, returnFocus: (@MainActor () -> Bool)? = nil) {

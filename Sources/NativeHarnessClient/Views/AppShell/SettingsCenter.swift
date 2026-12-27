@@ -720,6 +720,7 @@ struct SettingsCenterView: View {
                     setting: setting,
                     hidesCredentials: remoteHost.hostSettingValue(setting) == YardletSetting.on,
                     isAllowedBuild: isAllowedBuild,
+                    fixedNote: RemoteHostSettings.keyHidingNote(remoteHost.hostSettings),
                     onToggle: { hides in
                         requestRemoteSettingChange(setting, to: hides ? YardletSetting.on : YardletSetting.off)
                     }
@@ -1182,12 +1183,13 @@ private struct CredentialHidingContentRow: View {
     let setting: YardletSetting
     let hidesCredentials: Bool
     let isAllowedBuild: Bool
+    var fixedNote = HostWords.keyHidingFixed
     var refusal: String?
     let onToggle: (Bool) -> Void
 
     var body: some View {
         SettingsRow(title: setting.title, detail: setting.detail,
-                    notes: isAllowedBuild ? [refusal].compactMap(\.self) : [L10n.string("Always on in a build that is not team-signed.")],
+                    notes: isAllowedBuild ? [refusal].compactMap(\.self) : [fixedNote],
                     anchor: setting.id) {
             Toggle(setting.title, isOn: Binding(get: { hidesCredentials }, set: { onToggle($0) }))
                 .labelsHidden()

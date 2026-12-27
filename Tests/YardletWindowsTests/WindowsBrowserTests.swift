@@ -147,7 +147,28 @@ final class WindowsBrowserTests: XCTestCase {
                            + "\nERR_CERT_DATE_INVALID (-201)\n\(address)")
         XCTAssertEqual(WebPageRules.errorText("ERR_CERT_INVALID", code: -207, url: address),
                        L10n.string("A secure connection to the server couldn't be made.") + "\nERR_CERT_INVALID (-207)\n\(address)")
-        XCTAssertEqual(WebPageRules.errorText("ERR_TIMED_OUT", code: -118, url: address), "ERR_TIMED_OUT (-118)\n\(address)")
+        XCTAssertEqual(WebPageRules.errorText("ERR_FAILED", code: -2, url: address),
+                       L10n.string("Check the address and whether its server is running.") + "\nERR_FAILED (-2)\n\(address)")
+    }
+
+    func testAPageThatCannotLoadSaysWhyAboveTheCode() {
+        func words(_ status: CoreWebView2WebErrorStatus, httpStatus: Int = 0) -> [String] {
+            let error = WebPageRules.loadError(status, httpStatus: httpStatus)
+            return WebPageRules.errorText(error.name, code: error.code, url: "https://a.test/").components(separatedBy: "\n")
+        }
+        let reasons: [(CoreWebView2WebErrorStatus, String, String)] = [
+            (.disconnected, "This PC isn't connected to the internet.", "ERR_INTERNET_DISCONNECTED (-106)"),
+            (.hostNameNotResolved, "The server couldn't be found. Check the address and your internet connection.",
+             "ERR_NAME_NOT_RESOLVED (-105)"),
+            (.cannotConnect, "Couldn't connect to the server.", "ERR_CONNECTION_FAILED (-104)"),
+            (.connectionReset, "The connection to the server was lost.", "ERR_CONNECTION_RESET (-101)"),
+            (.timeout, "The server took too long to answer.", "ERR_TIMED_OUT (-118)"),
+            (.redirectFailed, "This page sends the browser from one address to the next without end.", "ERR_TOO_MANY_REDIRECTS (-310)"),
+        ]
+        for (status, reason, code) in reasons {
+            XCTAssertEqual(words(status), [L10n.string(reason), code, "https://a.test/"])
+        }
+        XCTAssertEqual(words(.unknown, httpStatus: 502).first, L10n.string("The server answered with an error and sent no page."))
     }
 
     func testTheHeadSaysHowThePageIsDoing() {

@@ -23,11 +23,10 @@ struct LocalizedText: Codable, Equatable, Sendable {
     func resolved(_ lookup: (String) -> String?) -> String? {
         if isVerbatim { return key }
         guard let format = lookup(key) else { return nil }
-        let values = args.map { $0.resolved(lookup) }
-        guard !values.contains(where: { $0 == nil }) else { return nil }
-        guard Self.placeholderCount(format) == values.count else { return nil }
+        let values = args.compactMap { $0.resolved(lookup) as NSString? }
+        guard values.count == args.count, Self.placeholderCount(format) == values.count else { return nil }
         if values.isEmpty { return format.replacingOccurrences(of: "%%", with: "%") }
-        return String(format: format, arguments: values.compactMap { $0 as NSString? })
+        return String(format: KoreanParticles.fitted(format, values), arguments: values)
     }
 
     static func placeholderCount(_ format: String) -> Int {

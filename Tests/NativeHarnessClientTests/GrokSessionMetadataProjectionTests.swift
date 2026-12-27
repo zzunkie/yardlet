@@ -43,7 +43,7 @@ final class GrokSessionMetadataProjectionTests: XCTestCase {
         ])
         XCTAssertEqual(
             snapshot.detachedCapabilityState?.selectors.map { $0.choices.first?.name },
-            ["Grok 4.6 Build", "High Effort"]
+            ["Grok 4.6 Build", L10n.string("High")]
         )
     }
 

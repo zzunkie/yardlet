@@ -14,14 +14,17 @@ final class CalendarWindowState {
     private(set) var today: Date
     @ObservationIgnored let daysViewer = UUID()
     @ObservationIgnored let upcomingViewer = UUID()
-    @ObservationIgnored let calendar: Calendar
+    @ObservationIgnored private let setCalendar: Calendar?
     @ObservationIgnored private let now: () -> Date
 
     static let upcomingDays = 7
 
-    init(calendar: Calendar = .autoupdatingCurrent, now: @escaping () -> Date = { Date() }) {
-        self.calendar = calendar
+    var calendar: Calendar { setCalendar ?? .autoupdatingCurrent }
+
+    init(calendar setCalendar: Calendar? = nil, now: @escaping () -> Date = { Date() }) {
+        self.setCalendar = setCalendar
         self.now = now
+        let calendar = setCalendar ?? .autoupdatingCurrent
         anchor = calendar.startOfDay(for: now())
         today = calendar.startOfDay(for: now())
     }

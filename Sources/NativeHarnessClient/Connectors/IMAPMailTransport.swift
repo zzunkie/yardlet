@@ -300,14 +300,14 @@ actor IMAPMailSession {
         let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[]", maximumResponseBytes: Self.wholeMessageLimit + 65536)
         guard let raw = fetched.first?.sections[""] else { throw Self.gone }
         guard raw.count <= Self.wholeMessageLimit else {
-            throw MailFailure(kind: .unavailable, message: "The message exceeds the size reported by the server.")
+            throw MailFailure(kind: .unavailable, message: L10n.string("The message exceeds the size reported by the server."))
         }
         return MIMEMessage.parse(raw)
     }
 
     func attachment(_ attachmentID: String, in messageID: String) async throws -> (data: Data, filename: String, mimeType: String) {
         let ref = try IMAPMessageRef.parse(messageID)
-        let missing = MailFailure(kind: .unavailable, message: "No attachment with that ID on this message.")
+        let missing = MailFailure(kind: .unavailable, message: L10n.string("No attachment with that ID on this message."))
         return try await run { client in
             let head = try await self.messageHead(client, ref)
             if (head.size ?? 0) <= Self.wholeMessageLimit {
@@ -321,7 +321,7 @@ actor IMAPMailSession {
             guard let file = Self.files(head.bodyStructure).first(where: { $0.section == attachmentID }),
                   let size = file.size else { throw missing }
             let limit = MailAttachmentDownload.maximumBytes
-            let tooLarge = MailFailure(kind: .unavailable, message: "Attachment exceeds the download size limit.")
+            let tooLarge = MailFailure(kind: .unavailable, message: L10n.string("Attachment exceeds the download size limit."))
             let wireLimit = Self.attachmentWireLimit(encoding: file.encoding, decodedLimit: limit)
             guard size <= wireLimit else { throw tooLarge }
             let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[\(file.section)]",

@@ -176,7 +176,7 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         let settings = spoken(page(ConnectorSettingsView(center: saved), size: settingsSize, appearance: .light,
                                    defaults: store), size: settingsSize)
         expect(["Google Calendar · person@example.test", "Google Drive · developer@company.test",
-                L10n.format("%lld tools", Int64(saved.connectors[0].tools.count)), L10n.string("Set up in one go")], in: settings, "settings")
+                L10n.counted(saved.connectors[0].tools.count, "%lld tool", "%lld tools"), L10n.string("Set up in one go")], in: settings, "settings")
     }
 
     func testSettingsSuggestServicesUsedInClaudeAIAndCodexApps() async throws {
@@ -224,7 +224,7 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         }
         let sheet = spoken(ConnectorAddSheet(center: center, start: .directory, showsOwnApps: true, onClose: {})
             .defaultAppStorage(store), size: sheetSize)
-        expect([L10n.string("Google · Gmail, Calendar, Drive"), L10n.format("%lld Google accounts", Int64(1)), "Slack",
+        expect([L10n.string("Google · Gmail, Calendar, Drive"), L10n.format("%lld Google account", Int64(1)), "Slack",
                 L10n.string("A Slack app made from Yardlet's manifest"), L10n.string("Set up…")], in: sheet, "own apps")
         XCTAssertFalse(sheet.contains { $0.hasPrefix("Google Calendar") || $0.hasPrefix("Google Drive") },
                        "One Google row, not one per Google service")

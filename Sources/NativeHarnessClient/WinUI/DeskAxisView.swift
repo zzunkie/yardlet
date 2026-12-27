@@ -56,7 +56,7 @@ final class DeskAxisView {
         makeBlocks(axis?.blocks ?? [])
         guard let axis else { return reset() }
         makeHours(axis.layout.hours)
-        try? AutomationProperties.setName(scroller, L10n.format("Time axis now %@", DeskDay.time(axis.now)))
+        try? AutomationProperties.setName(scroller, L10n.format("Time axis now %@", DeskDay.spoken(axis.now)))
         place()
     }
 

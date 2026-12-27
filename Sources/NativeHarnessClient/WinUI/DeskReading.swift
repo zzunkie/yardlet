@@ -100,14 +100,15 @@ struct DeskReading {
             switch item {
             case let .run(run):
                 return .run(RunRow(id: run.id, schedule: run.schedule.id, name: run.schedule.name,
-                                   time: DeskDay.time(run.at), note: run.kind.note, isPast: run.kind != .upcoming,
-                                   failed: run.kind == .failed))
+                                   time: DeskDay.time(run.at), spokenTime: DeskDay.spoken(run.at), note: run.kind.note,
+                                   isPast: run.kind != .upcoming, failed: run.kind == .failed))
             case let .event(event):
                 guard let calendar else { return nil }
                 let isPast = event.end <= now, start = max(event.start, DeskProjection.today(of: now).start)
+                let allDay = event.isAllDay ? L10n.string("All day") : nil
                 return .event(EventRow(
-                    event: event, title: CalendarText.title(event),
-                    time: event.isAllDay ? L10n.string("All day") : DeskDay.time(start), color: calendar.color(of: event),
+                    event: event, title: CalendarText.title(event), time: allDay ?? DeskDay.time(start),
+                    spokenTime: allDay ?? DeskDay.spoken(start), color: calendar.color(of: event),
                     note: event.awaitsAnswer && !isPast && isNarrow ? L10n.string("Not replied") : event.deskNote(now: now),
                     isPast: isPast))
             }
@@ -127,17 +128,17 @@ struct DeskReading {
                 let title = CalendarText.title(event)
                 return .init(item: item, choice: .event(event), state: .init(
                     kind: .event, title: title, time: event.awaitsAnswer ? L10n.string("Not replied") : nil,
-                    name: title + ", " + DeskDay.time(event.start), color: calendar.color(of: event),
+                    name: title + ", " + DeskDay.spoken(event.start), color: calendar.color(of: event),
                     awaitsAnswer: event.awaitsAnswer, isPast: isPast, isDark: calendar.isDark))
             case let .line(.run(run)):
                 return .init(item: item, choice: .schedule(run.schedule.id), state: .init(
                     kind: .run, title: run.schedule.name,
-                    name: [run.schedule.name, DeskDay.time(run.at), run.kind.note].joined(separator: ", "), color: calendar.accent,
+                    name: [run.schedule.name, DeskDay.spoken(run.at), run.kind.note].joined(separator: ", "), color: calendar.accent,
                     ink: run.kind == .failed ? .failed : isPast ? .quiet : .plain, isDark: calendar.isDark))
             case let .ran(start, _, count):
                 let title = L10n.format("%lld of today's runs already ran", count)
                 return .init(item: item, choice: .ran, state: .init(
-                    kind: .run, title: title, name: title + ", " + DeskDay.time(start), color: calendar.accent,
+                    kind: .run, title: title, name: title + ", " + DeskDay.spoken(start), color: calendar.accent,
                     isDark: calendar.isDark))
             }
         }
@@ -273,6 +274,7 @@ struct DeskReading {
         var schedule: UUID
         var name: String
         var time: String
+        var spokenTime: String
         var note: String
         var isPast: Bool
         var failed: Bool
@@ -282,6 +284,7 @@ struct DeskReading {
         var event: CalendarEvent
         var title: String
         var time: String
+        var spokenTime: String
         var color: ThemeRGB
         var note: String
         var isPast: Bool

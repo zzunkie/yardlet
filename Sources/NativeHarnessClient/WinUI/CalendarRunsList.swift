@@ -5,12 +5,12 @@ import WinUI
 @MainActor
 final class CalendarRunsList {
     enum Row: Equatable {
-        case past(count: Int, isShown: Bool)
-        case run(CalendarScheduleSlot, time: String, isPast: Bool)
+        case past(count: Int, isShown: Bool, scale: WindowsTextScale)
+        case run(CalendarScheduleSlot, time: String, isPast: Bool, scale: WindowsTextScale)
     }
 
     let view = Border()
-    private let calendar: Calendar
+    private let calendar: @MainActor () -> Calendar
     private let openSchedule: (@MainActor (UUID) -> Void)?
     private let count = SidebarStyle.label("")
     private lazy var rows = KeyedRows<Row>(spacing: 0) { [unowned self] in self.make($0.row) }
@@ -18,7 +18,7 @@ final class CalendarRunsList {
     private var day: Date?
     private var showsPast = false
 
-    init(calendar: Calendar, openSchedule: (@MainActor (UUID) -> Void)?) {
+    init(calendar: @escaping @MainActor () -> Calendar, openSchedule: (@MainActor (UUID) -> Void)?) {
         self.calendar = calendar
         self.openSchedule = openSchedule
         view.width = CalendarParts.sideWidth
@@ -50,18 +50,20 @@ final class CalendarRunsList {
         self.day = day
         self.slots = slots
         count.text = "\(slots.count)"
+        let scale = TextScale.shared.value
         rows.show(CalendarRunLine.lines(slots, showsPast: showsPast, now: now).map { line in
             switch line {
-            case let .past(count): .init(id: line.id, row: .past(count: count, isShown: showsPast))
+            case let .past(count): .init(id: line.id, row: .past(count: count, isShown: showsPast, scale: scale))
             case let .run(slot, isPast):
-                .init(id: line.id, row: .run(slot, time: CalendarText.time(slot.at, calendar: calendar), isPast: isPast))
+                .init(id: line.id, row: .run(slot, time: CalendarText.time(slot.at, calendar: calendar()), isPast: isPast,
+                                             scale: scale))
             }
         })
     }
 
     private func make(_ row: Row) -> FrameworkElement {
         switch row {
-        case let .past(count, isShown):
+        case let .past(count, isShown, _):
             let title = isShown ? L10n.string("Show less") : L10n.format("%lld past runs", count)
             return button(title, status: L10n.string(isShown ? "Shown" : "Hidden"),
                           line("", CalendarParts.Glyph.past, title, isPast: true)) { [weak self] in
@@ -69,7 +71,7 @@ final class CalendarRunsList {
                 self.showsPast.toggle()
                 self.show(self.slots, on: day, now: Date())
             }
-        case let .run(slot, time, isPast):
+        case let .run(slot, time, isPast, _):
             let content = line(time, slot.isRecurring ? CalendarParts.Glyph.recurring : CalendarParts.Glyph.clock, slot.name,
                                isPast: isPast)
             try? ToolTipService.setToolTip(content, slot.name)
@@ -96,7 +98,7 @@ final class CalendarRunsList {
         let row = Grid()
         SidebarStyle.least(28, of: row)
         row.columnSpacing = 6
-        SidebarStyle.columns(row, [SidebarStyle.pixels(62), SidebarStyle.pixels(15), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.words(62, size: 11.5), SidebarStyle.pixels(15), SidebarStyle.star])
         let parts: [FrameworkElement] = [
             SidebarStyle.label(time, size: 11.5, color: isPast ? WindowsTheme.tertiaryText : WindowsTheme.secondaryText),
             SidebarStyle.glyph(glyph, size: 11, color: WindowsTheme.secondaryText),

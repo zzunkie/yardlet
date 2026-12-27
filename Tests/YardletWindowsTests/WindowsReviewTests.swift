@@ -47,6 +47,21 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertNil(GitLeftLock.words(in: "fatal: Unable to create 'C:/a/new.txt': Permission denied"))
     }
 
+    func testCommonGitFailuresAreSaidInTheAppsLanguage() {
+        func words(_ message: String) -> String? { GitDiffServiceError.commandFailed(code: 128, message: message).errorDescription }
+        XCTAssertEqual(words("fatal: not a git repository (or any of the parent directories): .git"),
+                       L10n.string("This folder isn't in a Git repository."))
+        XCTAssertEqual(words("fatal: write error: No space left on device"), L10n.string("There isn't enough space on the disk."))
+        XCTAssertEqual(words("error: path '글.txt' is unmerged"),
+                       L10n.format("“%@” still has conflicts from a merge or rebase. Resolve them, then try again.", "글.txt"))
+        let refused = "error: unable to unlink old '글.txt': Permission denied"
+        XCTAssertEqual(words(refused),
+                       L10n.format("Git may not read or change a file here, or another program has it open: %@", refused))
+        let sshKey = "git@host.test: Permission denied (publickey)."
+        XCTAssertEqual(words(sshKey), L10n.format("Git failed (%d): %@", 128, sshKey))
+        XCTAssertEqual(words("fatal: bad object"), L10n.format("Git failed (%d): %@", 128, "fatal: bad object"))
+    }
+
     func testStagingAndUnstagingWhatWasReviewed() async throws {
         try write("하나\n2\n셋\n", to: "글 하나.txt")
         try write("새 글\n", to: "새 파일.txt")

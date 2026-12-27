@@ -7,29 +7,32 @@ enum WindowsLocale {
         let locale: Locale
         let calendar: Calendar
 
-        init(_ identifier: String) {
+        init(_ identifier: String, firstWeekday: Int?) {
             locale = Locale(identifier: identifier)
             var calendar = Calendar(identifier: .gregorian)
             calendar.locale = locale
             calendar.timeZone = .autoupdatingCurrent
+            if let firstWeekday { calendar.firstWeekday = firstWeekday }
             self.calendar = calendar
         }
     }
 
-    private static let region = Mutex(Region(systemIdentifier()))
+    private static let region = Mutex(Region(systemIdentifier(), firstWeekday: systemFirstWeekday()))
 
     static var current: Locale { region.withLock { $0.locale } }
 
     static var calendar: Calendar { region.withLock { $0.calendar } }
 
     static func adoptIfChanged() -> String? {
-        use(systemIdentifier()) ? "region: now \(current.identifier)" : nil
+        use(systemIdentifier(), firstWeekday: systemFirstWeekday()) ? "region: now \(current.identifier)" : nil
     }
 
-    static func use(_ identifier: String) -> Bool {
+    static func use(_ identifier: String, firstWeekday: Int? = nil) -> Bool {
         let isNew = region.withLock { region in
-            guard region.locale.identifier != Locale(identifier: identifier).identifier else { return false }
-            region = Region(identifier)
+            let next = Region(identifier, firstWeekday: firstWeekday)
+            guard region.locale.identifier != next.locale.identifier
+                    || region.calendar.firstWeekday != next.calendar.firstWeekday else { return false }
+            region = next
             return true
         }
         if isNew { NotificationCenter.default.post(name: NSLocale.currentLocaleDidChangeNotification, object: nil) }
@@ -63,9 +66,17 @@ enum WindowsLocale {
         identifier(computer: computerIdentifier(), shown: L10n.shownLocalization, shortTime: shortTime())
     }
 
-    private static func shortTime() -> String {
+    private static func shortTime() -> String { setting(LCTYPE(LOCALE_SSHORTTIME)) }
+
+    static func firstWeekday(_ setting: String) -> Int? {
+        Int(setting).flatMap { (0...6).contains($0) ? ($0 + 1) % 7 + 1 : nil }
+    }
+
+    private static func systemFirstWeekday() -> Int? { firstWeekday(setting(LCTYPE(LOCALE_IFIRSTDAYOFWEEK))) }
+
+    private static func setting(_ type: LCTYPE) -> String {
         var buffer = [WCHAR](repeating: 0, count: 80)
-        let count = GetLocaleInfoEx(nil, LCTYPE(LOCALE_SSHORTTIME), &buffer, Int32(buffer.count))
+        let count = GetLocaleInfoEx(nil, type, &buffer, Int32(buffer.count))
         return count > 1 ? String(decoding: buffer.prefix(Int(count) - 1), as: UTF16.self) : ""
     }
 

@@ -26,8 +26,9 @@ struct QuitConfirmation: Equatable {
             quitButton = L10n.string("Quit and stop active work")
         }
         if enabledSchedules > 0 {
-            message += "\n\n" + L10n.format("%lld scheduled tasks do not run while Yardlet is closed.",
-                                             Int64(enabledSchedules))
+            message += "\n\n" + L10n.counted(
+                enabledSchedules, "%lld scheduled task does not run while Yardlet is closed.",
+                "%lld scheduled tasks do not run while Yardlet is closed.")
         }
     }
 }

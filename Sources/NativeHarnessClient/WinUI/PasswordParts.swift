@@ -216,7 +216,8 @@ final class PasswordLiveCode {
             self.copiedAt = nil
             mark(ConversationStyle.Glyph.copy)
         }
-        try? AutomationProperties.setName(view, L10n.format("Code %@, %lld seconds left", code, Int64(remaining)))
+        try? AutomationProperties.setName(view, remaining == 1
+            ? L10n.format("Code %@, %lld second left", code, Int64(1)) : L10n.format("Code %@, %lld seconds left", code, Int64(remaining)))
     }
 
     private func copy() {

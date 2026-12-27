@@ -10,12 +10,13 @@ enum SMTPFailure: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case let .refused(code, text): "The mail server refused the message (\(code)): \(text)"
-        case let .signInRefused(code, text): "The mail server did not accept the name and password (\(code)): \(text)"
-        case let .missingCapability(name): "The mail server does not offer \(name)."
-        case let .invalidAddress(address): "“\(address)” is not an address a message can be sent to."
-        case .noRecipients: "The message has no recipients."
-        case let .unexpected(text): "The mail server sent a reply that could not be read: \(text)"
+        case let .refused(code, text): L10n.format("The mail server refused the message (%@): %@", String(code), text)
+        case let .signInRefused(code, text):
+            L10n.format("The mail server did not accept the name and password: %@", "\(code) \(text)")
+        case let .missingCapability(name): L10n.format("The mail server does not offer %@.", name)
+        case let .invalidAddress(address): L10n.format("“%@” is not an address a message can be sent to.", address)
+        case .noRecipients: L10n.string("The message has no recipients.")
+        case let .unexpected(text): L10n.format("The mail server sent a reply that could not be read: %@", text)
         }
     }
 }
@@ -122,7 +123,7 @@ struct SMTPClient: Sendable {
 
     private func authenticate(_ connection: SMTPConnection, mechanisms: Set<String>) async throws {
         guard connection.isTLS else {
-            throw SMTPFailure.unexpected("The connection is not encrypted, so the client did not sign in.")
+            throw SMTPFailure.unexpected(L10n.string("The connection is not encrypted, so the client did not sign in."))
         }
         if mechanisms.contains("PLAIN") {
             var reply = try await connection.reply(to: "AUTH PLAIN \(plainResponse)")

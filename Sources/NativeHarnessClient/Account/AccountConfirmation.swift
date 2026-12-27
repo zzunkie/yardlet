@@ -19,15 +19,17 @@ struct AccountConfirmation: Equatable {
             return AccountConfirmation(
                 title: L10n.format("Remove %@ from the List?", name),
                 message: tasks == 0 ? L10n.string("The login and its folder stay.")
-                    : L10n.format("The login and its folder stay. The %lld tasks on this account go on in that folder as before.",
-                                  Int64(tasks)),
+                    : L10n.counted(
+                        tasks, "The login and its folder stay. The %lld task on this account goes on in that folder as before.",
+                        "The login and its folder stay. The %lld tasks on this account go on in that folder as before."),
                 action: L10n.string("Remove from List"))
         case .signOutAndDelete:
             let title = L10n.format("Sign Out of %@ and Delete It?", name)
             guard tasks == 0 else {
-                return AccountConfirmation(title: title, message: L10n.format(
-                    "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays.",
-                    Int64(tasks)), action: L10n.string("Remove from List"))
+                return AccountConfirmation(title: title, message: L10n.counted(
+                    tasks,
+                    "%lld task on this account uses its folder, so deleting it would stop it. Remove the account from the list instead; the folder stays.",
+                    "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays."), action: L10n.string("Remove from List"))
             }
             return AccountConfirmation(
                 title: title,

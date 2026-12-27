@@ -52,6 +52,20 @@ final class WindowsLocaleTests: XCTestCase {
         XCTAssertEqual(WindowsLocale.calendar.locale, WindowsLocale.current)
     }
 
+    @MainActor
+    func testTheWeekStartsOnWindowsDayAndTheCalendarFollows() {
+        XCTAssertEqual(["0", "5", "6", "7", ""].map(WindowsLocale.firstWeekday), [2, 7, 1, nil, nil])
+        let before = (WindowsLocale.current.identifier, WindowsLocale.calendar.firstWeekday)
+        defer { _ = WindowsLocale.use(before.0, firstWeekday: before.1) }
+        _ = WindowsLocale.use("en-US", firstWeekday: 1)
+        let window = CalendarWindowState(now: { [date] in date })
+        XCTAssertEqual(window.days.first.map { window.calendar.component(.weekday, from: $0) }, 1)
+        XCTAssertTrue(WindowsLocale.use("en-US", firstWeekday: 2))
+        XCTAssertFalse(WindowsLocale.use("en-US", firstWeekday: 2))
+        XCTAssertEqual(window.days.first.map { window.calendar.component(.weekday, from: $0) }, 2)
+        XCTAssertEqual(ScheduleWeekday.ordered(ScheduleWeekday.everyDay).first, .monday)
+    }
+
     func testTheAppWritesDatesInThatLanguage() {
         let locale = WindowsLocale.current
         XCTAssertEqual(WindowsLocale.calendar.locale, locale)

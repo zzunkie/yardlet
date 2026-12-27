@@ -77,7 +77,7 @@ enum HostWords {
     }
 
     static func backedUp(_ count: Int) -> String {
-        L10n.format("Backed up %lld items. Passkeys stay on this PC.", Int64(count))
+        L10n.counted(count, "Backed up %lld item. Passkeys stay on this PC.", "Backed up %lld items. Passkeys stay on this PC.")
     }
 #else
     static let kind = "Mac"
@@ -151,7 +151,7 @@ enum HostWords {
     }
 
     static func backedUp(_ count: Int) -> String {
-        L10n.format("Backed up %lld items. Passkeys stay on this Mac.", Int64(count))
+        L10n.counted(count, "Backed up %lld item. Passkeys stay on this Mac.", "Backed up %lld items. Passkeys stay on this Mac.")
     }
 #endif
 }

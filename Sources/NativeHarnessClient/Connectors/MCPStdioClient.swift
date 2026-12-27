@@ -21,10 +21,10 @@ enum MCPStdioError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .cannotStart(let reason): "The server could not start: \(reason)"
-        case .exited(let reason): reason.isEmpty ? "The server stopped." : reason
+        case .cannotStart(let reason): L10n.format("The server could not start: %@", reason)
+        case .exited(let reason): reason.isEmpty ? L10n.string("The server stopped.") : reason
         case .rpc(_, let message): message
-        case .invalidResponse: "The server's answer could not be read."
+        case .invalidResponse: L10n.string("The server's answer couldn't be read.")
         }
     }
 }

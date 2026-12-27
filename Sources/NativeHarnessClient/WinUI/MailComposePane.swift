@@ -115,6 +115,14 @@ final class MailComposePane {
         listen()
         follow()
         typing.keep = { [weak self] in self?.takeTyped() }
+        TextScale.shared.follow(self) { [weak self] in self?.fitNames() }
+    }
+
+    private func fitNames() {
+        for index in entries.indices {
+            let row = index == 2 ? bccRow : form.children.getAt(UInt32(index)) as? Grid
+            row?.columnDefinitions.getAt(0)?.width = SidebarStyle.words(72, size: 12.5)
+        }
     }
 
     func stop() {
@@ -160,7 +168,7 @@ final class MailComposePane {
             let row = index == 2 ? bccRow : Grid()
             row.columnSpacing = 8
             row.minHeight = 34
-            SidebarStyle.columns(row, [SidebarStyle.pixels(72), SidebarStyle.star, SidebarStyle.auto])
+            SidebarStyle.columns(row, [SidebarStyle.words(72, size: 12.5), SidebarStyle.star, SidebarStyle.auto])
             let label = ComposerParts.label(L10n.string(Self.fields[index].name), size: 12.5, weight: 400)
             try? AutomationProperties.setAccessibilityView(label, .raw)
             row.children.append(label)

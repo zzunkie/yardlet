@@ -153,10 +153,6 @@ final class WebPageHost: BrowserHostConnection {
         eventHandler?(.terminated(reason: reason))
     }
 
-    private static func words(_ error: any Swift.Error) -> String {
-        (error as? WindowsFoundation.Error).map { "\($0)" } ?? error.localizedDescription
-    }
-
     static func environment(in folder: URL) async throws -> CoreWebView2Environment {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let options = CoreWebView2EnvironmentOptions()
@@ -172,7 +168,7 @@ final class WebPageHost: BrowserHostConnection {
         do {
             environment = try await Self.environment(in: folder)
         } catch {
-            environmentFailure = Self.words(error)
+            environmentFailure = error.localizedDescription
         }
         guard !hasEnded else { return }
         let waiting = opening
@@ -218,7 +214,7 @@ final class WebPageHost: BrowserHostConnection {
             }
         } catch {
             guard pages[page.tab] === page else { return false }
-            let message = environmentFailure ?? Self.words(error)
+            let message = environmentFailure ?? error.localizedDescription
             remove(page.tab)
             received(.failed(message: message, tab: page.tab))
             return false

@@ -52,14 +52,9 @@ struct GrokSessionMetadataSnapshot: Equatable, Sendable {
     }
 
     private static func reasoningEffortDisplayName(_ value: String) -> String {
-        switch value.lowercased() {
-        case "minimal": "Minimal Effort"
-        case "low": "Low Effort"
-        case "medium": "Medium Effort"
-        case "high": "High Effort"
-        case "xhigh", "extra-high", "extra_high": "Extra High Effort"
-        default: value
-        }
+        let level = value.lowercased(), known = ["extra-high", "extra_high"].contains(level) ? "xhigh" : level
+        let name = CodexReasoningLabel.name(known)
+        return name == known ? value : name
     }
 }
 

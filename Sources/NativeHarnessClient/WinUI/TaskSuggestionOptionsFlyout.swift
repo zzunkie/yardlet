@@ -146,13 +146,13 @@ final class TaskSuggestionOptionsFlyout {
         let line = Grid()
         line.columnSpacing = 12
         line.minHeight = 28
-        SidebarStyle.columns(line, [SidebarStyle.pixels(92), SidebarStyle.star])
-        let label = ConversationStyle.text(name, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false,
-                                           wraps: false)
+        let names = min(100 * TextScale.shared.value.ratio(ConversationStyle.calloutSize), 160).rounded(.up)
+        SidebarStyle.columns(line, [SidebarStyle.pixels(names), SidebarStyle.star])
+        let label = ConversationStyle.text(name, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
         label.verticalAlignment = .center
         line.children.append(label)
         let control = ComposerParts.control(title: value, glyph: glyph, chevron: menu != nil, tint: tint,
-                                            name: L10n.format("%@: %@", name, value)) { $0.title.maxWidth = 218 }
+                                            name: L10n.format("%@: %@", name, value)) { $0.title.maxWidth = 310 - names }
         if let logo { (control.content as? StackPanel)?.children.insertAt(0, logo) }
         control.horizontalAlignment = .left
         control.isEnabled = isEnabled && menu != nil

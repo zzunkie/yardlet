@@ -62,8 +62,11 @@ enum WindowsErrorWords {
 
     private static func of(_ code: DWORD, language: DWORD) -> String? {
         var text = [WCHAR](repeating: 0, count: 512)
-        let flags = DWORD(FORMAT_MESSAGE_FROM_SYSTEM) | DWORD(FORMAT_MESSAGE_IGNORE_INSERTS) | DWORD(FORMAT_MESSAGE_MAX_WIDTH_MASK)
-        let count = FormatMessageW(flags, nil, code, language, &text, DWORD(text.count), nil)
+        let isWinHTTP = (12_000..<13_000).contains(code)
+        let library = isWinHTTP ? "winhttp.dll".withCString(encodedAs: UTF16.self) { GetModuleHandleW($0) } : nil
+        let flags = DWORD(FORMAT_MESSAGE_IGNORE_INSERTS) | DWORD(FORMAT_MESSAGE_MAX_WIDTH_MASK)
+            | DWORD(library == nil ? FORMAT_MESSAGE_FROM_SYSTEM : FORMAT_MESSAGE_FROM_HMODULE)
+        let count = FormatMessageW(flags, library, code, language, &text, DWORD(text.count), nil)
         let words = String(decoding: text.prefix(Int(count)), as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return words.isEmpty || words.contains("%1") ? nil : words
     }

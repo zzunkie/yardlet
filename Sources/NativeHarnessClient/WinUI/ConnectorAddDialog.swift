@@ -346,7 +346,7 @@ final class ConnectorAddDialog {
         if ConnectorSetupGuide.matchesZoom(query: query) {
             let added = center.zoomConnectors.count
             rows.append(setUpRow(L10n.string("Zoom · Meetings, Team Chat, Docs"),
-                                 summary: added > 0 ? L10n.format("%lld products added", Int64(added))
+                                 summary: added > 0 ? L10n.counted(added, "%lld product added", "%lld products added")
                                      : L10n.string("A Zoom app of your own · reads only"),
                                  preset: ConnectorPreset.preset(id: "zoom-meetings")))
         }

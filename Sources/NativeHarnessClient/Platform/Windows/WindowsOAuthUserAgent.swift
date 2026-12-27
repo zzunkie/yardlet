@@ -40,7 +40,10 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         var code: Int32
         var advice: String?
 
-        var errorDescription: String? { advice ?? "\(call) failed with Winsock error \(code)" }
+        var errorDescription: String? {
+            advice ?? L10n.format("Yardlet couldn't get ready for the browser's sign-in: %@",
+                                  WindowsErrorWords.sentence(DWORD(bitPattern: code)))
+        }
     }
 
     private static let held = Mutex<Set<UInt16>>([])

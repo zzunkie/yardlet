@@ -140,7 +140,8 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
         case 12044, 12157, 12175: .secureConnectionFailed
         default: .unknown
         }
-        return URLError(kind, userInfo: [NSLocalizedDescriptionKey: "WinHTTP error \(code)"])
+        let words = WindowsErrorWords.of(code).map { "\($0) (\(code))" } ?? "WinHTTP \(code)"
+        return URLError(kind, userInfo: [NSLocalizedDescriptionKey: words])
     }
 }
 

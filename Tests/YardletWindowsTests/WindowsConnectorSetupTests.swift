@@ -267,7 +267,7 @@ final class WindowsConnectorSetupTests: XCTestCase {
 
         let waiting = try record(.gmail, account: "dana@example.com", status: .signInRequired)
         let gmail = try tile("gmail", in: center([waiting], googleClient: app))
-        XCTAssertEqual(gmail.status, L10n.format("%lld Google accounts", Int64(1)))
+        XCTAssertEqual(gmail.status, L10n.format("%lld Google account", Int64(1)))
         XCTAssertFalse(gmail.isDone)
         let connected = try record(.gmail, account: "dana@example.com", status: .connected)
         let done = try tile("gmail", in: center([connected], googleClient: app))

@@ -124,6 +124,7 @@ enum SidebarStyle {
     static let auto = GridLength(value: 0, gridUnitType: .auto)
     static let star = GridLength(value: 1, gridUnitType: .star)
     static func pixels(_ value: Double) -> GridLength { GridLength(value: value, gridUnitType: .pixel) }
+    static func words(_ value: Double, size: Double) -> GridLength { pixels((value * TextScale.shared.value.ratio(size)).rounded(.up)) }
 }
 
 @MainActor

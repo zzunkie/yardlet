@@ -13,13 +13,15 @@ enum AppUpdateOutcome: Equatable, Sendable {
         }
     }
 
+    static let missingInformation = "no update information"
+
     static func words(for reason: String) -> String {
         let text = reason.lowercased()
-        if text.contains("os error 112)") { return L10n.string("There isn't enough space on the disk.") }
-        if text.contains("expected value at line") || text.contains("eof while parsing") {
+        if reason == missingInformation || text.contains("expected value at line") || text.contains("eof while parsing") {
             return L10n.string("The server's answer couldn't be read.")
         }
-        return ConnectionWords.of(reason)
+        let code = text.firstMatch(of: /\(os error (\d+)\)/).flatMap { UInt32($0.1) }
+        return ConnectionWords.of(reason) ?? code.map { WindowsErrorWords.sentence($0) }
             ?? reason.replacingOccurrences(of: #"https?://[^\s)]+"#, with: "…", options: .regularExpression)
     }
 }

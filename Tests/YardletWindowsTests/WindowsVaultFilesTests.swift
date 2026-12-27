@@ -165,7 +165,7 @@ final class WindowsVaultFilesTests: XCTestCase {
                        L10n.format("Exported %lld sign-ins. %lld could not be read and were left out.", Int64(4), Int64(1)))
         XCTAssertFalse(VaultFileResult.exported(.init(count: 4, unreadable: 0)).offersTrash)
         let restored = VaultFileResult.restored(.init(count: 2, walletCount: 1, passkeys: ["Example · example.com"]))
-        XCTAssertTrue(restored.title.contains(L10n.format("%lld addresses and cards were added.", Int64(1))))
+        XCTAssertTrue(restored.title.contains(L10n.format("%lld address or card was added.", Int64(1))))
         XCTAssertEqual(restored.detail?.hasSuffix("\nExample · example.com"), true)
         XCTAssertFalse(restored.offersTrash)
         let setup = OneTimeCodeSetup(secret: OneTimeCodeSecret(key: Self.codeKey), issuer: "Example", account: "ada")

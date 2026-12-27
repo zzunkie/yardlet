@@ -1888,7 +1888,9 @@ final class ConnectorCenter: ConnectorToolProviding {
         case ProgramFailure.missingRuntime(let advice): advice
         case ProgramFailure.missingSpec: L10n.string("Yardlet no longer has what this program starts with. Remove it and add it again.")
         case ConnectorOAuthError.timedOut: L10n.string("The program didn't answer within 3 minutes.")
-        case let failure as MCPStdioError: L10n.format("The program stopped: %@", failure.localizedDescription)
+        case let MCPStdioError.rpc(_, message): L10n.format("The program answered with an error: %@", message)
+        case let MCPStdioError.exited(reason) where !reason.isEmpty: L10n.format("The program stopped: %@", reason)
+        case let failure as MCPStdioError: failure.localizedDescription
         default: message(for: error, connector: record)
         }
     }

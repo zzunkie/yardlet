@@ -45,7 +45,7 @@ final class QuitAndUpdateWaitTests: XCTestCase {
             XCTAssertEqual(L10n.string(key, languageCode: "en"), key)
         }
         XCTAssertEqual(L10n.string("Waiting to Update", languageCode: "ko"), "업데이트 대기 중")
-        XCTAssertEqual(L10n.string("Restart When Tasks Finish", languageCode: "ko"), "작업이 끝나면 재시작")
+        XCTAssertEqual(L10n.string("Restart When Tasks Finish", languageCode: "ko"), "작업이 끝나면 다시 시작")
         XCTAssertTrue(L10n.string("These continue where they left off when Yardlet opens again:\n%@", languageCode: "ko")
             .contains("Yardlet을 다시 열면"))
     }

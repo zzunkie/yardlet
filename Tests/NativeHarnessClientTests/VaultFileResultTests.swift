@@ -8,7 +8,7 @@ final class VaultFileResultTests: XCTestCase {
         XCTAssertFalse(VaultFileResult.imported(0, from: file).offersTrash)
         XCTAssertFalse(VaultFileResult.exported(.init(count: 2, unreadable: 0)).offersTrash)
         let restored = VaultFileResult.restored(.init(count: 1, walletCount: 0, passkeys: ["Example · example.com"]))
-        XCTAssertEqual(restored.title, L10n.format("Imported %lld items from the backup.", Int64(1)))
+        XCTAssertEqual(restored.title, L10n.format("Imported %lld item from the backup.", Int64(1)))
         XCTAssertEqual(restored.detail, HostWords.passkeysStayed + "\nExample · example.com")
     }
 }

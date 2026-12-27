@@ -79,7 +79,7 @@ final class CodexTurnProgressProjectionTests: XCTestCase {
         XCTAssertEqual(Projection.finishedTitle(status: .interrupted, duration: .minutes(3)),
                        L10n.format("You stopped after %lld minutes", Int64(3)))
         XCTAssertEqual(Projection.finishedTitle(status: .interrupted, duration: .hours(1)),
-                       L10n.format("You stopped after %lld hours", Int64(1)))
+                       L10n.format("You stopped after %lld hour", Int64(1)))
         XCTAssertEqual(Projection.finishedTitle(status: .interrupted, duration: nil), L10n.string("Stopped"))
         XCTAssertEqual(Projection.finishedTitle(status: .failed, duration: nil), L10n.string("Failed"))
         XCTAssertEqual(

@@ -33,6 +33,8 @@ final class WindowsConnectionWordsTests: XCTestCase {
                        L10n.string("The server's answer couldn't be read."))
         XCTAssertEqual(AppUpdateOutcome.words(for: "There is not enough space on the disk. (os error 112)"),
                        L10n.string("There isn't enough space on the disk."))
+        XCTAssertEqual(AppUpdateOutcome.words(for: "IO error: Access is denied. (os error 5)"), WindowsErrorWords.sentence(5))
+        XCTAssertEqual(AppUpdateOutcome.words(for: AppUpdateOutcome.missingInformation), L10n.string("The server's answer couldn't be read."))
         XCTAssertEqual(AppUpdateOutcome.words(for: "bad reply from https://example.test/a?token=1 (x)"), "bad reply from … (x)")
     }
 
@@ -57,6 +59,16 @@ final class WindowsConnectionWordsTests: XCTestCase {
         } catch {
             XCTAssertEqual((error as? URLError)?.code, .cannotFindHost)
         }
+    }
+
+    func testMailAndProgramErrorsHaveOurSentenceBeforeTheServersWords() {
+        XCTAssertEqual(IMAPFailure.refused("[OVERQUOTA] Full").errorDescription,
+                       L10n.format("The mail server refused the request: %@", "[OVERQUOTA] Full"))
+        XCTAssertEqual(SMTPFailure.refused(code: 552, text: "Too big").errorDescription,
+                       L10n.format("The mail server refused the message (%@): %@", "552", "Too big"))
+        XCTAssertEqual(MCPStdioError.cannotStart("x").errorDescription, L10n.format("The server could not start: %@", "x"))
+        XCTAssertEqual(MCPStdioError.exited("").errorDescription, L10n.string("The server stopped."))
+        XCTAssertEqual(MCPStdioError.exited("npm ERR! 404").errorDescription, "npm ERR! 404")
     }
 
     func testABrokenProxySettingNamesWindowsSettings() {

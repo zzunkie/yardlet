@@ -270,9 +270,18 @@ enum L10n {
         return ("en-US", "en-US,en")
     }
 
-    static func format(_ key: String, _ arguments: CVarArg...) -> String {
-        String(
-            format: string(key),
+    private static let showsKorean = shownLocalization?.lowercased().hasPrefix("ko") ?? false
+
+    static func format(_ key: String, _ arguments: CVarArg...) -> String { filled(key, arguments) }
+
+    static func counted(_ count: Int, _ one: String, _ many: String, _ arguments: CVarArg...) -> String {
+        filled(count == 1 ? one : many, [Int64(count)] + arguments)
+    }
+
+    private static func filled(_ key: String, _ arguments: [CVarArg]) -> String {
+        let words = string(key)
+        return String(
+            format: showsKorean ? KoreanParticles.fitted(words, arguments) : words,
             locale: Locale.current,
             arguments: arguments
         )

@@ -486,9 +486,10 @@ enum AccountDialogs {
         let content = StackPanel()
         content.spacing = 12
         content.children.append(words(tasks.archived == 0
-            ? L10n.format("%lld tasks use this account. The login and its folder stay.", Int64(tasks.total))
-            : L10n.format("%lld tasks use this account, %lld of them archived. The login and its folder stay.",
-                          Int64(tasks.total), Int64(tasks.archived))))
+            ? L10n.counted(tasks.total, "%lld task uses this account. The login and its folder stay.",
+                           "%lld tasks use this account. The login and its folder stay.")
+            : L10n.counted(tasks.total, "%lld archived task uses this account. The login and its folder stay.",
+                           "%lld tasks use this account, %lld of them archived. The login and its folder stay.", Int64(tasks.archived))))
         let copies = TaskAccountSwitch.copiesConversations(connection.harness)
         let moves = choice(L10n.string(copies ? "Move tasks to another account"
                                 : "Move tasks to an account that shares their history"),

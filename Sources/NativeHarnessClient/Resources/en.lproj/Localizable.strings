@@ -129,6 +129,7 @@
 "Open task actions" = "Open task actions";
 "Project %@" = "Project %@";
 "%lld tasks · %lld active" = "%lld tasks · %lld active";
+"%lld task · %lld active" = "%lld task · %lld active";
 "Project options" = "Project options";
 "Task options" = "Task options";
 "Show project details" = "Show project details";
@@ -249,6 +250,11 @@
 "No base branch" = "No base branch";
 "On the base branch" = "On the base branch";
 "Git failed (%d): %@" = "Git failed (%d): %@";
+"“%@” still has conflicts from a merge or rebase. Resolve them, then try again." = "“%@” still has conflicts from a merge or rebase. Resolve them, then try again.";
+"A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@";
+"This folder isn't in a Git repository." = "This folder isn't in a Git repository.";
+"Git may not read or change a file here, or another program has it open: %@" = "Git may not read or change a file here, or another program has it open: %@";
+"A Git hook of this repository stopped this: %@" = "A Git hook of this repository stopped this: %@";
 "Not installed" = "Not installed";
 "Pi JSONL RPC" = "Pi JSONL RPC";
 "Pi RPC agent is not running" = "Pi RPC agent is not running";
@@ -455,11 +461,17 @@
 "1 step" = "1 step";
 "%lld steps" = "%lld steps";
 "Worked for %lld seconds" = "Worked for %lld seconds";
+"Worked for %lld second" = "Worked for %lld second";
 "Worked for %lld minutes" = "Worked for %lld minutes";
+"Worked for %lld minute" = "Worked for %lld minute";
 "Worked for %lld hours" = "Worked for %lld hours";
+"Worked for %lld hour" = "Worked for %lld hour";
 "You stopped after %lld seconds" = "You stopped after %lld seconds";
+"You stopped after %lld second" = "You stopped after %lld second";
 "You stopped after %lld minutes" = "You stopped after %lld minutes";
+"You stopped after %lld minute" = "You stopped after %lld minute";
 "You stopped after %lld hours" = "You stopped after %lld hours";
+"You stopped after %lld hour" = "You stopped after %lld hour";
 "Writing plan" = "Writing plan";
 "Copy plan" = "Copy plan";
 "Implement this plan?" = "Implement this plan?";
@@ -1017,7 +1029,8 @@
 "The file changed after this diff was read. Refresh to see it rendered." = "The file changed after this diff was read. Refresh to see it rendered.";
 "Edited in" = "Edited in";
 "Only read in" = "Only read in";
-"Read in %d tasks" = "Read in %d tasks";
+"Read in %lld tasks" = "Read in %lld tasks";
+"Read in %lld task" = "Read in %lld task";
 "%d more" = "%d more";
 "This task" = "This task";
 "Tasks that edited or read this file" = "Tasks that edited or read this file";
@@ -1447,6 +1460,7 @@
 "Add connector" = "Add connector";
 "Claude Code tasks get changes from their next turn, and other tasks when they next start or resume." = "Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.";
 "%lld tools" = "%lld tools";
+"%lld tool" = "%lld tool";
 "Connecting…" = "Connecting…";
 "Sign in in your browser" = "Sign in in your browser";
 "Not connected" = "Not connected";
@@ -1653,6 +1667,7 @@
 "Replaces every occurrence" = "Replaces every occurrence";
 "%lld more edits" = "%lld more edits";
 "%lld lines" = "%lld lines";
+"%lld line" = "%lld line";
 "Empty file" = "Empty file";
 "You've hit your usage limit." = "You've hit your usage limit.";
 "This conversation exceeds the model's context window." = "This conversation exceeds the model's context window.";
@@ -1810,6 +1825,7 @@
 "Close find" = "Close find";
 "0 results" = "0 results";
 "%lld / %lld results" = "%lld / %lld results";
+"%lld / %lld result" = "%lld / %lld result";
 "%lld / %lld+ results" = "%lld / %lld+ results";
 "A shell command is already running" = "A shell command is already running";
 "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again.";
@@ -2758,6 +2774,7 @@
 "The folder %@ can't be reached now." = "The folder %@ can't be reached now.";
 "Scheduled task “%@” missed at %@. Running now." = "Scheduled task “%@” missed at %@. Running now.";
 "%lld scheduled tasks do not run while Yardlet is closed." = "%lld scheduled tasks do not run while Yardlet is closed.";
+"%lld scheduled task does not run while Yardlet is closed." = "%lld scheduled task does not run while Yardlet is closed.";
 "Weekly schedule" = "Weekly";
 
 /* Scheduled-task tools (agents) */
@@ -2843,6 +2860,7 @@
 "Add another Google account" = "Add another Google account";
 "Your own Google OAuth app · personal and Workspace accounts" = "Your own Google OAuth app · personal and Workspace accounts";
 "%lld Google accounts" = "%lld Google accounts";
+"%lld Google account" = "%lld Google account";
 "New project" = "New project";
 "Google Auth Platform" = "Google Auth Platform";
 "Audience" = "Audience";
@@ -3137,14 +3155,18 @@
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "Passkeys are not included. Anyone who can open the file can read the passwords in it.";
 "Export" = "Export";
 "Exported %lld sign-ins." = "Exported %lld sign-ins.";
+"Exported %lld sign-in." = "Exported %lld sign-in.";
 "Exported %lld sign-ins. %lld could not be read and were left out." = "Exported %lld sign-ins. %lld could not be read and were left out.";
+"Exported %lld sign-in. %lld could not be read and were left out." = "Exported %lld sign-in. %lld could not be read and were left out.";
 "back up all saved passwords to an encrypted file" = "back up all saved passwords to an encrypted file";
 "Yardlet Passwords Backup" = "Yardlet Passwords Backup";
 "The backup is encrypted with a recovery key Yardlet shows next. Passkeys are not included." = "The backup is encrypted with a recovery key Yardlet shows next. Passkeys are not included.";
 "Back Up" = "Back Up";
 "Include addresses and cards" = "Include addresses and cards";
 "Imported %lld items from the backup." = "Imported %lld items from the backup.";
+"Imported %lld item from the backup." = "Imported %lld item from the backup.";
 "%lld addresses and cards were added." = "%lld addresses and cards were added.";
+"%lld address or card was added." = "%lld address or card was added.";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:";
 "Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:";
 "Save the recovery key" = "Save the recovery key";
@@ -3152,7 +3174,9 @@
 "Recovery key" = "Recovery key";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "Copied. It will be cleared from the clipboard in 90 seconds.";
 "Backed up %lld items. Passkeys stay on this Mac." = "Backed up %lld items. Passkeys stay on this Mac.";
+"Backed up %lld item. Passkeys stay on this Mac." = "Backed up %lld item. Passkeys stay on this Mac.";
 "Backed up %lld items. Passkeys stay on this PC." = "Backed up %lld items. Passkeys stay on this PC.";
+"Backed up %lld item. Passkeys stay on this PC." = "Backed up %lld item. Passkeys stay on this PC.";
 "%lld could not be read and were left out." = "%lld could not be read and were left out.";
 "Import “%@”" = "Import “%@”";
 "Enter the recovery key Yardlet showed when it made this backup." = "Enter the recovery key Yardlet showed when it made this backup.";
@@ -3268,6 +3292,7 @@
 "Password was not copied." = "Password was not copied.";
 "Copy Code" = "Copy Code";
 "Code %@, %lld seconds left" = "Code %@, %lld seconds left";
+"Code %@, %lld second left" = "Code %@, %lld second left";
 "Use a strong password for %@? The password manager saves it." = "Use a strong password for %@? The password manager saves it.";
 "Use Strong Password" = "Use Strong Password";
 "Sign in as %@ on %@?" = "Sign in as %@ on %@?";
@@ -3428,6 +3453,7 @@
 "On this Mac · macOS asks once" = "On this Mac · macOS asks once";
 "API key (.p8 file)" = "API key (.p8 file)";
 "%lld keys" = "%lld keys";
+"%lld key" = "%lld key";
 "Key %@" = "Key %@";
 "%@ · while it's open with a project" = "%@ · while it's open with a project";
 "On this Mac" = "On this Mac";
@@ -3512,6 +3538,9 @@
 "Yardlet no longer has what this program starts with. Remove it and add it again." = "Yardlet no longer has what this program starts with. Remove it and add it again.";
 "The program didn't answer within 3 minutes." = "The program didn't answer within 3 minutes.";
 "The program stopped: %@" = "The program stopped: %@";
+"The program answered with an error: %@" = "The program answered with an error: %@";
+"The server could not start: %@" = "The server could not start: %@";
+"The server stopped." = "The server stopped.";
 "From MCP registries" = "From MCP registries";
 "Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this Mac shows what it runs before you add it." = "Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this Mac shows what it runs before you add it.";
 "Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this PC shows what it runs before you add it." = "Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this PC shows what it runs before you add it.";
@@ -3596,7 +3625,9 @@
 "Sign Out of %@ and Delete It?" = "Sign Out of %@ and Delete It?";
 "The login and its folder stay." = "The login and its folder stay.";
 "The login and its folder stay. The %lld tasks on this account go on in that folder as before." = "The login and its folder stay. The %lld tasks on this account go on in that folder as before.";
+"The login and its folder stay. The %lld task on this account goes on in that folder as before." = "The login and its folder stay. The %lld task on this account goes on in that folder as before.";
 "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays." = "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays.";
+"%lld task on this account uses its folder, so deleting it would stop it. Remove the account from the list instead; the folder stays." = "%lld task on this account uses its folder, so deleting it would stop it. Remove the account from the list instead; the folder stays.";
 "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder." = "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder.";
 "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there." = "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there.";
 "The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder." = "The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder.";
@@ -3605,7 +3636,9 @@
 "Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md." = "Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md.";
 "%@ could not sign out, so nothing was deleted." = "%@ could not sign out, so nothing was deleted.";
 "%lld tasks use this account. The login and its folder stay." = "%lld tasks use this account. The login and its folder stay.";
+"%lld task uses this account. The login and its folder stay." = "%lld task uses this account. The login and its folder stay.";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "%lld tasks use this account, %lld of them archived. The login and its folder stay.";
+"%lld archived task uses this account. The login and its folder stay." = "%lld archived task uses this account. The login and its folder stay.";
 "Move tasks to an account that shares their history" = "Move tasks to an account that shares their history";
 "Subscription payment required" = "Subscription payment required";
 "Tasks keep their conversations and continue under the selected account. Archived tasks move too." = "Tasks keep their conversations and continue under the selected account. Archived tasks move too.";
@@ -3619,6 +3652,7 @@
 "Move and Remove" = "Move and Remove";
 "Moving its tasks to %@…" = "Moving its tasks to %@…";
 "%lld tasks move to %@ when their turns end" = "%lld tasks move to %@ when their turns end";
+"%lld task moves to %@ when its turn ends" = "%lld task moves to %@ when its turn ends";
 "%lld tasks could not move, so they and this account stay: %@" = "%lld tasks could not move, so they and this account stay: %@";
 "Codex account" = "Codex account";
 "%@ (folder found)" = "%@ (folder found)";
@@ -3661,10 +3695,12 @@
 "A Zoom app of your own · reads only" = "A Zoom app of your own · reads only";
 "Google (Gmail, Calendar, Drive)" = "Google (Gmail, Calendar, Drive)";
 "%lld Microsoft accounts" = "%lld Microsoft accounts";
+"%lld Microsoft account" = "%lld Microsoft account";
 "Microsoft 365 · Outlook, OneDrive, Teams" = "Microsoft 365 · Outlook, OneDrive, Teams";
 "Sign in with Microsoft · personal and work accounts" = "Sign in with Microsoft · personal and work accounts";
 "Zoom · Meetings, Team Chat, Docs" = "Zoom · Meetings, Team Chat, Docs";
 "%lld products added" = "%lld products added";
+"%lld product added" = "%lld product added";
 "Connector added" = "Added";
 "Connect Microsoft 365" = "Connect Microsoft 365";
 "Connect Zoom" = "Connect Zoom";
@@ -4155,7 +4191,28 @@
 "Yardlet could not reach the mail server (%@)." = "Yardlet could not reach the mail server (%@).";
 "App password · iCloud, Naver, Daum, Kakao and others" = "App password · iCloud, Naver, Daum, Kakao and others";
 "%lld mail accounts" = "%lld mail accounts";
+"%lld mail account" = "%lld mail account";
 "The mail server refused the app password." = "The mail server refused the app password.";
+"The mail server refused the request: %@" = "The mail server refused the request: %@";
+"The mail server refused the message (%@): %@" = "The mail server refused the message (%@): %@";
+"The mail server did not accept the name and password: %@" = "The mail server did not accept the name and password: %@";
+"The mail server does not offer %@." = "The mail server does not offer %@.";
+"The mail server sent a reply that could not be read: %@" = "The mail server sent a reply that could not be read: %@";
+"“%@” is not an address a message can be sent to." = "“%@” is not an address a message can be sent to.";
+"The message has no recipients." = "The message has no recipients.";
+"Not an email address: %@" = "Not an email address: %@";
+"Give at least one recipient in to, cc, or bcc." = "Give at least one recipient in to, cc, or bcc.";
+"The attachments come to %@, over the 25 MB one message carries. Share large files as a link instead." = "The attachments come to %@, over the 25 MB one message carries. Share large files as a link instead.";
+"The server gave no STATUS for the folder." = "The server gave no STATUS for the folder.";
+"The server sent no greeting." = "The server sent no greeting.";
+"The server signed in before the connection was encrypted." = "The server signed in before the connection was encrypted.";
+"The connection is not encrypted, so the client did not sign in." = "The connection is not encrypted, so the client did not sign in.";
+"The server asked for more of a command that was complete." = "The server asked for more of a command that was complete.";
+"The server answered command %@ while %@ was waiting." = "The server answered command %@ while %@ was waiting.";
+"The response exceeds the size limit." = "The response exceeds the size limit.";
+"The message exceeds the size reported by the server." = "The message exceeds the size reported by the server.";
+"No attachment with that ID on this message." = "No attachment with that ID on this message.";
+"Attachment exceeds the download size limit." = "Attachment exceeds the download size limit.";
 "The account has no mail server settings." = "The account has no mail server settings.";
 "This account has no Drafts folder." = "This account has no Drafts folder.";
 "This message is no longer in the account." = "This message is no longer in the account.";
@@ -4770,6 +4827,8 @@
 "The note could not be sent. Try again later." = "The note could not be sent. Try again later.";
 "The note could not be sent. Check your connection and try again." = "The note could not be sent. Check your connection and try again.";
 "The connection failed: %@" = "The connection failed: %@";
+"The server's answer is larger than %@, the most Yardlet takes here." = "The server's answer is larger than %@, the most Yardlet takes here.";
+"Yardlet couldn't get ready for the browser's sign-in: %@" = "Yardlet couldn't get ready for the browser's sign-in: %@";
 "This address can't be opened." = "This address can't be opened.";
 "The server's answer couldn't be read." = "The server's answer couldn't be read.";
 "Yardlet's task list couldn't be read or saved (%@)." = "Yardlet's task list couldn't be read or saved (%@).";
@@ -4784,6 +4843,12 @@
 "The server took too long to answer." = "The server took too long to answer.";
 "Couldn't connect to the server." = "Couldn't connect to the server.";
 "The server couldn't be found. Check your internet connection." = "The server couldn't be found. Check your internet connection.";
+"The server couldn't be found. Check the address and your internet connection." = "The server couldn't be found. Check the address and your internet connection.";
+"This PC isn't connected to the internet." = "This PC isn't connected to the internet.";
+"This page sends the browser from one address to the next without end." = "This page sends the browser from one address to the next without end.";
+"Check the address and whether its server is running." = "Check the address and whether its server is running.";
+"The server sent an empty answer." = "The server sent an empty answer.";
+"The server answered with an error and sent no page." = "The server answered with an error and sent no page.";
 "Send Feedback" = "Send Feedback";
 "Send Problem Report" = "Send Problem Report";
 "Discard this note?" = "Discard this note?";

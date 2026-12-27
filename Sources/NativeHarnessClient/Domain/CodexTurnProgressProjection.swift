@@ -16,16 +16,16 @@ enum CodexTurnProgressProjection {
         switch duration {
         case let .seconds(value)?:
             return stopped
-                ? L10n.format("You stopped after %lld seconds", value)
-                : L10n.format("Worked for %lld seconds", value)
+                ? L10n.counted(Int(value), "You stopped after %lld second", "You stopped after %lld seconds")
+                : L10n.counted(Int(value), "Worked for %lld second", "Worked for %lld seconds")
         case let .minutes(value)?:
             return stopped
-                ? L10n.format("You stopped after %lld minutes", value)
-                : L10n.format("Worked for %lld minutes", value)
+                ? L10n.counted(Int(value), "You stopped after %lld minute", "You stopped after %lld minutes")
+                : L10n.counted(Int(value), "Worked for %lld minute", "Worked for %lld minutes")
         case let .hours(value)?:
             return stopped
-                ? L10n.format("You stopped after %lld hours", value)
-                : L10n.format("Worked for %lld hours", value)
+                ? L10n.counted(Int(value), "You stopped after %lld hour", "You stopped after %lld hours")
+                : L10n.counted(Int(value), "Worked for %lld hour", "Worked for %lld hours")
         case nil:
             switch status {
             case .inProgress: return L10n.string("In progress")

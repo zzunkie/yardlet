@@ -54,7 +54,7 @@ struct AccountRowState: Equatable {
         if let failure = move.failure { return failure }
         let target = moveTarget ?? move.target.name
         return move.waiting == 0 ? L10n.format("Moving its tasks to %@…", target)
-            : L10n.format("%lld tasks move to %@ when their turns end", Int64(move.waiting), target)
+            : L10n.counted(move.waiting, "%lld task moves to %@ when its turn ends", "%lld tasks move to %@ when their turns end", target)
     }
 
     var signInNote: String? { phase?.note(for: choice.harness) }

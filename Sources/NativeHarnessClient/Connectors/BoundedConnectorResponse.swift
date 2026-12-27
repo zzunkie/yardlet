@@ -6,7 +6,10 @@ import FoundationNetworking
 struct ConnectorResponseLimit: LocalizedError {
     let maximumBytes: Int
 
-    var errorDescription: String? { "The response exceeds the \(maximumBytes)-byte limit." }
+    var errorDescription: String? {
+        L10n.format("The server's answer is larger than %@, the most Yardlet takes here.",
+                    ByteCountFormatter.string(fromByteCount: Int64(maximumBytes), countStyle: .file))
+    }
 }
 
 extension URLSessionConnectorTransport {

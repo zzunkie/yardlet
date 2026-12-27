@@ -79,6 +79,14 @@ final class WindowsSystemErrorWordsTests: XCTestCase {
                        L10n.format("The operation couldn't be completed (%@ %lld).", "Unnamed", Int64(0)))
     }
 
+    func testAResultOfWindowsKeepsItsCodeBehindTheWords() {
+        let refused = WindowsErrorWords.result(0x8007_0005)
+        XCTAssertTrue(refused.hasSuffix("(0x80070005)"), refused)
+        XCTAssertEqual(WindowsErrorWords.of(0x8007_0005).map { $0 + " (0x80070005)" }, refused)
+        XCTAssertEqual(WindowsErrorWords.result(0xA0FF_FFFE), L10n.format("Windows couldn't do this (error %lld).", Int64(0xA0FF_FFFE)))
+        XCTAssertNil(WindowsErrorWords.of(Unnamed.one))
+    }
+
     func testAnErrorsOwnWordsStay() {
         XCTAssertNil(words(WorkspaceFileError.tooLarge))
         XCTAssertNil(words(CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Own words"])))

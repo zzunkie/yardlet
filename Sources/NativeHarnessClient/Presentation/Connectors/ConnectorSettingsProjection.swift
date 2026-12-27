@@ -64,7 +64,7 @@ enum ConnectorSettingsProjection {
             }
         }
         if case let .connected(tools) = ConnectorSettingsState.make(record, in: center) {
-            parts.append(L10n.format("%lld tools", Int64(tools)))
+            parts.append(L10n.counted(tools, "%lld tool", "%lld tools"))
         }
         if record.usesRegisteredClient { parts.append(L10n.string("Your OAuth client")) }
         switch needsEntryFirst(record, in: center) {
@@ -183,15 +183,15 @@ enum ConnectorSettingsProjection {
 
     static func addSummary(_ preset: ConnectorPreset, in center: ConnectorCenter) -> String? {
         if preset.signIn == .googleAccount, !center.googleAccounts.isEmpty {
-            return L10n.format("%lld Google accounts", Int64(center.googleAccounts.count))
+            return L10n.counted(center.googleAccounts.count, "%lld Google account", "%lld Google accounts")
         }
         if preset.signIn == .microsoftAccount, !center.microsoftAccounts.isEmpty {
-            return L10n.format("%lld Microsoft accounts", Int64(center.microsoftAccounts.count))
+            return L10n.counted(center.microsoftAccounts.count, "%lld Microsoft account", "%lld Microsoft accounts")
         }
         let keys = center.connectors.filter { $0.localService == .appStoreConnect }.count
-        if preset.signIn == .appStoreConnectKey, keys > 0 { return L10n.format("%lld keys", Int64(keys)) }
+        if preset.signIn == .appStoreConnectKey, keys > 0 { return L10n.counted(keys, "%lld key", "%lld keys") }
         let mail = center.connectors.filter { $0.localService == .imapMail }.count
-        if preset.signIn == .mailPassword, mail > 0 { return L10n.format("%lld mail accounts", Int64(mail)) }
+        if preset.signIn == .mailPassword, mail > 0 { return L10n.counted(mail, "%lld mail account", "%lld mail accounts") }
         return ConnectorSetupGuide.summary(preset, gitHubSignIn: center.canSignInToGitHub)
     }
 

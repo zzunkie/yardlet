@@ -213,7 +213,7 @@ final class VelopackManager: AppUpdateSource, @unchecked Sendable {
         var info: UnsafeMutableRawPointer?
         switch library.checkForUpdates(pointer, &info) {
         case VelopackLibrary.updateAvailable:
-            guard let info else { return .failed("no update information") }
+            guard let info else { return .failed(AppUpdateOutcome.missingInformation) }
             defer { library.freeUpdateInfo(info) }
             let version = Self.version(of: info.load(as: UnsafeMutableRawPointer?.self))
             guard library.downloadUpdates(pointer, info, nil, nil) else { return .failed(library.lastError) }

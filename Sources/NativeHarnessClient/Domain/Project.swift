@@ -266,7 +266,7 @@ enum ProjectSidebarPresentation {
         let active = sessions.count {
             $0.status == .running || $0.status == .waitingForApproval || shellBusy.contains($0.id)
         }
-        return L10n.format("%lld tasks · %lld active", sessions.count, active)
+        return L10n.counted(sessions.count, "%lld task · %lld active", "%lld tasks · %lld active", Int64(active))
     }
 
     static func displayPath(for workspaceURL: URL, rules: PathRules = .current) -> String {

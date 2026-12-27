@@ -89,7 +89,7 @@ final class CalendarPane {
                 guard isByKeys, closed.map(grid.focus) != true else { return }
                 _ = try? previous.focus(.programmatic)
             }))
-        runs = CalendarRunsList(calendar: window.calendar, openSchedule: doors.openSchedule)
+        runs = CalendarRunsList(calendar: { window.calendar }, openSchedule: doors.openSchedule)
         layOut()
         followAccounts()
     }
@@ -155,7 +155,10 @@ final class CalendarPane {
         WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in self?.follow() }
         }
-        TextScale.shared.follow(self) { [weak self] in self?.follow() }
+        TextScale.shared.follow(self) { [weak self] in
+            self?.drawn = nil
+            self?.follow()
+        }
     }
 
     private func fitRail() {

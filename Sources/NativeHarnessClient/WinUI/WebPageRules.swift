@@ -156,10 +156,28 @@ enum WebPageRules {
 
     static func errorText(_ message: String, code: Int, url: String) -> String {
         let text = "\(message) (\(code))\n\(url)"
-        guard BrowserPanelText.isCertificateError(code) else { return text }
-        let reason = code == -201 ? "The server's certificate has expired, or the date and time of this PC are wrong."
-            : "A secure connection to the server couldn't be made."
-        return L10n.string(reason) + "\n" + text
+        return reason(code).map { $0 + "\n" + text } ?? text
+    }
+
+    private static func reason(_ code: Int) -> String? {
+        switch code {
+        case -2: L10n.string("Check the address and whether its server is running.")
+        case -201: L10n.string("The server's certificate has expired, or the date and time of this PC are wrong.")
+        case _ where BrowserPanelText.isCertificateError(code), -107, -110:
+            L10n.string("A secure connection to the server couldn't be made.")
+        case -106: L10n.string("This PC isn't connected to the internet.")
+        case -105, -137: L10n.string("The server couldn't be found. Check the address and your internet connection.")
+        case -102, -104, -109: L10n.string("Couldn't connect to the server.")
+        case -100, -101, -103: L10n.string("The connection to the server was lost.")
+        case -7, -118: L10n.string("The server took too long to answer.")
+        case -127: ProxySignIn.words
+        case -310: L10n.string("This page sends the browser from one address to the next without end.")
+        case -300, -301, -302: L10n.string("This address can't be opened.")
+        case -320: L10n.string("The server's answer couldn't be read.")
+        case -324: L10n.string("The server sent an empty answer.")
+        case -379: L10n.string("The server answered with an error and sent no page.")
+        default: nil
+        }
     }
 
     static func signInRealm(_ challenge: String) -> String {

@@ -19,11 +19,15 @@ enum DeskDay {
         return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    static let titles: [Date.FormatStyle] = [
-        .dateTime.month(.wide).day().weekday(.wide),
-        .dateTime.month(.abbreviated).day().weekday(.abbreviated),
-        .dateTime.month(.abbreviated).day(),
-    ]
+    @MainActor static func spoken(_ date: Date) -> String { CalendarText.time(date, calendar: .current) }
+
+    static var titles: [Date.FormatStyle] {
+        [
+            .dateTime.month(.wide).day().weekday(.wide),
+            .dateTime.month(.abbreviated).day().weekday(.abbreviated),
+            .dateTime.month(.abbreviated).day(),
+        ]
+    }
 }
 
 enum DeskWaitingTone: Equatable, Sendable {

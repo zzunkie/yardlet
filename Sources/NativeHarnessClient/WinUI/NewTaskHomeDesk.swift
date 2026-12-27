@@ -52,6 +52,11 @@ final class NewTaskHomeDesk {
             case .ran: self?.fold(.ran)
             }
         }
+        TextScale.shared.follow(self) { [weak self] in
+            guard let self else { return }
+            for section in self.sections.values { section.forget() }
+            self.onRedraw()
+        }
     }
 
     func reset() {
@@ -371,7 +376,7 @@ final class NewTaskHomeDesk {
             title: ComposerParts.label(row.name, size: 13, color: row.isPast ? WindowsTheme.secondaryText : WindowsTheme.text,
                                        weight: 400),
             place: nil, trailing: note)
-        try? AutomationProperties.setName(button, "\(row.time) \(row.name), \(row.note)")
+        try? AutomationProperties.setName(button, "\(row.spokenTime) \(row.name), \(row.note)")
         try? ToolTipService.setToolTip(button, row.name)
         let schedule = row.schedule
         button.click.addHandler { [weak self] _, _ in self?.onAction(.openSchedule(schedule)) }
@@ -390,7 +395,7 @@ final class NewTaskHomeDesk {
             title: ComposerParts.label(row.title, size: 13, color: row.isPast ? WindowsTheme.secondaryText : WindowsTheme.text,
                                        weight: 400),
             place: nil, trailing: Self.time(row.note))
-        let name = "\(row.time) \(row.title)"
+        let name = "\(row.spokenTime) \(row.title)"
         try? AutomationProperties.setName(button, row.note.isEmpty ? name : "\(name), \(row.note)")
         try? ToolTipService.setToolTip(button, row.title)
         let event = row.event
@@ -400,7 +405,7 @@ final class NewTaskHomeDesk {
 
     private static func clockTime(_ words: String) -> TextBlock {
         let time = ComposerParts.label(words, size: 12, weight: 400)
-        time.width = 44
+        time.width = SidebarStyle.words(44, size: 12).value
         return time
     }
 
@@ -466,6 +471,7 @@ private final class DeskSection {
     private let rows = StackPanel()
     private var shown: DeskReading.Section?
     private var views: [String: Drawn] = [:]
+    private var isForgotten = false
 
     struct Drawn {
         var row: DeskReading.Row
@@ -485,8 +491,14 @@ private final class DeskSection {
         view.visibility = .collapsed
     }
 
+    func forget() {
+        views = [:]
+        isForgotten = true
+    }
+
     func show(_ section: DeskReading.Section?, make: (DeskReading.Row) -> Drawn) {
-        guard section != shown else { return }
+        guard section != shown || isForgotten else { return }
+        isForgotten = false
         let old = shown
         shown = section
         view.visibility = section == nil ? .collapsed : .visible

@@ -4,7 +4,7 @@ import WinSDK
 
 extension Error {
     @_disfavoredOverload var localizedDescription: String {
-        WindowsSystemErrorWords.of(self as NSError) ?? (self as NSError).localizedDescription
+        WindowsErrorWords.of(self) ?? WindowsSystemErrorWords.of(self as NSError) ?? (self as NSError).localizedDescription
     }
 }
 

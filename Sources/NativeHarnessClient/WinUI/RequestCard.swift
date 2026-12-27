@@ -246,7 +246,7 @@ final class RequestCard {
             return diffBox(path: path, diff: diff, emptyText: L10n.string("No changes"), summary: counts)
         case let .write(path, content):
             let diff = PermissionRequestPreviewProjection.content(content)
-            let lines = Self.text(L10n.format("%lld lines", Int64(diff.additions + content.omittedLineCount)),
+            let lines = Self.text(L10n.counted(diff.additions + content.omittedLineCount, "%lld line", "%lld lines"),
                                   size: ConversationStyle.captionSize, muted: true)
             lines.verticalAlignment = .center
             return diffBox(path: path, diff: diff, emptyText: L10n.string("Empty file"), summary: lines)

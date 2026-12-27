@@ -33,7 +33,7 @@ struct ConnectorSetupTile: Equatable, Sendable, Identifiable {
     @MainActor
     private static func googleStatus(_ center: ConnectorCenter) -> String {
         let count = center.googleAccounts.count
-        guard count == 0 else { return L10n.format("%lld Google accounts", Int64(count)) }
+        guard count == 0 else { return L10n.counted(count, "%lld Google account", "%lld Google accounts") }
         return center.googleAppClientID == nil ? L10n.string("Not set up") : L10n.string("App saved · no account yet")
     }
 
@@ -41,13 +41,13 @@ struct ConnectorSetupTile: Equatable, Sendable, Identifiable {
     private static func microsoftStatus(_ center: ConnectorCenter) -> String {
         guard center.canSignInWithMicrosoft else { return L10n.string("Not set up") }
         let count = center.microsoftAccounts.count
-        guard count == 0 else { return L10n.format("%lld Microsoft accounts", Int64(count)) }
+        guard count == 0 else { return L10n.counted(count, "%lld Microsoft account", "%lld Microsoft accounts") }
         return center.microsoftApp == nil ? L10n.string("Sign in to start") : L10n.string("App saved · no account yet")
     }
 
     @MainActor
     private static func zoomStatus(_ center: ConnectorCenter) -> String {
         let count = center.zoomConnectors.count
-        return count == 0 ? L10n.string("Not set up") : L10n.format("%lld products added", Int64(count))
+        return count == 0 ? L10n.string("Not set up") : L10n.counted(count, "%lld product added", "%lld products added")
     }
 }

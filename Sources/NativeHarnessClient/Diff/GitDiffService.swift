@@ -748,7 +748,7 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
         case .tooManyNames:
             return L10n.string("Nothing was discarded. This repository has too many files to check first.")
         case let .commandFailed(code, message):
-            return GitLeftLock.words(in: message) ?? L10n.format("Git failed (%d): %@", code, message)
+            return GitFailureWords.of(message) ?? L10n.format("Git failed (%d): %@", code, message)
         }
     }
 }

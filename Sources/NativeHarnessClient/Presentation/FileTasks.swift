@@ -24,7 +24,7 @@ struct FileTasks: Equatable, Sendable {
 
     var moreTitle: String? {
         guard !more.isEmpty || !readOnly.isEmpty else { return nil }
-        return edited.isEmpty ? L10n.format("Read in %d tasks", readOnly.count)
+        return edited.isEmpty ? L10n.counted(readOnly.count, "Read in %lld task", "Read in %lld tasks")
             : L10n.format("%d more", more.count + readOnly.count)
     }
 }

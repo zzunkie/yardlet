@@ -67,6 +67,8 @@ of truth for user-visible strings:
 - **Translation syncs:** Non-English catalogs are maintained on their own sync path with
   `scripts/l10n.py` (`status`, `extract`, `merge`, `prune`, `check --strict`) and the shared
   terminology in `l10n/glossary.json`.
+  Korean sentences write both particles right behind a filled-in name, such as `“%@”을(를)`; `L10n`
+  shows the one the name is spoken with, and keeps both behind a name it can't read aloud.
 - **CI checks:** Every PR verifies that all `L10n` string literals exist in `en.lproj` and that
   bundled translations parse cleanly with exact format-specifier parity. Full parity and orphan
   checks run via `python3 -B scripts/l10n.py check --strict`.

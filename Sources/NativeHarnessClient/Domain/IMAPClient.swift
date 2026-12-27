@@ -8,10 +8,10 @@ enum IMAPFailure: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case let .refused(text): "The mail server refused the request: \(text)"
-        case let .signInRefused(text): "The mail server did not accept the name and password: \(text)"
-        case let .missingCapability(name): "The mail server does not offer \(name)."
-        case let .unexpected(text): "The mail server sent a reply that could not be read: \(text)"
+        case let .refused(text): L10n.format("The mail server refused the request: %@", text)
+        case let .signInRefused(text): L10n.format("The mail server did not accept the name and password: %@", text)
+        case let .missingCapability(name): L10n.format("The mail server does not offer %@.", name)
+        case let .unexpected(text): L10n.format("The mail server sent a reply that could not be read: %@", text)
         }
     }
 }
@@ -80,7 +80,7 @@ actor IMAPClient {
             statuses.append((name, status))
         }
         guard let status = statuses.first(where: { $0.name == rawName })?.status ?? statuses.last?.status else {
-            throw IMAPFailure.unexpected("The server gave no STATUS for the folder.")
+            throw IMAPFailure.unexpected(L10n.string("The server gave no STATUS for the folder."))
         }
         return status
     }
@@ -318,7 +318,7 @@ actor IMAPClient {
 
     private func openSession(_ socket: any MailSocket) async throws {
         guard case let .untagged(.condition(greeting)) = try await readResponse() else {
-            throw IMAPFailure.unexpected("The server sent no greeting.")
+            throw IMAPFailure.unexpected(L10n.string("The server sent no greeting."))
         }
         switch greeting.kind {
         case .ok, .preauth: note(.condition(greeting))
@@ -327,7 +327,7 @@ actor IMAPClient {
         }
         if security == .startTLS {
             guard greeting.kind != .preauth else {
-                throw IMAPFailure.unexpected("The server signed in before the connection was encrypted.")
+                throw IMAPFailure.unexpected(L10n.string("The server signed in before the connection was encrypted."))
             }
             if capabilities.isEmpty { try await run("CAPABILITY") }
             guard capabilities.contains("STARTTLS") else { throw IMAPFailure.missingCapability("STARTTLS") }
@@ -345,7 +345,7 @@ actor IMAPClient {
 
     private func signIn() async throws {
         guard isTLS else {
-            throw IMAPFailure.unexpected("The connection is not encrypted, so the client did not sign in.")
+            throw IMAPFailure.unexpected(L10n.string("The connection is not encrypted, so the client did not sign in."))
         }
         let completion: Completion
         if capabilities.contains("AUTH=PLAIN") {
@@ -433,7 +433,7 @@ actor IMAPClient {
             case let .continuation(text):
                 guard let continuing else {
                     drop()
-                    throw IMAPFailure.unexpected("The server asked for more of a command that was complete.")
+                    throw IMAPFailure.unexpected(L10n.string("The server asked for more of a command that was complete."))
                 }
                 try await write(continuing(text) + [0x0D, 0x0A])
             case let .untagged(response):
@@ -449,7 +449,7 @@ actor IMAPClient {
                           _ untagged: [IMAPUntagged], _ refusal: (String) -> IMAPFailure) throws -> Completion {
         guard answered == tag else {
             drop()
-            throw IMAPFailure.unexpected("The server answered command \(answered) while \(tag) was waiting.")
+            throw IMAPFailure.unexpected(L10n.format("The server answered command %@ while %@ was waiting.", answered, tag))
         }
         switch condition.kind {
         case .ok:
@@ -531,7 +531,7 @@ actor IMAPClient {
                 return line
             }
             if let remainingResponseBytes, buffer.count >= remainingResponseBytes {
-                throw IMAPFailure.unexpected("The response exceeds the size limit.")
+                throw IMAPFailure.unexpected(L10n.string("The response exceeds the size limit."))
             }
             try await fill()
         }
@@ -539,7 +539,9 @@ actor IMAPClient {
 
     private func chargeResponse(_ count: Int) throws {
         guard let remainingResponseBytes else { return }
-        guard count <= remainingResponseBytes else { throw IMAPFailure.unexpected("The response exceeds the size limit.") }
+        guard count <= remainingResponseBytes else {
+            throw IMAPFailure.unexpected(L10n.string("The response exceeds the size limit."))
+        }
         self.remainingResponseBytes = remainingResponseBytes - count
     }
 

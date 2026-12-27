@@ -356,6 +356,8 @@ final class WindowsHTTPTransportTests: XCTestCase {
         XCTAssertEqual(WindowsHTTPTransport.failure(12030).code, .networkConnectionLost)
         XCTAssertEqual(WindowsHTTPTransport.failure(12002).code, .timedOut)
         XCTAssertEqual(WindowsHTTPTransport.failure(12017).code, .cancelled)
+        XCTAssertEqual(WindowsSystemErrorWords.of(WindowsHTTPTransport.failure(12999) as NSError),
+                       L10n.format("The connection failed: %@", "WinHTTP 12999"))
     }
 }
 

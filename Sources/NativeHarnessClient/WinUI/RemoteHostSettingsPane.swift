@@ -216,7 +216,7 @@ final class RemoteHostSettingsPane {
     }
 
     private func note(in groups: [CatalogSettingRows]) {
-        let hidesKeys = isKeyHidingFixed ? L10n.string("Always on in a build that is not team-signed.") : nil
+        let hidesKeys = isKeyHidingFixed ? RemoteHostSettings.keyHidingNote(model.hostSettings) : nil
         let isLidOn = model.hostSettingValue(.keepWorkingWithLidClosed) == YardletSetting.on
         let lid: String? = switch (isLidOn, model.hostSettings?.lidHelperStatus) {
         case (true, "needsApproval"?): L10n.string("Allow Yardlet in the background in System Settings")

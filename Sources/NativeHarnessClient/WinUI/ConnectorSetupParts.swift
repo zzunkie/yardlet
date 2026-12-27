@@ -414,7 +414,7 @@ final class ConnectorStateLine {
         dot.fill = ConnectorSettings.color(state).brush
         word.text = state.word
         if countsTools, case let .connected(tools) = state {
-            word.text += " · " + L10n.format("%lld tools", Int64(tools))
+            word.text += " · " + L10n.counted(tools, "%lld tool", "%lld tools")
         }
         var words = note ?? ""
         detail.foreground = WindowsTheme.secondaryText.brush

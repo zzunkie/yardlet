@@ -490,7 +490,6 @@ actor TaskWorktreeService {
     }
 
     private func message(of output: Output) -> String {
-        if let words = GitLeftLock.words(in: output.errorText) { return words }
         let lines = output.errorText
             .split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -502,7 +501,8 @@ actor TaskWorktreeService {
             return nil
         }
         let message = (failures.isEmpty ? lines : failures).joined(separator: " ")
-        return message.isEmpty ? L10n.format("Git exited with status %d.", output.status) : message
+        guard !message.isEmpty else { return L10n.format("Git exited with status %d.", output.status) }
+        return GitFailureWords.of(output.errorText, shown: message) ?? message
     }
 
     private func firstLine(_ text: String) -> String {

@@ -390,12 +390,12 @@ struct GmailOutgoingMessage: Equatable {
 
         var errorDescription: String? {
             switch self {
-            case .invalidAddress(let address): "Not an email address: \(address)"
-            case .noRecipients: "Give at least one recipient in to, cc, or bcc."
+            case .invalidAddress(let address): L10n.format("Not an email address: %@", address)
+            case .noRecipients: L10n.string("Give at least one recipient in to, cc, or bcc.")
             case .unattachable(let path, let reason): "Cannot attach \(path): \(reason)"
             case .attachmentsTooLarge(let bytes):
-                "The attachments come to \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)), "
-                    + "over the 25 MB one message carries. Share large files as a link instead."
+                L10n.format("The attachments come to %@, over the 25 MB one message carries. Share large files as a link instead.",
+                            ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
             }
         }
     }
