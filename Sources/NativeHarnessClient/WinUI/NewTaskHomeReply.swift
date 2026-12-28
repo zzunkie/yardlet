@@ -41,7 +41,7 @@ final class NewTaskHomeReplyPane {
 
     private func makeAgents() -> TaskAgentDoors {
         TaskAgentDoors(model: model, conversations: conversation.conversations, controls: TaskAgentControls(),
-                       openTask: { [weak self] in self?.onOpen($0) }, root: { [weak self] in self?.view })
+                       root: { [weak self] in self?.view })
     }
 
     private func make() {

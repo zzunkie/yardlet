@@ -53,8 +53,7 @@ final class TaskSurfacePane {
     private var besides: [BesideConversation] = []
     private let railChips = ComposerOptionChips()
     private let agentControls = TaskAgentControls()
-    private lazy var agents = TaskAgentDoors(model: model, conversations: conversations, controls: agentControls,
-                                             openTask: window.openTask) { [weak self] in
+    private lazy var agents = TaskAgentDoors(model: model, conversations: conversations, controls: agentControls) { [weak self] in
         self?.view
     }
     private lazy var railFeed = RailFeed(model: model, controls: agentControls) { [weak self] in

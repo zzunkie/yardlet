@@ -24,6 +24,7 @@ final class TaskActions {
     var canOpenInSplitView: @MainActor (UUID) -> Bool = { _ in true }
     var openInSidePanel: (@MainActor (UUID) -> Void)?
     var canOpenInSidePanel: @MainActor (UUID) -> Bool = { _ in true }
+    var showsPage: @MainActor () -> Bool = { false }
     var willAskHost: @MainActor () -> Void = {}
     var tellRefusal: @MainActor (RemoteError?) -> Bool = { _ in false }
 
@@ -133,12 +134,9 @@ final class TaskActions {
 
     private var splits: SplitStore? { ownSplits ?? model?.splits }
 
-    private func show(_ next: UUID, startedFrom id: UUID, in model: AppModel) {
-        if model.store.selectedSessionID == next {
-            model.revealTask(next)
-        } else if let ownSplits, ownSplits !== model.splits, ownSplits.focusedSessionID == id {
-            ownSplits.activate(.session(next))
-        }
+    private func reveal(_ next: UUID, unlessLeft wasOnPage: Bool, in model: AppModel) {
+        guard splits === model.splits, model.store.selectedSessionID == next, wasOnPage || !showsPage() else { return }
+        model.revealTask(next)
     }
 
     struct Family {
@@ -392,9 +390,10 @@ final class TaskActions {
         log.write("original conversation: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
+            let wasOnPage = showsPage()
             Task {
                 guard let original = await model.openOriginalClaudeConversation(from: session) else { return }
-                show(original.id, startedFrom: id, in: model)
+                reveal(original.id, unlessLeft: wasOnPage, in: model)
             }
         case let .remote(model):
             Task {
@@ -509,9 +508,10 @@ final class TaskActions {
     }
 
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
+        let wasOnPage = showsPage()
         guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
         log.write("branched: \(QAEventLog.masked(session.title))")
-        show(child.id, startedFrom: id, in: model)
+        reveal(child.id, unlessLeft: wasOnPage, in: model)
     }
 
     func rename(_ id: UUID) {

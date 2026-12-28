@@ -876,18 +876,26 @@ final class AppModel {
         at point: BranchPoint = .latest,
         placement: BranchPlacement = .sidebar
     ) async -> SessionRecord? {
+        let asked = splitWindows.askedPlace
+        let child: SessionRecord?
         switch (placement, point) {
         case (.sidePanel, .latest):
             return await prepareSideChat(for: session)
         case (.sidePanel, _):
             return nil
         case (.sidebar, .start), (.sidebarInBackground, .start):
-            return await startNewChat(from: session, selects: placement == .sidebar)
+            child = await startNewChat(from: session)
         case (.sidebar, .latest), (.sidebarInBackground, .latest):
-            return await forkTask(session, throughTurnID: nil, selects: placement == .sidebar)
+            child = await forkTask(session, throughTurnID: nil)
         case let (.sidebar, .turn(turnID)), let (.sidebarInBackground, .turn(turnID)):
-            return await forkTask(session, throughTurnID: turnID, selects: placement == .sidebar)
+            child = await forkTask(session, throughTurnID: turnID)
         }
+        if placement == .sidebar, let child { select(child.id, askedIn: asked) }
+        return child
+    }
+
+    private func select(_ id: UUID, askedIn place: SplitWindows.AskedPlace) {
+        if !splitWindows.takes(id, askedIn: place) { store.selectedSessionID = id }
     }
 
     func canBranch(_ session: SessionRecord) -> Bool {
@@ -927,15 +935,14 @@ final class AppModel {
         return method
     }
 
-    private func forkTask(_ session: SessionRecord, throughTurnID: String?, selects: Bool) async -> SessionRecord? {
+    private func forkTask(_ session: SessionRecord, throughTurnID: String?) async -> SessionRecord? {
         switch await branchMethod(for: session) {
         case .savedConversation? where throughTurnID == nil:
-            return await forkSavedConversation(session, selectsSession: true, inBackground: !selects)
+            return await forkSavedConversation(session, selectsSession: true)
         case .attachedSession?:
-            return await forkAttachedSession(session, selectsSession: true, inBackground: !selects,
-                                             throughTurnID: throughTurnID)
+            return await forkAttachedSession(session, selectsSession: true, throughTurnID: throughTurnID)
         case .agentSession? where throughTurnID == nil:
-            return await forkAgentSession(session, selectsSession: true, inBackground: !selects)
+            return await forkAgentSession(session, selectsSession: true)
         case .savedConversation?, .agentSession?, nil:
             return nil
         }
@@ -3254,7 +3261,7 @@ final class AppModel {
               !isHeld(source, by: [.change, .accountSwitch, .conversationChange]),
               taskFolderMissing(source) != nil, recoveringTaskFolders.insert(id).inserted else { return nil }
         defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
-        let selection = store.selectedSessionID
+        let asked = splitWindows.askedPlace
         func destinationExists() async -> Bool {
             guard folder.isFileURL else { return false }
             return await DiskLook.answer(at: folder) { DiskLook.holdsFolder(folder) }
@@ -3306,7 +3313,7 @@ final class AppModel {
                 next.text = draft.text
                 next.attachments = draft.attachments
             }
-            if selects, store.selectedSessionID == selection { store.selectedSessionID = child.id }
+            if selects { select(child.id, askedIn: asked) }
             return child
         } catch {
             if store.sessions.contains(where: { $0.id == id }) {
@@ -4088,12 +4095,10 @@ final class AppModel {
         }
     }
 
-    private func forkSavedConversation(_ source: SessionRecord, selectsSession: Bool,
-                                       inBackground: Bool = false) async -> SessionRecord? {
+    private func forkSavedConversation(_ source: SessionRecord, selectsSession: Bool) async -> SessionRecord? {
         guard let source = matchingSession(source), source.harness == .claudeCode,
               !isHeld(source, by: TaskBlocker.holdingOffRuntimeUse), forkingSessions.insert(source.id).inserted else { return nil }
         defer { forkingSessions.remove(source.id); taskMayHaveSettled(source.id) }
-        let selectedAtStart = store.selectedSessionID
         do {
             guard let providerID = source.providerSessionID else { throw ClaudeSubagentTranscriptReader.noReply() }
             let reader = claudeSessionReader(for: source)
@@ -4127,7 +4132,6 @@ final class AppModel {
             if selectsSession { noteConversationStarted(child) }
             transcriptBuilders[child.id] = TranscriptBuilder(entries: snapshot.transcript.entries)
             publishTranscript(for: child.id)
-            if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart { store.selectedSessionID = child.id }
             return child
         } catch {
             guard matchingSession(source) != nil else { return nil }
@@ -4137,8 +4141,7 @@ final class AppModel {
         }
     }
 
-    private func forkAgentSession(_ source: SessionRecord, selectsSession: Bool,
-                                  inBackground: Bool = false) async -> SessionRecord? {
+    private func forkAgentSession(_ source: SessionRecord, selectsSession: Bool) async -> SessionRecord? {
         guard let source = matchingSession(source), !isHeld(source, by: TaskBlocker.holdingOffRuntimeUse),
               forkingSessions.insert(source.id).inserted else { return nil }
         defer { forkingSessions.remove(source.id); taskMayHaveSettled(source.id) }
@@ -4150,7 +4153,6 @@ final class AppModel {
             fail(L10n.string("The saved conversation cannot be forked."))
             return nil
         }
-        let selectedAtStart = store.selectedSessionID
         let child: SessionRecord
         do {
             child = try await store.createSession(
@@ -4194,7 +4196,6 @@ final class AppModel {
             let inherited = transcriptBuilders[source.id]?.entries ?? transcriptBySessionID[source.id] ?? []
             transcriptBuilders[child.id] = TranscriptBuilder(entries: inherited + (transcriptBuilders[child.id]?.entries ?? []))
             publishTranscript(for: child.id)
-            if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart { store.selectedSessionID = child.id }
             return started
         } catch {
             if let record = store.sessions.first(where: { $0.id == child.id }) {
@@ -4217,11 +4218,10 @@ final class AppModel {
         return await branch(source, at: .start, placement: placement)
     }
 
-    private func startNewChat(from source: SessionRecord, selects: Bool) async -> SessionRecord? {
+    private func startNewChat(from source: SessionRecord) async -> SessionRecord? {
         guard let source = matchingSession(source),
               !isHeld(source, by: TaskBlocker.holdingOffRuntimeUse), restartingSessions.insert(source.id).inserted else { return nil }
         defer { restartingSessions.remove(source.id); taskMayHaveSettled(source.id) }
-        let selectedAtStart = store.selectedSessionID
         do {
             let next = try await store.createSession(harness: source.harness, workspaceURL: source.workspaceURL,
                 runtimeExecutableURL: source.runtimeExecutableURL, title: L10n.string("New task"), titleOrigin: .automatic,
@@ -4233,7 +4233,6 @@ final class AppModel {
                 return nil
             }
             noteConversationStarted(next)
-            if selects, store.selectedSessionID == selectedAtStart { store.selectedSessionID = next.id }
             return next
         } catch {
             if matchingSession(source) != nil {
@@ -4619,9 +4618,9 @@ final class AppModel {
               origin.providerSessionID != current.providerSessionID,
               beginConversationChange(of: current.id) else { return nil }
         defer { endConversationChange(of: current.id) }
-        let selectedAtStart = store.selectedSessionID
+        let asked = splitWindows.askedPlace
         if let existing = store.sessions.first(where: { $0.id != current.id && origin.matches($0) }) {
-            if selectsSession && store.selectedSessionID == selectedAtStart { store.selectedSessionID = existing.id }
+            if selectsSession { select(existing.id, askedIn: asked) }
             return existing
         }
         do {
@@ -4634,7 +4633,7 @@ final class AppModel {
             }
             guard let saved = matchingSession(current), saved.inheritedContext?.nativeConversationOrigin == origin else { return nil }
             if let existing = store.sessions.first(where: { $0.id != current.id && origin.matches($0) }) {
-                if selectsSession && store.selectedSessionID == selectedAtStart { store.selectedSessionID = existing.id }
+                if selectsSession { select(existing.id, askedIn: asked) }
                 return existing
             }
             let original = try await store.createSession(harness: .claudeCode, workspaceURL: origin.workspaceURL,
@@ -4652,7 +4651,7 @@ final class AppModel {
             if selectsSession { noteConversationStarted(original) }
             transcriptBuilders[original.id] = TranscriptBuilder(entries: snapshot.entries)
             publishTranscript(for: original.id)
-            if selectsSession && store.selectedSessionID == selectedAtStart { store.selectedSessionID = original.id }
+            if selectsSession { select(original.id, askedIn: asked) }
             return original
         } catch {
             if matchingSession(current) != nil { errorBySessionID[current.id] = error.localizedDescription }
@@ -4663,14 +4662,12 @@ final class AppModel {
     private func forkAttachedSession(
         _ session: SessionRecord,
         selectsSession: Bool,
-        inBackground: Bool = false,
         throughTurnID: String? = nil
     ) async -> SessionRecord? {
         guard let saved = matchingSession(session), !isHeld(saved, by: TaskBlocker.holdingOffRuntimeUse),
               forkingSessions.insert(saved.id).inserted else { return nil }
         var session = saved
         defer { forkingSessions.remove(session.id); taskMayHaveSettled(session.id) }
-        let selectedAtStart = store.selectedSessionID
         do {
             if let throughTurnID {
                 guard let turn = codexPresentationBySessionID[session.id]?.thread?.turns
@@ -4761,9 +4758,6 @@ final class AppModel {
                       store.sessions.contains(where: { $0.id == forkedSession.id }) else { return nil }
                 if selectsSession, let forkedRecord = store.sessions.first(where: { $0.id == forkedSession.id }) {
                     noteConversationStarted(forkedRecord)
-                }
-                if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart {
-                    store.selectedSessionID = forkedSession.id
                 }
                 return store.sessions.first { $0.id == forkedSession.id }
             } catch {
@@ -4872,8 +4866,10 @@ final class AppModel {
         connection: ProviderConnection?,
         historySelection: CodexHistorySearchSelection? = nil
     ) async -> SessionRecord? {
+        let asked = splitWindows.askedPlace
         do {
-            let task = try await importTask(conversation, connection: connection, selects: true)
+            let task = try await importTask(conversation, connection: connection)
+            select(task.id, askedIn: asked)
             await linkImportedConversations([conversation])
             if conversation.harness == .codex {
                 await rememberCodexHistorySelection(historySelection, threadID: conversation.providerSessionID,
@@ -4902,7 +4898,7 @@ final class AppModel {
             }
             do {
                 _ = try await importTask(conversation, connection: connection,
-                                         selects: false, lastActivityAt: conversation.updatedAt,
+                                         lastActivityAt: conversation.updatedAt,
                                          enclosingRoots: enclosing)
             } catch {
                 failures[conversation.id] = error.localizedDescription
@@ -4916,12 +4912,10 @@ final class AppModel {
     private func importTask(
         _ conversation: ImportableConversation,
         connection: ProviderConnection?,
-        selects: Bool,
         lastActivityAt: Date? = nil,
         enclosingRoots: [URL] = []
     ) async throws -> SessionRecord {
         if let existing = existingTask(for: conversation, connection: connection) {
-            if selects { store.selectedSessionID = existing.id }
             return existing
         }
         guard !isVisualFixture else {
@@ -4953,7 +4947,7 @@ final class AppModel {
         return try await store.createSession(
             harness: resolved.harness, workspaceURL: resolved.workspaceURL, runtimeExecutableURL: runtime,
             title: resolved.title, titleOrigin: .provider, providerSessionID: resolved.providerSessionID,
-            environmentScope: .native, selectsSession: selects, providerOptions: resolved.providerOptions,
+            environmentScope: .native, selectsSession: false, providerOptions: resolved.providerOptions,
             connection: connection, projectID: project?.id, additionalRoots: additionalRoots,
             isMovedToChats: staysInChats,
             workspaceOrigin: resolved.workspaceOrigin, lastActivityAt: lastActivityAt,
@@ -5498,15 +5492,16 @@ final class AppModel {
     }
 
     @discardableResult
-    func openCodexSubagent(threadID: String, from sourceSession: SessionRecord, selects: Bool = true) async -> UUID? {
+    func openCodexSubagent(threadID: String, from sourceSession: SessionRecord) async -> UUID? {
         guard sourceSession.harness == .codex,
               !threadID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let sourceSession = matchingSession(sourceSession) else { return nil }
+        let asked = splitWindows.askedPlace
         if let existingID = TaskLineage.task(continuing: threadID, harness: .codex, among: store.sessions,
                                              environmentScope: sourceSession.environmentScope,
                                              connection: sourceSession.connection),
            let existing = store.sessions.first(where: { $0.id == existingID }) {
-            if selects { store.selectedSessionID = existing.id }
+            select(existing.id, askedIn: asked)
             if existing.parentTaskID == nil, existing.id != sourceSession.id {
                 _ = try? await store.linkParents([existing.id: sourceSession.id])
             }
@@ -5522,10 +5517,12 @@ final class AppModel {
                     title: L10n.format("Subagent %@", String(threadID.prefix(12))),
                     titleOrigin: .automatic,
                     providerSessionID: threadID,
-                    environmentScope: sourceSession.environmentScope, connection: sourceSession.connection,
+                    environmentScope: sourceSession.environmentScope, selectsSession: false,
+                    connection: sourceSession.connection,
                     projectID: sourceSession.projectID, additionalRoots: sourceSession.additionalRoots,
                     isMovedToChats: sourceSession.isMovedToChats, parentTaskID: sourceSession.id
                 )
+                select(child.id, askedIn: asked)
                 guard matchingSession(sourceSession) != nil else {
                     try? await discardSession(id: child.id)
                     return nil
@@ -5562,7 +5559,6 @@ final class AppModel {
                     serverRequestsByID: [:],
                     lastAppliedSequence: nil
                 )
-                if selects { store.selectedSessionID = child.id }
                 return child.id
             } catch {
                 updateCodexActionError(error, for: sourceSession.id)
@@ -5577,10 +5573,12 @@ final class AppModel {
                 title: L10n.format("Subagent %@", String(threadID.prefix(12))),
                 titleOrigin: .automatic,
                 providerSessionID: threadID,
-                environmentScope: sourceSession.environmentScope, connection: sourceSession.connection,
+                environmentScope: sourceSession.environmentScope, selectsSession: false,
+                connection: sourceSession.connection,
                 projectID: sourceSession.projectID, additionalRoots: sourceSession.additionalRoots,
                 isMovedToChats: sourceSession.isMovedToChats, parentTaskID: sourceSession.id
             )
+            select(child.id, askedIn: asked)
             do {
                 guard matchingSession(sourceSession) != nil else {
                     try? await discardSession(id: child.id)
@@ -5591,7 +5589,6 @@ final class AppModel {
                     await removeSessionState(for: child, removal: .discard)
                     return nil
                 }
-                if selects { store.selectedSessionID = child.id }
                 return child.id
             } catch {
                 try? await discardSession(id: child.id)

@@ -169,6 +169,7 @@ final class MainWindow {
             self.model.startNestedDraft(under: session)
             self.startNewTask()
         }
+        actions.showsPage = { [weak self] in self?.shown == .other }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.hoverCard = SidebarHoverCard { [weak self] in self?.root }
         sidebar.takeDrags(drag)

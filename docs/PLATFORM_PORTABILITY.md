@@ -598,7 +598,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and all windows open again at the next start. Closing one of several windows ends that window alone and forgets its
   tabs; the last one hides to the notification area as before. A task open in two windows has one draft, one side panel
   and one conversation in both. A browser tab's page stands in one window at a time, the front one; the other shows
-  Show Here in its place.
+  Show Here in its place. A fork, an original or imported conversation and a subagent's task open in the window where they
+  were asked for (`SplitWindows.askedPlace`), and only while it still shows what it showed then.
   A task's row of the sidebar can be dragged into another main window, onto its tabs, a half of a pane or its sidebar, and
   does there what a drag from that window's own sidebar does (`TaskDrag.mainWindows`). The window under the pointer is
   found through screen pixels (`WindowsDropWindows`), so the screens may have other scales; where another program, a

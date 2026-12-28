@@ -139,7 +139,7 @@ final class HomeWorkspace {
         beside.composer.onContinueElsewhere = { [weak self] in self?.sidePanel.openTask($0) }
         beside.setPaused(isPaused)
         let agents = TaskAgentDoors(model: model, conversations: beside.conversations, controls: TaskAgentControls(),
-                                    openTask: window.openTask, root: { [weak self] in self?.view })
+                                    root: { [weak self] in self?.view })
         let screen = BesideConversation(conversation: beside, agents: agents, log: log)
         self.beside = screen
         return SidePanelTaskPane(model: model, splits: window.splits, beside: screen,

@@ -66,7 +66,6 @@ struct TaskAgentDoors {
     let model: AppModel
     let conversations: TaskConversations
     let controls: TaskAgentControls
-    let openTask: @MainActor (SessionRecord.ID) -> Void
     let root: @MainActor () -> FrameworkElement?
 
     var details: TaskDetailPanes {
@@ -77,12 +76,10 @@ struct TaskAgentDoors {
 
     func actions(for session: SessionRecord,
                  open: @escaping @MainActor (TaskSideDetail) -> Void) -> ConversationAgentActions {
-        let id = session.id, model = model, controls = controls, openTask = openTask
+        let id = session.id, model = model, controls = controls
         var actions = ConversationAgentActions()
         actions.openThread = { threadID in
-            Task {
-                if let next = await model.openCodexSubagent(threadID: threadID, from: session, selects: false) { openTask(next) }
-            }
+            Task { await model.openCodexSubagent(threadID: threadID, from: session) }
         }
         actions.openSubtask = { open(.subtask(activityID: $0.id, title: $0.title)) }
         actions.stopSubtask = { stopSubtask($0, in: id) }

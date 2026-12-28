@@ -102,6 +102,37 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(windows.stores.count, 1)
     }
 
+    func testWhatWasAskedForOpensInItsWindowAndPullsNothingAway() {
+        let windows = ready(InMemorySplitRepository()), first = windows.front, task = UUID(), fork = UUID()
+        first.activate(.session(task))
+        XCTAssertFalse(windows.takes(fork, askedIn: windows.askedPlace), "The front window follows the selection")
+        let asked = windows.askedPlace, second = windows.open()
+        second.activate(.session(task))
+        XCTAssertTrue(windows.takes(fork, askedIn: asked))
+        XCTAssertEqual(first.focusedSessionID, fork)
+        XCTAssertEqual(second.focusedSessionID, task, "The same task in another window stays")
+
+        let other = UUID()
+        XCTAssertFalse(windows.stillShows(asked))
+        XCTAssertTrue(windows.takes(other, askedIn: asked), "The window shows something else by now")
+        XCTAssertEqual(first.focusedSessionID, fork)
+
+        let late = windows.askedPlace
+        windows.close(second)
+        XCTAssertTrue(windows.takes(other, askedIn: late), "A closed window's request opens nowhere")
+        XCTAssertEqual(first.focusedSessionID, fork)
+    }
+
+    func testAPageWithoutATaskIsNotTakenForAnother() {
+        let windows = ready(InMemorySplitRepository()), first = windows.front
+        let home = windows.askedPlace
+        XCTAssertTrue(windows.stillShows(home))
+        first.activate(.remoteTask(RemoteTaskRef(hostID: "studio", taskID: UUID())))
+        XCTAssertFalse(windows.stillShows(home))
+        XCTAssertTrue(windows.takes(UUID(), askedIn: home))
+        XCTAssertNil(first.focusedSessionID)
+    }
+
     func testFoldsOfAllWindowsAreKeptTogether() throws {
         let name = "more-windows-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }

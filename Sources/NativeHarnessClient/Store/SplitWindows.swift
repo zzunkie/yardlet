@@ -123,6 +123,32 @@ final class SplitWindows {
         return true
     }
 
+    struct AskedPlace: Equatable {
+        let windowID: UUID
+        fileprivate let taskID: UUID?
+        fileprivate let item: WindowItem
+        fileprivate let paneID: UUID?
+
+        @MainActor
+        fileprivate init(_ splits: SplitStore) {
+            windowID = splits.id
+            taskID = splits.focusedSessionID
+            item = splits.selection
+            paneID = splits.activeSplit?.focusedPaneID
+        }
+    }
+
+    var askedPlace: AskedPlace { AskedPlace(front) }
+
+    func stillShows(_ place: AskedPlace) -> Bool {
+        guard let now = stores.first(where: { $0.id == place.windowID }).map(AskedPlace.init) else { return false }
+        return place.taskID == nil ? now == place : now.taskID == place.taskID
+    }
+
+    func takes(_ sessionID: UUID, askedIn place: AskedPlace) -> Bool {
+        !stillShows(place) || takes(sessionID, startedIn: place.windowID)
+    }
+
     func neighbors(of sessionID: UUID) -> Set<UUID> {
         Set(stores.flatMap { $0.split(containing: sessionID)?.sessionIDs ?? [] })
     }
