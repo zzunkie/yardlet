@@ -622,7 +622,7 @@ final class RemoteHostDetail {
     }
 
     private func ask(_ reference: String) {
-        drafts.newTaskProjectID = RemoteTaskProjection.chatsProjectID
+        pendingProjectID = RemoteTaskProjection.chatsProjectID
         let draft = drafts.newTask
         if !draft.text.contains(reference) {
             let kept = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -28,6 +28,7 @@ final class TaskKeys {
     var newTab: (@MainActor () -> Void)?
     var closeTab: (@MainActor () -> Void)?
     var reopenClosedTab: (@MainActor () -> Void)?
+    var canSelectTab: @MainActor () -> Bool = { false }
     var selectTab: (@MainActor (_ offset: Int) -> Void)?
     struct Panes {
         var split: @MainActor (SplitDirection) -> Void
@@ -140,7 +141,7 @@ final class TaskKeys {
     }
 
     private func action(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {
-        switch command {
+        switch command.standing(canSelectTab: canSelectTab()) {
         case .settings: openSettings
         case .palette: { [weak self] in self?.openPalette(focused) }
         case .help: { _ = WindowsBrowser.open(YardletProduct.helpURL) }

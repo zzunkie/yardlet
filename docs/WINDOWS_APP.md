@@ -106,7 +106,7 @@ box needs are refused. These are the defaults:
 | Terminal | Ctrl+J or Ctrl+` |
 | Model menu | Ctrl+Shift+M |
 | New · close · reopen tab | Ctrl+T · Ctrl+W · Ctrl+Shift+T |
-| Next · previous tab | Ctrl+Tab or Ctrl+Page Down · Ctrl+Shift+Tab or Ctrl+Page Up |
+| Next · previous tab, or task while no tabs are shown | Ctrl+Tab or Ctrl+Page Down · Ctrl+Shift+Tab or Ctrl+Page Up |
 | Back · forward | Alt+Left · Alt+Right |
 | Split right · down | Ctrl+Shift+D · Ctrl+Alt+Shift+D |
 | Focus · maximize · close pane | Ctrl+Alt+arrow · Ctrl+Alt+Enter · Ctrl+Alt+W |

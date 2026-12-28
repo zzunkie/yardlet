@@ -238,6 +238,7 @@ final class RemoteHostWindow {
         }
         keys.closeTab = { [tabs] in tabs.closeShown() }
         keys.reopenClosedTab = { [tabs] in tabs.reopenClosed() }
+        keys.canSelectTab = { [tabs] in tabs.isShown }
         keys.selectTab = { [tabs] in tabs.select(by: $0) }
         keys.goBack = { [tabs] in tabs.goBack() }
         keys.goForward = { [tabs] in tabs.goForward() }

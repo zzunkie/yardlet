@@ -277,6 +277,16 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     }
 }
 
+extension WindowsShortcut {
+    func standing(canSelectTab: Bool) -> Self {
+        switch self {
+        case .nextTab where !canSelectTab: .nextTask
+        case .previousTab where !canSelectTab: .previousTask
+        default: self
+        }
+    }
+}
+
 struct WindowsShortcutTable: Equatable, Sendable {
     enum Proposal: Equatable {
         case ready

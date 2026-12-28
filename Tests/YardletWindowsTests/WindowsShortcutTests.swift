@@ -139,6 +139,20 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertFalse(chosen.actsOnce(.letter("A", shift: true)))
     }
 
+    func testTheTabKeysGoThroughTheTasksWhileNoTabsAreShown() {
+        XCTAssertEqual(WindowsShortcut.nextTab.standing(canSelectTab: true), .nextTab)
+        XCTAssertEqual(WindowsShortcut.previousTab.standing(canSelectTab: true), .previousTab)
+        XCTAssertEqual(WindowsShortcut.nextTab.standing(canSelectTab: false), .nextTask)
+        XCTAssertEqual(WindowsShortcut.previousTab.standing(canSelectTab: false), .previousTask)
+        for command in WindowsShortcut.all where command != .nextTab && command != .previousTab {
+            XCTAssertEqual(command.standing(canSelectTab: false), command, command.id)
+        }
+        let table = WindowsShortcutTable.standard
+        for command in [WindowsShortcut.nextTab, .previousTab, .nextTask, .previousTask] {
+            for chord in table.chords(for: command) { XCTAssertFalse(table.actsOnce(chord), chord.displayText) }
+        }
+    }
+
     func testAMessageIsSentByTheChosenKey() {
         let table = WindowsShortcutTable.standard.assigning(.letter("Q"), to: .composerSend, send: .return)
         func resolve(_ chord: Chord, _ keys: SendShortcut = .return) -> ComposerReturnKey? {

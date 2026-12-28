@@ -2,6 +2,21 @@ import Foundation
 import UWP
 import WinUI
 
+struct NewTaskHostChoice {
+    private(set) var host = DesktopHostID.local
+
+    mutating func choose(_ host: DesktopHostID) { self.host = host }
+
+    mutating func forget(_ hostID: String) {
+        if host == .remote(hostID) { host = .local }
+    }
+
+    func otherComputer(isPaired: (String) -> Bool) -> String? {
+        guard case let .remote(hostID) = host, isPaired(hostID) else { return nil }
+        return hostID
+    }
+}
+
 @MainActor
 final class NewTaskHostPlace {
     let view = Border()
