@@ -56,6 +56,7 @@ final class ModelPickerLayoutTests: XCTestCase {
         XCTAssertEqual(ModelPickerLayout.step(layout.effort, by: 1), "max")
         XCTAssertNil(ModelPickerLayout.step(layout.effort, by: 2))
         XCTAssertEqual(ModelPickerLayout.step(layout.models, by: -1), "fable")
+        XCTAssertEqual(ModelPickerLayout.step(layout.models, from: "fable", by: 1), layout.models?.current)
         XCTAssertEqual(layout.harnesses.first { $0.harness == .codex }?.limits, [])
         XCTAssertEqual(layout.harnesses.first { $0.harness == .claudeCode }?.limits.map(\.isWarning), [true])
         XCTAssertEqual(layout.harnesses.first { $0.harness == .claudeCode }?.limits.map(\.percent), [84])

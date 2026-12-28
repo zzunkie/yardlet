@@ -3,6 +3,7 @@ import SwiftUI
 struct ModelPickerModelColumn: View {
     let layout: ModelPickerLayout
     @Binding var search: String
+    var highlighted: String?
     let onChoose: (String) -> Void
     var onRetry: (() -> Void)?
 
@@ -21,7 +22,8 @@ struct ModelPickerModelColumn: View {
                     ScrollView(.vertical) {
                         VStack(spacing: 2) {
                             ForEach(layout.models(matching: search)) { row in
-                                ModelPickerModelButton(row: row) { onChoose(row.value) }.id(row.value)
+                                ModelPickerModelButton(row: row, isHighlighted: row.value == highlighted) { onChoose(row.value) }
+                                    .id(row.value)
                             }
                         }
                         .padding(8)
@@ -29,6 +31,9 @@ struct ModelPickerModelColumn: View {
                     .onAppear { if let current = layout.models?.current { reader.scrollTo(current) } }
                     .onChange(of: layout.models?.current) { _, current in
                         if let current { reader.scrollTo(current) }
+                    }
+                    .onChange(of: highlighted) { _, value in
+                        if let value { reader.scrollTo(value) }
                     }
                 }
             case .loading:

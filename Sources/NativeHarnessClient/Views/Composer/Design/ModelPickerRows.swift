@@ -100,6 +100,7 @@ struct ModelPickerHarnessButton: View {
 
 struct ModelPickerModelButton: View {
     let row: ModelPickerLayout.Row
+    var isHighlighted = false
     let action: () -> Void
 
     @State private var isHovering = false
@@ -128,7 +129,8 @@ struct ModelPickerModelButton: View {
             }
             .padding(.horizontal, 12)
             .frame(height: (row.detail == nil ? 36 : 48) * interfaceScale)
-            .background(row.isSelected ? ParityTheme.selectedFill : isHovering ? ParityTheme.hoverFill : .clear, in: shape)
+            .background(row.isSelected ? ParityTheme.selectedFill : isHovering || isHighlighted ? ParityTheme.hoverFill : .clear,
+                        in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

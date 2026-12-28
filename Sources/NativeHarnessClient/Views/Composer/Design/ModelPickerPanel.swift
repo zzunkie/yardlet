@@ -13,6 +13,7 @@ struct ModelPickerPanel: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @State private var recents: [ModelPickerCombination] = []
     @State private var search = ""
+    @State private var highlighted: String?
     @FocusState private var isFocused: Bool
 
     private static let harnessWidth: CGFloat = 222
@@ -36,7 +37,8 @@ struct ModelPickerPanel: View {
                     harnessColumn(layout).frame(width: Self.harnessWidth * interfaceScale)
                     DesignRule(isVertical: true)
                 }
-                ModelPickerModelColumn(layout: layout, search: $search, onChoose: chooseModel, onRetry: onRetry)
+                ModelPickerModelColumn(layout: layout, search: $search, highlighted: highlighted, onChoose: chooseModel,
+                                       onRetry: onRetry)
             }
             .frame(height: middleHeight(layout))
             if layout.showsBottom || hasAccount {
@@ -52,6 +54,12 @@ struct ModelPickerPanel: View {
             guard !MacShortcut.isComposingText else { return .ignored }
             return move(press.key, in: layout) ? .handled : .ignored
         }
+        .onMacKeyPress(.chooseItem) {
+            guard let highlighted else { return .ignored }
+            chooseModel(highlighted)
+            return .handled
+        }
+        .onChange(of: search) { _, _ in highlighted = nil }
         .onAppear {
             if shownRecents == nil, let history {
                 recents = ModelPickerCombination.recent(from: history.sessions(),
@@ -167,6 +175,7 @@ struct ModelPickerPanel: View {
     }
 
     private func chooseModel(_ value: String) {
+        highlighted = nil
         guard let models = source.layout(menu: menu, isLoading: isLoading, recents: []).models,
               value != models.current else { return }
         onSetOption(models.selectorID, value)
@@ -176,8 +185,9 @@ struct ModelPickerPanel: View {
         switch key {
         case .upArrow, .downArrow:
             let rows = layout.models(matching: search)
-            guard let value = ModelPickerLayout.step(layout.models, among: rows, by: key == .upArrow ? -1 : 1) else { return false }
-            chooseModel(value)
+            guard let value = ModelPickerLayout.step(layout.models, among: rows, from: highlighted,
+                                                     by: key == .upArrow ? -1 : 1) else { return false }
+            highlighted = value
             return true
         default:
             guard let effort = layout.effort,

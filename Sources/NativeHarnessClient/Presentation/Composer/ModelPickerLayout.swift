@@ -143,11 +143,11 @@ struct ModelPickerLayout: Equatable {
         return rows.filter { $0.name.localizedCaseInsensitiveContains(words) || $0.value.localizedCaseInsensitiveContains(words) }
     }
 
-    static func step(_ choices: Choices?, among rows: [Row]? = nil, by offset: Int) -> String? {
+    static func step(_ choices: Choices?, among rows: [Row]? = nil, from start: String? = nil, by offset: Int) -> String? {
         guard let choices else { return nil }
         let rows = rows ?? choices.rows
         guard !rows.isEmpty else { return nil }
-        guard let index = rows.firstIndex(where: { $0.value == choices.current }) else {
+        guard let index = rows.firstIndex(where: { $0.value == (start ?? choices.current) }) else {
             return (offset > 0 ? rows.first : rows.last)?.value
         }
         let next = index + offset
