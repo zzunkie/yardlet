@@ -1013,7 +1013,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Calendar, Scheduled tasks or Settings covers the task it stays unread and notifies as usual, and its notification
   brings the task back in the host's window. After a reconnect the turns already loaded stay, so the place in a long conversation is kept. An older page is asked for two screens before the top (`TranscriptTopLoading.reach(ahead:)`), and at the top a ring in the free space above the first turn shows while one is on its way. A host stops sending a conversation that no window has shown for 30 seconds, or whose windows were all covered, minimized or behind the lock (`WinUI/RemoteHostSight.swift` looks every 10 seconds); it catches up the same way when it can be seen again. A project's New task on hover is hidden while its host is offline or cannot
   start one. When the host drops, the task stays open under the reconnecting banner with its unsent
-  words and queue. New task shows Start on with This PC and each paired host (`MultiHostSidebarProjection.newTaskHosts`),
+  words and queue. A message whose answer was lost with the connection is asked for again with its ID once the host is
+  back (`RemoteHostModel.sendMessage`), within a minute of the press, sleep counted, while its words are as they were and
+  only with a host that knows the ID (`clientMessageIds`); a line that says nothing for five seconds after the press is asked. New task shows Start on with This PC and each paired host (`MultiHostSidebarProjection.newTaskHosts`),
   a host that cannot take a task shown off with the reason; choosing a host, or a host heading's New task, opens that
   host's New task in place. A host's window no longer closes its connection when it closes, since the sidebar follows
   every paired host. While the pointer is over the list, a host's tasks and projects keep their places as this PC's do.

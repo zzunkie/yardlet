@@ -54,6 +54,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var offersReview = false
     private(set) var offersReviewChanges = false
     private(set) var offersTaskRail = false
+    @ObservationIgnored private(set) var offersMessageIDs = false
     var taskRailFacts: [String: RemoteRailFacts] = [:]
     var runningRailActions: Set<String> = []
     @ObservationIgnored var askedMergeHeads: [String: String] = [:]
@@ -281,6 +282,10 @@ final class RemoteHostModel: Identifiable {
 
     func reconnectNow() {
         doubtLine()
+        askLine()
+    }
+
+    func askLine() {
         toConnector { await $0.reconnectNow() }
     }
 
@@ -483,6 +488,7 @@ final class RemoteHostModel: Identifiable {
             offersReview = response.reviewReading == true
             offersReviewChanges = response.reviewWriting == true
             offersTaskRail = response.taskRail == true
+            offersMessageIDs = response.clientMessageIds == true
             if !offersTaskRail { taskRailFacts.removeAll() }
             let listed = Set(tasks.map(\.id))
             viewers = viewers.filter { listed.contains($0.value) }

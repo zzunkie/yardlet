@@ -24,6 +24,88 @@ final class WindowsHostMessageTests: XCTestCase {
         XCTAssertNotEqual(draft.messageID(), withPicture)
     }
 
+    func testAMessageIsSentAgainOnlySoonAfterThePressAndUnchanged() {
+        let start = ContinuousClock.now, press = RemoteMessagePress(at: start)
+        func next(_ seconds: Int, knows: Bool = true, unchanged: Bool = true, back: Bool = true,
+                  comes: Bool = true) -> RemoteMessagePress.Step {
+            press.next(at: start + .seconds(seconds), hostKnowsIDs: knows, isUnchanged: unchanged, isBack: back, comesBack: comes)
+        }
+        XCTAssertEqual(next(12), .sendAgain)
+        XCTAssertEqual(next(12, back: false), .wait)
+        XCTAssertEqual(next(60), .giveUp, "also when the computer slept meanwhile")
+        XCTAssertEqual(next(60, back: false), .giveUp)
+        XCTAssertEqual(next(12, unchanged: false), .giveUp)
+        XCTAssertEqual(next(12, knows: false), .giveUp, "an older host would take it twice")
+        XCTAssertEqual(next(12, back: false, comes: false), .giveUp)
+    }
+
+    func testALostAnswerIsAskedForWithTheSameIDAfterTheReconnect() async throws {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let draft = TaskComposerDraft()
+        var sent: [String?] = [], loses = true, knowsIDs = true
+        model.deliver = { [weak model] id, request in
+            await MainActor.run {
+                var response = RemoteResponse(re: id)
+                if case let .sendMessage(_, _, _, _, _, messageID) = request {
+                    sent.append(messageID)
+                    if loses { return true }
+                }
+                if case .snapshot = request { response.clientMessageIds = knowsIDs ? true : nil }
+                model?.handle(.response(response))
+                return true
+            }
+        }
+        func connect() { model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true)))) }
+        func settle(_ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(done())
+        }
+        func press() -> Task<Bool, Never> {
+            let messageID = draft.messageID()
+            return Task {
+                await model.sendMessage(.sendMessage(taskID: "A", text: draft.text, clientMessageID: messageID)) {
+                    draft.messageID() == messageID
+                }
+            }
+        }
+        func lose() { model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(5), reason: "Closed"))) }
+        connect()
+        try await settle { model.isListCurrent }
+        draft.text = "Run the tests"
+        let first = press()
+        try await settle { sent.count == 1 }
+        lose()
+        loses = false
+        connect()
+        let isTaken = await first.value
+        XCTAssertTrue(isTaken)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.first, sent.last)
+
+        (sent, loses) = ([], true)
+        let second = press()
+        try await settle { sent.count == 1 }
+        lose()
+        draft.text = "Run the tests twice"
+        connect()
+        let isSent = await second.value
+        XCTAssertFalse(isSent)
+        XCTAssertEqual(sent.count, 1, "words changed since are never sent")
+
+        (sent, knowsIDs) = ([], false)
+        lose()
+        connect()
+        try await settle { model.isListCurrent }
+        let third = press()
+        try await settle { sent.count == 1 }
+        lose()
+        connect()
+        let isSentToOld = await third.value
+        XCTAssertFalse(isSentToOld)
+        XCTAssertEqual(sent.count, 1)
+    }
+
     func testANewTaskStartedAgainIsTheSameUntilAnotherChoiceIsMade() {
         func choices(_ picks: [String: String], project: String = "P", worktree: Bool? = nil) -> [String] {
             RemoteNewTaskForm.choices(projectID: project, harness: "codex", picks: picks, accountID: nil, worktree: worktree)
