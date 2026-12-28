@@ -121,6 +121,18 @@ enum SidebarStyle {
         }
     }
 
+    static func gap(_ width: Double, before parts: [FrameworkElement]) {
+        for part in parts {
+            let own = part.margin
+            part.margin = Thickness(left: own.left + width, top: own.top, right: own.right, bottom: own.bottom)
+        }
+    }
+
+    static func gap(_ width: Double, after part: FrameworkElement) {
+        let own = part.margin
+        part.margin = Thickness(left: own.left, top: own.top, right: own.right + width, bottom: own.bottom)
+    }
+
     static let auto = GridLength(value: 0, gridUnitType: .auto)
     static let star = GridLength(value: 1, gridUnitType: .star)
     static func pixels(_ value: Double) -> GridLength { GridLength(value: value, gridUnitType: .pixel) }

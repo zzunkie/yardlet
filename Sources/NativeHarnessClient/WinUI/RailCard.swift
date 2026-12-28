@@ -39,7 +39,6 @@ final class RailCard {
         try? AutomationProperties.setName(view, kind.title)
 
         let line = Grid()
-        line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto,
                                     SidebarStyle.auto])
         line.children.append(ComposerParts.label(kind.title, size: 12, color: WindowsTheme.text, weight: 600))
@@ -51,6 +50,7 @@ final class RailCard {
             try? Grid.setColumn(element, Int32(index + 1))
             line.children.append(element)
         }
+        SidebarStyle.gap(8, before: [rollup, meter, grip, caret])
         header.content = line
         ComposerParts.styleFlat(header, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear, radius: 8)
         SidebarStyle.least(34, of: header)
@@ -73,9 +73,9 @@ final class RailCard {
     }
 
     func offer(_ drag: TaskDrag, start: @escaping @MainActor () -> TaskDrag.Start?) {
-        grip.visibility = .visible
         try? ToolTipService.setToolTip(grip, L10n.format("Reorder %@", kind.title))
-        ConversationStyle.revealOnHover(grip, in: header)
+        header.pointerEntered.addHandler { [weak self] _, _ in self?.grip.visibility = .visible }
+        header.pointerExited.addHandler { [weak self] _, _ in self?.grip.visibility = .collapsed }
         drag.offer(on: view, handle: .init(button: header) { [weak self] in self?.view }, start: start)
     }
 

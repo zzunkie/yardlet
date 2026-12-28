@@ -63,7 +63,6 @@ final class TaskHeader {
         view.columnSpacing = 8
         line.horizontalAlignment = .left
         SidebarStyle.columns(line, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 5))
-        line.columnSpacing = 8
         view.children.append(line)
         try? Grid.setColumn(panelButtons.view, 1)
         view.children.append(panelButtons.view)
@@ -92,6 +91,7 @@ final class TaskHeader {
         harnessName.foreground = WindowsTheme.secondaryText.brush
         harnessName.verticalAlignment = .center
         harness.children.append(harnessName)
+        SidebarStyle.gap(8, before: [harness, activity, hostBadge])
         try? Grid.setColumn(harness, 1)
         line.children.append(harness)
 
@@ -126,6 +126,7 @@ final class TaskHeader {
         }
         pullRequest.onCount = { [weak self] in self?.fitWidth() }
         hostBadge.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
+        SidebarStyle.gap(8, before: [pullRequest.view])
         try? Grid.setColumn(pullRequest.view, 2)
         line.children.append(pullRequest.view)
         self.pullRequest = pullRequest
@@ -151,6 +152,7 @@ final class TaskHeader {
             panel.openServer(server)
         }
         servers.onCount = { [weak self] in self?.fitStatus() }
+        SidebarStyle.gap(8, before: [servers.view])
         try? Grid.setColumn(servers.view, 3)
         line.children.append(servers.view)
         self.servers = servers

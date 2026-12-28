@@ -71,14 +71,14 @@ final class MailThreadRow {
 
     private func makeWords() -> StackPanel {
         let top = Grid()
-        top.columnSpacing = 4
+        SidebarStyle.gap(4, before: [clip, time])
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         for (column, element) in ([sender, clip, time] as [FrameworkElement]).enumerated() {
             try? Grid.setColumn(element, Int32(column))
             top.children.append(element)
         }
         let middle = Grid()
-        middle.columnSpacing = 4
+        SidebarStyle.gap(4, after: draft)
         SidebarStyle.columns(middle, [SidebarStyle.auto, SidebarStyle.star])
         middle.children.append(draft)
         try? Grid.setColumn(subject, 1)

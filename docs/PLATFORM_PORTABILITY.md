@@ -238,7 +238,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the task runs, with a menu of the others where there is room (`WinUI/HeaderServers.swift`; a click shows it in the
   task's browser), and a progress ring while it works. At the header's right end, left of the window's caption buttons,
   stand Find, Session rail, Terminal and Side panel (`WinUI/HeaderPanelButtons.swift`), folded into one More menu where
-  the header is narrow. The side panel (`WinUI/TaskSidePanel.swift`) is the Mac's row of tabs
+  the header is narrow. WinUI's `Grid` keeps its column spacing beside a hidden part, so a row whose parts come and go
+  gives the space to the parts themselves (`SidebarStyle.gap`). The side panel (`WinUI/TaskSidePanel.swift`) is the Mac's row of tabs
   (`WinUI/SidePanelStrip.swift`) at the conversation's right: Review, Files, a tab for each open file and browser page,
   the side chat, other tasks and the terminal where Settings puts it there. **+** and the New tab page
   (`WinUI/SidePanelLauncherPane.swift`) open them. The row starts below the window's title bar, where the Mac's stands
