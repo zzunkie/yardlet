@@ -339,6 +339,7 @@ enum MarkdownView {
         let link = Hyperlink()
         link.foreground = WindowsTheme.accentText.brush
         link.inlines.append(words)
+        if WholeWords.isJoined(words.text) { try? AutomationProperties.setName(link, WholeWords.plain(words.text)) }
         try? ToolTipService.setToolTip(link, links.help(url))
         link.click.addHandler { _, _ in links.open(url) }
         return link
