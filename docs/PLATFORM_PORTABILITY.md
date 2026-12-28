@@ -228,7 +228,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
   and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`). A row dragged
-  onto another goes under it, or beside it when dropped at its edge; dropped on a project's name it moves there, and on
+  onto another goes under it, or beside it when dropped at its edge, also while the sidebar is searched, where the
+  families the search hides still count; dropped on a project's name it moves there, and on
   the Projects title it makes a project (`WinUI/SidebarDrops.swift`). New project, in Move to project, names the project and its
   folders first (`WinUI/NewProjectDialog.swift`); the search narrows by titles and project
   names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
@@ -267,7 +268,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that changed its encoding shows both sides. A Markdown file can be read rendered, its added and removed blocks marked and
   the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). What is listed can be staged,
   unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. The
-  changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`).
+  changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`). A comment being written
+  and an edit of a saved one are kept with the task when the review is closed or the app ends (`UnsavedReviewComments`).
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with
   `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed
   (`WinUI/FileListView.swift` reuses its rows), and the chosen file's text, with the Mac's notes for a large or not
@@ -289,7 +291,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
   once it is. Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
   from the host one after another (`WinUI/HostPictures.swift`). A link to an HTML file of a host opens as a page in the
-  host's own browser, with the pictures and styles beside it (`RemoteBrowserModel.openFile`); the link's menu and a link
+  host's own browser, with the pictures and styles beside it, read again in the tab that already shows it unless an
+  agent uses that tab (`RemoteBrowserModel.openFile`); the link's menu and a link
   to one of its lines open its code in Files, whose header offers the page. A link to a folder within the task's folder
   lists its files there, as File Explorer can't open it (`RemoteFileReference.listedFolder`). What Files can't show of
   a host offers its app and File Explorer too, as do the file's menu and its links' menus: they open a copy, fetched
@@ -549,7 +552,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
   outputs open in the side panel in place of Review or Files, which come back when they close
   (`WinUI/TaskDetailPanes.swift`, `ChildConversationPane`, `TaskOutputPane`). What is being stopped is kept per task
-  (`TaskAgentControls`), so the rail and the conversation show the same. In a paired computer's task, the card opens
+  (`TaskAgentControls`), so the rail and the conversation show the same. After a restart the card still opens the kept
+  conversation of a subagent that Yardlet ran. In a paired computer's task, the card opens
   and stops a subagent if that computer offers it.
 - **Waiting agents.** An agent or a subtask that waits for approval or asks a question has its request card under its row
   in the rail (`WinUI/RailRequestCards.swift`), the same card as in a conversation. A card is kept while its request
@@ -1324,7 +1328,7 @@ made for the Mac alone in between does no harm. A downloaded update is offered w
 account at the foot of the sidebar (`WinUI/SidebarUpdateStrip.swift`), the account menu, the notification area's menu
 and Settings › General. With no task working, Yardlet restarts right away. Otherwise it asks
 (`YardletUpdateOffer`, `WinUI/AppQuit.swift`): Restart When Tasks Finish waits until no task has run for five seconds
-(`YardletUpdateWaitPolicy`), Install and Restart stops them now. Velopack then opens the new version; it shows its own
+(`YardletUpdateWaitPolicy`) and no open dialog holds words that aren't saved (`DialogLeaving`), Install and Restart stops them now. Velopack then opens the new version; it shows its own
 progress only when a person asked for the restart just now. An update nobody asked for still installs the next time
 Yardlet quits. In a debug build in the background test mode, `YARDLET_UPDATE_QA=<version>` stands in for a downloaded
 update. Velopack checks a download against the SHA-256 the feed lists; nothing

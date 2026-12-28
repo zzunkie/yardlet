@@ -99,6 +99,8 @@ final class DiffLinesView {
     let view = ScrollViewer()
     let headed = Grid()
     var openFile: (@MainActor (URL) -> Void)?
+    var onTyped: @MainActor () -> Void = {}
+    private var keptEdits: [UUID: String] = [:]
     private let notes: Notes?
     private let log: QAEventLog
     private let stack = StackPanel()
@@ -184,6 +186,15 @@ final class DiffLinesView {
 
     func stop() { reads += 1 }
 
+    var unsavedEdits: [UUID: String] {
+        get {
+            var edits = keptEdits
+            for (id, card) in cards { edits[id] = card.unsavedEdit }
+            return edits
+        }
+        set { keptEdits = newValue }
+    }
+
     var unsavedComment: DiffComment? {
         guard var comment = newComment, let words = newCard?.typed, !words.isEmpty else { return nil }
         comment.body = words
@@ -198,6 +209,7 @@ final class DiffLinesView {
         if !isSame {
             newComment = nil
             newCard = nil
+            keptEdits = unsavedEdits
             cards = [:]
             if let unsaved, unsaved.workspaceRoot == root { write(unsaved) }
             _ = try? view.changeView(0, 0, nil, true)
@@ -292,6 +304,7 @@ final class DiffLinesView {
         }
         let known = Set(comments.map(\.id))
         cards = cards.filter { known.contains($0.key) }
+        if !known.isEmpty { keptEdits = keptEdits.filter { known.contains($0.key) } }
 
         removePlus()
         stack.children.clear()
@@ -336,7 +349,7 @@ final class DiffLinesView {
         }
         let id = comment.id
         let card = ReviewCommentCard(
-            title: comment.lineTitle, text: comment.body, isNew: false,
+            title: comment.lineTitle, text: comment.body, edit: keptEdits[id], isNew: false,
             onSave: { [weak self] body in
                 self?.change("edited") { comments in
                     guard let index = comments.firstIndex(where: { $0.id == id }) else { return }
@@ -345,6 +358,7 @@ final class DiffLinesView {
             },
             onCancel: { [weak self] in self?.takeKeyboard() },
             onDelete: { [weak self] in self?.change("deleted") { $0.removeAll { $0.id == id } } })
+        card.onTyped = { [weak self] in self?.onTyped() }
         cards[id] = card
         return card
     }
@@ -383,6 +397,7 @@ final class DiffLinesView {
             self?.endNewCard()
             self?.takeKeyboard()
         })
+        card.onTyped = { [weak self] in self?.onTyped() }
         newComment = draft
         newCard = card
         return card
@@ -393,6 +408,7 @@ final class DiffLinesView {
         newComment = nil
         selection = nil
         layOut(at: topLine)
+        onTyped()
     }
 
     private func connect(_ block: Block, at index: Int) {

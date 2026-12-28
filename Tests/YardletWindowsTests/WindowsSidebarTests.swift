@@ -91,6 +91,19 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(found.first?.project, group.project)
     }
 
+    func testADropOnAFoundTaskKnowsTheFamilyTheSearchHides() {
+        let top = session("Top", minutesAgo: 1), middle = session("Middle", minutesAgo: 2, parent: top.id)
+        let low = session("Find low", minutesAgo: 3, parent: middle.id), other = session("Find other", minutesAgo: 4)
+        let all = [WorkspaceGroup(workspaceURL: folder, sessions: [top, middle, low, other])]
+        let found = TaskNavigationProjection.filteredGroups(in: all, query: "find")
+        let shown = SidebarProjection.layout(visibleGroups: found, allGroups: all, splits: [], isFiltering: true)
+        XCTAssertEqual(shown.rows.map(\.id), [.session(low.id), .session(other.id)])
+        let whole = SidebarProjection.layout(visibleGroups: all, allGroups: all, splits: [], isFiltering: false)
+        XCTAssertNil(TaskNesting.parent(of: other.id, dropped: .under, on: low.id, in: whole), "it is as deep as tasks go")
+        XCTAssertEqual(TaskNesting.parent(of: other.id, dropped: .below, on: low.id, in: whole), .some(middle.id))
+        XCTAssertEqual(TaskNesting.parent(of: low.id, dropped: .under, on: other.id, in: whole), .some(other.id))
+    }
+
     func testASubtaskHasNoSecondLine() throws {
         let top = session("Top", minutesAgo: 5), nested = session("Nested", minutesAgo: 6, parent: top.id)
         let rows = try XCTUnwrap(drawing([top, nested]).groups?.first?.rows)

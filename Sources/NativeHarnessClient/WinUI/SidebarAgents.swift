@@ -61,6 +61,8 @@ final class SidebarAgents {
         refresh = ComposerParts.iconButton("\u{E72C}", name: L10n.string("Refresh personal agents"), size: 10,
                                            foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         layOut()
+        fitAccount()
+        TextScale.shared.follow(self) { [weak self] in self?.fitAccount() }
         follow()
     }
 
@@ -80,6 +82,8 @@ final class SidebarAgents {
     private static func key(_ identity: PersonalAgentIdentity) -> String {
         "agent:" + [identity.provider.rawValue, identity.accountID, identity.agentID, identity.roomID].joined(separator: "|")
     }
+
+    private func fitAccount() { accountTitle.view.maxWidth = 100 * TextScale.shared.value.ratio(11) }
 
     private func layOut() {
         view.margin = Thickness(left: 0, top: 10, right: 0, bottom: 0)
@@ -103,7 +107,6 @@ final class SidebarAgents {
         SidebarStyle.least(20, of: account)
         account.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         account.verticalAlignment = .center
-        accountTitle.view.maxWidth = 100 * TextScale.shared.value.ratio(11)
         account.content = ConversationStyle.row([
             accountTitle.view, ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 7)
         ], spacing: 3)

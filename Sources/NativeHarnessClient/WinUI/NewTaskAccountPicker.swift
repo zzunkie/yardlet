@@ -79,7 +79,10 @@ final class NewTaskAccountPicker {
     }
 
     private func focus() {
-        guard let automaticButton else { return list.focusFirstChoice() }
+        guard let automaticButton else {
+            list.focusFirstChoice()
+            return
+        }
         _ = try? automaticButton.focus(.programmatic)
     }
 

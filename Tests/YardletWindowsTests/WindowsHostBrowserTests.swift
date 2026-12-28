@@ -322,6 +322,78 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(browser.taskID)
     }
 
+    private func openedTabs(_ browser: RemoteBrowserModel, _ path: String, task: String) -> [String?] {
+        var tabs: [String?] = []
+        browser.send = { request, answer in
+            guard case let .openTab(_, tabID, _) = request else { return }
+            tabs.append(tabID)
+            if tabID != nil { answer?(.failure("open", RemoteError(.notFound))) }
+        }
+        browser.openFile(path, in: nil, taskID: task) { _ in }
+        return tabs
+    }
+
+    private func list(_ tabs: [RemoteBrowserTab], tab: String? = nil) -> RemoteResponse {
+        var response = RemoteResponse(re: "list")
+        response.tabs = tabs
+        response.tabId = tab
+        return response
+    }
+
+    func testAFileOfAHostThatIsOpenIsShownInItsTabAgain() {
+        let task = UUID().uuidString, page = "file:///Users/dana/my%20site/index.html"
+        func opened(_ tab: RemoteBrowserTab) -> [String?] {
+            let browser = RemoteBrowserModel()
+            browser.canControlTabs = true
+            browser.send = { [self] _, answer in answer?(list([tab], tab: tab.tabId)) }
+            browser.show(taskID: task)
+            return openedTabs(browser, "/Users/dana/my site/index.html", task: task)
+        }
+        XCTAssertEqual(opened(.init(tabId: "one", url: page + "#top")), ["one", nil], "a tab that is gone gives way to a new one")
+        XCTAssertEqual(opened(.init(tabId: "one", url: "file:///Users/dana/index.html")), [nil])
+        XCTAssertEqual(opened(.init(tabId: "one", url: page, agentDriving: true)), [nil], "an agent's page stays as it is")
+    }
+
+    func testAFileOfAHostTakesATabOnlyFromAListThatIsUpToDate() {
+        let task = UUID().uuidString, other = UUID().uuidString, path = "/Users/dana/index.html"
+        let tab = RemoteBrowserTab(tabId: "one", url: "file://" + path)
+        func followed() -> (browser: RemoteBrowserModel, answers: () -> Void) {
+            let browser = self.browser([tab], task: task)
+            browser.canControlTabs = true
+            browser.listsTabs = true
+            var waiting: [(RemoteResponse) -> Void] = []
+            browser.send = { _, answer in if let answer { waiting.append(answer) } }
+            browser.follow(task)
+            return (browser, { [self] in
+                let answers = waiting
+                waiting = []
+                for answer in answers { answer(list([tab], tab: tab.tabId)) }
+            })
+        }
+        var (browser, answer) = followed()
+        XCTAssertEqual(openedTabs(browser, path, task: task), [nil], "the list was asked for and hasn't come")
+
+        (browser, answer) = followed()
+        answer()
+        XCTAssertEqual(openedTabs(browser, path, task: task), ["one", nil])
+
+        (browser, answer) = followed()
+        answer()
+        browser.show(taskID: other)
+        answer()
+        XCTAssertEqual(openedTabs(browser, path, task: task), [nil], "another task's browser is watched")
+
+        (browser, answer) = followed()
+        answer()
+        browser.rewatch()
+        XCTAssertEqual(openedTabs(browser, path, task: task), [nil], "the connection is new")
+
+        let old = self.browser([tab], task: task)
+        old.canControlTabs = true
+        old.follow(task)
+        XCTAssertEqual(openedTabs(old, path, task: task), [nil], "the host doesn't list its tabs")
+    }
+
     func testAHostsCopyNeedsThePersonsInputOnThatPageAMomentAgo() {
         let task = UUID().uuidString, tab = UUID().uuidString
         let browser = browser([.init(tabId: tab, title: "One")], task: task)

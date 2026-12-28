@@ -65,7 +65,7 @@ final class FeedbackDialog {
         follow()
         log.write("feedback: shown for \(form.context.surface.rawValue)")
         Task {
-            _ = try? await dialog.showAsync()?.get()
+            _ = await DialogLeaving.answer(of: dialog) { [form] in form.hasUnsentNote }
             form.cancelSending()
             Self.shown = nil
             log.write("feedback: closed")

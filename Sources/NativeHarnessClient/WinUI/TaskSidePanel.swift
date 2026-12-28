@@ -975,15 +975,15 @@ final class TaskSidePanel {
                                           keep: { [weak self] in self?.remoteReviews[target.key] = $0 },
                                           openHostFile: hostFileOpener)
         }
-        let workspace = workspaces?.state(for: id)
+        let workspace = workspaces?.state(for: id), pane = Foundation.UUID()
         return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
                                       openPage: pageOpener, changed: { [reviewChanged] in reviewChanged(id) },
                                       fileTasks: fileTasks(id), codexChanges: codexChanges(id),
-                                      unsaved: workspace?.unsavedReviewComments.takeAll() ?? UnsavedReviewComments(),
-                                      keepUnsaved: { workspace?.unsavedReviewComments.add($0) })
+                                      unsaved: workspace?.openUnsavedReviewComments(in: pane) ?? UnsavedReviewComments(),
+                                      keepUnsaved: { workspace?.keepUnsavedReviewComments($0, of: pane, isClosing: $1) })
     }
 
     private var hostFileOpener: (@MainActor (WorkspaceFileLocation) -> Void)? {

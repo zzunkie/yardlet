@@ -55,6 +55,7 @@ final class MiddleLabel {
 
     func useCodeFont() {
         whole.fontFamily = ConversationStyle.codeFont()
+        view.tag = Self.ownFont
         refit()
     }
 
@@ -72,6 +73,7 @@ final class MiddleLabel {
 
 extension MiddleLabel {
     private static let ruler = ComposerParts.label("")
+    private static let ownFont = "own font"
 
     private static func fit(_ view: Grid, _ ending: Ending, offersWhole: Bool) {
         guard let whole = view.children.getAt(0) as? TextBlock else { return }
@@ -116,8 +118,9 @@ extension MiddleLabel {
 
     private static func dress(_ view: Grid) {
         guard let whole = view.children.getAt(0) as? TextBlock else { return }
+        let hasOwnFont = view.tag as? String == ownFont
         for block in blocks(of: view) {
-            block.fontFamily = whole.fontFamily
+            if hasOwnFont { block.fontFamily = whole.fontFamily }
             block.fontSize = whole.fontSize
             block.fontWeight = whole.fontWeight
             block.foreground = whole.foreground

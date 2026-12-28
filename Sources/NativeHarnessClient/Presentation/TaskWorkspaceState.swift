@@ -96,6 +96,7 @@ struct TaskWorkspaceSnapshot: Codable, Equatable {
     var panelsRevision: Int?
     var simulators: [UUID: SimulatorDeviceIdentity]?
     var simulator: SimulatorDeviceIdentity?
+    var unsavedReviewComments: UnsavedReviewComments?
 
     static let launcherPanelsRevision = 2
     static let legacySimulatorTabKey = UUID(uuidString: "53494D55-4C41-5400-8000-000000000001")!
@@ -203,7 +204,8 @@ final class TaskWorkspaceState {
     }
     var isPanelExpanded: Bool { isExpanded }
     var review: DiffReviewPreferences { didSet { if review != oldValue { onChange?() } } }
-    @ObservationIgnored var unsavedReviewComments = UnsavedReviewComments()
+    @ObservationIgnored private var heldReviewComments = UnsavedReviewComments()
+    @ObservationIgnored private var openReviewComments: [(pane: UUID, comments: UnsavedReviewComments)] = []
     var sideChatSessionID: UUID?
     var railFolds: SessionRailFolds { didSet { if railFolds != oldValue { onChange?() } } }
     var showsSessionRail: Bool? { didSet { if showsSessionRail != oldValue { onChange?() } } }
@@ -243,6 +245,7 @@ final class TaskWorkspaceState {
         railFolds = snapshot.railFolds ?? SessionRailFolds()
         showsSessionRail = snapshot.showsSessionRail
         simulators = snapshot.simulators ?? [:]
+        heldReviewComments = snapshot.unsavedReviewComments ?? .init()
         fileTabs = TaskFileTabs(preferences: snapshot.files ?? .init())
         browserTabs = TaskBrowserTabs(pages: snapshot.browser?.pages ?? [], visited: snapshot.browser?.visited ?? [])
         if let shown = panels.trailingSurfaceID, !TaskSurfaceNavigationProjection.isTab(shown),
@@ -447,7 +450,28 @@ final class TaskWorkspaceState {
         browserTabs.onChange = { [weak self] in self?.onChange?() }
     }
 
+    var unsavedReviewComments: UnsavedReviewComments {
+        var all = heldReviewComments
+        for open in openReviewComments { all.add(open.comments) }
+        return all
+    }
+
+    func openUnsavedReviewComments(in pane: UUID) -> UnsavedReviewComments {
+        let comments = heldReviewComments.takeAll()
+        openReviewComments.append((pane, comments))
+        return comments
+    }
+
+    func keepUnsavedReviewComments(_ comments: UnsavedReviewComments, of pane: UUID, isClosing: Bool = false) {
+        guard isClosing || openReviewComments.first(where: { $0.pane == pane })?.comments != comments else { return }
+        let before = unsavedReviewComments
+        openReviewComments.removeAll { $0.pane == pane }
+        if isClosing { heldReviewComments.add(comments) } else { openReviewComments.append((pane, comments)) }
+        if unsavedReviewComments != before { onChange?() }
+    }
+
     var snapshot: TaskWorkspaceSnapshot {
+        let unsavedComments = unsavedReviewComments
         let browserKeys = TaskSurfaceNavigationProjection.browserKeys(in: panels)
         let latestBrowser = TaskSurfaceNavigationProjection.browserKey(
             inTab: TaskSurfaceNavigationProjection.latestBrowserTab(in: panels))
@@ -459,7 +483,8 @@ final class TaskWorkspaceState {
                                      railFolds: railFolds.isDefault ? nil : railFolds,
                                      showsSessionRail: showsSessionRail,
                                      panelsRevision: TaskWorkspaceSnapshot.fileTabsPanelsRevision,
-                                     simulators: simulators.isEmpty ? nil : simulators)
+                                     simulators: simulators.isEmpty ? nil : simulators,
+                                     unsavedReviewComments: unsavedComments.isEmpty ? nil : unsavedComments)
     }
 
     func setPanels(_ value: TaskSurfaceNavigationProjection.PanelState) {
@@ -717,7 +742,8 @@ final class TaskWorkspaceStore {
     }
 
     func setAside(_ id: UUID) {
-        let kept = hasUnsavedFiles(for: id) ? states[id]?.snapshot ?? repository.load(for: id) : nil
+        let snapshot = states[id]?.snapshot ?? repository.load(for: id)
+        let kept = hasUnsavedFiles(for: id) || snapshot?.unsavedReviewComments != nil ? snapshot : nil
         remove(for: id)
         if let kept { repository.save(kept, for: id) }
     }

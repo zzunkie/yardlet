@@ -517,7 +517,7 @@ final class TaskActions {
         try? AutomationProperties.setName(field, L10n.string("Task title"))
         Self.takeKeyboard(field)
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
-            isDefault: true) { [weak self] in
+            isDefault: true, typing: field) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let self, !title.isEmpty, let session = self.session(id) else { return }
             self.log.write("renamed: \(QAEventLog.masked(title))")
@@ -597,7 +597,8 @@ final class TaskActions {
         field.placeholderText = L10n.string("Split view name")
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
         Self.takeKeyboard(field)
-        ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true) {
+        ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true,
+            typing: field) {
             splits.rename(split.id, to: field.text)
         }
     }
@@ -763,7 +764,7 @@ final class TaskActions {
         }
         showFolders(of: id)
         ask(title: L10n.string("Edit project"), content: ConnectorSetupParts.scrolling(content), confirm: L10n.string("Done"),
-            isDefault: true, cancels: false) {
+            isDefault: true, cancels: false, typing: name) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty, words != opened else { return }
             model.projects.rename(id, to: words)
@@ -791,7 +792,7 @@ final class TaskActions {
     }
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
-                     action: @escaping @MainActor () async -> Void) {
+                     typing field: TextBox? = nil, action: @escaping @MainActor () async -> Void) {
         guard let root = host()?.xamlRoot else { return }
         let dialog = ContentDialog()
         dialog.title = title
@@ -800,8 +801,10 @@ final class TaskActions {
         if cancels { dialog.closeButtonText = L10n.string("Cancel") }
         dialog.defaultButton = isDefault ? .primary : .close
         dialog.place(over: root)
+        let opened = field?.text
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary || !cancels else { return }
+            let result = await DialogLeaving.answer(of: dialog) { field?.text != opened }
+            guard let result, result == .primary || !cancels else { return }
             await action()
         }
     }

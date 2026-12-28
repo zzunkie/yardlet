@@ -1,4 +1,6 @@
+import Foundation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -17,7 +19,17 @@ final class DialogLeaving {
     }
 
     private static var open: [Open] = []
-    static var holdsTyping: Bool { open.contains { $0.leaving?.hasTyped() == true } }
+    private static var watched: [Foundation.UUID: @MainActor () -> Bool] = [:]
+    static var holdsTyping: Bool {
+        open.contains { $0.leaving?.hasTyped() == true } || watched.values.contains { $0() }
+    }
+
+    static func answer(of dialog: ContentDialog, hasTyped: @escaping @MainActor () -> Bool) async -> ContentDialogResult? {
+        let id = Foundation.UUID()
+        watched[id] = { (dialog.content as? FrameworkElement)?.isLoaded == true && hasTyped() }
+        defer { watched[id] = nil }
+        return try? await dialog.showAsync()?.get()
+    }
 
     var hasTyped: @MainActor () -> Bool = { false }
     var goBack: @MainActor () -> Void = {}

@@ -214,6 +214,8 @@ final class AccountEntryView {
 
     var focused: Int? { controls.firstIndex { $0.focusState != .unfocused } }
 
+    var isPressed: Bool { controls.contains { $0.isPressed } }
+
     func focus(_ index: Int) {
         guard let control = controls.indices.contains(index) ? controls[index] : controls.last else { return }
         _ = try? control.focus(.programmatic)
@@ -408,6 +410,8 @@ final class AccountEntryView {
         holder.background = SidebarStyle.clear
         holder.child = button
         try? ToolTipService.setToolTip(holder, state.help)
+        try? ToolTipService.setToolTip(button, state.help)
+        if state.help != choice.status || state.isSelected { try? AutomationProperties.setHelpText(button, state.help) }
         return holder
     }
 
@@ -513,7 +517,11 @@ final class AccountEntryView {
             try? AutomationProperties.setName(button, ([L10n.string("View all limits")]
                 + block.metrics.map { "\($0.label): \($0.detail)" } + [resets].compactMap { $0 }).joined(separator: ", "))
         }
-        if let checkedAt = block.checkedAt { try? ToolTipService.setToolTip(button, AccountLimits.checked(checkedAt)) }
+        if let checkedAt = block.checkedAt {
+            let checked = AccountLimits.checked(checkedAt)
+            try? ToolTipService.setToolTip(button, checked)
+            try? AutomationProperties.setHelpText(button, checked)
+        }
         column.children.append(button)
         return column
     }
@@ -645,6 +653,7 @@ final class AccountListRows {
     private let perform: @MainActor (AccountRowAction, AccountChoice) -> Void
     private var slots: [Slot] = []
     private var clock: Task<Void, Never>?
+    private var release: Task<Void, Never>?
 
     private struct Place: Equatable {
         var id: String
@@ -684,11 +693,24 @@ final class AccountListRows {
         }
     }
 
-    func focusFirstChoice() {
+    private func drawAfterRelease() {
+        guard release == nil else { return }
+        release = Task { [weak self] in
+            while self?.slots.contains(where: { $0.row.isPressed }) == true { try? await Task.sleep(for: .milliseconds(50)) }
+            self?.release = nil
+            self?.onClosed()
+        }
+    }
+
+    @discardableResult
+    func focusFirstChoice() -> Bool {
         let slot = slots.first {
             if case let .row(state) = $0.entry { state.canChoose } else { false }
         }
-        slot?.row.focus(0)
+        guard let slot else { return false }
+        try? view.updateLayout()
+        slot.row.focus(0)
+        return true
     }
 
     func moveByKeys() {
@@ -709,6 +731,7 @@ final class AccountListRows {
     }
 
     func show(_ sections: [[AccountListEntry]]) {
+        guard !slots.contains(where: { $0.row.isPressed }) else { return drawAfterRelease() }
         var places: [Place] = []
         for (index, section) in sections.enumerated() {
             let bordersShared = index > 0 && (section.count > 1 || sections[index - 1].count > 1)

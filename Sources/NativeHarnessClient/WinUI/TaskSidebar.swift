@@ -73,6 +73,7 @@ final class TaskSidebar {
     var onAddProject: () -> Void = {}
     var hostEvents = SidebarHostEvents()
     private(set) var layout = SidebarProjection.Layout()
+    private var unfiltered: SidebarProjection.Layout?
 
     private let source: TaskSource
     private let splits: SplitStore?
@@ -584,6 +585,7 @@ final class TaskSidebar {
 
     private struct Drawing {
         var layout = SidebarProjection.Layout()
+        var unfiltered: SidebarProjection.Layout?
         var pinned: [SidebarTaskBody.Entry] = []
         var local = SidebarTaskBody.Drawing()
         var isRestoring = false
@@ -688,6 +690,11 @@ final class TaskSidebar {
             archivedParents: lists.archivedParents, state: state)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
+        if query != nil, source.changesTasks {
+            drawing.unfiltered = SidebarProjection.layout(
+                visibleGroups: groups, allGroups: groups, chats: allChats, splits: lists.splits, isFiltering: false,
+                archivedParents: lists.archivedParents)
+        }
         if case let .remote(host) = source { drawing.showsSchedules = host.offersSchedules }
         drawing.showsMail = source.mailbox.isEnabled
         drawing.showsCalendar = source.calendar.isEnabled
@@ -792,6 +799,7 @@ final class TaskSidebar {
     private func draw(_ drawing: Drawing) {
         let showsActivity = drawing.activity != nil
         layout = drawing.activity?.layout ?? drawing.layout
+        unfiltered = drawing.unfiltered
         showPlaces(drawing)
         let isSearching = query != nil
         activityList.show(drawing.activity, isSearching: isSearching, actions: actions)
@@ -877,17 +885,16 @@ final class TaskSidebar {
     func projectMoves(of session: SessionRecord) -> TaskProjectMove.Options { source.projectMoves(of: session) }
 
     var drops: SidebarDrops {
-        var drops = SidebarDrops(viewport: scroller, layout: layout)
+        var drops = SidebarDrops(viewport: scroller, layout: unfiltered ?? layout)
         guard source.changesTasks, column?.page == nil else { return drops }
         guard !isShowingActivity else {
             if splits != nil { drops.combining = Array(activityList.rows.values) }
             return drops
         }
-        let nests = query == nil
-        drops.rows = pinnedRows.values.filter { $0.actions === actions && (nests || $0.isSplit) }
+        drops.rows = pinnedRows.values.filter { $0.actions === actions }
         guard local.view.visibility == .visible else { return drops }
         if layout.states.isEmpty {
-            drops.rows += local.rows.values.filter { nests || $0.isSplit }
+            drops.rows += local.rows.values
         } else if splits != nil {
             drops.combining = Array(local.rows.values)
         }
