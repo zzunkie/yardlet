@@ -120,9 +120,9 @@ extension AppModelRemoteBridge {
             guard center.rows.contains(where: { $0.harness == kind }) else {
                 return .failure(RemoteError(.badRequest, "Unknown harness"))
             }
-            await center.check(kind)
+            Task { await center.check(kind) }
         case "checkAll":
-            await center.checkAll()
+            Task { await center.checkAll() }
         case "useNewest":
             guard let raw = harness, !raw.isEmpty else {
                 return .failure(RemoteError(.badRequest, "No newer install for harness"))
@@ -132,7 +132,7 @@ extension AppModelRemoteBridge {
                 return .failure(RemoteError(.badRequest, "No newer install for harness"))
             }
             model.runtimeSelections.useNewest(for: kind)
-            await center.check(kind)
+            Task { await center.check(kind) }
         case "dismissNotice":
             center.dismissNotice()
         default:

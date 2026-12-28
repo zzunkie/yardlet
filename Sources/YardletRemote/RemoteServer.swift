@@ -422,6 +422,9 @@ public actor RemoteServer {
         var queue: [Data] = []
         var queuedBytes = 0
         var isDraining = false
+        var lanes: [RemoteRequestLane: RemoteServerLane] = [:]
+        var requestsBeside = 0
+        var bytesBeside = 0
 
         var isEstablished: Bool { deviceID != nil && isProven }
     }
@@ -515,6 +518,9 @@ public actor RemoteServer {
     private var removingDeviceIDs: Set<String> = []
     private var pushSender: (@Sendable (RemotePushRequest) async -> RemotePushResult)?
     private var heldPushes: [HeldPush] = []
+    private(set) var waitingPushes: [HeldPush] = []
+    private var isDelivering = false
+    var laneNumber = 0
     private var rungRequests = RemoteRungRequests()
     private var hasPushDevices = false
     private var macKey: Data?
@@ -616,7 +622,7 @@ public actor RemoteServer {
             if connection.deviceID != nil { RemoteLog.notice("Remote: \(Self.describe(connection)) connected") }
             publishStatus()
         }
-        if connection.isDraining, answersPingAtOnce(data, on: id) { return }
+        if connection.isDraining, answersAtOnce(data, on: id) { return }
         connections[id]?.queue.append(data)
         connections[id]?.queuedBytes += data.count
         guard connections[id]?.isDraining == false else { return }
@@ -632,7 +638,7 @@ public actor RemoteServer {
 
     private func wrapUp(_ connection: Connection, _ id: UUID) {
         forgetLink(on: id)
-        if connection.isPresent { Task { await self.releaseHeldPushes() } }
+        if connection.isPresent { releaseHeldPushes() }
         endTabWatch(on: id)
         endTerminals(on: id, reason: "disconnected")
         revokeFileWrites(on: id)
@@ -808,7 +814,7 @@ public actor RemoteServer {
         link?.request = request
         respond(RemoteResponse(re: requestID), to: id)
         broadcastLinkRequest(request)
-        Task { await self.pushLinkRequest(request) }
+        pushLinkRequest(request)
         audit?.record(device: nil, type: "link", task: nil, result: "pending", at: time)
         publishStatus()
     }
@@ -1328,19 +1334,30 @@ public actor RemoteServer {
         publishStatus()
     }
 
-    private func answersPingAtOnce(_ data: Data, on id: UUID) -> Bool {
-        guard data.count <= Self.maxPingBytes, let connection = connections[id] else { return false }
+    private func answersAtOnce(_ data: Data, on id: UUID) -> Bool {
+        guard data.count <= Self.maxBytesAtOnce, let connection = connections[id] else { return false }
         if let deviceID = connection.deviceID {
             guard !removingDeviceIDs.contains(deviceID), !revokedDeviceIDs.contains(deviceID) else { return false }
         } else if link?.connection == id, link?.request == nil {
             return false
         }
-        guard case let .success(envelope) = RemoteRequestEnvelope.decode(data), case .ping = envelope.request else { return false }
-        if admits(envelope, on: id) { pong(envelope.id, to: id) }
-        return true
+        guard case let .success(envelope) = RemoteRequestEnvelope.decode(data) else { return false }
+        switch envelope.request {
+        case .ping:
+            if admits(envelope, on: id) { pong(envelope.id, to: id) }
+            return true
+        case .terminalOutputAck:
+            return acknowledgesTerminalAtOnce(envelope.id, request: envelope.request, on: id)
+        case let .tabFrameAck(taskID, tabID, frame):
+            guard isExpectedTabFrameAcknowledgement(envelope.request, on: id) else { return false }
+            acknowledgeTabFrame(envelope.id, taskID: taskID, tabID: tabID, frame: frame, on: id)
+            return true
+        default:
+            return false
+        }
     }
 
-    static let maxPingBytes = 256
+    static let maxBytesAtOnce = 512
 
     private func admits(_ envelope: RemoteRequestEnvelope, on id: UUID) -> Bool {
         let request = envelope.request
@@ -1401,20 +1418,33 @@ public actor RemoteServer {
             }
             return
         }
-        if let deviceID = connection.deviceID {
-            await devices.seen(deviceID, now: now())
-            guard !removingDeviceIDs.contains(deviceID) else {
-                return respond(.failure(envelope.id, RemoteError(.unavailable)), to: id)
-            }
-            guard !revokedDeviceIDs.contains(deviceID) else {
-                return respond(.failure(envelope.id, RemoteError(.unknownDevice)), to: id)
-            }
+        if let deviceID = connection.deviceID { await devices.seen(deviceID, now: now()) }
+        guard !refuses(envelope, of: connection, on: id) else { return }
+        if let lane = request.lane {
+            await answer(envelope, of: connection, in: lane, bytes: data.count, on: id)
+        } else {
+            await answer(envelope, of: connection, on: id)
         }
-        if let permission = request.requiredPermission, let error = permissionError(permission, on: id) {
-            respond(.failure(envelope.id, error), to: id)
-            auditPermissionRefusal(device: connection.deviceID, request: request)
-            return
+    }
+
+    func refuses(_ envelope: RemoteRequestEnvelope, of connection: Connection, on id: UUID) -> Bool {
+        let deviceID = connection.deviceID
+        if let deviceID, removingDeviceIDs.contains(deviceID) {
+            respond(.failure(envelope.id, RemoteError(.unavailable)), to: id)
+            return true
         }
+        if let deviceID, revokedDeviceIDs.contains(deviceID) {
+            respond(.failure(envelope.id, RemoteError(.unknownDevice)), to: id)
+            return true
+        }
+        guard let permission = envelope.request.requiredPermission, let error = permissionError(permission, on: id) else { return false }
+        respond(.failure(envelope.id, error), to: id)
+        auditPermissionRefusal(device: deviceID, request: envelope.request)
+        return true
+    }
+
+    func answer(_ envelope: RemoteRequestEnvelope, of connection: Connection, on id: UUID) async {
+        let request = envelope.request
         switch request {
         case .revealLink:
             respond(.failure(envelope.id, RemoteError(.badRequest, "Already authenticated")), to: id)
@@ -1522,7 +1552,7 @@ public actor RemoteServer {
                 respond(response, to: id)
             case let .failure(error): readResult = error.code.rawValue; respond(.failure(envelope.id, error), to: id)
             }
-            audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID, result: readResult, at: now())
+            audit?.record(device: connection.deviceID, type: request.type, task: taskID, result: readResult, at: now())
         case let .archivedTasks(cursor):
             var readResult = "ok"
             switch await bridge.archivedTasks(cursor: cursor) {
@@ -1533,7 +1563,7 @@ public actor RemoteServer {
                 respond(response, to: id)
             case let .failure(error): readResult = error.code.rawValue; respond(.failure(envelope.id, error), to: id)
             }
-            audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil, result: readResult, at: now())
+            audit?.record(device: connection.deviceID, type: request.type, task: nil, result: readResult, at: now())
         case let .taskAction(taskID, action):
             await command(envelope.id, request: request, on: id) {
                 await self.bridge.perform(.taskAction(taskID: taskID, action: action))
@@ -1589,7 +1619,7 @@ public actor RemoteServer {
             case let .success(value): response.subtask = value
             case let .failure(error): response = .failure(envelope.id, error)
             }
-            audit?.record(device: connections[id]?.deviceID, type: stop ? "stopSubtask" : "readSubtask", task: taskID, result: response.error?.code.rawValue ?? "ok", at: now())
+            audit?.record(device: connection.deviceID, type: stop ? "stopSubtask" : "readSubtask", task: taskID, result: response.error?.code.rawValue ?? "ok", at: now())
             respond(response, to: id)
         case let .cancelAccountMove(taskID):
             await command(envelope.id, request: request, on: id) {
@@ -1667,7 +1697,7 @@ public actor RemoteServer {
         case let .presence(active):
             connections[id]?.isPresent = active
             respond(RemoteResponse(re: envelope.id), to: id)
-            if !active { await releaseHeldPushes() }
+            if !active { releaseHeldPushes() }
         case let .scheduledTaskOptions(projectID, harness, settings, scheduleID, accountID):
             switch await bridge.scheduledTaskOptions(projectID: projectID, harness: harness, settings: settings, scheduleID: scheduleID, accountID: accountID) {
             case let .success(options):
@@ -1682,11 +1712,11 @@ public actor RemoteServer {
                 response.accountId = options.scheduleAccountID
                 response.scheduleTimeZone = (await bridge.snapshot()).scheduleTimeZone
                 respond(response, to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil,
+                audit?.record(device: connection.deviceID, type: request.type, task: nil,
                               schedule: scheduleID, result: "ok", at: now())
             case let .failure(error):
                 respond(.failure(envelope.id, error), to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil,
+                audit?.record(device: connection.deviceID, type: request.type, task: nil,
                               schedule: scheduleID, result: error.code.rawValue, at: now())
             }
         case let .saveScheduledTask(scheduleID, definition, settings, confirmed):
@@ -1817,7 +1847,7 @@ public actor RemoteServer {
                 var response = RemoteResponse(re: envelope.id)
                 response.taskId = taskID
                 respond(response, to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID, result: "ok", at: now())
+                audit?.record(device: connection.deviceID, type: request.type, task: taskID, result: "ok", at: now())
                 return
             }
             if connections[id]?.subscriptions[taskID] != nil {
@@ -1830,14 +1860,14 @@ public actor RemoteServer {
                 var response = RemoteResponse(re: envelope.id)
                 response.taskId = taskID; response.rail = facts
                 guard let encoded = try? JSONEncoder().encode(response), encoded.count <= RemoteProtocol.maxServerMessageBytes else {
-                    audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID, result: "tooLarge", at: now())
+                    audit?.record(device: connection.deviceID, type: request.type, task: taskID, result: "tooLarge", at: now())
                     respond(.failure(envelope.id, RemoteError(.tooLarge)), to: id)
                     return
                 }
                 respond(response, to: id)
             case let .failure(error): respond(.failure(envelope.id, error), to: id)
             }
-            audit?.record(device: connections[id]?.deviceID, type: request.type, task: taskID,
+            audit?.record(device: connection.deviceID, type: request.type, task: taskID,
                           result: (try? result.get()) == nil ? "failed" : "ok", at: now())
         case let .railAction(taskID, action, targetID, confirmed):
             var draft: String?
@@ -1943,7 +1973,7 @@ public actor RemoteServer {
                 connections[id]?.followsHostSettings = false
                 await updateWatched()
                 respond(RemoteResponse(re: envelope.id), to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil, result: "ok", at: now())
+                audit?.record(device: connection.deviceID, type: request.type, task: nil, result: "ok", at: now())
                 return
             }
             connections[id]?.followsHostSettings = true
@@ -1955,7 +1985,7 @@ public actor RemoteServer {
                 var response = RemoteResponse(re: envelope.id)
                 response.settingsPage = page
                 guard let encoded = try? JSONEncoder().encode(response), encoded.count <= RemoteProtocol.maxServerMessageBytes else {
-                    audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil, result: "tooLarge", at: now())
+                    audit?.record(device: connection.deviceID, type: request.type, task: nil, result: "tooLarge", at: now())
                     respond(.failure(envelope.id, RemoteError(.tooLarge)), to: id)
                     return
                 }
@@ -1963,7 +1993,7 @@ public actor RemoteServer {
             case let .failure(error):
                 respond(.failure(envelope.id, error), to: id)
             }
-            audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil,
+            audit?.record(device: connection.deviceID, type: request.type, task: nil,
                           result: (try? result.get()) == nil ? "failed" : "ok", at: now())
         case let .setHostSetting(setting, value, confirmed):
             var settingsPage: RemoteHostSettings?
@@ -2012,7 +2042,7 @@ public actor RemoteServer {
             await updateWatched()
             if !watching {
                 respond(RemoteResponse(re: envelope.id), to: id)
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil, result: "ok", at: now())
+                audit?.record(device: connection.deviceID, type: request.type, task: nil, result: "ok", at: now())
                 return
             }
             var readResult = "ok"
@@ -2026,7 +2056,7 @@ public actor RemoteServer {
                 readResult = error.code.rawValue
                 respond(.failure(envelope.id, error), to: id)
             }
-            audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil, result: readResult, at: now())
+            audit?.record(device: connection.deviceID, type: request.type, task: nil, result: readResult, at: now())
         case let .setHostAccount(harness, accountID, automaticAssignment, settingID, enabled):
             var state: RemoteAccountsState?
             await command(envelope.id, request: request, on: id) {
@@ -2088,7 +2118,7 @@ public actor RemoteServer {
             }
             respond(response, to: id)
             if setup.action != .poll {
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil,
+                audit?.record(device: connection.deviceID, type: request.type, task: nil,
                               input: setup.operationID, result: response.error?.code.rawValue ?? "ok", at: now())
             }
         case let .mailCalendarState(watching):
@@ -2382,18 +2412,19 @@ public actor RemoteServer {
         _ requestID: String, request: RemoteRequest, on id: UUID,
         perform: () async -> RemoteError?, answer: (inout RemoteResponse) -> Void = { _ in }
     ) async {
+        let deviceID = connections[id]?.deviceID
         let error = await perform()
         var response = RemoteResponse(re: requestID)
         if error == nil { answer(&response) }
         if error == nil, response.taskId != nil { tasksDirty = true; await refreshTasks(force: true) }
         respond(error.map { .failure(requestID, $0) } ?? response, to: id)
-        audit?.record(device: connections[id]?.deviceID, type: request.type, task: request.taskID,
+        audit?.record(device: deviceID, type: request.type, task: request.taskID,
                       schedule: request.scheduleID ?? response.scheduleId, project: request.projectID,
                       setting: request.settingID ?? error?.setting, input: request.auditTarget,
                       result: error?.code.rawValue ?? "ok", reason: error?.reason?.rawValue, at: now())
         if case let .deleteScheduledTasks(ids, _, _) = request {
             for scheduleID in ids.dropFirst() {
-                audit?.record(device: connections[id]?.deviceID, type: request.type, task: nil, schedule: scheduleID,
+                audit?.record(device: deviceID, type: request.type, task: nil, schedule: scheduleID,
                               result: error?.code.rawValue ?? "ok", at: now())
             }
         }
@@ -2542,6 +2573,7 @@ public actor RemoteServer {
                 respond(.failure(requestID, RemoteError(.notSubscribed)), to: id)
                 return
             }
+            guard subscription.detail == detail else { continue }
             guard let conversation else {
                 respond(.failure(requestID, RemoteError(.notFound)), to: id)
                 return
@@ -2772,7 +2804,7 @@ public actor RemoteServer {
             if let event = changes.tasks { send(event, to: id) }
             for event in changes.attention { send(event, to: id) }
         }
-        if pushesAttention { await push(changes.attention) }
+        if pushesAttention { push(changes.attention) }
         for taskID in changes.tasks?.removedTaskIds ?? [] {
             rungRequests.forget(taskID)
             await refreshConversation(taskID)
@@ -2964,7 +2996,7 @@ public actor RemoteServer {
         }
     }
 
-    private func push(_ events: [RemoteEvent]) async {
+    private func push(_ events: [RemoteEvent]) {
         let worth = events.compactMap { event -> (RemoteEvent, Bool)? in
             guard let event = rungRequests.worthPushing(event) else {
                 heldPushes.removeAll { $0.payload.taskId == event.taskId }
@@ -2987,11 +3019,11 @@ public actor RemoteServer {
                 continue
             }
             rungRequests.pushed(payload)
-            await deliver(payload, urgent: urgent, collapse: collapse)
+            deliver(HeldPush(payload: payload, urgent: urgent, collapse: collapse))
         }
     }
 
-    private struct HeldPush {
+    struct HeldPush {
         var payload: RemoteEvent
         var urgent: Bool
         var collapse: String
@@ -3001,15 +3033,15 @@ public actor RemoteServer {
         connections.values.contains { $0.isEstablished && $0.isPresent }
     }
 
-    private func releaseHeldPushes() async {
+    private func releaseHeldPushes() {
         guard !isDesktopInUse, !heldPushes.isEmpty else { return }
         let held = heldPushes
         heldPushes = []
         for push in held { rungRequests.pushed(push.payload) }
-        for push in held { await deliver(push.payload, urgent: push.urgent, collapse: push.collapse) }
+        for push in held { deliver(push) }
     }
 
-    private func pushLinkRequest(_ request: RemoteLinkRequest) async {
+    private func pushLinkRequest(_ request: RemoteLinkRequest) {
         guard pushesAttention else { return }
         var payload = RemoteEvent(.linkRequest)
         payload.requestId = request.id
@@ -3019,18 +3051,40 @@ public actor RemoteServer {
         payload.expiresAt = RemoteJSON.milliseconds(request.expiresAt)
         payload.macName = configuration.server.name
         payload.sentAt = RemoteJSON.milliseconds(now())
-        await deliver(payload, urgent: true, collapse: "link")
+        deliver(HeldPush(payload: payload, urgent: true, collapse: "link"))
     }
 
-    private func deliver(_ payload: RemoteEvent, urgent: Bool, collapse: String) async {
+    private func deliver(_ push: HeldPush) {
+        guard pushSender != nil else { return }
+        if push.payload.event == .attention, push.payload.state != .waiting {
+            waitingPushes.removeAll { $0.collapse == push.collapse }
+        }
+        if waitingPushes.count >= Self.maxWaitingPushes { waitingPushes.removeFirst() }
+        waitingPushes.append(push)
+        guard !isDelivering else { return }
+        isDelivering = true
+        Task { await self.deliverWaitingPushes() }
+    }
+
+    static let maxWaitingPushes = 64
+
+    private func deliverWaitingPushes() async {
+        while !waitingPushes.isEmpty {
+            await send(waitingPushes.removeFirst())
+        }
+        isDelivering = false
+    }
+
+    private func send(_ push: HeldPush) async {
         guard let pushSender else { return }
         let connected = Set(connections.values.filter(\.isEstablished).compactMap(\.deviceID))
-        let plaintext = Data(RemoteJSON.string(payload).utf8)
+        let plaintext = Data(RemoteJSON.string(push.payload).utf8)
         for device in await devices.all() where !connected.contains(device.id) {
             guard let registration = device.push, let key = RemoteEncoding.data(base64url: registration.key),
                   let sealed = try? RemotePushSeal.seal(plaintext, key: key) else { continue }
             let request = RemotePushRequest(provider: registration.provider, token: registration.token,
-                                            keyID: RemotePushSeal.keyID(key), sealed: sealed, urgent: urgent, collapse: collapse)
+                                            keyID: RemotePushSeal.keyID(key), sealed: sealed, urgent: push.urgent,
+                                            collapse: push.collapse)
             if await pushSender(request) == .unregistered {
                 await devices.dropPushToken(registration.token)
                 await reloadPushDevices()

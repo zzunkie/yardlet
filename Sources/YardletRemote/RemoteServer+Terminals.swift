@@ -39,6 +39,23 @@ extension RemoteServer {
         return true
     }
 
+    func acknowledgesTerminalAtOnce(_ requestID: String, request: RemoteRequest, on connection: UUID) -> Bool {
+        guard isExpectedTerminalAcknowledgement(request, on: connection), permissionError(.terminal, on: connection) == nil,
+              let terminalID = request.terminalID, terminals[terminalID]?.opened == true else { return false }
+        takeTerminalAcknowledgement(terminalID)
+        respond(RemoteResponse(re: requestID), to: connection)
+        return true
+    }
+
+    private func takeTerminalAcknowledgement(_ terminalID: String) {
+        guard let session = terminals[terminalID], let bytes = session.sentBytes else { return }
+        session.permit.release(bytes)
+        terminals[terminalID]?.sentBytes = nil
+        terminals[terminalID]?.timeout?.cancel()
+        terminals[terminalID]?.timeout = nil
+        flushTerminal(terminalID)
+    }
+
     func handleTerminal(_ requestID: String, request: RemoteRequest, on connection: UUID) async {
         let deviceID = connections[connection]?.deviceID
         if let error = permissionError(.terminal, on: connection) {
@@ -137,12 +154,8 @@ extension RemoteServer {
         case .closeTerminal:
             endTerminal(terminalID, reason: "closed")
         case let .terminalOutputAck(_, _, sequence):
-            if sequence == session.sequence, let bytes = session.sentBytes {
-                session.permit.release(bytes)
-                terminals[terminalID]?.sentBytes = nil
-                terminals[terminalID]?.timeout?.cancel()
-                terminals[terminalID]?.timeout = nil
-                flushTerminal(terminalID)
+            if sequence == session.sequence, session.sentBytes != nil {
+                takeTerminalAcknowledgement(terminalID)
             } else {
                 error = RemoteError(.badRequest)
             }

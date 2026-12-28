@@ -193,10 +193,35 @@ badge read (`TaskAttentionProjection`, `SidebarTaskIndicatorProjection`).
 {"re": "6", "ok": true, "pong": true, "serverTime": 1792158000000}
 ```
 
-The Mac answers a connection's requests one at a time, in the order they came, except `ping`: a `ping` (at most 256
-bytes) that arrives while an earlier request is still being answered, such as a `subscribeTask` reading a long
-conversation or a `loadOlder` waiting on the provider, is answered at once. A phone may therefore treat a missing
-`pong` as a dead connection however slow its other requests are.
+A `ping` that arrives while an earlier request is still being answered is answered at once. A phone may therefore
+treat a missing `pong` as a dead connection however slow its other requests are. The acknowledgements a host is
+waiting for (`terminalOutputAck`, `tabFrameAck`) are taken at once too.
+
+Answers may come in another order than the requests: match them by `re`. The host looks at a connection's requests in
+the order they came, but answers those that can take long (a repository, a harness, an account, the network) beside
+the others, in lanes. Requests of one lane are answered one at a time, in the order they came; lanes do not wait for
+each other. So a Stop is not held up by a file list, a new task or a mailbox, nor by anything another task waits for.
+The lanes:
+
+- For each task, everything that acts on it: messages, answers to its requests, Stop, its settings, its queue,
+  commands, edits, forks, archiving. A Stop sent after a message therefore stops the turn that message began.
+- For each task, one lane each for: its side panel (`taskRail`), that panel's actions (`railAction`), its changes
+  (`readReview`, `writeReview`), its files, its older turns (`loadOlder`), the choices of its message box
+  (`taskSettings`, `composerCommands`), its agents' conversations (`subtask`), and the preview of a rewind.
+- For the host, one lane each for: new tasks, project actions, the archive, the choices of a new task, a suggestion or
+  a schedule, reading and resetting accounts, schedules, mail, calendar, and both together (`mailCalendarV2`).
+
+What changes a task's files (`writeFile`, a `writeReview` that discards, a `fileRewind` that restores) also comes one
+at a time, and everything that acts on the task afterwards waits for it, except a Stop: a message about a saved file
+finds that file saved.
+
+Every other request is answered in line, before the host looks at the next one: `snapshot`, `subscribeTask`,
+`uploadFile`, `presence`, `markRead`, browser tabs, terminals, and what changes the host's accounts, connectors and
+settings, so that a task started after such a change runs with it. At most 32 requests of a connection, and 16 MiB of
+them, are answered beside the line; the next one waits in line until its lane is free. When a connection ends, the
+requests that still wait are dropped; one that has begun goes on. A device whose permission is taken away while a
+request waits gets the refusal. A client that needs one request to follow another of a different lane waits for the
+first one's answer.
 
 ### 4.4 Commands
 
@@ -2918,8 +2943,9 @@ snapshot flag and the new event.
   - `saveHostInstructions` takes `text`, writes it to the host's `YardletInstructionsStore`, and returns the
     updated `settingsPage`.
   - `hostCLIUpdate` takes `action` (`check`, `checkAll`, `useNewest`, `dismissNotice`) and optional `harness`,
-    runs the action on the host's `CLIUpdateCenter` / `RuntimeSelectionStore`, and returns the updated
-    `settingsPage`.
+    starts the action on the host's `CLIUpdateCenter` / `RuntimeSelectionStore`, and returns the `settingsPage`
+    at once. A check can also install an update and take minutes; its progress and result come as
+    `hostSettingsChanged`.
 - Every mutating request is recorded in the host's audit log with its kind, device, result, and `setting`
   (the setting ID, `"yardlet_instructions"`, or `action[:harness]`), never setting values or instruction text.
   Without `RemoteDevicePermission.settings`, the remote sheet renders its controls disabled with a notice
