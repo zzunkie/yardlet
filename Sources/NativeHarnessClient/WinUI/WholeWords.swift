@@ -8,8 +8,9 @@ enum WholeWords {
         private let places: [Int]
 
         init(in shown: some Sequence<UInt16>) {
+            let units = Array(shown)
             var places: [Int] = []
-            for (index, unit) in shown.enumerated() where unit == WholeWords.joiner { places.append(index - places.count) }
+            for index in units.indices where WholeWords.isJoint(index, in: units) { places.append(index - places.count) }
             self.places = places
         }
 
@@ -43,13 +44,14 @@ enum WholeWords {
     }
 
     private static let joiner: UInt16 = 0x2060
+    private static let syllableJoiner: UInt16 = 0x200D
 
     static func joined(_ text: String, after before: UInt16? = nil) -> String {
         guard text.utf16.contains(where: isHangul) || before.map(isHangul) == true else { return text }
         var units: [UInt16] = [], last = before
         units.reserveCapacity(text.utf16.count * 2)
         for unit in text.utf16 {
-            if let last, holds(last, unit) { units.append(joiner) }
+            if let last, holds(last, unit) { units.append(isHangul(last) && isHangul(unit) ? syllableJoiner : joiner) }
             units.append(unit)
             last = unit
         }
@@ -64,10 +66,24 @@ enum WholeWords {
         }
     }
 
-    static func isJoined(_ text: String) -> Bool { text.utf16.contains(joiner) }
+    static func isJoined(_ text: String) -> Bool {
+        guard text.utf16.contains(where: isMark) else { return false }
+        let units = Array(text.utf16)
+        return units.indices.contains { isJoint($0, in: units) }
+    }
 
     static func plain(_ text: String) -> String {
-        isJoined(text) ? String(decoding: text.utf16.filter { $0 != joiner }, as: UTF16.self) : text
+        guard text.utf16.contains(where: isMark) else { return text }
+        let units = Array(text.utf16)
+        return String(decoding: units.indices.filter { !isJoint($0, in: units) }.map { units[$0] }, as: UTF16.self)
+    }
+
+    private static func isMark(_ unit: UInt16) -> Bool { unit == joiner || unit == syllableJoiner }
+
+    private static func isJoint(_ index: Int, in units: [UInt16]) -> Bool {
+        guard units[index] == syllableJoiner else { return units[index] == joiner }
+        let before = index > 0 ? units[index - 1] : nil, after = index + 1 < units.count ? units[index + 1] : nil
+        return (before != nil || after != nil) && before.map(isHangul) != false && after.map(isHangul) != false
     }
 
     static func word(at index: Int, in text: String) -> NSRange? {

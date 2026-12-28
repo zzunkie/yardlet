@@ -26,6 +26,16 @@ final class WindowsConversationLinkTests: XCTestCase {
         try WorkspaceFileLocation.opening(XCTUnwrap(links(markdown).first, markdown), in: workspace)
     }
 
+    func testOnlyAParagraphWithoutStylesOrLinksIsLaidOutAsPlainText() {
+        func plain(_ markdown: String) -> String? {
+            MarkdownView.plainText(ConversationLinks().words(TranscriptInlineContent(line: markdown)), links: ConversationLinks())
+        }
+        XCTAssertEqual(plain("그래서 먼저 확인합니다."), "그래서 먼저 확인합니다.")
+        for styled in ["그래서 **먼저** 확인합니다.", "**모두 굵게**", "`code`", "[page](https://example.com)", "~~gone~~", ""] {
+            XCTAssertNil(plain(styled), styled)
+        }
+    }
+
     func testAMailLinkOpensWithWordsInItsSubjectAndLinesInItsBody() throws {
         for address in ["mailto:dana@example.com", "mailto:dana@example.com?subject=Two%20words",
                         "mailto:dana@example.com?Subject=Two%20words&body=One%0D%0ATwo%20three",

@@ -646,9 +646,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/FindableTexts.swift`).
 - **Korean words stay whole.** WinUI ends a line between any two Hangul syllables and has no setting for it, where the
   Mac breaks between words. Answers, messages, cards, settings, dialogs, mail, calendar, schedules, personal agents, the
-  rail, banners and every other label that may take more than one line therefore show their Korean words with U+2060
-  (word joiner) between the syllables (`WinUI/WholeWords.swift`); a word longer than the line still breaks. The marks are
-  in the shown text only: what is copied, found, selected across paragraphs or attached is the text as it was written,
+  rail, banners and every other label that may take more than one line therefore show their Korean words with U+200D
+  (zero width joiner) between the syllables and U+2060 (word joiner) between a syllable and a letter, digit or sign
+  (`WinUI/WholeWords.swift`); a word longer than the line still breaks. U+2060 between the syllables too made each of
+  them a glyph run of its own and the layout 2.5 times as slow, while U+200D beside a sign draws the sign in the Korean
+  font. A paragraph without styles or links is given as the block's `text`, since a block that holds a run is laid out by
+  XAML's own formatter, about four times as slow. The marks are in the shown text only: what is copied, found, selected across paragraphs or attached is the text as it was written,
   the block's accessible name too, and a double click chooses the whole word. A mouse drag that starts in the empty
   space beside the messages selects from the nearest text on (`WinUI/ConversationTextSelection.swift`). While a screen
   reader is on, nothing is marked. Paths, commands, code and labels of one line show their text as it is. A label whose

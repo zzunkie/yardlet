@@ -4,7 +4,11 @@ import XCTest
 
 final class WindowsWholeWordsTests: XCTestCase {
     private func marked(_ text: String, after before: UInt16? = nil) -> String {
-        WholeWords.joined(text, after: before).replacingOccurrences(of: "\u{2060}", with: "+")
+        seen(WholeWords.joined(text, after: before))
+    }
+
+    private func seen(_ shown: String) -> String {
+        String(String.UnicodeScalarView(shown.unicodeScalars.map { $0 == "\u{2060}" || $0 == "\u{200D}" ? "+" : $0 }))
     }
 
     func testALineBreaksOnlyBetweenKoreanWords() {
@@ -24,7 +28,7 @@ final class WindowsWholeWordsTests: XCTestCase {
     func testAWordStaysWholeOverSeveralRuns() {
         let runs = ["남은 사용", "", "량이 ", "적음"]
         let shown = WholeWords.joined(runs: runs)
-        XCTAssertEqual(shown.map { $0.replacingOccurrences(of: "\u{2060}", with: "+") }, ["남+은 사+용", "", "+량+이 ", "적+음"])
+        XCTAssertEqual(shown.map(seen), ["남+은 사+용", "", "+량+이 ", "적+음"])
         XCTAssertEqual(shown.map(WholeWords.plain), runs)
         XCTAssertEqual(WholeWords.joined(runs: ["45%", " left"]), ["45%", " left"])
     }
@@ -37,6 +41,22 @@ final class WindowsWholeWordsTests: XCTestCase {
         XCTAssertTrue(WholeWords.isJoined(WholeWords.joined("한글")))
     }
 
+    func testTwoSyllablesAreJoinedInTheirOwnFont() {
+        XCTAssertEqual(Array(WholeWords.joined("한글").utf16), [0xD55C, 0x200D, 0xAE00])
+        XCTAssertEqual(Array(WholeWords.joined("글(a").utf16), [0xAE00, 0x2060, 0x28, 0x61])
+        XCTAssertEqual(Array(WholeWords.joined("3개").utf16), [0x33, 0x2060, 0xAC1C])
+    }
+
+    func testJoinersThatWereWrittenStay() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        for text in [family, "가족 \(family) 사진", "\(family)가족", "\u{915}\u{94D}\u{200D}\u{937}"] {
+            XCTAssertEqual(WholeWords.plain(text), text)
+            XCTAssertFalse(WholeWords.isJoined(text))
+            XCTAssertEqual(WholeWords.plain(WholeWords.joined(text)), text)
+        }
+        XCTAssertEqual(WholeWords.plain("\u{200D}글을 쓰\u{200D}"), "글을 쓰")
+    }
+
     func testPlacesInTheTextAndOnThePageMeet() {
         let text = "가나 abc다라", shown = WholeWords.joined(text), joints = WholeWords.Joints(in: shown.utf16)
         for length in 1...text.utf16.count {
@@ -44,7 +64,7 @@ final class WindowsWholeWordsTests: XCTestCase {
                 let range = NSRange(location: start, length: length)
                 let words = (shown as NSString).substring(with: joints.shown(range))
                 XCTAssertEqual(WholeWords.plain(words), (text as NSString).substring(with: range))
-                XCTAssertFalse(words.hasPrefix("\u{2060}") || words.hasSuffix("\u{2060}"), words)
+                XCTAssertFalse(seen(words).hasPrefix("+") || seen(words).hasSuffix("+"), words)
             }
         }
         for index in 0...text.utf16.count {

@@ -296,6 +296,12 @@ enum MarkdownView {
 
     private static func fill(_ block: TextBlock, with attributed: AttributedString,
                              links: ConversationLinks) -> [ConversationLinks.Placed] {
+        if let plain = plainText(attributed, links: links) {
+            let words = WholeWords.isOn ? WholeWords.joined(plain) : plain
+            block.text = words
+            WholeWords.name(block, as: plain, isJoined: words.utf16.count != plain.utf16.count)
+            return []
+        }
         var placed: [ConversationLinks.Placed] = [], whole = "", isJoined = false
         let joins = WholeWords.isOn
         for run in attributed.runs {
@@ -319,6 +325,14 @@ enum MarkdownView {
         }
         WholeWords.name(block, as: whole, isJoined: isJoined)
         return placed
+    }
+
+    static func plainText(_ attributed: AttributedString, links: ConversationLinks) -> String? {
+        let runs = attributed.runs
+        guard let run = runs.first, run.range == attributed.startIndex..<attributed.endIndex,
+              run.inlinePresentationIntent == nil, run.link.flatMap(links.target) == nil else { return nil }
+        let text = String(attributed.characters)
+        return text.contains(where: \.isNewline) ? nil : text
     }
 
     private static func link(_ words: Run, to url: URL, links: ConversationLinks) -> Hyperlink {
