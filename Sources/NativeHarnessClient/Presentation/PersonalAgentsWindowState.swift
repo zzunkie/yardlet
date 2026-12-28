@@ -15,6 +15,8 @@ final class PersonalAgentsWindowState {
     @ObservationIgnored private let ownSplits: SplitStore?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let providers: [PersonalAgentProvider]?
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private var reconnectID: UUID?
 
     init(model: AppModel, center: PersonalAgentCenter, providers: [PersonalAgentProvider]? = nil,
          splits: SplitStore? = nil, defaults: UserDefaults = .yardlet) {
@@ -24,6 +26,7 @@ final class PersonalAgentsWindowState {
         self.providers = providers
         self.defaults = defaults
         isExpanded = Self.isInitiallyExpanded(defaults: defaults)
+        center.onReconnect = { [weak self] in self?.reconnect() }
     }
 
     static func isInitiallyExpanded(defaults: UserDefaults = .yardlet) -> Bool {
@@ -71,11 +74,17 @@ final class PersonalAgentsWindowState {
     }
 
     func show(_ identity: PersonalAgentIdentity) async {
-        guard center.selectedID != identity else { return }
+        if center.selectedID == identity {
+            center.refreshOnReveal()
+            return
+        }
         await center.reveal(identity)
     }
 
     func load() async {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectID = nil
         if isWanted { await connect() } else { await center.disconnect() }
     }
 
@@ -83,7 +92,9 @@ final class PersonalAgentsWindowState {
         guard isWanted, !Task.isCancelled else { return }
         if let providers {
             await center.connect(sourceKey: loadKey, providers: providers)
-            if let shown = splits.shownPersonalAgent, !Task.isCancelled { await show(shown) }
+            if let shown = splits.shownPersonalAgent, !Task.isCancelled, center.selectedID != shown {
+                await center.reveal(shown)
+            }
             return
         }
         let codex = model.runtimeSelections.selectedURL(for: .codex)
@@ -106,11 +117,21 @@ final class PersonalAgentsWindowState {
         guard !Task.isCancelled, center.sourceKey == key, center.hasLoaded, center.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account?.id ?? AppModel.hermesOnlyPersonalAgents,
                                      hasAgents: !center.agents.isEmpty)
-        if let shown = splits.shownPersonalAgent { await show(shown) }
+        if let shown = splits.shownPersonalAgent, center.selectedID != shown {
+            await center.reveal(shown)
+        }
     }
 
     func reconnect() {
+        guard reconnectTask == nil else { return }
         if center.failure == .accountChanged { center.forgetReadings() }
-        Task { await connect() }
+        let id = UUID()
+        reconnectID = id
+        reconnectTask = Task { [weak self] in
+            await self?.connect()
+            guard let self, self.reconnectID == id else { return }
+            self.reconnectTask = nil
+            self.reconnectID = nil
+        }
     }
 }

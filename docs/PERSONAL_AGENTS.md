@@ -86,7 +86,7 @@ gateway lists it, else `tui`, and the `client` label when accepted). Every windo
 that session over as soon as it exists, so a second window does not start another one. Opening the room attaches with
 `session.resume`, which also restores a turn still running (`inflight`) and the questions still open (`prompts`,
 `open_requests`); later reads come from what the connection keeps and `session.history` after each turn. **Refresh
-conversation** asks `session.history` as well, unless a turn runs. Streamed text shows as the agent's bubble while it
+conversation**, returning to the room and bringing its window forward ask `session.history` as well, unless a turn runs. Streamed text shows as the agent's bubble while it
 arrives and stays, also through a lost connection or a history that could not be read, until the history has a newer
 reply. A message whose delivery is unknown counts as sent once a newer row of the history has its words. A message is `prompt.submit` with the draft's request ID as
 `submission_id`, so a retry is never admitted twice; while a turn runs it is `session.steer` into that turn, and
@@ -331,8 +331,10 @@ followed.
 
 While the sidebar section is open or a tab or pane holds an agent, a native WebSocket subscription
 invalidates the displayed conversation when its room changes. Reconnection reads
-the displayed range again, including edits, deletions and any missing pages.
-Folding the section with no agent tab or pane left, or closing the window, stops the window's connection;
+the displayed range again, including edits, deletions and any missing pages. Returning to an already-selected
+agent's tab or pane, uncovering its window or bringing its window forward also refreshes the conversation
+after a short cooldown, leaving an open Activity task record as it is and never retrying an ended or changed
+sign-in. Folding the section with no agent tab or pane left, or closing the window, stops the window's connection;
 existing cloud work continues independently. The app's own watch for new messages
 (below) is separate and keeps running.
 

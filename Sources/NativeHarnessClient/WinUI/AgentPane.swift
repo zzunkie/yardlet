@@ -125,7 +125,7 @@ final class AgentPane {
         let isNew = identity != showing
         showing = identity
         isShown = true
-        center.setVisible(!isHidden)
+        syncVisibility()
         if isNew { openAtEnd() }
         fitRest()
         followHeading()
@@ -133,7 +133,10 @@ final class AgentPane {
         followMessages()
         followReplies()
         replies.follow()
-        Task { [agents] in await agents.show(identity) }
+        Task { [weak self, agents] in
+            await agents.show(identity)
+            self?.syncVisibility()
+        }
     }
 
     func hide() {
@@ -146,13 +149,19 @@ final class AgentPane {
         composer.stop()
         fitRest()
         stopOpening()
-        center.setVisible(false)
+        syncVisibility()
     }
 
     func windowHidden(_ isHidden: Bool) {
         self.isHidden = isHidden
         fitRest()
-        if isShown { center.setVisible(!isHidden) }
+        syncVisibility()
+    }
+
+    private func syncVisibility() {
+        let visible = isShown && !isHidden && showing != nil
+            && center.selectedID == showing && center.conversation != nil
+        center.setVisible(visible)
     }
 
     func showDetails(isOn: Bool) { AgentParts.mark(details, isOn: isOn) }
@@ -330,6 +339,7 @@ final class AgentPane {
             }
         }
         draw(next)
+        syncVisibility()
     }
 
     private func readHeading() -> Heading {

@@ -775,7 +775,7 @@ actor DotsService: PersonalAgentClient {
                       url.scheme == "wss", url.host == "ws.chatgpt.com", url.port == nil else {
                     throw PersonalAgentFailure.invalidResponse
                 }
-                let socket = makeSocket(url, session)
+                let socket = makeSocket(url, streamSession)
                 defer {
                     socket.cancel(with: .normalClosure, reason: nil)
                     liveSocketClosed(socket)

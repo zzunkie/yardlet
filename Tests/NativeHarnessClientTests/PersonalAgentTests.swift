@@ -1952,6 +1952,298 @@ final class PersonalAgentTests: XCTestCase {
         watch.stop()
     }
 
+    func testReturningToSelectedAgentOrBringingWindowForwardRefreshesAfterCooldown() async throws {
+        let dot = fixtureAgent()
+        let first = PersonalAgentMessage(id: "m1", author: .agent, text: "First", createdAt: nil, isDeleted: false, attachments: [])
+        let second = PersonalAgentMessage(id: "m2", author: .agent, text: "Second", createdAt: nil, isDeleted: false, attachments: [])
+        let third = PersonalAgentMessage(id: "m3", author: .agent, text: "Third", createdAt: nil, isDeleted: false, attachments: [])
+        let fourth = PersonalAgentMessage(id: "m4", author: .agent, text: "Fourth", createdAt: nil, isDeleted: false, attachments: [])
+        let fifth = PersonalAgentMessage(id: "m5", author: .agent, text: "Fifth", createdAt: nil, isDeleted: false, attachments: [])
+        let reader = FixturePersonalAgentReader(agents: [dot])
+        await reader.setRoomPage(dot.id.roomID, [first])
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let center = PersonalAgentCenter()
+        center.now = { clock }
+        center.revealRefreshCooldown = 5
+        await center.connect(sourceKey: "home") { reader }
+        let initialReads = await reader.roomReads
+        XCTAssertEqual(initialReads, ["room"])
+
+        center.setVisible(true)
+        try await Task.sleep(for: .milliseconds(50))
+        let readsAfterInitialReveal = await reader.roomReads
+        XCTAssertEqual(readsAfterInitialReveal.count, 1, "Initial visibility right after connect does not double-read")
+
+        await reader.setRoomPage(dot.id.roomID, [first, second])
+        clock.addTimeInterval(2)
+        center.setVisible(false)
+        center.setVisible(true)
+        try await Task.sleep(for: .milliseconds(50))
+        let readsWithinCooldown = await reader.roomReads
+        XCTAssertEqual(readsWithinCooldown.count, 1, "Visibility within cooldown skips redundant refresh")
+
+        clock.addTimeInterval(5)
+        center.setVisible(false)
+        center.setVisible(true)
+        try await waitUntil { center.conversation?.messages.map(\.id) == ["m1", "m2"] }
+        let readsAfterCooldownReveal = await reader.roomReads
+        XCTAssertEqual(readsAfterCooldownReveal.count, 2)
+
+        await reader.setRoomPage(dot.id.roomID, [first, second, third])
+        clock.addTimeInterval(1)
+        center.windowCameForward()
+        try await Task.sleep(for: .milliseconds(50))
+        let readsAfterEarlyForeground = await reader.roomReads
+        XCTAssertEqual(readsAfterEarlyForeground.count, 2)
+
+        center.setVisible(false)
+        clock.addTimeInterval(10)
+        center.windowCameForward()
+        try await Task.sleep(for: .milliseconds(50))
+        let readsWhileHidden = await reader.roomReads
+        XCTAssertEqual(readsWhileHidden.count, 2, "Bringing a hidden window forward does not refresh")
+
+        center.setVisible(true)
+        try await waitUntil { center.conversation?.messages.map(\.id) == ["m1", "m2", "m3"] }
+        let readsAfterShow = await reader.roomReads
+        XCTAssertEqual(readsAfterShow.count, 3)
+
+        await reader.setRoomPage(dot.id.roomID, [first, second, third, fourth])
+        clock.addTimeInterval(10)
+        center.windowCameForward()
+        try await waitUntil { center.conversation?.messages.map(\.id) == ["m1", "m2", "m3", "m4"] }
+        let readsAfterForeground = await reader.roomReads
+        XCTAssertEqual(readsAfterForeground.count, 4)
+
+        let task = PersonalAgentActivity(id: "act-1", title: "Task", status: .completed, outcome: .succeeded,
+                                         updatedAt: nil, preview: nil)
+        await reader.setActivity(["": .init(items: [task], cursor: nil)])
+        center.refreshDetails()
+        try await waitUntil { center.details?.activity == .loaded([task]) }
+        center.openActivity(task.id)
+        XCTAssertNotNil(center.activityReading)
+        await reader.setRoomPage(dot.id.roomID, [first, second, third, fourth, fifth])
+        clock.addTimeInterval(10)
+        center.windowCameForward()
+        try await Task.sleep(for: .milliseconds(50))
+        let readsDuringActivity = await reader.roomReads
+        XCTAssertEqual(readsDuringActivity.count, 4, "An open Activity task record stays undisturbed")
+        center.closeActivity()
+
+        await reader.failRoomReads(.network)
+        clock.addTimeInterval(10)
+        center.windowCameForward()
+        try await waitUntil { center.conversation?.failure == .network }
+        let readsAfterFailure = await reader.roomReads
+        XCTAssertEqual(readsAfterFailure.count, 5)
+        center.windowCameForward()
+        try await Task.sleep(for: .milliseconds(50))
+        let readsImmediatelyAfterFailure = await reader.roomReads
+        XCTAssertEqual(readsImmediatelyAfterFailure.count, 5, "A failed read respects cooldown")
+
+        await reader.failRoomReads(nil)
+        clock.addTimeInterval(10)
+        center.windowCameForward()
+        try await waitUntil {
+            center.conversation?.failure == nil && center.conversation?.messages.map(\.id) == ["m1", "m2", "m3", "m4", "m5"]
+        }
+        await center.disconnect()
+
+        let caches = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: caches) }
+        let files = PersonalAgentCacheFiles(directory: caches)
+        let readings = PersonalAgentReadings(cache: files)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("PersonalAgentsRevealRecovery")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false,
+                                                                      loadsPersistedSelections: false),
+                             preferences: defaults, restoresIndexOnLaunch: false)
+        addTeardownBlock { await model.shutdown() }
+        let seedCenter = PersonalAgentCenter(readings: readings)
+        let seedWindow = PersonalAgentsWindowState(model: model, center: seedCenter,
+                                                   providers: [.dots { reader }], defaults: defaults)
+        seedWindow.isExpanded = true
+        await seedWindow.connect()
+        await seedCenter.disconnect()
+        await readings.settle()
+
+        let recoveringReader = FixturePersonalAgentReader(agents: [dot])
+        await recoveringReader.setRoomPage(dot.id.roomID, [first, second])
+        await recoveringReader.failAgents(.network)
+        let recoveringCenter = PersonalAgentCenter(readings: PersonalAgentReadings(cache: files))
+        recoveringCenter.now = { clock }
+        recoveringCenter.revealRefreshCooldown = 5
+        let window = PersonalAgentsWindowState(model: model, center: recoveringCenter,
+                                               providers: [.dots { recoveringReader }], defaults: defaults)
+        window.isExpanded = true
+        await window.connect()
+        XCTAssertEqual(recoveringCenter.failure, .network)
+        XCTAssertEqual(recoveringCenter.selectedID, dot.id)
+        XCTAssertEqual(recoveringCenter.conversation?.loaded, false)
+        recoveringCenter.setVisible(true)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(recoveringCenter.failure, .network, "Immediate reveal after failed connect respects cooldown")
+
+        await recoveringReader.failAgents(nil)
+        clock.addTimeInterval(10)
+        await window.show(dot.id)
+        try await waitUntil {
+            recoveringCenter.failure == nil && recoveringCenter.conversation?.loaded == true
+                && recoveringCenter.conversation?.messages.map(\.id) == ["m1", "m2"]
+        }
+
+        await recoveringReader.failAgents(.signInRequired)
+        await window.connect()
+        XCTAssertEqual(recoveringCenter.failure, .signInRequired)
+        XCTAssertTrue(recoveringCenter.agents.isEmpty)
+        var reconnectCalls = 0
+        let originalReconnect = recoveringCenter.onReconnect
+        recoveringCenter.onReconnect = {
+            reconnectCalls += 1
+            originalReconnect?()
+        }
+        await recoveringReader.failAgents(nil)
+        let agentReadsAfterSignOut = await recoveringReader.agentReads
+        clock.addTimeInterval(10)
+        recoveringCenter.windowCameForward()
+        recoveringCenter.setVisible(false)
+        recoveringCenter.setVisible(true)
+        try await Task.sleep(for: .milliseconds(50))
+        let agentReadsAfterSignOutReveal = await recoveringReader.agentReads
+        XCTAssertEqual(reconnectCalls, 0, "An ended sign-in never calls onReconnect on reveal")
+        XCTAssertEqual(agentReadsAfterSignOutReveal, agentReadsAfterSignOut, "An ended sign-in never retries agents()")
+
+        await recoveringReader.failAgents(.accountChanged)
+        await window.connect()
+        XCTAssertEqual(recoveringCenter.failure, .accountChanged)
+        XCTAssertTrue(recoveringCenter.agents.isEmpty)
+        await recoveringReader.failAgents(nil)
+        let agentReadsAfterAccountChange = await recoveringReader.agentReads
+        clock.addTimeInterval(10)
+        recoveringCenter.windowCameForward()
+        recoveringCenter.setVisible(false)
+        recoveringCenter.setVisible(true)
+        try await Task.sleep(for: .milliseconds(50))
+        let agentReadsAfterAccountChangeReveal = await recoveringReader.agentReads
+        XCTAssertEqual(reconnectCalls, 0, "A changed account never calls onReconnect on reveal")
+        XCTAssertEqual(agentReadsAfterAccountChangeReveal, agentReadsAfterAccountChange)
+        await recoveringCenter.disconnect()
+    }
+
+    func testRevealRefreshRulesForOlderReadsConnectAndMultiProviderAuthEnd() async throws {
+        let dot = fixtureAgent()
+        let pagedReader = FixturePersonalAgentReader(agents: [dot], paged: true)
+        var clock = Date(timeIntervalSince1970: 2_000)
+        let pagedCenter = PersonalAgentCenter()
+        pagedCenter.now = { clock }
+        pagedCenter.revealRefreshCooldown = 5
+        await pagedCenter.connect(sourceKey: "paged") { pagedReader }
+        pagedCenter.setVisible(true)
+        let initialLatestReads = await pagedReader.latestMessageReads
+        XCTAssertEqual(initialLatestReads, 1)
+
+        clock.addTimeInterval(6)
+        let loadedOlder = await pagedCenter.refreshConversation(older: true)
+        XCTAssertTrue(loadedOlder)
+        XCTAssertEqual(pagedCenter.conversation?.messages.map(\.id), ["m0", "m1"])
+        let olderReads = await pagedReader.olderMessageReads
+        XCTAssertEqual(olderReads, 1)
+        pagedCenter.windowCameForward()
+        try await waitUntil { await pagedReader.latestMessageReads == 2 }
+        await pagedCenter.disconnect()
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("PersonalAgentsRevealHardening")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false,
+                                                                      loadsPersistedSelections: false),
+                             preferences: defaults, restoresIndexOnLaunch: false)
+        addTeardownBlock { await model.shutdown() }
+        let singleReader = FixturePersonalAgentReader(agents: [dot])
+        await singleReader.setRoomPage(dot.id.roomID, [
+            PersonalAgentMessage(id: "m1", author: .agent, text: "Hello", createdAt: nil, isDeleted: false, attachments: [])
+        ])
+        let connectCenter = PersonalAgentCenter()
+        connectCenter.now = { clock }
+        connectCenter.revealRefreshCooldown = 0
+        connectCenter.setVisible(true)
+        let connectWindow = PersonalAgentsWindowState(model: model, center: connectCenter,
+                                                      providers: [.dots { singleReader }], defaults: defaults)
+        connectWindow.isExpanded = true
+        model.splits.activate(.personalAgent(dot.id))
+        await connectWindow.connect()
+        try await Task.sleep(for: .milliseconds(50))
+        let readsFromConnect = await singleReader.latestMessageReads
+        let agentReadsFromConnect = await singleReader.agentReads
+        XCTAssertEqual(readsFromConnect, 1, "connect() does not re-trigger reveal refresh for an already-selected tab")
+        XCTAssertEqual(agentReadsFromConnect, 1)
+        await connectCenter.disconnect()
+
+        let bot = PersonalAgent(id: .init(accountID: "hermes-install", userID: "hermes-install", agentID: "alpha",
+                                          roomID: "alpha", provider: .hermes),
+                                name: "Alpha", rootThreadID: nil, isPaused: false, isPrimary: false,
+                                capabilities: .hermes)
+        for authFailure in [PersonalAgentFailure.accountChanged, .signInRequired] {
+            let caches = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: caches) }
+            let files = PersonalAgentCacheFiles(directory: caches)
+            let seedDots = FixturePersonalAgentReader(agents: [dot])
+            let seedHermes = FixturePersonalAgentReader(agents: [bot])
+            await seedDots.setRoomPage(dot.id.roomID, [
+                PersonalAgentMessage(id: "d1", author: .agent, text: "Dot", createdAt: nil, isDeleted: false, attachments: [])
+            ])
+            await seedHermes.setRoomPage(bot.id.roomID, [
+                PersonalAgentMessage(id: "h1", author: .agent, text: "Hermes", createdAt: nil, isDeleted: false, attachments: [])
+            ])
+            let seedReadings = PersonalAgentReadings(cache: files)
+            let seedCenter = PersonalAgentCenter(readings: seedReadings)
+            let seedWindow = PersonalAgentsWindowState(model: model, center: seedCenter,
+                                                       providers: [.dots { seedDots }, .hermes { seedHermes }],
+                                                       defaults: defaults)
+            seedWindow.isExpanded = true
+            await seedWindow.connect()
+            await seedCenter.disconnect()
+            await seedReadings.settle()
+
+            let dotsReader = FixturePersonalAgentReader(agents: [dot])
+            let hermesReader = FixturePersonalAgentReader(agents: [bot])
+            await dotsReader.failAgents(authFailure)
+            await hermesReader.failAgents(.gatewayUnavailable)
+            let multiCenter = PersonalAgentCenter(readings: PersonalAgentReadings(cache: files))
+            multiCenter.now = { clock }
+            multiCenter.revealRefreshCooldown = 5
+            await multiCenter.reveal(bot.id)
+            let multiWindow = PersonalAgentsWindowState(model: model, center: multiCenter,
+                                                        providers: [.dots { dotsReader }, .hermes { hermesReader }],
+                                                        defaults: defaults)
+            multiWindow.isExpanded = true
+            var multiReconnects = 0
+            let original = multiCenter.onReconnect
+            multiCenter.onReconnect = {
+                multiReconnects += 1
+                original?()
+            }
+            await multiWindow.connect()
+            XCTAssertEqual(multiCenter.selectedID, bot.id)
+            XCTAssertEqual(multiCenter.providerFailures, [.dots: authFailure, .hermes: .gatewayUnavailable])
+            let dotReadsBefore = await dotsReader.agentReads
+            let hermesReadsBefore = await hermesReader.agentReads
+            await dotsReader.failAgents(nil)
+            await hermesReader.failAgents(nil)
+            clock.addTimeInterval(10)
+            multiCenter.setVisible(true)
+            multiCenter.windowCameForward()
+            await multiWindow.show(bot.id)
+            try await Task.sleep(for: .milliseconds(50))
+            let dotReadsAfter = await dotsReader.agentReads
+            let hermesReadsAfter = await hermesReader.agentReads
+            XCTAssertEqual(multiReconnects, 0,
+                           "Multi-provider reveal must not auto-reconnect while another provider ended sign-in (\(authFailure))")
+            XCTAssertEqual(dotReadsAfter, dotReadsBefore)
+            XCTAssertEqual(hermesReadsAfter, hermesReadsBefore)
+            await multiCenter.disconnect()
+        }
+    }
+
     private func fixtureAgent(account: String = "account") -> PersonalAgent {
         .init(id: .init(accountID: account, userID: "person", agentID: "dot", roomID: "room"),
               name: "Atlas", rootThreadID: "thread", isPaused: false, isPrimary: true)
@@ -1986,7 +2278,10 @@ actor FixturePersonalAgentReader: PersonalAgentClient {
         values = agents; self.delay = delay; self.paged = paged; self.gap = gap
         self.losesFirstSend = losesFirstSend; self.delaysSend = delaysSend
     }
+    private(set) var agentReads = 0
+    private(set) var latestMessageReads = 0
     func agents() async throws -> [PersonalAgent] {
+        agentReads += 1
         if delay { return await withCheckedContinuation { pending = $0 } }
         if let agentsFailure { throw agentsFailure }
         return values
@@ -1994,6 +2289,7 @@ actor FixturePersonalAgentReader: PersonalAgentClient {
     private var agentsFailure: PersonalAgentFailure?
     func failAgents(_ failure: PersonalAgentFailure?) { agentsFailure = failure }
     func messages(for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
+        if before == nil { latestMessageReads += 1 }
         if before == nil, let page = roomPages[agent.id.roomID] {
             roomReads.append(agent.id.roomID)
             if let failure = roomFailure { throw failure }
