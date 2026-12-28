@@ -12,13 +12,13 @@ struct WindowVisitHistory: Equatable, Sendable {
 
     mutating func noteVisit(from old: WindowVisit, to new: WindowVisit) {
         guard old != new else { return }
-        back.append(old)
+        if back.last != old { back.append(old) }
         if back.count > limit { back.removeFirst(back.count - limit) }
         forward.removeAll()
     }
 
-    func canStep(forward: Bool, isVisitable: (WindowVisit) -> Bool) -> Bool {
-        (forward ? self.forward : back).contains(where: isVisitable)
+    func canStep(forward: Bool, from shown: WindowVisit, isVisitable: (WindowVisit) -> Bool) -> Bool {
+        (forward ? self.forward : back).contains { $0 != shown && isVisitable($0) }
     }
 
     mutating func step(forward: Bool, from shown: WindowVisit, isVisitable: (WindowVisit) -> Bool) -> WindowVisit? {

@@ -4,7 +4,9 @@ enum NewTitleBarMetrics {
     static let trafficLights: CGFloat = 66
     static let historyLead: CGFloat = ParitySpace.s12
     static let historyWidth: CGFloat = 3 + 30 + 2 + 30 + 3
-    static let sidebarCollapsedWidth: CGFloat = trafficLights + DesignMetrics.button * 2 + ParitySpace.s8 * 3 + 4
+    static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
+        trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
+    }
 }
 
 struct NewTitleBarHistory: View {
@@ -26,23 +28,33 @@ struct NewTitleBarHistory: View {
 
 struct NewTitleBarSidebarPart: View {
     let part: TitleBarSidebarPart
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        HStack(spacing: ParitySpace.s8) {
-            Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
+        Group {
             if part.isSidebarVisible {
-                WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
-                if let activityToggle = part.activityToggle { NewActivityViewButton(toggle: activityToggle) }
-                newTaskTool
-                sidebarTool
+                HStack(spacing: ParitySpace.s8) {
+                    Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
+                    WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
+                    if let activityToggle = part.activityToggle { NewActivityViewButton(toggle: activityToggle) }
+                    newTaskTool
+                    sidebarTool
+                }
+                .padding(.trailing, ParitySpace.s8)
+                .frame(width: part.width)
             } else {
-                sidebarTool
-                newTaskTool
-                WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
+                HStack(spacing: 0) {
+                    HStack(spacing: ParitySpace.s8) {
+                        Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
+                        sidebarTool
+                        newTaskTool
+                    }
+                    WindowDragRegion().frame(minWidth: ParitySpace.s8, maxWidth: .infinity)
+                }
+                .frame(width: NewTitleBarMetrics.sidebarCollapsedWidth(scale: interfaceScale))
             }
         }
-        .padding(.trailing, ParitySpace.s8)
-        .frame(width: part.width, height: part.height)
+        .frame(height: part.height)
         .background(part.isSidebarVisible ? ParityTheme.sidebar : ParityTheme.canvas)
         .accessibilitySortPriority(ParityAccessibility.titleBar)
         .focusSection()
@@ -87,6 +99,45 @@ private struct NewActivityViewButton: View {
                 .foregroundStyle(ParityTheme.accent, ParityTheme.text)
         } else {
             Image(systemName: "bell")
+        }
+    }
+}
+
+struct TitleBarIconButton: View {
+    let systemName: String
+    let help: String
+    var shortcut: KeyboardShortcut? = nil
+    var isOn = false
+    let action: () -> Void
+
+    var body: some View {
+        if NewDesign.isOn {
+            DesignIconButton(systemName: systemName, help: help, isOn: isOn, shortcut: shortcut, action: action)
+        } else {
+            ParityHeaderButton(systemName: systemName, help: help, shortcut: shortcut, isOn: isOn, action: action)
+        }
+    }
+}
+
+struct TitleBarMenuButton<Content: View>: View {
+    let systemName: String
+    let help: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if NewDesign.isOn {
+            DesignGlassBar(standsAlone: true) {
+                Menu(content: content) { Image(systemName: systemName) }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .buttonStyle(DesignGlassToolStyle())
+                    .fixedSize()
+                    .designFocusRing(in: Capsule())
+                    .accessibilityLabel(help)
+                    .help(help)
+            }
+        } else {
+            ParityHeaderMenu(systemName: systemName, help: help, content: content)
         }
     }
 }

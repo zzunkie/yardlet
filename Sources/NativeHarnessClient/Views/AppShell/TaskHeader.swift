@@ -360,7 +360,8 @@ struct SplitViewTitleMenu: View {
 
 struct SplitPaneHeader<Identity: View, Controls: View>: View {
     static var height: CGFloat { SplitLayoutMetrics.paneHeaderHeight }
-    static var historyWidth: CGFloat { TitleBarHistoryNavigation.width + ParitySpace.s8 + 1 }
+    static var historyWidth: CGFloat { TitleBarHistoryNavigation.width + ParitySpace.s8 + divider }
+    static var divider: CGFloat { NewDesign.isOn ? 0 : 1 }
 
     let isFocused: Bool
     let onFocus: () -> Void
@@ -391,14 +392,14 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
         HStack(spacing: 0) {
             if let windowLead {
                 windowLead
-                Rectangle().fill(ParityTheme.separator).frame(width: 1)
+                Rectangle().fill(ParityTheme.separator).frame(width: Self.divider)
             }
             if let history {
                 TitleBarHistoryNavigation(history: history)
                     .padding(.trailing, ParitySpace.s8)
                     .frame(maxHeight: .infinity)
                     .background(ParityTheme.canvas)
-                Rectangle().fill(ParityTheme.separator).frame(width: 1, height: isFocused ? 16 : nil)
+                Rectangle().fill(ParityTheme.separator).frame(width: Self.divider, height: isFocused ? 16 : nil)
             }
         }
         .overlay(alignment: .bottom) {
@@ -419,7 +420,7 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
             }
             controls(isFolded)
             if let onToggleMaximized {
-                ParityHeaderButton(
+                TitleBarIconButton(
                     systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                     help: SplitCommandTitle.maximize(isMaximized: isMaximized),
                     shortcut: isFocused ? MacShortcut.maximizePane.binding : nil,

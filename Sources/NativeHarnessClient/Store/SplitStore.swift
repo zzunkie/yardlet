@@ -352,12 +352,12 @@ final class SplitStore {
     }
     var canReopenClosedTab: Bool { closedTabs.contains { resolved($0.slot.item) != nil } }
     var canGoBack: Bool {
-        if crossesTabs { return visits.canStep(forward: false) { place(of: $0) != nil } }
+        if crossesTabs { return visits.canStep(forward: false, from: shownVisit) { place(of: $0) != nil } }
         return activeSlot?.history.backItems.contains(where: isVisitable) ?? false
     }
 
     var canGoForward: Bool {
-        if crossesTabs { return visits.canStep(forward: true) { place(of: $0) != nil } }
+        if crossesTabs { return visits.canStep(forward: true, from: shownVisit) { place(of: $0) != nil } }
         return activeSlot?.history.forwardItems.contains(where: isVisitable) ?? false
     }
 

@@ -133,7 +133,8 @@ struct TaskSurfaceControls: View {
         } label: {
             label(symbol(surface), isActive: isActive(surface))
         }
-        .modifier(TaskSurfaceButtonLook(isActive: isActive(surface)))
+        .modifier(TaskSurfaceButtonLook(isActive: isActive(surface),
+                                        isFocused: focusedSurface.map { $0.wrappedValue == surface }))
         .disabled(unavailableSurfaces.contains(surface))
         .modifier(OptionalSurfaceFocus(binding: focusedSurface, surface: surface))
         .accessibilityLabel(controlTitle(surface))
@@ -166,7 +167,7 @@ struct TaskSurfaceControls: View {
     }
 
     private var foldedMenu: some View {
-        ParityHeaderMenu(systemName: "ellipsis", help: L10n.string("More")) {
+        TitleBarMenuButton(systemName: "ellipsis", help: L10n.string("More")) {
             if let find {
                 Button {
                     pressFind(find)
@@ -278,9 +279,12 @@ struct TaskSurfaceControls: View {
 
 private struct TaskSurfaceButtonLook: ViewModifier {
     let isActive: Bool
+    var isFocused: Bool? = nil
 
     func body(content: Content) -> some View {
-        if NewDesign.isOn {
+        if NewDesign.isOn, let isFocused {
+            content.buttonStyle(DesignGlassToolStyle(isOn: isActive)).designFocusRing(in: Capsule(), isFocused: isFocused)
+        } else if NewDesign.isOn {
             content.buttonStyle(DesignGlassToolStyle(isOn: isActive)).designFocusRing(in: Capsule())
         } else {
             content.buttonStyle(.borderless).parityPointer()

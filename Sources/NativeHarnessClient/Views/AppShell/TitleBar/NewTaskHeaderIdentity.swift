@@ -13,7 +13,7 @@ struct NewTaskHeaderIdentity: View {
                 Text(actions.projectName(session))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(verbatim: "·").accessibilityHidden(true)
+                Text(verbatim: "·").fixedSize().accessibilityHidden(true)
                 TaskHeaderStatus(session: session, actions: actions, compact: true,
                                  showsHarnessName: identity.showsHarnessName, dragsByHarness: identity.dragsByHarness)
             }

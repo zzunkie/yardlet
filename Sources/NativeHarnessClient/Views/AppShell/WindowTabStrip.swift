@@ -118,7 +118,7 @@ struct WindowTabStrip<SelectedTitle: View>: View {
             .onDrop(of: [.yardletTaskReference], delegate: TaskDropOnStrip(
                 strip: { frames.strip }, tabs: { orderedFrames }, index: $systemDropIndex,
                 onDrop: { id, index in onOpenTask(id, tabs.indices.contains(index) ? tabs[index].id : nil) }))
-            ParityHeaderButton(systemName: "plus", help: L10n.string("New Tab"), shortcut: MacShortcut.newTab.binding,
+            TitleBarIconButton(systemName: "plus", help: L10n.string("New Tab"), shortcut: MacShortcut.newTab.binding,
                                action: onNewTab)
                 .padding(.top, NewDesign.isOn ? 0 : WindowTabMetrics.barHeight - WindowTabMetrics.tabHeight)
         }

@@ -6,6 +6,16 @@ import XCTest
 @MainActor
 final class TitleBarHistoryRenderingTests: XCTestCase {
     private let now = Date()
+    private var designWasOn = false
+
+    override func setUp() async throws {
+        designWasOn = NewDesign.isOn
+        NewDesign.isOn = false
+    }
+
+    override func tearDown() async throws {
+        NewDesign.isOn = designWasOn
+    }
 
     func testBackAndForwardLeadTheWindowsTopRowOnceForOneTaskTabsAndASplitView() async throws {
         let directory = try WindowlessRender.directory("title-bar-history-qa")
@@ -65,7 +75,6 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
 
     func testInTheNextDesignBackFromANewTabGoesToTheTabBefore() async throws {
         NewDesign.isOn = true
-        defer { NewDesign.isOn = false }
         let (model, sessions) = try makeModel()
         model.splits.activate(.session(sessions[0].id))
         model.splits.openInNewTab(.session(sessions[1].id))

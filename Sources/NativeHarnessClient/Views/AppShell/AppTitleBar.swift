@@ -9,7 +9,11 @@ struct TitleBarSidebarPart: View {
     var activityToggle: ActivityViewToggle? = nil
     var height: CGFloat = ParityTheme.titleBarHeight
 
-    static var collapsedWidth: CGFloat { NewDesign.isOn ? NewTitleBarMetrics.sidebarCollapsedWidth : 154 }
+    static var collapsedWidth: CGFloat { collapsedWidth(scale: 1) }
+
+    static func collapsedWidth(scale: CGFloat) -> CGFloat {
+        NewDesign.isOn ? NewTitleBarMetrics.sidebarCollapsedWidth(scale: scale) : 154
+    }
 
     @ViewBuilder
     var body: some View {
