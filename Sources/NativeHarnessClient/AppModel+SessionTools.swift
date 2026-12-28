@@ -1764,11 +1764,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     static func permissionOptions(for harness: HarnessKind, level: TaskPermissionLevel) -> [String: String] {
         switch (harness, level) {
-        case (.claudeCode, .elevated): [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions]
+        case (_, .elevated): PermissionStage.neverAsks.options(for: harness)
         case (.claudeCode, .readOnly): [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.plan]
-        case (.codex, .elevated): [CodexRunLocation.storageKey: CodexRunLocation.dangerFullAccess.rawValue]
         case (.codex, .readOnly): [CodexRunLocation.storageKey: CodexRunLocation.readOnly.rawValue]
-        case (.antigravityCLI, .elevated): [AntigravityPermissionMode.optionID: AntigravityPermissionMode.bypass]
         case (.antigravityCLI, .readOnly): [AntigravityPermissionMode.optionID: AntigravityPermissionMode.plan]
         default: [:]
         }
