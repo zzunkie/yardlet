@@ -548,12 +548,21 @@ struct PromptComposer: View {
                 Button {
                     if isShellCommandRunning { shellCommands?.stop() } else { actions.interrupt() }
                 } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 11 * interfaceScale, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(.red, in: Circle())
-                        .contentShape(Circle())
+                    if NewDesign.isOn {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 10.5 * interfaceScale, weight: .bold))
+                            .foregroundStyle(ParityTheme.primaryActionForeground)
+                            .frame(width: 30, height: 30)
+                            .background(ParityTheme.primaryActionFill, in: Circle())
+                            .contentShape(Circle())
+                    } else {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 11 * interfaceScale, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(.red, in: Circle())
+                            .contentShape(Circle())
+                    }
                 }
                 .buttonStyle(.borderless)
                 .parityPointer()

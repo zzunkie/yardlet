@@ -11,6 +11,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
 
     @FocusState private var focus: Focus?
     @State private var hovered: String?
+    @Environment(\.designQuestionInHeader) private var questionInHeader
 
     private enum Focus: Hashable {
         case form
@@ -23,14 +24,14 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         let stepper = stepper
         if let step = stepper.current {
             VStack(alignment: .leading, spacing: ParitySpace.s8) {
-                if let text = step.text, !text.isEmpty {
+                if !questionInHeader, let text = step.text, !text.isEmpty {
                     Text(text)
                         .font(.parity(.body, weight: .semibold, scale: interfaceScale))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if step.allowsMultipleSelections {
+                if step.allowsMultipleSelections, !NewDesign.isOn {
                     Text(L10n.string("Choose one or more"))
                         .font(.parity(.caption, scale: interfaceScale))
                         .foregroundStyle(.secondary)
@@ -58,7 +59,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
     private func optionList(_ step: ConversationQuestionStep, previewUnderPicked: Bool) -> some View {
         let pickedPreview = previewUnderPicked ? step.preview(for: input.answer(for: step)) : nil
         let picked = input.answer(for: step)?.options.first
-        return VStack(alignment: .leading, spacing: ParitySpace.s4) {
+        return VStack(alignment: .leading, spacing: NewDesign.isOn ? 2 : ParitySpace.s4) {
             ForEach(Array(step.options.enumerated()), id: \.element.label) { number, option in
                 optionRow(step, option: option, number: number + 1)
                 if let pickedPreview, option.label == picked {
@@ -94,9 +95,23 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
     }
 
+    @ViewBuilder
     private func optionRow(_ step: ConversationQuestionStep, option: PermissionQuestionOption, number: Int) -> some View {
         let isSelected = input.answer(for: step)?.options.contains(option.label) == true
-        return Button {
+        if NewDesign.isOn {
+            DesignQuestionOptionRow(option: option, number: number, allowsMany: step.allowsMultipleSelections,
+                                    isSelected: isSelected, isAnswerable: isAnswerable) {
+                input.toggle(option.label, for: step)
+                focus = .form
+            }
+        } else {
+            legacyOptionRow(step, option: option, number: number, isSelected: isSelected)
+        }
+    }
+
+    private func legacyOptionRow(_ step: ConversationQuestionStep, option: PermissionQuestionOption, number: Int,
+                                 isSelected: Bool) -> some View {
+        Button {
             input.toggle(option.label, for: step)
             focus = .form
         } label: {
@@ -137,14 +152,19 @@ struct ConversationQuestionStepsView<Finish: View>: View {
 
     private func customAnswerRow(_ step: ConversationQuestionStep, number: Int) -> some View {
         let isChosen = input.isCustomAnswerChosen(for: step)
-        return HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
+        return HStack(alignment: .firstTextBaseline, spacing: NewDesign.isOn ? ParitySpace.s12 : ParitySpace.s8) {
             Button {
                 input.chooseCustomAnswer(for: step)
                 focus = .customAnswer(step.id)
             } label: {
-                Image(systemName: Self.indicator(multiple: step.allowsMultipleSelections, isOn: isChosen))
-                    .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(isChosen ? ParityTheme.accent : Color.secondary)
+                if NewDesign.isOn {
+                    DesignQuestionMark(allowsMany: step.allowsMultipleSelections, isOn: isChosen)
+                        .centeredOnCapHeight(ofTextSize: ParityType.control.size * interfaceScale)
+                } else {
+                    Image(systemName: Self.indicator(multiple: step.allowsMultipleSelections, isOn: isChosen))
+                        .font(.parity(.control, scale: interfaceScale))
+                        .foregroundStyle(isChosen ? ParityTheme.accent : Color.secondary)
+                }
             }
             .buttonStyle(.plain)
             .parityPointer()
@@ -157,7 +177,9 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         }
         .padding(.horizontal, ConversationRequestSurface.optionInset)
         .padding(.vertical, ParitySpace.s8)
-        .background(Self.rowFill(isSelected: isChosen, isHovered: false), in: RoundedRectangle(cornerRadius: ParityRadius.row))
+        .frame(minHeight: NewDesign.isOn ? 38 * interfaceScale : nil)
+        .background(Self.rowFill(isSelected: isChosen, isHovered: false),
+                    in: RoundedRectangle(cornerRadius: NewDesign.isOn ? 12 : ParityRadius.row, style: .continuous))
     }
 
     private func answerField(_ step: ConversationQuestionStep) -> some View {
@@ -199,7 +221,30 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         return isOn ? "largecircle.fill.circle" : "circle"
     }
 
+    @ViewBuilder
     private func stepButtons(_ step: ConversationQuestionStep, stepper: ConversationQuestionStepper) -> some View {
+        if NewDesign.isOn {
+            DesignQuestionFooter(stepper: stepper, allowsMany: step.allowsMultipleSelections,
+                                 goBack: stepper.hasPrevious ? { move(by: -1) } : nil) {
+                if step.canSkip {
+                    Button(L10n.string("Skip")) { skip(step) }
+                        .designButton(.secondary)
+                }
+                if stepper.isLast {
+                    finish()
+                } else {
+                    Button(L10n.string("Next")) { goOn(from: step) }
+                        .designButton(.primary)
+                        .disabled(!input.isSettled(step))
+                        .help(stepper.blocker(input) ?? "")
+                }
+            }
+        } else {
+            legacyStepButtons(step, stepper: stepper)
+        }
+    }
+
+    private func legacyStepButtons(_ step: ConversationQuestionStep, stepper: ConversationQuestionStepper) -> some View {
         HStack(spacing: ParitySpace.s8) {
             Spacer(minLength: 0)
             if step.canSkip {

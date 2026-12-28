@@ -27,7 +27,14 @@ struct ConversationRequestCard: View {
 
     var body: some View {
         if request.state == .pending {
-            pendingCard
+            if NewDesign.isOn {
+                DesignRequestCard(request: request, actions: actions, answeredByComposerKeys: answeredByComposerKeys,
+                                  waitingBehind: waitingBehind, floats: false, input: input)
+            } else {
+                pendingCard
+            }
+        } else if NewDesign.isOn, request.form == nil, request.closure != nil {
+            DesignRequestClosedLine(request: request)
         } else {
             answered
         }
@@ -379,9 +386,25 @@ struct ConversationRequestSurface: ViewModifier {
     static let bandContentHeight: CGFloat = 20
     static let optionInset = ParitySpace.s12
 
+    @ViewBuilder
     func body(content: Content) -> some View {
+        if NewDesign.isOn {
+            VStack(alignment: .leading, spacing: Self.blockSpacing) {
+                header
+                content
+            }
+            .padding(Self.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ParityTheme.card, in: RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
+            .focusEffectDisabled()
+        } else {
+            legacy(content)
+        }
+    }
+
+    private func legacy(_ content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.surface)
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             if let header {
                 header
                     .frame(minHeight: Self.bandContentHeight)

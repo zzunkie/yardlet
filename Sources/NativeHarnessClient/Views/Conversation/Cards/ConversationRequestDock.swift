@@ -14,7 +14,9 @@ struct ConversationRequestDock: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        if let front = requests.first {
+        if NewDesign.isOn {
+            DesignRequestDock(requests: requests, actions: actions, maximumHeight: maximumHeight)
+        } else if let front = requests.first {
             let edges = min(requests.count - 1, Self.maximumEdges)
             let keyed = requests.first { NotificationApprovalProjection.pendingRequest(for: $0) != nil }?.id
             ScrollView {

@@ -192,21 +192,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
 
             footer
         }
-        .background {
-            let shape = RoundedRectangle(cornerRadius: ParityTheme.composerCornerRadius, style: .continuous)
-            if paneEmphasis == .unfocused {
-                shape.fill(ParityTheme.canvas).overlay(shape.fill(ParityTheme.subtleFill))
-            } else {
-                shape.fill(ParityTheme.input)
-            }
-        }
-        .parityElevatedSurface(
-            cornerRadius: ParityTheme.composerCornerRadius,
-            isFocused: isFocused.wrappedValue,
-            accentBorder: isBashMode,
-            showsFocusRing: true,
-            emphasis: paneEmphasis.composer
-        )
+        .modifier(ComposerEditorSurface(isFocused: isFocused.wrappedValue, isBashMode: isBashMode, emphasis: paneEmphasis))
         .overlay {
             if let receive = externalInput {
                 ComposerExternalInputTarget(
@@ -787,5 +773,35 @@ struct ComposerImageChip: View {
     private var preview: TranscriptImageThumbnails.Preview? {
         if let loaded, loaded.url == url { return loaded.preview }
         return TranscriptImageThumbnails.shared.cachedPreview(for: url)
+    }
+}
+
+private struct ComposerEditorSurface: ViewModifier {
+    let isFocused: Bool
+    let isBashMode: Bool
+    let emphasis: SplitPaneEmphasis
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if NewDesign.isOn {
+            content.modifier(DesignComposerSurface(isFocused: isFocused, accentBorder: isBashMode))
+        } else {
+            content
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: ParityTheme.composerCornerRadius, style: .continuous)
+                    if emphasis == .unfocused {
+                        shape.fill(ParityTheme.canvas).overlay(shape.fill(ParityTheme.subtleFill))
+                    } else {
+                        shape.fill(ParityTheme.input)
+                    }
+                }
+                .parityElevatedSurface(
+                    cornerRadius: ParityTheme.composerCornerRadius,
+                    isFocused: isFocused,
+                    accentBorder: isBashMode,
+                    showsFocusRing: true,
+                    emphasis: emphasis.composer
+                )
+        }
     }
 }

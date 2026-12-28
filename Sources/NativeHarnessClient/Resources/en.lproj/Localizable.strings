@@ -5207,3 +5207,14 @@
 "Deletes it from Yardlet and the %@ app. This can’t be undone." = "Deletes it from Yardlet and the %@ app. This can’t be undone.";
 "The task stays in Yardlet because %@ could not delete it: %@" = "The task stays in Yardlet because %@ could not delete it: %@";
 "%@ cannot delete its saved conversations from Yardlet." = "%@ cannot delete its saved conversations from Yardlet.";
+"Handled elsewhere" = "Handled elsewhere";
+"Proceed with this plan?" = "Proceed with this plan?";
+"Returns to the mode used before planning" = "Returns to the mode used before planning";
+"Proceed" = "Proceed";
+"Proceed with another mode" = "Proceed with another mode";
+"What should change?" = "What should change?";
+"Proceed with “%@”" = "Proceed with “%@”";
+"Runs in %@" = "Runs in %@";
+"More ways to deny" = "More ways to deny";
+"Deny and explain…" = "Deny and explain…";
+"Tell Claude why" = "Tell Claude why";

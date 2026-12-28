@@ -196,6 +196,14 @@ struct CodexImplementPlanPrompt: View {
     let onImplement: () -> Void
 
     var body: some View {
+        if NewDesign.isOn {
+            DesignPlanCard(plan: nil, floats: false, onProceed: { _ in onImplement() }, onRequestChanges: nil)
+        } else {
+            prompt
+        }
+    }
+
+    private var prompt: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
             Text(L10n.string("Implement this plan?"))
                 .font(.parity(.control, weight: .medium, scale: interfaceScale))
