@@ -488,7 +488,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   calls and the open live line keep their lines too (`WinUI/ConversationWorkFold.swift`): only a line that changed is drawn
   again, and new output of a running command goes into the box that is open. As on the Mac,
   only the latest turns are drawn (`ConversationTurnWindow`, 10 at first), so what an update compares and draws in the window is bounded by those
-  turns however long the history. Scrolling to the top draws 10 more (`TranscriptTopLoading`), and Load more history
+  turns however long the history. A conversation that opens at its end draws its last turns first, until they fill the view and
+  half as much again, and the older of the ten one by one a moment later (`ConversationOpening`). Those wait above the page's
+  top, under a negative margin, where they move nothing, and are joined to the page in one layout once it stands still.
+  What needs them sooner (Find, a turn's mark, Home, Page Up, a scroll near the top) draws the rest at once. Nothing is
+  drawn ahead while the page is unseen, and a task left at another place is drawn whole, as before. Scrolling to the top draws 10 more (`TranscriptTopLoading`), and Load more history
   above them does the same. Past the turns already read, both read earlier ones from the harness
   (`AppModel.readEarlierConversation`), and what is being read stays in place as they arrive. A Codex turn with more
   items has Load more items. Answers draw their

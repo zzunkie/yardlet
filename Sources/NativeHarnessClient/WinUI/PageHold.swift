@@ -22,6 +22,7 @@ final class PageHold<Line> {
 
     var isResting: Bool { reading.isResting }
     var line: Line? { reading.line }
+    var isStill: Bool { !reading.isMoving && !isUnderway }
 
     private var now: Double { scroller.verticalOffset }
     private var end: Double { scroller.scrollableHeight }

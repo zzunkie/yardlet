@@ -1512,12 +1512,14 @@ final class MainWindow {
     }
 
     private func choose(_ id: SessionRecord.ID) {
+        let pressed = ContinuousClock.now, before = panes.current.isResting ? nil : panes.current.sessionID
         if splits.focusedSessionID != id { splits.activate(.session(id)) }
         if isFront, model.store.selectedSessionID != id { model.store.selectedSessionID = id }
         guard splits.activeSplit == nil else { return showSplit() }
         leaveHome()
         header?.show(nil)
         let surface = panes.showTask(id)
+        if before != id { surface.timeline.pressed = pressed }
         setBody(surface.view)
         let waits = surface.isPaused
         if waits { surface.show(id) }

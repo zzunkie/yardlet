@@ -392,7 +392,7 @@ final class ConversationTextSelection {
         return x >= -slack && y >= -slack && x <= block.actualWidth + slack && y <= block.actualHeight + slack
     }
 
-    private static var isPressed: Bool {
+    static var isPressed: Bool {
         GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) == 0 ? VK_LBUTTON : VK_RBUTTON) < 0
     }
 }
