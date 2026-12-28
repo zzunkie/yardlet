@@ -88,6 +88,44 @@ import XCTest
         XCTAssertNotEqual(model.transcriptBySessionID[task.id]?.permissionState(of: "ask"), .pending)
     }
 
+    func testAMessageSentWhileARequestWaitsDeclinesItAndStopsTheTurnUnlessItWaitsForTheTurn() async throws {
+        let permanent = PermissionRequest(id: "ask", title: "Run", detail: nil, command: "make site", actions: [
+            .init(id: "allow_once", label: "Allow", decision: .allow, kind: "allow_once"),
+            .init(id: "reject_always", label: "Never", decision: .deny, kind: "reject_always")
+        ])
+        let plain = PermissionRequest(id: "ask", title: "Run", detail: nil, command: "make site")
+        for (name, request, action) in [("Declines", plain, CodexComposerAction.automatic), ("Queue", plain, .queue),
+                                         ("Permanent", permanent, .automatic)] {
+            let (adapter, _, model, task) = try await makeFixture("WaitSend\(name)")
+            await model.send(HarnessUserInput(text: "Build the site"), to: task)
+            await adapter.emit(.sessionStatusChanged(.running))
+            await adapter.emit(.permissionRequested(request))
+            try await waitUntil { model.transcriptBySessionID[task.id]?.permissionState(of: "ask") == .pending }
+            let current = try XCTUnwrap(model.store.sessions.first)
+            XCTAssertEqual(model.approvalWaitSend(for: current),
+                           name == "Permanent" ? .mustAnswerFirst : .declinesAndStopsTurn, name)
+
+            await model.sendPersonsMessage(HarnessUserInput(text: "Use the staging server"), action: action, to: current)
+            XCTAssertEqual(model.followUps.queue(for: task.id).map(\.draft.text), ["Use the staging server"], name)
+            let answers = await adapter.answers
+            let interrupts = await adapter.interrupts
+            guard name == "Declines" else {
+                XCTAssertEqual(answers, [], name)
+                XCTAssertEqual(interrupts, 0, name)
+                XCTAssertEqual(model.transcriptBySessionID[task.id]?.permissionState(of: "ask"), .pending, name)
+                continue
+            }
+            XCTAssertEqual(answers, [.deny])
+            XCTAssertEqual(interrupts, 1)
+            await adapter.emit(.turnCompleted)
+            await adapter.emit(.sessionStatusChanged(.ready))
+            try await waitUntil { await adapter.sent.count == 2 }
+            let sent = await adapter.sent
+            XCTAssertEqual(sent, ["Build the site", "Use the staging server"])
+            try await waitUntil { model.followUps.queue(for: task.id).isEmpty }
+        }
+    }
+
     func testStopAndSendInterruptsTurnMovesChosenItemFirstAndStartsItWhenReady() async throws {
         let (adapter, _, model, task) = try await makeFixture("StopAndSend")
 

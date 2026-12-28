@@ -1172,7 +1172,8 @@ final class AppModel {
         }
         let marked = startsAskingForSuggestions.insert(session.id).inserted
         defer { if marked { startsAskingForSuggestions.remove(session.id) } }
-        let waits = waitsForPersonsMessage(input.text, in: session.id)
+        let waits = action == .queue ? nil : waitsForPersonsMessage(input.text, in: session.id)
+        let queued = Set(followUps.queue(for: session.id).map(\.id))
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
         let place: UnsentMessagePlace = fromRemote ? .queue : .composer
@@ -1181,7 +1182,17 @@ final class AppModel {
         } else {
             await submitFollowUp(input, action: action, to: session, allowing: approval, returning: place)
         }
-        if isTaken, let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
+        if isTaken, let waits, await answerWaits(waits, forPersonsMessageIn: session.id) {
+            await stopTurnForDeclinedWait(of: session, after: queued)
+        }
+    }
+
+    private func stopTurnForDeclinedWait(of session: SessionRecord, after queued: Set<UUID>) async {
+        guard FollowUpPolicy(harness: session.harness) == .afterTurn,
+              let message = followUps.queue(for: session.id).last(where: {
+                  !queued.contains($0.id) && !$0.isNotFromPerson && $0.state == .pending
+              }) else { return }
+        await stopAndSendQueued(message.id, for: session)
     }
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord,
@@ -1191,7 +1202,7 @@ final class AppModel {
             keepAtLimit(draft, limit, action: action, place: .composer, in: session.id)
             return
         }
-        let waits = draft.isEmpty ? nil : waitsForPersonsMessage(draft.text, in: session.id)
+        let waits = draft.isEmpty || action == .queue ? nil : waitsForPersonsMessage(draft.text, in: session.id)
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
         let isTaken = await submitCodex(draft, action: action, to: session, allowing: approval, returning: .composer)
