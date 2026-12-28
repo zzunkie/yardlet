@@ -650,8 +650,15 @@ struct ComposerInputChip: View {
         case let .thumbnail(url, name):
             ComposerImageChip(url: url, name: name, onMarkup: markup(url), onRemove: onRemove)
         case let .label(symbol, text):
-            ComposerLabelChip(symbol: symbol, label: text, onRemove: onRemove)
+            ComposerLabelChip(symbol: symbol, label: text,
+                              note: NewDesign.isOn && Self.goesAsPath(input) ? L10n.string("Sent as a path") : nil,
+                              onRemove: onRemove)
         }
+    }
+
+    static func goesAsPath(_ input: CodexUserInput) -> Bool {
+        guard case let .mention(_, url) = input else { return false }
+        return url.pathExtension.lowercased() == "pdf" || CodexUserInput.localAttachmentKind(for: url) != .unsupported
     }
 
     private func markup(_ url: URL) -> (() -> Void)? {
@@ -664,6 +671,7 @@ struct ComposerLabelChip: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let symbol: String
     let label: String
+    var note: String?
     let onRemove: () -> Void
 
     var body: some View {
@@ -671,6 +679,12 @@ struct ComposerLabelChip: View {
             Image(systemName: symbol)
             Text(label)
                 .lineLimit(1)
+            if let note {
+                Text(verbatim: "· " + note)
+                    .foregroundStyle(ParityTheme.text2)
+                    .lineLimit(1)
+                    .help(L10n.string("The harness gets this file's path and reads the file itself."))
+            }
             Button(action: onRemove) {
                 Image(systemName: "xmark")
                     .font(.system(size: 8 * interfaceScale, weight: .bold))

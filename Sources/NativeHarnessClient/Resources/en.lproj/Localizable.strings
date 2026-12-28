@@ -5225,3 +5225,8 @@
 "Sending denies the waiting request and gives this message at the next step" = "Sending denies the waiting request and gives this message at the next step";
 "Sending denies the waiting request, stops this turn and starts a new one with this message" = "Sending denies the waiting request, stops this turn and starts a new one with this message";
 "This message doesn’t answer the waiting request. Answer it above." = "This message doesn’t answer the waiting request. Answer it above.";
+"%@ will change files and run commands without asking." = "%@ will change files and run commands without asking.";
+"Use “%@”" = "Use “%@”";
+"Changes apply from the next turn" = "Changes apply from the next turn";
+"Sent as a path" = "Sent as a path";
+"The harness gets this file's path and reads the file itself." = "The harness gets this file's path and reads the file itself.";

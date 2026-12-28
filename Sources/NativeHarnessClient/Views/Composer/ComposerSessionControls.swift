@@ -280,6 +280,14 @@ struct ComposerPermissionMenu: View {
                     .focused(focusedChoice, equals: choice.value)
                 }
                 if !slot.canChoose { ComposerDetachedNotice() }
+                if NewDesign.isOn, slot.appliesNextTurn, slot.canChoose {
+                    Text(L10n.string("Changes apply from the next turn"))
+                        .font(.yardlet(.caption, scale: interfaceScale))
+                        .foregroundStyle(ParityTheme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                }
             } else if let explanation = slot.explanation {
                 Label {
                     Text(explanation.text)
