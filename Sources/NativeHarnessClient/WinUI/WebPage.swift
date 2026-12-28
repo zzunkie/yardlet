@@ -42,8 +42,15 @@ final class WebPage {
     private var receivers: [CoreWebView2DevToolsProtocolEventReceiver] = []
     private var watch: WebPageWatch?
     var isWatched = false {
-        didSet { followWatch() }
+        didSet {
+            followWatch()
+            fitSight()
+        }
     }
+    private var isResting = false
+    private var hasKeyboard = false
+    private var lastUse: ContinuousClock.Instant?
+    private var toldRest: String?
 
     private var navigation: UInt64 = 0
     private var navigationAddress = ""
@@ -116,8 +123,14 @@ final class WebPage {
         self.owner = owner
         parkedSize = (viewport.width, viewport.height)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.sizeChanged() }
-        view.gotFocus.addHandler { [weak self] _, _ in self?.onUse(.focus(true)) }
-        view.lostFocus.addHandler { [weak self] _, _ in self?.onUse(.focus(false)) }
+        view.gotFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = true
+            self?.onUse(.focus(true))
+        }
+        view.lostFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = false
+            self?.onUse(.focus(false))
+        }
         view.pointerPressed.addHandler { [weak self] _, args in
             guard let self else { return }
             self.isMiddlePress = (try? args?.getCurrentPoint(self.view))?.properties.isMiddleButtonPressed == true
@@ -157,6 +170,8 @@ final class WebPage {
         }
         move(to: grid)
         isParked = true
+        if isResting { view.visibility = .visible }
+        isResting = false
         view.horizontalAlignment = .left
         view.verticalAlignment = .top
         applyParkedSize()
@@ -172,6 +187,37 @@ final class WebPage {
         view.width = .nan
         view.height = .nan
         view.visibility = .visible
+        isResting = false
+        fitSight()
+    }
+
+    func fitSight() {
+        guard !isClosed, !isParked, let core else { return }
+        let isAway = WindowsSight.shared.isAway
+        guard isAway || isResting else { return toldRest = nil }
+        let now = restNow(core), rests = now.rests(isAway: isAway, isResting: isResting)
+        if rests != isResting {
+            isResting = rests
+            view.visibility = rests ? .collapsed : .visible
+            if !rests { try? view.updateLayout() }
+        }
+        let words = rests ? "rests" : isAway ? "kept, \(now.reason ?? "used")" : nil
+        if let words, words != toldRest { QAEventLog.shared.write("web page \(tab): \(words)") }
+        if words == nil { QAEventLog.shared.write("web page \(tab): goes on") }
+        toldRest = words
+    }
+
+    private func noteUse() {
+        lastUse = .now
+        if isResting { fitSight() }
+    }
+
+    private func restNow(_ core: CoreWebView2) -> WebPageRest {
+        WebPageRest(isWatched: isWatched, isUsed: WebPageRest.isUsed(at: lastUse), isPlaying: core.isDocumentPlayingAudio,
+                    isCapturing: signals.isCapturing, isLoading: isLoading, isDownloading: !downloads.isEmpty,
+                    hasQuestion: dialog != nil || !permissions.isEmpty || !signIns.isEmpty || chooser != nil,
+                    hasKeyboard: hasKeyboard || view.focusState != .unfocused, isFullScreen: core.containsFullScreenElement,
+                    hasCover: cover.isHeld, hasDevTools: openedDevTools)
     }
 
     private func move(to panel: WinUI.Panel) {
@@ -236,6 +282,7 @@ final class WebPage {
             applyParkedSize()
             if zoomPercent != 100 { applyZoom() }
         case .visibility(_, let isHidden):
+            if !isHidden { noteUse() }
             setHidden(isHidden)
             if !isHidden, releaseQuestion != nil { refuseRelease("shown") }
         case .focus(_, let isFocused): if isFocused { _ = try? view.focus(.programmatic) }
@@ -248,7 +295,9 @@ final class WebPage {
         case .showDevTools:
             openedDevTools = true
             try? core.openDevToolsWindow()
-        case .devTools(_, let message): devTools(core, message)
+        case .devTools(_, let message):
+            noteUse()
+            devTools(core, message)
         case .javaScriptDialogResult(_, let id, let accepted, let text): answerDialog(id, accepted: accepted, text: text)
         case .permissionResult(_, let prompt, let result): answerPermission(prompt, result)
         case .popupPermission(_, let url, let allowed):
@@ -389,7 +438,11 @@ final class WebPage {
             self.tell(.statusText(tab: self.tab, text: text.isEmpty ? nil : text))
         }
         _ = try page8.add_IsDocumentPlayingAudioChanged { [weak self] _, _ in
-            guard let self, self.core?.isDocumentPlayingAudio == true else { return }
+            guard let self else { return }
+            guard self.core?.isDocumentPlayingAudio == true else {
+                if !self.isResting { self.lastUse = .now }
+                return
+            }
             self.signals.hasPlayedSound = true
             self.tell(.audible(tab: self.tab))
         }
@@ -927,7 +980,8 @@ extension WebPage {
     }
 
     private var isInSight: Bool {
-        !isClosed && !isParked && view.actualWidth > 0 && view.actualHeight > 0 && view.xamlRoot?.isHostVisible == true
+        !isClosed && !isParked && !isResting && view.actualWidth > 0 && view.actualHeight > 0
+            && view.xamlRoot?.isHostVisible == true
     }
 
     private var seen: WebPageShot.Seen? {

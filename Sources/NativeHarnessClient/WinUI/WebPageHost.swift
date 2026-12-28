@@ -49,6 +49,7 @@ final class WebPageHost: BrowserHostConnection {
         self.choices = choices
         downloadFolder = downloads?.nativePath
         WindowsTheme.onChange = { [weak self] in self?.themeChanged() }
+        WindowsSight.shared.follow(self, repeatedly: true) { [weak self] in self?.pages.values.forEach { $0.fitSight() } }
         Task { await makeEnvironment() }
     }
 

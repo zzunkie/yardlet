@@ -108,7 +108,10 @@ final class EmbeddedPage {
     private func place() {
         guard let live, let place = expandedPanel ?? panel else { return }
         live.move(to: place)
+        live.fitSight()
     }
+
+    func fitSight() { live?.fitSight() }
 
     func start() {
         guard state == .idle || state == .parked else { return }
@@ -313,6 +316,7 @@ private final class LivePage: PageInDialog {
     private weak var owner: EmbeddedPage?
     private var opened: Set<URL> = []
     private var isClosed = false
+    private var isResting = false
     var connector: MCPAppBridge?
     var visualization: CodexVisualizationBridge?
 
@@ -336,6 +340,16 @@ private final class LivePage: PageInDialog {
         leaveHolder()
         panel.children.append(view)
         holder = panel
+    }
+
+    func fitSight() {
+        let isAway = WindowsSight.shared.isAway
+        guard !isClosed, let core, isAway || isResting else { return }
+        let rests = isAway && (isResting || !isWaiting && !core.isDocumentPlayingAudio && view.focusState == .unfocused)
+        guard rests != isResting else { return }
+        isResting = rests
+        view.visibility = rests ? .collapsed : .visible
+        QAEventLog.shared.write("embedded page: \(rests ? "rests" : "goes on")")
     }
 
     private func leaveHolder() {
@@ -471,6 +485,12 @@ final class EmbeddedPages {
 
     private var entries: [Entry] = []
     private var heights: [String: Double] = [:]
+
+    private init() {
+        WindowsSight.shared.follow(self, repeatedly: true) { [weak self] in
+            self?.entries.forEach { $0.page.fitSight() }
+        }
+    }
 
     func height(_ key: String) -> Double? { heights[key] }
 

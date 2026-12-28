@@ -1123,7 +1123,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   dimmed display is on, and so is one Windows says nothing about). Input in the session after the display went off counts it
   as on again. All windows then rest as minimized ones do: conversations, rails, terminals, command output, pets and the
   light over an agent's page aren't drawn, and all are brought up to date when somebody is back. Turns, saving,
-  notifications, schedules, mail and what paired devices ask for go on, and a terminal's output is still read. A window that is only covered by others doesn't rest.
+  notifications, schedules, mail and what paired devices ask for go on, and a terminal's output is still read. Web pages in
+  the browser panel and in conversations are hidden for WebView2 (`WebPageRest.swift`), except one that an agent used in the
+  last minute, a device watches, plays sound, records, loads, downloads, asks something, fills the screen or has the
+  keyboard: hiding it would take the keyboard from it. A window that is only covered by others doesn't rest.
 - **A window that stands still.** `Platform/Windows/WindowsHangWatch.swift` writes a line to `hangs.log` in the folder
   Show Diagnostic Logs opens when the window's thread answered nothing for 2 seconds: the time, the length and
   Yardlet's version, no stack yet. A standstill of 10 seconds is written while it still lasts, since it may end with

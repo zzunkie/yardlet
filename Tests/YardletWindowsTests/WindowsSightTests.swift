@@ -210,4 +210,24 @@ struct WindowsSightTests {
         #expect(read(GUID(), 0) == nil)
         #expect(WindowsDisplayNews.isOff(nil) == nil)
     }
+
+    @Test
+    func aPageRestsOnlyWhenNothingNeedsIt() {
+        #expect(WebPageRest().rests(isAway: true, isResting: false))
+        #expect(!WebPageRest().rests(isAway: false, isResting: true))
+        let holds: [WritableKeyPath<WebPageRest, Bool>] = [
+            \.isWatched, \.isUsed, \.isPlaying, \.isCapturing, \.isLoading, \.isDownloading, \.hasQuestion, \.hasKeyboard,
+            \.isFullScreen, \.hasCover, \.hasDevTools
+        ]
+        for hold in holds {
+            var page = WebPageRest()
+            page[keyPath: hold] = true
+            #expect(!page.rests(isAway: true, isResting: false))
+            #expect(page.rests(isAway: true, isResting: true) == (hold != \.isWatched && hold != \.isUsed))
+        }
+        let now = ContinuousClock.now
+        #expect(!WebPageRest.isUsed(at: nil, now: now))
+        #expect(WebPageRest.isUsed(at: now - .seconds(59), now: now))
+        #expect(!WebPageRest.isUsed(at: now - .seconds(60), now: now))
+    }
 }
