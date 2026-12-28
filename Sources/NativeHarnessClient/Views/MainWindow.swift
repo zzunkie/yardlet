@@ -494,7 +494,59 @@ struct MainWindow: View {
         case .tasks: showTasksSection()
         case .mail: showMail()
         case .calendar: showCalendar()
+        case .notes: showNotes()
         }
+    }
+
+    private func showNotes() {
+        closeStandIns()
+        closeArchivedTasks()
+        withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
+            isSidebarVisible = true
+            sidebarSection = .notes
+        }
+    }
+
+    private var sidebarTab: SidebarTab { SidebarTab(sidebarSection) }
+
+    private var markedSidebarTabs: Set<SidebarTab> {
+        var marked: Set<SidebarTab> = []
+        if model.mailbox.hasUnseenMail { marked.insert(.mail) }
+        if sidebarSection != .tasks, model.store.sessions.contains(where: {
+            SidebarRowMarkProjection.mark(of: $0, detail: model.taskAttentionDetails[$0.id]) == .needsAnswer
+        }) { marked.insert(.tasks) }
+        return marked
+    }
+
+    private var unlinkedSidebarTab: SidebarTab? {
+        guard NewDesign.isOn, sidebarSection == .mail || sidebarSection == .calendar,
+              model.connectorCenter?.hasAccount(for: sidebarTab) != true else { return nil }
+        return sidebarTab
+    }
+
+    private var sidebarPlaceSection: ((ShellSection) -> Void)? {
+        NewDesign.isOn ? nil : { selectSection($0) }
+    }
+
+    private var sidebarTabStrip: some View {
+        SidebarTabStrip(current: sidebarTab, marked: markedSidebarTabs) { selectSection($0.section) }
+    }
+
+    private var sidebarTabList: some View {
+        SidebarTabList(tab: sidebarTab, mailbox: model.mailbox, mailWindow: mailWindow, calendar: model.calendar,
+                       calendarWindow: calendarWindow, schedules: model.scheduledTasks.schedules,
+                       isConnected: unlinkedSidebarTab == nil,
+                       googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
+                           .compactMap(\.address) ?? [],
+                       onAddGoogleAccountsToMail: presentGoogleConnector, onNewMessage: writeNewMail,
+                       onSelectEvent: showEvent, onOpenConnectors: { presentSettings(.connectors) },
+                       accountMenu: accountMenu)
+    }
+
+    private func presentConnector(_ presetID: String) {
+        guard let preset = ConnectorPreset.preset(id: presetID) else { return }
+        rememberShellFocus()
+        connectorAddStart = .preset(preset)
     }
 
     private func showCalendar() {
@@ -519,6 +571,12 @@ struct MainWindow: View {
             sidebarSection = .mail
         }
         model.mailbox.noteShown()
+    }
+
+    private func writeNewMail() {
+        let mailbox = model.mailbox
+        guard let account = mailWindow.mailbox.accountID.flatMap(mailbox.account) ?? mailbox.accounts.first else { return }
+        mailWindow.write(.new, account: account, center: mailbox)
     }
 
     private var mailActions: MailActions {
@@ -2070,6 +2128,10 @@ struct MainWindow: View {
                     SidebarColumn(state: sidebarWidth, windowWidth: knownWindowWidth) {
                     VStack(spacing: 0) {
                     sidebarTitleBar
+                    if NewDesign.isOn { sidebarTabStrip }
+                    if NewDesign.isOn, sidebarSection != .tasks {
+                        sidebarTabList
+                    } else {
                     let layout = lists.layout ?? SidebarProjection.Layout()
                     TaskSidebar(
                         layout: layout,
@@ -2083,7 +2145,7 @@ struct MainWindow: View {
                         onShowSchedules: showSchedules,
                         section: sidebarSection,
                         isHomeSelected: sidebarSection == .tasks && model.splits.selection == .home,
-                        onSelectSection: selectSection,
+                        onSelectSection: sidebarPlaceSection,
                         onActivate: activateRow,
                         onNewTaskInProject: { workspaceURL in
                             guard let project = projects.project(containingRoot: workspaceURL) else { return }
@@ -2168,20 +2230,22 @@ struct MainWindow: View {
                     .onChange(of: model.splits.selection, initial: true) { holdSidebarOrder() }
                     }
                     }
+                    }
                 }
 
                 VStack(spacing: 0) {
                     if showsWindowTabBar { windowTabBar }
                     Group {
-                        if sidebarSection == .mail {
+                        if let tab = unlinkedSidebarTab {
+                            ConnectServiceOnboarding(tab: tab, titleBar: AnyView(titleBar(for: nil, title: tab.title)),
+                                                     onConnect: presentConnector)
+                        } else if sidebarSection == .notes {
+                            NotesPlaceholder(titleBar: AnyView(titleBar(for: nil, title: SidebarTab.notes.title)))
+                        } else if sidebarSection == .mail {
                             MailWorkspace(center: model.mailbox, window: mailWindow, actions: mailActions,
                                           panel: model.mailbox.isEnabled ? model.taskWorkspaces.mail : nil,
-                                          onNewMessage: {
-                                              let mailbox = model.mailbox
-                                              guard let account = mailWindow.mailbox.accountID.flatMap(mailbox.account)
-                                                  ?? mailbox.accounts.first else { return }
-                                              mailWindow.write(.new, account: account, center: mailbox)
-                                          },
+                                          showsList: !NewDesign.isOn,
+                                          onNewMessage: writeNewMail,
                                           onRefresh: { Task { await model.mailbox.refresh() } },
                                           googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
                                               .compactMap(\.address) ?? [],
@@ -2193,6 +2257,7 @@ struct MainWindow: View {
                         } else if sidebarSection == .calendar {
                             CalendarWorkspace(center: model.calendar, window: calendarWindow, schedules: model.scheduledTasks.schedules,
                                               titleBar: { AnyView(titleBar(for: nil, accessory: $0)) }, onOpenSchedule: showSchedule,
+                                              showsList: !NewDesign.isOn,
                                               onSelectEvent: showEvent,
                                               onOpenConnectors: { presentSettings(.connectors) },
                                               onAskAgent: { event, account in
@@ -2277,6 +2342,8 @@ struct MainWindow: View {
         .environment(\.personalAgentWatch, model.personalAgentWatch)
         .environment(\.mailbox, model.mailbox)
         .environment(\.calendarCenter, model.calendar)
+        .keepsSidebarTabs(section: sidebarSection, mail: mailWindow, calendar: calendarWindow, mailbox: model.mailbox,
+                          select: selectSection)
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
@@ -2774,8 +2841,11 @@ struct MainWindow: View {
             Task { await model.rename(session, to: title) }
         })
         .modifier(ExternalAgentApprovalAlert(bridge: model.usesVisualFixture ? nil : MacAgentToolService.ifPrepared?.externalAgents))
+        .modifier(TaskDeletePresentation(session: NewDesign.isOn ? $sessionToDelete : .constant(nil)) { session, copy in
+            Task { await model.delete(session, providerCopy: copy) }
+        })
         .alert(L10n.string("Delete task?"), isPresented: Binding(
-            get: { sessionToDelete != nil },
+            get: { !NewDesign.isOn && sessionToDelete != nil },
             set: { if !$0 { sessionToDelete = nil } }
         )) {
             Button(L10n.string("Cancel"), role: .cancel) { sessionToDelete = nil }

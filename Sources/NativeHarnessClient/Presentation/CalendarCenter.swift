@@ -7,7 +7,7 @@ enum CalendarPreference {
     static let schedulesKey = "Yardlet.calendarSchedules"
 
     static func isOn(in defaults: UserDefaults = .yardlet) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? false
+        SidebarTabReading.isOn(.calendar, legacyKey: key, in: defaults)
     }
 }
 

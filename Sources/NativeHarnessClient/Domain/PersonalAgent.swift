@@ -2,7 +2,7 @@ import Foundation
 import YardletRemote
 
 enum ShellSection: String, CaseIterable, Identifiable {
-    case tasks, mail, calendar
+    case tasks, mail, calendar, notes
     var id: Self { self }
 }
 

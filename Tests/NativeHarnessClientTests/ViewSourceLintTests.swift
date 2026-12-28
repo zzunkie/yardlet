@@ -14,6 +14,48 @@ final class ViewSourceLintTests: XCTestCase {
         }
     }
 
+    func testViewPreferenceKeysHaveNoDots() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        let declaration = try NSRegularExpression(pattern: #"^\s*(?:\w+\s+)*(?:enum|struct|class|extension)\s+(\w+)"#)
+        let constant = try NSRegularExpression(pattern: #"static\s+let\s+(\w+)(?:\s*:\s*String)?\s*=\s*"([^"]*)""#)
+        let use = try NSRegularExpression(pattern: #"@AppStorage\((?:"([^"]*)"|(\w+\.\w+))"#)
+        var keys: [String: String] = [:]
+        var uses: [String] = []
+        for file in files {
+            var owners: [(name: String, depth: Int)] = []
+            var depth = 0
+            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map(String.init) {
+                let range = NSRange(line.startIndex..., in: line)
+                let part = { (match: NSTextCheckingResult, index: Int) in
+                    Range(match.range(at: index), in: line).map { String(line[$0]) }
+                }
+                if let match = declaration.firstMatch(in: line, range: range), let name = part(match, 1) {
+                    owners.append((name, depth))
+                }
+                if let owner = owners.last, let match = constant.firstMatch(in: line, range: range),
+                   let name = part(match, 1), let value = part(match, 2) {
+                    keys["\(owner.name).\(name)"] = value
+                }
+                depth += line.count { $0 == "{" } - line.count { $0 == "}" }
+                while let owner = owners.last, depth <= owner.depth, line.contains("}") { owners.removeLast() }
+                for match in use.matches(in: line, range: range) {
+                    if let literal = part(match, 1) {
+                        XCTAssertFalse(literal.contains("."), "@AppStorage(\"\(literal)\") has a dot")
+                    } else if let reference = part(match, 2) {
+                        uses.append(reference)
+                    }
+                }
+            }
+        }
+        let resolved = uses.compactMap { reference in keys[reference].map { (reference, $0) } }
+        for (reference, key) in resolved {
+            XCTAssertFalse(key.contains("."), "\(reference) is \"\(key)\": a key a view reads has no dots")
+        }
+        XCTAssertGreaterThan(resolved.count, 30)
+    }
+
     func testOnlyTheFloatingSurfaceDrawsGlass() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

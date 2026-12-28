@@ -1,0 +1,89 @@
+import Foundation
+
+enum SidebarTab: String, CaseIterable, Identifiable, Codable, Sendable {
+    case tasks, mail, calendar, notes
+
+    var id: Self { self }
+
+    init(_ section: ShellSection) {
+        switch section {
+        case .tasks: self = .tasks
+        case .mail: self = .mail
+        case .calendar: self = .calendar
+        case .notes: self = .notes
+        }
+    }
+
+    var section: ShellSection {
+        switch self {
+        case .tasks: .tasks
+        case .mail: .mail
+        case .calendar: .calendar
+        case .notes: .notes
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .tasks: L10n.string("Tasks")
+        case .mail: L10n.string("Mail")
+        case .calendar: L10n.string("Calendar")
+        case .notes: L10n.string("Notes")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .tasks: "bubble.left"
+        case .mail: "envelope"
+        case .calendar: "calendar"
+        case .notes: "doc.text"
+        }
+    }
+
+    var selectedSymbol: String { self == .calendar ? symbol : symbol + ".fill" }
+
+    var hideTitle: String { L10n.format("Hide %@ Tab", title) }
+
+    var menuTitle: String { L10n.format("%@ Tab", title) }
+
+    var visibilityKey: String? {
+        switch self {
+        case .tasks: nil
+        case .mail: MailboxPreference.key
+        case .calendar: CalendarPreference.key
+        case .notes: SidebarTabVisibility.notesKey
+        }
+    }
+}
+
+enum SidebarTabVisibility {
+    static let notesKey = "YardletNotesTab"
+
+    static var hideableTabs: [SidebarTab] { SidebarTab.allCases.filter { $0.visibilityKey != nil } }
+
+    static func isShown(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) -> Bool {
+        guard let key = tab.visibilityKey else { return true }
+        return defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    static func shown(in defaults: UserDefaults = .yardlet) -> [SidebarTab] {
+        SidebarTab.allCases.filter { isShown($0, in: defaults) }
+    }
+
+    static func showsStrip(_ shown: [SidebarTab]) -> Bool { shown.contains { $0 != .tasks } }
+
+    static func hide(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) {
+        guard let key = tab.visibilityKey, isShown(tab, in: defaults) else { return }
+        defaults.set(false, forKey: key)
+    }
+
+    static func show(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) {
+        guard let key = tab.visibilityKey, !isShown(tab, in: defaults) else { return }
+        defaults.removeObject(forKey: key)
+    }
+
+    static func shownTab(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) -> SidebarTab {
+        isShown(tab, in: defaults) ? tab : .tasks
+    }
+}

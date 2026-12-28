@@ -7,7 +7,7 @@ enum MailboxPreference {
     static let cursorsKey = "Yardlet.mailboxCursors"
 
     static func isOn(in defaults: UserDefaults = .yardlet) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? false
+        SidebarTabReading.isOn(.mail, legacyKey: key, in: defaults)
     }
 
     static func notifies(in defaults: UserDefaults = .yardlet) -> Bool {
