@@ -19,7 +19,9 @@ struct ClaudeSubagentTranscriptReader: Sendable {
     }
 
     static func fileFingerprints(_ paths: [String], in session: SessionRecord) throws -> [String: String] {
-        guard paths.count <= 256 else { throw HarnessAdapterError.capabilityUnavailable("Too many files to review") }
+        guard paths.count <= 256 else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("This restore changes too many files to review here."))
+        }
         let rules = PathRules.current
         let roots = ([session.workspaceURL] + session.additionalRootURLs).map {
             (written: $0.standardizedFileURL, real: $0.resolvingSymlinksInPath().standardizedFileURL)

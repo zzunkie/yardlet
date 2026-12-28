@@ -747,7 +747,7 @@ actor ClaudeAdapter:
                 : .object(["fastMode": .bool(value == "on")])
             _ = try await transport.request(ClaudeProtocol.flagSettings(id: requestID, settings: settings), id: requestID)
             guard await refreshFlagSelectors(in: session) else {
-                throw HarnessAdapterError.invalidProviderEvent("Claude settings were applied but their current values could not be read")
+                throw HarnessAdapterError.invalidProviderEvent(L10n.string("The setting was applied, but Claude Code didn't report its new value."))
             }
         case "model":
             let launchedOnIt = unrestoredLaunchModels.remove(session.localSessionID) != nil

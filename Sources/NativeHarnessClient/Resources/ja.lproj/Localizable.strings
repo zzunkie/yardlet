@@ -355,6 +355,9 @@
 "Change permissions" = "権限を変更";
 "Turn on full access?" = "フルアクセスを有効にしますか？";
 "Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection." = "Codex はユーザーの許可なくコマンドの実行、インターネットの利用、このコンピュータ上の任意の場所でのファイル作成・編集を行えるようになります。これにより、機密データの損失や漏えい、プロンプトインジェクションなどのリスクが生じます。";
+"ACP permission request has no allow option" = "この承認リクエストには許可する選択肢がありません。";
+"Use custom permissions?" = "カスタム権限を使用しますか？";
+"Codex will follow the permissions in config.toml, which may allow running commands, using the internet, or editing files without asking." = "Codex は config.toml で定義された権限に従います。確認なしでコマンドの実行、インターネットの利用、ファイルの編集が許可されている場合があります。";
 "Confirm" = "確認";
 "Run location" = "実行場所";
 "Your tasks will appear here." = "タスクがここに表示されます。";
@@ -1559,6 +1562,10 @@
 "This Codex runtime cannot edit legacy conversations. Your draft and conversation are preserved." = "この Codex ランタイムでは従来の会話を編集できません。下書きと会話は保持されます。";
 "The saved image attachment is unavailable." = "保存された画像添付ファイルは利用できません。";
 "This edited attachment cannot be sent." = "この編集済みの添付ファイルは送信できません。";
+"Queued messages are waiting in this task. Send or remove them before you edit this message." = "このタスクのキューにメッセージが残っています。送信または削除してから、このメッセージを編集してください。";
+"This restore changes too many files to review here." = "この復元は変更するファイルが多すぎるため、ここでは確認できません。";
+"The setting was applied, but Claude Code didn't report its new value." = "設定は適用されましたが、Claude Code から新しい値が返されませんでした。";
+"This task changed while it was starting. Try again." = "開始中にタスクが変更されました。もう一度お試しください。";
 "Claude Code did not report plan limits for this login." = "Claude Code からこのログインのプラン上限が報告されませんでした。";
 "Sign-in expires in %lld days" = "ログインは%lld日後に期限切れになります";
 "Sign-in expires tomorrow" = "ログインは明日期限切れになります";

@@ -4165,7 +4165,7 @@ final class AppModel {
             guard matchingSession(source) != nil else { throw CancellationError() }
             let adapter = await registryAdapter(for: child)
             guard let forking = adapter as? any HarnessSessionForkOnStartConfiguring else {
-                throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+                throw HarnessAdapterError.capabilityUnavailable(L10n.string("The saved conversation cannot be forked."))
             }
             try await forking.setForkedProviderSessionID(providerID, for: child.id)
             do {
@@ -4175,7 +4175,7 @@ final class AppModel {
                 throw error
             }
             guard (adaptersBySessionID[child.id] as AnyObject?) === (adapter as AnyObject) else {
-                throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+                throw HarnessAdapterError.capabilityUnavailable(L10n.string("The saved conversation cannot be forked."))
             }
             guard matchingSession(source) != nil, let started = store.sessions.first(where: { $0.id == child.id }) else {
                 throw CancellationError()
@@ -6958,7 +6958,7 @@ final class AppModel {
             if let source = session.inheritedContext?.nativeForkSource {
                 guard session.harness == .claudeCode, let childID = session.providerSessionID,
                       let configurable = adapter as? any HarnessSessionForkConfiguring else {
-                    throw HarnessAdapterError.capabilityUnavailable("Native session fork is unavailable")
+                    throw HarnessAdapterError.capabilityUnavailable(L10n.string("The saved conversation cannot be forked."))
                 }
                 let reader = claudeSessionReader(for: session)
                 let pendingSource = try await Task.detached(priority: .utility) {
@@ -6970,7 +6970,7 @@ final class AppModel {
                     return Optional(source)
                 }.value
                 guard matchingSession(session) != nil else {
-                    throw HarnessAdapterError.invalidProviderEvent("Task changed during native fork preparation")
+                    throw HarnessAdapterError.capabilityUnavailable(L10n.string("This task changed while it was starting. Try again."))
                 }
                 try await configurable.setSessionForkSource(pendingSource, for: session.id)
             }
@@ -6987,7 +6987,7 @@ final class AppModel {
                         try reader.hasSavedTranscript(sessionID: plannedID)
                     }.value
                     guard matchingSession(session) != nil else {
-                        throw HarnessAdapterError.invalidProviderEvent("Task changed during native session preparation")
+                        throw HarnessAdapterError.capabilityUnavailable(L10n.string("This task changed while it was starting. Try again."))
                     }
                     try await configurable.setNewSessionID(exists ? nil : plannedID, for: session.id)
                 } else if resumesExistingSession, let providerSessionID = session.providerSessionID,
@@ -7002,7 +7002,7 @@ final class AppModel {
                             reader.transcriptFileState(sessionID: providerSessionID, workspaceURL: workspaceURL)
                         }.value
                         guard matchingSession(session) != nil else {
-                            throw HarnessAdapterError.invalidProviderEvent("Task changed during native session preparation")
+                            throw HarnessAdapterError.capabilityUnavailable(L10n.string("This task changed while it was starting. Try again."))
                         }
                         startsFresh = state == .absent
                     } else {
@@ -8593,10 +8593,12 @@ extension AppModel {
         }
         do {
             guard followUps.queue(for: session.id).allSatisfy(\.canWaitForEdit) else {
-                throw HarnessAdapterError.capabilityUnavailable("Remove queued messages before editing")
+                throw HarnessAdapterError.capabilityUnavailable(L10n.string("Queued messages are waiting in this task. Send or remove them before you edit this message."))
             }
             composerDrafts.persistNow()
-            guard composerDrafts.storageFailure == nil else { throw HarnessAdapterError.capabilityUnavailable("The edit draft could not be saved") }
+            guard composerDrafts.storageFailure == nil else {
+                throw HarnessAdapterError.capabilityUnavailable(L10n.string("The draft could not be saved. Nothing new will be sent until it is saved."))
+            }
             if session.harness == .claudeCode {
                 guard case .send = HarnessComposerInputPolicy(harness: .claudeCode).submission(for: input) else {
                     throw HarnessAdapterError.capabilityUnavailable(L10n.string("This edited attachment cannot be sent."))
@@ -8610,7 +8612,7 @@ extension AppModel {
                       session.inheritedContext?.nativeForkSource?.providerSessionID == edit.originalProviderSessionID
                         || (edit.previousID == nil && (session.inheritedContext == nil
                             || session.inheritedContext?.nativeConversationOrigin?.providerSessionID == edit.originalProviderSessionID)) else {
-                    throw HarnessAdapterError.invalidProviderEvent("The edit destination has changed")
+                    throw HarnessAdapterError.capabilityUnavailable(L10n.string("This message can no longer be edited."))
                 }
                 edit.preparedProviderSessionID = planned
                 draft.editState = edit
@@ -8620,7 +8622,7 @@ extension AppModel {
                 if session.harness == .codex {
                     let (adapter, _, handle) = try await codexProvider(for: session)
                     guard let editing = adapter as? any CodexConversationEditing else {
-                        throw HarnessAdapterError.capabilityUnavailable("Conversation editing is unavailable")
+                        throw HarnessAdapterError.capabilityUnavailable(L10n.string("This message can no longer be edited."))
                     }
                     try await editing.prepareConversationEdit(edit, in: handle)
                     guard let current = matchingSession(session), edit.matches(current) else { return }
@@ -8643,7 +8645,7 @@ extension AppModel {
                     if handlesBySessionID[session.id] == nil { try await attach(session, resumesExistingSession: true) }
                     guard let adapter = adaptersBySessionID[session.id], let handle = handlesBySessionID[session.id],
                           let quiescing = adapter as? any HarnessConversationQuiescing else {
-                        throw HarnessAdapterError.capabilityUnavailable("Conversation rewind is unavailable")
+                        throw HarnessAdapterError.capabilityUnavailable(L10n.string("This message can no longer be edited."))
                     }
                     try await quiescing.requireReadyForRewind(in: handle)
                     guard let current = matchingSession(session), edit.matches(current) else { return }
@@ -8652,7 +8654,7 @@ extension AppModel {
                     draft.editState = edit
                     composerDrafts.persistNow()
                     guard composerDrafts.storageFailure == nil else {
-                        throw HarnessAdapterError.capabilityUnavailable("The edit destination could not be saved")
+                        throw HarnessAdapterError.capabilityUnavailable(L10n.string("The draft could not be saved. Nothing new will be sent until it is saved."))
                     }
                     var context = SideChatContext(source: current, entries: point.precedingEntries,
                         nativeForkSource: point.previousAssistantID.map { .init(providerSessionID: oldID, throughMessageID: $0) })
@@ -8666,11 +8668,13 @@ extension AppModel {
                     edit.preparedProviderSessionID = newID
                     guard let fresh = store.sessions.first(where: { $0.id == session.id }) else { return }
                     session = fresh
-                } else { throw HarnessAdapterError.capabilityUnavailable("Conversation editing is unavailable") }
+                } else { throw HarnessAdapterError.capabilityUnavailable(L10n.string("This message can no longer be edited.")) }
                 guard draft.editState?.id == edit.id else { return }
                 draft.editState = edit
                 composerDrafts.persistNow()
-                guard composerDrafts.storageFailure == nil else { throw HarnessAdapterError.capabilityUnavailable("The prepared edit could not be saved") }
+                guard composerDrafts.storageFailure == nil else {
+                    throw HarnessAdapterError.capabilityUnavailable(L10n.string("The draft could not be saved. Nothing new will be sent until it is saved."))
+                }
             }
             guard let current = store.sessions.first(where: { $0.id == session.id }), edit.matches(current) else { return }
             session = current
@@ -8707,7 +8711,7 @@ extension AppModel {
                 try await composer.submit(sent, submission: .start, to: handle)
             } else {
                 guard case let .send(outgoing) = HarnessComposerInputPolicy(harness: session.harness).submission(for: sent) else {
-                    throw HarnessAdapterError.capabilityUnavailable("This edited attachment cannot be sent")
+                    throw HarnessAdapterError.capabilityUnavailable(L10n.string("This edited attachment cannot be sent."))
                 }
                 try checkPlanLimit(session, allowing: approval)
                 try await adapter.send(outgoing, to: handle)
@@ -8734,7 +8738,9 @@ extension AppModel {
         }
         let reader = claudeSessionReader(for: session)
         let points = try await Task.detached(priority: .utility) { try reader.conversationPoints(sessionID: providerID) }.value
-        guard matchingSession(session) != nil else { throw HarnessAdapterError.invalidProviderEvent("Task changed during checkpoint read") }
+        guard matchingSession(session) != nil else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
+        }
         return points
     }
 
@@ -8744,7 +8750,9 @@ extension AppModel {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("Stop active work before rewinding this conversation."))
         }
         let points = try await loadClaudeFilePoints(in: session)
-        guard let point = points.first(where: { $0.id == pointID }) else { throw HarnessAdapterError.invalidProviderEvent("Unknown file checkpoint") }
+        guard let point = points.first(where: { $0.id == pointID }) else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
+        }
         session = await sessionWithCurrentRuntime(session)
         if handlesBySessionID[session.id] == nil { try await attach(session, resumesExistingSession: true) }
         guard let adapter = adaptersBySessionID[session.id] as? any HarnessFileRewinding,
@@ -8752,7 +8760,9 @@ extension AppModel {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
         }
         let result = try await adapter.previewFileRewind(userMessageID: point.id, in: handle)
-        guard matchingSession(session) != nil else { throw HarnessAdapterError.invalidProviderEvent("Task changed during file preview") }
+        guard matchingSession(session) != nil else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
+        }
         let hashes = try await Self.fileFingerprints(result.canRewind ? result.filesChanged ?? [] : [], in: session)
         let preview = FileRewindPreview(id: UUID(), session: session, point: point, result: result, fileFingerprints: hashes)
         reviewedFileRewinds[preview.id] = preview

@@ -1627,6 +1627,10 @@
 "This Codex runtime cannot edit legacy conversations. Your draft and conversation are preserved." = "This Codex runtime cannot edit legacy conversations. Your draft and conversation are preserved.";
 "The saved image attachment is unavailable." = "The saved image attachment is unavailable.";
 "This edited attachment cannot be sent." = "This edited attachment cannot be sent.";
+"Queued messages are waiting in this task. Send or remove them before you edit this message." = "Queued messages are waiting in this task. Send or remove them before you edit this message.";
+"This restore changes too many files to review here." = "This restore changes too many files to review here.";
+"The setting was applied, but Claude Code didn't report its new value." = "The setting was applied, but Claude Code didn't report its new value.";
+"This task changed while it was starting. Try again." = "This task changed while it was starting. Try again.";
 "Claude Code did not report plan limits for this login." = "Claude Code did not report plan limits for this login.";
 "Sign-in expires in %lld days" = "Sign-in expires in %lld days";
 "Sign-in expires tomorrow" = "Sign-in expires tomorrow";

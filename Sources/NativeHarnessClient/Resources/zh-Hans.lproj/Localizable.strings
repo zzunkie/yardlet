@@ -355,6 +355,9 @@
 "Change permissions" = "更改权限";
 "Turn on full access?" = "要开启完全访问权限吗？";
 "Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection." = "Codex 将无需你的许可即可运行命令、使用互联网，并在此电脑上的任意位置创建和编辑文件。这会带来敏感数据丢失或泄露以及提示词注入等风险。";
+"ACP permission request has no allow option" = "此授权请求没有可以允许的选项。";
+"Use custom permissions?" = "要使用自定义权限吗？";
+"Codex will follow the permissions in config.toml, which may allow running commands, using the internet, or editing files without asking." = "Codex 将遵循 config.toml 中定义的权限，其中可能允许不经询问就运行命令、使用互联网或编辑文件。";
 "Confirm" = "确认";
 "Run location" = "运行位置";
 "Your tasks will appear here." = "你的任务将显示在这里。";
@@ -1559,6 +1562,10 @@
 "This Codex runtime cannot edit legacy conversations. Your draft and conversation are preserved." = "此 Codex 运行时无法编辑旧版对话。你的草稿和对话已保留。";
 "The saved image attachment is unavailable." = "已保存的图片附件不可用。";
 "This edited attachment cannot be sent." = "无法发送此已编辑的附件。";
+"Queued messages are waiting in this task. Send or remove them before you edit this message." = "此任务的队列中还有消息。请先发送或删除它们，再编辑此消息。";
+"This restore changes too many files to review here." = "此恢复会更改太多文件，无法在此查看。";
+"The setting was applied, but Claude Code didn't report its new value." = "设置已应用，但 Claude Code 没有返回新的值。";
+"This task changed while it was starting. Try again." = "任务在启动过程中发生了变化。请重试。";
 "Claude Code did not report plan limits for this login." = "Claude Code 未报告此登录账户的套餐限额。";
 "Sign-in expires in %lld days" = "登录将在 %lld 天后到期";
 "Sign-in expires tomorrow" = "登录将于明天到期";
