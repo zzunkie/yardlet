@@ -23,10 +23,10 @@ final class ComposerCommandList {
 
     func search(_ query: String?, source: Source?) {
         guard query != self.query || (query != nil && source != self.source) else { return }
-        if query != self.query { highlight = 0 }
+        let chosen = query == self.query ? highlighted : nil
         self.query = query
         self.source = source
-        draw()
+        draw(keeping: chosen)
     }
 
     func show(_ text: String, source: Source?, isFocused: Bool) {
@@ -68,7 +68,7 @@ final class ComposerCommandList {
         return true
     }
 
-    private func draw() {
+    private func draw(keeping chosen: ProviderComposerCommand? = nil) {
         matches = []
         rows.clear(isShown: query != nil)
         guard let query, let source else { return }
@@ -78,6 +78,7 @@ final class ComposerCommandList {
             rows.say(error, isError: true)
         } else {
             matches = ComposerCommands.matching(source.commands, query: query)
+            highlight = ComposerTypedLists.keptCommandHighlight(on: chosen, in: matches)
             if matches.isEmpty { rows.say(L10n.string("No commands")) }
             for (index, command) in matches.enumerated() {
                 if index == 0 || matches[index - 1].group != command.group, let group = command.group {
@@ -87,7 +88,7 @@ final class ComposerCommandList {
                     self?.choose(command)
                 }
             }
-            rows.highlight(highlight)
+            rows.highlight(highlight, bringsIntoView: highlight > 0)
         }
     }
 

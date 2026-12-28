@@ -28,6 +28,7 @@ final class RemoteNewTaskPane {
     private let attachments: ComposerAttachments
     private let recent = NewTaskRecentTasks()
     private let home: NewTaskHomeFrame
+    private let today: HomeToday
     let heroTitle = NewTaskTitle()
     private let accountLine = TextBlock()
     private let refusal = TextBlock()
@@ -47,6 +48,12 @@ final class RemoteNewTaskPane {
     private var loggedReady = false
     private var ticking: Task<Void, Never>?
     private var autosave: Task<Void, Never>?
+    var isUnseen = false {
+        didSet {
+            guard isUnseen != oldValue, form != nil else { return }
+            if isUnseen { today.show(nil) } else { follow() }
+        }
+    }
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -81,7 +88,7 @@ final class RemoteNewTaskPane {
         var acceptsAttachments: Bool { acceptsImages || acceptsFiles }
         var inputPolicy: HarnessComposerInputPolicy {
             HarnessComposerInputPolicy(harness: HarnessKind(rawValue: harness ?? HarnessKind.claudeCode.rawValue),
-                                       negotiatedImageInput: acceptsImages)
+                                       negotiatedImageInput: acceptsImages, uploadsFiles: acceptsFiles)
         }
     }
 
@@ -92,6 +99,7 @@ final class RemoteNewTaskPane {
         var carried: [CodexUserInput]
         var mentions: [WorkspaceFileMatch]
         var home: NewTaskHomeFrame.Reading
+        var day: DateInterval?
         var recent: [SessionRecord]
         var refusal: String?
         var canStart: Bool
@@ -104,6 +112,7 @@ final class RemoteNewTaskPane {
         self.drafts = drafts
         self.log = log
         attachments = ComposerAttachments(log: log)
+        today = HomeToday(mailbox: model.mailbox, calendar: model.calendar)
         home = NewTaskHomeFrame(pullRequests: nil, readsFolders: false, log: log)
         make()
     }
@@ -113,6 +122,9 @@ final class RemoteNewTaskPane {
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.follow() }
         view.children.append(home.view)
+        WindowsTheme.followColors(self) { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
 
         let bottom = home.bottom
         bottom.children.append(heroTitle.view)
@@ -245,6 +257,7 @@ final class RemoteNewTaskPane {
         ticking?.cancel()
         ticking = nil
         home.hide()
+        today.show(nil)
         form = nil
         isReadingCommands = false
         accountPicker = nil
@@ -290,6 +303,7 @@ final class RemoteNewTaskPane {
             if card.text != reading.text { card.put(reading.text, isSameDraft: true) }
         }
         home.show(reading.home)
+        today.show(isUnseen ? nil : reading.day)
         showRecent(reading.home.showsRecentTasks ? reading.recent : [])
         if reading.title != shownTitle {
             shownTitle = reading.title
@@ -327,11 +341,14 @@ final class RemoteNewTaskPane {
                           projects: projects.map { "\($0.id) \($0.kind) \($0.name)" })
         var activity = model.newTaskHomeActivity()
         activity.onOpenUsage = { [weak self] in self?.onOpenUsage() }
+        let today = today.read(now: activity.now, accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark,
+                               isAllowed: !model.needsMailCalendarPermission)
         let listed = home.read(activity, hasProjects: projects.contains { $0.kind != .chats },
                                place: .init(projectID: form.isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
-                                            startsChat: form.isChat), replyTaskID: nil)
+                                            startsChat: form.isChat), replyTaskID: nil, mail: today.mail, calendar: today.calendar)
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
-                       mentions: form.draft.hostMentions, home: listed, recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
+                       mentions: form.draft.hostMentions, home: listed, day: listed.desk == nil ? nil : today.day,
+                       recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
                        refusal: model.commandError, canStart: form.canStart, key: form.optionsKey,
                        confirmation: form.startConfirmation)
     }

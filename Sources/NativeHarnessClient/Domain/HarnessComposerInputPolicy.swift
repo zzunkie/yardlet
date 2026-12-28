@@ -11,9 +11,11 @@ struct HarnessComposerInputPolicy: Equatable, Sendable {
     let imageSupport: HarnessImageInputSupport
     let negotiatedImageInput: Bool?
     let negotiatedAudioInput: Bool?
+    let uploadsFiles: Bool
 
-    init(harness: HarnessKind, negotiatedImageInput: Bool? = nil, negotiatedAudioInput: Bool? = nil) {
+    init(harness: HarnessKind, negotiatedImageInput: Bool? = nil, negotiatedAudioInput: Bool? = nil, uploadsFiles: Bool = false) {
         self.harness = harness
+        self.uploadsFiles = uploadsFiles
         self.negotiatedImageInput = negotiatedImageInput
         self.negotiatedAudioInput = negotiatedAudioInput
         if harness == .codex {
@@ -40,7 +42,9 @@ struct HarnessComposerInputPolicy: Equatable, Sendable {
 
     var showsAttachmentControl: Bool { carriesImages }
 
-    var showsMentionControl: Bool { imageSupport != .unavailable }
+    var showsMentionControl: Bool { imageSupport != .unavailable || uploadsFiles }
+
+    var takesPastedImages: Bool { carriesImages || uploadsFiles }
 
     var acceptsAudioAttachments: Bool {
         harness == .codex || (imageSupport == .negotiated && negotiatedAudioInput == true)

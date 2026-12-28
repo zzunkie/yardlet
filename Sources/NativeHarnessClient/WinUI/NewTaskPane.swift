@@ -69,19 +69,18 @@ final class NewTaskPane {
     private var folderGit: (folder: URL?, state: NewTaskFolderGitState) = (nil, .none)
     private var conditions: [NewTaskHomeNotice] = []
     private var usageCheckedAt = Date.distantPast
-    private let calendarViewer = UUID()
-    private var readDay: DateInterval?
+    private let today: HomeToday
     var isInTray = false {
         didSet {
             guard isInTray != oldValue, isShown else { return }
-            if isInTray { readToday(nil) } else { follow() }
+            if isInTray { today.show(nil) } else { follow() }
         }
     }
     var isUnseen = false {
         didSet {
             guard isUnseen != oldValue, isShown else { return }
             tick()
-            if isUnseen { readToday(nil) } else { catchUp() }
+            if isUnseen { today.show(nil) } else { catchUp() }
         }
     }
     private var replyTaskID: SessionRecord.ID?
@@ -129,6 +128,7 @@ final class NewTaskPane {
         signInRow = SignInRow(signIn: signIn)
         self.windowHandle = windowHandle
         attachments = ComposerAttachments(log: log)
+        today = HomeToday(mailbox: model.mailbox, calendar: model.calendar)
         home = NewTaskHomeFrame(pullRequests: model.pullRequests, log: log)
         make()
     }
@@ -295,14 +295,8 @@ final class NewTaskPane {
         ticking?.cancel()
         ticking = nil
         home.hide()
-        readToday(nil)
+        today.show(nil)
         if replyTaskID != nil { placeReply(nil) }
-    }
-
-    private func readToday(_ day: DateInterval?) {
-        guard day != readDay else { return }
-        readDay = day
-        if let day { model.calendar.show(day, for: calendarViewer) } else { model.calendar.stopShowing(for: calendarViewer) }
     }
 
     private func tick() {
@@ -416,7 +410,7 @@ final class NewTaskPane {
             Task { @MainActor in self?.followSoon(current) }
         }
         home.show(reading)
-        readToday(isInTray || isUnseen ? nil : day)
+        today.show(isInTray || isUnseen ? nil : day)
         readFolderGit(draft.startsChat ? nil : draft.workspaceURL)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
@@ -464,15 +458,10 @@ final class NewTaskPane {
             folder: folder, git: folder == folderGit.folder ? folderGit.state : .none,
             projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat,
             isInRepository: worktreeChoice != nil, startsInNewWorktree: worktreeChoice == true)
-        let mail = model.mailbox.isEnabled ? DeskProjection.unreadMail(model.mailbox.threads) : []
-        let day = model.calendar.isEnabled ? DeskProjection.today(of: activity.now) : nil
-        let calendar = day.map { day in
-            DeskCalendar(events: model.calendar.events(in: day), colors: CalendarParts.colors(of: model.calendar),
-                         accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark)
-        }
+        let today = today.read(now: activity.now, accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark)
         let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
-                                conditions: conditions, mail: mail, calendar: calendar)
-        return (reading, activity.sessions, reading.desk == nil ? nil : day)
+                                conditions: conditions, mail: today.mail, calendar: today.calendar)
+        return (reading, activity.sessions, reading.desk == nil ? nil : today.day)
     }
 
     private var selectedProject: Project? {

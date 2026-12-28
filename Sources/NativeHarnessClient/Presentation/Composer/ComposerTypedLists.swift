@@ -22,4 +22,8 @@ enum ComposerTypedLists {
         guard count > 0, !hasMarkedText else { return nil }
         return min(max(highlight + offset, 0), count - 1)
     }
+
+    static func keptCommandHighlight(on command: ProviderComposerCommand?, in matches: [ProviderComposerCommand]) -> Int {
+        command.flatMap { command in matches.firstIndex { $0.name == command.name } } ?? 0
+    }
 }

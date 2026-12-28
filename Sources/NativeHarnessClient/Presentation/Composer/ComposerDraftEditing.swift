@@ -67,7 +67,7 @@ extension ComposerDraftEditing {
     @discardableResult
     func attachPastedImage(policy: HarnessComposerInputPolicy,
                            png: @escaping @Sendable () -> Data?) -> Task<Void, Never>? {
-        guard policy.carriesImages else {
+        guard policy.takesPastedImages else {
             notice = L10n.string("Unsupported attachment type")
             return nil
         }

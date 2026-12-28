@@ -866,7 +866,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   project), and the bottom row holds New worktree where the host can make one, the host's harnesses, its accounts in the
   main window's list with the usage the host read and a refresh it makes, new-task settings, and Start. The choices,
   their reading from the host and the start are the engine's `RemoteNewTaskForm`, which the Mac's host window uses
-  too; once the host started the task, the window shows it. The
+  too; once the host started the task, the window shows it. Now holds the host's day and unread mail as this computer's
+  does (`WinUI/HomeToday.swift`, over `RemoteHostModel.calendar` and `mailbox`), where the host offers them and allows
+  this computer to read them; an event opens the host's calendar. The day is read only while the page is seen, and the
+  mail is what the host's mailbox already holds: the page asks for none and marks none as seen. The
   chosen task (`WinUI/RemoteTaskPane.swift`) draws through the main window's `ConversationTimeline` and acts on the
   host as the Mac's window does (`RemoteHostModel.respond`, docs/REMOTE_PROTOCOL.md §15.13–§15.23): a request card
   answers there, an answer that leaves a rule behind on the host asked about first; Retry while the task is idle, Edit
@@ -875,9 +878,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   last error and a missing folder stand over the composer, with what the host refused last. The composer
   (`WinUI/RemoteComposer.swift`) is the task composer's card and chips with the host's settings
   (`RemoteHostModel.railComposerOptions`) and Compact, files and pictures sent up as the host takes them
-  (`RemoteAttachments`), the host's queue with the actions it offers for each message (`RemoteQueuedRow`), queue or
-  steer and Stop while a turn runs, and a slash command the host runs from elsewhere when typed; each task's words are
-  kept in the host's cache folder (`RemoteComposerDrafts`). A handoff's card offers Show Tab, which shows the
+  (`RemoteAttachments`), a pasted picture as a file where the host's agent takes files and no pictures, the host's queue
+  with the actions it offers for each message (`RemoteQueuedRow`), queue or steer and Stop while a turn runs, and a
+  slash command the host runs from elsewhere when typed. The commands are read again each time their list opens, by "/"
+  or from "+", one read at a time, and the list keeps its rows and its chosen row until the answer comes
+  (`RemoteTaskCommands`); each task's words are kept in the host's cache folder (`RemoteComposerDrafts`). A handoff's
+  card offers Show Tab, which shows the
   tab in the side panel (`RemoteBrowserPane`). The client is the
   engine's `RemoteHostDirectory` and `RemoteHostModel`; `Platform/Windows/WindowsRemoteClientKeys.swift` keeps each
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. A host is found on the

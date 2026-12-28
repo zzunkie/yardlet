@@ -57,6 +57,28 @@ final class WindowsRemoteAttachmentTests: XCTestCase {
         XCTAssertEqual(parcel.files.map(\.name), ["note.txt", "photo.jpg.png"])
     }
 
+    @MainActor
+    func testAPastedPictureGoesAsAFileWhereTheHostTakesOnlyFiles() async throws {
+        let draft = TaskComposerDraft(), png = Data(Self.png)
+        let files = HarnessComposerInputPolicy(harness: .kimiCode, negotiatedImageInput: false, uploadsFiles: true)
+        await draft.attachPastedImage(policy: files) { png }?.value
+        let picture = try XCTUnwrap(draft.attachments.first)
+        guard case let .localImage(url, _) = picture else { return XCTFail("not attached as a picture") }
+        addTeardownBlock { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        XCTAssertNil(draft.notice)
+        var parcel = RemoteAttachments.Parcel()
+        try await RemoteAttachments.sort(draft.attachments, into: &parcel, acceptsImages: false, acceptsFiles: true)
+        XCTAssertEqual(parcel.images, [])
+        XCTAssertEqual(parcel.files.map(\.mediaType), ["image/png"])
+
+        let neither = HarnessComposerInputPolicy(harness: .kimiCode, negotiatedImageInput: false)
+        let refused = TaskComposerDraft()
+        XCTAssertNil(refused.attachPastedImage(policy: neither) { png })
+        XCTAssertEqual(refused.attachments, [])
+        XCTAssertEqual(refused.notice, L10n.string("Unsupported attachment type"))
+        XCTAssertTrue(HarnessComposerInputPolicy(harness: HarnessKind(rawValue: "newer-agent"), uploadsFiles: true).showsMentionControl)
+    }
+
     func testAnEmptyFileIsUploaded() async throws {
         let note = try file("note.txt", Data(), in: try folder())
         let sent = await RemoteFileUpload.send(note, mediaType: "text/plain", uploadID: "u1") { part in

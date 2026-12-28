@@ -36,7 +36,7 @@ final class RemoteComposer {
             if missedChange { follow() } else if let shown { readHostComposer(shown) }
         }
     }
-    private var commands: [RemoteComposerCommand]?
+    private let commands: RemoteTaskCommands
     private let commandList = ComposerCommandList()
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let mentionIndex = RemoteComposerMentionIndex()
@@ -79,7 +79,9 @@ final class RemoteComposer {
 
         var returnMode: FollowUpMode { policy.steers ? preferred : .queue }
         var acceptsAttachments: Bool { acceptsImages || acceptsFiles }
-        var inputPolicy: HarnessComposerInputPolicy { HarnessComposerInputPolicy(harness: harness, negotiatedImageInput: acceptsImages) }
+        var inputPolicy: HarnessComposerInputPolicy {
+            HarnessComposerInputPolicy(harness: harness, negotiatedImageInput: acceptsImages, uploadsFiles: acceptsFiles)
+        }
     }
 
     init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -87,6 +89,7 @@ final class RemoteComposer {
         self.drafts = drafts
         self.log = log
         attachments = ComposerAttachments(log: log)
+        commands = RemoteTaskCommands { [model] in await model.composerCommands($0) }
         let card = ComposerCard(metrics: .task)
         self.card = card
         view = card.placed()
@@ -95,6 +98,10 @@ final class RemoteComposer {
 
     private func make() {
         let field = card.field
+        commands.onChange = { [weak self] in
+            self?.showCommands()
+            self?.showPlus()
+        }
         field.loaded.addHandler { [weak self] _, _ in
             if let self, self.card.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard { self.focus() }
         }
@@ -119,6 +126,7 @@ final class RemoteComposer {
         }
         attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
         attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.prepare = { [weak self] in self?.readCommands() }
         attachments.commandSearch.choose = { [weak self] in self?.insert($0) }
         attachments.onStartCommand = { [weak self] in
             guard let self, !ComposerKeys.canSend(self.card.field.text) else { return }
@@ -179,7 +187,7 @@ final class RemoteComposer {
         shownDraftNotice = nil
         hostNotice = nil
         hostSuggestion = .none
-        commands = nil
+        commands.show(taskID)
         readFor = nil
         textInDraft = nil
         card.showNotice(nil)
@@ -291,11 +299,7 @@ final class RemoteComposer {
         let taskID = shown.taskID
         Task { [weak self] in
             guard let self else { return }
-            if readsCommands, let read = await self.model.composerCommands(taskID), self.taskID == taskID {
-                self.commands = read
-                self.showCommands()
-                self.showPlus()
-            }
+            if readsCommands, self.taskID == taskID { await self.commands.read() }
             _ = await self.model.readComposerState(taskID)
         }
     }
@@ -462,7 +466,7 @@ final class RemoteComposer {
     }
 
     private func showPlus() {
-        let offers = shown.map { $0.acceptsAttachments || $0.hasConnectors || commands?.isEmpty == false } == true
+        let offers = shown.map { $0.acceptsAttachments || $0.hasConnectors || commands.listed?.isEmpty == false } == true
         attachments.plusButton.visibility = offers ? .visible : .collapsed
     }
 
@@ -649,17 +653,19 @@ final class RemoteComposer {
     }
 
     private var commandSource: ComposerCommandList.Source? {
-        guard queuedEdit == nil, let commands, !commands.isEmpty else { return nil }
-        return ComposerCommandList.Source(commands: commands.map { command in
-            ProviderComposerCommand(name: command.name, description: command.description ?? "",
-                                    argumentHint: command.argumentHint ?? "", builtin: true, title: command.title,
-                                    group: command.group)
-        })
+        guard queuedEdit == nil, commands.listed?.isEmpty == false else { return nil }
+        return ComposerCommandList.Source(commands: commands.rows)
     }
 
     private func showCommands() {
+        let wasOpen = commandList.query != nil
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
+        if !wasOpen, commandList.query != nil { readCommands() }
+    }
+
+    private func readCommands() {
+        Task { [commands] in await commands.read() }
     }
 
     private func write(_ text: String) {
@@ -669,7 +675,7 @@ final class RemoteComposer {
     }
 
     private func insert(_ command: ProviderComposerCommand) {
-        guard let remote = commands?.first(where: { $0.name == command.name }) else { return }
+        guard let remote = commands.listed?.first(where: { $0.name == command.name }) else { return }
         guard remote.runs == true else {
             card.insert(command)
             textChanged()
@@ -682,7 +688,7 @@ final class RemoteComposer {
     }
 
     private func typedCommand(_ text: String) -> (name: String, arguments: String?)? {
-        guard text.hasPrefix("/"), let commands else { return nil }
+        guard text.hasPrefix("/"), let commands = commands.listed else { return nil }
         let first = text.prefix { !$0.isWhitespace }
         let name = String(first.dropFirst())
         guard commands.contains(where: { $0.name == name }) else { return nil }
