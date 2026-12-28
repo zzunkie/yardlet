@@ -153,6 +153,42 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
                         "args": .object(["command": .string("false")])
                     ])
                 ])
+            ])),
+            ("uppercase FAILED subtype", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("FAILED"),
+                "call_id": .string("call-subtype-upper"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("false")])
+                    ])
+                ])
+            ])),
+            ("nested success non-zero exitCode", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-exit-1"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("exit 1")]),
+                        "result": .object([
+                            "success": .object(["exitCode": .integer(1), "stderr": .string("boom")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success isError true", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-is-error"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "args": .object(["tool": .string("query")]),
+                        "result": .object([
+                            "success": .object(["isError": .bool(true), "content": .string("denied")])
+                        ])
+                    ])
+                ])
             ]))
         ]
 
@@ -167,8 +203,8 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
             XCTAssertEqual(builder.entries.last?.content, .activity(activity, state: .failed), name)
         }
 
-        let succeeded = projector.project(
-            .object([
+        let successes: [(String, JSONValue)] = [
+            ("shell success", .object([
                 "type": .string("tool_call"),
                 "subtype": .string("completed"),
                 "call_id": .string("call-shell-ok"),
@@ -180,15 +216,65 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
                         ])
                     ])
                 ])
-            ]),
-            hasAssistantText: false
-        )
-        guard case let .activityCompleted(okActivity) = succeeded.payloads.first else {
-            return XCTFail("Expected completed tool call")
+            ])),
+            ("empty and false error fields", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-non-error-fields"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "error": .bool(false),
+                        "isError": .bool(false),
+                        "args": .object(["path": .string("error.log")]),
+                        "result": .object([
+                            "error": .string(""),
+                            "failure": .null,
+                            "rejected": .array([]),
+                            "exitCode": .integer(0)
+                        ])
+                    ])
+                ])
+            ])),
+            ("numeric failed count zero", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-failed-zero"),
+                "tool_call": .object([
+                    "testToolCall": .object([
+                        "result": .object([
+                            "passed": .integer(10),
+                            "failed": .integer(0)
+                        ])
+                    ])
+                ])
+            ])),
+            ("success with sibling timeout metadata and error words in stdout", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-timeout-meta"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("grep error failed log.txt")]),
+                        "result": .object([
+                            "success": .object([
+                                "exitCode": .integer(0),
+                                "stdout": .string("error: failed match")
+                            ]),
+                            "timeout": .integer(30_000)
+                        ])
+                    ])
+                ])
+            ]))
+        ]
+        for (name, event) in successes {
+            let projected = projector.project(event, hasAssistantText: false)
+            guard case let .activityCompleted(okActivity) = projected.payloads.first else {
+                return XCTFail("Expected completed tool call for \(name)")
+            }
+            XCTAssertNil(okActivity.outcome, name)
+            builder.apply(.activityCompleted(okActivity))
+            XCTAssertEqual(builder.entries.last?.content, .activity(okActivity, state: .completed), name)
         }
-        XCTAssertNil(okActivity.outcome)
-        builder.apply(.activityCompleted(okActivity))
-        XCTAssertEqual(builder.entries.last?.content, .activity(okActivity, state: .completed))
     }
 
     func testCursorProjectsThinkingEventsBlocksAndResultUsage() throws {

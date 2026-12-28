@@ -34,6 +34,12 @@ actor MuseAdapter:
         let prompt: MuseUserInputPrompt
     }
 
+    private struct InFlightResponse: Sendable {
+        let localSessionID: UUID
+        var serverResolved = false
+        var serverResolvedRawData: Data? = nil
+    }
+
     nonisolated let kind: HarnessKind
 
     private let executableURL: URL
@@ -58,7 +64,9 @@ actor MuseAdapter:
     private var reasoningPartsByLocalSessionID: [UUID: [String: Int]] = [:]
     private var activitiesByLocalSessionID: [UUID: [String: HarnessActivity]] = [:]
     private var permissions: [String: PermissionContext] = [:]
+    private var inFlightApprovals: [String: InFlightResponse] = [:]
     private var userInputs: [String: UserInputContext] = [:]
+    private var inFlightUserInputs: [String: InFlightResponse] = [:]
     private var unpresentableUserInputs: [String: UUID] = [:]
     private var modelSelectionsByLocalSessionID: [UUID: [String: ModelSelection]] = [:]
     private var selectedModelByLocalSessionID: [UUID: String] = [:]
@@ -337,31 +345,61 @@ actor MuseAdapter:
                 "MSP approval action is not available"
             )
         }
-        let id = takeRequestID()
-        let result = try await transport.request(
-            MuseProtocol.decideApproval(
-                id: id,
-                commandID: takeCommandID(),
-                providerSessionID: session.providerSessionID,
-                approvalID: context.approvalID,
-                sourceIndex: context.sourceIndex,
-                choiceID: selectedActionID
-            ),
-            id: id
-        )
-        guard result["status"]?.stringValue == "accepted",
-              result["approvalId"]?.stringValue == context.approvalID else {
-            throw HarnessAdapterError.invalidProviderEvent(
-                "MSP approval/decide response did not accept the decision"
-            )
+        guard inFlightApprovals[permissionRequestID] == nil else {
+            throw HarnessRequestAlreadyAnswered()
         }
-        if result["terminal"]?.boolValue == true {
-            permissions.removeValue(forKey: permissionRequestID)
-            emit(
-                .sessionStatusChanged(hasPendingRequests(for: session.localSessionID) ? .waitingForApproval : .running),
-                for: session.localSessionID
+        inFlightApprovals[permissionRequestID] = InFlightResponse(localSessionID: session.localSessionID)
+        let result: JSONValue
+        do {
+            let id = takeRequestID()
+            result = try await transport.request(
+                MuseProtocol.decideApproval(
+                    id: id,
+                    commandID: takeCommandID(),
+                    providerSessionID: session.providerSessionID,
+                    approvalID: context.approvalID,
+                    sourceIndex: context.sourceIndex,
+                    choiceID: selectedActionID
+                ),
+                id: id
             )
-        } else {
+            guard result["status"]?.stringValue == "accepted",
+                  result["approvalId"]?.stringValue == context.approvalID else {
+                throw HarnessAdapterError.invalidProviderEvent(
+                    "MSP approval/decide response did not accept the decision"
+                )
+            }
+        } catch {
+            let inFlight = inFlightApprovals.removeValue(forKey: permissionRequestID)
+            if inFlight?.serverResolved == true,
+               let removed = permissions.removeValue(forKey: permissionRequestID),
+               removed.localSessionID == session.localSessionID,
+               handles[session.localSessionID] != nil {
+                emit(
+                    .permissionExpired(permissionRequestID),
+                    for: session.localSessionID,
+                    rawData: inFlight?.serverResolvedRawData
+                )
+                emit(
+                    .sessionStatusChanged(sessionStatusAfterSettling(session.localSessionID)),
+                    for: session.localSessionID,
+                    rawData: inFlight?.serverResolvedRawData
+                )
+            }
+            throw error
+        }
+        let inFlight = inFlightApprovals.removeValue(forKey: permissionRequestID)
+        let isTerminal = result["terminal"]?.boolValue == true || inFlight?.serverResolved == true
+        if isTerminal {
+            if permissions.removeValue(forKey: permissionRequestID) != nil,
+               handles[session.localSessionID] != nil {
+                emit(
+                    .sessionStatusChanged(sessionStatusAfterSettling(session.localSessionID)),
+                    for: session.localSessionID
+                )
+            }
+        } else if permissions[permissionRequestID] != nil,
+                  handles[session.localSessionID] != nil {
             emit(.sessionStatusChanged(.waitingForApproval), for: session.localSessionID)
         }
     }
@@ -386,8 +424,10 @@ actor MuseAdapter:
                 )
             }
             let id = takeRequestID()
-            let result = try await transport.request(
-                MuseProtocol.answerUserInput(
+            try await performUserInputRequest(
+                context,
+                operation: "userInput/answer",
+                request: MuseProtocol.answerUserInput(
                     id: id,
                     commandID: takeCommandID(),
                     providerSessionID: session.providerSessionID,
@@ -396,8 +436,6 @@ actor MuseAdapter:
                 ),
                 id: id
             )
-            try requireAcceptedUserInput(result, context: context, operation: "userInput/answer")
-            settleUserInput(context)
         case let .denial(reason):
             try await cancelUserInput(context, reason: reason, in: session)
         case .form:
@@ -429,8 +467,10 @@ actor MuseAdapter:
         in session: HarnessSessionHandle
     ) async throws {
         let id = takeRequestID()
-        let result = try await transport.request(
-            MuseProtocol.cancelUserInput(
+        try await performUserInputRequest(
+            context,
+            operation: "userInput/cancel",
+            request: MuseProtocol.cancelUserInput(
                 id: id,
                 commandID: takeCommandID(),
                 providerSessionID: session.providerSessionID,
@@ -439,7 +479,42 @@ actor MuseAdapter:
             ),
             id: id
         )
-        try requireAcceptedUserInput(result, context: context, operation: "userInput/cancel")
+    }
+
+    private func performUserInputRequest(
+        _ context: UserInputContext,
+        operation: String,
+        request: JSONValue,
+        id: Int64
+    ) async throws {
+        let userInputID = context.prompt.userInputID
+        guard inFlightUserInputs[userInputID] == nil else {
+            throw HarnessRequestAlreadyAnswered()
+        }
+        inFlightUserInputs[userInputID] = InFlightResponse(localSessionID: context.localSessionID)
+        do {
+            let result = try await transport.request(request, id: id)
+            try requireAcceptedUserInput(result, context: context, operation: operation)
+        } catch {
+            let inFlight = inFlightUserInputs.removeValue(forKey: userInputID)
+            if inFlight?.serverResolved == true,
+               let removed = userInputs.removeValue(forKey: userInputID),
+               removed.localSessionID == context.localSessionID,
+               handles[context.localSessionID] != nil {
+                emit(
+                    .permissionExpired(userInputID),
+                    for: context.localSessionID,
+                    rawData: inFlight?.serverResolvedRawData
+                )
+                emit(
+                    .sessionStatusChanged(sessionStatusAfterSettling(context.localSessionID)),
+                    for: context.localSessionID,
+                    rawData: inFlight?.serverResolvedRawData
+                )
+            }
+            throw error
+        }
+        _ = inFlightUserInputs.removeValue(forKey: userInputID)
         settleUserInput(context)
     }
 
@@ -463,7 +538,7 @@ actor MuseAdapter:
             emit(.permissionExpired(context.prompt.userInputID), for: context.localSessionID, rawData: rawData)
         }
         emit(
-            .sessionStatusChanged(hasPendingRequests(for: context.localSessionID) ? .waitingForApproval : .running),
+            .sessionStatusChanged(sessionStatusAfterSettling(context.localSessionID)),
             for: context.localSessionID,
             rawData: rawData
         )
@@ -472,6 +547,11 @@ actor MuseAdapter:
     private func hasPendingRequests(for localSessionID: UUID) -> Bool {
         permissions.values.contains { $0.localSessionID == localSessionID }
             || userInputs.values.contains { $0.localSessionID == localSessionID }
+    }
+
+    private func sessionStatusAfterSettling(_ localSessionID: UUID) -> SessionStatus {
+        if hasPendingRequests(for: localSessionID) { return .waitingForApproval }
+        return activeTurnIDByLocalSessionID[localSessionID] != nil ? .running : .ready
     }
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
@@ -621,8 +701,7 @@ actor MuseAdapter:
         itemKindsByLocalSessionID.removeValue(forKey: session.localSessionID)
         reasoningPartsByLocalSessionID.removeValue(forKey: session.localSessionID)
         activitiesByLocalSessionID.removeValue(forKey: session.localSessionID)
-        permissions = permissions.filter { $0.value.localSessionID != session.localSessionID }
-        forgetUserInputs(of: session.localSessionID)
+        forgetTurnRequests(of: session.localSessionID)
         modelSelectionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         selectedModelByLocalSessionID.removeValue(forKey: session.localSessionID)
         approvalModeByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -836,25 +915,39 @@ actor MuseAdapter:
             if let approvalID = params["approvalId"]?.stringValue,
                let context = permissions[approvalID],
                context.localSessionID == localSessionID {
-                permissions.removeValue(forKey: approvalID)
-                emit(.permissionExpired(approvalID), for: localSessionID, rawData: frame.data)
+                if var inFlight = inFlightApprovals[approvalID],
+                   inFlight.localSessionID == localSessionID {
+                    inFlight.serverResolved = true
+                    inFlight.serverResolvedRawData = frame.data
+                    inFlightApprovals[approvalID] = inFlight
+                } else {
+                    permissions.removeValue(forKey: approvalID)
+                    emit(.permissionExpired(approvalID), for: localSessionID, rawData: frame.data)
+                    emit(
+                        .sessionStatusChanged(sessionStatusAfterSettling(localSessionID)),
+                        for: localSessionID,
+                        rawData: frame.data
+                    )
+                }
             }
-            emit(
-                .sessionStatusChanged(hasPendingRequests(for: localSessionID) ? .waitingForApproval : .running),
-                for: localSessionID,
-                rawData: frame.data
-            )
 
         case "userInput/settled":
             if let userInputID = params["userInputId"]?.stringValue,
                let context = userInputs[userInputID],
                context.localSessionID == localSessionID {
-                settleUserInput(context, expired: true, rawData: frame.data)
+                if var inFlight = inFlightUserInputs[userInputID],
+                   inFlight.localSessionID == localSessionID {
+                    inFlight.serverResolved = true
+                    inFlight.serverResolvedRawData = frame.data
+                    inFlightUserInputs[userInputID] = inFlight
+                } else {
+                    settleUserInput(context, expired: true, rawData: frame.data)
+                }
             }
 
         case "turn/completed":
             activeTurnIDByLocalSessionID.removeValue(forKey: localSessionID)
-            forgetUserInputs(of: localSessionID)
+            forgetTurnRequests(of: localSessionID)
             refreshSubscriptionUsage()
             itemKindsByLocalSessionID[localSessionID] = [:]
             reasoningPartsByLocalSessionID[localSessionID] = [:]
@@ -974,8 +1067,11 @@ actor MuseAdapter:
         emit(.sessionStatusChanged(.waitingForApproval), for: localSessionID)
     }
 
-    private func forgetUserInputs(of localSessionID: UUID) {
+    private func forgetTurnRequests(of localSessionID: UUID) {
+        permissions = permissions.filter { $0.value.localSessionID != localSessionID }
+        inFlightApprovals = inFlightApprovals.filter { $0.value.localSessionID != localSessionID }
         userInputs = userInputs.filter { $0.value.localSessionID != localSessionID }
+        inFlightUserInputs = inFlightUserInputs.filter { $0.value.localSessionID != localSessionID }
         unpresentableUserInputs = unpresentableUserInputs.filter { $0.value != localSessionID }
     }
 

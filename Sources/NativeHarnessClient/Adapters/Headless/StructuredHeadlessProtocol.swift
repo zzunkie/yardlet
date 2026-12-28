@@ -113,18 +113,18 @@ struct StructuredHeadlessEventProjector: Sendable {
             )
         case "tool_call":
             let callID = value["call_id"]?.stringValue ?? UUID().uuidString
-            let subtype = value["subtype"]?.stringValue
+            let subtype = value["subtype"]?.stringValue?.lowercased()
             let toolObject = value["tool_call"]?.objectValue ?? [:]
             let name = toolObject.keys.sorted().first ?? L10n.string("Agent activity")
             let body = toolObject[name]
             let isCompleted = subtype == "completed" || subtype == "failed" || subtype == "error"
-            let failed = isFailedToolCall(value, body: body)
+            let failed = isCompleted && isFailedToolCall(value, subtype: subtype, body: body)
             let activity = HarnessActivity(
                 id: callID,
                 kind: name,
                 title: humanize(name),
                 detail: compactJSON(value["tool_call"]),
-                outcome: isCompleted && failed ? .failed : nil,
+                outcome: failed ? .failed : nil,
                 input: body?["args"]?.readableText,
                 output: body?["result"]?.readableText ?? value["tool_call"]?.readableText
             )
@@ -184,36 +184,60 @@ struct StructuredHeadlessEventProjector: Sendable {
         "mismatch"
     ]
 
-    private func isFailedToolCall(_ value: JSONValue, body: JSONValue?) -> Bool {
+    private func isFailedToolCall(_ value: JSONValue, subtype: String?, body: JSONValue?) -> Bool {
         if value["is_error"]?.boolValue == true || value["isError"]?.boolValue == true { return true }
-        if ["failed", "error"].contains(value["subtype"]?.stringValue?.lowercased()) { return true }
-        if ["failed", "error"].contains(value["status"]?.stringValue?.lowercased()) { return true }
+        if ["failed", "error"].contains(subtype) { return true }
+        if let status = value["status"]?.stringValue?.lowercased(), ["failed", "error"].contains(status) {
+            return true
+        }
+        if hasFailureValue(value["error"]) { return true }
         guard let body else { return false }
         if body["is_error"]?.boolValue == true || body["isError"]?.boolValue == true { return true }
-        if ["failed", "error"].contains(body["status"]?.stringValue?.lowercased()) { return true }
-        if let error = body["error"], error != .null {
-            if case let .string(text) = error {
-                if !text.isEmpty { return true }
-            } else {
-                return true
-            }
+        if let status = body["status"]?.stringValue?.lowercased(), ["failed", "error"].contains(status) {
+            return true
         }
+        if hasFailureValue(body["error"]) { return true }
         guard let result = body["result"] else { return false }
         if let text = result.stringValue {
             return ["error", "failed", "failure", "rejected"].contains(text.lowercased())
         }
         guard let object = result.objectValue else { return false }
+        if hasFailureIndicators(in: object) { return true }
+        if let success = object["success"] {
+            if let successObject = success.objectValue {
+                return hasFailureIndicators(in: successObject)
+            }
+            return false
+        }
+        return object.contains { key, entry in
+            Self.failureResultKeys.contains(key) && hasFailureValue(entry)
+        }
+    }
+
+    private func hasFailureIndicators(in object: [String: JSONValue]) -> Bool {
         if object["is_error"]?.boolValue == true || object["isError"]?.boolValue == true { return true }
-        if let status = object["status"]?.stringValue, ["failed", "error"].contains(status.lowercased()) {
+        if let status = object["status"]?.stringValue?.lowercased(),
+           ["failed", "error"].contains(status) {
             return true
         }
         if let exitCode = (object["exitCode"] ?? object["exit_code"])?.integerValue, exitCode != 0 {
             return true
         }
-        return object.contains { key, entry in
-            guard Self.failureResultKeys.contains(key), entry != .null else { return false }
-            if case let .bool(flag) = entry { return flag }
-            if case let .string(text) = entry { return !text.isEmpty }
+        return false
+    }
+
+    private func hasFailureValue(_ value: JSONValue?) -> Bool {
+        guard let value else { return false }
+        switch value {
+        case .null, .integer, .number:
+            return false
+        case let .bool(flag):
+            return flag
+        case let .string(text):
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case let .array(items):
+            return !items.isEmpty
+        case .object:
             return true
         }
     }

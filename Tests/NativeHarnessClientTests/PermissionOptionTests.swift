@@ -186,6 +186,54 @@ final class PermissionOptionTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testAntigravityBypassFallsThroughToRequestCardWhenNoAllowOptionExists() async throws {
+        let transport = PermissionOptionTransport()
+        let adapter = ACPAdapter(
+            kind: .antigravityCLI,
+            executableURL: URL(filePath: "/unused"),
+            transportFactory: { transport }
+        )
+        let localID = UUID()
+        await adapter.setLaunchOptions(
+            [AntigravityPermissionMode.optionID: AntigravityPermissionMode.bypass],
+            for: localID
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: localID,
+                workspaceURL: FileManager.default.temporaryDirectory,
+                initialPrompt: nil
+            )
+        )
+        let events = await adapter.events(for: handle)
+        await transport.emitPermission(
+            rpcID: "permission-rpc-bypass-no-allow",
+            providerSessionID: handle.providerSessionID,
+            options: [
+                ("allow-session", "Allow for session", "allow_session")
+            ]
+        )
+        var requested: PermissionRequest?
+        for await event in events {
+            if case let .permissionRequested(value) = event.payload {
+                requested = value
+                break
+            }
+        }
+        let permission = try XCTUnwrap(requested)
+        let sentBeforeAnswer = await transport.sentMessages
+        XCTAssertTrue(sentBeforeAnswer.isEmpty)
+        XCTAssertEqual(permission.actions.map(\.decision), [.deny])
+
+        let cancelAction = try XCTUnwrap(permission.actions.first)
+        try await adapter.respond(to: permission.id, selectedActionID: cancelAction.id, in: handle)
+        let sentAfterCancel = await transport.sentMessages
+        XCTAssertEqual(sentAfterCancel.count, 1)
+        XCTAssertEqual(sentAfterCancel.first?["id"]?.stringValue, "permission-rpc-bypass-no-allow")
+        XCTAssertEqual(sentAfterCancel.first?["result"]?["outcome"]?["outcome"]?.stringValue, "cancelled")
+        await adapter.close(handle)
+    }
+
     func testFallbackPrefersTheNarrowestScopeForEveryProviderVocabulary() {
         let acp = [
             PermissionRequestAction(id: "allow-always", label: "Always", decision: .allow, kind: "allow_always"),
