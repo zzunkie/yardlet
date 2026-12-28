@@ -1072,6 +1072,7 @@ extension WebPage {
         Task { [weak self] in
             var answer: String?
             if let self, !self.showsPlainPage {
+                self.watch?.willCapture()
                 answer = await self.cut(shot, core)
             } else if let self, let part = await Self.part(shot, of: core), self.willCapture(),
                let whole = try? await core.callDevToolsProtocolMethodAsync("Page.captureScreenshot", shot.whole)?.get(),

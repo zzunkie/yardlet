@@ -661,7 +661,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a
-  page paints, so a very small screencast runs while someone watches and says only that something changed.
+  page paints, so a very small screencast runs while someone watches and says only that something changed. Its frames are
+  answered when the page's next picture is taken, so Chromium stops sending them while the device looks elsewhere.
   While its window is minimized or hidden, or nobody can look at the PC, a paired computer's conversation and rail aren't
   drawn, as with this PC's own; they catch up when it shows again.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window

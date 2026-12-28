@@ -21,6 +21,7 @@ final class WebPageWatch {
     private var echoes = 0
     private var echoesEnd = ContinuousClock.now
     private var fieldContext: Int64?
+    private var unanswered: [JSONValue?] = []
 
     init(core: CoreWebView2, tab: BrowserTabID, tell: @escaping (BrowserHostEvent) -> Void) {
         self.core = core
@@ -43,6 +44,7 @@ final class WebPageWatch {
 
     private func begin() async {
         _ = await call("Page.enable")
+        unanswered = []
         _ = await call("Page.startScreencast", ["format": .string("jpeg"), "quality": .integer(1),
                                                 "maxWidth": .integer(64), "maxHeight": .integer(64)])
         await followFields()
@@ -60,20 +62,27 @@ final class WebPageWatch {
     func willCapture() {
         echoes += 1
         echoesEnd = .now + Self.echoLife
+        let paints = unanswered
+        unanswered = []
+        paints.forEach(answer)
+    }
+
+    private func answer(_ session: JSONValue?) {
+        guard let session, let words = Self.words(["sessionId": session]) else { return }
+        _ = try? core.callDevToolsProtocolMethodAsync("Page.screencastFrameAck", words)
     }
 
     func painted(_ params: String) {
         guard let paint = Self.value(params) else { return }
-        if let session = paint["sessionId"] {
-            Task { _ = await call("Page.screencastFrameAck", ["sessionId": session]) }
-        }
-        guard isWanted else { return }
+        let session = paint["sessionId"]
+        guard isWanted else { return answer(session) }
         let picture = paint["data"]?.stringValue ?? ""
         if ContinuousClock.now > echoesEnd { echoes = 0 }
         if echoes > 0, picture == lastPicture {
             echoes -= 1
-            return
+            return answer(session)
         }
+        unanswered.append(session)
         lastPicture = picture
         paints += 1
         tell(.frame(tab: tab, frame: BrowserFrame(layer: .view, surface: 0, pixelWidth: 0, pixelHeight: 0, sequence: paints,
@@ -104,8 +113,7 @@ final class WebPageWatch {
     }
 
     private func call(_ method: String, _ params: [String: JSONValue] = [:]) async -> JSONValue? {
-        guard let words = try? JSONEncoder().encode(JSONValue.object(params)),
-              let answer = try? core.callDevToolsProtocolMethodAsync(method, String(decoding: words, as: UTF8.self)),
+        guard let words = Self.words(params), let answer = try? core.callDevToolsProtocolMethodAsync(method, words),
               let text = try? await answer.get() else { return nil }
         return Self.value(text)
     }
@@ -122,6 +130,10 @@ final class WebPageWatch {
 
     nonisolated static func frames(_ tree: JSONValue) -> [String] {
         [tree["frame"]?["id"]?.stringValue].compactMap { $0 } + (tree["childFrames"]?.arrayValue ?? []).flatMap(frames)
+    }
+
+    nonisolated private static func words(_ params: [String: JSONValue]) -> String? {
+        (try? JSONEncoder().encode(JSONValue.object(params))).map { String(decoding: $0, as: UTF8.self) }
     }
 
     nonisolated private static func value(_ text: String) -> JSONValue? {
