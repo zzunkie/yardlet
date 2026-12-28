@@ -28,6 +28,7 @@ extension RemoteHostModel {
             actions.accountMenu = .remote(taskID: taskID, harness: harness, model: self)
         }
         actions.openChanges = openChanges
+        actions.openBrowser = { [weak self] in self?.showRailBrowser(taskID) }
         actions.connectors = ComposerConnectorEnvironment(setOn: { [weak self] id, isOn in
             Task { _ = await self?.actOnComposer(taskID, action: "connector", itemID: id.uuidString, value: isOn ? "on" : "off") }
         })

@@ -2,6 +2,16 @@ import Foundation
 import YardletRemote
 
 extension RemoteHostModel {
+    func railBrowser(_ taskID: String) -> SessionRailPreview? {
+        let tab = offersBrowser && isConnected ? browser.agentTab(of: taskID) : nil
+        return .hostBrowser(tabID: tab?.tabId, title: tab?.title, isTurnRunning: task(taskID)?.running == true,
+                            panelShowsBrowser: browser.taskID == taskID)
+    }
+
+    func showRailBrowser(_ taskID: String) {
+        showBrowser(taskID: taskID, tabID: browser.agentTab(of: taskID)?.tabId)
+    }
+
     func readTaskRail(_ taskID: String) async {
         guard offersTaskRail, isConnected, isShowingTask(taskID) else { return }
         guard readingTaskRails.insert(taskID).inserted else {

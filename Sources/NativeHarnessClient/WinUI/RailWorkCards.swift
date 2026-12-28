@@ -276,6 +276,7 @@ extension RailCards {
     }
 
     func preview(_ preview: SessionRailPreview) -> UIElement? {
+        if case .hostBrowser = preview.source { return hostBrowser(preview) }
         guard case let .computer(frame) = preview.source else { return browserPreview(preview) }
         let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
         let image = Image()
@@ -287,13 +288,23 @@ extension RailCards {
         tile.horizontalContentAlignment = .stretch
         try? ToolTipService.setToolTip(tile, L10n.string("View the image"))
         ConversationImages.opensViewer(tile, [picture], at: 0)
-        let caption = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6,
-                                                                    brush: SidebarStyle.green.brush),
-                                             Self.words(preview.caption, color: WindowsTheme.secondaryText)],
-                                            shortening: 1, spacing: 8)
-        let stack = Self.stack([tile, caption], spacing: 8)
+        let stack = Self.stack([tile, Self.caption(of: preview)], spacing: 8)
         try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))
         return stack
+    }
+
+    private static func caption(of preview: SessionRailPreview) -> FrameworkElement {
+        ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6, brush: SidebarStyle.green.brush),
+                               words(preview.caption, color: WindowsTheme.secondaryText)], shortening: 1, spacing: 8)
+    }
+
+    private func hostBrowser(_ preview: SessionRailPreview) -> UIElement {
+        let caption = Self.caption(of: preview)
+        caption.minHeight = 24
+        let button = Self.button(caption, name: L10n.format("%@ preview", preview.title),
+                                 help: L10n.string("Open in the browser panel"), action: actions.openHostBrowser)
+        try? AutomationProperties.setHelpText(button, preview.caption)
+        return button
     }
 
     private func browserPreview(_ preview: SessionRailPreview) -> UIElement? {

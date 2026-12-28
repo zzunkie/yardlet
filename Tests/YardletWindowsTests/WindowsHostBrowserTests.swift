@@ -135,6 +135,34 @@ final class WindowsHostBrowserTests: XCTestCase {
         return browser
     }
 
+    func testTheTabAHostsAgentUsesIsShownInTheRailWhileATurnRuns() {
+        let task = UUID().uuidString, mine = UUID().uuidString, its = UUID().uuidString
+        let browser = browser([.init(tabId: mine, title: "Mine", active: true), .init(tabId: its, title: "Docs")], task: task)
+        func list(_ tabs: [RemoteBrowserTab]) {
+            var event = RemoteEvent(.browserTabsChanged)
+            event.taskId = task
+            event.tabs = tabs
+            browser.receive(event)
+        }
+        XCTAssertNil(browser.agentTab(of: task))
+        list([.init(tabId: mine, title: "Mine"), .init(tabId: its, title: "Docs", agentDriving: true)])
+        XCTAssertEqual(browser.agentTab(of: task)?.tabId, its)
+        list([.init(tabId: mine, title: "Mine", active: true), .init(tabId: its, title: "Guide")])
+        XCTAssertEqual(browser.agentTab(of: task)?.title, "Guide", "the agent only paused")
+        XCTAssertNil(browser.agentTab(of: UUID().uuidString))
+        list([.init(tabId: mine, title: "Mine", active: true)])
+        XCTAssertNil(browser.agentTab(of: task))
+
+        func card(_ tabID: String?, _ title: String?, isTurnRunning: Bool = true, panelShowsBrowser: Bool = false) -> SessionRailPreview? {
+            .hostBrowser(tabID: tabID, title: title, isTurnRunning: isTurnRunning, panelShowsBrowser: panelShowsBrowser)
+        }
+        XCTAssertEqual(card(its, "Guide"), SessionRailPreview(source: .hostBrowser(tabID: its), caption: "Guide"))
+        XCTAssertEqual(card(its, " ")?.caption, L10n.string("Browser"))
+        XCTAssertNil(card(nil, nil))
+        XCTAssertNil(card(its, "Guide", isTurnRunning: false))
+        XCTAssertNil(card(its, "Guide", panelShowsBrowser: true))
+    }
+
     func testThePanelKeepsTheTabsOfItsHost() {
         let task = UUID().uuidString, first = UUID().uuidString, second = UUID().uuidString, gone = UUID().uuidString
         let browser = browser([.init(tabId: first, title: "One"), .init(tabId: second, title: "Two", active: true)], task: task)

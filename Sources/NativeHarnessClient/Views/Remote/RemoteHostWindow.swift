@@ -1259,6 +1259,7 @@ struct RemoteTaskView: View {
                 fallbackAccountName: task?.accountName,
                 connectors: model.composerStates[conversation.taskID]?.connectorList,
                 suggestions: conversation.openSuggestions,
+                preview: model.railBrowser(conversation.taskID),
                 hostActions: model.railActions(conversation.taskID, harness: session.harness, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },
                     draftFix: { text in
                         let typed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)

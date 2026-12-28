@@ -4,6 +4,7 @@ import Observation
 struct SessionRailPreview: Equatable {
     enum Source: Equatable {
         case browser(tab: BrowserTabID)
+        case hostBrowser(tabID: String)
         case computer(SessionRailComputerFrame)
     }
 
@@ -12,15 +13,23 @@ struct SessionRailPreview: Equatable {
 
     var title: String {
         switch source {
-        case .browser: L10n.string("Browser")
+        case .browser, .hostBrowser: L10n.string("Browser")
         case .computer: L10n.string("Computer use")
         }
     }
 
     static func browser(tab: BrowserTabID?, title: String?, isTurnRunning: Bool, panelShowsBrowser: Bool) -> Self? {
-        guard let tab, isTurnRunning, !panelShowsBrowser else { return nil }
+        browser(from: tab.map(Source.browser), title: title, isTurnRunning: isTurnRunning, panelShowsBrowser: panelShowsBrowser)
+    }
+
+    static func hostBrowser(tabID: String?, title: String?, isTurnRunning: Bool, panelShowsBrowser: Bool) -> Self? {
+        browser(from: tabID.map(Source.hostBrowser), title: title, isTurnRunning: isTurnRunning, panelShowsBrowser: panelShowsBrowser)
+    }
+
+    private static func browser(from source: Source?, title: String?, isTurnRunning: Bool, panelShowsBrowser: Bool) -> Self? {
+        guard let source, isTurnRunning, !panelShowsBrowser else { return nil }
         let caption = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return SessionRailPreview(source: .browser(tab: tab), caption: caption.isEmpty ? L10n.string("Browser") : caption)
+        return SessionRailPreview(source: source, caption: caption.isEmpty ? L10n.string("Browser") : caption)
     }
 }
 

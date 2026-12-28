@@ -18,11 +18,22 @@ final class RemoteBrowserModel {
 
     func forgetTask(_ taskID: String) {
         rememberedTabs[taskID] = nil
+        agentTabIDs[taskID] = nil
         if followedTaskID == taskID { follow(nil) }
         if self.taskID == taskID { hide() }
     }
 
+    private var agentTabIDs: [String: String] = [:]
+
+    func agentTab(of taskID: String) -> RemoteBrowserTab? {
+        guard let tabID = agentTabIDs[taskID] else { return nil }
+        return tabs(for: taskID).first { $0.tabId == tabID }
+    }
+
     private func remember(_ tabs: [RemoteBrowserTab], for taskID: String) {
+        if let tabID = tabs.first(where: { $0.agentDriving == true })?.tabId, agentTabIDs[taskID] != tabID {
+            agentTabIDs[taskID] = tabID
+        }
         if let list = rememberedTabs[taskID] { list.tabs = tabs }
         else { rememberedTabs[taskID] = TabList(tabs) }
     }

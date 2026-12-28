@@ -611,20 +611,42 @@ struct SessionRailPreviewCard: View {
     private static let height: CGFloat = 156
 
     var body: some View {
+        if case .hostBrowser = preview.source { hostBrowser } else { picture }
+    }
+
+    private var hostBrowser: some View {
+        Button { openBrowser?() } label: {
+            caption
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .parityPointer()
+        .disabled(openBrowser == nil)
+        .help(L10n.string("Open in the browser panel"))
+        .accessibilityLabel(L10n.format("%@ preview", preview.title))
+        .accessibilityValue(preview.caption)
+    }
+
+    private var caption: some View {
+        HStack(spacing: ParitySpace.s8) {
+            Circle().fill(Color.green).frame(width: 6, height: 6).accessibilityHidden(true)
+            Text(preview.caption)
+                .font(.parity(.caption, scale: interfaceScale))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private var picture: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
             frame
                 .frame(maxWidth: .infinity)
                 .frame(height: Self.height)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.control))
                 .overlay { RoundedRectangle(cornerRadius: ParityRadius.control).stroke(ParityTheme.separator) }
-            HStack(spacing: ParitySpace.s8) {
-                Circle().fill(Color.green).frame(width: 6, height: 6).accessibilityHidden(true)
-                Text(preview.caption)
-                    .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
+            caption
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(L10n.format("%@ preview", preview.title))
@@ -634,6 +656,8 @@ struct SessionRailPreviewCard: View {
     @ViewBuilder
     private var frame: some View {
         switch preview.source {
+        case .hostBrowser:
+            EmptyView()
         case let .browser(tab):
             if MacBrowserHost.isAvailable {
                 Button { openBrowser?() } label: {

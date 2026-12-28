@@ -99,13 +99,14 @@ final class RemoteRailFeed: RailSource {
         let options = model.railComposerOptions(taskID) ?? ComposerSessionOptions(
             harnessName: session.harness.displayName, input: HarnessComposerInputPolicy(harness: session.harness),
             submission: .providerInput)
-        let content = RemoteRailProjection.content(
+        var content = RemoteRailProjection.content(
             session: session,
             projectName: model.projects.first { $0.id == session.projectID?.uuidString }?.name ?? L10n.string("Chats"),
             options: options, outputs: model.offersTaskFiles ? model.files.outputs[taskID] ?? [] : [], hostName: model.name,
             facts: model.taskRailFacts[taskID], connectors: model.composerStates[taskID]?.connectorList,
             suggestions: model.conversations[taskID]?.openSuggestions ?? [],
             fallbackAccountName: model.task(taskID)?.accountName)
+        content.preview = model.railBrowser(taskID)
         let offers = suggestions()
         var progress: [String: TaskSuggestionStore.Progress] = [:]
         for suggestion in content.suggestions { progress[suggestion.id] = offers?.progress(suggestion.id) }

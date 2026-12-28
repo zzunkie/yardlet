@@ -78,6 +78,7 @@ final class RemoteHostRail {
         }
         actions.suggestions = doors.suggestions()
         actions.openTask = doors.openTask
+        actions.openHostBrowser = { model.showRailBrowser(taskID) }
         if model.offersSubtasks { actions.openDetail = doors.openDetail }
         guard reading.isAttached else { return actions }
         actions.stopAgent = { model.stopRailAgent($0, in: taskID) }

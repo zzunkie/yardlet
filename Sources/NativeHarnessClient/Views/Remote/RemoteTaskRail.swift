@@ -12,6 +12,7 @@ struct RemoteTaskRail: View {
     var fallbackAccountName: String? = nil
     var connectors: ComposerConnectorList? = nil
     var suggestions: [ConversationTaskSuggestion] = []
+    var preview: SessionRailPreview? = nil
     var hostActions = SessionRailActions()
     let preferences: SessionRailPreferenceStore
     @Binding var folds: SessionRailFolds
@@ -30,9 +31,11 @@ struct RemoteTaskRail: View {
     }
 
     var content: SessionRailContent {
-        RemoteRailProjection.content(session: session, projectName: projectName, options: options,
-                                     outputs: outputs, hostName: hostName, facts: facts, connectors: connectors,
-                                     suggestions: suggestions, fallbackAccountName: fallbackAccountName)
+        var content = RemoteRailProjection.content(session: session, projectName: projectName, options: options,
+                                                   outputs: outputs, hostName: hostName, facts: facts, connectors: connectors,
+                                                   suggestions: suggestions, fallbackAccountName: fallbackAccountName)
+        content.preview = preview
+        return content
     }
 
     private var actions: SessionRailActions {
