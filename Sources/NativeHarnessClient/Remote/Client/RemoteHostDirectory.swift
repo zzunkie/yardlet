@@ -188,16 +188,16 @@ final class RemoteHostDirectory {
             try? await Task.sleep(for: settling)
             guard let self else { return }
             networkCheck = nil
-            askWhetherOpen()
+            networkMoved()
         }
     }
 
-    private func askWhetherOpen() {
-        for model in models.values { model.askWhetherOpen() }
+    private func networkMoved() {
+        for model in models.values { model.networkMoved() }
     }
 
     func wakeAutoConnect() {
-        askWhetherOpen()
+        networkMoved()
         guard isAutoConnectPaused else { return }
         isAutoConnectPaused = false
         for saved in hosts where saved.connectsAutomatically {

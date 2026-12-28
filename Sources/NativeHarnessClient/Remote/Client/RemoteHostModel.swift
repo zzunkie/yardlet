@@ -53,6 +53,8 @@ final class RemoteHostModel: Identifiable {
     var taskRailFacts: [String: RemoteRailFacts] = [:]
     var runningRailActions: Set<String> = []
     @ObservationIgnored var askedMergeHeads: [String: String] = [:]
+    @ObservationIgnored var forkAsks = RemoteForkAsks()
+    @ObservationIgnored var stoppingTasks: Set<String> = []
     @ObservationIgnored var readingTaskRails: Set<String> = []
     @ObservationIgnored var dirtyTaskRails: Set<String> = []
     var showsSchedules = false
@@ -262,8 +264,8 @@ final class RemoteHostModel: Identifiable {
         toConnector { await $0.reconnectNow() }
     }
 
-    func askWhetherOpen() {
-        toConnector { await $0.askWhetherOpen() }
+    func networkMoved() {
+        toConnector { await $0.networkMoved() }
     }
 
     func pauseReconnecting() {

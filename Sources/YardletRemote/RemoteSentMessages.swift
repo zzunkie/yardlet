@@ -5,6 +5,17 @@ struct RemoteSentMessages {
         var device: String
         var task: String
         var message: String
+
+        static func start(_ message: String, device: String) -> Key { Key(device: device, task: "createTask", message: message) }
+
+        static func fork(of task: String, _ message: String, device: String) -> Key {
+            Key(device: device, task: "forkTask:" + task, message: message)
+        }
+    }
+
+    private struct Sent {
+        var at: Date
+        var made: String?
     }
 
     private struct Entry: Codable {
@@ -12,6 +23,7 @@ struct RemoteSentMessages {
         var task: String
         var message: String
         var at: Date
+        var made: String?
     }
 
     private struct File: Codable {
@@ -22,7 +34,7 @@ struct RemoteSentMessages {
     static let maxEntries = 10_000
 
     let fileURL: URL?
-    private var sent: [Key: Date] = [:]
+    private var sent: [Key: Sent] = [:]
     private var loaded = false
 
     init(fileURL: URL?) {
@@ -30,14 +42,22 @@ struct RemoteSentMessages {
     }
 
     mutating func contains(_ key: Key, now: Date) -> Bool {
-        load(now: now)
-        guard let at = sent[key] else { return false }
-        return now.timeIntervalSince(at) < Self.lifetime
+        found(key, now: now) != nil
     }
 
-    mutating func record(_ key: Key, now: Date) {
+    mutating func made(by key: Key, now: Date) -> String? {
+        found(key, now: now)?.made
+    }
+
+    private mutating func found(_ key: Key, now: Date) -> Sent? {
         load(now: now)
-        sent[key] = now
+        guard let found = sent[key], now.timeIntervalSince(found.at) < Self.lifetime else { return nil }
+        return found
+    }
+
+    mutating func record(_ key: Key, made: String? = nil, now: Date) {
+        load(now: now)
+        sent[key] = Sent(at: now, made: made)
         prune(now: now)
         save()
     }
@@ -49,7 +69,7 @@ struct RemoteSentMessages {
               let file = try? JSONDecoder.remoteSentMessages.decode(File.self, from: data) else { return }
         for entry in file.messages {
             let key = Key(device: entry.device, task: entry.task, message: entry.message)
-            sent[key] = max(sent[key] ?? .distantPast, entry.at)
+            if entry.at > sent[key]?.at ?? .distantPast { sent[key] = Sent(at: entry.at, made: entry.made) }
         }
         let before = sent.count
         prune(now: now)
@@ -57,15 +77,16 @@ struct RemoteSentMessages {
     }
 
     private mutating func prune(now: Date) {
-        sent = sent.filter { now.timeIntervalSince($0.value) < Self.lifetime }
+        sent = sent.filter { now.timeIntervalSince($0.value.at) < Self.lifetime }
         guard sent.count > Self.maxEntries else { return }
-        let kept = sent.sorted { $0.value > $1.value }.prefix(Self.maxEntries)
+        let kept = sent.sorted { $0.value.at > $1.value.at }.prefix(Self.maxEntries)
         sent = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
     }
 
     private func save() {
         guard let fileURL else { return }
-        let entries = sent.map { Entry(device: $0.key.device, task: $0.key.task, message: $0.key.message, at: $0.value) }
+        let entries = sent.map { Entry(device: $0.key.device, task: $0.key.task, message: $0.key.message, at: $0.value.at,
+                                       made: $0.value.made) }
             .sorted { $0.at < $1.at }
         do {
             try RemotePrivateFile.write(JSONEncoder.remoteSentMessages.encode(File(messages: entries)), to: fileURL)

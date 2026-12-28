@@ -865,10 +865,11 @@ public struct RemoteTaskStart: Equatable, Sendable {
     public var attachedFiles: [RemoteFile] = []
     public var accountID: String?
     public var confirmed: Bool
+    public var clientMessageID: String?
 
     public init(projectID: String, text: String, harness: String? = nil, settings: [String: String] = [:],
                 worktree: Bool? = nil, images: [RemoteImage] = [], files: [String] = [],
-                accountID: String? = nil, confirmed: Bool = false) {
+                accountID: String? = nil, confirmed: Bool = false, clientMessageID: String? = nil) {
         self.projectID = projectID
         self.text = text
         self.harness = harness
@@ -878,6 +879,7 @@ public struct RemoteTaskStart: Equatable, Sendable {
         self.files = files
         self.accountID = accountID
         self.confirmed = confirmed
+        self.clientMessageID = clientMessageID
     }
 }
 
@@ -985,7 +987,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case composerCommands(taskID: String)
     case runComposerCommand(taskID: String, command: String, arguments: String? = nil)
     case editMessage(taskID: String, turnID: String, text: String)
-    case forkTask(taskID: String, turnID: String?)
+    case forkTask(taskID: String, turnID: String?, clientMessageID: String? = nil)
     case watchTab(taskID: String, tabID: String?, maxWidth: Int?, maxHeight: Int?, viewport: RemoteTabViewport? = nil,
                   listOnly: Bool = false, framesInFlight: Int? = nil)
     case unwatchTab(taskID: String)
@@ -1173,7 +1175,7 @@ public enum RemoteRequest: Equatable, Sendable {
              let .actOnQueued(id, _, _), let .answerHandoff(id, _, _), let .fillCode(id, _, _, _), let .chooseAnswer(id, _, _, _, _),
              let .readReview(id, _), let .writeReview(id, _, _), let .workspaceFiles(id), let .taskOutputs(id), let .readFile(id, _, _),
              let .writeFile(id, _, _, _), let .taskSettings(id, _, _), let .setTaskSetting(id, _, _, _),
-             let .composerState(id), let .composerAction(id, _, _, _), let .composerCommands(id), let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _),
+             let .composerState(id), let .composerAction(id, _, _, _), let .composerCommands(id), let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _, _),
              let .watchTab(id, _, _, _, _, _, _), let .unwatchTab(id),
              let .tabFrameAck(id, _, _), let .tabInput(id, _, _), let .openTab(id, _, _), let .closeTab(id, _),
              let .answerTabPermission(id, _, _, _), let .takeTabControl(id, _), let .openTerminal(id, _, _, _, _, _), let .terminalInput(id, _, _), let .terminalResize(id, _, _, _),
@@ -1478,7 +1480,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             guard let images = images(wire.images) else { return fail(.badRequest, "An image is not base64") }
             request = .createTask(RemoteTaskStart(projectID: projectID, text: text, harness: required(wire.harness),
                                                   settings: wire.settings ?? [:], worktree: wire.worktree, images: images,
-                                                  files: wire.files ?? [], accountID: wire.accountId, confirmed: wire.confirmed == true))
+                                                  files: wire.files ?? [], accountID: wire.accountId, confirmed: wire.confirmed == true,
+                                                  clientMessageID: required(wire.clientMessageId)))
         case "newTaskOptions":
             request = .newTaskOptions(projectID: required(wire.projectId), harness: required(wire.harness),
                                       settings: wire.settings ?? [:], accountID: wire.accountId, composer: wire.composer == true, readCommands: wire.readCommands == true)
@@ -1720,7 +1723,7 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             switch type {
             case "taskSettings": request = .taskSettings(taskID: taskID, prepare: wire.prepare == true, modelsOnly: wire.modelsOnly == true)
             case "composerCommands": request = .composerCommands(taskID: taskID)
-            default: request = .forkTask(taskID: taskID, turnID: required(wire.turnId))
+            default: request = .forkTask(taskID: taskID, turnID: required(wire.turnId), clientMessageID: required(wire.clientMessageId))
             }
         case "setTaskSetting":
             guard let taskID = required(wire.taskId), let setting = required(wire.setting), let value = wire.value else {
@@ -1971,6 +1974,7 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             wire.files = start.files.isEmpty ? nil : start.files
             wire.accountId = start.accountID
             wire.confirmed = start.confirmed ? true : nil
+            wire.clientMessageId = start.clientMessageID
         case let .newTaskOptions(projectID, harness, settings, accountID, composer, readCommands):
             wire.projectId = projectID
             wire.harness = harness
@@ -2146,9 +2150,10 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             wire.taskId = taskID
             wire.turnId = turnID
             wire.text = text
-        case let .forkTask(taskID, turnID):
+        case let .forkTask(taskID, turnID, clientMessageID):
             wire.taskId = taskID
             wire.turnId = turnID
+            wire.clientMessageId = clientMessageID
         case let .openTerminal(taskID, columns, rows, keepRunning, terminalID, resume):
             wire.taskId = taskID; wire.columns = columns; wire.rows = rows; wire.terminalId = terminalID
             wire.keepRunning = keepRunning ? true : nil; wire.resume = resume ? true : nil

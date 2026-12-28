@@ -789,7 +789,7 @@ struct RemoteHostView: View {
         commands.isActivityShown = isActivityShown
         commands.toggleActivity = toggleActivity
         if let shown, shown.status == .running || shown.status == .waitingForApproval {
-            commands.stop = { model.send(.stopTurn(taskID: shown.id.uuidString)) }
+            commands.stop = { model.stopTurn(shown.id.uuidString) }
         }
         commands.togglePinned = { target in
             if case let .session(id, isPinned) = target { model.send(.setPinned(taskID: id.uuidString, pinned: !isPinned)) }

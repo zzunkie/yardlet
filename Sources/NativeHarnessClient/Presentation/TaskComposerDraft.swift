@@ -32,10 +32,12 @@ final class TaskComposerDraft {
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var savedSelection: NSRange?
     @ObservationIgnored private var unansweredMessageID: String?
+    @ObservationIgnored private var unansweredChoices: [String] = []
 
-    func messageID() -> String {
-        let id = unansweredMessageID ?? UUID().uuidString
+    func messageID(with choices: [String] = []) -> String {
+        let id = unansweredMessageID.flatMap { choices == unansweredChoices ? $0 : nil } ?? UUID().uuidString
         unansweredMessageID = id
+        unansweredChoices = choices
         return id
     }
 

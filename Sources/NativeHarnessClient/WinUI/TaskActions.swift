@@ -347,7 +347,7 @@ final class TaskActions {
         log.write("stop: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.interrupt(session) }
-        case let .remote(model): model.send(.stopTurn(taskID: session.id.uuidString))
+        case let .remote(model): model.stopTurn(session.id.uuidString)
         }
     }
 

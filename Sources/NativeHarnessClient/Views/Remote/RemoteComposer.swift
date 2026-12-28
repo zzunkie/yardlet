@@ -72,7 +72,7 @@ struct RemoteComposer: View {
             onAlternateSubmit: isRunning && policy.steers ? { send(preferred.other) } : nil,
             takeSuggestion: takeSuggestion,
             suggestion: !isRunning && draft.text.isEmpty ? draft.nextMessageSuggestion : nil,
-            onEscape: { if isRunning, model.isConnected { model.send(.stopTurn(taskID: taskID)) } },
+            onEscape: { if isRunning, model.isConnected { model.stopTurn(taskID) } },
             onCommandQueryChange: { old, query in
                 if old == nil, query != nil { Task { await readCommands() } }
             }
@@ -267,12 +267,14 @@ struct RemoteComposer: View {
             ComposerFieldEditor.insert(command, into: draft, isFocused: $isFocused)
             return
         }
+        guard !isSending else { return }
         if ComposerCommands.query(in: draft.text) != nil { draft.text = "" }
         isFocused = true
         run(remote.name, arguments: nil)
     }
 
     private func run(_ name: String, arguments: String?) {
+        guard !isSending else { return }
         isSending = true
         Task {
             defer { isSending = false }
@@ -344,7 +346,7 @@ struct RemoteComposer: View {
     }
 
     private var stopButton: some View {
-        Button { model.send(.stopTurn(taskID: taskID)) } label: {
+        Button { model.stopTurn(taskID) } label: {
             Image(systemName: "stop.fill")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white)
@@ -432,7 +434,7 @@ struct RemoteComposer: View {
                 let state = await model.actOnComposer(taskID, action: "edit", itemID: edit.itemID, value: value)
                 queuedEdit?.isSending = false
                 guard let state else {
-                    draft.notice = model.commandError
+                    draft.notice = model.refusalForDraft
                     return
                 }
                 model.composerStates[taskID] = state
@@ -448,7 +450,7 @@ struct RemoteComposer: View {
             Task {
                 defer { isSending = false }
                 guard await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments) else {
-                    draft.notice = model.commandError
+                    draft.notice = model.refusalForDraft
                     return
                 }
                 if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
@@ -469,7 +471,7 @@ struct RemoteComposer: View {
             let sent = await model.perform(.sendMessage(taskID: taskID, text: message, images: parts.images, followUp: followUp,
                                                         files: parts.files, clientMessageID: messageID))
             guard sent else {
-                draft.notice = model.commandError
+                draft.notice = model.refusalForDraft
                 return
             }
             if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
@@ -488,7 +490,7 @@ struct RemoteComposer: View {
         Task {
             defer { isSending = false }
             guard await model.editMessage(taskID, turnID: edit.turnID, text: message) else {
-                draft.notice = model.commandError
+                draft.notice = model.refusalForDraft
                 return
             }
             guard editing == edit else { return }
