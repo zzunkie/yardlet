@@ -245,16 +245,23 @@ struct RailPullRequest {
     }
 
     private func reviews(_ detail: PullRequestDetail) -> UIElement? {
-        let decided = detail.reviews.filter { $0.decision == .approved || $0.decision == .changesRequested }
-        if !decided.isEmpty {
-            return RailCards.stack(decided.map { review in
-                let approved = review.decision == .approved
-                return line(approved ? Glyph.passed : Glyph.failed, approved ? SidebarStyle.green : SidebarStyle.red,
-                            L10n.format(approved ? "Approved by %@" : "Changes requested by %@", review.author))
-            })
+        let decided = detail.standingReviews.compactMap { review in
+            Self.reviewLine(review.decision).map { line($0.glyph, $0.color, L10n.format($0.text, review.author)) }
         }
+        if !decided.isEmpty { return RailCards.stack(decided) }
         guard detail.state == .open, detail.review == nil else { return nil }
         return line(Glyph.person, WindowsTheme.secondaryText, L10n.string("Waiting for review"))
+    }
+
+    private static func reviewLine(
+        _ decision: PullRequestDetail.Review.Decision
+    ) -> (text: String, glyph: String, color: ThemeColor)? {
+        switch decision {
+        case .approved: ("Approved by %@", Glyph.passed, SidebarStyle.green)
+        case .changesRequested: ("Changes requested by %@", Glyph.failed, SidebarStyle.red)
+        case .awaitingReview: ("Waiting for %@ to review again", Glyph.person, WindowsTheme.secondaryText)
+        case .commented, .dismissed, .pending: nil
+        }
     }
 
     private func actionRow(_ detail: PullRequestDetail) -> UIElement {

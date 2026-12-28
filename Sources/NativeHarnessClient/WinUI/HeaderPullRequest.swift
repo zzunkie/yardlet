@@ -21,6 +21,7 @@ enum PullRequestTones {
         case .merged: "\u{E8EB}"
         case .approved: "\u{E930}"
         case .changesRequested: "\u{EA39}"
+        case .awaitingReview: RailPullRequest.Glyph.person
         case .checksFailing: "\u{E7BA}"
         }
     }

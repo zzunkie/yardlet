@@ -190,6 +190,7 @@ struct NewTaskPullRequestRow: Equatable, Identifiable, Sendable {
         case .pending: return (TaskPullRequestBadge.label(.pending), .pending)
         case .passing, nil: break
         }
+        if pullRequest.review == .awaitingReview { return (TaskPullRequestBadge.label(.awaitingReview), .neutral) }
         if pullRequest.review == .approved { return (TaskPullRequestBadge.label(.approved), .success) }
         if pullRequest.checks == .passing { return (TaskPullRequestBadge.label(.passing), .success) }
         return (TaskPullRequestBadge.label(.open), .success)

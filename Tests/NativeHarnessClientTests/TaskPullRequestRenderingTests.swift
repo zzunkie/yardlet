@@ -128,6 +128,8 @@ final class TaskPullRequestRenderingTests: XCTestCase {
             ("Checks failing", .init(number: 131, url: Self.url, repository: nil, state: .open, checks: .failing)),
             ("Changes requested", .init(number: 140, url: Self.url, repository: nil, state: .open,
                                         review: .changesRequested)),
+            ("Waiting for review", .init(number: 141, url: Self.url, repository: nil, state: .open,
+                                         review: .awaitingReview)),
             ("Merged pull request", .init(number: 77, url: Self.url, repository: nil, state: .merged)),
             ("Closed pull request", .init(number: 60, url: Self.url, repository: nil, state: .closed)),
             ("No gh", .init(number: 55, url: Self.url, repository: nil)),
@@ -164,7 +166,7 @@ final class TaskPullRequestRenderingTests: XCTestCase {
                                           to: directory.appending(path: "sidebar-rows-\(appearance.suffix).png"))
             guard appearance == .light else { continue }
             let values = host.accessibilityElements().map(\.value)
-            for (number, shows) in [(123, true), (98, true), (131, true), (140, true), (77, true), (60, true), (55, false)] {
+            for (number, shows) in [(123, true), (98, true), (131, true), (140, true), (141, true), (77, true), (60, true), (55, false)] {
                 let name = L10n.format("Pull request #%@", String(number))
                 XCTAssertEqual(values.contains { $0.contains(name) }, shows, "#\(number): \(values)")
             }
