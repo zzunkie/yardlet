@@ -55,8 +55,8 @@ final class ClaudeBypassPermissionTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(ComposerSessionOptionsProjection.make(
             harness: .openCode, session: Fixtures.session(.openCode), providerCapabilities: Fixtures.acpCapabilities,
             providerUsage: nil, isAttached: true).permission).confirmations.isEmpty)
-        XCTAssertEqual(Array(ComposerSessionOptionsProjection.codexPermission(.askForApproval, config: .init()).confirmations.keys),
-                       ["dangerFullAccess"])
+        XCTAssertEqual(Set(ComposerSessionOptionsProjection.codexPermission(.askForApproval, config: .init()).confirmations.keys),
+                       ["dangerFullAccess", "custom"])
     }
 
     func testTheBypassIsDrawnAsElevatedInEveryMenu() throws {

@@ -1129,6 +1129,292 @@ final class MuseAdapterTests: XCTestCase {
         await routed.close(handle)
     }
 
+    func testApprovalResolvedDismissesPendingPermissionBeforeTurnEnds() async throws {
+        let transport = FakeMuseTransport()
+        let adapter = MuseAdapter(
+            executableURL: URL(filePath: "/tmp/fake-muse"),
+            transport: transport
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: UUID(),
+                workspaceURL: URL(filePath: "/home/me/src/proj"),
+                initialPrompt: nil
+            )
+        )
+        let recorder = MusePayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) {
+                await recorder.append(event.payload)
+            }
+        }
+        defer { collector.cancel() }
+
+        try await adapter.send("Run build", to: handle)
+        await transport.emit(Self.turnStartedFrame())
+        await transport.emit(try decode(MuseProtocolTests.recordedApprovalRequest))
+        let approval = try await waitForPermission(Self.approvalID, in: recorder)
+
+        var builder = TranscriptBuilder()
+        builder.apply(.permissionRequested(approval))
+        XCTAssertEqual(builder.pendingPermissionEntries.count, 1)
+
+        await transport.emit(Self.notification("approval/resolved", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):9"),
+            "approvalId": .string(Self.approvalID)
+        ]))
+        try await waitUntil {
+            await recorder.payloads.contains(.permissionExpired(Self.approvalID))
+        }
+        let payloadsAfterApproval = await recorder.payloads
+        XCTAssertFalse(payloadsAfterApproval.contains(.turnCompleted))
+        builder.apply(.permissionExpired(Self.approvalID))
+        XCTAssertTrue(builder.pendingPermissionEntries.isEmpty)
+        XCTAssertEqual(builder.entries.first?.content, .permission(approval, state: .expired))
+
+        await transport.emit(try userInputFrame(rpcID: 31, userInputID: "prompt-settled-early"))
+        let prompt = try await waitForPermission("prompt-settled-early", in: recorder)
+        builder.apply(.permissionRequested(prompt))
+        XCTAssertEqual(builder.pendingPermissionEntries.count, 1)
+
+        await transport.emit(Self.notification("userInput/settled", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):10"),
+            "userInputId": .string("prompt-settled-early"),
+            "outcome": .string("timedOut")
+        ]))
+        try await waitUntil {
+            await recorder.payloads.contains(.permissionExpired("prompt-settled-early"))
+        }
+        builder.apply(.permissionExpired("prompt-settled-early"))
+        XCTAssertTrue(builder.pendingPermissionEntries.isEmpty)
+
+        await adapter.close(handle)
+    }
+
+    func testApprovalResolvedDuringInFlightLocalResponseRespectsRPCOutcome() async throws {
+        let transport = FakeMuseTransport()
+        let adapter = MuseAdapter(
+            executableURL: URL(filePath: "/tmp/fake-muse"),
+            transport: transport
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: UUID(),
+                workspaceURL: URL(filePath: "/home/me/src/proj"),
+                initialPrompt: nil
+            )
+        )
+        let recorder = MusePayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) {
+                await recorder.append(event.payload)
+            }
+        }
+        defer { collector.cancel() }
+
+        try await adapter.send("Run build", to: handle)
+        await transport.emit(Self.turnStartedFrame())
+
+        await transport.emit(try approvalFrame(rpcID: 51, approvalID: "apr-race-ok"))
+        let okApproval = try await waitForPermission("apr-race-ok", in: recorder)
+        var builder = TranscriptBuilder()
+        builder.apply(.permissionRequested(okApproval))
+
+        await transport.setHoldMethod("approval/decide")
+        let okTask = Task {
+            try await adapter.respond(to: "apr-race-ok", selectedActionID: "allow_session", in: handle)
+        }
+        try await waitUntil { await transport.pendingHeldRequestCount == 1 }
+
+        await transport.emit(Self.notification("approval/resolved", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):20"),
+            "approvalId": .string("apr-race-ok")
+        ]))
+        try await Task.sleep(for: .milliseconds(30))
+        let duringFlight = await recorder.payloads
+        XCTAssertFalse(duringFlight.contains(.permissionExpired("apr-race-ok")))
+
+        await transport.releaseHeldRequest(with: .success(.object([
+            "status": .string("accepted"),
+            "approvalId": .string("apr-race-ok"),
+            "terminal": .bool(true)
+        ])))
+        try await okTask.value
+        let afterSuccess = await recorder.payloads
+        XCTAssertFalse(afterSuccess.contains(.permissionExpired("apr-race-ok")))
+        builder.resolvePermission(id: "apr-race-ok", decision: .allow)
+        XCTAssertEqual(builder.entries.last?.content, .permission(okApproval, state: .allowed))
+
+        await transport.emit(try approvalFrame(rpcID: 52, approvalID: "apr-race-fail"))
+        _ = try await waitForPermission("apr-race-fail", in: recorder)
+        let failTask = Task {
+            try await adapter.respond(to: "apr-race-fail", selectedActionID: "allow_session", in: handle)
+        }
+        try await waitUntil { await transport.pendingHeldRequestCount == 1 }
+
+        await transport.emit(Self.notification("approval/resolved", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):21"),
+            "approvalId": .string("apr-race-fail")
+        ]))
+        try await Task.sleep(for: .milliseconds(30))
+        await transport.releaseHeldRequest(with: .failure(
+            HarnessAdapterError.invalidProviderEvent("approval already resolved")
+        ))
+        do {
+            try await failTask.value
+            XCTFail("Expected failed approval/decide RPC to throw")
+        } catch HarnessAdapterError.invalidProviderEvent {}
+        try await waitUntil {
+            await recorder.payloads.contains(.permissionExpired("apr-race-fail"))
+        }
+
+        await transport.setHoldMethod("userInput/cancel")
+        await transport.emit(try userInputFrame(rpcID: 53, userInputID: "ui-race-ok"))
+        _ = try await waitForPermission("ui-race-ok", in: recorder)
+        let uiOkTask = Task {
+            try await adapter.respond(to: "ui-race-ok", decision: .deny, in: handle)
+        }
+        try await waitUntil { await transport.pendingHeldRequestCount == 1 }
+        await transport.emit(Self.notification("userInput/settled", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):22"),
+            "userInputId": .string("ui-race-ok"),
+            "outcome": .string("cancelled")
+        ]))
+        try await Task.sleep(for: .milliseconds(30))
+        await transport.releaseHeldRequest(with: .success(.object([
+            "status": .string("accepted"),
+            "userInputId": .string("ui-race-ok")
+        ])))
+        try await uiOkTask.value
+        let afterUISuccess = await recorder.payloads
+        XCTAssertFalse(afterUISuccess.contains(.permissionExpired("ui-race-ok")))
+
+        await transport.emit(try userInputFrame(rpcID: 54, userInputID: "ui-race-fail"))
+        _ = try await waitForPermission("ui-race-fail", in: recorder)
+        let uiFailTask = Task {
+            try await adapter.respond(to: "ui-race-fail", decision: .deny, in: handle)
+        }
+        try await waitUntil { await transport.pendingHeldRequestCount == 1 }
+        await transport.emit(Self.notification("userInput/settled", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):23"),
+            "userInputId": .string("ui-race-fail"),
+            "outcome": .string("timedOut")
+        ]))
+        try await Task.sleep(for: .milliseconds(30))
+        await transport.releaseHeldRequest(with: .failure(
+            HarnessAdapterError.invalidProviderEvent("user input already settled")
+        ))
+        do {
+            try await uiFailTask.value
+            XCTFail("Expected failed userInput/cancel RPC to throw")
+        } catch HarnessAdapterError.invalidProviderEvent {}
+        try await waitUntil {
+            await recorder.payloads.contains(.permissionExpired("ui-race-fail"))
+        }
+
+        await transport.setHoldMethod(nil)
+        await adapter.close(handle)
+    }
+
+    func testLateOrDuplicateApprovalResolvedDoesNotFlipSessionStatus() async throws {
+        let transport = FakeMuseTransport()
+        let adapter = MuseAdapter(
+            executableURL: URL(filePath: "/tmp/fake-muse"),
+            transport: transport
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: UUID(),
+                workspaceURL: URL(filePath: "/home/me/src/proj"),
+                initialPrompt: nil
+            )
+        )
+        let recorder = MusePayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) {
+                await recorder.append(event.payload)
+            }
+        }
+        defer { collector.cancel() }
+
+        try await adapter.send("Run build", to: handle)
+        await transport.emit(Self.turnStartedFrame())
+        await transport.emit(try approvalFrame(rpcID: 61, approvalID: "apr-dup"))
+        _ = try await waitForPermission("apr-dup", in: recorder)
+        try await adapter.respond(to: "apr-dup", selectedActionID: "allow_session", in: handle)
+        await transport.emit(Self.turnCompletedFrame())
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.ready) }
+
+        let countBeforeLate = await recorder.payloads.count
+        await transport.emit(Self.notification("approval/resolved", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):30"),
+            "approvalId": .string("apr-dup")
+        ]))
+        try await Task.sleep(for: .milliseconds(50))
+        let payloadsAfterLate = await recorder.payloads
+        XCTAssertEqual(payloadsAfterLate.count, countBeforeLate)
+        XCTAssertEqual(payloadsAfterLate.last, .sessionStatusChanged(.ready))
+        XCTAssertFalse(payloadsAfterLate.contains(.permissionExpired("apr-dup")))
+
+        await adapter.close(handle)
+    }
+
+    func testTurnCompletedClearsUnresolvedPermissionsForNextTurn() async throws {
+        let transport = FakeMuseTransport()
+        let adapter = MuseAdapter(
+            executableURL: URL(filePath: "/tmp/fake-muse"),
+            transport: transport
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: UUID(),
+                workspaceURL: URL(filePath: "/home/me/src/proj"),
+                initialPrompt: nil
+            )
+        )
+        let recorder = MusePayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) {
+                await recorder.append(event.payload)
+            }
+        }
+        defer { collector.cancel() }
+
+        try await adapter.send("First turn", to: handle)
+        await transport.emit(Self.turnStartedFrame())
+        await transport.emit(try approvalFrame(rpcID: 71, approvalID: "apr-stale-turn-1"))
+        _ = try await waitForPermission("apr-stale-turn-1", in: recorder)
+        await transport.emit(Self.turnCancelledFrame())
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.ready) }
+
+        try await adapter.send("Second turn", to: handle)
+        await transport.emit(Self.turnStartedFrame())
+        await transport.emit(try approvalFrame(rpcID: 72, approvalID: "apr-turn-2"))
+        _ = try await waitForPermission("apr-turn-2", in: recorder)
+        try await adapter.respond(to: "apr-turn-2", selectedActionID: "allow_session", in: handle)
+        try await waitUntil { await recorder.payloads.last == .sessionStatusChanged(.running) }
+
+        let payloads = await recorder.payloads
+        XCTAssertEqual(payloads.last, .sessionStatusChanged(.running))
+        await adapter.close(handle)
+    }
+
+    private func approvalFrame(rpcID: Int64, approvalID: String) throws -> JSONValue {
+        var frame = try decode(MuseProtocolTests.recordedApprovalRequest).objectValue ?? [:]
+        var params = frame["params"]?.objectValue ?? [:]
+        frame["id"] = .integer(rpcID)
+        params["approvalId"] = .string(approvalID)
+        frame["params"] = .object(params)
+        return .object(frame)
+    }
+
     private func userInputFrame(
         rpcID: Int64,
         userInputID: String,
@@ -1424,9 +1710,17 @@ private actor FakeMuseTransport: MuseTransport {
     var usageReadResult: JSONValue = .object([:])
     var usageReadError: (any Error)?
     private(set) var usageReadCount = 0
+    private var heldMethod: String?
+    private var heldContinuations: [CheckedContinuation<Result<JSONValue, Error>, Never>] = []
 
     func answerUsageRead(with result: JSONValue) { usageReadResult = result }
     func failUsageRead(with error: any Error) { usageReadError = error }
+    func setHoldMethod(_ method: String?) { heldMethod = method }
+    var pendingHeldRequestCount: Int { heldContinuations.count }
+    func releaseHeldRequest(with result: Result<JSONValue, Error>) {
+        guard !heldContinuations.isEmpty else { return }
+        heldContinuations.removeFirst().resume(returning: result)
+    }
 
     init(
         schemaVersion: Int64 = 1,
@@ -1453,6 +1747,12 @@ private actor FakeMuseTransport: MuseTransport {
 
     func request(_ value: JSONValue, id: Int64) async throws -> JSONValue {
         requests.append(value)
+        if let heldMethod, value["method"]?.stringValue == heldMethod {
+            let outcome: Result<JSONValue, Error> = await withCheckedContinuation { continuation in
+                heldContinuations.append(continuation)
+            }
+            return try outcome.get()
+        }
         switch value["method"]?.stringValue {
         case "initialize":
             return .object([
@@ -1568,7 +1868,7 @@ private actor FakeMuseTransport: MuseTransport {
             return .object([
                 "commandId": value["params"]?["commandId"] ?? .null,
                 "status": .string("accepted"),
-                "approvalId": .string(MuseAdapterTests.approvalID),
+                "approvalId": value["params"]?["approvalId"] ?? .string(MuseAdapterTests.approvalID),
                 "terminal": .bool(true)
             ])
         case "userInput/answer", "userInput/cancel":

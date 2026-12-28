@@ -71,6 +71,7 @@
 "ACP session/fork response is missing sessionId" = "ACP session/fork response is missing sessionId";
 "ACP transport cannot restart after being stopped" = "ACP transport cannot restart after being stopped";
 "ACP permission action is not available" = "ACP permission action is not available";
+"ACP permission request has no allow option" = "ACP permission request has no allow option";
 "Claude Code transport ended unexpectedly" = "Claude Code transport ended unexpectedly";
 "Agent Client Protocol" = "Agent Client Protocol";
 "Muse Session Protocol" = "Muse Session Protocol";
@@ -355,6 +356,8 @@
 "Change permissions" = "Change permissions";
 "Turn on full access?" = "Turn on full access?";
 "Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection." = "Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection.";
+"Use custom permissions?" = "Use custom permissions?";
+"Codex will follow the permissions in config.toml, which may allow running commands, using the internet, or editing files without asking." = "Codex will follow the permissions in config.toml, which may allow running commands, using the internet, or editing files without asking.";
 "Confirm" = "Confirm";
 "Run location" = "Run location";
 "Your tasks will appear here." = "Your tasks will appear here.";

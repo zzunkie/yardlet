@@ -171,7 +171,7 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertFalse(slot.hasPendingRequest, "Codex's requests are counted by its conversation model (M3)")
         XCTAssertNil(slot.help)
         XCTAssertEqual(slot.accessibilityHint, L10n.string("Change permissions"))
-        XCTAssertEqual(Array(slot.confirmations.keys), ["dangerFullAccess"])
+        XCTAssertEqual(Set(slot.confirmations.keys), ["dangerFullAccess", "custom"])
         XCTAssertEqual(slot.confirmations["dangerFullAccess"], .init(
             title: L10n.string("Turn on full access?"),
             message: L10n.string("Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection."),
@@ -185,6 +185,9 @@ final class ComposerSessionOptionsProjectionTests: XCTestCase {
         XCTAssertEqual(custom.selector?.choices.map(\.value), ["askForApproval", "dangerFullAccess", "custom"])
         XCTAssertEqual(custom.selector?.choices.last?.name, L10n.string("Custom (config.toml)"))
         XCTAssertEqual(custom.title, L10n.string("Custom"))
+        XCTAssertTrue(custom.isElevated)
+        XCTAssertNotNil(custom.confirmations["custom"])
+        XCTAssertNotNil(slot.confirmations["custom"])
         let readOnly = ComposerSessionOptionsProjection.codexPermission(
             .readOnly, config: CodexPermissionConfig(offersApproveForMe: false))
         XCTAssertEqual(readOnly.selector?.choices.map(\.value), ["readOnly", "askForApproval", "dangerFullAccess"])

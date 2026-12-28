@@ -28,7 +28,10 @@ actor ACPAdapter:
         let allowOptionID: String?
         let denyOptionID: String?
         let optionIDs: Set<String>
+        let cancelActionID: String?
     }
+
+    private static let cancelPermissionActionID = "__yardlet_acp_cancel__"
 
     private struct AssistantStreamState: Sendable {
         var messageID: String?
@@ -429,7 +432,19 @@ actor ACPAdapter:
         in session: HarnessSessionHandle
     ) async throws {
         let (key, context) = try permission(permissionRequestID, in: session)
-        try await answer(key, context, with: decision == .allow ? context.allowOptionID : context.denyOptionID)
+        let optionID: String?
+        switch decision {
+        case .allow:
+            guard let allowOptionID = context.allowOptionID else {
+                throw HarnessAdapterError.invalidProviderEvent(
+                    L10n.string("ACP permission request has no allow option")
+                )
+            }
+            optionID = allowOptionID
+        case .deny:
+            optionID = context.denyOptionID
+        }
+        try await answer(key, context, with: optionID)
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
@@ -439,12 +454,17 @@ actor ACPAdapter:
         in session: HarnessSessionHandle
     ) async throws {
         let (key, context) = try permission(permissionRequestID, in: session)
-        guard context.optionIDs.contains(selectedActionID) else {
+        let optionID: String?
+        if context.optionIDs.contains(selectedActionID) {
+            optionID = selectedActionID
+        } else if context.cancelActionID == selectedActionID {
+            optionID = nil
+        } else {
             throw HarnessAdapterError.invalidProviderEvent(
                 L10n.string("ACP permission action is not available")
             )
         }
-        try await answer(key, context, with: selectedActionID)
+        try await answer(key, context, with: optionID)
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
     }
 
@@ -1031,8 +1051,10 @@ actor ACPAdapter:
         if kind == .antigravityCLI {
             switch antigravityPermissionModeByLocalSessionID[localSessionID] {
             case AntigravityPermissionMode.bypass?:
-                try? await transport.send(ACPProtocol.permissionResponse(id: rpcID, optionID: allow))
-                return
+                if let allow {
+                    try? await transport.send(ACPProtocol.permissionResponse(id: rpcID, optionID: allow))
+                    return
+                }
             case AntigravityPermissionMode.plan?:
                 try? await transport.send(ACPProtocol.permissionResponse(id: rpcID, optionID: deny))
                 return
@@ -1044,6 +1066,13 @@ actor ACPAdapter:
             try? await transport.send(ACPProtocol.permissionResponse(id: rpcID, optionID: allow))
             return
         }
+        let optionIDs = Set(actions.map(\.id))
+        var cancelActionID: String?
+        if actions.isEmpty {
+            let id = Self.cancelPermissionActionID
+            cancelActionID = id
+            actions = [PermissionRequestAction(id: id, text: LocalizedText("Cancel"), decision: .deny, kind: "cancel")]
+        }
         let requestID = "acp-permission-\(rpcID.stringValue ?? String(rpcID.integerValue ?? 0))"
         let key = PermissionKey(sessionID: localSessionID, requestID: requestID)
         answeredPermissions.remove(key)
@@ -1052,7 +1081,8 @@ actor ACPAdapter:
             rpcID: rpcID,
             allowOptionID: allow,
             denyOptionID: deny,
-            optionIDs: Set(options.compactMap { $0["optionId"]?.stringValue })
+            optionIDs: optionIDs,
+            cancelActionID: cancelActionID
         )
         emit(
             .permissionRequested(

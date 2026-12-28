@@ -75,6 +75,329 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
         XCTAssertTrue(activity.detail?.contains("pwd") == true)
     }
 
+    func testCursorFailedToolCallProjectsFailedOutcome() throws {
+        let projector = StructuredHeadlessEventProjector(flavor: .cursor)
+        let failures: [(String, JSONValue)] = [
+            ("shell failure", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-shell-fail"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("exit 1")]),
+                        "result": .object([
+                            "failure": .object([
+                                "exitCode": .integer(1),
+                                "stderr": .string("boom")
+                            ])
+                        ])
+                    ])
+                ])
+            ])),
+            ("read error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-read-err"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "args": .object(["path": .string("missing.txt")]),
+                        "result": .object([
+                            "error": .object(["errorMessage": .string("ENOENT")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("edit rejected", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-edit-rej"),
+                "tool_call": .object([
+                    "editToolCall": .object([
+                        "args": .object(["path": .string("a.swift")]),
+                        "result": .object([
+                            "rejected": .object(["reason": .string("denied")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("read fileNotFound", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-not-found"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "args": .object(["path": .string("missing.txt")]),
+                        "result": .object([
+                            "fileNotFound": .object(["path": .string("missing.txt")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("top-level is_error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "is_error": .bool(true),
+                "call_id": .string("call-is-error"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("false")])
+                    ])
+                ])
+            ])),
+            ("failed subtype", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("failed"),
+                "call_id": .string("call-subtype-failed"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("false")])
+                    ])
+                ])
+            ])),
+            ("uppercase FAILED subtype", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("FAILED"),
+                "call_id": .string("call-subtype-upper"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("false")])
+                    ])
+                ])
+            ])),
+            ("nested success non-zero exitCode", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-exit-1"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("exit 1")]),
+                        "result": .object([
+                            "success": .object(["exitCode": .integer(1), "stderr": .string("boom")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success isError true", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-is-error"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "args": .object(["tool": .string("query")]),
+                        "result": .object([
+                            "success": .object(["isError": .bool(true), "content": .string("denied")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("boolean success false", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-false"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "result": .object(["success": .bool(false)])
+                    ])
+                ])
+            ])),
+            ("boolean success false with error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-false-err"),
+                "tool_call": .object([
+                    "editToolCall": .object([
+                        "result": .object([
+                            "success": .bool(false),
+                            "error": .string("Permission denied")
+                        ])
+                    ])
+                ])
+            ])),
+            ("null success with error object", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-null-err"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "result": .object([
+                            "success": .null,
+                            "error": .object(["errorMessage": .string("ENOENT")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("null success with failure object", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-null-failure"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "result": .object([
+                            "success": .null,
+                            "failure": .object(["exitCode": .integer(1)])
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success error string", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-nested-err"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .object(["error": .string("something")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("boolean success true with sibling error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-true-err"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .bool(true),
+                            "error": .string("something")
+                        ])
+                    ])
+                ])
+            ]))
+        ]
+
+        var builder = TranscriptBuilder()
+        for (name, event) in failures {
+            let projection = projector.project(event, hasAssistantText: false)
+            guard case let .activityCompleted(activity) = projection.payloads.first else {
+                return XCTFail("Expected failed completion for \(name), got \(projection.payloads)")
+            }
+            XCTAssertEqual(activity.outcome, .failed, name)
+            builder.apply(.activityCompleted(activity))
+            XCTAssertEqual(builder.entries.last?.content, .activity(activity, state: .failed), name)
+        }
+
+        let successes: [(String, JSONValue)] = [
+            ("shell success", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-shell-ok"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("echo ok")]),
+                        "result": .object([
+                            "success": .object(["exitCode": .integer(0), "stdout": .string("ok")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("empty and false error fields", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-non-error-fields"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "error": .bool(false),
+                        "isError": .bool(false),
+                        "args": .object(["path": .string("error.log")]),
+                        "result": .object([
+                            "error": .string(""),
+                            "failure": .null,
+                            "rejected": .array([]),
+                            "exitCode": .integer(0)
+                        ])
+                    ])
+                ])
+            ])),
+            ("numeric failed count zero", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-failed-zero"),
+                "tool_call": .object([
+                    "testToolCall": .object([
+                        "result": .object([
+                            "passed": .integer(10),
+                            "failed": .integer(0)
+                        ])
+                    ])
+                ])
+            ])),
+            ("success with sibling timeout metadata and error words in stdout", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-timeout-meta"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("grep error failed log.txt")]),
+                        "result": .object([
+                            "success": .object([
+                                "exitCode": .integer(0),
+                                "stdout": .string("error: failed match")
+                            ]),
+                            "timeout": .integer(30_000)
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success empty error string", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-empty-err"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .object(["error": .string("")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success false error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-false-error-flag"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .object(["error": .bool(false)])
+                        ])
+                    ])
+                ])
+            ])),
+            ("empty success object", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-empty-obj"),
+                "tool_call": .object([
+                    "editToolCall": .object([
+                        "result": .object(["success": .object([:])])
+                    ])
+                ])
+            ])),
+            ("boolean success true with sibling timeout metadata", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-true-timeout"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "result": .object([
+                            "success": .bool(true),
+                            "timeout": .integer(30_000)
+                        ])
+                    ])
+                ])
+            ]))
+        ]
+        for (name, event) in successes {
+            let projected = projector.project(event, hasAssistantText: false)
+            guard case let .activityCompleted(okActivity) = projected.payloads.first else {
+                return XCTFail("Expected completed tool call for \(name)")
+            }
+            XCTAssertNil(okActivity.outcome, name)
+            builder.apply(.activityCompleted(okActivity))
+            XCTAssertEqual(builder.entries.last?.content, .activity(okActivity, state: .completed), name)
+        }
+    }
+
     func testCursorProjectsThinkingEventsBlocksAndResultUsage() throws {
         let projector = StructuredHeadlessEventProjector(flavor: .cursor)
 
