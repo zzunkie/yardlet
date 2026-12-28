@@ -16,6 +16,7 @@ final class WindowsHeldTitleBar {
     private var loops = 0
     private var began: ULONGLONG = 0
     var isHeld: Bool { loops > 0 }
+    var onMove: (@MainActor () -> Void)?
     var onTaskbarChange: (@MainActor () -> Void)? {
         didSet { if onTaskbarChange != nil { WindowsCloseToTray.hearOfTaskbar(window) } }
     }
@@ -38,8 +39,9 @@ final class WindowsHeldTitleBar {
         self.original = original
     }
 
-    fileprivate func before(_ message: UINT, _ wParam: WPARAM) -> Bool {
+    fileprivate func before(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> Bool {
         switch message {
+        case UINT(WM_WINDOWPOSCHANGED): tellOfMove(UnsafePointer<WINDOWPOS>(bitPattern: Int(lParam))?.pointee.flags)
         case UINT(WM_TIMER) where wParam == WPARAM(Self.timer):
             XamlApplication.runMainQueue()
             return true
@@ -54,6 +56,11 @@ final class WindowsHeldTitleBar {
         default: tellOfTaskbar(message)
         }
         return false
+    }
+
+    private func tellOfMove(_ flags: UINT?) {
+        let stays = UINT(SWP_NOMOVE) | UINT(SWP_NOSIZE)
+        if let flags, flags & stays != stays { onMove?() }
     }
 
     private func tellOfTaskbar(_ message: UINT) {
@@ -86,7 +93,7 @@ private func heldTitleBarProcedure(_ window: HWND?, _ message: UINT, _ wParam: W
     let handle = UInt(bitPattern: window)
     let (isDone, original): (Bool, LONG_PTR) = MainActor.assumeIsolated {
         guard let held = WindowsHeldTitleBar.all[handle] else { return (false, 0) }
-        return (held.before(message, wParam), held.original)
+        return (held.before(message, wParam, lParam), held.original)
     }
     if isDone { return 0 }
     guard original != 0 else { return DefWindowProcW(window, message, wParam, lParam) }

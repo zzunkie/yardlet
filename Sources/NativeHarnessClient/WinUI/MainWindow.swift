@@ -1705,6 +1705,7 @@ final class MainWindow {
     func end() {
         guard !isEnded else { return }
         isEnded = true
+        placement.end()
         drag.close()
         tabsGeneration += 1
         WindowsSight.shared.forget(windowHandle)

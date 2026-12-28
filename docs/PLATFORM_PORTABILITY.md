@@ -199,7 +199,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   refused, logs the refusal once with its error to the QA event log, and tries the same padding again on the next
   layout pass, never from inside its own call. Layout passes after the window closed do nothing, and a passthrough
   region whose pixels would not fit in 32 bits is left out. The
-  window opens where it was closed, maximized if it was, fitted onto the work area of the monitor nearest that place so
+  window opens where it was closed, or where it last stood for a second when the app ended by itself, maximized if it
+  was, fitted onto the work area of the monitor nearest that place so
   that a monitor unplugged since leaves it on screen, and it keeps at least the Mac's 760 by 520 at the monitor's scale
   (`WinUI/WindowPlacement.swift`, `DesktopWindowPlacement`, saved in Yardlet's preferences). A host's window keeps the
   size its last one had and lets Windows place it. Its

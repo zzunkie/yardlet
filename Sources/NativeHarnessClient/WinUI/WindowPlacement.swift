@@ -28,6 +28,7 @@ final class WindowPlacement {
     static let minimumHeight: Double = 520
     static let standardWidth: Double = 1000
     static let standardHeight: Double = 680
+    private static let settlingTime = Duration.seconds(1)
 
     private let window: Window
     var key: String
@@ -36,6 +37,9 @@ final class WindowPlacement {
     private let presenter: OverlappedPresenter?
     private var opensMaximized = false
     private var followsScale = false
+    private var followsMoves = false
+    private var movedAt = ContinuousClock.now
+    private var settling: Task<Void, Never>?
 
     init(window: Window, key: String, keepsPosition: Bool) {
         self.window = window
@@ -82,6 +86,7 @@ final class WindowPlacement {
     func finishOpening() {
         applyMinimum()
         followScale()
+        followMoves()
         guard opensMaximized, !QABackground.isOn else { return }
         try? presenter?.maximize()
     }
@@ -109,6 +114,36 @@ final class WindowPlacement {
         guard !followsScale, let content = window.content as? FrameworkElement else { return }
         followsScale = true
         Self.followScale(of: content) { [weak self] in self?.applyMinimum() }
+    }
+
+    private func followMoves() {
+        guard !followsMoves, let frame = WindowsHeldTitleBar.follow(window.appWindow.id.value) else { return }
+        followsMoves = true
+        frame.onMove = { [weak self] in self?.saveOnceSettled() }
+    }
+
+    private func saveOnceSettled() {
+        movedAt = .now
+        guard followsMoves, settling == nil else { return }
+        settling = Task { [weak self] in
+            while let left = self?.untilSettled {
+                try? await Task.sleep(for: left)
+                guard !Task.isCancelled else { return }
+            }
+            self?.settling = nil
+            self?.save()
+        }
+    }
+
+    private var untilSettled: Duration? {
+        let left = movedAt + Self.settlingTime - .now
+        return left > .zero ? left : nil
+    }
+
+    func end() {
+        followsMoves = false
+        settling?.cancel()
+        settling = nil
     }
 
     private static func followScale(of content: FrameworkElement, _ apply: @escaping () -> Void) {
@@ -140,7 +175,10 @@ final class WindowPlacement {
                          width: Int(normal.right - normal.left), height: Int(normal.bottom - normal.top)),
             isMaximized: isMaximized, countsPixels: true
         )
-        (keepsPosition ? place : place.inPoints(scale: scale)).save(key)
+        let kept = keepsPosition ? place : place.inPoints(scale: scale)
+        guard kept != DesktopWindowPlacement.saved(key) else { return }
+        kept.save(key)
+        QAEventLog.shared.write("window placement kept: \(place.frame.width)x\(place.frame.height)")
     }
 
     private static func monitor(near frame: DesktopWindowPlacement.Frame) -> HMONITOR? {

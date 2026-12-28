@@ -245,6 +245,7 @@ final class RemoteHostWindow {
             WindowDialogs.end(in: windowHandle, over: root.xamlRoot)
         }
         placement.save()
+        placement.end()
         chrome?.returnTitleBar()
     }
 
