@@ -230,41 +230,60 @@ enum ClaudePullRequestLinkScanner {
 }
 
 struct PullRequestReviewTurn: Equatable, Sendable {
+    struct Request: Equatable, Sendable {
+        let reviewer: String
+        let askedAt: Date
+        let isAnswered: Bool
+
+        func isBy(_ login: String) -> Bool { PullRequestReviewTurn.key(login) == PullRequestReviewTurn.key(reviewer) }
+    }
+
     static let fields = "author,reviews,latestReviews,comments"
 
-    let requesters: [String]
-    let answered: [String]
+    let requests: [Request]
 
-    var isReviewers: Bool { !requesters.isEmpty && answered.count == requesters.count }
+    var isReviewers: Bool { !requests.isEmpty && requests.allSatisfy(\.isAnswered) }
+
+    static func key(_ login: String) -> String {
+        let name = login.lowercased()
+        return name.hasPrefix("app/") ? String(name.dropFirst(4)) : name
+    }
 
     init(_ object: [String: Any]) {
+        guard (object["state"] as? String)?.uppercased() == "OPEN" else {
+            requests = []
+            return
+        }
         func login(_ entry: [String: Any]) -> String? {
             ((entry["author"] as? [String: Any])?["login"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         }
-        let isOpen = (object["state"] as? String)?.uppercased() == "OPEN"
-        let owner = login(object)
-        var heard: [String: String] = [:]
-        var opinions: [String: (state: String, date: String)] = [:]
+        let owner = login(object).map(Self.key)
+        var heard: [String: Date] = [:]
+        var opinions: [String: (reviewer: String, state: String, date: Date)] = [:]
         var order: [String] = []
-        func hear(_ name: String, at date: String) { heard[name] = max(heard[name] ?? "", date) }
-        for review in isOpen ? object["reviews"] as? [[String: Any]] ?? [] : [] {
-            guard let name = login(review), let date = review["submittedAt"] as? String else { continue }
-            hear(name, at: date)
-            guard name != owner, let state = (review["state"] as? String)?.uppercased(),
-                  ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].contains(state),
-                  date >= opinions[name]?.date ?? "" else { continue }
-            if opinions[name] == nil { order.append(name) }
-            opinions[name] = (state, date)
+        func hear(_ key: String, at date: Date) { heard[key] = max(heard[key] ?? date, date) }
+        for review in object["reviews"] as? [[String: Any]] ?? [] {
+            guard let name = login(review), let state = (review["state"] as? String)?.uppercased(), state != "PENDING",
+                  let date = GitHubPullRequestDetailParser.date(review["submittedAt"]) else { continue }
+            let key = Self.key(name)
+            hear(key, at: date)
+            guard key != owner, ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].contains(state),
+                  date >= opinions[key]?.date ?? date else { continue }
+            if opinions[key] == nil { order.append(key) }
+            opinions[key] = (name, state, date)
         }
         for comment in object["comments"] as? [[String: Any]] ?? [] {
-            guard let name = login(comment), let date = comment["createdAt"] as? String else { continue }
-            hear(name, at: date)
+            guard let name = login(comment),
+                  let date = GitHubPullRequestDetailParser.date(comment["createdAt"]) else { continue }
+            hear(Self.key(name), at: date)
         }
-        let listed = (object["latestReviews"] as? [[String: Any]]).map { Set($0.compactMap(login)) }
-        let replied = owner.flatMap { heard[$0] } ?? ""
-        requesters = order.filter { opinions[$0]?.state == "CHANGES_REQUESTED" }
-        answered = requesters.filter { name in
-            listed?.contains(name) == false || replied > heard[name] ?? ""
+        let listed = (object["latestReviews"] as? [[String: Any]]).map { Set($0.compactMap(login).map(Self.key)) }
+        let replied = owner.flatMap { heard[$0] }
+        requests = order.compactMap { key in
+            guard let opinion = opinions[key], opinion.state == "CHANGES_REQUESTED" else { return nil }
+            let hasReply = replied.map { $0 > heard[key] ?? opinion.date } ?? false
+            return Request(reviewer: opinion.reviewer, askedAt: opinion.date,
+                           isAnswered: hasReply || listed?.contains(key) == false)
         }
     }
 }

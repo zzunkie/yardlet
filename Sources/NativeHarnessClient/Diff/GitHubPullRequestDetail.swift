@@ -182,9 +182,12 @@ enum GitHubPullRequestDetailParser {
             return PullRequestDetail.Review(author: author, decision: decision,
                                             submittedAt: date(review["submittedAt"]))
         }
-        let answered = PullRequestReviewTurn(object).answered
-        let reviews = latest.filter { !answered.contains($0.author) }
-            + answered.map { PullRequestDetail.Review(author: $0, decision: .awaitingReview, submittedAt: nil) }
+        let requests = PullRequestReviewTurn(object).requests
+        let reviews = latest.filter { review in !requests.contains { $0.isBy(review.author) } }
+            + requests.map {
+                PullRequestDetail.Review(author: $0.reviewer, decision: $0.isAnswered ? .awaitingReview : .changesRequested,
+                                         submittedAt: $0.askedAt)
+            }
         let autoMerge = ((object["autoMergeRequest"] as? [String: Any])?["mergeMethod"] as? String)
             .flatMap { PullRequestDetail.MergeMethod(rawValue: $0.uppercased()) }
             ?? ((object["autoMergeRequest"] as? [String: Any]) != nil ? .squash : nil)
@@ -256,9 +259,10 @@ enum GitHubPullRequestDetailParser {
         return text
     }
 
-    private static func date(_ value: Any?) -> Date? {
-        guard let text = value as? String, !text.hasPrefix("0001-") else { return nil }
-        return ISO8601DateFormatter().date(from: text)
+    static func date(_ value: Any?) -> Date? {
+        guard let text = value as? String, !text.isEmpty, !text.hasPrefix("0001-") else { return nil }
+        return (try? Date.ISO8601FormatStyle().parse(text))
+            ?? (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
     }
 }
 

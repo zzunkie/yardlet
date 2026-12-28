@@ -213,13 +213,13 @@ final class TaskPullRequestTests: XCTestCase {
             entries.map { ["author": ["login": $0.login], "state": $0.state, "submittedAt": "2026-12-\($0.day)T10:00:00Z"] }
         }
         func read(_ given: [Entry], latest: [String]? = nil, comments: [(String, Int)] = [],
-                  state: String = "OPEN") throws -> PullRequestDetail {
+                  state: String = "OPEN", author: String = "me") throws -> PullRequestDetail {
             var last: [String: Entry] = [:]
             for entry in given { last[entry.login] = entry }
             let shown = (latest ?? last.keys.sorted()).compactMap { last[$0] }
             let object: [String: Any] = [
                 "number": 77, "url": "https://github.com/o/r/pull/77", "title": "A change", "state": state,
-                "reviewDecision": "CHANGES_REQUESTED", "author": ["login": "me"],
+                "reviewDecision": "CHANGES_REQUESTED", "author": ["login": author],
                 "reviews": reviews(given), "latestReviews": reviews(shown),
                 "comments": comments.map { ["author": ["login": $0.0], "createdAt": "2026-12-\($0.1)T10:00:00Z"] }
             ]
@@ -251,6 +251,27 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(decisions(one), ["ann awaitingReview", "ben changesRequested"])
         XCTAssertEqual(try read(two, comments: [("me", 14)]).review, .awaitingReview)
         XCTAssertEqual(decisions(try read([asked, ("ann", "APPROVED", 13)], comments: [("me", 14)])), ["ann approved"])
+
+        let back = try read([asked, ("ann", "COMMENTED", 13)], comments: [("me", 12)])
+        XCTAssertEqual(back.review, .changesRequested)
+        XCTAssertEqual(decisions(back), ["ann changesRequested"], "their last review is a comment, the request stands")
+
+        let bot = try read([asked], comments: [("dependabot", 12)], author: "app/dependabot")
+        XCTAssertEqual(decisions(bot), ["ann awaitingReview"], "gh names a bot author app/<bot>")
+        let cased = try read([asked, ("Ann", "COMMENTED", 11)], comments: [("Me", 12)])
+        XCTAssertEqual(decisions(cased), ["ann awaitingReview"], "one line per person")
+        XCTAssertEqual(try read([asked, ("me", "PENDING", 12)]).review, .changesRequested, "a draft nobody has seen")
+        for (first, second) in [("2026-12-11T10:00:00Z", "2026-12-11T10:00:00.500Z"),
+                                ("2026-12-11T10:00:00+02:00", "2026-12-11T09:00:00Z")] {
+            let object: [String: Any] = [
+                "number": 77, "url": "https://github.com/o/r/pull/77", "state": "OPEN", "author": ["login": "me"],
+                "reviewDecision": "CHANGES_REQUESTED",
+                "reviews": [["author": ["login": "ann"], "state": "CHANGES_REQUESTED", "submittedAt": first]],
+                "comments": [["author": ["login": "me"], "createdAt": second]]
+            ]
+            XCTAssertTrue(PullRequestReviewTurn(object).isReviewers, "\(second) is after \(first)")
+        }
+
         for state in ["MERGED", "CLOSED"] {
             let settled = try read([asked, ("ben", "APPROVED", 13)], comments: [("me", 12)], state: state)
             XCTAssertEqual(decisions(settled), ["ben approved"], "nobody is waited for once it is \(state)")
