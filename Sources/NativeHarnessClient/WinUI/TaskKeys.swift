@@ -209,10 +209,14 @@ final class TaskKeys {
         }
     }
 
+    private var takesTaskPress: Bool {
+        sidebar.rowPlace.takesPress && NewPlace(appeared: splits?.shownTaskRemovedAt).takesPress
+    }
+
     private func taskAction(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {
         if command == .markUnread || command == .rename, !source.managesTasks { return nil }
         return { [weak self] in
-            guard let self else { return }
+            guard let self, command == .nextTaskNeedingAttention || self.takesTaskPress else { return }
             if command != .nextTaskNeedingAttention, let place = self.sidebar.keyboardPlace(of: focused) {
                 if case let .row(item) = place { self.perform(command, on: item) }
                 return

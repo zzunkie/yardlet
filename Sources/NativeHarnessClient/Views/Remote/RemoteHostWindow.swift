@@ -348,12 +348,7 @@ struct RemoteHostView: View {
     }
 
     private var listedSidebar: RemoteSidebarMirror {
-        var mirror = model.sidebar
-        mirror.groups = mirror.groups.map {
-            WorkspaceGroup(workspaceURL: $0.workspaceURL, sessions: sidebarOrderHold.listing($0.sessions), project: $0.project)
-        }
-        mirror.chats = sidebarOrderHold.listing(mirror.chats)
-        return mirror
+        sidebarOrderHold.listing(model.sidebar)
     }
 
     private func holdSidebarOrder() {

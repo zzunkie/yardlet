@@ -978,7 +978,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   words and queue. New task shows Start on with This PC and each paired host (`MultiHostSidebarProjection.newTaskHosts`),
   a host that cannot take a task shown off with the reason; choosing a host, or a host heading's New task, opens that
   host's New task in place. A host's window no longer closes its connection when it closes, since the sidebar follows
-  every paired host. Removing a host from its window, from the sidebar, or from Settings, or its pairing ending,
+  every paired host. While the pointer is over the list, a host's tasks and projects keep their places as this PC's do.
+  A task command such as Archive that comes within a double click's time after its task left the list or the window is
+  not given to the task that took its place. Removing a host from its window, from the sidebar, or from Settings, or its pairing ending,
   closes its window and clears what the main window held for it.
 - **Keyboard shortcuts.** The keys of the window, the message box, the terminal, the browser panel, the image viewer, mail,
   the find bars and the command palette come from one table (`WindowsShortcut` in

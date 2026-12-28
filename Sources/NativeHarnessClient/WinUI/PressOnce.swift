@@ -15,6 +15,8 @@ struct SecondPress {
 struct NewPlace {
     private var appeared: ContinuousClock.Instant?
 
+    init(appeared: ContinuousClock.Instant? = nil) { self.appeared = appeared }
+
     mutating func appear(at time: ContinuousClock.Instant = .now) { appeared = time }
 
     mutating func wasUsed() { appeared = nil }

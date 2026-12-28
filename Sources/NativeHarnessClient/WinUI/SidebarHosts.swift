@@ -101,7 +101,7 @@ final class SidebarHostHeader {
     private(set) var drawn: State?
     private var isHovering = false
     private let row = Grid()
-    private let header = Button()
+    let header = Button()
     private let mark = Border()
     private let name = SidebarStyle.label("", semibold: true)
     private let dot = Border()
@@ -112,7 +112,7 @@ final class SidebarHostHeader {
     private let newTask = Button()
     private let options = Button()
     private let menu = MenuFlyout()
-    private let offline = Button()
+    let offline = Button()
 
     init() {
         let words = Grid()
