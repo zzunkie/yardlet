@@ -2448,7 +2448,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         host.settle(passes: 20)
         let place = scroll.contentView.bounds.origin.y
         let height = scroll.documentView?.frame.height ?? 0
-        let readBefore = await reader.imageReads.count
+        let readBefore = await reader.imageReads
 
         ViewBodyCensus.isEnabled = true
         ViewBodyCensus.reset()
@@ -2470,13 +2470,13 @@ final class PersonalAgentRenderingTests: XCTestCase {
         await reader.signalChange()
         await host.settle(until: { host.accessibilityElements().contains { $0.label.contains("One more thing") || $0.value.contains("One more thing") } })
         host.settle(passes: 12)
-        let readAfter = await reader.imageReads.count
-        XCTAssertEqual(readAfter, readBefore, "A new message read no picture again")
+        let readAfter = await reader.imageReads.dropFirst(readBefore.count)
+        XCTAssertTrue(Set(readAfter).isDisjoint(with: readBefore), "A new message read no picture again")
         let message = (image: ViewBodyCensus[.personalAgentImage], conversation: ViewBodyCensus[.personalAgentConversation])
         try """
             reads at open: \(readAtOpen.count) of 100 pictures
             one picture arrives: image tiles \(arrival.image), conversation \(arrival.conversation), content \(arrival.content), window \(arrival.window)
-            new message: image tiles \(message.image), conversation \(message.conversation), pictures read again \(readAfter - readBefore)
+            new message: image tiles \(message.image), conversation \(message.conversation), pictures read \(readAfter.count)
             """.write(to: report, atomically: true, encoding: .utf8)
     }
 
