@@ -1,0 +1,72 @@
+import SwiftUI
+
+struct DesignPlate: ViewModifier {
+    var radius: CGFloat = ParityRadius.row
+    var isLifted = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let isDark = colorScheme == .dark, isStrong = contrast == .increased
+        content.background {
+            shape.fill(isLifted ? ParityTheme.lifted : ParityTheme.raised)
+                .shadow(color: .black.opacity(isDark ? 0 : 0.1), radius: 2.5, y: 1)
+                .overlay {
+                    shape.strokeBorder(isDark ? ParityTheme.separator : .black.opacity(isStrong ? 0.4 : 0.045),
+                                       lineWidth: isStrong ? 1 : 0.5)
+                }
+        }
+    }
+}
+
+extension View {
+    func designPlate(_ radius: CGFloat = ParityRadius.row, isLifted: Bool = false) -> some View {
+        modifier(DesignPlate(radius: radius, isLifted: isLifted))
+    }
+
+    func designFocusRing<S: InsettableShape>(in shape: S) -> some View {
+        modifier(DesignFocusRing(shape: shape))
+    }
+}
+
+private struct DesignFocusRing<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @FocusState private var isFocused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.focusEffectDisabled().focused($isFocused).overlay {
+            if isFocused {
+                shape.inset(by: -3).strokeBorder(ParityTheme.text.opacity(contrast == .increased ? 0.9 : 0.6), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+struct DesignCard<Content: View>: View {
+    var padding: CGFloat = ParitySpace.s16
+    @ViewBuilder let content: Content
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous)
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ParityTheme.card, in: shape)
+            .overlay { if contrast == .increased { shape.strokeBorder(ParityTheme.separator, lineWidth: 1) } }
+    }
+}
+
+struct DesignRule: View {
+    var isVertical = false
+
+    var body: some View {
+        ParityTheme.separator
+            .frame(width: isVertical ? 1 : nil, height: isVertical ? nil : 1)
+            .accessibilityHidden(true)
+    }
+}
