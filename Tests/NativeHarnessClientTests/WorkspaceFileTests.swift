@@ -514,6 +514,31 @@ final class WorkspaceFileTests: XCTestCase {
     }
 
     @MainActor
+    func testUnsavedEditsStayReachableAfterTheirFileIsDeleted() async throws {
+        let root = try workspace()
+        let file = try write("notes.txt", text: "source", in: root)
+        let state = WorkspaceFilesState()
+        state.open(file, in: root)
+        try await waitUntil { !state.isLoading }
+        state.edit("edited")
+        try FileManager.default.removeItem(at: file)
+        let restored = WorkspaceFilesState(preferences: state.preferences)
+        restored.restore(in: root)
+        try await waitUntil { !restored.isLoading }
+        XCTAssertNil(restored.fileError)
+        XCTAssertEqual(restored.document?.text, "edited")
+        XCTAssertNotNil(restored.saveError)
+        await restored.save(in: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        XCTAssertEqual(restored.document?.text, "edited")
+        XCTAssertTrue(restored.isDirty)
+        _ = try write("notes.txt", text: "newer", in: root)
+        await restored.save(in: root)
+        XCTAssertEqual(restored.saveError, WorkspaceFileError.changedOnDisk.localizedDescription)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "newer")
+    }
+
+    @MainActor
     func testSearchAndRecoveryAfterFileDisappears() async throws {
         let root = try workspace()
         let file = try write("Sources/한글.swift", text: "source", in: root)

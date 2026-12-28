@@ -23,6 +23,7 @@ final class ConnectorSettings {
     private var tiles: ConnectorSetupTiles?
     private let hostNote = SettingsGroup.text("")
     private let warning = Border()
+    private let late = ConnectorSetupParts.problem()
     private let empty = Border()
     private let list = StackPanel()
     private let claudeSwitch = SettingsGroup.toggle(named: YardletSetting.claudeAIConnectors.title)
@@ -122,17 +123,19 @@ final class ConnectorSettings {
     private func follow() {
         generation += 1
         let current = generation
-        let (state, offered, services) = withObservationTracking {
+        let (state, offered, services, lateWords) = withObservationTracking {
             (Drawn(rows: ordered().map(row), cannotRead: center.cannotReadSavedSettings,
                    entries: entries, host: host.map(Self.state)),
              imports == nil ? [] : ConnectorImportList.offered(in: center),
-             tiles == nil ? [] : ConnectorSetupTile.all(in: center))
+             tiles == nil ? [] : ConnectorSetupTile.all(in: center),
+             host == nil ? ConnectorLateWords.shared.words : nil)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
+        ConnectorSetupParts.show(lateWords, in: late)
         imports?.show(offered)
         tiles?.show(services)
         guard state != drawn else { return }
@@ -246,7 +249,7 @@ final class ConnectorSettings {
                                                              control: claudeSwitch).row)
         claude.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         if let externalAgents { places[WindowsSettingsSearch.externalAgents] = externalAgents.view }
-        let parts: [UIElement?] = [intro, host == nil ? nil : hostNote, warning, header, empty, list, imports?.view, tiles?.view,
+        let parts: [UIElement?] = [intro, host == nil ? nil : hostNote, warning, header, late, empty, list, imports?.view, tiles?.view,
                                    claude.view, externalAgents?.view]
         for part in parts.compactMap({ $0 }) { view.children.append(part) }
     }

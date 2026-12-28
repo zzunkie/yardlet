@@ -94,6 +94,8 @@ final class ConnectorProgramPage: ConnectorServicePage {
         return field.view
     }
 
+    func leave() { work.leave() }
+
     private func update() {
         command.text = draft.commandLine(values)
         if let runs { ConnectorSetupParts.enable(runs, draft.isReady(values) && !work.isBusy) }
@@ -104,10 +106,10 @@ final class ConnectorProgramPage: ConnectorServicePage {
         guard draft.isReady(values) else { return }
         let (program, spec) = draft.plan(values)
         QAEventLog.shared.write("connector program: \(program.runtime.rawValue)")
-        work.run { [weak self] in
+        work.run(for: draft.name) { [weak self] in
             guard let self else { return }
             _ = try await self.center.addProgram(name: self.draft.name, program: program, spec: spec)
-            self.onAdded()
+            if !self.work.isLeft { self.onAdded() }
         }
     }
 }

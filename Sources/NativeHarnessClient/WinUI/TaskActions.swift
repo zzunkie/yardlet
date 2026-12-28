@@ -12,6 +12,7 @@ final class TaskActions {
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
     private var editedFolders: ProjectFolderList?
+    private var editedInstructions: ProjectInstructions?
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
@@ -720,7 +721,9 @@ final class TaskActions {
         let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
         content.width = ContentDialog.width(ProjectFolderList.width, over: host()?.xamlRoot)
         if let instructions = model.yardletInstructions {
-            content.children.append(ProjectInstructions.section(instructions, for: id))
+            let section = ProjectInstructions(instructions, for: id)
+            editedInstructions = section
+            content.children.append(section.view)
         }
         folders.onChange = { [weak self] change in
             switch change {

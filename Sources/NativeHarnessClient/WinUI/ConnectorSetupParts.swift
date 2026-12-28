@@ -341,14 +341,17 @@ final class ConnectorWork {
     let ring = ConnectorSetupParts.ring()
     var onChange: @MainActor () -> Void = {}
     private(set) var isBusy = false
+    private(set) var isLeft = false
+    private let late: ConnectorLateWords
     private var task: Task<Void, Never>?
 
-    init() {
+    init(late: ConnectorLateWords = .shared) {
+        self.late = late
         ConnectorSetupParts.show(ring, when: false)
         problem.verticalAlignment = .center
     }
 
-    func run(_ action: @escaping @MainActor () async throws -> Void) {
+    func run(for name: String? = nil, _ action: @escaping @MainActor () async throws -> Void) {
         guard !isBusy else { return }
         isBusy = true
         show(nil)
@@ -359,6 +362,7 @@ final class ConnectorWork {
             } catch is CancellationError {
             } catch {
                 show(error.localizedDescription)
+                if isLeft, let name { late.tell(name, error.localizedDescription) }
             }
             isBusy = false
             task = nil
@@ -372,6 +376,8 @@ final class ConnectorWork {
     func cancel() {
         task?.cancel()
     }
+
+    func leave() { isLeft = true }
 
     func show(_ words: String?) {
         ConnectorSetupParts.show(words, in: problem)

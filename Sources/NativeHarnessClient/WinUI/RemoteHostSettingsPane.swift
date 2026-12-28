@@ -291,7 +291,7 @@ final class RemoteHostSettingsPane {
             isEnabled: model.hostSettingValue(.yardletInstructions) == YardletSetting.on, text: state?.text ?? "",
             evaluates: model.hostSettingValue(.dailyEvaluation) == YardletSetting.on,
             lastRunAt: state?.lastEvaluationAt.map(RemoteHostSettingsProjection.date),
-            isEditable: model.hostSettings?.writable == true)
+            isEditable: model.hostSettings?.writable == true, note: model.awayInstructionsNote)
     }
 
     private var updates: CLIUpdateSettings.Source {

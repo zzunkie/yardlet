@@ -1,17 +1,25 @@
 import Foundation
+import Observation
 import UWP
 import WinUI
 
 @MainActor
-enum ProjectInstructions {
-    static func section(_ store: YardletInstructionsStore, for project: Foundation.UUID) -> UIElement {
+final class ProjectInstructions {
+    let view = StackPanel()
+    private let store: YardletInstructionsStore
+    private let project: Foundation.UUID
+    private let editor = TextBox()
+    private let frame = Border()
+    private let off: CheckBox
+    private var heard = ""
+
+    init(_ store: YardletInstructionsStore, for project: Foundation.UUID) {
+        self.store = store
+        self.project = project
         let title = SettingsGroup.text(L10n.string("Yardlet Instructions"))
         title.verticalAlignment = .center
-        let editor = TextBox(), frame = Border()
-        let isOff = store.isDisabled(forProject: project)
-        let off = ConnectorSetupParts.check(L10n.string("Turn off in this project"), isOn: isOff) { isOff in
+        off = ConnectorSetupParts.check(L10n.string("Turn off in this project"), isOn: store.isDisabled(forProject: project)) { isOff in
             store.setDisabled(isOff, forProject: project)
-            frame.opacity = opacity(store, project)
             QAEventLog.shared.write("project instructions: \(isOff ? "off" : "on")")
         }
         let head = Grid()
@@ -26,29 +34,40 @@ enum ProjectInstructions {
         HeldKeys.repeats(in: editor)
         editor.textWrapping = .wrap
         editor.fontSize = 12
-        editor.text = store.projectText(for: project)
         frame.height = 110
         frame.padding = Thickness(left: 8, top: 6, right: 8, bottom: 6)
         frame.background = WindowsTheme.subtleFill.brush
         frame.cornerRadius = ConversationStyle.corners(8)
-        frame.opacity = opacity(store, project)
         frame.child = editor
         try? AutomationProperties.setName(editor, L10n.string("Project Yardlet instructions"))
-        editor.textChanged.addHandler { sender, _ in
-            guard let words = (sender as? TextBox)?.text else { return }
-            store.setProjectText(YardletInstructionsSettings.normalizedNewlines(words), for: project)
-        }
+        editor.textChanged.addHandler { [weak self] _, _ in self?.typed() }
 
-        let section = StackPanel()
-        section.spacing = 6
-        section.children.append(head)
-        section.children.append(frame)
-        section.children.append(SettingsGroup.text(L10n.string(
+        view.spacing = 6
+        view.children.append(head)
+        view.children.append(frame)
+        view.children.append(SettingsGroup.text(L10n.string(
             "Added after the global Yardlet instructions in this project's tasks. Turned off here, its tasks receive neither.")))
-        return section
+        follow()
     }
 
-    private static func opacity(_ store: YardletInstructionsStore, _ project: Foundation.UUID) -> Double {
-        store.isEnabled && !store.isDisabled(forProject: project) ? 1 : 0.6
+    private func typed() {
+        let words = YardletInstructionsSettings.normalizedNewlines(editor.text)
+        guard heard != words else { return }
+        heard = words
+        store.setProjectText(words, for: project)
+    }
+
+    private func follow() {
+        let (words, isOff, isEnabled) = withObservationTracking {
+            (store.projectText(for: project), store.isDisabled(forProject: project), store.isEnabled)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        frame.opacity = isEnabled && !isOff ? 1 : 0.6
+        if (off.isChecked == true) != isOff { off.isChecked = isOff }
+        if YardletInstructionsSettings.replaces(YardletInstructionsSettings.normalizedNewlines(editor.text), heard: heard, with: words) {
+            editor.text = words
+            heard = YardletInstructionsSettings.normalizedNewlines(editor.text)
+        }
     }
 }

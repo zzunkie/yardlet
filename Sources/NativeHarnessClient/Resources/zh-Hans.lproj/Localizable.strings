@@ -1110,6 +1110,7 @@
 "No files found" = "未找到文件";
 "File is too large to preview" = "文件过大，无法预览";
 "This file doesn't exist." = "此文件不存在。";
+"Your unsaved edits are kept." = "未保存的编辑内容仍然保留。";
 "The operation couldn't be completed (%@ %lld)." = "操作未能完成（%@ %lld）。";
 "Windows can't read or change “%@” now." = "现在无法读取或更改“%@”。";
 "Windows can't use the name “%@”." = "Windows 无法使用名称“%@”。";
@@ -2224,6 +2225,7 @@
 "Allow and save this rule?" = "是否允许并保存此规则？";
 "Answer this on %@." = "请在 %@ 上回答此问题。";
 "Can't reach %@ right now." = "目前无法连接 %@。";
+"%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that." = "目前未连接 %@。此处填写的内容会在重新连接后保存到那台电脑，但如果在此之前退出 Yardlet，内容将丢失。";
 "Can't reach %@. Check that it's awake and that remote connections are on." = "无法连接 %@。请检查它是否处于唤醒状态，以及是否已开启远程连接。";
 "Can't reach %@. It may be off or asleep." = "无法连接 %@。它可能已关机或处于睡眠状态。";
 "Choose a project" = "选择项目";
@@ -3473,6 +3475,7 @@
 "Waiting for you in the browser" = "正在浏览器中等待你的操作";
 "%@ asks for a passkey" = "%@ 请求使用通行密钥";
 "%@ asks you to sign in" = "%@ 请求你登录";
+"The user name or password was not accepted." = "用户名或密码未被接受。";
 "%@ asks for a permission" = "%@ 请求授予权限";
 "%@ asks to open another app" = "%@ 请求打开其他应用";
 "%@ is waiting for an answer to its dialog" = "%@ 正在等待你回应其弹窗";

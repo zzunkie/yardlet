@@ -271,7 +271,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with
   `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed
   (`WinUI/FileListView.swift` reuses its rows), and the chosen file's text, with the Mac's notes for a large or not
-  UTF-8 file. Up to 3,000 lines and 400,000 bytes, with no line over 20,000 bytes, it can be edited
+  UTF-8 file. Unsaved edits whose file is gone or can't be read are shown with the reason; saving them doesn't make the
+  file again. Up to 3,000 lines and 400,000 bytes, with no line over 20,000 bytes, it can be edited
   (`WinUI/FileEditor.swift`); longer files, up to the Mac's 20 MB, are read whole, their lines drawn as they come
   into view (`WinUI/FileLinesView.swift`), but not edited, as typing would grow slow. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`,
   `WinUI/FilePreviews.swift`) as the Mac reads them, a part at a time, with their source one press away; a PDF's pages
@@ -944,7 +945,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   settings in place of its tasks (`WinUI/RemoteHostSettingsPane.swift`, docs/REMOTE_PROTOCOL.md §15.36): General,
   Browser, Yardlet Instructions, CLI Updates and Usage, with the settings page's own rows over the host's values
   (`SettingRowSource`), its section list and search. A change that asks every time asks in a dialog first, and without
-  the permission every control is disabled under a line that says where to allow it. With a host that offers no
+  the permission every control is disabled under a line that says where to allow it. While the host is away, a line under
+  Yardlet Instructions says that the text is saved only once the host is back. With a host that offers no
   settings, Ctrl+comma opens this computer's in the main window. Accounts and Harnesses (§15.37) are the settings
   page's own views over the host's account and runtime stores: they choose the account for new tasks, automatic
   assignment, the usage-limit switches and a runtime the host found, and leave signing in, adding and removing to the
@@ -1031,7 +1033,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `RemoteControlService.signIn(with:)`,
   docs/REMOTE_PROTOCOL.md, "12.1 Linking through an account"): Sign in with each provider the relay offers opens the
   browser, Copy link copies its address while the app waits, and the relay's answer comes back to
-  `yardlet-remote://auth`. The account's token is kept in Credential Manager (`WindowsRemoteSecret` in
+  `yardlet-remote://auth`. When Windows refuses the computer's own key, the page says so, and opening it again or Pair…
+  reads the key again (`RemoteControlService.isKeyUnavailable`). The account's token is kept in Credential Manager (`WindowsRemoteSecret` in
   `Platform/Windows/WindowsRemoteHost.swift`). Signed in, the page lists the account's other computers that are not
   paired here, with Connect, which links through the account (`RemoteHostDirectory.connect(to:service:onCode:)`),
   shows the number to confirm on the other computer, and opens the computer once linked.

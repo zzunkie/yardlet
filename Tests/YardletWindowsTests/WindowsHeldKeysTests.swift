@@ -99,6 +99,14 @@ final class WindowsHeldKeysTests: XCTestCase {
         XCTAssertTrue(place.takes(at: start + .milliseconds(200), within: pause), "Words typed there are meant for it, and so is the Enter after them")
     }
 
+    func testTypingInWhatJustAppearedEndsThePause() {
+        var place = NewPlace()
+        let start = ContinuousClock.now, pause = Duration.milliseconds(500)
+        place.appear(at: start)
+        place.wasUsed()
+        XCTAssertTrue(place.takes(at: start, within: pause))
+    }
+
     func testQuestionsAnsweredAtACalmPaceAreAllTaken() {
         var place = NewPlace()
         let start = ContinuousClock.now, pause = Duration.milliseconds(500)

@@ -921,6 +921,7 @@ extension BrowserPanel {
         signInCard.answer = { [weak self] name, password in
             self?.endSignIn { $0.answerSignIn($1.id, of: $2, name: name, password: password) }
         }
+        signInCard.keep = { AppBrowser.shared.host?.keepSignInWords($0, for: $1) }
         signInCard.cancel = { [weak self] in self?.endSignIn { host, _, tab in host.send(.closeChromiumWindows(tabs: [tab])) } }
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
         passwords?.focusPage = { [weak self] in self?.focusPage() }
@@ -1418,7 +1419,8 @@ extension BrowserPanel {
         let next = pageHere.flatMap { AppBrowser.shared.host?.signIn(of: $0.id) }
         guard next != drawnSignIn else { return }
         drawnSignIn = next
-        signInCard.show(next, takesKeyboard: hasPageKeyboard || hasControlKeyboard || signInCard.hasKeyboard)
+        let words = next.flatMap { AppBrowser.shared.host?.signInWords(for: $0.id) } ?? WebPageSignInWords()
+        signInCard.show(next, words: words, takesKeyboard: hasPageKeyboard || hasControlKeyboard || signInCard.hasKeyboard)
     }
 
     private func drawDialog() {

@@ -108,6 +108,36 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(built.relayAlternateURL?.absoluteString, "https://relay-two.example.test")
     }
 
+    func testAKeyThatCantBeReadIsToldAndReadAgain() async throws {
+        final class LockedStore: RemoteIdentityStoring, @unchecked Sendable {
+            private let lock = NSLock()
+            private var isLocked = true
+            func unlock() { lock.withLock { isLocked = false } }
+            func load() throws -> RemoteIdentity? {
+                if lock.withLock({ isLocked }) { throw CocoaError(.fileReadUnknown) }
+                return nil
+            }
+            func save(_ identity: RemoteIdentity) throws {}
+        }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteLockedKey")))
+        let store = LockedStore()
+        let service = RemoteControlService(
+            bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
+            identityStore: store, defaults: defaults, environment: [:], interfaces: { [] },
+            resolveName: { _ in nil }, listens: false)
+        await service.start()
+        service.setEnabled(true)
+        await service.startPairing()
+        XCTAssertTrue(service.reach.isKeyUnavailable)
+        XCTAssertNil(service.pairing)
+        store.unlock()
+        service.retryIfKeysUnread()
+        try await waitUntil { service.identity != nil }
+        XCTAssertFalse(service.reach.isKeyUnavailable)
+        service.setEnabled(false)
+        await service.shutdown()
+    }
+
     func testDesktopCanEnrollWithAnAlreadyConnectedPhoneOnAnOlderRelay() async throws {
         let stack = try await LoopbackStack(name: "Mac Studio")
         defer { stack.stop() }

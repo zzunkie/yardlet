@@ -54,7 +54,10 @@ struct RemoteSettingsView: View {
             }
             devicesCard
         }
-        .task { await service.reloadDevices() }
+        .task {
+            service.retryIfKeysUnread()
+            await service.reloadDevices()
+        }
     }
 
     private var divider: some View { Divider() }
@@ -91,6 +94,7 @@ struct RemoteSettingsView: View {
 
     private var reachText: String {
         let reach = service.reach
+        guard !reach.isKeyUnavailable else { return HostWords.pairingKeyUnavailable }
         var parts: [String] = []
         if reach.direct {
             parts.append(L10n.string("Same Wi-Fi"))

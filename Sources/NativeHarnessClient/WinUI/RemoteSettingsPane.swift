@@ -110,6 +110,7 @@ final class RemoteSettingsPane {
     }
 
     func show() {
+        service.retryIfKeysUnread()
         Task { await service.reloadDevices() }
     }
 
@@ -124,16 +125,16 @@ final class RemoteSettingsPane {
         showLinkRequest(isEnabled ? linkRequest : nil)
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
-        let canPair = reach.direct || reach.relay == .connected
+        let isReached = reach.direct || reach.relay == .connected
         WholeWords.show(reachText, in: reachLine)
-        reachLine.foreground = (canPair ? WindowsTheme.secondaryText : ComposerParts.orange).brush
+        reachLine.foreground = (isReached ? WindowsTheme.secondaryText : ComposerParts.orange).brush
         reachLine.visibility = .visible
         reachRow.visibility = isEnabled ? .visible : .collapsed
         if isEnabled, reachText != loggedReach {
             loggedReach = reachText
             log.write("remote host reach: \(reachText)")
         }
-        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: canPair, pairedName: pairedName,
+        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: isReached || reach.isKeyUnavailable, pairedName: pairedName,
                     confirming: confirming)
         showDevices(devices)
     }
@@ -624,7 +625,8 @@ final class RemoteSettingsPane {
         return parts.joined(separator: " · ")
     }
 
-    private static func reachText(_ reach: RemoteControlService.Reach) -> String {
+    static func reachText(_ reach: RemoteControlService.Reach) -> String {
+        guard !reach.isKeyUnavailable else { return HostWords.pairingKeyUnavailable }
         var parts: [String] = []
         if reach.direct {
             parts.append(L10n.string("Same Wi-Fi"))

@@ -1110,6 +1110,7 @@
 "No files found" = "ファイルが見つかりません";
 "File is too large to preview" = "ファイルが大きすぎるためプレビューできません";
 "This file doesn't exist." = "このファイルは存在しません。";
+"Your unsaved edits are kept." = "保存していない編集内容は残っています。";
 "The operation couldn't be completed (%@ %lld)." = "操作を完了できませんでした（%@ %lld）。";
 "Windows can't read or change “%@” now." = "今は「%@」を読み取ったり変更したりできません。";
 "Windows can't use the name “%@”." = "「%@」は Windows で使えない名前です。";
@@ -2224,6 +2225,7 @@
 "Allow and save this rule?" = "このルールを許可して保存しますか？";
 "Answer this on %@." = "%@ で回答してください。";
 "Can't reach %@ right now." = "現在 %@ に接続できません。";
+"%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that." = "現在 %@ に接続されていません。ここに書いた内容は再接続後にそのコンピュータに保存されますが、その前に Yardlet を終了すると失われます。";
 "Can't reach %@. Check that it's awake and that remote connections are on." = "%@ に接続できません。スリープ状態ではなく、リモート接続がオンになっていることを確認してください。";
 "Can't reach %@. It may be off or asleep." = "%@ に接続できません。電源がオフまたはスリープ状態の可能性があります。";
 "Choose a project" = "プロジェクトを選択";
@@ -3473,6 +3475,7 @@
 "Waiting for you in the browser" = "ブラウザで操作を待機中";
 "%@ asks for a passkey" = "%@ がパスキーを求めています";
 "%@ asks you to sign in" = "%@ がサインインを求めています";
+"The user name or password was not accepted." = "ユーザー名またはパスワードが受け付けられませんでした。";
 "%@ asks for a permission" = "%@ が権限の許可を求めています";
 "%@ asks to open another app" = "%@ が別のアプリを開くよう求めています";
 "%@ is waiting for an answer to its dialog" = "%@ がダイアログへの応答を待っています";

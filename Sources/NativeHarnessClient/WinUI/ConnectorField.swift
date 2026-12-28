@@ -94,6 +94,10 @@ final class ConnectorField {
         }
     }
 
+    func clear(_ sent: String) {
+        if text == sent { text = "" }
+    }
+
     var isEnabled = true {
         didSet { input.isEnabled = isEnabled }
     }

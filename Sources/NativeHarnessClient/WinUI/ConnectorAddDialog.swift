@@ -36,6 +36,8 @@ final class ConnectorAddDialog {
     private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
     private var registry: ConnectorRegistryList?
     private var claudeSwitch: ToggleSwitch?
+    private let late = ConnectorSetupParts.problem()
+    private var isClosed = false
 
     private static let customID = "custom"
     private static let width = 540.0
@@ -58,6 +60,8 @@ final class ConnectorAddDialog {
         directory.spacing = 10
         directory.children.append(SettingsGroup.text(
             L10n.string("Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account.")))
+        directory.children.append(late)
+        followLate()
         let registry = ConnectorRegistryList(center: center, onProgram: { [weak self] in self?.open($0) },
                                              onAdded: { [weak self] in self?.hide() })
         self.registry = registry
@@ -104,9 +108,19 @@ final class ConnectorAddDialog {
         Task {
             _ = try? await dialog.showAsync()?.get()
             registry.close()
+            self.isClosed = true
+            if self.page == nil { ConnectorLateWords.shared.clear() }
             self.leavePage()
             self.onClose()
         }
+    }
+
+    private func followLate() {
+        guard !isClosed else { return }
+        let words = withObservationTracking { ConnectorLateWords.shared.words } onChange: { [weak self] in
+            Task { @MainActor in self?.followLate() }
+        }
+        ConnectorSetupParts.show(words, in: late)
     }
 
     private func hide() {
@@ -191,6 +205,7 @@ final class ConnectorAddDialog {
 
     private func show(_ page: any ConnectorServicePage, title words: String, subtitle: FrameworkElement, icon: Border) {
         leavePage()
+        ConnectorLateWords.shared.clear()
         self.page = page
         let title = SettingsGroup.groupTitle(words, isFirst: true)
         title.fontSize = 15
@@ -603,6 +618,9 @@ final class ConnectorAddDialog {
                 hide()
             } catch {
                 busy = nil
+                guard !isClosed else {
+                    return ConnectorLateWords.shared.tell(name.isEmpty ? serverURL.host() ?? "" : name, error.localizedDescription)
+                }
                 failure = (row, error.localizedDescription)
                 redraw(row)
             }

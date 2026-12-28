@@ -58,6 +58,16 @@ final class WindowsConnectorSetupTests: XCTestCase {
         return record
     }
 
+    func testARefusalAfterItsPageWasLeftIsStillTold() {
+        let late = ConnectorLateWords()
+        late.tell("dana@example.org", "refused")
+        late.tell("Zoom", "refused")
+        late.tell("dana@example.org", "refused")
+        XCTAssertEqual(late.words, "Zoom: refused\ndana@example.org: refused")
+        late.clear()
+        XCTAssertNil(late.words)
+    }
+
     func testAnAnalyticsPropertyIsNamedByPlainDigits() async throws {
         let session = OAuthAPISession(id: UUID(), credentials: InMemoryConnectorCredentialStore(), http: Unreachable(),
                                       now: { Date() })

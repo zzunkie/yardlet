@@ -1135,6 +1135,7 @@
 "No files found" = "No files found";
 "File is too large to preview" = "File is too large to preview";
 "This file doesn't exist." = "This file doesn't exist.";
+"Your unsaved edits are kept." = "Your unsaved edits are kept.";
 "The operation couldn't be completed (%@ %lld)." = "The operation couldn't be completed (%@ %lld).";
 "Windows can't read or change “%@” now." = "Windows can't read or change “%@” now.";
 "Windows can't use the name “%@”." = "Windows can't use the name “%@”.";
@@ -2292,6 +2293,7 @@
 "Allow and save this rule?" = "Allow and save this rule?";
 "Answer this on %@." = "Answer this on %@.";
 "Can't reach %@ right now." = "Can't reach %@ right now.";
+"%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that." = "%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that.";
 "Can't reach %@. Check that it's awake and that remote connections are on." = "Can't reach %@. Check that it's awake and that remote connections are on.";
 "Can't reach %@. It may be off or asleep." = "Can't reach %@. It may be off or asleep.";
 "Choose a project" = "Choose a project";
@@ -3594,6 +3596,7 @@
 "Waiting for you in the browser" = "Waiting for you in the browser";
 "%@ asks for a passkey" = "%@ asks for a passkey";
 "%@ asks you to sign in" = "%@ asks you to sign in";
+"The user name or password was not accepted." = "The user name or password was not accepted.";
 "%@ asks for a permission" = "%@ asks for a permission";
 "%@ asks to open another app" = "%@ asks to open another app";
 "%@ is waiting for an answer to its dialog" = "%@ is waiting for an answer to its dialog";

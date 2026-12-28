@@ -1110,6 +1110,7 @@
 "No files found" = "파일이 없습니다";
 "File is too large to preview" = "파일이 너무 커서 미리 볼 수 없습니다";
 "This file doesn't exist." = "존재하지 않는 파일입니다.";
+"Your unsaved edits are kept." = "저장하지 않은 편집 내용은 그대로 있습니다.";
 "The operation couldn't be completed (%@ %lld)." = "작업을 마치지 못했습니다(%@ %lld).";
 "Windows can't read or change “%@” now." = "지금은 “%@”을(를) 읽거나 바꿀 수 없습니다.";
 "Windows can't use the name “%@”." = "“%@”은(는) Windows에서 쓸 수 없는 이름입니다.";
@@ -2224,6 +2225,7 @@
 "Allow and save this rule?" = "허용하고 이 규칙을 저장할까요?";
 "Answer this on %@." = "%@에서 답하세요.";
 "Can't reach %@ right now." = "지금은 %@에 연결할 수 없습니다.";
+"%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that." = "지금은 %@에 연결되어 있지 않습니다. 여기에 쓴 내용은 다시 연결되면 그 컴퓨터에 저장되지만, 그 전에 Yardlet을 종료하면 사라집니다.";
 "Can't reach %@. Check that it's awake and that remote connections are on." = "%@에 연결할 수 없습니다. 그 컴퓨터가 깨어 있고 원격 연결이 켜져 있는지 확인하세요.";
 "Can't reach %@. It may be off or asleep." = "%@에 연결할 수 없습니다. 꺼져 있거나 잠들어 있을 수 있습니다.";
 "Choose a project" = "프로젝트 선택";
@@ -3473,6 +3475,7 @@
 "Waiting for you in the browser" = "브라우저에서 기다리고 있습니다";
 "%@ asks for a passkey" = "%@에서 패스키를 요청합니다";
 "%@ asks you to sign in" = "%@에서 로그인을 요청합니다";
+"The user name or password was not accepted." = "사용자 이름이나 비밀번호가 받아들여지지 않았습니다.";
 "%@ asks for a permission" = "%@에서 권한을 요청합니다";
 "%@ asks to open another app" = "%@에서 다른 앱을 열려고 합니다";
 "%@ is waiting for an answer to its dialog" = "%@의 대화상자가 답을 기다립니다";

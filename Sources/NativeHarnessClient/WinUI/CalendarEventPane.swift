@@ -29,6 +29,7 @@ final class CalendarEventPane {
     private let problem = ConnectorSetupParts.problem()
     private var state: State?
     private var answering: Set<CalendarEventKey> = []
+    private var failures: [CalendarEventKey: String] = [:]
 
     init(doors: Doors) {
         self.doors = doors
@@ -54,7 +55,7 @@ final class CalendarEventPane {
 
     func show(_ state: State) {
         guard state != self.state else { return }
-        if state.event.id != self.state?.event.id { ConnectorSetupParts.show(nil, in: problem) }
+        if state.event.id != self.state?.event.id { ConnectorSetupParts.show(failures[state.event.id], in: problem) }
         self.state = state
         stripe.background = CalendarParts.brush(state.color, 0.9)
         content.children.clear()
@@ -146,6 +147,7 @@ final class CalendarEventPane {
 
     private func send(_ response: CalendarResponse) {
         guard let event = state?.event, answering.insert(event.id).inserted else { return }
+        failures[event.id] = nil
         ConnectorSetupParts.show(nil, in: problem)
         showAnswering()
         Task { [weak self, doors] in
@@ -153,6 +155,7 @@ final class CalendarEventPane {
             do { try await doors.respond(event, response) } catch { failure = error.localizedDescription }
             guard let self else { return }
             self.answering.remove(event.id)
+            self.failures[event.id] = failure
             if self.state?.event.id == event.id { ConnectorSetupParts.show(failure, in: self.problem) }
             self.showAnswering()
         }

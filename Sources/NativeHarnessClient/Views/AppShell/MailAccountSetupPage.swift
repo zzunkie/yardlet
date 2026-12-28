@@ -200,7 +200,7 @@ struct MailAccountSetupPage: View {
         Task {
             do {
                 try await entered.connect(in: center)
-                draft.clear()
+                draft.clear(entered)
                 forgetServiceSteps()
             } catch {
                 self.error = error.localizedDescription

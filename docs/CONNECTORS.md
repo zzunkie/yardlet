@@ -197,6 +197,8 @@ registration, the connection error shows the reason the service gave.
   messages, channels, contacts and files; and Docs files, exports and comments (`canvas:write:file_search` searches and
   writes nothing). The Zoom page in Add connector takes the client once, adds the products picked, and signs each in
   in turn. A product the account's plan lacks still connects, and its tools answer with Zoom's reason.
+- On Windows, going back or closing Add connector while an account is still being checked lets the check end: an accepted
+  account is listed, and a refusal is told above the list the person went to (`WinUI/ConnectorLateWords.swift`).
 - Forty services pass the same unauthenticated checks: each server answered `initialize`
   without a token with 401 (Teamwork answers it and refuses a GET with 401), and its protected resource metadata,
   authorization server metadata, registration endpoint and PKCE `S256` were all public. No registration POST, sign-in

@@ -21,9 +21,9 @@ final class GoogleClientEntry {
 
     var draft: GoogleClientDraft { GoogleClientDraft(id: id.text, secret: secret.text) }
 
-    func clear() {
-        id.text = ""
-        secret.text = ""
+    func clear(_ sent: GoogleClientDraft) {
+        id.clear(sent.id)
+        secret.clear(sent.secret)
     }
 
     func confirm(with button: Button, _ action: @escaping @MainActor () -> Void) {
@@ -86,7 +86,7 @@ final class ConnectorAccountList {
     }
 
     func leave() {
-        for row in rows { row.leave() }
+        for row in rows { row.leavePage() }
     }
 
     private enum Mail { case none, shown, missing }
@@ -229,6 +229,11 @@ final class ConnectorAccountList {
 
         func leave() { calendarWork?.cancel() }
 
+        func leavePage() {
+            leave()
+            work?.leave()
+        }
+
         private func close() {
             leave()
             entry = nil
@@ -273,7 +278,7 @@ final class ConnectorAccountList {
             let send: @MainActor () -> Void = { [weak self, weak work, center] in
                 let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
                 guard !entered.isEmpty else { return }
-                work?.run { [weak self, weak work] in
+                work?.run(for: address) { [weak self, weak work] in
                     do {
                         _ = try await center.addMailAccount(address: address, password: entered, settings: gmail.settings(for: address),
                                                             name: L10n.string(gmail.name))
@@ -340,7 +345,7 @@ final class ConnectorAccountList {
             self.work = work
             let send: @MainActor () -> Void = { [weak self, weak work] in
                 guard let draft = self?.entry?.draft, draft.valid else { return }
-                work?.run { [weak self, weak work] in
+                work?.run(for: row.name) { [weak self, weak work] in
                     guard let self else { return }
                     try await self.center.saveGoogleClient(account: self.id, clientID: draft.id, secret: draft.secret)
                     if let first = self.drawn?.enabled.first { self.center.reconnect(first.id) }

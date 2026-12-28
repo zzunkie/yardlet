@@ -178,14 +178,22 @@ final class FeedbackDialog {
         }
         if state == .sent {
             show(title: heading, L10n.string("Feedback sent. Thank you."), primary: "", close: "Done")
+            if wasSending { focusDone() }
         } else if asks {
             show(title: L10n.string("Discard this note?"), L10n.string("What you wrote will not be sent."),
                  primary: "Discard", close: "Keep Editing")
         } else {
             let isRetry = if case .failed = state { true } else { false }
-            show(title: heading, nil, primary: isRetry ? "Send Again" : "Send", close: "Cancel")
+            show(title: heading, nil, primary: isRetry ? "Send Again" : "Send", close: state == .sending ? "" : "Cancel")
             dialog.isPrimaryButtonEnabled = canSend
             dialog.defaultButton = .primary
+        }
+    }
+
+    private func focusDone() {
+        Task { [dialog] in
+            try? dialog.updateLayout()
+            _ = try? (DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button)?.focus(.programmatic)
         }
     }
 
@@ -197,7 +205,7 @@ final class FeedbackDialog {
         dialog.title = title
         dialog.keepWordsWhole()
         dialog.primaryButtonText = primary.isEmpty ? "" : L10n.string(primary)
-        dialog.closeButtonText = L10n.string(close)
+        dialog.closeButtonText = close.isEmpty ? "" : L10n.string(close)
         dialog.isPrimaryButtonEnabled = true
         dialog.defaultButton = .close
         guard let words else {

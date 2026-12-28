@@ -56,6 +56,8 @@ final class AppStoreConnectPage: ConnectorServicePage {
         .appStoreConnect(opened: ConnectorSetupSteps.opened, keyChosen: keyFile != nil && keyID.isValid)
     }
 
+    func leave() { work.leave() }
+
     func refresh() {
         listKeys()
         steps?.title = lines.isEmpty ? L10n.string("Set up App Store Connect") : L10n.string("Add another key")
@@ -102,12 +104,12 @@ final class AppStoreConnectPage: ConnectorServicePage {
         guard let file = keyFile else { return }
         let id = keyID.text
         let issuer = isTeam ? issuerID.text : nil
-        work.run { [weak self] in
+        work.run(for: "App Store Connect") { [weak self] in
             guard let self else { return }
             try await self.center.connectAppStoreConnect(keyFile: file, keyID: id, issuerID: issuer)
-            self.keyFile = nil
-            self.keyID.text = ""
-            self.issuerID.text = ""
+            if self.keyFile == file { self.keyFile = nil }
+            self.keyID.clear(id)
+            if let issuer { self.issuerID.clear(issuer) }
             self.askAboutFile(file)
         }
     }

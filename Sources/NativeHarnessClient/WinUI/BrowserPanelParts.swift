@@ -166,6 +166,8 @@ final class BrowserDialogCard {
     private var accept: Button?
     private var shadow: CardShadow?
     private var kind = BrowserJavaScriptDialog.Kind.alert
+    private var shown: BrowserJavaScriptDialog?
+    private var kept: (dialog: BrowserJavaScriptDialog, words: String)?
     private var place = NewPlace()
 
     init() {
@@ -185,6 +187,8 @@ final class BrowserDialogCard {
     }
 
     func show(_ dialog: BrowserJavaScriptDialog?, takesKeyboard: Bool) {
+        if let shown, let field { kept = (shown, field.text) }
+        shown = dialog
         view.children.clear()
         shadow = nil
         field = nil
@@ -203,7 +207,7 @@ final class BrowserDialogCard {
         card.children.append(message)
         if dialog.kind == .prompt {
             let field = TextBox()
-            field.text = dialog.defaultPrompt
+            field.text = kept.flatMap { $0.dialog == dialog ? $0.words : nil } ?? dialog.defaultPrompt
             try? AutomationProperties.setName(field, BrowserPanelText.dialogTitle(dialog))
             card.children.append(field)
             self.field = field
@@ -252,7 +256,10 @@ final class BrowserDialogCard {
 
     private func finish(_ accept: Bool) {
         guard place.takesPress else { return }
-        answer(accept, field?.text)
+        let words = field?.text
+        field = nil
+        kept = nil
+        answer(accept, words)
     }
 }
 

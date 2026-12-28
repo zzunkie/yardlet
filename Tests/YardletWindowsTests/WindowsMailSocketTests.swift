@@ -163,6 +163,20 @@ final class WindowsMailSocketTests: XCTestCase {
         }
     }
 
+    func testWordsTypedWhileAnAccountConnectsStay() {
+        let sent = MailAccountDraft(address: "dana@example.org", password: "one", chosenPreset: "naver")
+        var same = sent
+        same.clear(sent)
+        XCTAssertEqual(same, MailAccountDraft())
+        var next = sent
+        next.address = "lee@example.org"
+        next.clear(sent)
+        XCTAssertEqual(next, MailAccountDraft(address: "lee@example.org", chosenPreset: "naver"))
+        next.password = "two"
+        next.clear(sent)
+        XCTAssertEqual(next.password, "two")
+    }
+
     func testTheMailPageReadsTheServiceFromTheAddress() throws {
         var draft = MailAccountDraft()
         XCTAssertNil(draft.presetID)

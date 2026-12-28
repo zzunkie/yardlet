@@ -19,6 +19,28 @@ final class InstalledRuntime: @unchecked Sendable {
 struct WebPageSignIn: Equatable, Sendable {
     let id: Int
     let address: String
+    var refusedName: String?
+}
+
+struct WebPageSignInWords: Equatable, Sendable {
+    var name = ""
+    var password = ""
+}
+
+struct WebPageSignInAnswer: Equatable, Sendable {
+    let place: String
+    let addresses: Set<String>
+    let name: String
+
+    func refusedName(at address: String, in place: String) -> String? {
+        place == self.place && addresses.contains(address) ? name : nil
+    }
+
+    @MainActor
+    func mayBeRefused(at address: String) -> Bool {
+        guard let origin = WebPageSiteChoices.origin(of: address) else { return false }
+        return addresses.contains { WebPageSiteChoices.origin(of: $0) == origin }
+    }
 }
 
 enum WebPageRules {

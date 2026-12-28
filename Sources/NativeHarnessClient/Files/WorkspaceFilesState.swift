@@ -75,6 +75,7 @@ final class WorkspaceFilesState {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
     @ObservationIgnored private var loadID = UUID()
+    @ObservationIgnored private var showsUnreadDraft = false
     @ObservationIgnored private var saveFailures: [String: String] = [:]
     @ObservationIgnored private var indexing: [(id: UUID, workspace: URL)] = []
 
@@ -217,26 +218,24 @@ final class WorkspaceFilesState {
         else if document?.path != location.relativePath {
             fileView = WorkspaceFilePreviewKind(path: location.relativePath)?.preferredView(in: viewDefaults) ?? .source
         }
-        if !refresh, document?.path == location.relativePath { return }
+        if !refresh, !showsUnreadDraft, document?.path == location.relativePath { return }
         loadTask?.cancel()
         let id = UUID()
         loadID = id
-        if refresh || document?.path != location.relativePath { document = nil }
+        if refresh || showsUnreadDraft || document?.path != location.relativePath { document = nil }
+        showsUnreadDraft = false
         media = nil
         isLoading = true
         let draft = preferences.drafts?[location.relativePath]
         let provider = provider
+        let editable = !provider.isLocal || !location.isOutsideWorkspace
         loadTask = Task { [weak self] in
             do {
                 let content = try await provider.read(location, in: workspace)
                 try Task.checkCancellation()
                 var shown: WorkspaceFileDocument?
                 if case let .document(file) = content, let draft {
-                    let editable = !provider.isLocal || !location.isOutsideWorkspace
-                    shown = await Task.detached(priority: .utility) {
-                        WorkspaceFileDocument(path: file.path, text: draft.text, sourceDigest: draft.digest,
-                                              encoding: draft.encoding, isEditable: editable)
-                    }.value
+                    shown = await Self.document(of: draft, at: file.path, isEditable: editable)
                 }
                 guard let self, !Task.isCancelled, self.loadID == id else { return }
                 guard self.preferences.drafts?[location.relativePath] == draft else {
@@ -252,15 +251,37 @@ final class WorkspaceFilesState {
                 }
                 self.isLoading = false
             } catch {
+                var kept: WorkspaceFileDocument?
+                if !Task.isCancelled, let draft {
+                    kept = await Self.document(of: draft, at: location.relativePath, isEditable: editable)
+                }
                 guard let self, !Task.isCancelled, self.loadID == id else { return }
-                self.fileError = WorkspaceFileError.words(for: error)
+                guard self.preferences.drafts?[location.relativePath] == draft else {
+                    return self.open(location, in: workspace, refresh: true)
+                }
+                let words = WorkspaceFileError.words(for: error)
+                if let kept {
+                    self.document = kept
+                    self.showsUnreadDraft = true
+                    self.saveError = words + "\n" + L10n.string("Your unsaved edits are kept.")
+                } else {
+                    self.fileError = words
+                }
                 self.isLoading = false
             }
         }
     }
 
+    private nonisolated static func document(of draft: WorkspaceFileDraft, at path: String,
+                                             isEditable: Bool) async -> WorkspaceFileDocument {
+        await Task.detached(priority: .utility) {
+            WorkspaceFileDocument(path: path, text: draft.text, sourceDigest: draft.digest, encoding: draft.encoding,
+                                  isEditable: isEditable)
+        }.value
+    }
+
     func restore(in workspace: URL) {
-        guard document == nil, media == nil, !isLoading, let path = preferences.selectedPath else { return }
+        guard document == nil || showsUnreadDraft, media == nil, !isLoading, let path = preferences.selectedPath else { return }
         open(WorkspaceFileLocation(relativePath: path), in: workspace)
     }
 

@@ -26,6 +26,7 @@ final class RemoteControlService {
         var tailscale: Bool
         var relay: RemoteRelayClient.State?
         var directFailure: String?
+        var isKeyUnavailable = false
     }
 
     private(set) var isEnabled: Bool
@@ -33,6 +34,7 @@ final class RemoteControlService {
     private(set) var keepsAwakeOnPower: Bool
     var secureState: RemoteDirectListenerState = .stopped
     var relayState: RemoteRelayClient.State = .off
+    private(set) var isKeyUnavailable = false
     private(set) var devices: [RemoteDevice] = []
     private(set) var connectedDeviceIDs: Set<String> = []
     private(set) var connectedPaths: [String: RemotePath] = [:]
@@ -489,7 +491,7 @@ final class RemoteControlService {
         }
         let relay: RemoteRelayClient.State? = isRelayEnabled && relayURL != nil ? relayState : nil
         return Reach(direct: direct, tailscale: interfaceAddresses.contains { RemoteAddressSelection.isTailscale($0.address) },
-                     relay: relay, directFailure: failure)
+                     relay: relay, directFailure: failure, isKeyUnavailable: isKeyUnavailable)
     }
 
     func startPairing() async {
@@ -688,7 +690,15 @@ final class RemoteControlService {
 
     private func loadIdentity(create: Bool) async -> RemoteIdentity? {
         if let identity { return identity }
-        guard let loaded = try? await identityStore.load(create: create) else { return nil }
+        let loaded: RemoteIdentity?
+        do {
+            loaded = try await identityStore.load(create: create)
+        } catch {
+            if identity == nil, !isKeyUnavailable { isKeyUnavailable = true }
+            return identity
+        }
+        if isKeyUnavailable { isKeyUnavailable = false }
+        guard let loaded else { return nil }
         await server.setMacKey(loaded.noise.publicKey)
         identity = loaded
         return loaded

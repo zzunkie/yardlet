@@ -11,6 +11,7 @@ final class YardletInstructionsSettings {
     private let editor = TextBox()
     private let editorCard = Border()
     private let evaluationToggle: ToggleSwitch
+    private let note = ConnectorSetupParts.problem()
     private let last = StackPanel()
     private(set) var places: [String: FrameworkElement] = [:]
     private var shownReport: URL?
@@ -25,6 +26,7 @@ final class YardletInstructionsSettings {
         var lastRunAt: Date?
         var report: URL?
         var isEditable = true
+        var note: String?
     }
 
     struct Source {
@@ -105,6 +107,8 @@ final class YardletInstructionsSettings {
         editorCard.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         editorCard.child = editor
         view.children.append(editorCard)
+        note.foreground = ComposerParts.orange.brush
+        view.children.append(note)
 
         if source.setEvaluates != nil { view.children.append(evaluationGroup()) }
 
@@ -129,6 +133,7 @@ final class YardletInstructionsSettings {
     private func draw(_ shown: Shown) {
         if toggle.isOn != shown.isEnabled { toggle.isOn = shown.isEnabled }
         editorCard.opacity = shown.isEnabled ? 1 : 0.6
+        if drawn?.note != shown.note { ConnectorSetupParts.show(shown.note, in: note) }
         if toggle.isEnabled != shown.isEditable { toggle.isEnabled = shown.isEditable }
         if editor.isReadOnly == shown.isEditable { editor.isReadOnly = !shown.isEditable }
         if evaluationToggle.isEnabled != shown.isEditable { evaluationToggle.isEnabled = shown.isEditable }

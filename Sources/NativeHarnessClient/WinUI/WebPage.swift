@@ -58,7 +58,11 @@ final class WebPage {
     private var permissions: [(prompt: BrowserPermissionPrompt, args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?,
                                isAgents: Bool)] = []
     private var signIns: [(question: WebPageSignIn, place: String, args: CoreWebView2BasicAuthenticationRequestedEventArgs,
-                           deferral: Deferral)] = []
+                           deferral: Deferral)] = [] {
+        didSet { if signIns.first?.question.id != oldValue.first?.question.id { signInWords = WebPageSignInWords() } }
+    }
+    private var signInAnswer: WebPageSignInAnswer?
+    private(set) var signInWords = WebPageSignInWords()
     var signIn: WebPageSignIn? { signIns.first?.question }
     private var isDrivenByAgent = false
     private var chooser: (id: Int, node: Int64, session: String?)?
@@ -463,7 +467,11 @@ extension WebPage {
         }
         switch destination(of: address) {
         case .page:
-            if args.navigationId != navigation { forgetSignIns() }
+            if args.navigationId != navigation {
+                let answer = signInAnswer.flatMap { $0.mayBeRefused(at: address) ? $0 : nil }
+                forgetSignIns()
+                signInAnswer = answer
+            }
             navigation = args.navigationId
             navigationAddress = address
             startsWithPost = !args.isRedirected && (try? args.requestHeaders?.contains("Content-Type")) == true
@@ -617,7 +625,8 @@ extension WebPage {
         }
         let address = args.uri
         let place = (WebPageSiteChoices.origin(of: address) ?? address) + " " + WebPageRules.signInRealm(args.challenge)
-        signIns.append((WebPageSignIn(id: owner.nextID(), address: address), place, args, deferral))
+        let refused = signInAnswer?.refusedName(at: address, in: place)
+        signIns.append((WebPageSignIn(id: owner.nextID(), address: address, refusedName: refused), place, args, deferral))
         QAEventLog.shared.write("browser: a server asks for a sign-in")
         if signIns.count == 1 { owner.signInsChanged() }
     }
@@ -626,6 +635,7 @@ extension WebPage {
         guard let first = signIns.first, first.question.id == id else { return }
         let answered = signIns.filter { $0.place == first.place }
         signIns.removeAll { $0.place == first.place }
+        signInAnswer = WebPageSignInAnswer(place: first.place, addresses: Set(answered.map(\.question.address)), name: name)
         for asked in answered {
             try? WebViewCalls.answer(asked.args, name: name, password: password)
             try? asked.deferral.complete()
@@ -633,7 +643,12 @@ extension WebPage {
         owner?.signInsChanged()
     }
 
+    func keepSignInWords(_ words: WebPageSignInWords, for id: Int) {
+        if signIn?.id == id { signInWords = words }
+    }
+
     func forgetSignIns() {
+        signInAnswer = nil
         guard !signIns.isEmpty else { return }
         let asked = signIns
         signIns = []
