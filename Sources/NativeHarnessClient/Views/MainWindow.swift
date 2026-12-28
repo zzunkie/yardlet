@@ -1587,6 +1587,10 @@ struct MainWindow: View {
         splitToArchive = split
     }
 
+    private var modelPickerHistory: ModelPickerHistory? {
+        NewDesign.isOn ? ModelPickerHistory { [store = model.store] in store.sessions } : nil
+    }
+
     private func harnessModelNames(for session: SessionRecord) -> HarnessModelNames {
         HarnessModelNames(
             harness: session.harness,
@@ -1654,6 +1658,7 @@ struct MainWindow: View {
         .environment(\.harnessModelNames, harnessModelNames(for: session))
         .environment(\.composerConnectors, composerConnectors(for: session))
         .environment(\.sessionRail, conversationOnly ? nil : sessionRailServices(for: session))
+        .environment(\.modelPickerHistory, modelPickerHistory)
         .environment(\.simulatorPanel, conversationOnly ? nil : simulatorPanelServices)
         .task(id: "\(session.id)|\(model.isAttached(session.id))|\(session.workspaceURL.path)") {
             await model.followDetachedConversation(for: session)
@@ -1997,6 +2002,7 @@ struct MainWindow: View {
         )
         .environment(model.pullRequests)
         .environment(\.taskKeyboardFocus, homeKeyboardFocus)
+        .environment(\.modelPickerHistory, modelPickerHistory)
         .task(id: model.tokenUsage.isEnabled) {
             await model.checkUsageAccounts()
             while model.tokenUsage.isEnabled, !Task.isCancelled {
