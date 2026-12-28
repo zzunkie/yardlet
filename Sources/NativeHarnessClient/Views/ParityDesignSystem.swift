@@ -635,7 +635,16 @@ struct ParityIconButton: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.parityHeaderControls) private var isInHeader
 
+    @ViewBuilder
     var body: some View {
+        if NewDesign.isOn, !isInHeader || isProminent {
+            DesignIconButton(systemName: systemName, help: help, isProminent: isProminent, shortcut: shortcut, action: action)
+        } else {
+            button
+        }
+    }
+
+    private var button: some View {
         Button(action: action) {
             if isInHeader && !isProminent {
                 ParityHeaderSymbol(systemName: systemName, isHovering: isHovering)
@@ -724,12 +733,22 @@ extension View {
         modifier(ParityPointerModifier())
     }
 
+    @ViewBuilder
     func parityProminentButton() -> some View {
-        buttonStyle(.borderedProminent).tint(ParityTheme.accent)
+        if NewDesign.isOn {
+            designButton(.primary)
+        } else {
+            buttonStyle(.borderedProminent).tint(ParityTheme.accent)
+        }
     }
 
+    @ViewBuilder
     func parityPrimaryActionButton() -> some View {
-        buttonStyle(ParityPrimaryActionButtonStyle())
+        if NewDesign.isOn {
+            designButton(.primary, height: DesignMetrics.small)
+        } else {
+            buttonStyle(ParityPrimaryActionButtonStyle())
+        }
     }
 
     func parityLinkButton() -> some View {
@@ -782,8 +801,13 @@ extension ToggleStyle where Self == ParitySwitchToggleStyle {
 }
 
 struct ParitySwitchToggleStyle: ToggleStyle {
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        ParitySwitch(configuration: configuration)
+        if NewDesign.isOn {
+            Toggle(configuration).toggleStyle(.designSwitch)
+        } else {
+            ParitySwitch(configuration: configuration)
+        }
     }
 }
 

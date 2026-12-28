@@ -14,6 +14,21 @@ final class ViewSourceLintTests: XCTestCase {
         }
     }
 
+    func testOnlyTheFloatingSurfaceDrawsGlass() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        let glass = #"\.glassEffect\w*\(|\bGlassEffectContainer\b|\.buttonStyle\(\.glass\w*"#
+        var calls: [String: Int] = [:]
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let count = text.split(separator: "\n").count { $0.range(of: glass, options: .regularExpression) != nil }
+            if count > 0 { calls[file.lastPathComponent] = count }
+        }
+        XCTAssertEqual(calls, ["DesignGlass.swift": 1],
+                       "Use designFloating or DesignGlassBar, which draw a solid surface without glass")
+    }
+
     func testSheetsTakeEscapeAndReturnFromTheSharedShortcuts() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

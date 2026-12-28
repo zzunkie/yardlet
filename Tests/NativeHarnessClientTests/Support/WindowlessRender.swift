@@ -47,16 +47,22 @@ enum WindowlessRender {
         NSBitmapImageRep(cgImage: try image(content, scale: scale, file: file, line: line))
     }
 
+    private final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+        override var canBecomeKey: Bool { true }
+    }
+
     @MainActor
     final class Host<Content: View> {
         let hosting: NSHostingView<Content>
         let window: NSWindow
 
         init(_ content: Content, size: NSSize, appearance: Appearance? = nil, titled: Bool = false,
-             alpha: CGFloat = 1) {
+             alpha: CGFloat = 1, isKey: Bool = false) {
             _ = NSApplication.shared
             hosting = NSHostingView(rootView: content)
-            window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+            window = (isKey ? KeyWindow.self : NSWindow.self).init(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
                                   : [.borderless],
                               backing: .buffered, defer: false)
@@ -68,6 +74,10 @@ enum WindowlessRender {
             window.isReleasedWhenClosed = false
             if let appearance { window.appearance = NSAppearance(named: appearance.appKitName) }
             window.contentView = hosting
+            if isKey {
+                window.becomeKey()
+                window.becomeMain()
+            }
         }
 
         var backingScaleFactor: CGFloat { window.backingScaleFactor }
