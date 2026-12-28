@@ -333,7 +333,8 @@ seconds, leaving room for what the person sends.
 
 - `tasks`: the tasks that are new or changed, whole. `removedTaskIds`: tasks no longer listed
   (archived, deleted). `projects`: present only when the project list changed, then the whole list.
-- Sent at most about twice a second.
+- Sent at most about twice a second. The first change after a pause goes out after a tenth of a second, with what
+  else changed in it; what changes in the 0.4 seconds after an event waits for their end and goes together.
 
 ### 5.2 `attention`
 
@@ -390,7 +391,8 @@ again, which sends a fresh page. After a `loadOlder` response, the changes the n
 through meanwhile follow at once as a `conversation` event.
 
 A streaming answer is the same item sent again with its text so far. Sent at most about five times a
-second per task. Changes too large for one message (§13.2) come as several `conversation` events in a row, each a
+second per task: the first change after a pause goes out within about 20 milliseconds, so that a turn that starts is
+one or two events, and what changes in the 0.2 seconds after an event waits for their end and goes together. Changes too large for one message (§13.2) come as several `conversation` events in a row, each a
 part of them in order; applying each as it arrives is the same.
 
 #### `conversationReset`

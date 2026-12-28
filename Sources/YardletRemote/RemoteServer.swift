@@ -495,6 +495,8 @@ public actor RemoteServer {
     private var tasksRefresh: Task<Void, Never>?
     private var tasksTimer: Task<Void, Never>?
     private var conversationTimers: [String: Task<Void, Never>] = [:]
+    private var tasksPace = RemoteSendPace()
+    private var conversationPaces: [String: RemoteSendPace] = [:]
     private var publishedSchedules: [RemoteSchedule]?
     private var publishedSessionSchedules: [RemoteSessionSchedule] = []
     private var publishedScheduleRead = 0
@@ -2619,6 +2621,9 @@ public actor RemoteServer {
 
     private func refreshConversation(_ taskID: String) async {
         let details = Set(connections.values.compactMap { $0.subscriptions[taskID]?.detail })
+        guard !details.isEmpty else { return }
+        conversationPaces[taskID, default: RemoteSendPace()].begin()
+        defer { conversationPaces[taskID]?.end() }
         var ended = false
         for detail in [RemoteConversationDetail.basic, .full] where details.contains(detail) {
             let (generation, conversation) = await fetch(taskID, detail: detail)
@@ -2674,7 +2679,16 @@ public actor RemoteServer {
         await bridge.setWatchingMailCalendar(connections.values.contains(where: \.followsMailCalendar))
         guard tasks != watched else { return }
         watched = tasks
+        conversationPaces = conversationPaces.filter { tasks.contains($0.key) }
         await bridge.setWatchedTasks(tasks)
+    }
+
+    private func takeTogether(for burst: Duration, rest: () -> Duration) async {
+        var wait = max(burst, rest())
+        while wait > .zero, !Task.isCancelled {
+            try? await Task.sleep(for: wait)
+            wait = rest()
+        }
     }
 
     private func bridgeChanged(_ change: RemoteBridgeChange) {
@@ -2684,7 +2698,7 @@ public actor RemoteServer {
             guard tasksTimer == nil, connections.values.contains(where: \.receivesTaskEvents) || pushesAttention else { return }
             let interval = configuration.tasksInterval
             tasksTimer = Task {
-                try? await Task.sleep(for: interval)
+                await self.takeTogether(for: interval / 4) { self.tasksPace.wait(interval) }
                 self.tasksTimer = nil
                 await self.refreshTasks(force: false)
             }
@@ -2693,7 +2707,7 @@ public actor RemoteServer {
                   connections.values.contains(where: { $0.subscriptions[taskID] != nil }) else { return }
             let interval = configuration.conversationInterval
             conversationTimers[taskID] = Task {
-                try? await Task.sleep(for: interval)
+                await self.takeTogether(for: interval / 10) { self.conversationPaces[taskID]?.wait(interval) ?? .zero }
                 self.conversationTimers[taskID] = nil
                 await self.refreshConversation(taskID)
             }
@@ -2782,7 +2796,11 @@ public actor RemoteServer {
     }
 
     private func readTasks() async {
-        defer { tasksRefresh = nil }
+        tasksPace.begin()
+        defer {
+            tasksPace.end()
+            tasksRefresh = nil
+        }
         let snapshot = await bridge.snapshot()
         let previous = published
         published = snapshot

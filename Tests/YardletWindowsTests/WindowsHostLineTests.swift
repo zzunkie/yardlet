@@ -288,19 +288,20 @@ final class WindowsHostLineTests: XCTestCase {
     }
 }
 
-private struct HostLine {
+struct HostLine {
     let bridge = LineBridge()
     let devices = RemoteDeviceStore(fileURL: nil)
     let folder = FileManager.default.temporaryDirectory.appending(path: "host-line-\(UUID().uuidString)")
     let audit: RemoteAuditLog
     let server: RemoteServer
 
-    init() async throws {
+    init(configure: (inout RemoteServer.Configuration) -> Void = { _ in }) async throws {
         audit = RemoteAuditLog(fileURL: folder.appending(path: "audit.log"))
         var configuration = RemoteServer.Configuration(server: RemoteServerInfo(name: "Test PC", appVersion: "test"))
         configuration.tasksInterval = .milliseconds(10)
         configuration.sweepInterval = .seconds(3600)
         configuration.uploadDirectory = folder.appending(path: "uploads")
+        configure(&configuration)
         server = RemoteServer(configuration: configuration, bridge: bridge, devices: devices, audit: audit)
         await server.start()
     }
@@ -336,6 +337,14 @@ private struct HostLine {
         return try XCTUnwrap(channel.decoded(RemoteResponse.self).first { $0.re == id })
     }
 
+    func event(_ name: RemoteEvent.Name, after seq: Int = 0, on channel: LineChannel) async throws -> RemoteEvent {
+        func found() -> RemoteEvent? {
+            channel.decoded(RemoteEvent.self).first { $0.event == name && ($0.seq ?? 0) > seq }
+        }
+        try await until { found() != nil }
+        return try XCTUnwrap(found())
+    }
+
     func output(_ sequence: Int, on channel: LineChannel) async throws -> RemoteEvent {
         func found() -> RemoteEvent? {
             channel.decoded(RemoteEvent.self).first { $0.event == .terminalOutput && $0.sequence == sequence }
@@ -354,9 +363,9 @@ private struct HostLine {
     }
 }
 
-private struct LineFailure: Error { var what: String }
+struct LineFailure: Error { var what: String }
 
-private final class LineChannel: RemoteChannel, @unchecked Sendable {
+final class LineChannel: RemoteChannel, @unchecked Sendable {
     private let lock = NSLock()
     private var texts: [String] = []
     private var code: RemoteCloseCode?
@@ -378,7 +387,7 @@ private actor SentPushes {
     func add(_ request: RemotePushRequest) -> Int { collapses.append(request.collapse); return count }
 }
 
-private actor LineGate {
+actor LineGate {
     private var held: Set<String> = []
     private var waiters: [(name: String, continuation: CheckedContinuation<Void, Never>)] = []
     var waiting: [String] { waiters.map(\.name) }
@@ -394,7 +403,7 @@ private actor LineGate {
     }
 }
 
-private actor LineBridge: RemoteBridge {
+actor LineBridge: RemoteBridge {
     nonisolated let gate = LineGate()
     private(set) var commands: [String] = []
     private var handler: (@Sendable (RemoteBridgeChange) -> Void)?
@@ -409,8 +418,33 @@ private actor LineBridge: RemoteBridge {
 
     func setChangeHandler(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) { self.handler = handler }
     func snapshot() -> RemoteSnapshot { current }
-    func conversation(of taskID: String) -> RemoteConversation? { nil }
-    func conversation(of taskID: String, detail: RemoteConversationDetail) -> RemoteConversation? { nil }
+    private var conversations: [String: RemoteConversation] = [:]
+    private(set) var reads = 0
+    func conversation(of taskID: String) -> RemoteConversation? { conversations[taskID] }
+    func conversation(of taskID: String, detail: RemoteConversationDetail) -> RemoteConversation? {
+        reads += 1
+        return conversations[taskID]
+    }
+
+    func say(_ items: [RemoteItem], in taskID: String) {
+        var turns: [RemoteTurn] = []
+        for item in items {
+            if turns.last?.id == item.turnId { turns[turns.count - 1].items.append(item) } else {
+                turns.append(RemoteTurn(id: item.turnId, items: [item]))
+            }
+        }
+        conversations[taskID] = RemoteConversation(turns: turns)
+        handler?(.conversation(taskID))
+    }
+
+    func say(each states: [[RemoteItem]], in taskID: String) {
+        for items in states { say(items, in: taskID) }
+    }
+
+    func rename(to title: String) {
+        current.tasks[0].title = title
+        handler?(.tasks)
+    }
     func prepareConversation(of taskID: String) {}
     func loadEarlierConversation(of taskID: String) {}
     func setWatchedTasks(_ taskIDs: Set<String>) {}

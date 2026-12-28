@@ -999,6 +999,31 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(awaited12, .notFound)
     }
 
+    func testABurstOfChangesGoesAtOnceAndWhatFollowsWaitsForTheInterval() async throws {
+        let harness = try await ServerHarness { $0.conversationInterval = .seconds(1) }
+        let phone = try await harness.authenticatedPhone()
+        var turns = [RemoteProtocolTests.turn("t1", items: 1)]
+        await harness.bridge.setConversation(RemoteConversation(turns: turns), for: "A")
+        await harness.send(#"{"id":"1","type":"subscribeTask","taskId":"A"}"#, on: phone)
+        _ = try await phone.response("1")
+        let states = (2...6).map { number in
+            turns.append(RemoteProtocolTests.turn("t\(number)", items: 1))
+            return RemoteConversation(turns: turns)
+        }
+        await harness.bridge.say(each: states, for: "A")
+        let first = try await phone.event(.conversation)
+        XCTAssertEqual(first.changes?.compactMap(\.item?.turnId), ["t2", "t3", "t4", "t5", "t6"])
+        turns.append(RemoteProtocolTests.turn("t7", items: 1))
+        await harness.bridge.setConversation(RemoteConversation(turns: turns), for: "A")
+        await harness.bridge.signal(.conversation("A"))
+        do {
+            let early = try await phone.event(.conversation, after: first.seq ?? 0, timeout: 0.3)
+            XCTFail("Sent too early: \(early)")
+        } catch is TestChannel.TimedOut {}
+        let second = try await phone.event(.conversation, after: first.seq ?? 0)
+        XCTAssertEqual(second.changes?.compactMap(\.item?.turnId), ["t7"])
+    }
+
     func testAFullSubscriptionReadsItsOwnDetailAndLargeChangesGoInParts() async throws {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone()
@@ -3050,6 +3075,12 @@ actor FakeBridge: RemoteBridge {
     func setEarlier(_ conversation: RemoteConversation, for taskID: String) { earlier[taskID] = conversation }
     func failNext(_ error: RemoteError) { nextFailure = error }
     func signal(_ change: RemoteBridgeChange) { handler?(change) }
+    func say(each states: [RemoteConversation], for taskID: String) {
+        for state in states {
+            setConversation(state, for: taskID)
+            signal(.conversation(taskID))
+        }
+    }
 
     private(set) var watchingHostAccounts = false
     private(set) var hostAccountsRefreshHarnesses: [[String]] = []
