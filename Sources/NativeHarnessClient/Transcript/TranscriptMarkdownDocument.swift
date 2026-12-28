@@ -16,6 +16,7 @@ enum TranscriptMarkdownBlock: Equatable, Sendable {
     case details(summary: String, isOpen: Bool, blocks: [TranscriptMarkdownBlock])
     case reviewComments([CodexReviewComment])
     case visualization(CodexVisualization)
+    case questions([CodexUserQuestion])
 }
 
 extension [TranscriptMarkdownBlock] {
@@ -202,6 +203,7 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
                 return [.details(summary: summary, isOpen: isOpen, blocks: children)]
             case let .reviewComments(comments): return [.reviewComments(comments)]
             case let .visualization(visualization): return [.visualization(visualization)]
+            case let .questions(questions): return [.questions(questions)]
             }
         }
     }

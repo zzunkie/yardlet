@@ -112,6 +112,70 @@ final class CodexDirectiveRenderingTests: XCTestCase {
             .appending(path: "codex-answer-find-opened-light.png"))
     }
 
+    func testPlanQuestionsAreAnsweredOnceFromTheLatestAnswer() throws {
+        let questions = """
+        Before I plan, two questions.
+
+        :::question_for_user{recommend=1}
+
+        ### Who should try the pilot first?
+
+        1. **Our support team**
+           _They see the most tickets._
+
+        2. **Invited customers**
+
+        :::
+
+        :::question_for_user{}
+
+        ### Where should keyboard focus land when you return?
+
+        1. **Where you left it**
+        2. **In the composer**
+
+        :::
+        """
+        let sent = Recorder()
+        func host(_ state: CodexTaskState) -> WindowlessRender.Host<AnyView> {
+            let view = AnyView(conversation(state)
+                .environment(\.answerCodexQuestion, { sent.prompts.append($0) })
+                .environment(\.colorScheme, .light)
+                .frame(width: 760, height: 900, alignment: .top)
+                .background(ParityTheme.canvas))
+            let host = WindowlessRender.Host(view, size: NSSize(width: 760, height: 900), appearance: .light)
+            host.settle(passes: 10)
+            return host
+        }
+        func texts(_ host: WindowlessRender.Host<AnyView>) -> String {
+            host.accessibilityElements().map(\.description).joined(separator: "\n")
+        }
+
+        let latest = host(thread(turns: [("u1", "Plan the pilot", "a1", questions)]))
+        defer { latest.close() }
+        XCTAssertTrue(texts(latest).contains(L10n.format("Question %lld of %lld", 1, 2)), texts(latest))
+        XCTAssertFalse(texts(latest).contains(":::question_for_user"), texts(latest))
+        try WindowlessRender.writePNG(latest.capture().bitmap, to: WindowlessRender.directory("codex-directive-qa")
+            .appending(path: "codex-plan-questions-light.png"))
+        XCTAssertTrue(latest.hosting.pressAccessibilityElement(labelled: L10n.string("Next")), texts(latest))
+        latest.settle(passes: 6)
+        XCTAssertTrue(latest.hosting.pressAccessibilityElement(labelled: "In the composer"), texts(latest))
+        latest.settle(passes: 6)
+        XCTAssertTrue(latest.hosting.pressAccessibilityElement(labelled: L10n.string("Send")), texts(latest))
+        XCTAssertEqual(sent.prompts, ["Who should try the pilot first?\nOur support team\n\n"
+                                      + "Where should keyboard focus land when you return?\nIn the composer"])
+        latest.settle(passes: 6)
+        XCTAssertFalse(latest.hosting.pressAccessibilityElement(labelled: L10n.string("Send")))
+        XCTAssertEqual(sent.prompts.count, 1)
+
+        let earlier = host(thread(turns: [("u1", "Plan the pilot", "a1", questions),
+                                          ("u2", "Our support team", "a2", "Noted.")]))
+        defer { earlier.close() }
+        XCTAssertTrue(texts(earlier).contains("Who should try the pilot first?"), texts(earlier))
+        XCTAssertFalse(earlier.hosting.pressAccessibilityElement(labelled: L10n.string("Next")), texts(earlier))
+        XCTAssertEqual(sent.prompts.count, 1)
+    }
+
     func testAnotherHarnessDrawsTheDirectivesAsText() throws {
         let directory = try WindowlessRender.directory("codex-directive-qa")
         let entries = [TranscriptEntry(content: .user(text: "Fix the parser crash on empty input")),
@@ -183,6 +247,26 @@ final class CodexDirectiveRenderingTests: XCTestCase {
             ]), fallbackID: "a1", lifecycle: .completed)
         ]
         thread.turns = [turn]
+        return CodexTaskState(thread: thread)
+    }
+
+    private func thread(turns: [(prompt: String, said: String, answer: String, text: String)]) -> CodexTaskState {
+        var thread = decoder.thread(from: .object(["id": .string("thread-questions")]))!
+        thread.turns = turns.enumerated().map { index, entry in
+            var turn = decoder.turn(from: .object(["id": .string("turn-q\(index)"), "status": .string("completed"),
+                                                   "items": .array([])]), fallbackID: "turn-q\(index)")!
+            turn.items = [
+                decoder.item(from: .object([
+                    "id": .string(entry.prompt), "type": .string("userMessage"),
+                    "content": .array([.object(["type": .string("text"), "text": .string(entry.said)])])
+                ]), fallbackID: entry.prompt, lifecycle: .completed),
+                decoder.item(from: .object([
+                    "id": .string(entry.answer), "type": .string("agentMessage"), "text": .string(entry.text),
+                    "phase": .string("final_answer")
+                ]), fallbackID: entry.answer, lifecycle: .completed)
+            ]
+            return turn
+        }
         return CodexTaskState(thread: thread)
     }
 

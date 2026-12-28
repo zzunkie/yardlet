@@ -1694,6 +1694,16 @@ struct MainWindow: View {
             openLinkedTask(link, url: url, from: session, conversationOnly: conversationOnly, place: place, sidePanelOwnerID: filePanelOwnerID ?? session.id)
         }))
         .environment(\.startSuggestedTask, { prompt in startSuggestedTask(prompt, from: session) })
+        .environment(\.answerCodexQuestion, { answer in
+            Task {
+                if ComposerSessionOptionsProjection.wiring(for: session.harness).submission == .codexDraft {
+                    await model.sendPersonsCodexDraft(CodexComposerDraft(inputs: [.text(answer)]), action: .automatic,
+                                                      to: session)
+                } else {
+                    await model.sendPersonsMessage(HarnessUserInput(text: answer), to: session)
+                }
+            }
+        })
         .environment(\.taskSuggestionActions, model.taskSuggestionActions(
             for: session, askForFolder: { $0(NewTaskDestination.askForFolder()) }, openTask: { activateTask($0) }))
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)

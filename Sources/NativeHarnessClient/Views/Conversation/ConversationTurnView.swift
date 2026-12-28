@@ -8,6 +8,7 @@ struct ConversationTurnHandlers {
     var restoreFiles: (() -> Void)? = nil
     var implementPlan: (() -> Void)? = nil
     var answerQuestion: ((String) -> Void)? = nil
+    var answersQuestionsInAnswer = false
     var loadMoreItems: () -> Void = {}
 }
 
@@ -32,7 +33,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         workspaceURL = context.workspaceURL
         self.handlers = [handlers.retry != nil, handlers.edit != nil, handlers.fork != nil,
                          handlers.editMessage != nil, handlers.restoreFiles != nil, handlers.implementPlan != nil,
-                         handlers.answerQuestion != nil]
+                         handlers.answerQuestion != nil, handlers.answersQuestionsInAnswer]
         let actions = context.actions
         self.actions = [actions.chooseOption != nil, actions.answer != nil, actions.showHarnessSettings != nil,
                         actions.subtaskControls != nil, actions.subtaskControls?.stop != nil,
@@ -349,6 +350,8 @@ struct ConversationTurnView: View, Equatable {
         default:
             ConversationItemView(item: item, isTurnFinished: turn.status.isTerminal, context: context)
                 .environment(\.conversationMessageActions, messageActions(for: item))
+                .environment(\.codexQuestionIsAnswerable,
+                             handlers.answersQuestionsInAnswer && item.id == turn.answers.last?.id)
         }
     }
 
