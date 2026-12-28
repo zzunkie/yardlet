@@ -81,6 +81,7 @@ final class WebPage {
     private var finder: CoreWebView2Find?
     private var zoomPercent = 100
     private var isEmulated = false
+    private var showsPlainPage: Bool { !isParked && !isEmulated && zoomPercent == 100 }
     private var isUnresponsive = false
     private var isMiddlePress = false
     private var filledValues = WebPageFilledValues()
@@ -888,7 +889,34 @@ extension WebPage {
         guard let request = WebPageRules.devToolsRequest(message) else { return }
         noteEmulation(request.method, session: request.session)
         if let address = WebPageRules.navigatedAddress(request.method, params: request.params) { noteOpened(address) }
-        if request.method == "Page.captureScreenshot" { watch?.willCapture() }
+        if request.method == "Page.captureScreenshot" {
+            watch?.willCapture()
+            if request.session == nil, showsPlainPage, let shot = WebPageShot(request.params) {
+                return take(shot, core, request)
+            }
+        }
+        ask(core, request)
+    }
+
+    private func take(_ shot: WebPageShot, _ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) {
+        Task { [weak self] in
+            var answer: String?
+            if let part = await Self.part(shot, of: core),
+               let whole = try? await core.callDevToolsProtocolMethodAsync("Page.captureScreenshot", shot.whole)?.get(),
+               await Self.part(shot, of: core) == part, self?.showsPlainPage == true {
+                answer = await shot.answer(part, from: whole)
+            }
+            guard let self, !self.isClosed else { return }
+            if let answer { self.answered(WebPageRules.devToolsAnswer(request.id, result: answer)) } else { self.ask(core, request) }
+        }
+    }
+
+    private static func part(_ shot: WebPageShot, of core: CoreWebView2) async -> WebPageShot.Part? {
+        guard let metrics = try? await core.callDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}")?.get() else { return nil }
+        return shot.part(ofPageWith: metrics)
+    }
+
+    private func ask(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) {
         do {
             let answer = if let session = request.session {
                 try core.callDevToolsProtocolMethodForSessionAsync(session, request.method, request.params)

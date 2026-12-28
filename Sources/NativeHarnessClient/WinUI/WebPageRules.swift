@@ -254,7 +254,9 @@ enum WebPageRules {
         }
     }
 
-    static func devToolsRequest(_ message: String) -> (id: Int64, method: String, params: String, session: String?)? {
+    typealias DevToolsRequest = (id: Int64, method: String, params: String, session: String?)
+
+    static func devToolsRequest(_ message: String) -> DevToolsRequest? {
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)),
               let id = value["id"]?.integerValue, let method = value["method"]?.stringValue else { return nil }
         let params = value["params"].flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
