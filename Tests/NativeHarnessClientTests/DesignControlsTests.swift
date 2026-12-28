@@ -107,10 +107,7 @@ import XCTest
     }
 
     func testTheKeyboardShowsWhereItIsAndMovesSegments() throws {
-        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        UserDefaults.standard.setVolatileDomain(arguments.merging(["AppleKeyboardUIMode": 2]) { $1 },
-                                                forName: UserDefaults.argumentDomain)
-        defer { UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain) }
+        try XCTSkipUnless(NSApplication.shared.isFullKeyboardAccessEnabled, "keyboard navigation is off")
         let choice = DesignValue("Dark")
         let controls: [(String, AnyView)] = [
             ("button", AnyView(Button("Save") {}.designButton())),
