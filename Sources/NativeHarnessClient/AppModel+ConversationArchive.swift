@@ -115,40 +115,46 @@ extension AppModel {
         case let .archived(record): record
         }
 
-        if archivedRecord == nil, conversationArchive.isKnownEnrolled(id) {
-            syncCurrentConversationToArchive(for: id)
-        }
-
-        if let metadata = try? await conversationArchive.taskMetadata(for: id), metadata.itemCount > 0 {
-            let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
-            switch request {
-            case let .search(query, limit):
-                let hits = (try? await conversationArchive.search(
-                    ConversationArchiveSearchQuery(query: query, scope: .task(id), limit: limit)
-                )) ?? []
-                let body = SessionToolArchive.formatSearchResults(
-                    query: query,
-                    hits: hits,
-                    totalItems: metadata.itemCount
-                )
-                return .text(head + "\n\n" + body)
-
-            case let .neighbors(position, window):
-                let lower = max(0, position - window)
-                let upper = min(metadata.itemCount, position + window + 1)
-                let items: [ConversationArchiveItem]
-                if lower < upper {
-                    items = (try? await conversationArchive.loadItems(for: id, range: lower..<upper)) ?? []
-                } else {
-                    items = []
-                }
-                let body = SessionToolArchive.formatNeighbors(
-                    items: items,
-                    centerPosition: position,
-                    totalItems: metadata.itemCount
-                )
-                return .text(head + "\n\n" + body)
+        do {
+            if archivedRecord == nil, try await conversationArchive.isEnrolled(id) {
+                syncCurrentConversationToArchive(for: id)
             }
+
+            if let metadata = try await conversationArchive.taskMetadata(for: id), metadata.itemCount > 0 {
+                let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+                switch request {
+                case let .search(query, limit):
+                    let hits = try await conversationArchive.search(
+                        ConversationArchiveSearchQuery(query: query, scope: .task(id), limit: limit)
+                    )
+                    let body = SessionToolArchive.formatSearchResults(
+                        query: query,
+                        hits: hits,
+                        totalItems: metadata.itemCount
+                    )
+                    return .text(head + "\n\n" + body)
+
+                case let .neighbors(position, window):
+                    let range = SessionToolArchive.neighborRange(
+                        around: position,
+                        window: window,
+                        totalItems: metadata.itemCount
+                    )
+                    let items = range.isEmpty ? [] : try await conversationArchive.loadItems(for: id, range: range)
+                    let body = SessionToolArchive.formatNeighbors(
+                        items: items,
+                        centerPosition: position,
+                        totalItems: metadata.itemCount
+                    )
+                    return .text(head + "\n\n" + body)
+                }
+            }
+        } catch {
+            return .failure(
+                "Not read: could not read the local conversation archive (\(Self.archiveErrorSummary(error))).",
+                .unreachable,
+                retry: .later
+            )
         }
 
         let records: [ConversationArchiveRecordInput]
@@ -189,9 +195,12 @@ extension AppModel {
             return .text(head + "\n\n" + body)
 
         case let .neighbors(position, window):
-            let lower = max(0, position - window)
-            let upper = min(projected.items.count, position + window + 1)
-            let slice = lower < upper ? Array(projected.items[lower..<upper]) : []
+            let range = SessionToolArchive.neighborRange(
+                around: position,
+                window: window,
+                totalItems: projected.items.count
+            )
+            let slice = range.isEmpty ? [] : Array(projected.items[range])
             let body = SessionToolArchive.formatNeighbors(
                 items: slice,
                 centerPosition: position,
@@ -199,5 +208,20 @@ extension AppModel {
             )
             return .text(head + "\n\n" + body)
         }
+    }
+
+    private static func archiveErrorSummary(_ error: any Error) -> String {
+        let raw: String
+        if let storeError = error as? ConversationArchiveStoreError {
+            raw = switch storeError {
+            case let .openFailed(message): message
+            case let .statementFailed(message): message
+            case let .invalidRow(message): message
+            case .newerVersion: "archive was written by a newer version"
+            }
+        } else {
+            raw = error.localizedDescription
+        }
+        return CredentialText.scrub(raw)
     }
 }

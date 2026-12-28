@@ -183,6 +183,18 @@ final class ConversationArchiveCoordinator {
         enrollmentCache[taskID] == true && progress.waitingIdentity(of: taskID) == nil
     }
 
+    func isEnrolled(_ taskID: UUID) async throws -> Bool {
+        await flushed()
+        if let cached = enrollmentCache[taskID] {
+            return cached
+        }
+        let enrolled = try await store.isTaskEnrolled(taskID)
+        if enrollmentCache[taskID] == nil {
+            enrollmentCache[taskID] = enrolled
+        }
+        return enrollmentCache[taskID] ?? enrolled
+    }
+
     func syncTranscript(
         _ entries: [TranscriptEntry],
         change: TranscriptChange?,

@@ -2345,6 +2345,42 @@ final class SessionToolTests: XCTestCase {
         XCTAssertTrue(negativePos.isError)
         XCTAssertEqual(negativePos.failure?.kind, .invalidArguments)
 
+        let maxPos = await call(model, "read_task", [
+            "task_id": "self", "around_position": Int.max, "window": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(maxPos.isError, maxPos.text)
+        XCTAssertTrue(maxPos.text.contains("No archived items around position \(Int.max)"), maxPos.text)
+
+        let hugeDoublePos = await model.callSessionTool(
+            named: "read_task",
+            arguments: .object([
+                "task_id": .string("self"),
+                "around_position": .number(1e30),
+                "window": .integer(5)
+            ]),
+            callerID: fixture.caller.id
+        )
+        XCTAssertFalse(hugeDoublePos.isError, hugeDoublePos.text)
+        XCTAssertTrue(hugeDoublePos.text.contains("No archived items around position"), hugeDoublePos.text)
+
+        let outOfBoundsPos = await call(model, "read_task", [
+            "task_id": "self", "around_position": 530, "window": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(outOfBoundsPos.isError, outOfBoundsPos.text)
+        XCTAssertTrue(outOfBoundsPos.text.contains("No archived items around position 530"), outOfBoundsPos.text)
+
+        let tailEdgePos = await call(model, "read_task", [
+            "task_id": "self", "around_position": 519, "window": 2
+        ], from: fixture.caller)
+        XCTAssertFalse(tailEdgePos.isError, tailEdgePos.text)
+        XCTAssertTrue(tailEdgePos.text.contains("Showing archived items 517–519 of 520"), tailEdgePos.text)
+
+        let inMemoryMaxPos = await call(model, "read_task", [
+            "task_id": fixture.sibling.id.uuidString, "around_position": Int.max, "window": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(inMemoryMaxPos.isError, inMemoryMaxPos.text)
+        XCTAssertTrue(inMemoryMaxPos.text.contains("No archived items around position \(Int.max)"), inMemoryMaxPos.text)
+
         let emptyQuery = await call(model, "read_task", [
             "task_id": "self", "query": "   "
         ], from: fixture.caller)
@@ -2402,6 +2438,144 @@ final class SessionToolTests: XCTestCase {
         XCTAssertEqual(externalRefusedDirect.failure?.kind, .refused)
 
         await model.shutdown()
+    }
+
+    func testReadTaskArchiveRestartSyncAndSQLiteFailureSurfacing() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-read-archive-r2-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appending(path: "conversation-archive.sqlite3")
+
+        let workspace = dir.appending(path: "repo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+
+        let enrolledTask = SessionRecord(
+            id: UUID(),
+            harness: .claudeCode,
+            workspaceURL: workspace,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
+            title: "Restarted Task"
+        )
+        let unenrolledTask = SessionRecord(
+            id: UUID(),
+            harness: .claudeCode,
+            workspaceURL: workspace,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
+            title: "Unenrolled Task"
+        )
+
+        let base = Date(timeIntervalSince1970: 1_752_100_000)
+        let oldEntry = TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "Saved before_restart_token"))
+        let freshEntry = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(10), content: .user(text: "Fresh after_restart_fresh_token"))
+        let unenrolledEntry = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(20), content: .user(text: "Only in_memory_unenrolled_token"))
+
+        let priorStore = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        try await priorStore.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: enrolledTask.id,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+        _ = try await priorStore.syncItems(
+            taskID: enrolledTask.id,
+            items: [ConversationArchiveProjection.record(from: oldEntry)],
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base
+        )
+        await priorStore.close()
+
+        let restartedStore = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        let restartedModel = AppModel(
+            store: SessionStore(sessions: [enrolledTask, unenrolledTask]),
+            runtimeSelections: RuntimeSelectionStore(),
+            initialTranscripts: [
+                enrolledTask.id: [oldEntry, freshEntry],
+                unenrolledTask.id: [unenrolledEntry]
+            ],
+            conversationArchiveStore: restartedStore,
+            restoresIndexOnLaunch: false
+        )
+
+        XCTAssertFalse(restartedModel.conversationArchive.isKnownEnrolled(enrolledTask.id))
+        let freshSearch = await call(restartedModel, "read_task", [
+            "task_id": "self",
+            "query": "after_restart_fresh_token"
+        ], from: enrolledTask)
+        XCTAssertFalse(freshSearch.isError, freshSearch.text)
+        XCTAssertTrue(freshSearch.text.contains("after_restart_fresh_token"), freshSearch.text)
+        XCTAssertTrue(freshSearch.text.contains("of 2 archived items"), freshSearch.text)
+
+        let unenrolledSearch = await call(restartedModel, "read_task", [
+            "task_id": unenrolledTask.id.uuidString,
+            "query": "in_memory_unenrolled_token"
+        ], from: enrolledTask)
+        XCTAssertFalse(unenrolledSearch.isError, unenrolledSearch.text)
+        XCTAssertTrue(unenrolledSearch.text.contains("in_memory_unenrolled_token"), unenrolledSearch.text)
+        let unenrolledMeta = try await restartedModel.conversationArchive.taskMetadata(for: unenrolledTask.id)
+        XCTAssertNil(unenrolledMeta, "Reading an unenrolled task must not enroll it in SQLite")
+        await restartedModel.shutdown()
+
+        final class FailingReadArchiveStore: ConversationArchiveStore, @unchecked Sendable {
+            let taskID: UUID
+            init(taskID: UUID) { self.taskID = taskID }
+            func enrollTask(_ identity: ConversationArchiveTaskIdentity) async throws {}
+            func isTaskEnrolled(_ taskID: UUID) async throws -> Bool { taskID == self.taskID }
+            func syncItems(taskID: UUID, items: [ConversationArchiveRecordInput], anchorKey: String?, droppedFromHead: Int,
+                           isFullSnapshot: Bool, timestamp: Date) async throws -> ConversationArchiveSyncResult {
+                ConversationArchiveSyncResult(insertedCount: 0, updatedInFlightCount: 0, revisionCount: 0, skippedUnchangedCount: 0)
+            }
+            func recordRevision(taskID: UUID, revision: ConversationArchiveRevision, timestamp: Date, rewoundToKey: String?) async throws {}
+            func deleteTask(_ taskID: UUID) async throws {}
+            func loadItems(for taskID: UUID, limit: Int?, afterSequence: Int64?) async throws -> [ConversationArchiveItem] {
+                throw ConversationArchiveStoreError.statementFailed("database disk image is malformed")
+            }
+            func loadItems(for taskID: UUID, range: Range<Int>) async throws -> [ConversationArchiveItem] {
+                throw ConversationArchiveStoreError.statementFailed("database disk image is malformed")
+            }
+            func loadLog(for taskID: UUID) async throws -> [ConversationArchiveItem] { [] }
+            func taskMetadata(for taskID: UUID) async throws -> ConversationArchiveTaskMetadata? {
+                ConversationArchiveTaskMetadata(
+                    taskID: taskID,
+                    harness: HarnessKind.claudeCode.rawValue,
+                    providerSessionID: nil,
+                    enrolledReason: .started,
+                    createdAt: Date(),
+                    updatedAt: Date(),
+                    itemCount: 3
+                )
+            }
+            func search(_ query: ConversationArchiveSearchQuery) async throws -> [ConversationArchiveSearchHit] {
+                throw ConversationArchiveStoreError.statementFailed("database disk image is malformed")
+            }
+            func flush() {}
+            func flushed() async {}
+        }
+
+        let failingModel = AppModel(
+            store: SessionStore(sessions: [enrolledTask]),
+            runtimeSelections: RuntimeSelectionStore(),
+            initialTranscripts: [enrolledTask.id: [oldEntry]],
+            conversationArchiveStore: FailingReadArchiveStore(taskID: enrolledTask.id),
+            restoresIndexOnLaunch: false
+        )
+        let failedSearch = await call(failingModel, "read_task", [
+            "task_id": "self",
+            "query": "before_restart_token"
+        ], from: enrolledTask)
+        XCTAssertTrue(failedSearch.isError, failedSearch.text)
+        XCTAssertEqual(failedSearch.failure?.kind, .unreachable)
+        XCTAssertTrue(failedSearch.text.contains("database disk image is malformed"), failedSearch.text)
+
+        let failedNeighbors = await call(failingModel, "read_task", [
+            "task_id": "self",
+            "around_position": 0
+        ], from: enrolledTask)
+        XCTAssertTrue(failedNeighbors.isError, failedNeighbors.text)
+        XCTAssertEqual(failedNeighbors.failure?.kind, .unreachable)
+        XCTAssertTrue(failedNeighbors.text.contains("database disk image is malformed"), failedNeighbors.text)
+        await failingModel.shutdown()
     }
 
     func testReadTaskReadsASubagentsConversation() async throws {

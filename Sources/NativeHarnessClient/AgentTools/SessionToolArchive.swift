@@ -106,6 +106,16 @@ enum SessionToolArchive {
         ))
     }
 
+    static func neighborRange(around position: Int, window: Int, totalItems: Int) -> Range<Int> {
+        guard totalItems > 0, position >= 0, window >= 0 else { return 0..<0 }
+        let lower = position > window ? position - window : 0
+        guard lower < totalItems else { return totalItems..<totalItems }
+        let (plusWindow, overflow1) = position.addingReportingOverflow(window)
+        let (exclusiveEnd, overflow2) = plusWindow.addingReportingOverflow(1)
+        let upper = (overflow1 || overflow2) ? totalItems : min(totalItems, exclusiveEnd)
+        return lower < upper ? lower..<upper : lower..<lower
+    }
+
     static func inMemoryItems(
         taskID: UUID,
         records: [ConversationArchiveRecordInput]
@@ -196,8 +206,10 @@ enum SessionToolArchive {
 
         while rendered.count > 1,
               rendered.reduce(0, { $0 + $1.text.count + 2 }) > characterLimit {
-            let firstDist = abs(rendered.first!.position - centerPosition)
-            let lastDist = abs(rendered.last!.position - centerPosition)
+            let firstPos = rendered.first!.position
+            let lastPos = rendered.last!.position
+            let firstDist = centerPosition >= firstPos ? centerPosition - firstPos : firstPos - centerPosition
+            let lastDist = centerPosition >= lastPos ? centerPosition - lastPos : lastPos - centerPosition
             if firstDist >= lastDist {
                 rendered.removeFirst()
             } else {

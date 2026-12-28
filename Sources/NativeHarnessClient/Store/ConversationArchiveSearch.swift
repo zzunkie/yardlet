@@ -106,7 +106,7 @@ enum ConversationArchiveSearch {
     private static let koreanThreeCharParticles: Set<String> = [
         "에서는", "으로는", "에서도", "으로도", "에게는", "한테는",
         "까지는", "부터는", "이라는", "이라고", "이라도", "이라면",
-        "이지만", "입니다", "습니다"
+        "이지만", "입니다", "습니다", "합니다", "했어요"
     ]
 
     private static let koreanTwoCharParticles: Set<String> = [
@@ -114,7 +114,7 @@ enum ConversationArchiveSearch {
         "만큼", "마저", "조차", "밖에", "이나", "이라", "이고", "이며",
         "이면", "인데", "인지", "이다", "이랑", "에는", "에도", "에만",
         "과는", "와는", "하고", "께서", "로서", "로써", "대로", "마다",
-        "했다", "해서", "해요", "합니다", "했어요"
+        "했다", "해서", "해요"
     ]
 
     private static let koreanOneCharParticles: Set<Character> = [
@@ -254,7 +254,8 @@ enum ConversationArchiveSearch {
         beforeCharacters: Int = defaultSnippetBeforeCharacters,
         afterCharacters: Int = defaultSnippetAfterCharacters
     ) -> (snippet: String, matchRange: Range<Int>?) {
-        let collapsed = collapseWhitespacePreservingCase(originalText)
+        let scrubbed = CredentialText.scrub(originalText)
+        let collapsed = collapseWhitespacePreservingCase(scrubbed)
         guard !collapsed.isEmpty else { return ("", nil) }
 
         let composed = collapsed.precomposedStringWithCanonicalMapping
