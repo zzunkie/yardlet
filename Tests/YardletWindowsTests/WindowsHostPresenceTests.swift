@@ -65,6 +65,19 @@ final class WindowsHostPresenceTests: XCTestCase {
         XCTAssertEqual(told, [false, true])
     }
 
+    func testAWindowNobodyLooksAtAnyMoreIsNotKeptAsCovered() {
+        let window = WindowActivity(), id = UUID()
+        var told: [Bool] = []
+        window.follow(id) { told.append(window.isCovered) }
+        window.isUncovered = { false }
+        window.look()
+        window.look()
+        XCTAssertEqual(told, [true])
+        window.stopLooking()
+        window.stopLooking()
+        XCTAssertEqual(told, [true, false])
+    }
+
     func testATaskCountsAsShownOnlyInTheWindowInFrontThatShowsIt() {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)

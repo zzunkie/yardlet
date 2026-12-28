@@ -83,6 +83,7 @@ final class MainWindows {
             ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
         }
         model.resourceMonitor.mayRest = { [weak self] in self?.mayRestReadings ?? false }
+        model.resourceMonitor.isQuiet = { [weak self] in self?.nothingRuns ?? false }
         ShownPreferences.shared.follow({ _ = $0.showsTaskServers }) { [weak model] in
             model?.resourceMonitor.lookNow()
             return model != nil
@@ -184,9 +185,13 @@ final class MainWindows {
         tellActivity()
     }
 
-    private var mayRestReadings: Bool {
-        !all.contains(where: \.isSeen) && !TaskResourceWindow.isOpen && !model.hasRunningWork
-            && !model.sessionTools.runs.values.contains { !$0.state.isFinished }
+    private var mayRestReadings: Bool { !all.contains(where: \.isSeen) && !hasWorkToRead }
+
+    private var nothingRuns: Bool { !hasWorkToRead && model.taskShells.processIDs().isEmpty }
+
+    private var hasWorkToRead: Bool {
+        TaskResourceWindow.isOpen || model.hasRunningWork
+            || model.sessionTools.runs.values.contains { !$0.state.isFinished }
     }
 
     private func tellActivity() {

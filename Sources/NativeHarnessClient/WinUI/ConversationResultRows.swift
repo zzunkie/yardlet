@@ -209,7 +209,7 @@ final class ProposedPlanCard {
     private func showProgress(_ shows: Bool) {
         guard shows != (spinner != nil) else { return }
         if shows {
-            let ring: FrameworkElement = ConversationStyle.spinner(size: 11)
+            let ring: FrameworkElement = WorkingRing.view(size: 11)
             try? Grid.setColumn(ring, 2)
             head.children.append(ring)
             spinner = ring

@@ -218,8 +218,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   nested under the task it was started from, joined to it by the Mac's family guide, with its harness's mark, its
   title (semibold while unread, until the window shows it) and its state at the end; a collapsed family ends in the
   Mac's line counting what it hides (`SidebarFamilySummary`), which opens it again. A working task's dot fades as the
-  Mac's does, all dots with one animation on Windows' compositor (`SidebarBlink`), and holds still with Windows'
-  animation effects off, as the Mac's does with Reduce Motion. What it lists, in what order and with what state is the
+  Mac's does, all dots with one animation on Windows' compositor (`SharedMotion`), and holds still with Windows'
+  animation effects off, as the Mac's does with Reduce Motion. The rings of running work (a task's header, its working
+  lines, subagents) turn the same way: an arc drawn once and turned by one shared animation (`WorkingRing`), because
+  `ProgressRing` draws its arc anew for every frame of the screen, for as long as a turn runs. Both, and the light over the
+  live work line, also hold still while other windows cover every window of the app (looked at every two seconds, and once
+  a second while covered) and while the PC is locked. What it lists, in what order and with what state is the
   Mac's reading (`SidebarProjection`, `SidebarTaskIndicatorProjection`), followed through Observation; a row whose
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
@@ -569,7 +573,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.
 - **Task Resource Usage.** The account menu and the command palette open a window (`WinUI/TaskResourceWindow.swift`) with
-  the Mac's rows (`TaskResourceMonitor`). A column's head sorts by it, a second press turns the order around, and a new
+  the Mac's rows (`TaskResourceMonitor`, which reads every 3 seconds, every 10 on Windows while nothing runs and no shell is
+  open, and every minute while besides no window can be seen). A column's head sorts by it, a second press turns the order around, and a new
   column of numbers starts with the largest, as in Windows' Task Manager.
 - **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
   (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content

@@ -657,7 +657,7 @@ enum SidebarStatusMark {
         case .waitingInBrowser: symbol("\u{E774}", warning)
         case .failed: symbol(ConversationStyle.Glyph.warning, SidebarStyle.red)
         case .usageLimit: symbol("\u{EC4A}", warning)
-        case .running: SidebarBlink.shared.blinking(dot(WindowsTheme.secondaryText))
+        case .running: SharedMotion.dots.moving(dot(WindowsTheme.secondaryText))
         case .reconnecting: symbol("\u{E895}", WindowsTheme.secondaryText)
         case .unread: dot(WindowsTheme.accent)
         }
@@ -786,78 +786,5 @@ final class SidebarFamilySummaryRow {
         if counts.failed > 0 { end.children.append(SidebarStatusMark.view(.failed(message: nil))) }
         try? AutomationProperties.setName(entry.view, SidebarFamilySummary.accessibilityLabel(counts, more: state.showsMore))
         try? ToolTipService.setToolTip(entry.view, SidebarFamilySummary.help(counts, more: state.showsMore))
-    }
-}
-
-@MainActor
-final class SidebarBlink {
-    static let shared = SidebarBlink()
-
-    private let settings = UWP.UISettings()
-    private var compositor: WinAppSDK.Compositor?
-    private var fade: WinAppSDK.CompositionPropertySet?
-    private var binding: WinAppSDK.ExpressionAnimation?
-    private var isMoving = false
-    private var made = 0
-    private var shown: Set<Int> = []
-    private var windows: [Watched] = []
-
-    private struct Watched {
-        weak var window: WindowActivity?
-    }
-
-    func follow(_ window: WindowActivity) {
-        windows = windows.filter { $0.window != nil } + [Watched(window: window)]
-        window.follow(UUID()) { [weak self] in self?.refresh() }
-        refresh()
-    }
-
-    func blinking(_ dot: FrameworkElement) -> FrameworkElement {
-        if let visual = try? ElementCompositionPreview.getElementVisual(dot), let binding = binding(visual.compositor) {
-            try? visual.startAnimation("Opacity", binding)
-        }
-        made += 1
-        let number = made
-        dot.loaded.addHandler { [weak self] sender, _ in self?.note(number, sender) }
-        dot.unloaded.addHandler { [weak self] sender, _ in self?.note(number, sender) }
-        return dot
-    }
-
-    private func note(_ number: Int, _ sender: Any?) {
-        if (sender as? FrameworkElement)?.isLoaded == true { shown.insert(number) } else { shown.remove(number) }
-        refresh()
-    }
-
-    private func refresh() {
-        guard let compositor, let fade else { return }
-        let moves = !shown.isEmpty && windows.contains { $0.window?.isSeen == true } && settings.animationsEnabled
-        guard moves != isMoving else { return }
-        isMoving = moves
-        QAEventLog.shared.write(moves ? "working dots fade" : "working dots hold still")
-        if moves {
-            guard let fading = try? compositor.createScalarKeyFrameAnimation() else { return }
-            try? fading.insertKeyFrame(0, 1)
-            try? fading.insertKeyFrame(0.5, 0.3)
-            try? fading.insertKeyFrame(1, 1)
-            fading.duration = WindowsFoundation.TimeSpan(duration: 12_000_000)
-            fading.iterationBehavior = .forever
-            try? fade.startAnimation("Opacity", fading)
-        } else {
-            try? fade.stopAnimation("Opacity")
-            try? fade.insertScalar("Opacity", 1)
-        }
-    }
-
-    private func binding(_ compositor: WinAppSDK.Compositor?) -> WinAppSDK.ExpressionAnimation? {
-        if let binding { return binding }
-        guard let compositor, let fade = try? compositor.createPropertySet(),
-              let binding = try? compositor.createExpressionAnimation("fade.Opacity") else { return nil }
-        try? fade.insertScalar("Opacity", 1)
-        try? binding.setReferenceParameter("fade", fade)
-        self.compositor = compositor
-        self.fade = fade
-        self.binding = binding
-        refresh()
-        return binding
     }
 }

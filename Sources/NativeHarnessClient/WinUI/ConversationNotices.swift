@@ -25,7 +25,7 @@ enum ConversationNotices {
         }
         let mark: UIElement
         if compaction.phase == .started {
-            mark = ConversationStyle.spinner(size: 10)
+            mark = WorkingRing.view(size: 10)
         } else {
             mark = ConversationStyle.icon(failed ? ConversationStyle.Glyph.warning : ConversationStyle.Glyph.compact,
                                           size: 12, brush: failed ? ConversationStyle.orange.solid.brush

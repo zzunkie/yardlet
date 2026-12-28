@@ -43,6 +43,7 @@ final class SidebarRowEnd {
     private var status: SidebarTaskStatus?
     private var isWorktree = false
     private var drawn: [SidebarRowTrailingItem] = []
+    private var percentLabel: TextBlock?
     private var drewRenaming = false
     private var buttons: StackPanel?
     private var menu: FlyoutBase?
@@ -181,8 +182,12 @@ final class SidebarRowEnd {
         let items = SidebarTaskIndicatorProjection.trailingItems(
             isScheduledRun: facts.isScheduledRun, isWorktree: isWorktree, pullRequest: facts.pullRequest,
             cpuPercent: facts.cpuPercent, status: status)
-        if facts.isRenaming != drewRenaming || items != drawn {
+        if !facts.isRenaming, !drewRenaming, let percentLabel, items != drawn, Self.differOnlyInPercent(items, drawn) {
             drawn = items
+            percentLabel.text = items.compactMap(Self.percent).first ?? ""
+        } else if facts.isRenaming != drewRenaming || items != drawn {
+            drawn = items
+            percentLabel = nil
             drewRenaming = facts.isRenaming
             marks.children.clear()
             renaming = nil
@@ -192,7 +197,7 @@ final class SidebarRowEnd {
                 renaming = ring
                 marks.children.append(Self.place(ring: ring))
             } else {
-                for item in items { marks.children.append(Self.mark(item)) }
+                for item in items { marks.children.append(mark(item)) }
             }
         }
         showButtons()
@@ -205,22 +210,32 @@ final class SidebarRowEnd {
         return place(ring)
     }
 
-    private static func mark(_ item: SidebarRowTrailingItem) -> FrameworkElement {
+    private static func percent(_ item: SidebarRowTrailingItem) -> String? {
+        if case let .cpu(percent) = item { "\(percent)%" } else { nil }
+    }
+
+    private static func differOnlyInPercent(_ items: [SidebarRowTrailingItem], _ drawn: [SidebarRowTrailingItem]) -> Bool {
+        items.count == drawn.count && zip(items, drawn).allSatisfy { $0 == $1 || (percent($0) != nil && percent($1) != nil) }
+    }
+
+    private func mark(_ item: SidebarRowTrailingItem) -> FrameworkElement {
         switch item {
-        case .scheduled: return place(ComposerParts.glyph(ConversationStyle.Glyph.clock, size: 10))
-        case .worktree: return place(ComposerParts.glyph(ConversationStyle.Glyph.branch, size: 10))
+        case .scheduled: return Self.place(ComposerParts.glyph(ConversationStyle.Glyph.clock, size: 10))
+        case .worktree: return Self.place(ComposerParts.glyph(ConversationStyle.Glyph.branch, size: 10))
         case let .pullRequest(mark):
-            return place(ComposerParts.glyph(PullRequestTones.glyph(mark.glyph), size: 10,
-                                             color: PullRequestTones.colors(mark.tone).text))
-        case let .cpu(percent):
+            return Self.place(ComposerParts.glyph(PullRequestTones.glyph(mark.glyph), size: 10,
+                                                  color: PullRequestTones.colors(mark.tone).text))
+        case .cpu:
+            let label = ConversationStyle.steady(ComposerParts.label(Self.percent(item) ?? "", size: 12, weight: 400))
+            percentLabel = label
             let row = StackPanel()
             row.orientation = .horizontal
             row.spacing = 2
             row.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             row.children.append(ComposerParts.glyph("\u{E950}", size: 10))
-            row.children.append(ConversationStyle.steady(ComposerParts.label("\(percent)%", size: 12, weight: 400)))
+            row.children.append(label)
             return row
-        case let .status(status): return place(SidebarStatusMark.view(status))
+        case let .status(status): return Self.place(SidebarStatusMark.view(status))
         }
     }
 

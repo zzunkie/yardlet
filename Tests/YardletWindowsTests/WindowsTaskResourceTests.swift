@@ -90,6 +90,24 @@ final class WindowsTaskResourceTests: XCTestCase {
         XCTAssertEqual(table.looks, 2)
     }
 
+    func testTheMonitorLooksLessOftenWhileNothingRuns() async throws {
+        let table = CountedTable(mayHoldLeftBehind: true)
+        let monitor = TaskResourceMonitor(table: table, registry: TaskProcessRegistry())
+        monitor.activeInterval = .milliseconds(20)
+        monitor.backgroundInterval = .seconds(600)
+        monitor.request = { TaskResourceRequest(findsServers: true) }
+        var isQuiet = true
+        monitor.isQuiet = { isQuiet }
+        monitor.start()
+        defer { monitor.stop() }
+        for _ in 0..<500 where table.looks < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(table.looks, 1)
+        isQuiet = false
+        for _ in 0..<500 where table.looks < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThanOrEqual(table.looks, 4)
+    }
+
     func testALongLookCountsNoMoreThanTheWindow() {
         let owner = TaskResourceOwner.task(UUID())
         func measured(_ cpu: UInt64, over length: UInt64) -> TaskResourceMeasurement {

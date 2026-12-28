@@ -14,9 +14,9 @@ final class TaskHeader {
     private let harnessMark = Border()
     private let harnessName = TextBlock()
     private let activity = Grid()
-    private var working: ProgressRing?
+    private var working: Border?
     var isPaused = false {
-        didSet { if isPaused != oldValue { working?.isActive = !isPaused } }
+        didSet { if isPaused != oldValue { showWorking() } }
     }
     private var pullRequest: HeaderPullRequest?
     private var servers: HeaderServers?
@@ -218,6 +218,8 @@ final class TaskHeader {
         drawn = state
         guard let state else {
             view.visibility = .collapsed
+            activity.children.clear()
+            working = nil
             showHost(nil)
             return
         }
@@ -269,6 +271,10 @@ final class TaskHeader {
         fitWidth()
     }
 
+    private func showWorking() {
+        working?.child = isPaused ? nil : WorkingRing.view(size: 12)
+    }
+
     private func showActivity(_ status: SessionStatus) {
         activity.children.clear()
         activity.visibility = .collapsed
@@ -276,12 +282,12 @@ final class TaskHeader {
         let mark: FrameworkElement
         switch status {
         case .running:
-            let ring = ProgressRing()
-            ring.isActive = !isPaused
-            ring.width = 12
-            ring.height = 12
-            working = ring
-            mark = ring
+            let place = Border()
+            place.width = 12
+            place.height = 12
+            working = place
+            showWorking()
+            mark = place
         case .waitingForApproval:
             mark = SidebarStyle.glyph(ConversationStyle.Glyph.shield, size: 12, color: WindowsTheme.secondaryText)
         case .failed:

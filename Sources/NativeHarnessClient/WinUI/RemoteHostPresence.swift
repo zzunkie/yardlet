@@ -4,17 +4,33 @@ import Foundation
 final class WindowActivity {
     private(set) var isActive = false
     private(set) var isSeen = true
+    private(set) var isCovered = false
+    var isUncovered: @MainActor () -> Bool = { true }
     private var followers: [UUID: @MainActor () -> Void] = [:]
 
     func note(isActive: Bool) {
         guard isActive != self.isActive else { return }
         self.isActive = isActive
+        if isActive { isCovered = false }
         tell()
     }
 
     func note(isSeen: Bool) {
         guard isSeen != self.isSeen else { return }
         self.isSeen = isSeen
+        tell()
+    }
+
+    func look() {
+        let covered = isSeen && !isUncovered()
+        guard covered != isCovered else { return }
+        isCovered = covered
+        tell()
+    }
+
+    func stopLooking() {
+        guard isCovered else { return }
+        isCovered = false
         tell()
     }
 

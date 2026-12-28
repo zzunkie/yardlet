@@ -126,7 +126,8 @@ final class RemoteHostWindow {
         self.splitter = splitter
         column.onShow = { [weak splitter] in splitter?.show() }
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
-        SidebarBlink.shared.follow(activity)
+        activity.isUncovered = { [weak self] in self.map { WindowsSight.isSeen($0.windowHandle) } ?? true }
+        SharedMotion.follow(activity)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
