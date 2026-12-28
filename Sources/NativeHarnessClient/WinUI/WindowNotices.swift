@@ -9,7 +9,9 @@ final class WindowNotices {
     let view = StackPanel()
     private let model: AppModel
     private let log: QAEventLog
+    private let refusals: HostRefusals
     private let error: NoticeLine
+    private let refusal: NoticeLine
     private let drafts: NoticeLine
     private let worktree: NoticeLine
     private let cliUpdate: NoticeLine
@@ -17,16 +19,21 @@ final class WindowNotices {
 
     private struct Words: Equatable {
         var error: String?
+        var refusal: String?
         var drafts: String?
         var worktree: String?
         var cliUpdate: String?
         var link: String?
     }
 
-    init(model: AppModel, log: QAEventLog) {
+    init(model: AppModel, refusals: HostRefusals, log: QAEventLog) {
         self.model = model
+        self.refusals = refusals
         self.log = log
         error = NoticeLine(glyph: "\u{E7BA}", mark: SidebarStyle.red, words: SidebarStyle.red)
+        refusal = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .close {
+            refusals.clear()
+        })
         drafts = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .retry {
             model.composerDrafts.retry()
         })
@@ -35,7 +42,7 @@ final class WindowNotices {
         link = NoticeLine(glyph: "\u{E8EA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .open {
             model.remoteControl?.openSettings?()
         })
-        for line in [worktree, cliUpdate, link, error, drafts] { view.children.append(line.view) }
+        for line in [worktree, cliUpdate, link, refusal, error, drafts] { view.children.append(line.view) }
         follow()
     }
 
@@ -44,6 +51,7 @@ final class WindowNotices {
             Task { @MainActor in self?.follow() }
         }
         show(words.error, in: error, as: "error")
+        show(words.refusal, in: refusal, as: "host refusal")
         show(words.drafts, in: drafts, as: "drafts")
         show(words.worktree, in: worktree, as: "worktree")
         show(words.cliUpdate, in: cliUpdate, as: "cli update")
@@ -51,11 +59,12 @@ final class WindowNotices {
     }
 
     func windowCameForward() {
-        for line in [error, drafts, worktree, cliUpdate, link] { line.say() }
+        for line in [error, refusal, drafts, worktree, cliUpdate, link] { line.say() }
     }
 
     private func read() -> Words {
         Words(error: model.bootstrapError ?? model.storageFailure ?? StateFileFailures.shared.notice,
+              refusal: refusals.notice,
               drafts: model.composerDrafts.storageFailure.map {
                   L10n.string($0 == .restore
                       ? "Drafts could not be restored. Copy your current input before closing."

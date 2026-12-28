@@ -19,6 +19,9 @@ extension RemoteHostModel {
             unsavedInstructions = nil
             hostSettings?.instructions?.text = changedHostInstructions
             if commandError == changedInstructionsNotice { commandError = nil }
+        } else if refusedInstructions != nil {
+            if let instructionsHeld { hostSettings?.instructions?.text = instructionsHeld }
+            forgetRefusedInstructions()
         } else if let unsavedInstructions, isConnected, !checksHostInstructions {
             Task { await saveHostInstructions(unsavedInstructions) }
         }
@@ -133,11 +136,27 @@ extension RemoteHostModel {
         return false
     }
 
-    private func take(_ page: RemoteHostSettings) {
+    private func forgetRefusedInstructions() {
+        if let refusedInstructions, commandError == refusedInstructions.reason { commandError = nil }
+        refusedInstructions = nil
+    }
+
+    func take(_ page: RemoteHostSettings) {
         var page = page
+        let earlier = instructionsHeld
+        instructionsHeld = page.instructions?.text
+        if let refusedInstructions, let earlier, let onHost = instructionsHeld, onHost != earlier,
+           onHost != refusedInstructions.text {
+            forgetRefusedInstructions()
+            unsavedInstructions = refusedInstructions.text
+            changedHostInstructions = onHost
+        }
         if let unsavedInstructions, let onHost = page.instructions?.text {
             checkHostInstructions(onHost, unsaved: unsavedInstructions)
             page.instructions?.text = unsavedInstructions
+        } else if let refusedInstructions, page.instructions != nil {
+            page.instructions?.text = refusedInstructions.text
+            if showsSettings, commandError != refusedInstructions.reason { commandError = refusedInstructions.reason }
         }
         if hostSettings != page { hostSettings = page }
     }
@@ -178,12 +197,21 @@ extension RemoteHostModel {
                 continuation.resume(returning: $0)
             }
         }
-        if unsavedInstructions == text, !Self.mayTakeLater(answer) { unsavedInstructions = nil }
+        return instructionsWereAnswered(text, answer)
+    }
+
+    func instructionsWereAnswered(_ text: String, _ answer: RemoteResponse) -> Bool {
+        let reason = Self.message(for: answer.error, host: name)
+        if answer.ok { refusedInstructions = nil }
+        if unsavedInstructions == text, !Self.mayTakeLater(answer) {
+            unsavedInstructions = nil
+            if !answer.ok { refusedInstructions = (text, reason) }
+        }
         if answer.ok, let page = answer.settingsPage {
             take(page)
             return true
         }
-        commandError = Self.message(for: answer.error, host: name)
+        commandError = reason
         return false
     }
 
@@ -203,9 +231,11 @@ extension RemoteHostModel {
             instructionsOnHost = [changedHostInstructions]
             self.changedHostInstructions = nil
             commandError = nil
-        } else if unsavedInstructions == nil, let shown = hostSettings?.instructions?.text {
+        } else if unsavedInstructions == nil,
+                  let shown = refusedInstructions == nil ? hostSettings?.instructions?.text : instructionsHeld {
             instructionsOnHost = [shown]
         }
+        forgetRefusedInstructions()
         if !isConnected { checksHostInstructions = true }
         unsavedInstructions = text
         hostSettings?.instructions?.text = text

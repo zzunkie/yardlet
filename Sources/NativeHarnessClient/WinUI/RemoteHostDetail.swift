@@ -207,6 +207,16 @@ final class RemoteHostDetail {
 
     var openSession: SessionRecord? { showing == .task ? shownSession : nil }
 
+    var hostID: String { model.id }
+
+    var tellsRefusals: Bool {
+        guard isShown else { return false }
+        return switch showing {
+        case .task, .newTask, .placeholder, .place(.schedules), .place(.settings): true
+        case .unpaired, .place(.mail), .place(.calendar), .refused, nil: false
+        }
+    }
+
     var openPanel: TaskSidePanel? { openSession == nil ? nil : panel }
 
     var openRail: RailFrame? { openSession == nil ? nil : rail.frame }

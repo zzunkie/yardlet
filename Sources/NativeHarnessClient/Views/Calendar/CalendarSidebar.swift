@@ -109,13 +109,30 @@ struct CalendarListRail: View {
         }
     }
 
+    @ViewBuilder
     private var noAccounts: some View {
+        switch center.accountsReading {
+        case .known:
+            advice(L10n.string("Connect Google Calendar, Outlook Calendar or Apple Calendar in Settings › Connectors to see your calendars here."),
+                   button: L10n.string("Open Connectors"), action: onOpenConnectors)
+        case .reading:
+            Text(L10n.string("Reading the calendar…"))
+                .font(.system(size: 12 * scale))
+                .foregroundStyle(.secondary)
+                .padding(.leading, SidebarMetrics.gutterWidth)
+                .frame(height: SidebarMetrics.secondaryLineHeight)
+        case let .refused(reason):
+            advice(reason, button: L10n.string("Try again")) { center.readAccountsAgain?() }
+        }
+    }
+
+    private func advice(_ message: String, button: String, action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.string("Connect Google Calendar, Outlook Calendar or Apple Calendar in Settings › Connectors to see your calendars here."))
+            Text(message)
                 .font(.system(size: 12 * scale))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(L10n.string("Open Connectors"), action: onOpenConnectors)
+            Button(button, action: action)
                 .controlSize(.small)
         }
         .padding(.horizontal, SidebarMetrics.projectHeaderLeading - SidebarMetrics.rowInset)

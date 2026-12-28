@@ -98,6 +98,8 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var instructionsOnHost: Set<String> = []
     @ObservationIgnored var checksHostInstructions = false
     @ObservationIgnored var changedHostInstructions: String?
+    @ObservationIgnored var refusedInstructions: (text: String, reason: String)?
+    @ObservationIgnored var instructionsHeld: String?
     @ObservationIgnored var hostSummaryFollowers = 0
     @ObservationIgnored var hostSummaryRead: Task<Void, Never>?
     @ObservationIgnored var hostSummaryFollowTask: Task<Void, Never>?
@@ -176,6 +178,8 @@ final class RemoteHostModel: Identifiable {
         browser.hostName = host.name
         browser.send = { [weak self] request, onResponse in self?.requestInOrder(request, onResponse: onResponse) }
         mailbox.writing.restore(from: cache?.folder)
+        mailbox.readAccountsAgain = { [weak self] in self?.readAccountsAgain() }
+        calendar.readAccountsAgain = { [weak self] in self?.readAccountsAgain() }
     }
 
     var name: String { host.name }
@@ -453,6 +457,7 @@ final class RemoteHostModel: Identifiable {
             if !offersHostSettings {
                 hostSettings = nil
                 showsSettings = false
+                refusedInstructions = nil
             } else if showsSettings || hostSummaryFollowers > 0 {
                 Task { await readHostSettings() }
             }

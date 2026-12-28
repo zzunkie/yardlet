@@ -958,12 +958,16 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Browser, Yardlet Instructions, CLI Updates and Usage, with the settings page's own rows over the host's values
   (`SettingRowSource`), its section list and search. A change that asks every time asks in a dialog first, and without
   the permission every control is disabled under a line that says where to allow it. While the host is away, a line under
-  Yardlet Instructions says that the text is saved only once the host is back. With a host that offers no
+  Yardlet Instructions says that the text is saved only once the host is back. A text the host refuses stays in the
+  box with the reason and isn't sent again; when the host's own text changes meanwhile, the settings ask as they do
+  after a time away. Changing it sends the new one, and closing the settings brings back the
+  host's. With a host that offers no
   settings, Ctrl+comma opens this computer's in the main window. Accounts and Harnesses (§15.37) are the settings
   page's own views over the host's account and runtime stores: they choose the account for new tasks, automatic
   assignment, the usage-limit switches and a runtime the host found, and leave signing in, adding and removing to the
   host. Connectors turns a host's connectors on and off, adds, reconnects, disconnects and removes them
-  (docs/CONNECTORS.md, "Connecting from a remote desktop"), and the host's mail and calendar open it. The menu at
+  (docs/CONNECTORS.md, "Connecting from a remote desktop"), and the host's mail and calendar open it. These two show that
+  the host's accounts are being read, or why they couldn't be with Try again, before they say that there are none. The menu at
   the sidebar's foot lists the host's accounts with what their limits have left, and today's tokens.
 - **Several computers in the main window.** The app starts `RemoteHostDirectory`'s automatic connections at launch
   (docs/ARCHITECTURE.md, "Several computers in one sidebar"). With no paired computer the main window's sidebar is
@@ -978,7 +982,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
   task for Home and forgets it. An offline host starts collapsed; unfolded, it offers Offline · Reconnect and lists
-  its last tasks dimmed. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
+  its last tasks dimmed. While a host isn't connected, its tasks' menu shows Pin, Rename…, Choose account…, Mark as
+  read or unread, Archive and Delete task off and leaves out moving, their keys do nothing, and so do a project's Pin and
+  Archive chats (`TaskSource.reachesTasks`). What a host refuses from its rows is told, with its name, in a line at the
+  window's foot that can be closed (`WinUI/HostRefusals.swift`), and that the host can't be reached only until it is back, or on the host's page when that is shown. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
   task opens in the main window (`WinUI/RemoteHostDetail.swift`, the host window's banner, task pane, composer and
   New task, which both windows share with one `RemoteComposerDrafts` per host), its header naming the host with its
   dot beside the harness. Each view keeps its own choice of task: the host's window follows `RemoteHostModel.selection`

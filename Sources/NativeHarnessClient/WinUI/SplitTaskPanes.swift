@@ -33,6 +33,7 @@ final class SplitTaskPanes {
     }
 
     var focusedGuest: PaneGuest? { drawing.flatMap { placed[$0.split.focusedPaneID] } }
+    var remoteDetails: [RemoteHostDetail] { placed.values.compactMap { ($0 as? RemotePaneGuest)?.detail } }
 
     var holdsAgent: Bool { placed.values.contains { $0 is AgentPaneGuest } }
 

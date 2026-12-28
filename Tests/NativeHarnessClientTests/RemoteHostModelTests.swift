@@ -1650,6 +1650,7 @@ final class RemoteHostModelTests: XCTestCase {
         client.unsavedInstructions = "Not allowed yet"
         await client.saveHostInstructions("Not allowed yet")
         XCTAssertNil(client.unsavedInstructions, "words the host refuses aren't sent again")
+        XCTAssertEqual(client.refusedInstructions?.text, "Not allowed yet")
 
         let devices = await stack.server.devicesForSettings()
         let deviceID = try XCTUnwrap(devices.first?.id)
@@ -1659,6 +1660,8 @@ final class RemoteHostModelTests: XCTestCase {
         await client.setHostSetting("follow_up_behavior", value: "queue")
         try await waitUntil { client.hostSettings?.values["follow_up_behavior"] == "queue" }
         XCTAssertEqual(defaults.string(forKey: FollowUpMode.preferenceKey), "queue")
+        XCTAssertEqual(client.hostSettings?.instructions?.text, "Not allowed yet", "refused words stay in the box")
+        XCTAssertEqual(instructions.text, "Initial host instructions")
 
         await client.saveHostInstructions("Updated from client")
         try await waitUntil { instructions.text == "Updated from client" }

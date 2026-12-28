@@ -2905,7 +2905,8 @@ snapshot flag and the new event.
   host's settings, instructions, CLI update rows, usage summary, or the device's `settings` permission change;
   closing the sheet sends `{"type": "hostSettings", "watching": false}`. The client keeps instructions typed since
   the last save over what a page says until the host has answered their save, and saves them at once when the
-  settings close.
+  settings close. Instructions the host refuses stay shown over the page's, unsent, until they are changed or the
+  settings close; if a page then brings another text than before, the client asks as after a time away.
 - Reading (`hostSettings`) is open to any paired device. Changing any host setting requires
   `RemoteDevicePermission.settings` (§15.28):
   - `setHostSetting` takes `setting` (a `YardletSetting.id`), `value`, and optional `confirmed` (default

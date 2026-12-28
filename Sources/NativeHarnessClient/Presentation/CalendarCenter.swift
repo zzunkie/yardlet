@@ -15,6 +15,8 @@ enum CalendarPreference {
 final class CalendarCenter {
     private(set) var isEnabled = false
     private(set) var accounts: [CalendarAccount] = []
+    var accountsReading = AccountsReading.known
+    @ObservationIgnored var readAccountsAgain: (@MainActor () -> Void)?
     private(set) var accountCalendars: [UUID: [CalendarInfo]] = [:]
     private(set) var failures: [UUID: CalendarFailure] = [:]
     private(set) var eventFailures: [UUID: String] = [:]

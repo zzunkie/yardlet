@@ -21,10 +21,7 @@ struct MailContent: View {
             if window.composition != nil {
                 MailComposeView(center: center, window: window)
             } else if center.accounts.isEmpty {
-                placeholder(systemName: "envelope", title: L10n.string("No accounts in the mailbox"),
-                            detail: L10n.string("Connect Gmail, Outlook or another mail account in Settings › Connectors, and its inbox shows here.")) {
-                    Button(L10n.string("Open Connectors"), action: actions.openSettings)
-                }
+                noAccounts
             } else if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                 MailThreadView(thread: thread, account: account,
                                role: window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox,
@@ -43,6 +40,24 @@ struct MailContent: View {
             }
         }
         .background(ParityTheme.canvas)
+    }
+
+    @ViewBuilder
+    private var noAccounts: some View {
+        switch center.accountsReading {
+        case .known:
+            placeholder(systemName: "envelope", title: L10n.string("No accounts in the mailbox"),
+                        detail: L10n.string("Connect Gmail, Outlook or another mail account in Settings › Connectors, and its inbox shows here.")) {
+                Button(L10n.string("Open Connectors"), action: actions.openSettings)
+            }
+        case .reading:
+            ProgressView().controlSize(.small).accessibilityLabel(L10n.string("Loading mail…"))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case let .refused(reason):
+            placeholder(systemName: "exclamationmark.triangle", title: L10n.string("Mail"), detail: reason) {
+                Button(L10n.string("Try again")) { center.readAccountsAgain?() }
+            }
+        }
     }
 
     private func placeholder<Actions: View>(systemName: String, title: String, detail: String,

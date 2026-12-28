@@ -31,7 +31,8 @@ final class MainWindow {
     private var shownItem: WindowItem?
     private var remoteTitles: [RemoteTaskRef: RemoteTabTask] = [:]
     private var savedRemotes: Set<RemoteTaskRef>
-    private lazy var notices = WindowNotices(model: model, log: log)
+    private let refusals = HostRefusals()
+    private lazy var notices = WindowNotices(model: model, refusals: refusals, log: log)
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private var splitter: SidebarSplitter?
@@ -1402,6 +1403,13 @@ final class MainWindow {
         actions.canOpenInSplitView = { [weak self] in
             self?.canOpenInSplitView(RemoteTaskRef(hostID: hostID, taskID: $0)) ?? false
         }
+        actions.willAskHost = { [weak self] in self?.refusals.clear() }
+        actions.tellRefusal = { [weak self, weak hostModel] error in
+            guard let self, let hostModel else { return true }
+            guard !self.tellsRefusals(of: hostID) else { return false }
+            self.refusals.tell(error, host: hostModel.name) { [weak hostModel] in hostModel?.isConnected == true }
+            return true
+        }
         actions.onOpenRemoteTask = { [weak self] in
             self?.show(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: $0)))
         }
@@ -1411,6 +1419,11 @@ final class MainWindow {
         }
         hostActions[hostID] = actions
         return actions
+    }
+
+    private func tellsRefusals(of hostID: String) -> Bool {
+        if isSplitShown { return panes.remoteDetails.contains { $0.hostID == hostID && $0.tellsRefusals } }
+        return shown == .remote && shownHost == hostID && hostDetails[hostID]?.tellsRefusals == true
     }
 
     private func confirmRemoval(of hostID: String) {

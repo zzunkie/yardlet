@@ -15,6 +15,7 @@ final class CalendarListRail {
         case schedules(isOn: Bool)
         case failure(String)
         case noAccounts
+        case accountsRefused(String)
     }
 
     struct Doors {
@@ -47,7 +48,12 @@ final class CalendarListRail {
     static func entries(in center: CalendarCenter, window: CalendarWindowState, schedules: [ScheduledTask], now: Date) -> [Entry] {
         var entries: [Entry] = []
         if center.accounts.isEmpty {
-            entries.append(Entry(id: "none", row: .noAccounts))
+            let entry = switch center.accountsReading {
+            case .known: Entry(id: "none", row: .noAccounts)
+            case .reading: Entry(id: "reading", row: .note(L10n.string("Reading the calendar…")))
+            case let .refused(reason): Entry(id: "refused", row: .accountsRefused(reason))
+            }
+            entries.append(entry)
         } else {
             entries.append(Entry(id: "upcoming", row: .heading(L10n.string("Upcoming"), top: 0)))
             entries += upcoming(in: center, window: window, schedules: schedules, now: now)
@@ -169,17 +175,26 @@ final class CalendarListRail {
             button.content = words
             return button
         case .noAccounts:
-            let words = SidebarStyle.label(L10n.string(
-                "Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here."))
-            WholeWords.wrap(words)
-            var parts: [UIElement] = [words]
-            if let open = doors.openConnectors {
-                parts.append(ConversationStyle.grayButton(L10n.string("Open Connectors")) { open() })
-            }
-            let stack = ConnectorSetupParts.column(spacing: 8, parts)
-            stack.margin = Thickness(left: 9, top: 4, right: 8, bottom: 12)
-            return stack
+            return advice(L10n.string(
+                "Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here."),
+                          button: doors.openConnectors.map { open in
+                              ConversationStyle.grayButton(L10n.string("Open Connectors")) { open() }
+                          })
+        case let .accountsRefused(reason):
+            return advice(reason, button: ConversationStyle.grayButton(L10n.string("Try again")) { [center] in
+                center.readAccountsAgain?()
+            })
         }
+    }
+
+    private func advice(_ message: String, button: Button?) -> FrameworkElement {
+        let words = SidebarStyle.label(message)
+        WholeWords.wrap(words)
+        var parts: [UIElement] = [words]
+        if let button { parts.append(button) }
+        let stack = ConnectorSetupParts.column(spacing: 8, parts)
+        stack.margin = Thickness(left: 9, top: 4, right: 8, bottom: 12)
+        return stack
     }
 
     private func heading(_ title: String, semibold: Bool = false) -> TextBlock {
