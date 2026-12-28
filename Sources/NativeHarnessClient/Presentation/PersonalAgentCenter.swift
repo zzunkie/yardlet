@@ -231,7 +231,10 @@ final class PersonalAgentCenter {
         guard isVisible, hasLoaded, !isLoading, activityReading == nil, let agent = selected else { return }
         let currentTime = now()
         if let providerFailure = providerFailures[agent.provider] ?? failure {
-            guard Self.isRetryableOnReveal(providerFailure), let onReconnect else { return }
+            guard Self.isRetryableOnReveal(providerFailure),
+                  failure.map(Self.endsTheLogin) != true,
+                  !providerFailures.values.contains(where: Self.endsTheLogin),
+                  let onReconnect else { return }
             if let last = lastConnectAttemptAt, currentTime.timeIntervalSince(last) < revealRefreshCooldown { return }
             lastConnectAttemptAt = currentTime
             onReconnect()
@@ -246,8 +249,8 @@ final class PersonalAgentCenter {
         revealRefresh?.cancel()
         revealRefresh = Task { [weak self] in
             guard let self else { return }
-            await self.refreshConversation(rereads: true)
-            guard !Task.isCancelled, self.generation == current, self.selectedID == agent.id else { return }
+            let refreshed = await self.refreshConversation(rereads: true)
+            guard refreshed, !Task.isCancelled, self.generation == current, self.selectedID == agent.id else { return }
             if self.conversation?.replies.focus != nil { await self.refreshFocusedReplies() }
         }
     }
@@ -325,6 +328,7 @@ final class PersonalAgentCenter {
         let old = detach()
         let current = generation
         if !sameSource { clear() }
+        lastConnectAttemptAt = now()
         self.sourceKey = sourceKey
         self.draftSourceKey = draftSourceKey ?? sourceKey
         providerIDs = ids
@@ -1208,6 +1212,8 @@ final class PersonalAgentCenter {
             if !draftSourceKey.isEmpty {
                 (providerIDs.isEmpty ? [.dots] : providerIDs).forEach { readings?.forget(source: readingSource($0)) }
             }
+            revealRefresh?.cancel()
+            revealRefresh = nil
             keptAccounts = [:]
             stopObserving()
             closeActivity()
