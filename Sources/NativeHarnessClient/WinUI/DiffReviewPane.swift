@@ -22,6 +22,8 @@ final class DiffReviewPane {
         var changed: @MainActor () -> Void = {}
         var fileTasks: FileTaskServices?
         var codexChanges: (@MainActor () -> [CodexChangeHandoff])?
+        var unsaved = UnsavedReviewComments()
+        var keepUnsaved: @MainActor (UnsavedReviewComments) -> Void = { _ in }
     }
 
     struct Shown {
@@ -78,7 +80,7 @@ final class DiffReviewPane {
     var shown: Shown?
     var section: DiffFileSection?
     var linesPlace: UnsavedReviewComments.Place?
-    var unsaved = UnsavedReviewComments()
+    var unsaved: UnsavedReviewComments
     private var repositories: [URL] = []
     private var commits: [GitCommitSummary] = []
     var workspace: URL?
@@ -99,6 +101,7 @@ final class DiffReviewPane {
         self.context = context
         self.log = log
         review = context.review
+        unsaved = context.unsaved
         fileTasks = FileTasksRow(context.fileTasks, log: log)
         codexChanges = CodexChangesRow(context.openFile == nil ? nil : context.codexChanges, log: log) { context.openFile?($0) }
         switch source {
@@ -125,6 +128,7 @@ final class DiffReviewPane {
         fileTasks.show(nil)
         codexChanges.stop()
         forgetLines()
+        context.keepUnsaved(unsaved.takeAll())
     }
 
     func forgetLines() {

@@ -65,7 +65,7 @@ actor GitDiffService {
                                                        stopsWhenFull: true)
         } else {
             diff = try await read(workspaceURL: root, arguments: Self.plainDiff + comparison, deadline: deadline,
-                                  keepsLines: true, stopsWhenFull: true)
+                                  letters: .patch, stopsWhenFull: true)
         }
         try check(diff, allowed: [0])
         if target == .staged {
@@ -120,7 +120,7 @@ actor GitDiffService {
                                     deadline: deadline, index: index, input: Data(entries.utf8))
         try check(listed, allowed: [0])
         return try await read(workspaceURL: root, arguments: own + Self.plainDiff + [tree, "--"], deadline: deadline,
-                              index: index, keepsLines: true, stopsWhenFull: true, keepsPart: true)
+                              index: index, letters: .patch, stopsWhenFull: true, keepsPart: true)
     }
 
     private func workingDiff(_ command: [String], of comparison: [String], in root: URL,
@@ -132,7 +132,7 @@ actor GitDiffService {
             return named.status == 0 ? named.text.split(separator: "\0").map(String.init) : []
         }, read: { left in
             try await read(workspaceURL: root, arguments: command + comparison + ["--"], deadline: deadline,
-                           leavingOut: left, keepsLines: true, stopsWhenFull: stopsWhenFull)
+                           leavingOut: left, letters: .patch, stopsWhenFull: stopsWhenFull)
         })
     }
 
@@ -173,7 +173,7 @@ actor GitDiffService {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         let diff = try await read(workspaceURL: folder, arguments: ["--git-dir=" + firstLine(place.text), "--work-tree=."]
-            + Self.plainDiff + comparison, deadline: deadline, keepsLines: true, stopsWhenFull: true)
+            + Self.plainDiff + comparison, deadline: deadline, letters: .patch, stopsWhenFull: true)
         try check(diff, allowed: [0])
         return parser.parse(diff.text, isTruncated: diff.isTruncated)
     }
@@ -524,7 +524,7 @@ actor GitDiffService {
         let deadline = ContinuousClock.now + processTimeout
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         let result = try await read(workspaceURL: root, arguments: ["cat-file", "blob", "\(revision):\(path)"],
-                                    deadline: deadline)
+                                    deadline: deadline, letters: .file)
         if result.status == 128 { return nil }
         try check(result, allowed: [0])
         return result.isTruncated ? nil : result.text
@@ -568,7 +568,7 @@ actor GitDiffService {
     }
 
     private func read(workspaceURL: URL, arguments: [String], deadline: ContinuousClock.Instant, index: URL? = nil,
-                      input: Data? = nil, leavingOut paths: [String] = [], keepsLines: Bool = false,
+                      input: Data? = nil, leavingOut paths: [String] = [], letters: DiffLetters = .words,
                       stopsWhenFull: Bool = false, keepsPart: Bool = false, limit: Int? = nil) async throws -> Output {
         let outputLimit = limit ?? self.outputLimit
         let temporaryURL = FileManager.default.temporaryDirectory
@@ -638,8 +638,8 @@ actor GitDiffService {
         let size = try reader.seekToEnd(), isTruncated = size > outputLimit || isCut
         try reader.seek(toOffset: 0)
         var data = try reader.read(upToCount: Int(min(size, UInt64(outputLimit)))) ?? Data()
-        if keepsLines, isTruncated { data = data.lastIndex(of: 0x0A).map { data[...$0] } ?? Data() }
-        let text = String(decoding: data, as: UTF8.self)
+        if letters == .patch, isTruncated { data = data.lastIndex(of: 0x0A).map { data[...$0] } ?? Data() }
+        let text = letters.text(data)
         let errorReader = try FileHandle(forReadingFrom: errorURL)
         defer { try? errorReader.close() }
         let errorText = String(decoding: try errorReader.read(upToCount: 64 * 1024) ?? Data(), as: UTF8.self)

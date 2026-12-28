@@ -225,6 +225,75 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(held.take(at: place("a.txt", turn)), comment)
     }
 
+    @MainActor
+    func testACommentBeingWrittenOutlivesTheReviewPanel() {
+        let line = DiffComment.Anchor(side: .right, line: 1), workspace = TaskWorkspaceState()
+        let place = UnsavedReviewComments.Place(.init(), section: DiffFileSection(path: "a.txt", index: 0))
+        let other = UnsavedReviewComments.Place(.init(), section: DiffFileSection(path: "b.txt", index: 0))
+        func comment(_ body: String) -> DiffComment {
+            DiffComment(path: "a.txt", workspaceRoot: "C:\\work", start: line, end: line, diffHunk: nil, body: body)
+        }
+        var first = workspace.unsavedReviewComments.takeAll()
+        first.keep(comment("쓰던 글"), at: place)
+        first.keep(comment("다른 글"), at: other)
+        workspace.unsavedReviewComments.add(first.takeAll())
+        XCTAssertNil(first.take(at: place))
+
+        var second = workspace.unsavedReviewComments.takeAll()
+        XCTAssertNil(workspace.unsavedReviewComments.take(at: place))
+        XCTAssertEqual(second.take(at: place)?.body, "쓰던 글")
+        second.keep(comment("이어 쓴 글"), at: place)
+        workspace.unsavedReviewComments.add(second)
+        XCTAssertEqual(workspace.unsavedReviewComments.take(at: place)?.body, "이어 쓴 글")
+        XCTAssertEqual(workspace.unsavedReviewComments.take(at: other)?.body, "다른 글")
+    }
+
+    func testChangesOfAnOlderKoreanFileAreReadable() async throws {
+        let one: [UInt8] = [0xC7, 0xCF, 0xB3, 0xAA, 0x0D, 0x0A], two: [UInt8] = [0xB5, 0xD1, 0x0D, 0x0A]
+        let three: [UInt8] = [0xBC, 0xC2, 0x0D, 0x0A], folder = root
+        func save(_ lines: [[UInt8]], as name: String) throws {
+            try Data(lines.joined()).write(to: folder.appending(path: name))
+        }
+        try git("config", "core.autocrlf", "false")
+        try save([one, two], as: "옛 글.csv")
+        try git("add", "--all")
+        try git("commit", "-q", "-m", "옛 글")
+        try save([one, three], as: "옛 글.csv")
+        try save([three], as: "새 글.csv")
+        try write("하나\n둘\n넷\n", to: "글 하나.txt")
+        let changes = try await read(.unstaged).snapshot
+        func words(_ path: String) -> [String] {
+            changes.files.first { $0.path == path }?.lines.filter { [.addition, .deletion, .context].contains($0.kind) }
+                .map(\.text) ?? []
+        }
+        XCTAssertEqual(words("옛 글.csv"), [" 하나\r", "-둘\r", "+셋\r"])
+        XCTAssertEqual(words("새 글.csv"), ["+셋\r"])
+        XCTAssertEqual(words("글 하나.txt"), [" 하나", " 둘", "-셋", "+넷"])
+        let committed = try await service.fileText(workspaceURL: root, revision: "HEAD", path: "옛 글.csv")
+        XCTAssertEqual(committed, "하나\r\n둘\r\n")
+        let working = try await service.workingText(root.appending(path: "옛 글.csv"))
+        XCTAssertEqual(working, "하나\r\n셋\r\n")
+        try await service.mutate(.stage, workspaceURL: root, expected: changes)
+        let staged = try await read(.staged).snapshot
+        XCTAssertEqual(staged.files.count, 3)
+    }
+
+    func testOlderLettersAreReadLineByLine() {
+        func read(_ lines: [[UInt8]], isPatch: Bool = true) -> [String] {
+            OlderDiffLetters.text(Data(lines.joined(separator: [0x0A])), isPatch: isPatch, onPCWith: 949).components(separatedBy: "\n")
+        }
+        let head = Array("diff --git a/a.txt b/a.txt".utf8), path = Array("+++ b/글.txt".utf8), hunk = Array("@@ -1 +1 @@".utf8)
+        let korean: [UInt8] = [0x2D, 0xB0, 0xA1], accidental: [UInt8] = [0x20, 0xC2, 0xA1], gap: [UInt8] = [0x20, 0xFF, 0x20]
+        XCTAssertEqual(read([head, path, hunk, accidental, korean]).suffix(3), ["@@ -1 +1 @@", " 징", "-가"])
+        XCTAssertEqual(read([head, path, hunk, korean, Array("+가나".utf8)]).suffix(2), ["-가", "+가나"])
+        XCTAssertEqual(read([head, path, hunk, korean, head, path, hunk, accidental]).last, " ¡")
+        XCTAssertEqual(read([head, hunk, korean, gap]).suffix(2), ["-가", " \u{FFFD} "])
+        XCTAssertEqual(read([head, hunk + [0x20, 0xB0, 0xA1, 0xB0], korean]).suffix(2), ["@@ -1 +1 @@ 가", "-가"])
+        let torn = Array(" 가나다".utf8) + [0xEA, 0xB0]
+        XCTAssertEqual(read([head, hunk, torn, korean]).suffix(2), [" 가나다\u{FFFD}", "-가"])
+        XCTAssertEqual(read([Array("diff -- ".utf8) + korean, accidental], isPatch: false), ["diff -- -가", " 징"])
+    }
+
     func testACopysHeaderNamesBothFiles() {
         let files = UnifiedDiffParser().parse("""
             diff --git a/orig.txt b/part b/copy.txt
@@ -456,8 +525,8 @@ final class WindowsReviewTests: XCTestCase {
     }
 
     func testAChangeInAnotherEncodingLeavesNoRoomForNewFiles() async throws {
-        let line = Data(repeating: 0xB0, count: 99) + Data([0x0A])
-        try Data(repeatElement(line, count: 9_000).joined()).write(to: root.appending(path: "글 하나.txt"))
+        let line = Data(repeating: 0xFF, count: 99) + Data([0x0A])
+        try Data(repeatElement(line, count: 15_000).joined()).write(to: root.appending(path: "글 하나.txt"))
         try write("new\n", to: "new.txt")
         let seen = try await read(.unstaged)
         XCTAssertTrue(seen.snapshot.isTruncated)

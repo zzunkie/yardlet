@@ -203,6 +203,7 @@ final class TaskWorkspaceState {
     }
     var isPanelExpanded: Bool { isExpanded }
     var review: DiffReviewPreferences { didSet { if review != oldValue { onChange?() } } }
+    @ObservationIgnored var unsavedReviewComments = UnsavedReviewComments()
     var sideChatSessionID: UUID?
     var railFolds: SessionRailFolds { didSet { if railFolds != oldValue { onChange?() } } }
     var showsSessionRail: Bool? { didSet { if showsSessionRail != oldValue { onChange?() } } }

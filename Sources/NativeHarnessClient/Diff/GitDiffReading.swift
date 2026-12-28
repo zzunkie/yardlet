@@ -45,6 +45,6 @@ extension GitDiffService: GitDiffReading {
         guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               values.isRegularFile == true, (values.fileSize ?? 0) <= 2 * 1024 * 1024,
               let data = try? Data(contentsOf: url) else { return nil }
-        return String(decoding: data, as: UTF8.self)
+        return DiffLetters.file.text(data)
     }
 }

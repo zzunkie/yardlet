@@ -972,7 +972,9 @@ final class TaskSidePanel {
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
                                       openPage: pageOpener, changed: { [reviewChanged] in reviewChanged(id) },
-                                      fileTasks: fileTasks(id), codexChanges: codexChanges(id))
+                                      fileTasks: fileTasks(id), codexChanges: codexChanges(id),
+                                      unsaved: workspace?.unsavedReviewComments.takeAll() ?? UnsavedReviewComments(),
+                                      keepUnsaved: { workspace?.unsavedReviewComments.add($0) })
     }
 
     private var hostFileOpener: (@MainActor (WorkspaceFileLocation) -> Void)? {
