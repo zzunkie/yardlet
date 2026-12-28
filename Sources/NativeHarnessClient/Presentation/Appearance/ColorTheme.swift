@@ -46,10 +46,25 @@ extension YardletAccentPreference {
         ]
     }()
 
-    static let completePresets = allCases.filter { $0.colors(in: .light).background != nil }
-    static let accentOnlyPresets = allCases.filter { $0 != .system && $0.colors(in: .light).background == nil }
+    static var completePresets: [Self] { allCases.filter { $0.colors(in: .light).background != nil } }
+    static var accentOnlyPresets: [Self] { allCases.filter { $0 != .system && $0.colors(in: .light).background == nil } }
+
+    func designPalette(in mode: ThemeMode) -> DesignPalette? {
+        switch (self, mode) {
+        case (.moss, .light): .moss
+        case (.slate, .light): .slate
+        case (.plum, .light): .plum
+        case (.abyss, .dark): .abyss
+        case (.blackPlum, .dark): .blackPlum
+        default: nil
+        }
+    }
 
     func colors(in mode: ThemeMode) -> ThemeColors {
+        if NewDesign.isOn, Self.newDesignCases.contains(self) {
+            let named = designPalette(in: mode), palette = named ?? .standard(in: mode)
+            return ThemeColors(accent: named?.accent, background: palette.main, text: palette.ink)
+        }
         let pair = Self.colors[self]
         return (mode == .light ? pair?.light : pair?.dark) ?? ThemeColors()
     }
@@ -80,9 +95,9 @@ struct ColorTheme: Hashable, Codable {
 
     subscript(mode: ThemeMode) -> ThemeColors {
         var colors = self[overrides: mode]
-        let base = preset.colors(in: mode)
-        colors.background = colors.background ?? base.background
-        colors.text = colors.text ?? base.text
+        let base = preset.colors(in: mode), standard = NewDesign.isOn ? DesignPalette.standard(in: mode) : nil
+        colors.background = colors.background ?? base.background ?? standard?.main
+        colors.text = colors.text ?? base.text ?? standard?.ink
         return colors
     }
 
@@ -91,8 +106,9 @@ struct ColorTheme: Hashable, Codable {
     }
 
     static func read(_ data: Data?, legacy: YardletAccentPreference) -> Self {
-        if let data, let theme = try? JSONDecoder().decode(Self.self, from: data) { return theme }
-        return Self(preset: legacy)
+        var theme = data.flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self(preset: legacy)
+        if !YardletAccentPreference.allCases.contains(theme.preset) { theme.preset = .system }
+        return theme
     }
 
     static func current(in defaults: UserDefaults = .yardlet) -> Self {

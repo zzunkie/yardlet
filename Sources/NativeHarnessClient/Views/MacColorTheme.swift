@@ -35,16 +35,48 @@ extension InterfaceFont {
     }
 }
 
+extension DesignColor {
+    var resolved: Color.Resolved {
+        var color = rgb.resolved
+        color.opacity = Float(alpha)
+        return color
+    }
+}
+
 typealias MacColorTheme = ColorTheme
+
+enum MacSystemAccent {
+    nonisolated(unsafe) static var chosen: (ThemeMode) -> ThemeRGB? = { read(in: $0) }
+
+    static func chosen(in mode: ThemeMode) -> ThemeRGB? { chosen(mode) }
+
+    static func read(in mode: ThemeMode, defaults: UserDefaults = .standard,
+                     accent: NSColor = .controlAccentColor) -> ThemeRGB? {
+        guard defaults.object(forKey: "AppleAccentColor") != nil else { return nil }
+        var environment = EnvironmentValues()
+        environment.colorScheme = mode.scheme
+        var color: ThemeRGB?
+        NSAppearance(named: mode == .light ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance {
+            color = ThemeRGB(Color(nsColor: accent).resolve(in: environment))
+        }
+        return color
+    }
+}
 
 extension ColorTheme {
     func accent(in mode: ThemeMode) -> NSColor {
-        self[overrides: mode].accent?.nsColor ?? ParityTheme.accentColor(for: preset)
+        if NewDesign.isOn {
+            return NSColor(name: nil) { _ in
+                designPalette(in: mode, systemAccent: MacSystemAccent.chosen(in: mode)).accent.nsColor
+            }
+        }
+        return self[overrides: mode].accent?.nsColor ?? ParityTheme.accentColor(for: preset)
     }
 }
 
 extension EnvironmentValues {
     @Entry var yardletColorTheme = MacColorTheme()
+    @Entry var yardletOnGlass = false
 }
 
 enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
@@ -109,12 +141,30 @@ enum ThemeSurface: Hashable, CaseIterable, ShapeStyle {
         })
 }
 
+extension DesignSkin {
+    subscript(surface: ThemeSurface) -> DesignColor {
+        switch surface {
+        case .canvas, .review: main
+        case .sidebar: side
+        case .elevated, .input: raised
+        }
+    }
+}
+
+struct SkinStyle: ShapeStyle, Hashable {
+    let role: KeyPath<DesignSkin, DesignColor> & Sendable
+
+    func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+        ThemeResolution.current(in: environment).skin.map { $0[keyPath: role].resolved } ?? Color.clear.resolve(in: environment)
+    }
+}
+
 struct MacThemeContent: ViewModifier {
     let theme: MacColorTheme
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         content
-            .foregroundColor(theme[ThemeMode(scheme)].text?.color)
+            .foregroundColor(NewDesign.isOn ? ParityTheme.text : theme[ThemeMode(scheme)].text?.color)
             .fontDesign(theme.font.design)
             .environment(\.yardletColorTheme, theme)
     }

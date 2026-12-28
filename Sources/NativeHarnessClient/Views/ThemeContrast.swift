@@ -43,6 +43,9 @@ enum ThemeContrast {
             var environment = EnvironmentValues()
             environment.colorScheme = mode.scheme
             environment.yardletColorTheme = theme
+            if NewDesign.isOn {
+                return DesignSkin(palette: theme.designPalette(in: mode, systemAccent: nil)).name.rgb.nsColor
+            }
             let accent = theme.accent(in: mode)
             var result = accent
             appearance.performAsCurrentDrawingAppearance {
@@ -119,7 +122,8 @@ enum ThemeContrast {
     }
 
     static func failures(for theme: MacColorTheme) -> [Failure] {
-        ThemeMode.allCases.flatMap { mode -> [Failure] in
+        if NewDesign.isOn { return theme.designFailures(systemAccent: MacSystemAccent.chosen) }
+        return ThemeMode.allCases.flatMap { mode -> [Failure] in
             var result: [Failure] = []
             NSAppearance(named: mode == .light ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance {
                 var environment = EnvironmentValues()

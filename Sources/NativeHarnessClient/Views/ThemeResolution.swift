@@ -3,6 +3,7 @@ import os
 import SwiftUI
 
 struct ThemeResolution {
+    let skin: DesignSkin?
     let surfaces: [Color.Resolved]
     let accent: Color.Resolved
     let accentText: Color.Resolved
@@ -17,6 +18,20 @@ struct ThemeResolution {
     init(in environment: EnvironmentValues) {
         let mode = ThemeMode(environment.colorScheme)
         let theme = environment.yardletColorTheme
+        if NewDesign.isOn {
+            let palette = theme.designPalette(in: mode, systemAccent: MacSystemAccent.chosen(in: mode))
+            let skin = DesignSkin(palette: palette, strong: environment.colorSchemeContrast == .increased,
+                                  glass: environment.yardletOnGlass)
+            self.skin = skin
+            surfaces = ThemeSurface.allCases.map { skin[$0].resolved }
+            accent = skin.accent.resolved
+            onAccent = skin.onAccent.resolved
+            accentText = ThemeContrast.accentReadsAsText(accent, over: surfaces) ? accent : skin.text.resolved
+            (accentButtonFill, onAccentButton) = palette.onAccent == DesignPalette.foreground(on: palette.accent)
+                ? ThemeContrast.accentButtonColors(for: accent, in: environment) : (accent, onAccent)
+            return
+        }
+        skin = nil
         surfaces = ThemeSurface.allCases.map { $0.resolveUncached(in: environment) }
         if theme[mode] != ThemeColors() {
             let accent = theme[overrides: mode].accent?.resolved
@@ -39,7 +54,8 @@ struct ThemeResolution {
         _ = observing
         var theme = environment.yardletColorTheme
         theme.font = .system
-        let key = Key(theme: theme, scheme: environment.colorScheme, contrast: environment.colorSchemeContrast)
+        let key = Key(theme: theme, scheme: environment.colorScheme, contrast: environment.colorSchemeContrast,
+                      design: NewDesign.isOn, glass: environment.yardletOnGlass)
         let (generation, kept) = cache.withLock { ($0.generation, $0.entries[key]) }
         if let kept { return kept }
         let made = ThemeResolution(in: environment)
@@ -65,6 +81,8 @@ struct ThemeResolution {
         let theme: MacColorTheme
         let scheme: ColorScheme
         let contrast: ColorSchemeContrast
+        let design: Bool
+        let glass: Bool
     }
 
     private struct Cache {

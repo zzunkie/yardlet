@@ -5,7 +5,7 @@ import Observation
 enum SidebarWidth {
     static let minimum: CGFloat = 240
     static let maximum: CGFloat = 520
-    static let standard: CGFloat = ParityTheme.sidebarWidth
+    static var standard: CGFloat { ParityTheme.sidebarWidth }
     static let minimumContentWidth: CGFloat = SplitLayoutMetrics.minimumPaneWidth
     static let defaultsKey = "Yardlet.sidebarWidth"
     static let adjustmentStep: CGFloat = 20
