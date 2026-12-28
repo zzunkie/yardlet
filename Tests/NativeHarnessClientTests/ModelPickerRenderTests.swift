@@ -62,7 +62,7 @@ final class ModelPickerRenderTests: XCTestCase {
             Fixture(harness: .claudeCode, menu: claude, taskMenu: claude,
                     usage: [limit(5, days: nil, used: 0.35), limit(nil, days: 7, used: 0.84)], account: "work@example.com"),
             Fixture(harness: .antigravityCLI, menu: gemini, taskMenu: gemini,
-                    usage: [limit(nil, days: 7, used: 0.22)], account: "person@gmail.com"),
+                    usage: [limit(nil, days: 7, used: 0.22)], account: "person@example.test"),
             Fixture(harness: .cursorAgent, menu: nil, taskMenu: ComposerModelMenu(model: cursorModels), usage: [],
                     account: "Cursor"),
         ]
