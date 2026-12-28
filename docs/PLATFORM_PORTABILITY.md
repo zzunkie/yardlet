@@ -590,6 +590,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   tabs; the last one hides to the notification area as before. A task open in two windows has one draft, one side panel
   and one conversation in both. A browser tab's page stands in one window at a time, the front one; the other shows
   Show Here in its place.
+  A task's row of the sidebar can be dragged into another main window, onto its tabs, a half of a pane or its sidebar, and
+  does there what a drag from that window's own sidebar does (`TaskDrag.mainWindows`). The window under the pointer is
+  found through screen pixels (`WindowsDropWindows`), so the screens may have other scales; where another program, a
+  dialog or a menu stands in front, nothing takes the drop. As on the Mac the other window doesn't come forward. A paired
+  computer's own window takes no tasks from other windows and gives none, and tabs, panes, panel tabs and rail cards stay
+  in their window.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.

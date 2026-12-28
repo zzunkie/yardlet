@@ -49,6 +49,20 @@ final class TaskDrag {
         var carried: @MainActor (_ task: UUID?) -> Void = { _ in }
         var scroll: @MainActor (_ point: CGPoint, _ seconds: Double) -> Bool = { _, _ in false }
         var drop: @MainActor (WindowDragSubject, Place, WindowDropGeometry) -> Void = { _, _, _ in }
+        var showsSidebar: @MainActor () -> Bool = { true }
+        var holds: @MainActor (_ task: UUID) -> Bool = { _ in true }
+    }
+
+    struct MainWindowDoor {
+        let drag: TaskDrag
+        let handle: UInt64
+        let takesDrops: @MainActor () -> Bool
+    }
+
+    private enum Sight {
+        case own
+        case other(TaskDrag, CGPoint)
+        case nothing
     }
 
     struct PanelStrip {
@@ -60,7 +74,11 @@ final class TaskDrag {
     var targets = Targets()
     private var panelStrips: [UUID: PanelStrip] = [:]
     var onStart: @MainActor () -> Void = {}
+    var mainWindows: @MainActor () -> [MainWindowDoor] = { [] }
     private(set) var isDragging = false
+    private(set) var takesFromOtherWindow = false
+    private var sight = Sight.own
+    private weak var visitor: TaskDrag?
     let root: Grid
     let log: QAEventLog
     private let layer: TaskDragLayer
@@ -76,6 +94,7 @@ final class TaskDrag {
     private static let scrollPause = 0.016
 #if DEBUG
     private var offers: [(view: FrameworkElement, start: @MainActor () -> Start?)] = []
+    private var aim: (window: MainWindowDoor, point: CGPoint)?
     private let checkFile = QABackground.isOn ? ProcessInfo.processInfo.environment["YARDLET_DRAG_QA"] : nil
 #endif
 
@@ -155,10 +174,11 @@ final class TaskDrag {
 
     func move(_ start: Start, to point: CGPoint) {
         guard isDragging else { return }
+        if case let .listedTask(task) = start.subject, !targets.holds(task) { return stop() }
         show(start, at: point)
         guard case .listedTask = start.subject else { return }
         held = (start, point)
-        guard scrolling == nil, targets.scroll(point, Self.scrollPause) else { return }
+        guard scrolling == nil, scroll(at: point, Self.scrollPause) else { return }
         log.write("task drag: the sidebar scrolls")
         scrolling = Task { [weak self] in
             var before = ContinuousClock.now, isScrolling = true
@@ -167,7 +187,7 @@ final class TaskDrag {
                 guard !Task.isCancelled, let self, self.isDragging, let held = self.held else { return }
                 self.show(held.start, at: held.at)
                 let now = ContinuousClock.now
-                isScrolling = self.targets.scroll(held.at, min((now - before) / .seconds(1), 0.05))
+                isScrolling = self.scroll(at: held.at, min((now - before) / .seconds(1), 0.05))
                 before = now
             }
             self?.scrolling = nil
@@ -175,18 +195,94 @@ final class TaskDrag {
     }
 
     private func show(_ start: Start, at point: CGPoint) {
-        let next = start.inside.map { $0.spot(point, root) } ?? start.subject.flatMap { spot(for: $0, at: point, in: geometry) }
-        if next?.place != spot?.place { log.write("task drag over: \(Self.words(next?.place))") }
+        let before = other
+        look(from: point, start)
+        let next: Spot?
+        switch sight {
+        case .own:
+            next = start.inside.map { $0.spot(point, root) } ?? start.subject.flatMap { spot(for: $0, at: point, in: geometry) }
+        case let .other(drag, there): next = start.subject.flatMap { drag.spot(for: $0, at: there, in: drag.geometry) }
+        case .nothing: next = nil
+        }
+        if next?.place != spot?.place || other !== before {
+            log.write("task drag over: \(Self.words(next?.place))\(other == nil ? "" : Self.elsewhere)")
+        }
         spot = next
-        layer.show(start.preview, at: point, over: next)
+        guard case let .other(drag, there) = sight else { return layer.show(start.preview, at: point, over: next) }
+        layer.hide()
+        drag.layer.show(start.preview, at: there, over: next)
+    }
+
+    private static let elsewhere = ", in another window"
+
+    private var other: TaskDrag? {
+        if case let .other(drag, _) = sight { drag } else { nil }
+    }
+
+    private func look(from point: CGPoint, _ start: Start) {
+        let next = seen(from: point, start)
+        if case let .other(drag, _) = next, drag === other { return sight = next }
+        leaveOther()
+        sight = next
+        guard let other, let task = start.subject?.task else { return }
+        other.visitor = self
+        other.targets.carried(task)
+    }
+
+    private func leaveOther() {
+        let left = other
+        sight = .own
+        guard let left else { return }
+        left.visitor = nil
+        left.layer.hide()
+        left.targets.carried(nil)
+    }
+
+    private func seen(from point: CGPoint, _ start: Start) -> Sight {
+        guard case .listedTask = start.subject else { return .own }
+#if DEBUG
+        if let aim { return aim.window.takesDrops() ? .other(aim.window.drag, aim.point) : .nothing }
+#endif
+        guard !QABackground.isOn else { return .own }
+        let windows = mainWindows()
+        guard windows.count > 1, let own = windows.first(where: { $0.drag === self }),
+              let space = PointerPlace.space(of: root) else { return .own }
+        let others = windows.filter { $0.drag !== self }.compactMap { window in
+            PointerPlace.space(of: window.drag.root).map { WindowsDropWindows.Window(handle: window.handle, space: $0) }
+        }
+        switch WindowsSight.dropPlace(at: space.onScreen(point), own: own.handle, others: others) {
+        case .own: return .own
+        case .nothing: return .nothing
+        case let .other(handle, there):
+            guard let window = windows.first(where: { $0.handle == handle }), window.takesDrops() else { return .nothing }
+            return .other(window.drag, there)
+        }
+    }
+
+    private func scroll(at point: CGPoint, _ seconds: Double) -> Bool {
+        switch sight {
+        case .own: targets.scroll(point, seconds)
+        case let .other(drag, there): drag.targets.showsSidebar() && drag.targets.scroll(there, seconds)
+        case .nothing: false
+        }
+    }
+
+    func close() {
+        visitor?.stop()
+        stop()
     }
 
     func end(_ start: Start) {
         guard isDragging else { return }
-        let place = spot?.place
+        let place = spot?.place, other = other
         cancel()
         guard let place else { return log.write("task drag: dropped nowhere") }
-        log.write("task drag: dropped on \(Self.words(place))")
+        log.write("task drag: dropped on \(Self.words(place))\(other == nil ? "" : Self.elsewhere)")
+        if let other, let subject = start.subject {
+            other.takesFromOtherWindow = true
+            defer { other.takesFromOtherWindow = false }
+            return other.targets.drop(subject, place, other.geometry)
+        }
         if let inside = start.inside { return inside.drop(place) }
         guard let subject = start.subject else { return }
         let geometry = geometry
@@ -209,6 +305,7 @@ final class TaskDrag {
         held = nil
         scrolling?.cancel()
         scrolling = nil
+        leaveOther()
         layer.hide()
         guard wasDragging else { return }
         targets.carried(nil)
@@ -296,7 +393,7 @@ final class TaskDrag {
     }
 
     private func spot(for subject: WindowDragSubject, at point: CGPoint, in geometry: WindowDropGeometry) -> Spot? {
-        if case let .listedTask(task) = subject, let spot = targets.sidebar(task, point) { return spot }
+        if case let .listedTask(task) = subject, targets.showsSidebar(), let spot = targets.sidebar(task, point) { return spot }
         guard let target = geometry.target(for: subject, at: point) else { return nil }
         switch target {
         case let .windowTabs(index):
@@ -369,8 +466,14 @@ extension TaskDrag {
     }
 
     private func act(_ line: String) async {
-        let words = line.split(separator: " "), numbers = words.compactMap { Double($0) }
-        guard numbers.count == 4, let end = words.last else { return log.write("task drag check: no \(line)") }
+        let words = line.split(separator: " "), numbers = words.prefix(4).compactMap { Double($0) }
+        guard numbers.count == 4, words.count > 4 else { return log.write("task drag check: no \(line)") }
+        let end = words[4], places = words.dropFirst(5).compactMap { Int($0) }, windows = mainWindows()
+        func window(_ place: Int) -> MainWindowDoor? { windows.indices.contains(place - 1) ? windows[place - 1] : nil }
+        if places.count > 1, window(places[1])?.drag !== self { return }
+        let goal = places.first.flatMap(window)
+        if !places.isEmpty, goal == nil { return log.write("task drag check: no window \(places[0])") }
+        defer { aim = nil }
         func place(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * root.actualWidth, y: y * root.actualHeight) }
         let from = place(numbers[0], numbers[1]), to = place(numbers[2], numbers[3])
         guard let start = offers.last(where: { Self.frame(of: $0.view, in: root)?.contains(from) == true })?.start() else {
@@ -379,6 +482,10 @@ extension TaskDrag {
         begin(start, at: from)
         for step in 1...6 {
             let part = Double(step) / 6
+            if let goal, goal.drag !== self {
+                let there = goal.drag.root
+                aim = (goal, CGPoint(x: numbers[2] * part * there.actualWidth, y: numbers[3] * part * there.actualHeight))
+            }
             move(start, to: CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
             try? await Task.sleep(for: .milliseconds(60))
         }

@@ -26,6 +26,7 @@ final class MainWindow {
     private let history = HistoryButtons()
     private lazy var drag = TaskDrag(root: root, log: log)
     private var activityButton: ActivityButton?
+    private var leavesKeyboard = false
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
@@ -335,6 +336,7 @@ final class MainWindow {
             if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
             if args?.windowActivationState != .deactivated {
+                self.leavesKeyboard = false
                 self.settings?.windowBecameActive()
                 self.notices.windowCameForward()
                 self.agents?.center.windowCameForward()
@@ -666,7 +668,7 @@ final class MainWindow {
 
     private func giveKeyboard() {
         Task { @MainActor [weak self] in
-            guard let self, !self.isEnded, self.isSplitShown || self.shown == .task || self.shown == .remote,
+            guard let self, !self.isEnded, !self.leavesKeyboard, self.isSplitShown || self.shown == .task || self.shown == .remote,
                   !SidebarRowSteps.holdsKeyboard else { return }
             self.focusShownPane()
         }
@@ -788,6 +790,17 @@ final class MainWindow {
         drag.onStart = { [weak self] in self?.actions.hoverCard?.dismiss() }
         drag.targets.geometry = { [weak self] in self?.dropGeometry() ?? WindowDropGeometry() }
         drag.targets.drop = { [weak self] in self?.drop($0, on: $1, in: $2) }
+        drag.targets.showsSidebar = { [weak self] in self?.splitter?.isShown ?? true }
+        drag.targets.holds = { [model] id in model.store.sessions.contains { $0.id == id } }
+        drag.mainWindows = { [weak self] in self?.windows.all.map(\.dropDoor) ?? [] }
+    }
+
+    var dropDoor: TaskDrag.MainWindowDoor {
+        .init(drag: drag, handle: windowHandle) { [weak self] in
+            guard let self else { return false }
+            return !self.isEnded && !self.isInTray && !self.showsDialog && !self.palette.isShown
+                && WindowsSight.takesPointer(self.windowHandle)
+        }
     }
 
     private func dropGeometry() -> WindowDropGeometry {
@@ -804,6 +817,7 @@ final class MainWindow {
 
     private func drop(_ subject: WindowDragSubject, on place: TaskDrag.Place, in geometry: WindowDropGeometry) {
         guard let task = subject.task, model.store.sessions.contains(where: { $0.id == task }) else { return }
+        leavesKeyboard = drag.takesFromOtherWindow
         switch place {
         case let .window(.windowTabs(index)):
             splits.openInOwnTab(task, before: geometry.windowTabs?.id(before: index) as? WindowItem)
@@ -819,7 +833,7 @@ final class MainWindow {
         case .newProject: return actions.makeProject(from: task)
         }
         followPanes()
-        focusShownPane()
+        if !leavesKeyboard { focusShownPane() }
     }
 
     private func openInNewTab(_ item: WindowItem) {
@@ -1681,6 +1695,7 @@ final class MainWindow {
     func end() {
         guard !isEnded else { return }
         isEnded = true
+        drag.close()
         tabsGeneration += 1
         WindowsSight.shared.forget(windowHandle)
         model.setShowsTasks(false, inWindow: windowID)

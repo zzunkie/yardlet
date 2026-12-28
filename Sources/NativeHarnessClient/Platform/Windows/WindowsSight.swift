@@ -136,6 +136,28 @@ final class WindowsSight {
         return covers
     }
 
+    static func takesPointer(_ handle: UInt64) -> Bool {
+        HWND(bitPattern: UInt(handle)).map { IsWindowEnabled($0) } == true && isOpen(handle)
+    }
+
+    static func dropPlace(at place: CGPoint, own: UInt64, others: [WindowsDropWindows.Window]) -> WindowsDropWindows.Place {
+        let point = POINT(x: LONG(place.x.rounded(.down)), y: LONG(place.y.rounded(.down)))
+        let hit = WindowFromPoint(point).flatMap { GetAncestor($0, UINT(GA_ROOT)) }
+        return WindowsDropWindows.place(at: place, own: own, others: others, shown: fromTheTop(),
+                                        hit: hit.map { UInt64(UInt(bitPattern: $0)) })
+    }
+
+    private static func fromTheTop() -> some Sequence<WindowsDropWindows.Shown> {
+        sequence(state: (next: GetTopWindow(nil), left: 4000)) { state in
+            while let window = state.next, state.left > 0 {
+                state = (GetWindow(window, UINT(GW_HWNDNEXT)), state.left - 1)
+                guard IsWindowVisible(window), !IsIconic(window), !isCloaked(window), let area = frame(of: window) else { continue }
+                return .init(handle: UInt64(UInt(bitPattern: window)), frame: area, hidesWhatIsBehind: hidesWhatIsBehind(window))
+            }
+            return nil
+        }
+    }
+
     private static func hidesWhatIsBehind(_ window: HWND) -> Bool {
         let style = DWORD(truncatingIfNeeded: GetWindowLongPtrW(window, GWL_EXSTYLE))
         if style & DWORD(WS_EX_TRANSPARENT) != 0 { return false }
@@ -162,6 +184,10 @@ final class WindowsSight {
 
         private var isEmpty: Bool { left >= right || top >= bottom }
         private var isReadable: Bool { right - left >= Self.smallest && bottom - top >= Self.smallest }
+
+        func contains(_ place: CGPoint) -> Bool {
+            place.x >= Double(left) && place.x < Double(right) && place.y >= Double(top) && place.y < Double(bottom)
+        }
 
         private func common(with other: Area) -> Area {
             Area(left: max(left, other.left), top: max(top, other.top),
