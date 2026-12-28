@@ -140,6 +140,10 @@ final class WorkspaceFilesPane {
         guard let location = wanted else { return state.restore(in: workspace) }
         wanted = nil
         keepEdits()
+        if location.line == nil,
+           let folder = RemoteFileReference.listedFolder(location.relativePath, in: state.index, of: state.resolvedWorkspace) {
+            return showList(of: folder)
+        }
         let path = RemoteFileReference.path(location.relativePath, in: state.resolvedWorkspace)
         log.write("files: opening \(QAEventLog.masked(URL(filePath: path).lastPathComponent))")
         state.open(WorkspaceFileLocation(relativePath: path, line: location.line, column: location.column), in: workspace)
@@ -254,6 +258,16 @@ final class WorkspaceFilesPane {
         keepEdits()
         state.showPicker()
         returnsToSearch = true
+    }
+
+    private func showList(of folder: String) {
+        log.write("files: listing \(QAEventLog.masked(folder))")
+        state.showPicker()
+        search.text = folder
+        state.preferences.query = folder
+        try? search.select(Int32(clamping: folder.utf16.count), 0)
+        returnsToSearch = true
+        if drawn?.place == .list { showBar(for: .list) }
     }
 
     func openInItsApp(_ file: URL) {

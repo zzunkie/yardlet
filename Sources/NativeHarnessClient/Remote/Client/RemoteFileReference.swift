@@ -102,6 +102,14 @@ enum RemoteFileReference {
         return joined(path, to: names(written(folder.path(percentEncoded: false))))
     }
 
+    static func listedFolder(_ path: String, in index: WorkspaceFileIndex, of workspace: URL?) -> String? {
+        let place = names(self.path(hostPath(path, in: workspace) ?? path, in: workspace)).filter { $0 != "." }
+        if let workspace, place == names(written(workspace.path(percentEncoded: false))) { return index.paths.isEmpty ? nil : "" }
+        guard let start = place.isEmpty ? nil : place.joined(separator: "/") + "/",
+              let listed = index.paths.first(where: { $0.hasPrefix(start) }) else { return nil }
+        return listed.split(separator: "/", omittingEmptySubsequences: false).prefix(place.count).joined(separator: "/") + "/"
+    }
+
     private static func names(_ path: String) -> [String] {
         var names = (isOnADrive(path) ? PathRules.windows : .posix).names(path)
         while names.count > 1, names.last == "" { names.removeLast() }

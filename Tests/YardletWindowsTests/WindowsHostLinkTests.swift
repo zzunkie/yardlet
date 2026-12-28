@@ -28,6 +28,25 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertEqual(RemoteFileReference.path("/Users/dana/app/A.swift", in: nil), "/Users/dana/app/A.swift")
     }
 
+    func testAFolderOfAHostIsFoundInTheListOfItsFiles() {
+        let mac = URL(filePath: "/Users/dana/app"), pc = URL(filePath: "/C:/work/app")
+        let index = WorkspaceFileIndex(paths: ["README.md", "docs/api/a.md", "docs/guide.md", "문서 모음/노트.md"], isLimited: false)
+        func folder(_ path: String, in workspace: URL?) -> String? {
+            RemoteFileReference.listedFolder(path, in: index, of: workspace)
+        }
+        for path in ["docs/api", "docs/api/", "./docs/api", "/Users/dana/app/docs/api/", "docs/guide/../api"] {
+            XCTAssertEqual(folder(path, in: mac), "docs/api/", path)
+        }
+        XCTAssertEqual(folder(#"C:\work\app\docs"#, in: pc), "docs/")
+        XCTAssertEqual(folder("docs", in: nil), "docs/")
+        XCTAssertEqual(folder("문서 모음".decomposedStringWithCanonicalMapping, in: mac), "문서 모음/")
+        XCTAssertEqual(folder("/Users/dana/app/", in: mac), "")
+        for path in ["README.md", "docs/guide.md", "doc", "dist", "/Users/dana/docs", "~/docs", "/"] {
+            XCTAssertNil(folder(path, in: mac), path)
+        }
+        XCTAssertNil(RemoteFileReference.listedFolder("/Users/dana/app", in: .init(paths: [], isLimited: false), of: mac))
+    }
+
     func testAHostsFileHasAPathToCopyInTheHostsWriting() {
         let pc = URL(filePath: "/C:/work/app"), mac = URL(filePath: "/Users/dana/app")
         XCTAssertEqual(RemoteFileReference.hostPath("Sources/A.swift", in: pc), #"C:\work\app\Sources\A.swift"#)
