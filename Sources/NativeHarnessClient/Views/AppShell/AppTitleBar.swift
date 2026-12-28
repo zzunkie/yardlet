@@ -56,8 +56,8 @@ struct TitleBarHistory {
 struct TitleBarHistoryNavigation: View {
     let history: TitleBarHistory
 
-    static var width: CGFloat {
-        NewDesign.isOn ? NewTitleBarMetrics.historyLead + NewTitleBarMetrics.historyWidth
+    static func width(scale: CGFloat = 1) -> CGFloat {
+        NewDesign.isOn ? NewTitleBarMetrics.historyLead + NewTitleBarMetrics.historyWidth(scale: scale)
             : ParitySpace.s8 + ParityHeader.controlSize * 2 + spacing
     }
     private static let spacing: CGFloat = 2

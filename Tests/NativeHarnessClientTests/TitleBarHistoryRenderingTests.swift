@@ -73,6 +73,14 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         XCTAssertEqual(isEnabled(L10n.string("Back"), in: host.hosting), true)
     }
 
+    func testTheHistoryChromeWidthFollowsTheInterfaceSize() {
+        XCTAssertEqual(SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: 1.25), 75, "the switch off keeps fixed buttons")
+        NewDesign.isOn = true
+        for (scale, width) in [(0.85, 79.0), (1.0, 88.0), (1.25, 103.0)] {
+            XCTAssertEqual(SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: scale), width, accuracy: 0.001, "\(scale)")
+        }
+    }
+
     func testInTheNextDesignBackFromANewTabGoesToTheTabBefore() async throws {
         NewDesign.isOn = true
         let (model, sessions) = try makeModel()

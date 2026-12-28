@@ -360,7 +360,9 @@ struct SplitViewTitleMenu: View {
 
 struct SplitPaneHeader<Identity: View, Controls: View>: View {
     static var height: CGFloat { SplitLayoutMetrics.paneHeaderHeight }
-    static var historyWidth: CGFloat { TitleBarHistoryNavigation.width + ParitySpace.s8 + divider }
+    static func historyWidth(scale: CGFloat = 1) -> CGFloat {
+        TitleBarHistoryNavigation.width(scale: scale) + ParitySpace.s8 + divider
+    }
     static var divider: CGFloat { NewDesign.isOn ? 0 : 1 }
 
     let isFocused: Bool

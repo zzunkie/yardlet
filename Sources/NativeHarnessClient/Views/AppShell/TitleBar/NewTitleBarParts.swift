@@ -3,7 +3,7 @@ import SwiftUI
 enum NewTitleBarMetrics {
     static let trafficLights: CGFloat = 66
     static let historyLead: CGFloat = ParitySpace.s12
-    static let historyWidth: CGFloat = 3 + 30 + 2 + 30 + 3
+    static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
         trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
     }

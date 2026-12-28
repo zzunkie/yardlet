@@ -769,7 +769,7 @@ struct MainWindow: View {
         let leadsWindow = isWindowTopLeft && !isSidebarVisible
         let history = isWindowTopLeft ? titleBarHistory : nil
         let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth(scale: interfaceScale) + SplitPaneHeader<EmptyView, EmptyView>.divider : 0)
-            + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth : 0)
+            + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: interfaceScale) : 0)
         let chrome = CGSize(width: chromeWidth, height: chromeWidth > 0 ? ParityTheme.titleBarHeight : 0)
         return Group {
             if let session {
