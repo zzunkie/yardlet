@@ -61,6 +61,7 @@ final class ConnectorImportList {
     private let rows = Border()
     private let problem = ConnectorSetupParts.problem()
     private var shown: [ConnectorImportSuggestion]?
+    private var place = NewPlace()
 
     init(center: ConnectorCenter) {
         self.center = center
@@ -93,6 +94,7 @@ final class ConnectorImportList {
     func show(_ suggestions: [ConnectorImportSuggestion]) {
         guard suggestions != shown else { return }
         shown = suggestions
+        place.appear()
         ConnectorSetupParts.show(view, when: !suggestions.isEmpty)
         ConnectorSetupParts.show(nil, in: problem)
         let list = ConnectorSetupParts.list(suggestions.map(row), inset: 30, sides: 10, radius: 10)
@@ -111,7 +113,9 @@ final class ConnectorImportList {
             title = L10n.string("Connect in Yardlet")
             action = { [weak self] in self?.connect(suggestion) }
         }
-        let button = ConnectorSetupParts.wordButton(title, weight: 500, action: action)
+        let button = ConnectorSetupParts.wordButton(title, weight: 500) { [weak self] in
+            if self?.place.takesPress == true { action() }
+        }
         try? AutomationProperties.setName(button, "\(suggestion.name), \(title)")
         let (row, places) = SettingsGroup.row(title: suggestion.name, description: suggestion.places, control: button)
         ConnectorSetupParts.shorten(places)

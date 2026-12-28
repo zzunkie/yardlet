@@ -147,6 +147,7 @@ final class SidebarList {
     var onPick: (String) -> Void = { _ in }
     var isQuiet = false
     var stepsPast: Set<String> = []
+    private var chosenKey: String?
 
     init() {
         view.selectionMode = .single
@@ -163,6 +164,7 @@ final class SidebarList {
             guard !self.isQuiet else { return }
             let index = Int(self.view.selectedIndex)
             guard self.keys.indices.contains(index) else { return }
+            guard !self.rows[index].plate.isHovering || !PressOnce.repeatsUnfolding else { return self.choose(self.chosenKey) }
             self.onPick(self.keys[index])
         }
     }
@@ -256,6 +258,7 @@ final class SidebarList {
     }
 
     func choose(_ key: String?) {
+        chosenKey = key
         let index = key.flatMap { keys.firstIndex(of: $0) } ?? -1
         guard Int(view.selectedIndex) != index else { return }
         isQuiet = true
@@ -313,7 +316,7 @@ struct SidebarItem {
 @MainActor
 final class SidebarRowPlate {
     let view = Border()
-    private var isHovering = false
+    private(set) var isHovering = false
     var onChosen: (Bool) -> Void = { _ in }
     var isChosen = false {
         didSet {

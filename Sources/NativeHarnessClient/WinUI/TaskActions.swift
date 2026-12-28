@@ -712,9 +712,10 @@ final class TaskActions {
 
     func edit(_ group: WorkspaceGroup) {
         guard let model, let id = group.project?.id, let project = model.projects.project(id: id) else { return }
+        let opened = project.name
         let name = TextBox()
         name.header = SettingsGroup.text(L10n.string("Project name"))
-        name.text = project.name
+        name.text = opened
         try? AutomationProperties.setName(name, L10n.string("Project name"))
         let folders = ProjectFolderList()
         editedFolders = folders
@@ -741,7 +742,7 @@ final class TaskActions {
         ask(title: L10n.string("Edit project"), content: ConnectorSetupParts.scrolling(content), confirm: L10n.string("Done"),
             isDefault: true, cancels: false) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !words.isEmpty else { return }
+            guard !words.isEmpty, words != opened else { return }
             model.projects.rename(id, to: words)
         }
     }
@@ -777,7 +778,7 @@ final class TaskActions {
         dialog.defaultButton = isDefault ? .primary : .close
         dialog.place(over: root)
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary || !cancels else { return }
             await action()
         }
     }

@@ -404,6 +404,7 @@
 "The harness asks you to choose a provider or a sign-in method." = "하네스가 제공자나 로그인 방식을 고르라고 묻습니다.";
 "Open CLI details to see the error." = "CLI 세부 정보에서 오류를 확인하세요.";
 "Nothing was changed." = "바뀐 것은 없습니다.";
+"This item changed elsewhere while it was open. Close it and open it again." = "열려 있는 동안 이 항목이 다른 곳에서 바뀌었습니다. 닫았다가 다시 여세요.";
 "Verification code" = "인증 코드";
 "Copy code" = "코드 복사";
 "Copy sign-in code" = "코드 복사";
@@ -2177,6 +2178,7 @@
 "Allow it if the phone shows the same number." = "휴대폰에 같은 숫자가 보이면 허용하세요.";
 "Sign in with %@" = "%@(으)로 로그인";
 "The sign-in did not finish." = "로그인이 끝나지 않았습니다.";
+"The sign-in took too long. Sign in again." = "로그인이 너무 오래 걸렸습니다. 다시 로그인하세요.";
 "Finish signing in in your browser." = "브라우저에서 로그인을 완료하세요.";
 "Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "다른 로그인이 아직 브라우저를 기다리고 있습니다. 그 로그인을 마치거나 취소한 뒤 다시 시도하세요.";
 "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "이 로그인에 필요한 %@번 포트를 다른 앱이 쓰고 있습니다. 그 앱을 종료하거나 PC를 다시 시작한 뒤 다시 시도하세요.";

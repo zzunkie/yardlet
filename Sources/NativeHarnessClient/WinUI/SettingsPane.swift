@@ -318,6 +318,8 @@ final class GeneralSettings {
     private let restartButton = ConversationStyle.compactButton()
     private var updateLine = TextBlock()
     private var isChecking = false
+    private var checkPlace = NewPlace()
+    private var checkTitle: String?
     private lazy var language = StoredChoice(
         named: L10n.string("Language"), options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
         stored: { GeneralSettings.storedLanguage.rawValue }) { [weak self] value in
@@ -458,11 +460,14 @@ final class GeneralSettings {
         case let .ready(build): MenuBarMenu.UpdateLine.ready(build: build).title
         case nil: L10n.string("Check for Updates")
         }
+        if let checkTitle, checkTitle != title { checkPlace.appear() }
+        checkTitle = title
         checkButton.content = title
         try? AutomationProperties.setName(checkButton, title)
     }
 
     private func press() {
+        guard checkPlace.takesPress else { return }
         switch updater?.line {
         case .waiting: updater?.stopWaiting()
         case .ready: onOfferUpdate()

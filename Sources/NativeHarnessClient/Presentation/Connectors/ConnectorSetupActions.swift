@@ -35,12 +35,12 @@ extension ConnectorCenter {
         for preset in products {
             if let existing = zoomConnectors.first(where: { $0.presetID == preset.id }) {
                 try await useRegisteredClient(id: id, secret: secret, for: existing.id)
-                await waitForConnection(existing.id)
+                try await finishConnecting(existing.id)
             } else {
                 let record = try await add(name: preset.name, serverURL: preset.serverURL,
                                            client: (id: id, secret: secret), preset: preset)
                 connect(record.id)
-                await waitForConnection(record.id)
+                try await finishConnecting(record.id)
             }
         }
     }
@@ -53,9 +53,13 @@ extension ConnectorCenter {
             throw ConnectorSetupProblem.unreadableKeyFile
         }
         let record = try await addAppStoreConnectKey(privateKey: pem, keyID: keyID, issuerID: issuerID)
-        await waitForConnection(record.id)
-        guard self.record(record.id)?.status == .connected else {
-            throw ConnectorSetupProblem.refused(failures[record.id] ?? ConnectorSettingsState.notConnected.word)
+        try await finishConnecting(record.id)
+    }
+
+    private func finishConnecting(_ id: UUID) async throws {
+        await waitForConnection(id)
+        guard record(id)?.status == .connected, failures[id] == nil else {
+            throw ConnectorSetupProblem.refused(failures[id] ?? ConnectorSettingsState.notConnected.word)
         }
     }
 

@@ -22,6 +22,7 @@ final class PasswordPicker {
     private var rows: [Row] = []
     private var selected: Foundation.UUID?
     private var isComposing = false
+    private var orderPlace = NewPlace()
 
     init(panel: BrowserPanelVault) {
         self.panel = panel
@@ -63,7 +64,10 @@ final class PasswordPicker {
     }
 
     func vaultChanged() {
-        if flyout.isOpen { draw() }
+        guard flyout.isOpen else { return }
+        let before = rows.map(\.item.id)
+        draw()
+        if rows.map(\.item.id) != before { orderPlace.appear() }
     }
 
     private func searched() {
@@ -161,13 +165,16 @@ final class PasswordPicker {
         let sign = isCode ? PasswordParts.code : item.hasPassword ? PasswordParts.key : PasswordParts.passkey
         let line = PasswordParts.line(sign, words, [], isSmall: true)
         let name = [item.accountTitle, fills, detail].filter { !$0.isEmpty }.joined(separator: ", ")
-        let button = SidePanelParts.row(line, name: name, isSelected: false) { [weak self] in self?.choose(item) }
+        let button = SidePanelParts.row(line, name: name, isSelected: false) { [weak self] in
+            if self?.orderPlace.takesPress == true { self?.choose(item) }
+        }
         let holder = Grid()
         SidebarStyle.columns(holder, [SidebarStyle.star, SidebarStyle.auto])
         holder.children.append(button)
         if item.hasPassword, kind != .code {
             let name = L10n.format("Copy password for %@", item.accountTitle)
             let copy = MailParts.iconButton(ConversationStyle.Glyph.copy, name: name) { [weak self] in
+                guard self?.orderPlace.takesPress == true else { return }
                 self?.close()
                 self?.panel?.copyPasswordForPerson(item)
             }

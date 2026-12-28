@@ -521,6 +521,7 @@ final class TaskSidebar {
 
     private func pickRow(_ key: String) {
         if key.hasPrefix("family:") {
+            PressOnce.unfolds()
             disclosure.toggle(key)
             markChosen()
             return
@@ -1227,6 +1228,7 @@ final class SidebarTaskBody {
 
     private func pickRow(_ key: String) {
         if key.hasPrefix("family:") {
+            PressOnce.unfolds()
             disclosure.toggle(key)
             choose(chosen)
             return
@@ -1413,6 +1415,7 @@ final class SidebarTaskBody {
     }
 
     private func showMore(_ key: String) {
+        PressOnce.unfolds()
         disclosure.showMore(isFiltering ? SidebarDisclosure.searchKey(key) : key)
     }
 

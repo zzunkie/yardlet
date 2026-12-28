@@ -68,6 +68,7 @@ final class RemoteControlService {
     @ObservationIgnored private let identityStore: RemoteIdentityLoader
     @ObservationIgnored private(set) var identity: RemoteIdentity?
     @ObservationIgnored private let listens: Bool
+    @ObservationIgnored private let browserSignInLifetime: TimeInterval
     @ObservationIgnored private let platform: RemoteHostPlatform
     @ObservationIgnored private let builtInRelay: (url: String, alternate: String?)?
     @ObservationIgnored private var secureListener: (any RemoteDirectListening)?
@@ -105,6 +106,7 @@ final class RemoteControlService {
         interfaces: (@Sendable () -> [RemoteInterfaceAddress])? = nil,
         resolveName: (@Sendable (String) -> String?)? = nil,
         listens: Bool = true,
+        browserSignInLifetime: TimeInterval = 10 * 60,
         isOnPower: (@MainActor () -> Bool)? = nil,
         macName: String? = nil,
         appVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -122,6 +124,7 @@ final class RemoteControlService {
         self.accountToken = accountToken
         self.openInBrowser = openInBrowser
         self.listens = listens
+        self.browserSignInLifetime = browserSignInLifetime
         self.isOnPower = isOnPower ?? platform.isOnPower
         isEnabled = defaults.bool(forKey: Self.enabledKey)
         isRelayEnabled = defaults.object(forKey: Self.relayEnabledKey) as? Bool ?? true
@@ -265,6 +268,7 @@ final class RemoteControlService {
         let identity = await ensureIdentity()
         guard generation == accountGeneration, let identity else {
             isSigningIn = false
+            if generation == accountGeneration { failSignIn(HostWords.pairingKeyUnavailable, code: "identity_unavailable") }
             return
         }
         let pkce = RemoteAccountClient.PKCE()
@@ -274,12 +278,31 @@ final class RemoteControlService {
             return
         }
         setBrowserSignIn(BrowserSignIn(state: state, pkce: pkce, identity: identity, client: client, startURL: url,
-                                       generation: generation, expires: Date().addingTimeInterval(Self.browserSignInLifetime)))
+                                       generation: generation, expires: Date().addingTimeInterval(browserSignInLifetime)))
         isSigningIn = false
+        endBrowserSignInWhenItExpires(generation)
         if !openInBrowser(url), browserSignIn?.generation == generation {
-            accountError = L10n.string("Yardlet could not open the browser to sign in.")
-            accountErrorCode = "browser_openFailed"
+            failSignIn(L10n.string("Yardlet could not open the browser to sign in."), code: "browser_openFailed")
         }
+    }
+
+    private func failSignIn(_ reason: String, code: String) {
+        accountError = reason
+        accountErrorCode = code
+    }
+
+    private func endBrowserSignInWhenItExpires(_ generation: UUID) {
+        let lifetime = browserSignInLifetime
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(lifetime))
+            self?.expireBrowserSignIn(generation)
+        }
+    }
+
+    private func expireBrowserSignIn(_ generation: UUID) {
+        guard browserSignIn?.generation == generation else { return }
+        setBrowserSignIn(nil)
+        failSignIn(L10n.string("The sign-in took too long. Sign in again."), code: "browser_expired")
     }
 
     private func setBrowserSignIn(_ pending: BrowserSignIn?) {
@@ -287,14 +310,12 @@ final class RemoteControlService {
         browserSignInURL = pending?.startURL
     }
 
-    static let browserSignInLifetime: TimeInterval = 10 * 60
-
     @discardableResult
     func receiveSignInCallback(_ callback: URL) -> Bool {
         guard RemoteAccountClient.isSignInCallback(callback), let pending = browserSignIn,
               pending.generation == accountGeneration, !isSigningIn else { return false }
         guard Date() < pending.expires else {
-            setBrowserSignIn(nil)
+            expireBrowserSignIn(pending.generation)
             return false
         }
         guard URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?
@@ -371,6 +392,8 @@ final class RemoteControlService {
         defer { isSigningIn = false }
         accountGeneration = UUID()
         setBrowserSignIn(nil)
+        accountError = nil
+        accountErrorCode = nil
         keep(account: nil)
         await server.setAcceptsLinks(false)
         if let client = accountClient, let token = await withAccountToken({ $0.load() }) {
@@ -619,8 +642,8 @@ final class RemoteControlService {
         return shown
     }
 
-    func confirmPairedAccess(full: Bool) async {
-        guard let id = pairedDeviceToConfirm else { return }
+    func confirmPairedAccess(_ id: String, full: Bool) async {
+        guard pairedDeviceToConfirm == id else { return }
         pairedDeviceToConfirm = nil
         guard let device = devices.first(where: { $0.id == id }) else { return }
         let tier = shownPermissions(for: device).tier
@@ -641,9 +664,8 @@ final class RemoteControlService {
         await reloadDevices()
     }
 
-    func answerLink(approve: Bool) async {
-        guard let linkRequest else { return }
-        await server.answerLink(linkRequest.id, approve: approve)
+    func answerLink(_ request: RemoteLinkRequest, approve: Bool) async {
+        await server.answerLink(request.id, approve: approve)
     }
 
     func shutdown() async {

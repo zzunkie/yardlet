@@ -34,6 +34,7 @@ final class ImportConversationPane {
     private var chosenFolder: URL?
     private var accounts: [AccountChoice] = []
     private var accountID = ""
+    private var proposedAccountID = ""
     private var page = ImportableConversationPage(conversations: [])
     private var isLoading = false
     private var isLoadingMore = false
@@ -41,6 +42,7 @@ final class ImportConversationPane {
     private var listGeneration = 0
     private var lookedForRuntimes = false
     private var search = ""
+    private var place = NewPlace()
 
     private struct Folder {
         let name: String
@@ -252,6 +254,7 @@ final class ImportConversationPane {
         accounts = model.connections.importChoices(for: harness)
         let selected = model.connections.selection[harness]
         accountID = accounts.first { $0.connection?.id == selected }?.id ?? accounts.first?.id ?? ""
+        proposedAccountID = accountID
     }
 
     private func showPickers() {
@@ -336,7 +339,8 @@ final class ImportConversationPane {
             guard harness == self.harness else { return }
             let before = accountID, shown = accounts
             let choices = model.connections.importChoices(for: harness)
-            if !choices.contains(where: { $0.id == accountID }) || accountID == AccountChoice.nativeID(for: harness) {
+            let isOwn = accountID == proposedAccountID && accountID == AccountChoice.nativeID(for: harness)
+            if isOwn || !choices.contains(where: { $0.id == accountID }) {
                 selectAccount()
             }
             let isShown = choices.map(\.id) == shown.map(\.id) && choices.map(\.title) == shown.map(\.title)
@@ -388,6 +392,7 @@ final class ImportConversationPane {
         guard let cursor = page.nextCursor, let folder, !isLoadingMore else { return }
         let generation = listGeneration
         isLoadingMore = true
+        showProblem(nil)
         arrival.startInPlace()
         loadMoreButton.isEnabled = false
         let harness = self.harness
@@ -406,6 +411,7 @@ final class ImportConversationPane {
                 guard generation == listGeneration else { return }
                 page = page.appending(next)
                 showRows()
+                place.appear()
             } catch {
                 guard generation == listGeneration else { return }
                 showProblem(error.localizedDescription)
@@ -487,7 +493,7 @@ final class ImportConversationPane {
     }
 
     private func importConversation(_ conversation: ImportableConversation) {
-        guard importingID == nil else { return }
+        guard importingID == nil, place.takesPress else { return }
         importingID = conversation.id
         arrival.startInPlace()
         showProblem(nil)

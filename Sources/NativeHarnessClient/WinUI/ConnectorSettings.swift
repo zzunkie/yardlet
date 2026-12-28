@@ -36,6 +36,7 @@ final class ConnectorSettings {
     private lazy var rows = KeyedRows<Line>(spacing: 0) { [unowned self] in self.line($0.row) }
     private var separators: [UUID: Border] = [:]
     private var switches: [UUID: ToggleSwitch] = [:]
+    private var cancelPlace = NewPlace()
     private var opened: [UUID: Opened] = [:]
     private var controls: [UUID: [WinUI.Control]] = [:]
     private var order: [UUID] = []
@@ -390,11 +391,17 @@ final class ConnectorSettings {
             controls.append(toggle)
         }
         if host == nil, isWorking {
-            let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) }
+            let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
+                guard let self, self.cancelPlace.takesPress else { return }
+                self.cancelPlace.appear()
+                self.center.cancelConnect(row.id)
+            }
             pressed.append(cancel)
             controls.append(cancel)
         } else if let action = row.action, entry == nil {
-            let button = SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }
+            let button = SettingsGroup.button(action) { [weak self] in
+                if self?.cancelPlace.takesPress == true { self?.signIn(row.id) }
+            }
             try? AutomationProperties.setName(button, "\(row.displayName), \(action)")
             button.isEnabled = isEditable && !isWorking
             pressed.append(button)
@@ -623,6 +630,7 @@ final class ConnectorSettings {
     private func signIn(_ id: UUID) {
         guard host == nil else { return setUpOnHost(id) }
         guard let record = center.connectors.first(where: { $0.id == id }) else { return }
+        cancelPlace.appear()
         switch ConnectorSettingsProjection.signIn(record, in: center) {
         case .setUp: setUp(id)
         case let .enter(entry): enter(entry, for: id)

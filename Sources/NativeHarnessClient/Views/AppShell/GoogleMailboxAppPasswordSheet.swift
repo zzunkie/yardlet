@@ -6,6 +6,7 @@ struct GoogleMailboxAppPasswordSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var password = ""
     @State private var busy = false
+    @State private var work: Task<Void, Never>?
     @State private var issue: String?
     @FocusState private var isPasswordFocused: Bool
 
@@ -55,6 +56,7 @@ struct GoogleMailboxAppPasswordSheet: View {
         .frame(width: 440)
         .modalInitialFocus($isPasswordFocused)
         .modalKeyboardScope(isBusy: busy) { dismiss() }
+        .onDisappear { work?.cancel() }
     }
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -68,7 +70,7 @@ struct GoogleMailboxAppPasswordSheet: View {
         guard !normalizedPassword.isEmpty, !busy else { return }
         busy = true
         issue = nil
-        Task {
+        work = Task {
             defer { busy = false }
             do {
                 try await Self.add(address, password: password, to: center)

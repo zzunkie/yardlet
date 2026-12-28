@@ -642,6 +642,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         update(id) {
             $0.authorization = .oauth
             $0.oauthClientID = clientID
+            $0.status = .signInRequired
         }
         connect(id)
     }
@@ -769,7 +770,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         cancelConnect(account.services[0].id)
         await waitForConnection(account.services[0].id)
         await pendingCredentialChange?.value
-        guard self.account(id) != nil else { throw CancellationError() }
+        guard self.account(id) != nil, !Task.isCancelled else { throw CancellationError() }
         let credential = ConnectorCredential.client(id: client, secret: Self.trimmed(secret))
         try await googleStore { try $0.saveAgent(credential, for: id) }
         guard self.account(id) != nil else { throw CancellationError() }
@@ -1593,6 +1594,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     @discardableResult
     func addMailAccount(address: String, password: String, settings: MailServerSettings, name: String) async throws -> ConnectorRecord {
         try await IMAPMailSession.verify(settings, password: password, sockets: environment.mailSockets)
+        try Task.checkCancellation()
         let credential = ConnectorCredential.password(password)
         if let existing = connectors.first(where: { $0.localService == .imapMail && $0.account?.lowercased() == address.lowercased() }) {
             try await replaceCredential(credential, for: existing.id, at: settings.credentialDestination)

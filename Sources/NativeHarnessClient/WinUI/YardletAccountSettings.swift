@@ -33,6 +33,7 @@ final class YardletAccountSettings {
         didSet { onBusy(connectingRoom != nil) }
     }
     private var attempt: Task<Void, Never>?
+    private var cancelPlace = NewPlace()
     private var loadedAccountID: String?
     private var copied: URL?
     private let copiedWords = SettingsGroup.text(L10n.string("Copied"))
@@ -288,7 +289,11 @@ final class YardletAccountSettings {
         for mac in available {
             let control: Button
             if connectingRoom == mac.room {
-                control = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.attempt?.cancel() }
+                control = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
+                    guard let self, self.cancelPlace.takesPress else { return }
+                    self.cancelPlace.appear()
+                    self.attempt?.cancel()
+                }
             } else {
                 control = SettingsGroup.button(L10n.string("Connect")) { [weak self] in self?.connect(mac) }
                 control.isEnabled = connectingRoom == nil && !isHeld
@@ -309,8 +314,9 @@ final class YardletAccountSettings {
     }
 
     private func connect(_ mac: RemoteAccountClient.Mac) {
-        guard connectingRoom == nil, !isHeld else { return }
+        guard connectingRoom == nil, !isHeld, cancelPlace.takesPress else { return }
         connectingRoom = mac.room
+        cancelPlace.appear()
         number = nil
         macError = nil
         drawMacs()

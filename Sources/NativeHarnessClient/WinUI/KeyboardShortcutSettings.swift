@@ -216,6 +216,7 @@ final class ShortcutSettingRow {
     private let editing = StackPanel()
     private var shown: Shown?
     private var editingHasKeyboard = false
+    private var retried = NewPlace()
 
     init(_ command: WindowsShortcut, editor: WindowsShortcutEditor) {
         self.command = command
@@ -257,20 +258,26 @@ final class ShortcutSettingRow {
     private func draw(_ edit: WindowsShortcutEditor.Edit, _ shown: Shown) {
         let command = command, editor = editor
         var choices: [(String, @MainActor () -> Void)] = []
+        let calmly: (@escaping @MainActor () -> Void) -> @MainActor () -> Void = { act in
+            { [weak self] in if self?.retried.takesPress == true { act() } }
+        }
         switch edit {
         case .recording:
             announce(L10n.string("Press a shortcut"), weight: 500)
             editing.children.append(SettingsGroup.text(
                 L10n.string("Esc cancels. Windows keeps shortcuts with its own logo key for itself.")))
-            if shown.keys != nil { choices.append((L10n.string("Clear"), { editor.set(nil, for: command) })) }
-            if shown.isCustomized { choices.append((L10n.string("Restore default"), { editor.restore(command) })) }
+            if shown.keys != nil { choices.append((L10n.string("Clear"), calmly { editor.set(nil, for: command) })) }
+            if shown.isCustomized { choices.append((L10n.string("Restore default"), calmly { editor.restore(command) })) }
         case let .conflict(chord, commands):
             let names = commands.map { $0.scope.title + " · " + $0.title }.joined(separator: ", ")
             announce(L10n.format("%@ is assigned to %@.", chord.displayText, names))
             choices.append((L10n.string("Clear and assign"), { editor.set(chord, for: command, replacing: commands) }))
         case let .refused(reason):
             announce(reason)
-            choices.append((L10n.string("Try another key"), { editor.start(command) }))
+            choices.append((L10n.string("Try another key"), { [weak self] in
+                self?.retried.appear()
+                editor.start(command)
+            }))
         }
         choices.append((L10n.string("Cancel"), { editor.cancel() }))
         editing.children.append(Self.buttons(choices))

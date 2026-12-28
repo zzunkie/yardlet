@@ -290,6 +290,7 @@ final class ScheduleDetailHeader {
     private let edit = ConversationStyle.compactButton(L10n.string("Edit…"))
     private let more: Button
     private var shown: (id: UUID, isEnabled: Bool)?
+    private var place = NewPlace()
     private var isBelow = false
 
     init(doors: ScheduleDetailPage.Doors) {
@@ -319,10 +320,10 @@ final class ScheduleDetailHeader {
         more.height = 26
         more.flyout = menu
         run.click.addHandler { [weak self] _, _ in
-            if let id = self?.shown?.id { doors.run(id) }
+            if let id = self?.pressed?.id { doors.run(id) }
         }
         pause.click.addHandler { [weak self] _, _ in
-            if let shown = self?.shown { doors.setEnabled(shown.id, !shown.isEnabled) }
+            if let shown = self?.pressed { doors.setEnabled(shown.id, !shown.isEnabled) }
         }
         edit.click.addHandler { [weak self] _, _ in
             if let id = self?.shown?.id { doors.edit(id) }
@@ -339,7 +340,10 @@ final class ScheduleDetailHeader {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
+    private var pressed: (id: UUID, isEnabled: Bool)? { place.takesPress ? shown : nil }
+
     func show(_ schedule: ScheduledTask, _ state: ScheduleDetailPage.State) {
+        if let shown, shown != (schedule.id, schedule.isEnabled) { place.appear() }
         shown = (schedule.id, schedule.isEnabled)
         set(name, schedule.name)
         set(subtitle, state.older.map(OlderHostSchedule.subtitle) ?? ScheduledTaskDetailProjection.subtitle(

@@ -358,6 +358,21 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertEqual([form["client_id"], form["client_secret"]], ["zoom", "hidden"])
     }
 
+    func testARefusedZoomProductEndsTheRestAndSaysWhy() async throws {
+        let center = makeCenter(server: FakeConnectorServer(supportsRegistration: false), agent: nil)
+        let products = Array(ConnectorSetupAssistant.zoomPresets.prefix(3))
+        for product in products {
+            _ = try await center.add(name: product.name, serverURL: FakeConnectorServer.mcpURL, preset: product)
+        }
+        do {
+            try await center.connectZoom(products, clientID: "zoom", secret: "hidden")
+            XCTFail("Without a browser nothing signs in")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.isEmpty)
+        }
+        XCTAssertEqual(center.zoomConnectors.map(\.oauthClientID), ["zoom", nil, nil], "The next products aren't tried")
+    }
+
     func testAKeyInTheAddressStaysOutOfTheRecord() async throws {
         let server = FakeConnectorServer(queryTokenName: "browserbaseApiKey")
         server.validTokens.insert("bb-key-1")

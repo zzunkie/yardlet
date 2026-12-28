@@ -11,6 +11,7 @@ struct ImportConversationSheet: View {
     @State private var workspacePath: String
     @State private var otherFolder: URL?
     @State private var accountID: String
+    @State private var proposedAccountID: String
     @State private var page = ImportableConversationPage(conversations: [])
     @State private var isLoading = false
     @State private var isLoadingMore = false
@@ -37,7 +38,9 @@ struct ImportConversationSheet: View {
         _otherFolder = State(initialValue: other)
         _workspacePath = State(initialValue:
             (initialWorkspace.flatMap { url in folders.first { Project.isSamePath($0.url, url) } } ?? folders.first)?.id ?? "")
-        _accountID = State(initialValue: Self.accountID(for: harness, in: model.connections))
+        let accountID = Self.accountID(for: harness, in: model.connections)
+        _accountID = State(initialValue: accountID)
+        _proposedAccountID = State(initialValue: accountID)
         _searchTerm = State(initialValue: search)
         _search = State(initialValue: search)
     }
@@ -174,9 +177,8 @@ struct ImportConversationSheet: View {
             await model.connections.findUnsavedAccountHomes()
             await model.connections.check(defaultsOf: [harness], savedOf: [harness],
                 runtimeSelections: model.runtimeSelections)
-            if !accounts.contains(where: { $0.id == accountID }) || accountID == "native:\(harness.rawValue)" {
-                selectAccount()
-            }
+            let isOwn = accountID == proposedAccountID && accountID == AccountChoice.nativeID(for: harness)
+            if isOwn || !accounts.contains(where: { $0.id == accountID }) { selectAccount() }
         }
     }
 
@@ -275,6 +277,7 @@ struct ImportConversationSheet: View {
 
     private func selectAccount() {
         accountID = Self.accountID(for: harness, in: model.connections)
+        proposedAccountID = accountID
     }
 
     private func submitSearch() {
@@ -307,6 +310,7 @@ struct ImportConversationSheet: View {
               !isLoadingMore else { return }
         let request = (harness, workspacePath, accountID, search)
         isLoadingMore = true
+        error = nil
         defer { isLoadingMore = false }
         do {
             let next = try await model.importableConversations(harness: harness, workspaceURL: folder.url,

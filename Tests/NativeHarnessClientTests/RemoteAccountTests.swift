@@ -217,7 +217,7 @@ final class RemoteAccountTests: XCTestCase {
         let asking = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
         XCTAssertEqual(asking.reveal?.ok, true)
         try await waitUntil { service.linkRequest != nil }
-        await service.answerLink(approve: false)
+        await service.answerLink(try XCTUnwrap(service.linkRequest), approve: false)
     }
 
     func testTheMacSignsInPutsItselfOnTheAccountAndTakesLinkRequests() async throws {
@@ -287,7 +287,7 @@ final class RemoteAccountTests: XCTestCase {
         let asking = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
         XCTAssertEqual(asking.reveal?.ok, true)
         try await waitUntil { service.linkRequest != nil }
-        await service.answerLink(approve: false)
+        await service.answerLink(try XCTUnwrap(service.linkRequest), approve: false)
 
         let peer = RemoteKeyPair.generate()
         StubRelay.grantKey = RemoteEncoding.base64url(peer.publicKey)
@@ -390,6 +390,48 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertFalse(service.awaitsBrowserSignIn)
         XCTAssertNil(service.browserSignInURL)
         XCTAssertFalse(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(pendingState)")!))
+    }
+
+    func testAnAnswerReachesOnlyTheDeviceItWasShownFor() async throws {
+        let identity = RemoteIdentity.generate()
+        let service = RemoteControlService(
+            bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
+            identityStore: RemoteMemoryIdentityStore(identity),
+            defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteLinkAnswers"))), environment: [:],
+            interfaces: { [] }, resolveName: { _ in nil }, listens: false)
+        await service.start()
+        service.setEnabled(true)
+        await service.server.setAcceptsLinks(true)
+        _ = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
+        try await waitUntil { service.linkRequest?.name == "Pixel 10" }
+        let first = try XCTUnwrap(service.linkRequest)
+        await service.answerLink(first, approve: false)
+        try await waitUntil { service.linkRequest == nil }
+        _ = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Unknown phone")
+        try await waitUntil { service.linkRequest?.name == "Unknown phone" }
+        await service.answerLink(first, approve: true)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(service.linkRequest?.name, "Unknown phone", "An answer to the first device leaves the second one waiting")
+        XCTAssertEqual(service.devices, [])
+        await service.answerLink(try XCTUnwrap(service.linkRequest), approve: false)
+    }
+
+    func testABrowserSignInThatTookTooLongSaysSo() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountExpiry")))
+        defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
+        let service = RemoteControlService(
+            bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
+            identityStore: RemoteMemoryIdentityStore(.generate()), openInBrowser: { _ in true },
+            defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false,
+            browserSignInLifetime: 0.2)
+        await service.signIn(with: "github")
+        XCTAssertTrue(service.awaitsBrowserSignIn)
+        XCTAssertNil(service.accountError)
+        try await waitUntil { !service.awaitsBrowserSignIn }
+        XCTAssertEqual(service.accountError, L10n.string("The sign-in took too long. Sign in again."))
+        XCTAssertEqual(service.accountErrorCode, "browser_expired")
+        await service.signOut()
+        XCTAssertNil(service.accountError)
     }
 
     func testDeletingTheAccountAsksTheRelayAndTellsAnEndedSignInApart() async throws {

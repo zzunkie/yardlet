@@ -141,6 +141,19 @@ final class WindowsConnectorSetupTests: XCTestCase {
         }
     }
 
+    func testARefusedZoomProductEndsTheRestAndSaysWhy() async throws {
+        let center = center()
+        let products = Array(ConnectorSetupAssistant.zoomPresets.prefix(3))
+        XCTAssertEqual(products.count, 3)
+        do {
+            try await center.connectZoom(products, clientID: "client", secret: "secret")
+            XCTFail("Nothing answers, so nothing connects")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.isEmpty)
+        }
+        XCTAssertEqual(center.zoomConnectors.compactMap(\.presetID), [products[0].id], "The next products aren't tried")
+    }
+
     func testTheFormForAHostSendsOnlyWhatItsSignInUses() throws {
         var form = RemoteConnectorForm()
         XCTAssertFalse(form.canConnect(existingID: nil))

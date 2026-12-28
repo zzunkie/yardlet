@@ -315,7 +315,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   choose a model in its list (`WinUI/QuestionKeys.swift`). A press that comes within a double click of a new question, page
   permission, page dialog or confirmation appearing isn't taken, as it was meant for what stood there before, and neither
   is an Enter that comes as soon after the keyboard moved to the message box, unless something was typed there first
-  (`NewPlace` in `WinUI/PressOnce.swift`).
+  (`NewPlace` in `WinUI/PressOnce.swift`). The same holds in Settings for the Cancel that takes the place of Connect, for
+  Allow and Decline of a device that asks to connect, for the lists of two-factor codes and of connectors used elsewhere,
+  whose rows move up, for an account's Reconnect and service chips, for a schedule's Pause, for the rows that take the
+  place of "Load more history", for the update button that comes up in the sidebar, for Clear and Restore default of a
+  shortcut after "Try another key", for the passwords of the browser panel's list after their order changed, and for the
+  window with a backup's recovery key, which is shown only once. A double click on Show more or on a folded family in the
+  sidebar doesn't open the task that takes its place (`PressOnce.repeatsUnfolding`).
   Below the conversation is the task's composer as the Mac's
   (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls

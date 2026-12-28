@@ -126,5 +126,8 @@ final class WindowsHeldKeysTests: XCTestCase {
         XCTAssertFalse(second.takes(x: 100, y: 100, at: start + .milliseconds(300), within: pause))
         XCTAssertTrue(second.takes(x: 100, y: 130, at: start + .milliseconds(320), within: pause))
         XCTAssertTrue(second.takes(x: 100, y: 130, at: start + .milliseconds(820), within: pause))
+        XCTAssertTrue(second.repeats(x: 100, y: 130, at: start + .milliseconds(900), within: pause))
+        XCTAssertFalse(second.repeats(x: 100, y: 160, at: start + .milliseconds(900), within: pause))
+        XCTAssertFalse(second.repeats(x: 100, y: 130, at: start + .milliseconds(1_320), within: pause))
     }
 }

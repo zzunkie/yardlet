@@ -105,6 +105,8 @@ final class ConnectorAccountList {
         private var appPassword: ConnectorField?
         private var work: ConnectorWork?
         private var calendarWork: ConnectorWork?
+        private var signInPlace = NewPlace()
+        private var chipPlaces: [LocalConnectorService: NewPlace] = [:]
 
         init(id: UUID, center: ConnectorCenter) {
             self.id = id
@@ -145,8 +147,9 @@ final class ConnectorAccountList {
             if let busyWord = row.busyWord {
                 controls = [ConnectorSetupParts.ring(12), SettingsGroup.text(busyWord),
                             SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
-                                guard let first = self?.drawn?.enabled.first else { return }
-                                self?.center.cancelConnect(first.id)
+                                guard let self, self.signInPlace.takesPress, let first = self.drawn?.enabled.first else { return }
+                                self.signInPlace.appear()
+                                self.center.cancelConnect(first.id)
                             }]
             } else if let action = row.action {
                 let button = SettingsGroup.button(action.title) { [weak self] in self?.act() }
@@ -165,7 +168,8 @@ final class ConnectorAccountList {
             guard let row = drawn else { return }
             if row.needsClient {
                 editClient()
-            } else if let first = row.enabled.first {
+            } else if signInPlace.takesPress, let first = row.enabled.first {
+                signInPlace.appear()
                 if row.account.address == nil { center.connect(first.id) } else { center.reconnect(first.id) }
             }
         }
@@ -219,7 +223,8 @@ final class ConnectorAccountList {
             button.padding = Thickness(left: 9, top: 3, right: 9, bottom: 3)
             ConnectorSetupParts.enable(button, chip.canPress)
             button.click.addHandler { [weak self] _, _ in
-                guard let self else { return }
+                guard let self, self.chipPlaces[chip.service, default: NewPlace()].takesPress else { return }
+                self.chipPlaces[chip.service, default: NewPlace()].appear()
                 Task { await self.center.setService(chip.service, on: !chip.isOn, account: self.id) }
             }
             try? AutomationProperties.setName(button, chip.service.name + ", " + chip.value)
@@ -236,6 +241,7 @@ final class ConnectorAccountList {
 
         private func close() {
             leave()
+            work?.cancel()
             entry = nil
             appPassword = nil
             work = nil
@@ -348,6 +354,7 @@ final class ConnectorAccountList {
                 work?.run(for: row.name) { [weak self, weak work] in
                     guard let self else { return }
                     try await self.center.saveGoogleClient(account: self.id, clientID: draft.id, secret: draft.secret)
+                    try Task.checkCancellation()
                     if let first = self.drawn?.enabled.first { self.center.reconnect(first.id) }
                     if self.isShowing(work) { self.close() }
                 }

@@ -404,6 +404,7 @@
 "The harness asks you to choose a provider or a sign-in method." = "ハーネスからプロバイダまたはサインイン方法の選択が求められています。";
 "Open CLI details to see the error." = "エラーを確認するには CLI の詳細を開いてください。";
 "Nothing was changed." = "変更はありませんでした。";
+"This item changed elsewhere while it was open. Close it and open it again." = "開いている間に、この項目は別の場所で変更されました。閉じてからもう一度開いてください。";
 "Verification code" = "確認コード";
 "Copy code" = "コードをコピー";
 "Copy sign-in code" = "コードをコピー";
@@ -2177,6 +2178,7 @@
 "Allow it if the phone shows the same number." = "スマートフォンに同じ番号が表示されている場合は許可してください。";
 "Sign in with %@" = "%@ でサインイン";
 "The sign-in did not finish." = "サインインが完了しませんでした。";
+"The sign-in took too long. Sign in again." = "サインインに時間がかかりすぎました。もう一度サインインしてください。";
 "Finish signing in in your browser." = "ブラウザでサインインを完了してください。";
 "Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "別のサインインがまだブラウザでの操作を待っています。完了するかキャンセルしてから、もう一度お試しください。";
 "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "このサインインに必要なポート %@ を別のアプリが使用しています。そのアプリを終了するか PC を再起動してから、もう一度お試しください。";

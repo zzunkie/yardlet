@@ -1037,9 +1037,10 @@ extension BrowserPanel {
         }
         if !tab.blockedPopupRequests.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
         let allowed = tab.popupsAllowed
+        let site = WebPageSiteChoices.origin(of: tab.currentURL ?? "")
         let title = allowed ? "Stop allowing pop-ups from this site" : "Always allow pop-ups from this site"
-        menu.items.append(TaskActions.item(L10n.string(title)) { [weak self] in
-            guard let self, let tab = self.tab else { return }
+        menu.items.append(TaskActions.item(L10n.string(title)) { [weak self, weak tab] in
+            guard let self, let tab, self.tab === tab, WebPageSiteChoices.origin(of: tab.currentURL ?? "") == site else { return }
             self.client.setPopupsAllowed(!allowed, for: tab)
         })
         return menu

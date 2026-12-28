@@ -404,6 +404,7 @@
 "The harness asks you to choose a provider or a sign-in method." = "引擎要求你选择提供商或登录方式。";
 "Open CLI details to see the error." = "打开 CLI 详情以查看错误。";
 "Nothing was changed." = "未做任何更改。";
+"This item changed elsewhere while it was open. Close it and open it again." = "此项目在打开期间已在别处更改。请关闭后重新打开。";
 "Verification code" = "验证码";
 "Copy code" = "复制代码";
 "Copy sign-in code" = "复制验证码";
@@ -2177,6 +2178,7 @@
 "Allow it if the phone shows the same number." = "如果手机上显示相同的数字，请允许连接。";
 "Sign in with %@" = "使用 %@ 登录";
 "The sign-in did not finish." = "登录未完成。";
+"The sign-in took too long. Sign in again." = "登录用时过长。请重新登录。";
 "Finish signing in in your browser." = "请在浏览器中完成登录。";
 "Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "另一次登录仍在等待浏览器中的操作。请完成或取消该登录，然后重试。";
 "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "此登录需要的端口 %@ 正被其他应用占用。请关闭该应用或重启电脑，然后重试。";

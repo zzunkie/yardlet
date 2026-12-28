@@ -404,6 +404,7 @@
 "The harness asks you to choose a provider or a sign-in method." = "The harness asks you to choose a provider or a sign-in method.";
 "Open CLI details to see the error." = "Open CLI details to see the error.";
 "Nothing was changed." = "Nothing was changed.";
+"This item changed elsewhere while it was open. Close it and open it again." = "This item changed elsewhere while it was open. Close it and open it again.";
 "Verification code" = "Verification code";
 "Copy code" = "Copy code";
 "Copy sign-in code" = "Copy code";
@@ -2244,6 +2245,7 @@
 "Allow it if the phone shows the same number." = "Allow it if the phone shows the same number.";
 "Sign in with %@" = "Sign in with %@";
 "The sign-in did not finish." = "The sign-in did not finish.";
+"The sign-in took too long. Sign in again." = "The sign-in took too long. Sign in again.";
 "Finish signing in in your browser." = "Finish signing in in your browser.";
 "Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "Another sign-in is still waiting for the browser. Finish or cancel it, then try again.";
 "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.";
