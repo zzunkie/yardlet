@@ -259,7 +259,7 @@ final class NewTaskPane {
         let projects = visibleProjects
         draft.prepare(defaultProject: projects.first, availableHarnesses: harnesses)
         draft.dropUnavailableProject(visible: projects)
-        if let harness = draft.harness, !harnesses.contains(harness) { draft.harness = harnesses.first }
+        if let harness = draft.harness, !harnesses.contains(harness) { harnesses.append(harness) }
         log.write("new task harnesses: \(descriptors.map(\.displayName).joined(separator: ", "))")
         if card.text != draft.text {
             textInDraft = draft.text
