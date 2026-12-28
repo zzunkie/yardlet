@@ -281,6 +281,7 @@ struct ConversationArchiveSearchHit: Equatable, Hashable, Sendable {
     let version: Int
     let position: Int
     let kind: ConversationArchiveItemKind
+    let speaker: ConversationArchiveSpeaker
     let timestamp: Date
     let snippet: String
     let matchRangeInSnippet: Range<Int>?
@@ -425,56 +426,18 @@ enum ConversationArchiveSearchTokenizer {
         from originalText: String,
         normalizedQuery: String,
         terms: [String],
-        beforeCharacters: Int = 60,
-        afterCharacters: Int = 100
+        beforeCharacters: Int = ConversationArchiveSearch.defaultSnippetBeforeCharacters,
+        afterCharacters: Int = ConversationArchiveSearch.defaultSnippetAfterCharacters
     ) -> (snippet: String, matchRange: Range<Int>?) {
-        let collapsed = collapseWhitespacePreservingCase(originalText)
-        guard !collapsed.isEmpty else { return ("", nil) }
-
-        let composed = collapsed.precomposedStringWithCanonicalMapping
-        let matchRange = findMatchRange(in: composed, normalizedQuery: normalizedQuery, terms: terms)
-        let chars = Array(composed)
-
-        guard let matchRange else {
-            let end = min(chars.count, beforeCharacters + afterCharacters)
-            let body = String(chars[0..<end])
-            let text = end < chars.count ? body + "…" : body
-            return (text, nil)
-        }
-
-        let matchStartOffset = composed.distance(from: composed.startIndex, to: matchRange.lowerBound)
-        let matchEndOffset = composed.distance(from: composed.startIndex, to: matchRange.upperBound)
-
-        let windowStart = max(0, matchStartOffset - beforeCharacters)
-        let windowEnd = min(chars.count, matchEndOffset + afterCharacters)
-        let prefix = windowStart > 0 ? "…" : ""
-        let suffix = windowEnd < chars.count ? "…" : ""
-        let slice = String(chars[windowStart..<windowEnd])
-        let snippetText = prefix + slice + suffix
-
-        let prefixCount = prefix.count
-        let relativeStart = prefixCount + (matchStartOffset - windowStart)
-        let relativeEnd = prefixCount + (matchEndOffset - windowStart)
-        let range = relativeStart < relativeEnd ? relativeStart..<relativeEnd : nil
-        return (snippetText, range)
-    }
-
-    private static func collapseWhitespacePreservingCase(_ text: String) -> String {
-        text.precomposedStringWithCanonicalMapping
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-    }
-
-    private static func findMatchRange(in composed: String, normalizedQuery: String, terms: [String]) -> Range<String.Index>? {
-        if let exact = composed.range(of: normalizedQuery, options: [.caseInsensitive]) {
-            return exact
-        }
-        for term in terms {
-            if let hit = composed.range(of: term, options: [.caseInsensitive]) {
-                return hit
-            }
-        }
-        return nil
+        let specs = terms.flatMap { ConversationArchiveSearch.termSpecs(from: $0) }
+        return ConversationArchiveSearch.snippet(
+            from: originalText,
+            normalizedQuery: normalizedQuery,
+            preferredAnchor: nil,
+            terms: specs,
+            beforeCharacters: beforeCharacters,
+            afterCharacters: afterCharacters
+        )
     }
 }
 

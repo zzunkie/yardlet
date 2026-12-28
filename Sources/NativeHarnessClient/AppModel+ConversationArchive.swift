@@ -1,4 +1,5 @@
 import Foundation
+import YardletAgentTools
 
 extension AppModel {
     var conversationArchive: ConversationArchiveCoordinator {
@@ -100,5 +101,127 @@ extension AppModel {
 
     func flushConversationArchive() async {
         await conversationArchive.flushed()
+    }
+
+    func readTaskArchive(
+        _ resolved: ResolvedReadTask,
+        request: SessionToolArchive.Request,
+        caller: SessionToolCaller
+    ) async -> AgentToolResult {
+        var session = resolved.session
+        let id = session.id
+        let archivedRecord: ArchivedSessionRecord? = switch resolved {
+        case .active: nil
+        case let .archived(record): record
+        }
+
+        do {
+            if archivedRecord == nil, try await conversationArchive.isEnrolled(id) {
+                syncCurrentConversationToArchive(for: id)
+            }
+
+            if let metadata = try await conversationArchive.taskMetadata(for: id), metadata.itemCount > 0 {
+                let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+                switch request {
+                case let .search(query, limit):
+                    let hits = try await conversationArchive.search(
+                        ConversationArchiveSearchQuery(query: query, scope: .task(id), limit: limit)
+                    )
+                    let body = SessionToolArchive.formatSearchResults(
+                        query: query,
+                        hits: hits,
+                        totalItems: metadata.itemCount
+                    )
+                    return .text(head + "\n\n" + body)
+
+                case let .neighbors(position, window):
+                    let range = SessionToolArchive.neighborRange(
+                        around: position,
+                        window: window,
+                        totalItems: metadata.itemCount
+                    )
+                    let items = range.isEmpty ? [] : try await conversationArchive.loadItems(for: id, range: range)
+                    let body = SessionToolArchive.formatNeighbors(
+                        items: items,
+                        centerPosition: position,
+                        totalItems: metadata.itemCount
+                    )
+                    return .text(head + "\n\n" + body)
+                }
+            }
+        } catch {
+            return .failure(
+                "Not read: could not read the local conversation archive (\(Self.archiveErrorSummary(error))).",
+                .unreachable,
+                retry: .later
+            )
+        }
+
+        let records: [ConversationArchiveRecordInput]
+        switch resolved {
+        case .active:
+            if transcriptBySessionID[id]?.isEmpty != false, codexPresentationBySessionID[id] == nil {
+                await refreshConversationStatus(for: session)
+                session = store.sessions.first(where: { $0.id == id }) ?? session
+            }
+            if let codex = codexPresentationBySessionID[id], codex.thread != nil {
+                records = ConversationArchiveProjection.records(from: codex)
+            } else {
+                records = ConversationArchiveProjection.records(from: transcriptBySessionID[id] ?? [])
+            }
+        case let .archived(record):
+            let reading = await readArchivedTaskForSessionTool(record, turns: SessionToolPolicy.readMaximumTurns, cursor: nil)
+            if let codex = reading.codexState, codex.thread != nil {
+                records = ConversationArchiveProjection.records(from: codex)
+            } else {
+                records = ConversationArchiveProjection.records(from: reading.transcript.entries)
+            }
+        }
+
+        let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+        let projected = SessionToolArchive.inMemoryItems(taskID: id, records: records)
+        switch request {
+        case let .search(query, limit):
+            let hits = ConversationArchiveSearch.searchInMemory(
+                items: projected.items,
+                searchableTextBySequence: projected.searchableBySequence,
+                query: ConversationArchiveSearchQuery(query: query, scope: .task(id), limit: limit)
+            )
+            let body = SessionToolArchive.formatSearchResults(
+                query: query,
+                hits: hits,
+                totalItems: projected.items.count
+            )
+            return .text(head + "\n\n" + body)
+
+        case let .neighbors(position, window):
+            let range = SessionToolArchive.neighborRange(
+                around: position,
+                window: window,
+                totalItems: projected.items.count
+            )
+            let slice = range.isEmpty ? [] : Array(projected.items[range])
+            let body = SessionToolArchive.formatNeighbors(
+                items: slice,
+                centerPosition: position,
+                totalItems: projected.items.count
+            )
+            return .text(head + "\n\n" + body)
+        }
+    }
+
+    private static func archiveErrorSummary(_ error: any Error) -> String {
+        let raw: String
+        if let storeError = error as? ConversationArchiveStoreError {
+            raw = switch storeError {
+            case let .openFailed(message): message
+            case let .statementFailed(message): message
+            case let .invalidRow(message): message
+            case .newerVersion: "archive was written by a newer version"
+            }
+        } else {
+            raw = error.localizedDescription
+        }
+        return CredentialText.scrub(raw)
     }
 }

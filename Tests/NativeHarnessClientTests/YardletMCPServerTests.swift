@@ -80,6 +80,12 @@ final class YardletMCPServerTests: XCTestCase {
         XCTAssertEqual(names?.compactMap(\.stringValue), AgentToolCatalog.batchableNames,
                        "A batch lists every other tool and not itself")
         XCTAssertEqual(tools.first { $0["name"] == .string("browser_snapshot") }?["annotations"]?["readOnlyHint"], .bool(true))
+        let readTask = try XCTUnwrap(tools.first { $0["name"] == .string("read_task") })
+        let readTaskProps = try XCTUnwrap(readTask["inputSchema"]?["properties"]?.objectValue)
+        for key in ["task_id", "turns", "cursor", "query", "limit", "around_position", "window"] {
+            XCTAssertNotNil(readTaskProps[key], "read_task exposes \(key)")
+        }
+        XCTAssertEqual(readTask["inputSchema"]?["required"], .array([.string("task_id")]))
     }
 
     func testToolsCallForwardsTheArgumentsAndReturnsTextAndImageContent() async throws {

@@ -13,6 +13,7 @@ struct SessionToolCaller: Equatable {
     let permission: TaskPermissionLevel
     let deadline: ContinuousClock.Instant
     var externalClient: String?
+    var allowedReadTaskIDs: Set<UUID>? = nil
 
     var senderID: String {
         externalClient.map(ExternalAgentToolCatalog.session(for:)) ?? hostTaskID.uuidString
@@ -241,7 +242,16 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     func readTask(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         guard let reference = arguments["task_id"]?.stringValue?.trimmingCharacters(in: .whitespaces),
               !reference.isEmpty else { return .error("task_id is required.") }
+        let archiveRequest: SessionToolArchive.Request?
+        switch SessionToolArchive.parse(arguments, isExternalClient: caller.externalClient != nil) {
+        case let .success(parsed): archiveRequest = parsed
+        case let .failure(error): return error.result("Not read")
+        }
         if let run = await agentRunForRead(reference, caller: caller) {
+            if archiveRequest != nil {
+                return .failure("Not read: archive search and around_position are for Yardlet tasks, not run_agent subagents.",
+                                .invalidArguments, retry: .withChanges)
+            }
             return await readAgentRun(run, arguments: arguments, caller: caller)
         }
         let resolved: ResolvedReadTask
@@ -252,6 +262,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         var session = resolved.session
         if let reason = await sessionToolReadApproval(of: [session], caller: caller) {
             return .failure("Not read: \(reason)", .refused, retry: .no)
+        }
+        if let archiveRequest {
+            return await readTaskArchive(resolved, request: archiveRequest, caller: caller)
         }
         let id = session.id
         let turns = Self.integer(arguments["turns"]) ?? SessionToolPolicy.readDefaultTurns
@@ -288,6 +301,21 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                             .invalidArguments, retry: .withChanges)
         }
         let isArchived = archivedRecord != nil
+        var head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+        head += "\n\nShowing \(conversation.shownTurns) of \(conversation.totalTurns) loaded turns."
+        if let next = conversation.cursor { head += " Pass cursor \"\(next)\" for earlier turns." }
+        head += " " + SessionToolText.untrustedNote
+        let body = conversation.text.isEmpty ? emptyBody : conversation.text
+        if !isArchived, cursor == nil, conversation.shownTurns > 0 { await sessionToolNoteParentRead(of: id, by: caller) }
+        return .text(head + "\n\n" + body)
+    }
+
+    func readTaskDetailsJSON(
+        for session: SessionRecord,
+        archivedRecord: ArchivedSessionRecord?,
+        caller: SessionToolCaller
+    ) -> String {
+        let isArchived = archivedRecord != nil
         let neighbors = splitWindows.neighbors(of: caller.hostTaskID)
         var details = SessionToolText.entry(
             session, projectName: project(for: session)?.name,
@@ -309,7 +337,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return ReadTaskDetails.Subagent(agentId: run.id.uuidString, harness: run.harness.rawValue,
                                             state: run.state.word, asks: asks.isEmpty ? nil : asks)
         }
-        var head = SessionToolText.json(ReadTaskDetails(
+        return SessionToolText.json(ReadTaskDetails(
             task: details, folder: session.workspaceURL.nativePath,
             createdAt: SessionToolText.iso(session.createdAt),
             archivedAt: archivedRecord?.archivedAt.map(SessionToolText.iso),
@@ -318,12 +346,6 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             servers: servers.isEmpty ? nil : servers,
             subagents: subagents.isEmpty ? nil : subagents,
             account: accountAssignments.assignment(for: session.id)?.toolLine))
-        head += "\n\nShowing \(conversation.shownTurns) of \(conversation.totalTurns) loaded turns."
-        if let next = conversation.cursor { head += " Pass cursor \"\(next)\" for earlier turns." }
-        head += " " + SessionToolText.untrustedNote
-        let body = conversation.text.isEmpty ? emptyBody : conversation.text
-        if !isArchived, cursor == nil, conversation.shownTurns > 0 { await sessionToolNoteParentRead(of: id, by: caller) }
-        return .text(head + "\n\n" + body)
     }
 
     private struct ReadAgentRun {
@@ -415,8 +437,8 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    private func readArchivedTaskForSessionTool(_ record: ArchivedSessionRecord, turns: Int,
-                                                cursor: String?) async -> ArchivedTaskReading {
+    func readArchivedTaskForSessionTool(_ record: ArchivedSessionRecord, turns: Int,
+                                        cursor: String?) async -> ArchivedTaskReading {
         let reading = ArchivedTaskReading(record: record)
         await readArchivedConversation(reading)
         let wanted = max(1, min(turns, SessionToolPolicy.readMaximumTurns))
@@ -1610,7 +1632,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
     }
 
-    private enum ResolvedReadTask {
+    enum ResolvedReadTask {
         case active(SessionRecord)
         case archived(ArchivedSessionRecord)
 
@@ -1713,7 +1735,12 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolShows(_ task: SessionRecord, to caller: SessionToolCaller) -> Bool {
-        caller.externalClient == nil || project(for: task)?.isHidden != true
+        if let allowedReadTaskIDs = caller.allowedReadTaskIDs,
+           task.id != caller.hostTaskID,
+           !allowedReadTaskIDs.contains(task.id) {
+            return false
+        }
+        return caller.externalClient == nil || project(for: task)?.isHidden != true
     }
 
     func sessionToolHarness(_ value: JSONValue?, default fallback: HarnessKind) -> Result<HarnessKind, SessionToolError> {

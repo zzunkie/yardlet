@@ -824,7 +824,8 @@ final class ConversationArchiveTests: XCTestCase {
             scope: .task(taskID),
             limit: 10
         ))
-        XCTAssertEqual(multiSingleCharHits.map(\.itemKey), [targetUser.id.uuidString])
+        XCTAssertEqual(multiSingleCharHits.first?.itemKey, targetUser.id.uuidString)
+        XCTAssertGreaterThan(multiSingleCharHits.count, 1)
 
         let emptyKinds = try await store.search(ConversationArchiveSearchQuery(
             query: "돈",
@@ -1225,5 +1226,490 @@ final class ConversationArchiveTests: XCTestCase {
         XCTAssertTrue(log.filter { $0.kind == .revision }.isEmpty)
         XCTAssertEqual(log.count, 6)
         XCTAssertEqual(log.map(\.position), [0, 1, 2, 3, 4, 5])
+    }
+
+    func testPartialMatchRarityRankingExactPhrasePersonTieBreakerAndRecency() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_751_000_000)
+        var entries: [TranscriptEntry] = []
+
+        for index in 0..<25 {
+            entries.append(TranscriptEntry(
+                id: UUID(),
+                createdAt: base.addingTimeInterval(Double(index)),
+                content: .assistant(text: "Routine update #\(index) with common_word in progress.", isStreaming: false)
+            ))
+        }
+
+        let rareSingle = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(100),
+            content: .assistant(text: "Mentions only rare_orchid_token once.", isStreaming: false)
+        )
+        let commonNewer = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(200),
+            content: .user(text: "Very recent note containing common_word alone.")
+        )
+        let twoTerms = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(150),
+            content: .assistant(text: "Discussed rare_orchid_token and mid_quartz_token together.", isStreaming: false)
+        )
+        let oneMidTerm = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(180),
+            content: .assistant(text: "Only mid_quartz_token appears here.", isStreaming: false)
+        )
+        let exactPhraseOlder = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(50),
+            content: .assistant(text: "Exact match: common_word mid_quartz_token rare_orchid_token confirmed.", isStreaming: false)
+        )
+        let scatteredNewerPerson = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(300),
+            content: .user(text: "rare_orchid_token first, then other words, mid_quartz_token and common_word later.")
+        )
+
+        entries.append(contentsOf: [
+            rareSingle, commonNewer, twoTerms, oneMidTerm, exactPhraseOlder, scatteredNewerPerson
+        ])
+
+        let tiePersonOlder = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(400),
+            content: .user(text: "Direct person choice on tie_beacon_key settlement.")
+        )
+        let tiePersonNewer = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(450),
+            content: .user(text: "Newer direct person choice on tie_beacon_key settlement.")
+        )
+        let tieAssistantNewest = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(500),
+            content: .assistant(text: "Assistant reply mentioning tie_beacon_key settlement.", isStreaming: false)
+        )
+        let delegatedEnvelope = TaskMessage(
+            senderID: UUID().uuidString,
+            senderName: "Parent",
+            body: "Delegated parent task mentioning tie_beacon_key settlement."
+        ).text(in: .yardlet)
+        let tieDelegatedNewest = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(550),
+            content: .user(text: delegatedEnvelope)
+        )
+        let tieToolNewest = TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(600),
+            content: .activity(
+                HarnessActivity(id: "c-tie", kind: "command", title: "bash", input: "echo tie_beacon_key", output: "tie_beacon_key"),
+                state: .completed
+            )
+        )
+        entries.append(contentsOf: [
+            tiePersonOlder, tiePersonNewer, tieAssistantNewest, tieDelegatedNewest, tieToolNewest
+        ])
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: entries),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(700)
+        )
+
+        let oneOfThree = try await store.search(ConversationArchiveSearchQuery(
+            query: "absent_one absent_two rare_orchid_token",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(Set(oneOfThree.map(\.itemKey)), Set([
+            rareSingle.id.uuidString, twoTerms.id.uuidString,
+            exactPhraseOlder.id.uuidString, scatteredNewerPerson.id.uuidString
+        ]))
+
+        let rankedThree = try await store.search(ConversationArchiveSearchQuery(
+            query: "common_word mid_quartz_token rare_orchid_token",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        let rankedKeys = rankedThree.map(\.itemKey)
+        XCTAssertEqual(rankedKeys.first, exactPhraseOlder.id.uuidString)
+        let idxScattered = try XCTUnwrap(rankedKeys.firstIndex(of: scatteredNewerPerson.id.uuidString))
+        let idxTwo = try XCTUnwrap(rankedKeys.firstIndex(of: twoTerms.id.uuidString))
+        let idxRare = try XCTUnwrap(rankedKeys.firstIndex(of: rareSingle.id.uuidString))
+        let idxCommon = try XCTUnwrap(rankedKeys.firstIndex(of: commonNewer.id.uuidString))
+        XCTAssertLessThan(idxScattered, idxTwo)
+        XCTAssertLessThan(idxTwo, idxRare)
+        XCTAssertLessThan(idxRare, idxCommon)
+
+        let rareVsCommon = try await store.search(ConversationArchiveSearchQuery(
+            query: "common_word rare_orchid_token",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        let rvcKeys = rareVsCommon.map(\.itemKey)
+        XCTAssertLessThan(
+            try XCTUnwrap(rvcKeys.firstIndex(of: rareSingle.id.uuidString)),
+            try XCTUnwrap(rvcKeys.firstIndex(of: commonNewer.id.uuidString))
+        )
+
+        let tieHits = try await store.search(ConversationArchiveSearchQuery(
+            query: "tie_beacon_key",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(tieHits.map(\.itemKey), [
+            tiePersonNewer.id.uuidString,
+            tiePersonOlder.id.uuidString,
+            tieToolNewest.id.uuidString,
+            tieDelegatedNewest.id.uuidString,
+            tieAssistantNewest.id.uuidString
+        ])
+        XCTAssertEqual(tieHits[0].speaker, .person)
+        XCTAssertEqual(tieHits[1].speaker, .person)
+        XCTAssertEqual(tieHits[2].speaker, .tool)
+        XCTAssertEqual(tieHits[3].speaker, .task)
+        XCTAssertEqual(tieHits[4].speaker, .assistant)
+    }
+
+    func testKoreanParticleStemToleranceAndTwoCharTerms() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.codex.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_751_100_000)
+        let eExact = TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "오늘 청구 금액을 확정했습니다."))
+        let eSubject = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(10), content: .user(text: "최종 금액이 320만원으로 합의되었습니다."))
+        let eTopic = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(20), content: .assistant(text: "수정된 금액은 내일 송금 예정입니다.", isStreaming: false))
+        let eBare = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(30), content: .assistant(text: "총 금액 및 결제 일정 공유드립니다.", isStreaming: false))
+        let ePastPaid = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(35), content: .user(text: "어제 카드 결제했다."))
+        let eContract = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(40), content: .user(text: "계약서를 다시 확인했고 API 호출도 정리했습니다."))
+        let eProject = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(50), content: .assistant(text: "백그라운드 프로세스 점검을 마쳤습니다.", isStreaming: false))
+        let eTwoCharEn = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(60), content: .user(text: "Check db migration plan."))
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: [
+                eExact, eSubject, eTopic, eBare, ePastPaid, eContract, eProject, eTwoCharEn
+            ]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(70)
+        )
+
+        let hitsFromObjectParticle = try await store.search(ConversationArchiveSearchQuery(
+            query: "금액을",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(Set(hitsFromObjectParticle.map(\.itemKey)), Set([
+            eExact.id.uuidString, eSubject.id.uuidString, eTopic.id.uuidString, eBare.id.uuidString
+        ]))
+        XCTAssertEqual(hitsFromObjectParticle.first?.itemKey, eExact.id.uuidString)
+
+        let hitsFromTwoCharParticle = try await store.search(ConversationArchiveSearchQuery(
+            query: "금액에서",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(Set(hitsFromTwoCharParticle.map(\.itemKey)), Set([
+            eExact.id.uuidString, eSubject.id.uuidString, eTopic.id.uuidString, eBare.id.uuidString
+        ]))
+
+        let hitsFromThreeCharParticle = try await store.search(ConversationArchiveSearchQuery(
+            query: "계약서에서는",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(hitsFromThreeCharParticle.map(\.itemKey), [eContract.id.uuidString])
+
+        let hitsFromMixedParticle = try await store.search(ConversationArchiveSearchQuery(
+            query: "API에서",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(hitsFromMixedParticle.map(\.itemKey), [eContract.id.uuidString])
+
+        let hitsTwoCharKo = try await store.search(ConversationArchiveSearchQuery(
+            query: "결제",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(Set(hitsTwoCharKo.map(\.itemKey)), Set([eBare.id.uuidString, ePastPaid.id.uuidString]))
+
+        let hitsThreeCharEnding1 = try await store.search(ConversationArchiveSearchQuery(
+            query: "결제합니다",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(Set(hitsThreeCharEnding1.map(\.itemKey)), Set([eBare.id.uuidString, ePastPaid.id.uuidString]))
+
+        let hitsThreeCharEnding2 = try await store.search(ConversationArchiveSearchQuery(
+            query: "결제했어요",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(Set(hitsThreeCharEnding2.map(\.itemKey)), Set([eBare.id.uuidString, ePastPaid.id.uuidString]))
+
+        let hitsTwoCharEn = try await store.search(ConversationArchiveSearchQuery(
+            query: "db",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(hitsTwoCharEn.map(\.itemKey), [eTwoCharEn.id.uuidString])
+
+        let noFalsePositive = try await store.search(ConversationArchiveSearchQuery(
+            query: "프로젝트",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertTrue(noFalsePositive.isEmpty)
+    }
+
+    func testExpanded600CharContextWindowSpeakerAndRangeNeighborLoading() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_751_200_000)
+        let prefixText = String(repeating: "앞부분맥락테스트 ", count: 60)
+        let suffixText = String(repeating: "뒷부분맥락테스트 ", count: 60)
+        let longBody = prefixText + "핵심계약조건_마커 " + suffixText
+
+        let entries = [
+            TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "Neighbor before 2")),
+            TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(1), content: .assistant(text: "Neighbor before 1", isStreaming: false)),
+            TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(2), content: .user(text: longBody)),
+            TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(3), content: .assistant(text: "Neighbor after 1", isStreaming: false)),
+            TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(4), content: .user(text: "Neighbor after 2"))
+        ]
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: entries),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(5)
+        )
+
+        let hits = try await store.search(ConversationArchiveSearchQuery(
+            query: "핵심계약조건_마커",
+            scope: .task(taskID),
+            limit: 5
+        ))
+        XCTAssertEqual(hits.count, 1)
+        let hit = hits[0]
+        XCTAssertEqual(hit.position, 2)
+        XCTAssertEqual(hit.speaker, .person)
+        XCTAssertTrue(hit.snippet.contains("핵심계약조건_마커"))
+        XCTAssertGreaterThanOrEqual(hit.snippet.count, 550)
+        XCTAssertLessThanOrEqual(hit.snippet.count, 660)
+
+        let neighbors = try await store.loadItems(for: taskID, range: 1..<4)
+        XCTAssertEqual(neighbors.map(\.position), [1, 2, 3])
+        XCTAssertEqual(neighbors.map(\.itemKey), [
+            entries[1].id.uuidString,
+            entries[2].id.uuidString,
+            entries[3].id.uuidString
+        ])
+    }
+
+    func testRankedPartialAndKoreanSearchSpeedOn5000Items() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.codex.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_751_300_000)
+        var batch: [ConversationArchiveRecordInput] = []
+        batch.reserveCapacity(5_000)
+        let targetID = UUID()
+        for index in 0..<5_000 {
+            let entry: TranscriptEntry
+            if index == 12 {
+                entry = TranscriptEntry(
+                    id: targetID,
+                    createdAt: base.addingTimeInterval(Double(index)),
+                    content: .user(text: "초기 논의에서 외주 금액이 450만원이고 희귀계약마커_5000 조건으로 확정했습니다.")
+                )
+            } else if index.isMultiple(of: 2) {
+                entry = TranscriptEntry(
+                    id: UUID(),
+                    createdAt: base.addingTimeInterval(Double(index)),
+                    content: .user(text: "일반 진행 상황 확인 #\(index): build stability check.")
+                )
+            } else {
+                entry = TranscriptEntry(
+                    id: UUID(),
+                    createdAt: base.addingTimeInterval(Double(index)),
+                    content: .assistant(text: "일반 응답 #\(index): verified build stability.", isStreaming: false)
+                )
+            }
+            batch.append(ConversationArchiveProjection.record(from: entry))
+        }
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: batch,
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(5_000)
+        )
+
+        let start = ContinuousClock.now
+        let hits = try await store.search(ConversationArchiveSearchQuery(
+            query: "build 금액을 희귀계약마커_5000",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        let elapsed = start.duration(to: .now)
+        let elapsedMs = Double(elapsed.components.seconds) * 1_000.0
+            + Double(elapsed.components.attoseconds) / 1e15
+
+        XCTAssertEqual(hits.first?.itemKey, targetID.uuidString)
+        XCTAssertEqual(hits.first?.position, 12)
+        XCTAssertEqual(hits.first?.speaker, .person)
+        XCTAssertLessThan(elapsedMs, 500.0, "5,000-item ranked partial+Korean search took \(elapsedMs) ms")
+        print("ARCHIVE_RANKED_5000_MS=\(String(format: "%.2f", elapsedMs))")
+    }
+
+    func testKindsFilteredSearchFindsOlderMatchBeyondPerTermCap() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_751_400_000)
+        var entries: [TranscriptEntry] = []
+        entries.reserveCapacity(360)
+
+        let olderUser = TranscriptEntry(
+            id: UUID(),
+            createdAt: base,
+            content: .user(text: "Initial milestone_filter_term and budget_filter_term agreement.")
+        )
+        entries.append(olderUser)
+
+        for index in 1...350 {
+            entries.append(TranscriptEntry(
+                id: UUID(),
+                createdAt: base.addingTimeInterval(Double(index)),
+                content: .assistant(
+                    text: "Assistant reply #\(index) repeating milestone_filter_term and budget_filter_term.",
+                    isStreaming: false
+                )
+            ))
+        }
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: entries),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(400)
+        )
+
+        let singleTermUserHits = try await store.search(ConversationArchiveSearchQuery(
+            query: "milestone_filter_term",
+            scope: .task(taskID),
+            limit: 10,
+            kinds: [.userMessage]
+        ))
+        XCTAssertEqual(singleTermUserHits.map(\.itemKey), [olderUser.id.uuidString])
+        XCTAssertEqual(singleTermUserHits.first?.position, 0)
+
+        let multiTermUserHits = try await store.search(ConversationArchiveSearchQuery(
+            query: "milestone_filter_term budget_filter_term",
+            scope: .task(taskID),
+            limit: 10,
+            kinds: [.userMessage]
+        ))
+        XCTAssertEqual(multiTermUserHits.map(\.itemKey), [olderUser.id.uuidString])
+        XCTAssertEqual(multiTermUserHits.first?.position, 0)
+    }
+
+    func testSnippetScrubsSecretStraddling600CharBoundary() async throws {
+        let secret = ["ghp", "_", String(repeating: "d4", count: 20)].joined()
+        let secretHead = String(secret.prefix(12))
+        let anchor = "boundary_anchor_token"
+        let fillerBetween = String(repeating: "a", count: 335)
+        let fillerAfter = String(repeating: "z", count: 200)
+        let rawText = "Lead context \(anchor) \(fillerBetween) \(secret) \(fillerAfter)"
+
+        let directSnippet = ConversationArchiveSearch.snippet(
+            from: rawText,
+            normalizedQuery: anchor,
+            preferredAnchor: anchor,
+            terms: ConversationArchiveSearch.termSpecs(from: anchor)
+        ).snippet
+        XCTAssertTrue(directSnippet.contains(anchor))
+        XCTAssertTrue(directSnippet.contains(CredentialText.marker), directSnippet)
+        XCTAssertFalse(directSnippet.contains(secret), directSnippet)
+        XCTAssertFalse(directSnippet.contains(secretHead), directSnippet)
+
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+
+        let now = Date(timeIntervalSince1970: 1_751_500_000)
+        let unscrubbedRecord = ConversationArchiveRecordInput(
+            itemKey: UUID().uuidString,
+            kind: .userMessage,
+            timestamp: now,
+            isFinal: true,
+            payload: ConversationArchivePayload(text: rawText),
+            searchableText: rawText
+        )
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: [unscrubbedRecord],
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: now
+        )
+
+        let hits = try await store.search(ConversationArchiveSearchQuery(
+            query: anchor,
+            scope: .task(taskID),
+            limit: 5
+        ))
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertTrue(hits[0].snippet.contains(CredentialText.marker), hits[0].snippet)
+        XCTAssertFalse(hits[0].snippet.contains(secret), hits[0].snippet)
+        XCTAssertFalse(hits[0].snippet.contains(secretHead), hits[0].snippet)
     }
 }

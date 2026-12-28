@@ -183,6 +183,18 @@ final class ConversationArchiveCoordinator {
         enrollmentCache[taskID] == true && progress.waitingIdentity(of: taskID) == nil
     }
 
+    func isEnrolled(_ taskID: UUID) async throws -> Bool {
+        await flushed()
+        if let cached = enrollmentCache[taskID] {
+            return cached
+        }
+        let enrolled = try await store.isTaskEnrolled(taskID)
+        if enrollmentCache[taskID] == nil {
+            enrollmentCache[taskID] = enrolled
+        }
+        return enrollmentCache[taskID] ?? enrolled
+    }
+
     func syncTranscript(
         _ entries: [TranscriptEntry],
         change: TranscriptChange?,
@@ -292,6 +304,11 @@ final class ConversationArchiveCoordinator {
     func loadItems(for taskID: UUID, limit: Int? = nil, afterSequence: Int64? = nil) async throws -> [ConversationArchiveItem] {
         await flushed()
         return try await store.loadItems(for: taskID, limit: limit, afterSequence: afterSequence)
+    }
+
+    func loadItems(for taskID: UUID, range: Range<Int>) async throws -> [ConversationArchiveItem] {
+        await flushed()
+        return try await store.loadItems(for: taskID, range: range)
     }
 
     func loadLog(for taskID: UUID) async throws -> [ConversationArchiveItem] {
