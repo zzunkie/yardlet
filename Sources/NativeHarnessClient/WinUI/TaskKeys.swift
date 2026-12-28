@@ -179,7 +179,7 @@ final class TaskKeys {
         case .actualSize: { InterfaceScale.shared.actualSize() }
         case .toggleSessionRail: toggleRail
         case .toggleSidePanel: panelAction { $0.toggle() }
-        case .surfaceChat: panelAction { $0.closeAll() }
+        case .surfaceChat: panelAction(toMessage: true) { $0.closeForMessage() }
         case .surfaceReview: panelAction { $0.toggle(.review) }
         case .surfaceBrowser: panelAction { $0.toggle(.browser) }
         case .toggleTerminal, .surfaceTerminal: terminalAction()
@@ -318,11 +318,11 @@ final class TaskKeys {
         return false
     }
 
-    private func panelAction(_ change: @escaping @MainActor (TaskSidePanel) -> Void) -> (@MainActor () -> Void)? {
+    private func panelAction(toMessage: Bool = false,
+                             _ change: @escaping @MainActor (TaskSidePanel) -> Void) -> (@MainActor () -> Void)? {
         guard let panel = panel() else { return nil }
         return { [weak self] in
-            change(panel)
-            if panel.state.mode == nil { self?.focusMessage?() }
+            panel.takesKeyboard(after: { change(panel) }, toMessage: toMessage, orElse: { self?.focusMessage?() })
         }
     }
 

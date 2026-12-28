@@ -65,9 +65,9 @@ final class SidePanelLauncherPane {
         reads += 1
     }
 
-    func focus() {
-        guard shown?.tasks.isEmpty == false else { return }
-        _ = try? search.focus(.programmatic)
+    func focus() -> Bool {
+        guard shown?.tasks.isEmpty == false else { return false }
+        return (try? search.focus(.programmatic)) == true
     }
 
     private func follow() {

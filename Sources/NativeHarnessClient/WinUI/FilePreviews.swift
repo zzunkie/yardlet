@@ -67,7 +67,8 @@ enum FilePreviews {
         }
     }
 
-    static func film(_ url: URL, name: String, isSound: Bool, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+    static func film(_ url: URL, name: String, isSound: Bool, ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
+                     unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
         place.child = loading()
         Task {
@@ -96,6 +97,7 @@ enum FilePreviews {
                 fit(player, showing: size, in: place)
             }
             place.child = player
+            ready(player)
             QAEventLog.shared.write("files film: \(QAEventLog.masked(name))")
         }
         return place

@@ -123,6 +123,10 @@ final class RemoteBrowserPane {
         if BrowserTabAddress.isBlank(browser.watchedTab?.url), browser.canControlTabs { focusAddress() } else { page.focus() }
     }
 
+    func takeAddress() {
+        if browser.canControlTabs { focusAddress() } else { page.focus() }
+    }
+
     func take(_ press: TerminalKeys.Press) -> Bool {
         if let command = BrowserPanelCommand.of(press, inPage: page.hasKeyboard, table: WindowsShortcutPreferences.shared.table),
            perform(command) { return true }

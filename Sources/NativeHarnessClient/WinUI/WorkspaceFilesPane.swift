@@ -451,8 +451,11 @@ final class WorkspaceFilesPane {
         case let .fileError(error):
             guard changed else { return }
             showOnly(fileSlot)
-            fileSlot.child = fileFrame(noPreview(L10n.string("File unavailable"), detail: error,
-                                                 of: isGone(error) ? nil : state.preferences.selectedPath))
+            let words = L10n.string("File unavailable")
+            let path = isGone(error) ? nil : state.preferences.selectedPath
+            let page = Self.notice(noPreview(words, detail: error, of: path), words)
+            offerKeyboard(to: page)
+            fileSlot.child = fileFrame(page)
         case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
@@ -489,21 +492,38 @@ final class WorkspaceFilesPane {
 
     private func media(_ path: String) -> UIElement {
         let words = L10n.string("Preview unavailable for this file")
-        guard let media = state.media else { return noPreview(words, of: path) }
         let name = PathRules.current.names(path).last ?? path
-        let unavailable: @MainActor () -> UIElement = { [weak self] in self?.noPreview(words, of: path) ?? Border() }
         previewsAsked += 1
         let ready: @MainActor (WinUI.Control) -> Void = { [weak self, asked = previewsAsked] control in
             guard let self, self.previewsAsked == asked, self.drawn?.place == .media(path) else { return }
             self.offerKeyboard(to: control)
         }
+        let without: @MainActor (String) -> UIElement = { [weak self] words in
+            guard let self else { return Border() }
+            let page = Self.notice(self.noPreview(words, of: path), words)
+            ready(page)
+            return page
+        }
+        guard let media = state.media else { return without(words) }
+        let unavailable: @MainActor () -> UIElement = { without(words) }
         return switch media.kind {
         case .image: FilePreviews.image(media.url, in: workspace, name: name, home: home(of: path), ready: ready,
                                           unavailable: unavailable)
         case .pdf: PDFPages.view(media.url, name: name, home: home(of: path), openPage: localFile(path) == nil ? nil : openPage,
-                                 ready: ready) { [weak self] in self?.noPreview($0, of: path) ?? Border() }
-        case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio, unavailable: unavailable)
+                                 ready: ready, unavailable: without)
+        case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio, ready: ready,
+                                                 unavailable: unavailable)
         }
+    }
+
+    private static func notice(_ words: UIElement, _ name: String) -> ContentControl {
+        let page = ContentControl()
+        page.content = words
+        page.horizontalContentAlignment = .stretch
+        page.verticalContentAlignment = .stretch
+        page.useSystemFocusVisuals = true
+        try? AutomationProperties.setName(page, name)
+        return page
     }
 
     private var isExplorer: Bool {
@@ -524,9 +544,9 @@ final class WorkspaceFilesPane {
             switch read {
             case let .markdown(file):
                 let page = FilePreviews.markdown(file, name: document.path, links: self.links(from: document.path))
+                self.offerKeyboard(to: page)
                 self.fileSlot.child = self.fileFrame(page, band: FilePreviews.gaps(in: document).map { PanelBand.make($0) })
                 self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
-                self.offerKeyboard(to: page)
             case let .table(table):
                 let openSource: @MainActor () -> Void = { [weak self] in self?.state.selectFileView(.source) }
                 let notice = table.notice.map {
@@ -536,8 +556,8 @@ final class WorkspaceFilesPane {
                 let band = words.isEmpty ? nil : PanelBand.make(words.joined(separator: "\n"),
                                                                 actions: [(L10n.string("View source"), openSource)])
                 let page = FileTable.make(table, name: document.path)
-                self.fileSlot.child = self.fileFrame(page.view, band: band)
                 if let scroller = page.scroller { self.offerKeyboard(to: scroller) }
+                self.fileSlot.child = self.fileFrame(page.view, band: band)
             case .sourceOnly:
                 self.showBar(for: .file(document.id, .preview), allowsPreview: false)
                 let notice = document.isPartial ? nil : L10n.string("File is too large to preview")
@@ -581,6 +601,10 @@ final class WorkspaceFilesPane {
         if search.focusState == .unfocused, search.text != key.query { search.text = key.query }
         list.show(state.matches, isLimited: key.isLimited, fromTop: key.query != listedKey?.query)
         listedKey = key
+    }
+
+    func takeListKeyboard() {
+        if searchRow.visibility != .visible || (try? search.focus(.programmatic)) != true { takeKeyboard() }
     }
 
     func takeKeyboard(_ promise: KeyboardPromise? = nil) {

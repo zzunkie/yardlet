@@ -310,7 +310,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   open file's text, all three search that file (`WinUI/FileFind.swift`). Ctrl+S saves the file the side panel shows, and
   Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+\, or Ctrl+B outside a
   message box, hides or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
-  panel, Alt+1 to Alt+9 open the pinned rows, the Mac's Control+1 to 9, and F1 opens Yardlet Help. A host's window takes
+  panel. The keyboard goes to what such a key or its command in the palette opens, and on closing to what is still shown, as `TaskFocusTarget` says on the Mac.
+  Alt+1 to Alt+9 open the pinned rows, the Mac's Control+1 to 9, and F1 opens Yardlet Help. A host's window takes
   the same keys, except those of the model menu, a new window and split panes, with its own tasks while one is shown,
   and Ctrl+, opens the host's settings there; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing.

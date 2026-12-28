@@ -78,6 +78,7 @@ final class TaskSidePanel {
     var view: Grid { frame.view }
     var onState: @MainActor () -> Void = {}
     var onLeave: @MainActor () -> Void = {}
+    private var returnsToMessage = false
     var terminal: TaskTerminalPanel? {
         get { terminalPanel.flatMap { $0.isOffered ? $0 : nil } }
         set {
@@ -351,7 +352,7 @@ final class TaskSidePanel {
         guard target != nil, !state.offered.isEmpty else { return }
         guard state.mode == nil else { return closeAll() }
         select(Self.reopenedTab(in: panels) { mode(of: $0) != nil })
-        if case let .launcher(pane) = content { pane.focus() }
+        if case let .launcher(pane) = content { _ = pane.focus() }
         listHostPages()
     }
 
@@ -559,8 +560,56 @@ final class TaskSidePanel {
     }
 
     func returnToConversation() {
+        returnsToMessage = true
+        defer { returnsToMessage = false }
         if terminal?.isShown == true { terminal?.toggle() }
         closeAll()
+    }
+
+    func closeForMessage() {
+        returnsToMessage = true
+        defer { returnsToMessage = false }
+        closeAll()
+    }
+
+    func takesKeyboard(after change: () -> Void, toMessage: Bool = false, orElse leave: (() -> Void)? = nil) {
+        let before = state.mode
+        change()
+        guard state.mode == nil || state.mode != before else { return }
+        if toMessage || !focusShown() { (leave ?? onLeave)() }
+    }
+
+    func leaveKeyboard() {
+        if !focusShown(movesInside: false) { onLeave() }
+    }
+
+    func focusShown(movesInside: Bool = true) -> Bool {
+        guard !returnsToMessage else { return false }
+        if mode(of: panels.trailingSurfaceID) != state.mode { apply() }
+        guard state.mode != nil else {
+            guard TaskFocusTarget.visibleContent(in: panels) == .terminal, let terminal, terminal.isShown else { return false }
+            terminal.focus()
+            return true
+        }
+        if !movesInside, hasKeyboard { return true }
+        try? view.updateLayout()
+        if !focusContent() { strip.focusShown() }
+        return true
+    }
+
+    private func focusContent() -> Bool {
+        switch content {
+        case let .review(pane): return pane.takeKeyboard()
+        case let .files(pane): pane.takeListKeyboard()
+        case let .browser(panel): panel.focusAddress()
+        case let .hostBrowser(pane): pane.takeAddress()
+        case let .sideChat(pane): pane.takeKeyboard()
+        case let .terminal(panel): panel.focus()
+        case let .launcher(pane): return pane.focus()
+        case let .task(pane): pane.takeKeyboard()
+        case .browserElsewhere, .detail, nil: return false
+        }
+        return true
     }
 
     private func endDetail() {
@@ -894,8 +943,8 @@ final class TaskSidePanel {
     private var fileReading: Task<Void, Never>?
 
     private func place(_ mode: Mode?) {
-        let hadKeyboard = frame.hasKeyboard
-        defer { if hadKeyboard, mode == nil, !WindowKeyboard.isLeftAlone(windowHandle()) { onLeave() } }
+        let hadKeyboard = frame.hasKeyboard, staysInTask = placedTarget == target
+        defer { if hadKeyboard, mode == nil { if staysInTask { leaveKeyboard() } else if !WindowKeyboard.isLeftAlone(windowHandle()) { onLeave() } } }
         content?.stop()
         content = nil
         fileReading?.cancel()

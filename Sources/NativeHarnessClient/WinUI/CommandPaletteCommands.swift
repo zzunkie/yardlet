@@ -157,11 +157,11 @@ struct CommandPaletteCommands {
         let side = CommandPaletteItem(id: "toggle-side-panel",
                                       title: L10n.string(panel.state.mode == nil ? "Show side panel" : "Hide side panel"),
                                       subtitle: words, systemName: "sidebar.right", keys: WindowsShortcut.toggleSidePanel.keys,
-                                      action: { panel.toggle() })
+                                      action: { panel.takesKeyboard(after: { panel.toggle() }) })
         let modes = panel.state.offered.filter { $0 != panel.state.mode }.map { mode in
             let (id, title, systemName, keys) = Self.panelCommand(mode)
             return CommandPaletteItem(id: id, title: L10n.string(title), subtitle: words, systemName: systemName, keys: keys,
-                                      action: { panel.toggle(mode) })
+                                      action: { panel.takesKeyboard(after: { panel.toggle(mode) }) })
         }
         return (terminal.map { [$0] } ?? []) + (panel.state.offered.isEmpty ? [] : [side]) + modes
     }

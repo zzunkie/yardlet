@@ -159,6 +159,12 @@ final class BrowserPanel {
         if isBlankPage { address.focus() } else { focusPage() }
     }
 
+    func focusAddress() {
+        follow()
+        isNewBlankPage = false
+        address.focus()
+    }
+
     func takeNewAddress() {
         follow()
         guard isNewBlankPage, let key else { return }

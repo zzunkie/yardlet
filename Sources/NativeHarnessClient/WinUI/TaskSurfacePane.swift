@@ -267,7 +267,7 @@ final class TaskSurfacePane {
         sidePanel.windowHandle = window.handle
         sidePanel.isInFront = window.isInFront
         terminal.isInFront = window.isInFront
-        terminal.onLeave = { [weak self] in self?.composer.focus() }
+        terminal.onLeave = { [weak self] in self?.sidePanel.leaveKeyboard() }
         sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
                                            openTask: { [weak self] link, place in

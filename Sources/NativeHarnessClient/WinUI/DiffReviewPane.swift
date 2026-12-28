@@ -511,6 +511,8 @@ final class DiffReviewPane {
         return try await remoteReading.folders()
     }
 
+    func takeKeyboard() -> Bool { (try? refresh.focus(.programmatic)) == true }
+
     private var changeHasKeyboard: Bool { [stage, discard, unstage].contains { $0.focusState != .unfocused } }
 
     private func perform(_ action: GitMutation, frozen: GitDiscardRequest? = nil, hadKeyboard: Bool = false) {

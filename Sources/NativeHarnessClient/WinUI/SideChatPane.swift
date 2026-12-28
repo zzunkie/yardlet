@@ -123,6 +123,11 @@ final class SideChatPane {
         return stack
     }
 
+    func takeKeyboard() {
+        keyboard = WindowKeyboard.promise()
+        giveKeyboard()
+    }
+
     private func giveKeyboard() {
         guard let keyboard, view.isLoaded, let shown, shown.child != nil || !shown.isOpening,
               WindowKeyboard.keeps(keyboard, in: view, later: { [weak self] in self?.giveKeyboard() }) else { return }

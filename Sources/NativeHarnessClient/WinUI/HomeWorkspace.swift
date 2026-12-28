@@ -37,7 +37,7 @@ final class HomeWorkspace {
         terminal.isOnScreen = false
         terminal.windowHandle = window.handle
         sidePanel.onLeave = { [weak self] in self?.home.focus() }
-        terminal.onLeave = { [weak self] in self?.home.focus() }
+        terminal.onLeave = { [weak self] in self?.sidePanel.leaveKeyboard() }
         var replyLinks = ConversationLinks(
             openTask: { [weak self] link, place in
                 if let self, let task = self.replyTask { self.openTask(link, in: place, from: task) }

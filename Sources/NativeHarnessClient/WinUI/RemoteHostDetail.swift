@@ -156,7 +156,7 @@ final class RemoteHostDetail {
         doors.openLink = { [weak self] url, _ in self?.openTerminalLink(url) }
         terminal.windowHandle = { windowHandle() }
         panel.windowHandle = { windowHandle() }
-        terminal.onLeave = { [weak self] in self?.pane.focus() }
+        terminal.onLeave = { [weak self] in self?.panel.leaveKeyboard() }
         terminal.attachSelection = { [weak self] selection, title in
             guard let self, let taskID = self.selectedTaskID else { return }
             TerminalSelectionText.attach(selection, from: title, to: self.drafts.draft(for: taskID))
