@@ -4,9 +4,11 @@ struct SidebarTabMemory: Codable, Equatable, Sendable {
     struct MailFolder: Codable, Hashable, Sendable {
         let accountID: UUID
         let folderID: String
+
+        var selection: MailboxSelection { .folder(accountID: accountID, folderID: folderID) }
     }
 
-    static let key = "Yardlet.sidebarTabs"
+    static let key = "YardletSidebarTabs"
 
     var tab: SidebarTab = .tasks
     var mailThread: MailThreadKey?
@@ -14,7 +16,7 @@ struct SidebarTabMemory: Codable, Equatable, Sendable {
     var calendarSpan: String?
 
     var mailbox: MailboxSelection {
-        mailFolder.map { .folder(accountID: $0.accountID, folderID: $0.folderID) } ?? .allInboxes
+        mailFolder?.selection ?? .allInboxes
     }
 
     mutating func remember(_ mailbox: MailboxSelection) {

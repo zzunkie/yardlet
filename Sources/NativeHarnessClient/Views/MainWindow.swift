@@ -513,7 +513,7 @@ struct MainWindow: View {
         var marked: Set<SidebarTab> = []
         if model.mailbox.hasUnseenMail { marked.insert(.mail) }
         if sidebarSection != .tasks, model.store.sessions.contains(where: {
-            TaskAttentionProjection.waitingRequest(of: $0, detail: model.taskAttentionDetails[$0.id]) != nil
+            SidebarRowMarkProjection.mark(of: $0, detail: model.taskAttentionDetails[$0.id]) == .needsAnswer
         }) { marked.insert(.tasks) }
         return marked
     }

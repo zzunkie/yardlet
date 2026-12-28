@@ -1841,6 +1841,18 @@ private struct TaskRow<Options: View>: View {
         return parts.joined(separator: ", ")
     }
 
+    private var rowMark: SidebarRowMark? {
+        SidebarRowMarkProjection.mark(of: session, detail: attentionDetails[session.id],
+                                      isShellBusy: shellBusyTaskIDs.contains(session.id), pullRequest: pullRequestMark)
+    }
+
+    private var titleWeight: Font.Weight {
+        guard NewDesign.isOn else { return session.hasUnreadUpdate ? .semibold : .regular }
+        let mark = rowMark
+        if mark == .needsAnswer || mark == .newReply || session.hasUnreadUpdate { return .semibold }
+        return isSelected ? .medium : .regular
+    }
+
     var body: some View {
 #if DEBUG
         let _ = ViewBodyCensus.note(.sidebarRow)
@@ -1858,8 +1870,7 @@ private struct TaskRow<Options: View>: View {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 0) {
                             Text(title)
-                                .font(.parity(.control, weight: session.hasUnreadUpdate ? .semibold : .regular,
-                                              scale: interfaceScale))
+                                .font(.parity(.control, weight: titleWeight, scale: interfaceScale))
                                 .lineLimit(1)
                             if let familyToggle, showsFamilyCaret {
                                 familyCaret(familyToggle)
@@ -1881,9 +1892,7 @@ private struct TaskRow<Options: View>: View {
                             .accessibilityHidden(true)
                     } else if !isHovering {
                         if NewDesign.isOn {
-                            SidebarRowMarkView(mark: SidebarRowMarkProjection.mark(
-                                of: session, detail: attentionDetails[session.id],
-                                isShellBusy: shellBusyTaskIDs.contains(session.id), pullRequest: pullRequestMark))
+                            SidebarRowMarkView(mark: rowMark)
                         } else {
                             SidebarRowTrailingItemsView(items: trailingItems)
                         }

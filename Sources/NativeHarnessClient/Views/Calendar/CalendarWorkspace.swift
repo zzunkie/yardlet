@@ -64,7 +64,7 @@ struct CalendarWorkspace: View {
                 }
             }
         }
-        .onChange(of: window.readRanges, initial: true) { _, ranges in show(ranges) }
+        .onChange(of: center.isEnabled ? window.readRanges : nil, initial: true) { _, ranges in if let ranges { show(ranges) } }
         .onDisappear {
             center.stopShowing(for: window.daysViewer)
             center.stopShowing(for: window.upcomingViewer)

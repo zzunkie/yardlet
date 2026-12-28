@@ -43,6 +43,52 @@ final class NewSidebarRenderTests: XCTestCase {
                 task(.claudeCode, "Compare hotels", unread: true), task(.codex, "Career notes")]
     }
 
+    func testACalendarShownBeforeItIsReadFillsInOnceReadingStarts() async throws {
+        let center = CalendarCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NewSidebarCalendar"))))
+        let service = FakeCalendarService(account: CalendarAccount(id: UUID(), provider: .google, address: "person@example.test",
+                                                                   connectorSlug: "calendar"))
+        let today = try XCTUnwrap(Calendar.autoupdatingCurrent.dateInterval(of: .day, for: Date()))
+        service.add(event: "Standup", hour: 10, to: service.add("Work", isPrimary: true), day: today)
+        let window = CalendarWindowState()
+        let host = WindowlessRender.Host(
+            CalendarWorkspace(center: center, window: window, schedules: [], titleBar: { $0 }, onOpenSchedule: { _ in },
+                              showsList: false, onAskAgent: { _, _ in }),
+            size: NSSize(width: 900, height: 600), alpha: 0)
+        defer { host.close() }
+        host.settle()
+        center.setEnabled(true)
+        center.setAccounts([(service.account, service)])
+        await host.settle(until: { center.events(in: window.range).contains { $0.title == "Standup" } })
+        XCTAssertTrue(center.events(in: window.range).contains { $0.title == "Standup" })
+    }
+
+    func testARememberedMailFolderOpensOnceItsFoldersArrive() async throws {
+        NewDesign.isOn = true
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NewSidebarMailFolder")))
+        let spam = MailboxSelection.folder(accountID: MailFixture.work.id, folderID: "SPAM")
+        var memory = SidebarTabMemory()
+        memory.tab = .mail
+        memory.remember(spam)
+        defaults.set(memory.data, forKey: SidebarTabMemory.key)
+        defaults.set(true, forKey: SidebarTabReading.mailOpenedKey)
+        let transport = try XCTUnwrap(MailFixture().transports().first { $0.account.id == MailFixture.work.id })
+        let mailbox = MailboxCenter(defaults: defaults)
+        let mail = MailWindowState()
+        let host = WindowlessRender.Host(
+            Color.clear.keepsSidebarTabs(section: .mail, mail: mail, calendar: CalendarWindowState(), mailbox: mailbox,
+                                         select: { _ in }).defaultAppStorage(defaults),
+            size: NSSize(width: 200, height: 200), alpha: 0)
+        defer { host.close() }
+        host.settle()
+        mailbox.setEnabled(true)
+        mailbox.setAccounts([(transport.account, transport)])
+        host.settle()
+        await mailbox.refresh()
+        await host.settle(until: { !mailbox.threads(for: spam).isEmpty })
+        XCTAssertEqual(mail.mailbox, spam)
+        XCTAssertFalse(mailbox.threads(for: spam).isEmpty, "The remembered folder is read once its account's folders arrive")
+    }
+
     func testTheNewSidebarDraws() throws {
         guard let output = ProcessInfo.processInfo.environment["YARDLET_DESIGN_SHOTS"].map({ URL(filePath: $0) }) else {
             throw XCTSkip("Set YARDLET_DESIGN_SHOTS to a folder to draw the sidebar")

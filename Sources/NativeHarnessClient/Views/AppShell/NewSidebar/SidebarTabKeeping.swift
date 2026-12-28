@@ -9,7 +9,8 @@ struct SidebarTabKeeping: ViewModifier {
     private let switches = SidebarTabSwitches()
     @AppStorage(SidebarTabMemory.key) private var stored: Data?
     @State private var isRestored = false
-    @State private var waiting: SidebarTabMemory?
+    @State private var waitingFolder: SidebarTabMemory.MailFolder?
+    @State private var waitingThread: MailThreadKey?
 
     private var memory: SidebarTabMemory { SidebarTabMemory(stored) }
 
@@ -22,18 +23,20 @@ struct SidebarTabKeeping: ViewModifier {
                 remember { $0.tab = tab }
             }
             .onChange(of: mail.selection) { _, thread in
-                guard waiting == nil else { return }
+                guard waitingThread == nil else { return }
                 remember { $0.mailThread = thread }
             }
             .onChange(of: mail.mailbox) { _, mailbox in
-                guard waiting == nil else { return }
+                waitingFolder = nil
                 remember { $0.remember(mailbox) }
             }
             .onChange(of: calendar.span) { _, span in remember { $0.calendarSpan = span.rawValue } }
             .onChange(of: switches.shown) { _, shown in
                 if !shown.contains(SidebarTab(section)) { select(.tasks) }
             }
-            .task(id: mailbox.accounts.map(\.id)) { openWaitingMail() }
+            .task(id: MailArrival(accounts: mailbox.accounts.map(\.id), listed: Set(mailbox.folders.keys))) {
+                openWaitingMail()
+            }
     }
 
     private func restore() {
@@ -43,20 +46,26 @@ struct SidebarTabKeeping: ViewModifier {
         if let span = memory.calendarSpan.flatMap(CalendarSpan.init(rawValue:)), span != calendar.span {
             calendar.show(calendar.anchor, as: span)
         }
-        if memory.mailThread != nil || memory.mailFolder != nil { waiting = memory }
+        waitingFolder = memory.mailFolder
+        waitingThread = memory.mailThread
         let tab = switches.isShown(memory.tab) ? memory.tab : .tasks
         if tab != SidebarTab(section) { select(tab.section) }
         openWaitingMail()
     }
 
     private func openWaitingMail() {
-        guard let waiting, mailbox.isEnabled, !mailbox.accounts.isEmpty else { return }
-        self.waiting = nil
-        if let folder = waiting.mailFolder, mailbox.account(folder.accountID) != nil {
-            mail.show(waiting.mailbox, in: mailbox)
+        guard mailbox.isEnabled, !mailbox.accounts.isEmpty else { return }
+        if let folder = waitingFolder {
+            if mailbox.account(folder.accountID) == nil {
+                waitingFolder = nil
+            } else if mailbox.folders[folder.accountID] != nil {
+                waitingFolder = nil
+                if mailbox.folder(folder.selection) != nil { mail.show(folder.selection, in: mailbox) }
+            }
         }
-        if let thread = waiting.mailThread, mailbox.account(thread.accountID) != nil {
-            mail.select(thread, in: mailbox)
+        if let thread = waitingThread {
+            waitingThread = nil
+            if mailbox.account(thread.accountID) != nil { mail.select(thread, in: mailbox) }
         }
     }
 
@@ -67,6 +76,11 @@ struct SidebarTabKeeping: ViewModifier {
         guard let data = memory.data, data != stored else { return }
         stored = data
     }
+}
+
+private struct MailArrival: Hashable {
+    let accounts: [UUID]
+    let listed: Set<UUID>
 }
 
 extension View {
