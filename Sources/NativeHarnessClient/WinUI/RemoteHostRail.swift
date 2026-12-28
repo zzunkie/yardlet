@@ -156,7 +156,7 @@ final class RemoteHostRail {
         Task { [model] in
             switch await model.files.copy(taskID: taskID, path: path) {
             case let .success(copy):
-                guard !reveals else { return _ = WindowsFileExplorer.reveal(copy) }
+                guard !reveals else { return WindowsFileExplorer.reveal(copy) }
                 WindowsFileExplorer.openOrReveal(copy) {
                     model.commandError = L10n.format("%@ could not be opened in its app.", copy.lastPathComponent)
                 }

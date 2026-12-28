@@ -35,7 +35,7 @@ enum WindowsOutsideBrowser {
         guard opensInYardlet(url) else {
             if let direct = registeredCommand(for: url).flatMap({ Self.direct($0, for: url) }),
                WindowsRelaunch.start(direct.program, line: direct.line) { return true }
-            return start(url.isFileURL ? url.nativePath : url.absoluteString)
+            return WindowsShellOpening.open(url.isFileURL ? url.nativePath : url.absoluteString)
         }
         guard let browser = other(than: YardletProduct.name) else {
             _ = MessageBeep(UINT(MB_ICONWARNING))
@@ -43,7 +43,7 @@ enum WindowsOutsideBrowser {
         }
         if let direct = direct("\"\(browser)\" \"%1\"", for: url),
            WindowsRelaunch.start(direct.program, line: direct.line) { return true }
-        return start(browser, parameters: parameters(for: url))
+        return WindowsShellOpening.open(browser, parameters: parameters(for: url))
     }
 
     static func direct(_ command: String, for url: URL) -> (program: String, line: String)? {
@@ -85,16 +85,5 @@ enum WindowsOutsideBrowser {
             }
         }
         return choice(of: commands) { FileManager.default.fileExists(atPath: $0) }
-    }
-
-    private static func start(_ target: String, parameters: String = "") -> Bool {
-        let result = "open".withCString(encodedAs: UTF16.self) { verb in
-            target.withCString(encodedAs: UTF16.self) { target in
-                parameters.withCString(encodedAs: UTF16.self) { parameters in
-                    ShellExecuteW(nil, verb, target, parameters, nil, SW_SHOWNORMAL)
-                }
-            }
-        }
-        return Int(bitPattern: result) > 32
     }
 }

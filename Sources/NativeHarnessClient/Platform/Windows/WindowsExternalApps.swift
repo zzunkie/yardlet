@@ -13,9 +13,7 @@ final class WindowsExternalApps: BrowserExternalApps {
 
     func open(_ url: URL) {
         guard !QABackground.holds("opening an app for \(url.scheme ?? "?"):") else { return }
-        _ = url.absoluteString.withCString(encodedAs: UTF16.self) { address in
-            "open".withCString(encodedAs: UTF16.self) { ShellExecuteW(nil, $0, address, nil, nil, SW_SHOWNORMAL) }
-        }
+        WindowsShellOpening.start(url.absoluteString)
     }
 
     static func openMissingTask(_ link: TaskLink) {

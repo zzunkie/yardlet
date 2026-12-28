@@ -22,7 +22,7 @@ struct WindowsOAuthUserAgent: OAuthUserAgent {
             return true
         }
 #endif
-        return await MainActor.run { WindowsBrowser.openSignInPage(url) }
+        return await WindowsBrowser.openSignInPage(url)
     }
 
     func confirm(_ confirmation: ConnectorSignInConfirmation) async -> Bool {

@@ -96,9 +96,12 @@ enum WindowsBrowser {
         return shellOpen(url)
     }
 
-    static func openSignInPage(_ url: URL) -> Bool {
+    static func openSignInPage(_ url: URL) async -> Bool {
         guard ConnectorOAuth.isSignInPage(url) else { return false }
-        return shellOpen(url)
+        guard !isHeld(url) else { return true }
+        return await withCheckedContinuation { opened in
+            WindowsShellOpening.run { opened.resume(returning: WindowsOutsideBrowser.open(url)) }
+        }
     }
 
     @discardableResult
@@ -114,7 +117,11 @@ enum WindowsBrowser {
     }
 
     private static func shellOpen(_ url: URL) -> Bool {
-        guard !QABackground.holds("opening a page of \(url.host() ?? "?")") else { return true }
-        return WindowsOutsideBrowser.open(url)
+        if !isHeld(url) { WindowsShellOpening.run { _ = WindowsOutsideBrowser.open(url) } }
+        return true
+    }
+
+    private static func isHeld(_ url: URL) -> Bool {
+        QABackground.holds("opening a page of \(url.host() ?? "?")")
     }
 }

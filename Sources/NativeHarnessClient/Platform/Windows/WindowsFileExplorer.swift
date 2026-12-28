@@ -26,21 +26,13 @@ enum WindowsFileExplorer {
         return String(decoding: folder.prefix(Int(length)), as: UTF16.self) + "\\explorer.exe"
     }
 
-    @discardableResult
-    static func reveal(_ url: URL) -> Bool {
-        guard !QABackground.holds("showing \(url.lastPathComponent) in File Explorer") else { return true }
+    static func reveal(_ url: URL) {
+        guard !QABackground.holds("showing \(url.lastPathComponent) in File Explorer") else { return }
         guard let selection = selection(of: url) else {
             Task { @MainActor in WindowsBeep.refuse() }
-            return false
+            return
         }
-        let result = "open".withCString(encodedAs: UTF16.self) { verb in
-            program.withCString(encodedAs: UTF16.self) { program in
-                selection.withCString(encodedAs: UTF16.self) { parameters in
-                    ShellExecuteW(nil, verb, program, parameters, nil, SW_SHOWNORMAL)
-                }
-            }
-        }
-        return Int(bitPattern: result) > 32
+        WindowsShellOpening.start(program, parameters: selection)
     }
 
     static func selection(of url: URL) -> String? {
@@ -50,9 +42,7 @@ enum WindowsFileExplorer {
 
     static func open(_ url: URL, refused: @escaping @MainActor @Sendable () -> Void = { WindowsBeep.refuse() }) {
         guard !QABackground.holds("opening \(url.lastPathComponent)") else { return }
-        let thread = Thread {
-            let started = CoInitializeEx(nil, DWORD(COINIT_APARTMENTTHREADED.rawValue | COINIT_DISABLE_OLE1DDE.rawValue))
-            defer { if started >= 0 { CoUninitialize() } }
+        WindowsShellOpening.run {
             let isOpen = switch answer(to: launch(url), runs: runs(url)) {
             case .opened: true
             case .needsProgram: offerPrograms(for: url)
@@ -60,7 +50,6 @@ enum WindowsFileExplorer {
             }
             if !isOpen { Task { @MainActor in refused() } }
         }
-        thread.start()
     }
 
     enum Answer {

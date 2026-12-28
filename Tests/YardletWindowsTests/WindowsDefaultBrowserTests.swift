@@ -1,4 +1,5 @@
 import Foundation
+import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
@@ -91,6 +92,18 @@ final class WindowsDefaultBrowserTests: XCTestCase {
         XCTAssertFalse(WindowsOutsideBrowser.isYardlet(nil))
         let link = try XCTUnwrap(URL(string: "https://example.com/a?b=c"))
         XCTAssertEqual(WindowsOutsideBrowser.parameters(for: link), "\"https://example.com/a?b=c\"")
+    }
+
+    func testWindowsOpensThingsAwayFromTheWindowsThread() {
+        let ended = expectation(description: "ended"), window = GetCurrentThreadId()
+        WindowsShellOpening.run {
+            var kind = APTTYPE_CURRENT, qualifier = APTTYPEQUALIFIER_NONE
+            XCTAssertEqual(CoGetApartmentType(&kind, &qualifier), S_OK)
+            XCTAssertTrue(kind == APTTYPE_STA || kind == APTTYPE_MAINSTA, "\(kind)")
+            XCTAssertNotEqual(GetCurrentThreadId(), window)
+            ended.fulfill()
+        }
+        wait(for: [ended], timeout: 20)
     }
 
     func testAnAddressTooLongForWindowsGoesStraightToItsBrowser() throws {

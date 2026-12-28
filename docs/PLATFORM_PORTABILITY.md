@@ -987,6 +987,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   or with no room in either in another browser. What Yardlet opens outside itself goes to the default browser
   unless that is Yardlet, then to Edge, or without it to the first other browser registered
   (`Platform/Windows/WindowsOutsideBrowser.swift`), so an address does not come back.
+  Links, folders, files and other apps open from a thread of their own (`WindowsShellOpening`): Windows handles the
+  window's input while it opens something, and a click handled inside another click ends a WinUI app.
 - **Harness CLIs.** The engine finds a harness's runtime by Windows' rules (`Runtime/ExecutableLookup.swift`, "Paths
   and executable lookup" below), so Claude Code's `claude.exe` in `%USERPROFILE%\.local\bin` and npm's shims in
   `%APPDATA%\npm` are found as a person's own terminal would find them. Harnesses, their account commands and

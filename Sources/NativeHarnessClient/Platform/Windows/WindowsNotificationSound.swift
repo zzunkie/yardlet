@@ -33,8 +33,6 @@ enum WindowsSettingsPage: String {
     @MainActor
     func open() {
         guard !QABackground.holds("opening \(rawValue)") else { return }
-        _ = rawValue.withCString(encodedAs: UTF16.self) { address in
-            "open".withCString(encodedAs: UTF16.self) { ShellExecuteW(nil, $0, address, nil, nil, SW_SHOWNORMAL) }
-        }
+        WindowsShellOpening.start(rawValue)
     }
 }

@@ -107,4 +107,17 @@ final class ViewSourceLintTests: XCTestCase {
             }
         }
     }
+
+    func testWindowsOpensThingsOnlyAwayFromTheWindowsThread() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        let places = ["WindowsShellOpening.swift", "WindowsFileExplorer.swift"]
+        for file in files where !places.contains(file.lastPathComponent) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(text.contains("ShellExecute"),
+                           "\(file.lastPathComponent) opens something itself: Windows handles input meanwhile, which ends the app")
+        }
+    }
 }
