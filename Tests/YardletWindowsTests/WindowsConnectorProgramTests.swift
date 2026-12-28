@@ -313,14 +313,16 @@ final class WindowsConnectorProgramTests: XCTestCase {
     }
 
     func testACallCancelledAtOnceLeavesNoProgramRunning() async throws {
-        let program = ScriptedProgram(firstAnswers: true)
-        let clients = (0..<50).map { _ in MCPStdioClient(launcher: program, clientVersion: "1") }
-        for client in clients {
+        for turn in 0..<50 {
+            let answers = turn.isMultiple(of: 2), program = ScriptedProgram(firstAnswers: answers)
+            let client = MCPStdioClient(launcher: program, clientVersion: "1")
             let call = Task { try await client.callTool(name: "notes", arguments: .object([:])) }
             call.cancel()
             _ = await call.result
+            let isReady = await client.initialized
+            XCTAssertFalse(isReady && !answers)
+            if !isReady { XCTAssertTrue(program.channels.allSatisfy(\.hasEnded)) }
         }
-        try await wait { program.channels.allSatisfy(\.hasEnded) }
     }
 
     func testASlowStartServesTheCallThatStillWaits() async throws {
