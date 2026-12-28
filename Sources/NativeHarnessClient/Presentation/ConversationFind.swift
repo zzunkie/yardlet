@@ -185,7 +185,7 @@ enum ConversationFindEngine {
                 case let .details(summary, _, inside):
                     segments.append(.init(key: .block(path), text: summary))
                     visit(inside, path: path)
-                case .suggestedTask, .reviewComments, .visualization, .pictures:
+                case .suggestedTask, .reviewComments, .visualization, .pictures, .questions:
                     break
                 }
             }

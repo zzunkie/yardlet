@@ -180,6 +180,76 @@ final class CodexMessageDirectivesTests: XCTestCase {
         }
     }
 
+    func testPlanQuestionsInARowAreOneCardAndTheirAnswerIsOneMessage() {
+        let text = """
+        Two things to settle.
+
+        :::question_for_user{recommend=1}
+
+        ### Who should try the pilot first?
+
+        1. **Our support team**
+           _They see the most tickets._
+
+        2. **Invited customers**
+
+        :::
+
+        :::question_for_user{}
+
+        ### What would make the pilot a success?
+
+        A rough target is enough.
+
+        :::
+
+        :::question_for_user{shape="loose"}
+        Implement this plan?
+        - Yes, implement this plan
+        :::
+
+        ```markdown
+        :::question_for_user{}
+        ### Inside a fence
+        :::
+        ```
+        """
+        let pilot = CodexUserQuestion(
+            heading: "Who should try the pilot first?",
+            options: [.init(label: "Our support team", detail: "They see the most tickets."),
+                      .init(label: "Invited customers", detail: nil)],
+            recommendedIndex: 0)
+        let success = CodexUserQuestion(heading: "What would make the pilot a success?", hint: "A rough target is enough.")
+        let implement = CodexUserQuestion(heading: "Implement this plan?",
+                                          options: [.init(label: "Yes, implement this plan", detail: nil)])
+        let blocks = CodexMessageDirectives.blocks(text)
+        XCTAssertEqual(blocks.count, 3, "\(blocks)")
+        XCTAssertEqual(blocks[0], .markdown("Two things to settle.\n"))
+        XCTAssertEqual(blocks[1], .questions([pilot, success, implement]))
+        guard case let .markdown(fenced) = blocks[2] else { return XCTFail("\(blocks)") }
+        XCTAssertTrue(fenced.contains(":::question_for_user{}\n### Inside a fence"), fenced)
+        XCTAssertEqual(TranscriptMarkdownDocument(text, dialect: .codex).blocks[1], .questions([pilot, success, implement]))
+
+        XCTAssertEqual(CodexMessageDirectives.blocks(":::question_for_user{}\n### One\n1. **A**\n:::\n\nBetween\n\n"
+                                                     + ":::question_for_user{}\n### Two\n:::"),
+                       [.questions([CodexUserQuestion(heading: "One", options: [.init(label: "A", detail: nil)])]),
+                        .markdown("\nBetween\n"), .questions([CodexUserQuestion(heading: "Two")])])
+
+        let steps = [pilot, success].enumerated().map { $1.step(at: $0) }
+        XCTAssertEqual(steps[0].recommendedOption, "Our support team")
+        XCTAssertEqual(steps[0].options.map(\.description), ["They see the most tickets.", nil])
+        XCTAssertTrue(steps[0].allowsCustomAnswer && !steps[0].canSkip)
+        XCTAssertTrue(steps[1].isFreeTextOnly)
+        XCTAssertEqual(steps[1].hint, "A rough target is enough.")
+
+        XCTAssertEqual(CodexUserQuestion.reply([(implement, "Yes, implement this plan")]), "Yes, implement this plan")
+        XCTAssertEqual(CodexUserQuestion.reply([(pilot, "Invited customers"), (success, " Ten teams use it weekly. ")]),
+                       "Who should try the pilot first?\nInvited customers\n\nWhat would make the pilot a success?\nTen teams use it weekly.")
+
+        XCTAssertEqual(CodexMessageDirectives.copyText(":::question_for_user{recommend=1}\n### Who?\n\n1. **Us**\n   _Fast_\n2. **Them**\n:::"),
+                       "Who?\n\n1. Us\n   Fast\n2. Them")
+    }
+
     func testAnotherHarnessReadsTheSameTextAsText() {
         let text = "See :codex-file-citation{path=\"/a.swift\" line_range_start=2}.\n\n::code-comment{title=\"t\" body=\"b\" file=\"/a.swift\"}"
         let standard = TranscriptMarkdownDocument(text).blocks

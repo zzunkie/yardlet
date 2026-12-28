@@ -31,6 +31,14 @@ struct ConversationQuestionStepsView<Finish: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if let hint = step.hint, !hint.isEmpty {
+                    Text(hint)
+                        .font(.parity(.control, scale: interfaceScale))
+                        .foregroundStyle(ParityTheme.text2)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if step.allowsMultipleSelections, !NewDesign.isOn {
                     Text(L10n.string("Choose one or more"))
                         .font(.parity(.caption, scale: interfaceScale))
@@ -100,7 +108,8 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         let isSelected = input.answer(for: step)?.options.contains(option.label) == true
         if NewDesign.isOn {
             DesignQuestionOptionRow(option: option, number: number, allowsMany: step.allowsMultipleSelections,
-                                    isSelected: isSelected, isAnswerable: isAnswerable) {
+                                    isSelected: isSelected, isAnswerable: isAnswerable,
+                                    isRecommended: option.label == step.recommendedOption) {
                 input.toggle(option.label, for: step)
                 focus = .form
             }
@@ -121,9 +130,17 @@ struct ConversationQuestionStepsView<Finish: View>: View {
                     .foregroundStyle(isSelected ? ParityTheme.accent : Color.secondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(option.label)
-                        .font(.parity(.control, weight: isSelected ? .medium : .regular, scale: interfaceScale))
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
+                        Text(option.label)
+                            .font(.parity(.control, weight: isSelected ? .medium : .regular, scale: interfaceScale))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if option.label == step.recommendedOption {
+                            Text(L10n.string("Recommended"))
+                                .font(.parity(.caption, scale: interfaceScale))
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
+                    }
                     if let description = option.description, !description.isEmpty {
                         Text(description)
                             .font(.parity(.caption, scale: interfaceScale))
@@ -145,7 +162,8 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         .parityPointer()
         .pointerHover { hovered = $0 ? option.label : (hovered == option.label ? nil : hovered) }
         .disabled(!isAnswerable)
-        .accessibilityLabel(option.label)
+        .accessibilityLabel(option.label == step.recommendedOption
+                            ? option.label + ", " + L10n.string("Recommended") : option.label)
         .accessibilityValue(option.description ?? "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }

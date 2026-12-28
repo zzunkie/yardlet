@@ -57,7 +57,7 @@ struct DesignQuestionOptionRow: View {
         .parityPointer()
         .onHover { isHovering = $0 }
         .disabled(!isAnswerable)
-        .accessibilityLabel(option.label)
+        .accessibilityLabel(isRecommended ? option.label + ", " + L10n.string("Recommended") : option.label)
         .accessibilityValue(option.description ?? "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }

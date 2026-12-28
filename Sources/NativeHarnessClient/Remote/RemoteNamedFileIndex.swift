@@ -112,7 +112,7 @@ enum RemoteConversationFileNames {
             case let .details(_, _, body): links(in: body, harness: harness, folder: folder, depth: depth + 1)
             case let .reviewComments(comments): comments.compactMap { $0.link(relativeTo: folder)?.path(percentEncoded: false) }
             case let .visualization(visualization): [visualization.file]
-            case .suggestedTask: []
+            case .suggestedTask, .questions: []
             }
         }
     }
