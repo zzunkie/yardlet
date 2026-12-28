@@ -27,6 +27,9 @@ final class RemoteHostFiles {
     private(set) var reading: String?
     @ObservationIgnored private var panels: [String: WorkspaceFilePreferences]?
     @ObservationIgnored weak var model: RemoteHostModel?
+    @ObservationIgnored private(set) lazy var opening = HostFileOpening { [weak self] file in
+        await self?.copy(taskID: file.taskID, path: file.path) ?? .failure(.unavailable(nil))
+    }
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let panelsFile: URL?
     @ObservationIgnored private var openPanels: [String: OpenPanel] = [:]
@@ -35,9 +38,10 @@ final class RemoteHostFiles {
     @ObservationIgnored private var lateDrafts: [String: [String: WorkspaceFileDraft]] = [:]
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored static let rateLimitedRetries = 30
+    nonisolated static let folderName = "Yardlet remote files"
 
     init(hostID: String, temporaryFolder: URL = FileManager.default.temporaryDirectory, hostFolder: URL? = nil) {
-        folder = temporaryFolder.appending(path: "Yardlet remote files", directoryHint: .isDirectory)
+        folder = temporaryFolder.appending(path: Self.folderName, directoryHint: .isDirectory)
             .appending(path: hostID, directoryHint: .isDirectory)
         panelsFile = hostFolder?.appending(path: "files.json")
     }
@@ -173,13 +177,17 @@ final class RemoteHostFiles {
         return .failure(.unavailable(nil))
     }
 
+    nonisolated static func copyName(for name: String) -> String {
+#if os(Windows)
+        MailAttachmentDownload.safeName(name)
+#else
+        RemoteFileDownload.safeName(URL(filePath: name).lastPathComponent)
+#endif
+    }
+
     func makeCopy(named name: String) -> (url: URL, handle: FileHandle)? {
         let manager = FileManager.default
-#if os(Windows)
-        let safe = MailAttachmentDownload.safeName(name)
-#else
-        let safe = RemoteFileDownload.safeName(URL(filePath: name).lastPathComponent)
-#endif
+        let safe = Self.copyName(for: name)
         let directory = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         do {
             try manager.createDirectory(at: directory, withIntermediateDirectories: true,

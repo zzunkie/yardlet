@@ -8,6 +8,7 @@ struct ConversationLinks {
     var runInTerminal: (@MainActor (String) -> Void)?
     var openTask: (@MainActor (TaskLink, TaskLinkPlace?) -> Void)?
     var openFile: (@MainActor (URL) -> Void)?
+    var openCopy: (@MainActor (URL, HostFileOpening.Place) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
     var openWeb: (@MainActor (URL) -> Void)?
     var openHostPage: (@MainActor (URL) -> Void)?
@@ -138,7 +139,7 @@ struct ConversationLinks {
         var items: [MenuFlyoutItemBase] = []
         var places = ConversationLinkPlaces(taskPlaces: filesAreOnHost ? [.newTab] : [.newTab, .splitView, .sidePanel],
                                             browserPanel: openInPanel)
-        if filesAreOnHost { (places.fileElsewhere, places.pageElsewhere) = (openFile, openHostPage) }
+        if filesAreOnHost { (places.fileElsewhere, places.pageElsewhere, places.copyElsewhere) = (openFile, openHostPage, openCopy) }
         if let openTask {
             places.task = { link, _, place in openTask(link, place) }
         }
@@ -171,8 +172,8 @@ struct ConversationLinks {
             if filesAreOnHost { openHostPage?(url) }
             else if let page = WorkspaceFileLocation.webPage(url, in: workspace) { openInPanel?(page) }
         case .openInDefaultBrowser: WindowsBrowser.openLink(url)
-        case .openInItsApp: WindowsFileExplorer.open(url)
-        case .revealInFinder: WindowsFileExplorer.reveal(url)
+        case .openInItsApp: if filesAreOnHost { openCopy?(url, .itsApp) } else { WindowsFileExplorer.open(url) }
+        case .revealInFinder: if filesAreOnHost { openCopy?(url, .folder) } else { WindowsFileExplorer.reveal(url) }
         case .copyLink: _ = ConversationStyle.copy(ConversationLinkMenu.copiedLink(url, text: text))
         case .copyPath: _ = ConversationStyle.copy(path(url))
         }

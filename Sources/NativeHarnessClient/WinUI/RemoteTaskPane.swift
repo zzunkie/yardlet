@@ -301,7 +301,7 @@ final class RemoteTaskPane {
 
     private var linkPlace: LinkPlace {
         let host = DesktopHostCapabilities.remote(model)
-        return LinkPlace(files: model.offersTaskFiles && host.offersFilesPanel, changes: host.offersReviewPanel,
+        return LinkPlace(files: model.offersTaskFiles, changes: host.offersReviewPanel,
                          pages: model.offersPages)
     }
 
@@ -310,7 +310,13 @@ final class RemoteTaskPane {
         links.filesAreOnHost = true
         links.openTask = { [weak self] in self?.openLink.task($0, $1) }
         links.openWeb = { [weak self] in self?.openLink.web($0) }
-        if place.files { links.openFile = { [weak self] in self?.openLink.file($0) } }
+        if place.files {
+            links.openFile = { [weak self] in self?.openLink.file($0) }
+            links.openCopy = { [weak self] url, place in
+                guard let self, let taskID = self.taskID, let file = RemoteFileReference.location(url) else { return }
+                self.model.openCopy(of: file.relativePath, taskID: taskID, in: place, doors: .thisPC)
+            }
+        }
         if place.pages { links.openInPanel = { [weak self] in self?.openLink.page($0) } }
         if place.files, place.pages { links.openHostPage = { [weak self] in self?.openLink.hostPage($0) } }
         if place.changes { links.openChanges = { [weak self] in self?.openLink.changes($0) } }

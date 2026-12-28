@@ -18,9 +18,11 @@ enum FilePreviews {
         document.hasGaps ? L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") : nil
     }
 
+    typealias Place = (title: String, open: @MainActor () -> Void)
+
     enum Home {
         case here(open: @MainActor (URL) -> Void)
-        case host(path: @MainActor () -> String)
+        case host(path: @MainActor () -> String, places: [Place] = [])
 
         var isHost: Bool { if case .host = self { true } else { false } }
         @MainActor static var thisPC: Home { .here(open: { WindowsFileExplorer.open($0) }) }
@@ -215,14 +217,15 @@ enum FilePreviews {
             actions.append((L10n.string("Open in its app"), { open(file) }))
             actions.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
             actions.append((L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) }))
-        case let .host(path):
+        case let .host(path, places):
+            actions = places.map { ($0.title, $0.open) }
             actions.append((L10n.string("Copy path"), { ConversationStyle.copy(path()) }))
         }
         return actions
     }
 
-    static func places(of file: URL, open: @escaping @MainActor (URL) -> Void) -> [(title: String, open: @MainActor () -> Void)] {
-        var places: [(title: String, open: @MainActor () -> Void)] = []
+    static func places(of file: URL, open: @escaping @MainActor (URL) -> Void) -> [Place] {
+        var places: [Place] = []
         if !WindowsFileExplorer.runs(file) {
             places.append((L10n.string("Open in its app"), { open(file) }))
         }
@@ -234,6 +237,10 @@ enum FilePreviews {
                           open: @escaping @MainActor (URL) -> Void) -> StackPanel {
         var places = places(of: url, open: open)
         if let openPage { places.insert((L10n.string("Open in the browser panel"), { openPage(url) }), at: 0) }
+        return buttons(places)
+    }
+
+    static func buttons(_ places: [Place]) -> StackPanel {
         let buttons = places.map { title, open in
             let button = ConversationStyle.grayButton(title, action: open)
             button.horizontalAlignment = .center

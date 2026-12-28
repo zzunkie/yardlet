@@ -380,7 +380,11 @@ final class TaskSidePanel {
     }
 
     func openHostFile(_ location: WorkspaceFileLocation) {
-        guard case .remote = target, state.offered.contains(.files) else { return WindowsBeep.refuse() }
+        guard case let .remote(taskID) = target, let host, host.offersTaskFiles else { return WindowsBeep.refuse() }
+        guard state.offered.contains(.files) else {
+            log.write("files: opening a copy of \(QAEventLog.masked(URL(filePath: location.relativePath).lastPathComponent))")
+            return host.openCopy(of: location.relativePath, taskID: taskID, in: .itsApp, doors: .thisPC)
+        }
         show(.files)
         guard case let .files(pane) = content else { return }
         pane.open(location)
@@ -978,7 +982,7 @@ final class TaskSidePanel {
     }
 
     private var hostFileOpener: (@MainActor (WorkspaceFileLocation) -> Void)? {
-        guard state.offered.contains(.files) else { return nil }
+        guard host?.offersTaskFiles == true else { return nil }
         return { [weak self] in self?.openHostFile($0) }
     }
 

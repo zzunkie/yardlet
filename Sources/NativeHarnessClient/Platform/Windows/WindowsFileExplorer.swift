@@ -93,3 +93,10 @@ enum WindowsFileExplorer {
         url.nativePath.withCString(encodedAs: UTF16.self) { ILCreateFromPathW($0) }
     }
 }
+
+extension HostFileOpening.Doors {
+    static var thisPC: Self {
+        Self(runs: WindowsFileExplorer.runs, open: { WindowsFileExplorer.open($0, refused: $1) },
+             reveal: { WindowsFileExplorer.reveal($0) })
+    }
+}

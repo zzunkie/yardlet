@@ -123,7 +123,9 @@ extension DiffReviewPane {
         guard case let .remote(model, taskID) = source, let open = context.openHostFile,
               let path = RemoteFileReference.hostPath(file.path, in: root) else { return ConversationLinks() }
         let shown = shownMarkdown
-        return .onHost(RemoteMarkdownDocument(path: path, workspace: nil), open: open) { [weak self] picture in
+        return .onHost(RemoteMarkdownDocument(path: path, workspace: nil), open: open, copy: { path, place in
+            model.openCopy(of: path, taskID: taskID, in: place, doors: .thisPC)
+        }) { [weak self] picture in
             guard let self, self.shownMarkdown == shown,
                   !RemoteFileReference.isAbsolute(RemoteFileReference.path(picture, in: root)),
                   case let .success(copy) = await model.files.copy(taskID: taskID, path: picture),

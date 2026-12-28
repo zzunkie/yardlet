@@ -35,6 +35,7 @@ final class HostPictures {
 extension ConversationLinks {
     @MainActor
     static func onHost(_ document: RemoteMarkdownDocument, open: @escaping @MainActor (WorkspaceFileLocation) -> Void,
+                       copy: (@MainActor (String, HostFileOpening.Place) -> Void)? = nil,
                        picture: @escaping @MainActor (String) async -> URL?) -> ConversationLinks {
         var links = ConversationLinks()
         links.filesAreOnHost = true
@@ -42,6 +43,11 @@ extension ConversationLinks {
         links.hostPictures = HostPictures(picture)
         links.openFile = { link in
             if let place = RemoteFileReference.location(link) { open(place) }
+        }
+        if let copy {
+            links.openCopy = { link, place in
+                if let file = RemoteFileReference.location(link) { copy(file.relativePath, place) }
+            }
         }
         return links
     }

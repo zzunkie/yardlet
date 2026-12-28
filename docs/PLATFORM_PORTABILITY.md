@@ -286,7 +286,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   from the host one after another (`WinUI/HostPictures.swift`). A link to an HTML file of a host opens as a page in the
   host's own browser, with the pictures and styles beside it (`RemoteBrowserModel.openFile`); the link's menu and a link
   to one of its lines open its code in Files, whose header offers the page. A link to a folder within the task's folder
-  lists its files there, as File Explorer can't open it (`RemoteFileReference.listedFolder`). The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
+  lists its files there, as File Explorer can't open it (`RemoteFileReference.listedFolder`). What Files can't show of
+  a host offers its app and File Explorer too, as do the file's menu and its links' menus: they open a copy, fetched
+  first into the folder of the host's copies and marked as downloaded (`HostFileOpening`). Where a host has no Files
+  panel, a file link opens such a copy at once. A program or script is only shown in File Explorer. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is

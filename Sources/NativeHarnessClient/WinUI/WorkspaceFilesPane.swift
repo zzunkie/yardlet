@@ -54,6 +54,7 @@ final class WorkspaceFilesPane {
         var canSave = false
         var isSaving = false
         var error: String?
+        var reading: String?
     }
 
     private struct KeptEditor {
@@ -277,7 +278,9 @@ final class WorkspaceFilesPane {
         }
     }
 
-    private func tellNotOpened(_ words: String?) {
+    func shows(_ path: String) -> Bool { !isStopped && state.preferences.selectedPath == path }
+
+    func tellNotOpened(_ words: String?) {
         guard !isStopped, notOpened != words else { return }
         notOpened = words
         follow()
@@ -290,13 +293,13 @@ final class WorkspaceFilesPane {
         edits = next
         fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving)
         editor?.box.isReadOnly = next.isSaving
-        problem.child = next.error.map {
-            let words = ConversationStyle.text($0, size: ConversationStyle.calloutSize)
-            words.foreground = ComposerParts.red.brush
+        problem.child = (next.error ?? next.reading).map {
+            let words = ConversationStyle.text($0, size: ConversationStyle.calloutSize, tone: .secondary)
+            if next.error != nil { words.foreground = ComposerParts.red.brush }
             words.margin = Thickness(left: 10, top: 10, right: 10, bottom: 10)
             return words
         }
-        problem.visibility = next.error == nil ? .collapsed : .visible
+        problem.visibility = problem.child == nil ? .collapsed : .visible
     }
 
     var canSave: Bool { !isExplorer && state.isDirty && state.canEdit }
@@ -330,7 +333,9 @@ final class WorkspaceFilesPane {
             if case let .remote(model, _) = source, !model.isConnected {
                 return (.unavailable(L10n.string("Available when reconnected")), false, Edits(), state.navigationID)
             }
-            return (currentPlace(), true, currentEdits(), state.navigationID)
+            var edits = currentEdits()
+            edits.reading = readingWords()
+            return (currentPlace(), true, edits, state.navigationID)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -433,7 +438,7 @@ final class WorkspaceFilesPane {
             guard changed else { return }
             showOnly(fileSlot)
             fileSlot.child = fileFrame(noPreview(L10n.string("File unavailable"), detail: error,
-                                                 of: state.preferences.selectedPath))
+                                                 of: isGone(error) ? nil : state.preferences.selectedPath))
         case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
@@ -538,6 +543,9 @@ final class WorkspaceFilesPane {
         return .onHost(RemoteMarkdownDocument(path: path, workspace: state.resolvedWorkspace), open: { [weak self] in
             self?.open($0)
             self?.takeKeyboard()
+        }, copy: { [source] path, place in
+            guard case let .remote(model, taskID) = source else { return }
+            model.openCopy(of: path, taskID: taskID, in: place, doors: .thisPC)
         }, picture: { [weak self] picture in
             guard let self, self.drawn == shown, !RemoteFileReference.isAbsolute(picture) else { return nil }
             let read = try? await self.state.provider.read(WorkspaceFileLocation(relativePath: picture), in: self.workspace)

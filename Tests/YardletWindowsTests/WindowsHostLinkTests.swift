@@ -85,6 +85,28 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertEqual(try items("/Users/dana/app/index.html"), [[.open], [.copyPath]])
     }
 
+    func testAHostsFileLinkOffersItsCopy() throws {
+        let places = ConversationLinkPlaces(fileElsewhere: { _ in }, copyElsewhere: { _, _ in })
+        func items(_ link: String) throws -> [[ConversationLinkMenu.Item]] {
+            ConversationLinkMenu.items(for: try XCTUnwrap(URL(string: link)), opensLocalFiles: false, places: places,
+                                       runs: WindowsFileExplorer.runs)
+        }
+        XCTAssertEqual(try items("/Users/dana/app/report.docx"), [[.open, .openInItsApp, .revealInFinder], [.copyPath]])
+        XCTAssertEqual(try items("setup.exe"), [[.open, .revealInFinder], [.copyPath]])
+        XCTAssertEqual(try items("manual/"), [[.open], [.copyPath]])
+    }
+
+    @MainActor
+    func testTheMenusCopyOfAHostsFileIsFetchedNotOpenedHere() throws {
+        var asked: [String] = []
+        let links = ConversationLinks.onHost(RemoteMarkdownDocument(path: "a.md", workspace: nil), open: { _ in },
+                                             copy: { asked.append("\($1) \($0)") }, picture: { _ in nil })
+        let link = try XCTUnwrap(URL(string: "docs/report.docx"))
+        links.openCopy?(link, .itsApp)
+        links.openCopy?(link, .folder)
+        XCTAssertEqual(asked, ["itsApp docs/report.docx", "folder docs/report.docx"])
+    }
+
     @MainActor
     func testAPageOfAHostOpensAsAPageAndALineOfItAsCode() throws {
         var opened: [String] = []
