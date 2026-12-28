@@ -1,4 +1,5 @@
 import Foundation
+import YardletAgentTools
 
 extension AppModel {
     var conversationArchive: ConversationArchiveCoordinator {
@@ -100,5 +101,103 @@ extension AppModel {
 
     func flushConversationArchive() async {
         await conversationArchive.flushed()
+    }
+
+    func readTaskArchive(
+        _ resolved: ResolvedReadTask,
+        request: SessionToolArchive.Request,
+        caller: SessionToolCaller
+    ) async -> AgentToolResult {
+        var session = resolved.session
+        let id = session.id
+        let archivedRecord: ArchivedSessionRecord? = switch resolved {
+        case .active: nil
+        case let .archived(record): record
+        }
+
+        if archivedRecord == nil, conversationArchive.isKnownEnrolled(id) {
+            syncCurrentConversationToArchive(for: id)
+        }
+
+        if let metadata = try? await conversationArchive.taskMetadata(for: id), metadata.itemCount > 0 {
+            let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+            switch request {
+            case let .search(query, limit):
+                let hits = (try? await conversationArchive.search(
+                    ConversationArchiveSearchQuery(query: query, scope: .task(id), limit: limit)
+                )) ?? []
+                let body = SessionToolArchive.formatSearchResults(
+                    query: query,
+                    hits: hits,
+                    totalItems: metadata.itemCount
+                )
+                return .text(head + "\n\n" + body)
+
+            case let .neighbors(position, window):
+                let lower = max(0, position - window)
+                let upper = min(metadata.itemCount, position + window + 1)
+                let items: [ConversationArchiveItem]
+                if lower < upper {
+                    items = (try? await conversationArchive.loadItems(for: id, range: lower..<upper)) ?? []
+                } else {
+                    items = []
+                }
+                let body = SessionToolArchive.formatNeighbors(
+                    items: items,
+                    centerPosition: position,
+                    totalItems: metadata.itemCount
+                )
+                return .text(head + "\n\n" + body)
+            }
+        }
+
+        let records: [ConversationArchiveRecordInput]
+        switch resolved {
+        case .active:
+            if transcriptBySessionID[id]?.isEmpty != false, codexPresentationBySessionID[id] == nil {
+                await refreshConversationStatus(for: session)
+                session = store.sessions.first(where: { $0.id == id }) ?? session
+            }
+            if let codex = codexPresentationBySessionID[id], codex.thread != nil {
+                records = ConversationArchiveProjection.records(from: codex)
+            } else {
+                records = ConversationArchiveProjection.records(from: transcriptBySessionID[id] ?? [])
+            }
+        case let .archived(record):
+            let reading = await readArchivedTaskForSessionTool(record, turns: SessionToolPolicy.readMaximumTurns, cursor: nil)
+            if let codex = reading.codexState, codex.thread != nil {
+                records = ConversationArchiveProjection.records(from: codex)
+            } else {
+                records = ConversationArchiveProjection.records(from: reading.transcript.entries)
+            }
+        }
+
+        let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+        let projected = SessionToolArchive.inMemoryItems(taskID: id, records: records)
+        switch request {
+        case let .search(query, limit):
+            let hits = ConversationArchiveSearch.searchInMemory(
+                items: projected.items,
+                searchableTextBySequence: projected.searchableBySequence,
+                query: ConversationArchiveSearchQuery(query: query, scope: .task(id), limit: limit)
+            )
+            let body = SessionToolArchive.formatSearchResults(
+                query: query,
+                hits: hits,
+                totalItems: projected.items.count
+            )
+            return .text(head + "\n\n" + body)
+
+        case let .neighbors(position, window):
+            let lower = max(0, position - window)
+            let upper = min(projected.items.count, position + window + 1)
+            let slice = lower < upper ? Array(projected.items[lower..<upper]) : []
+            let body = SessionToolArchive.formatNeighbors(
+                items: slice,
+                centerPosition: position,
+                totalItems: projected.items.count
+            )
+            return .text(head + "\n\n" + body)
+        }
     }
 }

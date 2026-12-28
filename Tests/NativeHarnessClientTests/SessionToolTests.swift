@@ -428,6 +428,13 @@ final class SessionToolTests: XCTestCase {
         XCTAssertTrue(selfRead.text.contains("\"isSelf\":true"), selfRead.text)
         XCTAssertFalse(selfRead.text.contains("\"servers\""), "A task with no server has none listed")
 
+        let readDef = try XCTUnwrap(SessionToolCatalog.definition(named: SessionToolCatalog.readTask))
+        let compactRead = AntigravityCompactTools.compact(readDef)
+        for key in ["task_id", "turns", "cursor", "query", "limit", "around_position", "window"] {
+            XCTAssertNotNil(readDef.inputSchema["properties"]?[key], "read_task schema includes \(key)")
+            XCTAssertNotNil(compactRead.inputSchema["properties"]?[key], "compact read_task schema includes \(key)")
+        }
+
         var builder = TranscriptBuilder()
         builder.appendUser("Write the long report")
         builder.apply(.assistantMessageCompleted(String(repeating: "word ", count: 5_000)))
@@ -2239,6 +2246,161 @@ final class SessionToolTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(500))
         let told = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
         XCTAssertTrue(told.isEmpty)
+        await model.shutdown()
+    }
+
+    func testReadTaskArchiveSearchNeighborWindowScopeAndRedaction() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+
+        let base = Date(timeIntervalSince1970: 1_752_000_000)
+        let secret = ["ghp", "_", String(repeating: "c3", count: 20)].joined()
+        let prefixPad = String(repeating: "앞문맥 ", count: 90)
+        let suffixPad = String(repeating: "뒷문맥 ", count: 90)
+        var entries: [TranscriptEntry] = []
+        entries.reserveCapacity(520)
+
+        entries.append(TranscriptEntry(
+            id: UUID(),
+            createdAt: base,
+            content: .user(text: "Position zero context before match.")
+        ))
+        entries.append(TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(1),
+            content: .user(text: "\(prefixPad)최초 외주 금액이 500만원이며 토큰 \(secret) 을 제외하고 확정했습니다.\(suffixPad)")
+        ))
+        entries.append(TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(2),
+            content: .assistant(text: "Position two follow-up reply confirming milestone schedule.", isStreaming: false)
+        ))
+        for index in 3..<520 {
+            entries.append(TranscriptEntry(
+                id: UUID(),
+                createdAt: base.addingTimeInterval(Double(index)),
+                content: index.isMultiple(of: 2)
+                    ? .user(text: "Routine user turn #\(index)")
+                    : .assistant(text: "Routine assistant reply #\(index)", isStreaming: false)
+            ))
+        }
+
+        model.noteConversationStarted(fixture.caller)
+        _ = try await model.conversationArchive.store.syncItems(
+            taskID: fixture.caller.id,
+            items: ConversationArchiveProjection.records(from: entries),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(600)
+        )
+        await model.flushConversationArchive()
+
+        let search = await call(model, "read_task", [
+            "task_id": "self",
+            "query": "없는단어 금액을",
+            "limit": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(search.isError, search.text)
+        XCTAssertTrue(search.text.contains("[pos 1 · seq "), search.text)
+        XCTAssertTrue(search.text.contains("· person (userMessage)"), search.text)
+        XCTAssertTrue(search.text.contains("금액이"), search.text)
+        XCTAssertTrue(search.text.contains("Pass around_position"), search.text)
+        XCTAssertFalse(search.text.contains(secret), "Archive search must redact secrets")
+        XCTAssertTrue(search.text.contains(CredentialText.marker), search.text)
+        let snippetBlock = search.text.components(separatedBy: "\n\n").last ?? ""
+        XCTAssertGreaterThanOrEqual(snippetBlock.count, 550)
+
+        let neighbors = await call(model, "read_task", [
+            "task_id": "self",
+            "around_position": 1,
+            "window": 1
+        ], from: fixture.caller)
+        XCTAssertFalse(neighbors.isError, neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("Showing archived items 0–2 of 520 (centered on position 1)."), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("[pos 0 · seq "), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("[pos 1 · seq "), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("(match)"), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("[pos 2 · seq "), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("Position zero context before match."), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("Position two follow-up reply confirming milestone schedule."), neighbors.text)
+        XCTAssertFalse(neighbors.text.contains(secret), "Neighbor reads must redact secrets")
+
+        let bothArgs = await call(model, "read_task", [
+            "task_id": "self", "query": "금액", "around_position": 1
+        ], from: fixture.caller)
+        XCTAssertTrue(bothArgs.isError)
+        XCTAssertEqual(bothArgs.failure?.kind, .invalidArguments)
+
+        let queryWithCursor = await call(model, "read_task", [
+            "task_id": "self", "query": "금액", "cursor": "before:abc"
+        ], from: fixture.caller)
+        XCTAssertTrue(queryWithCursor.isError)
+        XCTAssertEqual(queryWithCursor.failure?.kind, .invalidArguments)
+
+        let negativePos = await call(model, "read_task", [
+            "task_id": "self", "around_position": -1
+        ], from: fixture.caller)
+        XCTAssertTrue(negativePos.isError)
+        XCTAssertEqual(negativePos.failure?.kind, .invalidArguments)
+
+        let emptyQuery = await call(model, "read_task", [
+            "task_id": "self", "query": "   "
+        ], from: fixture.caller)
+        XCTAssertTrue(emptyQuery.isError)
+        XCTAssertEqual(emptyQuery.failure?.kind, .invalidArguments)
+
+        let otherDeclinedTask = Task {
+            await self.call(model, "read_task", [
+                "task_id": fixture.other.id.uuidString,
+                "query": "billing"
+            ], from: fixture.caller)
+        }
+        let card = try await waitForApproval(in: fixture.caller.id, model: model)
+        XCTAssertEqual(card.request.title, L10n.string("Read another project's task"))
+        await model.respond(to: card.id, decision: .deny, in: fixture.caller)
+        let declined = await otherDeclinedTask.value
+        XCTAssertTrue(declined.isError)
+        XCTAssertEqual(declined.failure?.kind, .refused)
+
+        let narrowedCaller = SessionToolCaller(
+            id: fixture.caller.id,
+            hostTaskID: fixture.caller.id,
+            harness: fixture.caller.harness,
+            workspaceURL: fixture.caller.workspaceURL,
+            roots: [fixture.caller.workspaceURL],
+            projectID: model.project(for: fixture.caller)?.id,
+            title: fixture.caller.title,
+            agentDepth: 0,
+            permission: .elevated,
+            deadline: .now + .seconds(30),
+            externalClient: nil,
+            allowedReadTaskIDs: []
+        )
+        let deniedByScope = await model.readTask(
+            .object(["task_id": .string(fixture.sibling.id.uuidString), "query": .string("retry")]),
+            caller: narrowedCaller
+        )
+        XCTAssertTrue(deniedByScope.isError)
+        XCTAssertEqual(deniedByScope.failure?.kind, .notFound)
+
+        let externalRejectedSchema = ExternalAgentToolCatalog.unexpectedArguments(
+            tool: SessionToolCatalog.readTask,
+            arguments: .object(["task_id": .string(fixture.sibling.id.uuidString), "query": .string("retry")])
+        )
+        XCTAssertNotNil(externalRejectedSchema)
+        XCTAssertEqual(externalRejectedSchema?.failure?.kind, .invalidArguments)
+
+        let externalRefusedDirect = await model.callExternalAgentTool(
+            named: SessionToolCatalog.readTask,
+            arguments: .object(["task_id": .string(fixture.sibling.id.uuidString), "query": .string("retry")]),
+            client: "Claude Desktop",
+            callerID: UUID()
+        )
+        XCTAssertTrue(externalRefusedDirect.isError)
+        XCTAssertEqual(externalRefusedDirect.failure?.kind, .refused)
+
         await model.shutdown()
     }
 
