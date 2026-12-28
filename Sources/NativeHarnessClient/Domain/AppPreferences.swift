@@ -17,13 +17,23 @@ enum YardletAppearancePreference: String, CaseIterable, Identifiable {
 }
 
 enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Codable {
-    case system, ink, grove, iris, nord, catppuccin, ember, tidepool
+    case system, moss, slate, plum, abyss, blackPlum, ink, grove, iris, nord, catppuccin, ember, tidepool
+
+    static let newDesignCases: [Self] = [.moss, .slate, .plum, .abyss, .blackPlum]
+    static var allCases: [Self] {
+        [.system] + (NewDesign.isOn ? newDesignCases : []) + [.ink, .grove, .iris, .nord, .catppuccin, .ember, .tidepool]
+    }
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .system: L10n.string("System")
+        case .system: NewDesign.isOn ? L10n.string("Porcelain and Ink") : L10n.string("System")
+        case .moss: L10n.string("Moss")
+        case .slate: L10n.string("Slate")
+        case .plum: L10n.string("Plum")
+        case .abyss: L10n.string("Abyss")
+        case .blackPlum: L10n.string("Black Plum")
         case .ink: L10n.string("Ink")
         case .grove: L10n.string("Grove")
         case .iris: L10n.string("Iris")
@@ -39,8 +49,10 @@ enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Coda
     }
 }
 
-struct ThemeRGB: Hashable, Codable {
+struct ThemeRGB: Hashable, Codable, Sendable {
     let value: Int
+
+    init(value: Int) { self.value = value & 0xFFFFFF }
 
     init?(_ hex: String) {
         guard hex.utf8.count == 7, hex.first == "#",

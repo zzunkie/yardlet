@@ -137,8 +137,8 @@ struct SidebarActivity {
 }
 
 enum SidebarMetrics {
-    static let rowHeight: CGFloat = 30
-    static let twoLineRowHeight: CGFloat = 42
+    static var rowHeight: CGFloat { NewDesign.isOn ? DesignMetrics.line : 30 }
+    static var twoLineRowHeight: CGFloat { NewDesign.isOn ? DesignMetrics.twoLine : 42 }
     static let rowCornerRadius: CGFloat = 10
     static let rowSpacing: CGFloat = 1
     static let gutterWidth: CGFloat = 32

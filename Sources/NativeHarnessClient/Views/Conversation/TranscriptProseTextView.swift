@@ -150,7 +150,7 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
             : ThemeContrast.linkText(theme)
         textView.linkTextAttributes = [
             .foregroundColor: color,
-            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: theme.accent(in: mode),
+            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: NewDesign.isOn ? color : theme.accent(in: mode),
             .cursor: NSCursor.pointingHand
         ]
     }

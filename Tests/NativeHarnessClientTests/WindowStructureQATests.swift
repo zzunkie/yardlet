@@ -68,6 +68,8 @@ final class WindowStructureQATests: XCTestCase {
         } else {
             directory = try WindowlessRender.directory("design-audit/color-theme/" + phase)
         }
+        NewDesign.isOn = ProcessInfo.processInfo.environment["YARDLET_RENDER_NEW_DESIGN"] == "1"
+        defer { NewDesign.isOn = false }
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ColorRender")))
         let preset = ProcessInfo.processInfo.environment["YARDLET_RENDER_ACCENT"] ?? "system"
         MacColorTheme(preset: try XCTUnwrap(YardletAccentPreference(rawValue: preset))).persist(in: defaults)
@@ -102,7 +104,8 @@ final class WindowStructureQATests: XCTestCase {
             }
         }
         for appearance in WindowlessRender.Appearance.allCases {
-            let size = NSSize(width: 1160, height: 760)
+            let width = ProcessInfo.processInfo.environment["YARDLET_RENDER_WIDTH"].flatMap(Double.init) ?? 1160
+            let size = NSSize(width: width, height: 760)
             let host = WindowlessRender.Host(YardletWindowPreferences(usesVisualFixture: false) {
                 window(model, appearance, size: size)
             }.defaultAppStorage(defaults), size: size, appearance: appearance, alpha: 0)

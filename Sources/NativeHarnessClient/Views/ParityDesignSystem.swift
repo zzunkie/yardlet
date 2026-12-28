@@ -23,6 +23,10 @@ extension YardletInterfaceSizePreference {
 
 extension Font {
     static func yardlet(_ style: Font.TextStyle, scale: CGFloat) -> Font {
+        if NewDesign.isOn {
+            let type = style.parityType
+            return .system(size: type.size * scale, weight: style == .headline ? .semibold : .regular)
+        }
         guard scale != 1 else { return .system(style) }
         let font = NSFont.preferredFont(forTextStyle: style.appKitStyle)
         return Font(font.withSize(font.pointSize * scale))
@@ -58,6 +62,15 @@ extension Font {
     static func parity(_ type: ParityType, weight: Font.Weight? = nil, scale: CGFloat) -> Font {
         .system(size: type.size * scale, weight: weight ?? type.weight)
     }
+    static func parityWriting(_ type: ParityWritingType, scale: CGFloat) -> Font {
+        .system(size: type.rawValue * scale, weight: type == .body ? .regular : .semibold)
+    }
+}
+
+enum ParityWritingType: CGFloat, CaseIterable {
+    case title = 28
+    case section = 20
+    case body = 15
 }
 
 enum ParitySpace {
@@ -72,13 +85,22 @@ enum ParitySpace {
 }
 
 enum ParityRadius {
-    static let control: CGFloat = 6
-    static let row: CGFloat = 8
-    static let surface: CGFloat = 12
-    static let composer: CGFloat = 14
+    static var control: CGFloat { NewDesign.isOn ? 7 : 6 }
+    static var row: CGFloat { NewDesign.isOn ? 10 : 8 }
+    static var surface: CGFloat { NewDesign.isOn ? 14 : 12 }
+    static var composer: CGFloat { NewDesign.isOn ? 24 : 14 }
 }
 
 private extension Font.TextStyle {
+    var parityType: ParityType {
+        switch self {
+        case .largeTitle, .title: .title
+        case .title2, .title3: .section
+        case .caption, .caption2, .footnote, .subheadline: .caption
+        default: .control
+        }
+    }
+
     var appKitStyle: NSFont.TextStyle {
         switch self {
         case .largeTitle: .largeTitle
@@ -161,6 +183,20 @@ private struct AccentPalette {
         }
     }
 
+    init(design theme: ColorTheme) {
+        func color(_ pick: @escaping @Sendable (ThemeResolution) -> Color.Resolved) -> NSColor {
+            NSColor(name: nil) { appearance in
+                var environment = EnvironmentValues()
+                environment.colorScheme = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+                environment.yardletColorTheme = theme
+                return ThemeRGB(pick(ThemeResolution.current(in: environment))).nsColor
+            }
+        }
+        accent = color(\.accent)
+        text = color(\.accentText)
+        onAccent = color(\.onAccent)
+    }
+
     private static func luminance(_ color: Color.Resolved) -> Float {
         0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
     }
@@ -170,15 +206,15 @@ enum ParityTheme {
     static let proseLineSpacing: CGFloat = 5
     static let proseBlockSpacing: CGFloat = 15
 
-    static let sidebarWidth: CGFloat = 240
+    static var sidebarWidth: CGFloat { NewDesign.isOn ? DesignMetrics.sidebar : 240 }
     static let titleBarHeight: CGFloat = 50
     static let windowTabBarHeight: CGFloat = 36
     static let areaHeaderHeight: CGFloat = 36
     static let toolbarHeight: CGFloat = 46
     static let paneToolbarHeight: CGFloat = 40
     static let contentWidth: CGFloat = 768
-    static let composerCornerRadius = ParityRadius.composer
-    static let panelCornerRadius = ParityRadius.surface
+    static var composerCornerRadius: CGFloat { ParityRadius.composer }
+    static var panelCornerRadius: CGFloat { ParityRadius.surface }
     static let conversationInset = ParitySpace.s32
 
     static func conversationColumnWidth(in width: CGFloat) -> CGFloat {
@@ -198,15 +234,15 @@ enum ParityTheme {
     static let onAccentButton = Color(AccentStyle(role: .onButtonFill))
 
     static func accentColor(for preference: YardletAccentPreference) -> NSColor {
-        palette(for: preference).accent
+        NewDesign.isOn ? designPalettes[preference]!.accent : palette(for: preference).accent
     }
 
     static func linkTextColor(for preference: YardletAccentPreference) -> NSColor {
-        palette(for: preference).text
+        NewDesign.isOn ? designPalettes[preference]!.text : palette(for: preference).text
     }
 
     static func foregroundOnAccent(for preference: YardletAccentPreference) -> NSColor {
-        palette(for: preference).onAccent
+        NewDesign.isOn ? designPalettes[preference]!.onAccent : palette(for: preference).onAccent
     }
 
     private static let system = AccentPalette(.controlAccentColor)
@@ -223,11 +259,16 @@ enum ParityTheme {
         return palettes
     }()
 
+    private static let designPalettes: [YardletAccentPreference: AccentPalette] = {
+        let presets = YardletAccentPreference.allCases
+        return Dictionary(uniqueKeysWithValues: presets.map { ($0, AccentPalette(design: ColorTheme(preset: $0))) })
+    }()
+
     private static func palette(for preference: YardletAccentPreference) -> AccentPalette {
         palettes[preference] ?? system
     }
 
-    static let signal = Color(nsColor: NSColor(name: "YardletSignal") { appearance in
+    private static let signalBefore = Color(nsColor: NSColor(name: "YardletSignal") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(calibratedRed: 0.82, green: 0.93, blue: 0.17, alpha: 1)
             : NSColor(calibratedRed: 0.42, green: 0.52, blue: 0.02, alpha: 1)
@@ -250,60 +291,93 @@ enum ParityTheme {
     static let innerRail = Color(InnerRailSurfaceStyle())
     static let userBubbleFill = Color(UserBubbleSurfaceStyle())
     static let accentSoftFill = Color(AccentSoftFillStyle())
-    static let separator = Color(nsColor: NSColor(name: "YardletSeparator") { appearance in
+    private static let separatorBefore = Color(nsColor: NSColor(name: "YardletSeparator") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor.white.withAlphaComponent(0.105)
             : NSColor.black.withAlphaComponent(0.095)
     })
-    static let strongSeparator = Color(nsColor: NSColor(name: "YardletStrongSeparator") { appearance in
+    private static let strongSeparatorBefore = Color(nsColor: NSColor(name: "YardletStrongSeparator") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor.white.withAlphaComponent(0.18)
             : NSColor.black.withAlphaComponent(0.16)
     })
-    static let statusSuccess = Color(nsColor: NSColor(name: "YardletStatusSuccess") { appearance in
+    private static let statusSuccessBefore = Color(nsColor: NSColor(name: "YardletStatusSuccess") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? .systemGreen
             : NSColor(srgbRed: 0x24 / 255, green: 0x8A / 255, blue: 0x3D / 255, alpha: 1)
     })
-    static let statusWarning = Color(nsColor: NSColor(name: "YardletStatusWarning") { appearance in
+    private static let statusWarningBefore = Color(nsColor: NSColor(name: "YardletStatusWarning") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? .systemOrange
             : NSColor(srgbRed: 0xC7 / 255, green: 0x5C / 255, blue: 0x00 / 255, alpha: 1)
     })
-    static let darkTopHighlight = Color.white.opacity(0.10)
+    static var darkTopHighlight: Color { NewDesign.isOn ? .clear : Color.white.opacity(0.10) }
     static let paneWash = Color(nsColor: NSColor(name: "YardletPaneWash") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor.white.withAlphaComponent(0.015)
             : NSColor.black.withAlphaComponent(0.018)
     })
-    static let warningText = Color(nsColor: NSColor(name: "YardletWarningText") { appearance in
+    private static let warningTextBefore = Color(nsColor: NSColor(name: "YardletWarningText") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor.systemOrange
             : NSColor(srgbRed: 0.651, green: 0.325, blue: 0, alpha: 1)
     })
-    static let subtleFill = Color.primary.opacity(0.035)
-    static let selectedFill = Color.primary.opacity(0.095)
-    static let hoverFill = Color.primary.opacity(0.062)
-    static let requestPanelFill = Color.primary.opacity(0.045)
-    static let primaryActionFill = Color(nsColor: NSColor(name: "YardletPrimaryActionFill") { appearance in
+    private static let subtleFillBefore = Color.primary.opacity(0.035)
+    private static let selectedFillBefore = Color.primary.opacity(0.095)
+    private static let hoverFillBefore = Color.primary.opacity(0.062)
+    private static let requestPanelFillBefore = Color.primary.opacity(0.045)
+    private static let primaryActionFillBefore = Color(nsColor: NSColor(name: "YardletPrimaryActionFill") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(calibratedWhite: 0.88, alpha: 1)
             : NSColor(calibratedWhite: 0.20, alpha: 1)
     })
-    static let primaryActionForeground = Color(nsColor: NSColor(name: "YardletPrimaryActionForeground") { appearance in
+    private static let primaryActionForegroundBefore = Color(nsColor: NSColor(name: "YardletPrimaryActionForeground") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(calibratedWhite: 0.12, alpha: 1)
             : .white
     })
+
+    static var signal: Color { skin(\.accent, before: signalBefore) }
+    static var separator: Color { skin(\.line, before: separatorBefore) }
+    static var strongSeparator: Color { skin(\.edge, before: strongSeparatorBefore) }
+    static var statusSuccess: Color { skin(\.ok, before: statusSuccessBefore) }
+    static var statusWarning: Color { skin(\.warn, before: statusWarningBefore) }
+    static var warningText: Color { skin(\.warn, before: warningTextBefore) }
+    static var subtleFill: Color { skin(\.subtle, before: subtleFillBefore) }
+    static var selectedFill: Color { skin(\.fill, before: selectedFillBefore) }
+    static var hoverFill: Color { skin(\.hover, before: hoverFillBefore) }
+    static var requestPanelFill: Color { skin(\.hover, before: requestPanelFillBefore) }
+    static var primaryActionFill: Color { NewDesign.isOn ? accentButtonFill : primaryActionFillBefore }
+    static var primaryActionForeground: Color { NewDesign.isOn ? onAccentButton : primaryActionForegroundBefore }
+
+    static var text: Color { skin(\.text, before: .primary) }
+    static var text2: Color { skin(\.text2, before: .secondary) }
+    static var card: Color { skin(\.card, before: elevated) }
+    static var raised: Color { skin(\.raised, before: elevated) }
+    static var lifted: Color { skin(\.lifted, before: elevated) }
+    static var well: Color { skin(\.well, before: subtleFill) }
+    static var fillHover: Color { skin(\.fillHover, before: selectedFill) }
+    static var statusBad: Color { skin(\.bad, before: .red) }
+    static var addFill: Color { skin(\.addFill, before: .green.opacity(0.1)) }
+    static var delFill: Color { skin(\.delFill, before: .red.opacity(0.1)) }
+    static var codeKeyword: Color { skin(\.keyword, before: Color(nsColor: .systemPurple)) }
+    static var codeName: Color { skin(\.name, before: Color(nsColor: .systemBlue)) }
+
+    private static func skin(_ role: KeyPath<DesignSkin, DesignColor> & Sendable, before: Color) -> Color {
+        NewDesign.isOn ? Color(SkinStyle(role: role)) : before
+    }
 }
 
 enum ParityMotion {
+    static func quick(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .easeOut(duration: 0.12) }
+    static func settle(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .snappy(duration: 0.22) }
+
     static func easeInOut(reduceMotion: Bool, duration: TimeInterval = 0.16) -> Animation? {
-        reduceMotion ? nil : .easeInOut(duration: duration)
+        NewDesign.isOn ? settle(reduceMotion: reduceMotion) : reduceMotion ? nil : .easeInOut(duration: duration)
     }
 
     static func easeOut(reduceMotion: Bool, duration: TimeInterval = 0.15) -> Animation? {
-        reduceMotion ? nil : .easeOut(duration: duration)
+        NewDesign.isOn ? quick(reduceMotion: reduceMotion) : reduceMotion ? nil : .easeOut(duration: duration)
     }
 }
 
@@ -444,7 +518,7 @@ struct ParityTabBackground: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ParityHeader.controlRadius, style: .continuous)
         if isSelected {
-            shape.fill(ParityTheme.elevated)
+            shape.fill(ParityTheme.lifted)
                 .overlay(shape.strokeBorder(ParityTheme.separator, lineWidth: 1))
         } else {
             shape.fill(isHovering ? ParityTheme.hoverFill : .clear)
@@ -663,7 +737,7 @@ extension View {
     }
 
     func parityCard(cornerRadius: CGFloat = ParityTheme.panelCornerRadius) -> some View {
-        background(ParityTheme.elevated, in: RoundedRectangle(cornerRadius: cornerRadius))
+        background(ParityTheme.card, in: RoundedRectangle(cornerRadius: cornerRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius)
                     .stroke(ParityTheme.separator)
@@ -810,6 +884,7 @@ private struct InnerRailSurfaceStyle: ShapeStyle, Hashable {
     private static let dark = ThemeSurface.resolvedFixed(NSColor(srgbRed: 0.078, green: 0.082, blue: 0.094, alpha: 1))
 
     func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+        if let skin = ThemeResolution.current(in: environment).skin { return skin.side.resolved }
         let mode = ThemeMode(environment.colorScheme)
         let base = mode == .dark ? Self.dark : Self.light
         guard let background = environment.yardletColorTheme[mode].background else { return base }
@@ -822,6 +897,7 @@ private struct UserBubbleSurfaceStyle: ShapeStyle, Hashable {
     private static let dark = ThemeSurface.resolvedFixed(NSColor(srgbRed: 0.137, green: 0.145, blue: 0.165, alpha: 1))
 
     func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+        if let skin = ThemeResolution.current(in: environment).skin { return skin.card.resolved }
         let mode = ThemeMode(environment.colorScheme)
         let base = mode == .dark ? Self.dark : Self.light
         guard let background = environment.yardletColorTheme[mode].background else { return base }
