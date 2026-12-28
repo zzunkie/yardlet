@@ -2895,7 +2895,7 @@ public actor RemoteServer {
         connections[id]?.seq += 1
         var event = event
         event.seq = connection.seq + 1
-        connection.channel.send(RemoteJSON.string(event))
+        connection.channel.send(RemotePictureMessage.text(event) ?? RemoteJSON.string(event))
     }
 
     private func close(_ id: UUID, _ code: RemoteCloseCode) {

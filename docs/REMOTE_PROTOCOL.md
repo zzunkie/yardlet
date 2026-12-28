@@ -1985,6 +1985,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   keeps drawing the same picture sends nothing. This pace is the connection's: watching again, the same tab or another, does not start a frame
   sooner. A page under a dialog or one of Chromium's windows, whose renderer ended, or a `file:` page outside the task's
   files (below) sends nothing until it can be pictured.
+  Yardlet writes `image` near the start, right after `event`, `frame` and `height` and without escaped slashes. Its own
+  client cuts the picture out there and reads only the rest as JSON (`RemotePictureMessage`); reading megabytes of base64
+  as JSON took more processor time than drawing the picture. A message written another way means the same.
 - `{"type": "tabFrameAck", "taskId": "4C1F…", "tabId": "9B21…", "frame": 3}`: the phone has the frame (send it once the
   picture is decoded); the next may come. Acknowledge every `tabFrame` the connection receives, also one of a tab or
   task no longer watched: frame numbers are the connection's, and an acknowledgement of another number changes nothing.
