@@ -148,7 +148,8 @@ final class TaskSidebar {
 #if DEBUG
             QASidebarHover.start { [weak self] in
                 guard let self else { return [] }
-                return Array(self.pinnedRows.values) + Array(self.local.rows.values)
+                let bodies = [self.local] + self.hostSections.values.map(\.body)
+                return Array(self.pinnedRows.values) + bodies.flatMap { Array($0.rows.values) }
             }
 #endif
         }

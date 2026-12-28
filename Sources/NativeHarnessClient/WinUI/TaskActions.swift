@@ -85,12 +85,12 @@ final class TaskActions {
     }
 
     func hoverContent(of id: UUID, status: SidebarTaskStatus?, facts: SidebarRowFacts) -> SidebarHoverCardContent? {
-        guard let model, let session = session(id) else { return nil }
+        guard let session = session(id) else { return nil }
         let place = source.placeNames()(session)
         return SidebarHoverCardContent(
             session: session, projectName: place.isEmpty ? nil : place, status: status,
             isScheduledRun: facts.isScheduledRun, cpuPercent: facts.cpuPercent, pullRequest: facts.pullRequest,
-            accountAssignment: model.accountAssignments.assignment(for: id))
+            accountAssignment: model?.accountAssignments.assignment(for: id), computer: source.computer)
     }
 
     var hoverCard: SidebarHoverCard?

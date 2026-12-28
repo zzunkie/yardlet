@@ -593,9 +593,15 @@ final class WindowsCloseToTray {
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
-        _ = ChangeWindowMessageFilterEx(window, Self.taskbarButtonCreated, Self.allowMessage, nil)
+        Self.hearOfTaskbar(window)
         sleepNews = RegisterSuspendResumeNotification(UnsafeMutableRawPointer(window), DWORD(DEVICE_NOTIFY_WINDOW_HANDLE))
         noteSeen()
+    }
+
+    static func isTaskbarButton(_ message: UINT) -> Bool { message != 0 && message == taskbarButtonCreated }
+
+    static func hearOfTaskbar(_ window: HWND) {
+        _ = ChangeWindowMessageFilterEx(window, taskbarButtonCreated, allowMessage, nil)
     }
 
     private func noteSeen() {
@@ -615,7 +621,7 @@ final class WindowsCloseToTray {
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
         if Self.all.first === self { handleForApp(message, wParam) }
-        if message == Self.taskbarButtonCreated, message != 0 { onTaskbarButton() }
+        if Self.isTaskbarButton(message) { onTaskbarButton() }
         switch message {
         case UINT(WM_QUERYENDSESSION):
             sessionEnding = true

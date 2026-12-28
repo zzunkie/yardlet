@@ -1248,10 +1248,10 @@ final class MainWindow {
         startNewTask()
     }
 
-    private func newTaskTitle(on host: DesktopHostID) -> NewTaskTitle? {
+    private func pickerPlace(on host: DesktopHostID) -> NewTaskHostPlace? {
         switch host {
-        case .local: newTask?.heroTitle
-        case let .remote(hostID): hostDetails[hostID]?.newTaskTitle
+        case .local: newTask?.heroTitle.computer
+        case let .remote(hostID): hostDetails[hostID]?.computerPlace
         }
     }
 
@@ -1271,7 +1271,7 @@ final class MainWindow {
             }
         }
         hostPicker.show(hosts, chosen: chosen)
-        hostPicker.place(under: newTaskTitle(on: chosen))
+        hostPicker.move(to: pickerPlace(on: chosen))
     }
 
     private func stopPicker() {
@@ -1343,7 +1343,11 @@ final class MainWindow {
                      panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame,
                      find: hostDetails[hostID]?.findDoor)
         if shown.selection == .newTask {
-            if pickerChosen != .remote(hostID) { followPicker(chosen: .remote(hostID)) }
+            if pickerChosen == .remote(hostID) {
+                hostPicker.move(to: pickerPlace(on: .remote(hostID)))
+            } else {
+                followPicker(chosen: .remote(hostID))
+            }
         } else {
             stopPicker()
         }
@@ -1390,6 +1394,7 @@ final class MainWindow {
         guard let hostModel = directory.openModels.first(where: { $0.id == hostID }) else { return nil }
         let actions = TaskActions(source: .remote(hostModel), log: log, host: { [weak self] in self?.root },
                                   windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+        actions.hoverCard = self.actions.hoverCard
         actions.manageAccounts = { [weak self] in self?.windows.openHost(hostID)?.showAccounts(of: $0) }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0))) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView(RemoteTaskRef(hostID: hostID, taskID: $0)) }

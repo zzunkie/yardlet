@@ -31,11 +31,13 @@ final class WindowsApplicationAttention: ApplicationAttention {
         let windows = windows().compactMap(Self.ownWindow)
         guard !windows.isEmpty else { return }
         let shown = windows.map { badge.show(badgeLabel, on: $0) }.allSatisfy(\.self)
-        QAEventLog.shared.write("taskbar badge: \(badgeLabel ?? "none")\(shown ? "" : " (not taken)")")
+        let count = windows.count > 1 ? " on \(windows.count) windows" : ""
+        QAEventLog.shared.write("taskbar badge: \(badgeLabel ?? "none")\(count)\(shown ? "" : " (not taken)")")
     }
 
     func requestAttention() {
-        guard let window = front().flatMap(Self.ownWindow) else { return }
+        let candidates = ([front()].compactMap(\.self) + windows()).compactMap(Self.ownWindow)
+        guard let window = candidates.first(where: { IsWindowVisible($0) }) else { return }
         var flash = FLASHWINFO()
         flash.cbSize = UINT(MemoryLayout<FLASHWINFO>.size)
         flash.hwnd = window

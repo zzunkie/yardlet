@@ -16,6 +16,9 @@ final class WindowsHeldTitleBar {
     private var loops = 0
     private var began: ULONGLONG = 0
     var isHeld: Bool { loops > 0 }
+    var onTaskbarChange: (@MainActor () -> Void)? {
+        didSet { if onTaskbarChange != nil { WindowsCloseToTray.hearOfTaskbar(window) } }
+    }
 
     @discardableResult
     static func follow(_ window: UInt64) -> WindowsHeldTitleBar? {
@@ -48,9 +51,14 @@ final class WindowsHeldTitleBar {
             KillTimer(window, Self.timer)
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             Self.all[UInt(bitPattern: window)] = nil
-        default: break
+        default: tellOfTaskbar(message)
         }
         return false
+    }
+
+    private func tellOfTaskbar(_ message: UINT) {
+        guard let onTaskbarChange, message == UINT(WM_DPICHANGED) || WindowsCloseToTray.isTaskbarButton(message) else { return }
+        Task { @MainActor in onTaskbarChange() }
     }
 
     fileprivate func after(_ message: UINT, _ wParam: WPARAM) {

@@ -17,9 +17,14 @@ struct RemoteSidebarMirror: Equatable {
         groups.first { $0.workspaceURL == session.workspaceURL }?.displayName ?? L10n.string("Chats")
     }
 
+    private static let rootName = "yardlet-remote"
+    private static var root: URL { URL(filePath: "/" + rootName, directoryHint: .isDirectory) }
+
+    static func isStandIn(_ folder: URL) -> Bool { folder.pathComponents.prefix(3).contains(rootName) }
+
     static func needsAttention(_ task: RemoteTask) -> Bool {
         let id = sessionID(for: task.id)
-        let folder = URL(filePath: "/yardlet-remote", directoryHint: .isDirectory)
+        let folder = root
         return TaskAttentionProjection.needsAttention(
             session(task, id: id, folder: folder, project: nil),
             detail: detail(task)
@@ -48,7 +53,7 @@ struct RemoteSidebarMirror: Equatable {
     init() {}
 
     init(hostID: String, projects remoteProjects: [RemoteProject], tasks: [RemoteTask]) {
-        let root = URL(filePath: "/yardlet-remote", directoryHint: .isDirectory).appending(path: hostID, directoryHint: .isDirectory)
+        let root = Self.root.appending(path: hostID, directoryHint: .isDirectory)
         var folders: [String: URL] = [:]
         var projectsByID: [String: Project] = [:]
         for (index, remote) in remoteProjects.enumerated() where remote.kind != .chats {

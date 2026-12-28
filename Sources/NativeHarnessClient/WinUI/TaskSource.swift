@@ -17,6 +17,10 @@ enum TaskSource {
         var isRestoring: Bool
     }
 
+    var computer: String? {
+        if case let .remote(model) = self { model.name } else { nil }
+    }
+
     var showsAccountSettings: Bool {
         switch self {
         case .local: true

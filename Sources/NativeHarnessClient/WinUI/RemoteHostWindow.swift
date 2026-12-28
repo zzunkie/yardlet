@@ -33,6 +33,7 @@ final class RemoteHostWindow {
                                                  keepsPosition: false)
     private var loggedTaskCount: Int?
     var onClose: (() -> Void)?
+    var onTaskbarChange: @MainActor () -> Void = {}
     var onRemove: (() -> Void)?
     var onOpenLocalSettings: (() -> Void)?
     var onConnectAnother: (() -> Void)?
@@ -142,7 +143,7 @@ final class RemoteHostWindow {
             self?.sidebar?.setPaused(!isSeen)
             self?.header?.isPaused = !isSeen
         }
-        WindowsHeldTitleBar.follow(handle)
+        WindowsHeldTitleBar.follow(handle)?.onTaskbarChange = { [weak self] in self?.onTaskbarChange() }
         QABackground.open(window)
         placement.finishOpening()
 
@@ -360,6 +361,7 @@ final class RemoteHostWindow {
     }
 
     private func showNewTask(in folder: URL) {
+        guard model.newTask != nil else { return }
         detail?.showNewTask(projectID: model.sidebar.projectIDs[folder.standardizedFileURL])
     }
 

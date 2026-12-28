@@ -30,7 +30,7 @@ enum NewTaskTitleForm: Equatable, Sendable {
 @MainActor
 final class NewTaskTitle {
     let view = StackPanel()
-    let computer = Border()
+    let computer = NewTaskHostPlace()
     private let title = Grid()
     private let destination = Grid()
     private let parent = Border()
@@ -46,8 +46,7 @@ final class NewTaskTitle {
                                      SidebarStyle.auto, SidebarStyle.star])
         MailParts.rows(title, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
         view.children.append(title)
-        computer.horizontalAlignment = .center
-        view.children.append(computer)
+        view.children.append(computer.view)
         parent.horizontalAlignment = .center
         parent.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         parent.padding = Thickness(left: 10, top: 2, right: 4, bottom: 2)

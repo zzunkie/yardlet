@@ -122,8 +122,8 @@ final class SidebarHoverCard {
         lines.children.append(line(icon(ComposerParts.Glyph.folder), place(content)))
         if let worktree = content.worktree {
             lines.children.append(line(icon(ConversationStyle.Glyph.branch), stack([
-                words(L10n.format("Worktree %@", worktree)), words(content.folder, tone: WindowsTheme.secondaryText)
-            ])))
+                words(L10n.format("Worktree %@", worktree))
+            ] + (content.folder.map { [words($0, tone: WindowsTheme.secondaryText)] } ?? []))))
         }
         let harness = HarnessIcon.element(for: content.harness, size: 12) ?? icon(ConversationStyle.Glyph.message)
         lines.children.append(line(harness, account(content)))
@@ -142,13 +142,13 @@ final class SidebarHoverCard {
 
     private func place(_ content: SidebarHoverCardContent) -> FrameworkElement {
         let name = words(content.projectName ?? L10n.string("Chats"))
-        guard content.worktree == nil else { return name }
+        guard content.worktree == nil, let shown = content.folder else { return name }
         let row = Grid()
         row.columnSpacing = 6
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         name.maxWidth = Double(SidebarHoverCardMetrics.width) * 0.6
         row.children.append(name)
-        let folder = words(content.folder, tone: WindowsTheme.secondaryText)
+        let folder = words(shown, tone: WindowsTheme.secondaryText)
         try? Grid.setColumn(folder, 1)
         row.children.append(folder)
         return row

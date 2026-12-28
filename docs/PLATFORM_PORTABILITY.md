@@ -697,8 +697,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   which it is, with a button that opens Windows' page, and holds the Mac's choices: when a finished turn notifies,
   approvals, questions, and the sound. The sounds are Windows' own (`ms-winsoundevent:Notification.IM` and the like), so
   they follow the person's Windows sound scheme. A new approval while
-  Yardlet is behind flashes the main window's taskbar button until it comes forward, as the Mac bounces its Dock icon.
-  The count of tasks that need the person, which the Mac's Dock badge shows, is an overlay icon on every main window's button
+  Yardlet is behind flashes the main window's taskbar button until it comes forward, as the Mac bounces its Dock icon;
+  with that window in the notification area, another window's.
+  The count of tasks that need the person, which the Mac's Dock badge shows, is an overlay icon on the button of every main
+  window and every host's window
   (`ITaskbarList3::SetOverlayIcon`, `Platform/Windows/WindowsTaskbarBadge.swift`): the number in white on a red disc,
   with the count as its spoken description. Windows' Settings › Personalization › Taskbar decides whether it shows.
   An app without a package registers at launch (`AppNotificationManager.Register()`), which writes its entry under
@@ -882,6 +884,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   network with Windows' own DNS-SD (`Platform/Windows/WindowsHostDiscovery.swift`), and reached there, at the direct
   addresses it named, over Tailscale too, and through its relay. A host's
   sidebar is drawn again only when what it shows changes, not as a task's marks and times change while it streams.
+  In the main window's sidebar its rows have the same card on hover as this computer's, with the host's name where a
+  folder would stand, and its pull request stays in the rail while the host is away. New Task on a host that takes no
+  tasks says so, or that it is still connecting, under the choice of computers.
   Settings… there, Ctrl+comma, the command palette and Host settings… in the main window's sidebar show the host's own
   settings in place of its tasks (`WinUI/RemoteHostSettingsPane.swift`, docs/REMOTE_PROTOCOL.md §15.36): General,
   Browser, Yardlet Instructions, CLI Updates and Usage, with the settings page's own rows over the host's values

@@ -113,7 +113,7 @@ final class YardletApp: XamlApplication {
             directory.startAutoConnect()
             directory.followNetwork(RemoteHostPlatform.current.watchNetwork)
             attention.front = { [weak windows] in windows?.front?.windowHandle }
-            attention.windows = { [weak windows] in windows?.all.map(\.windowHandle) ?? [] }
+            attention.windows = { [weak windows] in windows?.windowHandles ?? [] }
             attention.onBringForward = { [weak windows] in windows?.front?.cameForward() }
             WindowsHelloQuestion.mainWindow = { [weak windows] in windows?.front?.windowHandle }
             let quit = AppQuit(model: model, updater: updater, owner: { [weak windows] in windows?.front?.dialogOwner })
@@ -185,6 +185,7 @@ final class YardletApp: XamlApplication {
             }
             for window in windows.all { windows.onOpen(window) }
             windows.onChange = { [weak attention] in attention?.windowsChanged() }
+            windows.onHostTaskbar = { [weak attention] in attention?.taskbarButtonCreated() }
             attention.windowsChanged()
             return (windows, updater, tray, links, activeCounter, workActivity, quit)
         }

@@ -32,8 +32,9 @@ final class RemoteHostDetail {
     var findDoor: ConversationFindDoor { pane.findDoor }
     private let terminal: TaskTerminalPanel
     private let newTask: RemoteNewTaskPane
-    var newTaskTitle: NewTaskTitle { newTask.heroTitle }
+    var computerPlace: NewTaskHostPlace { model.newTask == nil ? placeholderComputer : newTask.heroTitle.computer }
     private let placeholder = StackPanel()
+    private let placeholderComputer = NewTaskHostPlace()
     private let placeholderText = TextBlock()
     private let placeholderRefusal = TextBlock()
     private var placeholderNewTask = Button()
@@ -411,7 +412,6 @@ final class RemoteHostDetail {
     }
 
     func showNewTask(projectID: String?) {
-        guard model.newTask != nil else { return }
         if showing == .newTask, selection == .newTask {
             newTask.hide()
             newTask.show(projectID: projectID)
@@ -427,8 +427,8 @@ final class RemoteHostDetail {
         let (taskID, isNewTask, isPaired, waiting, startsTasks, problem, shown, isAllowed, terminals) = withObservationTracking {
             let place = over.flatMap { $0.selection == selection && offers($0.place) ? $0.place : nil }
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
-            return (taskID, selection == .newTask, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
-                    model.hasSnapshot && model.newTask != nil, model.commandError,
+            return (taskID, selection == .newTask && model.newTask != nil, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
+                    model.hasSnapshot && model.newTask != nil && selection != .newTask, model.commandError,
                     Shown(selection: selection, session: place == nil ? shownSession : nil, hostName: model.name,
                           connection: DesktopHostConnectionState(model.connection), place: place),
                     !model.needsMailCalendarPermission, model.offersTerminals)
@@ -487,6 +487,7 @@ final class RemoteHostDetail {
                 body.child = placeholder
             }
             placeholderText.text = waiting
+            placeholderComputer.view.visibility = selection == .newTask ? .visible : .collapsed
             placeholderNewTask.visibility = startsTasks ? .visible : .collapsed
             placeholderRefusal.text = problem ?? ""
             placeholderRefusal.visibility = (problem ?? "").isEmpty ? .collapsed : .visible
@@ -495,6 +496,7 @@ final class RemoteHostDetail {
 
     private var waitingLine: String {
         guard model.hasSnapshot else { return L10n.format("Connecting to %@…", model.name) }
+        if selection == .newTask { return L10n.string("Can't start tasks from this computer") }
         guard let selectedTaskID else { return L10n.format("Choose a task on %@, or start a new one.", model.name) }
         return model.isConnected && model.task(selectedTaskID) == nil
             ? L10n.format("This task is no longer on %@.", model.name) : L10n.format("Connecting to %@…", model.name)
@@ -622,6 +624,7 @@ final class RemoteHostDetail {
         placeholderText.fontSize = ConversationStyle.calloutSize
         placeholderText.foreground = WindowsTheme.secondaryText.brush
         placeholderText.textAlignment = .center
+        placeholder.children.append(placeholderComputer.view)
         placeholder.children.append(placeholderText)
         placeholderNewTask = ConversationStyle.grayButton(L10n.string("New task")) { [weak self] in
             self?.go(to: .newTask)

@@ -25,7 +25,7 @@ struct SidebarHoverCardContent: Equatable {
     let title: String
     let harness: HarnessKind
     let projectName: String?
-    let folder: String
+    let folder: String?
     let worktree: String?
     let status: Status?
     let isScheduledRun: Bool
@@ -35,12 +35,14 @@ struct SidebarHoverCardContent: Equatable {
     let accountReason: String?
 
     init(session: SessionRecord, projectName: String?, status: SidebarTaskStatus?, isScheduledRun: Bool,
-         cpuPercent: Int?, pullRequest: TaskPullRequestRowMark?, accountAssignment: AccountAssignment? = nil) {
+         cpuPercent: Int?, pullRequest: TaskPullRequestRowMark?, accountAssignment: AccountAssignment? = nil,
+         computer: String? = nil) {
         taskID = session.id
         title = session.title
         harness = session.harness
         self.projectName = projectName
-        folder = ProjectSidebarPresentation.abbreviatedPath(for: session.workspaceURL)
+        folder = RemoteSidebarMirror.isStandIn(session.workspaceURL)
+            ? computer : ProjectSidebarPresentation.abbreviatedPath(for: session.workspaceURL)
         worktree = SidebarWorktreeProjection.detail(for: session)
         self.status = status.map(Status.init)
         self.isScheduledRun = isScheduledRun

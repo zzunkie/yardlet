@@ -33,6 +33,8 @@ final class MainWindows {
     var onRestored: @MainActor () -> Void = {}
     var onOpen: @MainActor (MainWindow) -> Void = { _ in }
     var onChange: @MainActor () -> Void = {}
+    var onHostTaskbar: @MainActor () -> Void = {}
+    var windowHandles: [UInt64] { all.map(\.windowHandle) + hostWindows.values.map(\.windowHandle) }
     var onOfferUpdate: @MainActor () -> Void = {}
     var onRestart: @MainActor () -> Void = {}
 
@@ -311,6 +313,7 @@ extension MainWindows {
         guard let hostModel = directory.model(for: hostID) else { return nil }
         let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log)
         hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
+        hostWindow.onTaskbarChange = { [weak self] in self?.onHostTaskbar() }
         hostWindow.onOpenLocalSettings = { [weak self] in self?.showSettings() }
         hostWindow.onConnectAnother = { [weak self] in self?.showSettings(connecting: true) }
         hostWindow.onRemove = { [weak self] in

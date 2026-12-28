@@ -3,12 +3,19 @@ import UWP
 import WinUI
 
 @MainActor
+final class NewTaskHostPlace {
+    let view = Border()
+
+    init() { view.horizontalAlignment = .center }
+}
+
+@MainActor
 final class NewTaskHostPicker {
     let view = Button()
     var onPick: (DesktopHostID) -> Void = { _ in }
     private let mark = ComposerParts.glyph("", size: 12)
     private let words = ComposerParts.label("", weight: 400)
-    private var title: NewTaskTitle?
+    private var place: NewTaskHostPlace?
     private var drawn: [MultiHostSidebarProjection.HostChoice] = []
     private var chosen: DesktopHostID?
 
@@ -30,11 +37,11 @@ final class NewTaskHostPicker {
         try? AutomationProperties.setName(view, L10n.string("Computer"))
     }
 
-    func place(under title: NewTaskTitle?) {
-        guard title !== self.title else { return }
-        self.title?.computer.child = nil
-        title?.computer.child = view
-        self.title = title
+    func move(to next: NewTaskHostPlace?) {
+        guard next !== place else { return }
+        place?.view.child = nil
+        next?.view.child = view
+        place = next
     }
 
     func show(_ hosts: [MultiHostSidebarProjection.HostChoice], chosen: DesktopHostID) {

@@ -80,6 +80,7 @@ final class RemoteHostRail {
         actions.openTask = doors.openTask
         actions.openHostBrowser = { model.showRailBrowser(taskID) }
         if model.offersSubtasks { actions.openDetail = doors.openDetail }
+        actions.pullRequest = pullRequestActions(taskID)
         guard reading.isAttached else { return actions }
         actions.stopAgent = { model.stopRailAgent($0, in: taskID) }
         actions.stopTask = { model.performRailAction(taskID, action: "stopBackground", targetID: $0.id) }
@@ -92,7 +93,6 @@ final class RemoteHostRail {
                 if hasTerminals { model.performRailAction(taskID, action: "stopAllTerminals", confirmed: true) }
             }
         }
-        actions.pullRequest = pullRequestActions(taskID)
         let source = TaskSource.remote(model)
         if source.managesTasks, TaskAccountSwitch.supports(reading.session.harness) {
             actions.chooseAccount = { [weak self, session = reading.session] in

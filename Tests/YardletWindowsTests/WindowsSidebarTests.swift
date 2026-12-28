@@ -188,6 +188,24 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertTrue(shown().contains(.session(ids[7])))
     }
 
+    func testTheCardOfAnotherComputersTaskNamesTheComputerInPlaceOfAFolder() throws {
+        let task = RemoteTask(id: UUID().uuidString, title: "Fix login", harness: "codex", harnessName: "Codex", projectId: "app",
+                              attention: .idle, unread: false, pinned: false, lastActivityAt: 1_800_000_000_000)
+        let mirror = RemoteSidebarMirror(hostID: "studio", projects: [RemoteProject(id: "app", name: "App", kind: .project)],
+                                         tasks: [task])
+        func card(_ session: SessionRecord, computer: String?) -> SidebarHoverCardContent {
+            SidebarHoverCardContent(session: session, projectName: "App", status: nil, isScheduledRun: false, cpuPercent: nil,
+                                    pullRequest: nil, computer: computer)
+        }
+        let session = try XCTUnwrap(mirror.sessions.first)
+        XCTAssertEqual(card(session, computer: "Studio").folder, "Studio")
+        XCTAssertNil(card(session, computer: nil).folder)
+        let own = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work/app", directoryHint: .isDirectory),
+                                runtimeExecutableURL: URL(filePath: "C:/codex.exe"), title: "Own")
+        XCTAssertEqual(card(own, computer: "Studio").folder,
+                       ProjectSidebarPresentation.abbreviatedPath(for: own.workspaceURL))
+    }
+
     func testASearchKeepsTheProjectsOfOtherComputersWithTheirHits() {
         func task(_ id: String, _ title: String, project: String? = nil) -> RemoteTask {
             RemoteTask(id: id, title: title, harness: "codex", harnessName: "Codex", projectId: project, attention: .idle,

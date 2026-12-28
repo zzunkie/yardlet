@@ -62,8 +62,8 @@ struct SidebarHoverCardView: View {
                     Text(content.projectName ?? L10n.string("Chats"))
                         .lineLimit(1)
                         .layoutPriority(1)
-                    if content.worktree == nil {
-                        Text(content.folder)
+                    if content.worktree == nil, let folder = content.folder {
+                        Text(folder)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -75,10 +75,12 @@ struct SidebarHoverCardView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(L10n.format("Worktree %@", worktree))
                             .lineLimit(1)
-                        Text(content.folder)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                        if let folder = content.folder {
+                            Text(folder)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
                 }
             }
