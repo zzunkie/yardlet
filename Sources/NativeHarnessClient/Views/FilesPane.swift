@@ -204,7 +204,7 @@ struct FilesPane: View {
         return VStack(spacing: 0) {
             if !allowsPreview(document), !document.isPartial, state.fileView == .preview {
                 Text(L10n.string("File is too large to preview"))
-                    .font(.caption).foregroundStyle(.secondary).padding(8)
+                    .font(.caption).foregroundStyle(.secondaryText).padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(ParityTheme.subtleFill)
             }
@@ -255,7 +255,7 @@ struct FilesPane: View {
                             Button(L10n.string("View source")) { selectFileView(.source) }
                                 .buttonStyle(.borderless)
                         }
-                        .font(.caption).foregroundStyle(.secondary).padding(8)
+                        .font(.caption).foregroundStyle(.secondaryText).padding(8)
                         .background(ParityTheme.subtleFill)
                         Divider()
                     }
@@ -299,7 +299,7 @@ struct FilesPane: View {
     private var filePicker: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
                 TextField(L10n.string("Find files"), text: $state.preferences.query)
                     .textFieldStyle(.plain).focused($isSearchFocused)
                     .onSubmit { if let path = state.matches.first { open(path) } }
@@ -318,11 +318,11 @@ struct FilesPane: View {
                         ForEach(state.matches, id: \.self) { path in
                             Button { open(path) } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: "doc.text").foregroundStyle(.secondary)
+                                    Image(systemName: "doc.text").foregroundStyle(.secondaryText)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(URL(filePath: path).lastPathComponent).foregroundStyle(.primary)
                                         if let folder = Self.folder(of: path) {
-                                            Text(folder).font(.caption).foregroundStyle(.secondary)
+                                            Text(folder).font(.caption).foregroundStyle(.secondaryText)
                                         }
                                     }.lineLimit(1).truncationMode(.middle)
                                     Spacer(minLength: 0)
@@ -339,7 +339,7 @@ struct FilesPane: View {
             }
             if state.index.isLimited {
                 Text(L10n.string("File list is limited"))
-                    .font(.caption).foregroundStyle(.secondary).padding(8)
+                    .font(.caption).foregroundStyle(.secondaryText).padding(8)
             }
         }
         .taskFocus(.files, isFocused: $isSearchFocused)
@@ -406,7 +406,7 @@ private struct FileNotice: View {
                 if isLocal && (document.isPartial || isOutside || document.isLossy) { FileElsewhereButtons(url: url) }
             }
             .buttonStyle(.borderless)
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(.secondaryText)
             .padding(.horizontal, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(ParityTheme.subtleFill)

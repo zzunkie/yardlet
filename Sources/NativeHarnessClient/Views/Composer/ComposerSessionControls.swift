@@ -173,7 +173,7 @@ struct ComposerPermissionControl: View {
                 title: slot.title,
                 systemName: "checkmark.shield",
                 showsChevron: true,
-                tint: slot.isElevated ? .orange : .secondary,
+                tint: slot.isElevated ? .orange : ParityTheme.text2,
                 isActive: isPresented
             )
         }
@@ -264,7 +264,7 @@ struct ComposerPermissionMenu: View {
                 if let description = selector.description, !description.isEmpty {
                     Text(description)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
@@ -283,12 +283,12 @@ struct ComposerPermissionMenu: View {
                 Label {
                     Text(explanation.text)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: explanation.icon)
                         .font(.system(size: 11 * interfaceScale, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)

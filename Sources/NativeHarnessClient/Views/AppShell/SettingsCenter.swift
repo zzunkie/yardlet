@@ -224,7 +224,7 @@ struct SettingsCenterView: View {
                                     if let remoteHost, let hostSettings = remoteHost.hostSettings, !hostSettings.writable {
                                         Text(RemoteHostSettingsProjection.permissionNote(hostName: remoteHost.name))
                                             .font(SettingsMetrics.detailFont)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(.secondaryText)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                     if let error = remoteHost?.commandError {
@@ -355,7 +355,7 @@ struct SettingsCenterView: View {
                     if !members.isEmpty {
                         Text(group.title)
                             .font(.parity(.caption, weight: .semibold, scale: 1))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .padding(.horizontal, SettingsMetrics.listRowInset)
                             .padding(.top, ParitySpace.s12)
                             .padding(.bottom, ParitySpace.s4)
@@ -387,7 +387,7 @@ struct SettingsCenterView: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             TextField(L10n.string("Search"), text: $searchText)
                 .textFieldStyle(.plain)
@@ -411,7 +411,7 @@ struct SettingsCenterView: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 12))
                 }
                 .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .parityPointer()
                 .accessibilityLabel(L10n.string("Clear search"))
             }
@@ -443,7 +443,7 @@ struct SettingsCenterView: View {
                     if results.isEmpty {
                         Text(L10n.string("No matching settings"))
                             .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .padding(.horizontal, SettingsMetrics.listRowInset)
                             .padding(.top, ParitySpace.s8)
                     }
@@ -882,7 +882,7 @@ struct SettingsCenterView: View {
                             Text(level.title).font(SettingsMetrics.titleFont)
                             Text(level.detail)
                                 .font(SettingsMetrics.detailFont)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.bottom, ParitySpace.s8)
@@ -960,7 +960,7 @@ struct SettingsCenterView: View {
                 if !notifications.statusLabel.isEmpty {
                     Text(notifications.statusLabel)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1052,7 +1052,7 @@ private struct SettingsSectionRow: View {
             HStack(spacing: ParitySpace.s8) {
                 Image(systemName: item.systemName)
                     .font(.parity(.control, scale: 1))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : .secondaryText)
                     .frame(width: 18)
                 Text(item.title)
                     .font(.parity(.control, weight: isSelected ? .medium : .regular, scale: 1))
@@ -1086,7 +1086,7 @@ private struct SettingsSearchResultRow: View {
             HStack(alignment: .top, spacing: ParitySpace.s8) {
                 Image(systemName: item.section.systemName)
                     .font(.parity(.control, scale: 1))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : .secondaryText)
                     .frame(width: 18)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
@@ -1098,7 +1098,7 @@ private struct SettingsSearchResultRow: View {
                     if item.kind != .section {
                         Text(item.section.title)
                             .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                     }
                 }
@@ -1133,7 +1133,7 @@ private struct SettingsAccountSectionRow: View {
             HStack(spacing: ParitySpace.s8) {
                 Image(systemName: "person.crop.circle.fill")
                     .font(.system(size: 26, weight: .regular))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(SettingsSection.yardletAccount.title)
@@ -1142,7 +1142,7 @@ private struct SettingsAccountSectionRow: View {
                         .lineLimit(1)
                     Text(summary)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -1235,7 +1235,7 @@ struct SettingsRowWords: View {
             ForEach(Array(([detail].compactMap { $0 } + notes).enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

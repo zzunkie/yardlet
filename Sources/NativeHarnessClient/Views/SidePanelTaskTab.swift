@@ -39,17 +39,17 @@ struct SidePanelTaskTab: View {
             }
             HStack(spacing: 6) {
                 HarnessIdentityLabel(harness: session.harness, size: 14)
-                Text(verbatim: "·").foregroundStyle(.tertiary)
+                Text(verbatim: "·").foregroundStyle(.tertiaryText)
                 Text(projectName).lineLimit(1).truncationMode(.middle)
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.vertical, 6)
             if let showOtherPane {
                 VStack(spacing: 10) {
                     Text(L10n.string("Showing in another pane"))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Button(L10n.string("Go to Pane"), action: showOtherPane)
                         .controlSize(.small)
                 }

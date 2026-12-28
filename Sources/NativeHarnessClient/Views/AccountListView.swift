@@ -45,7 +45,7 @@ struct AccountList: View {
             header(choices: choices)
             if mode == .manage { harnessFilterBar }
             if let remoteNote {
-                Text(remoteNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(remoteNote).font(.caption).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             if let error = store.errorMessage {
                 Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -54,7 +54,7 @@ struct AccountList: View {
             }
             if let empty = AccountListProjection.emptyText(mode, choices: choices, search: search,
                                                            findsAddable: onAddFound != nil && !found.isEmpty) {
-                Text(empty).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(empty).font(.callout).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             list(choices: choices)
             footer
@@ -77,7 +77,7 @@ struct AccountList: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.string(mode == .switchTask(session) ? "Choose account" : "Continue with another account"))
                         .font(.headline)
-                    Text(session.title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Text(session.title).font(.callout).foregroundStyle(.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: 8)
             case .manage:
@@ -117,7 +117,7 @@ struct AccountList: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(YardletSetting.newTaskAccountAutomatically.title).font(SettingsMetrics.titleFont)
                     Text(YardletSetting.newTaskAccountAutomatically.detail ?? "")
-                        .font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                        .font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -266,12 +266,12 @@ struct AutomaticAccountRow: View {
         Button(action: onSelect) {
             HStack(spacing: 10) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? ParityTheme.accent : Color.secondary.opacity(0.5))
+                    .foregroundStyle(selected ? ParityTheme.accent : ParityTheme.text2.opacity(0.5))
                     .font(.system(size: 15))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.string("Automatic")).font(.parity(.control, weight: .medium, scale: 1))
                     Text(L10n.string("Each new task starts on the account with the most room left in its limits"))
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -476,31 +476,31 @@ struct AccountRow: View {
         return Button(action: onSelect) {
             HStack(spacing: 10) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? ParityTheme.accent : Color.secondary.opacity(canChoose ? 0.5 : 0.25))
+                    .foregroundStyle(selected ? ParityTheme.accent : ParityTheme.text2.opacity(canChoose ? 0.5 : 0.25))
                     .font(.system(size: 15))
                 if showsHarness, let descriptor = HarnessCatalog.descriptor(for: choice.harness) {
                     HarnessLogoView(descriptor: descriptor, size: 24)
                 }
                 VStack(alignment: .leading, spacing: isManaged ? 2 : 3) {
                     AccountTitleLine(title: title, organization: organization, weight: .medium)
-                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(isManaged ? 2 : 1)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondaryText).lineLimit(isManaged ? 2 : 1)
                         .accountDetailLine()
                     if choice.duplicateOf != nil {
-                        Text(AccountChoice.duplicateGuidance).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(AccountChoice.duplicateGuidance).font(.system(size: 11)).foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true).accountDetailLine()
                     } else if let warning {
-                        Text(warning).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text(warning).font(.system(size: 10.5)).foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true).accountDetailLine()
                     }
                     if let freshness { AccountFreshnessLine(freshness: freshness).accountDetailLine() }
                     if isExcludedFromAutomaticAssignment {
                         Text(L10n.string("Excluded from automatic assignment"))
-                            .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.system(size: 10.5)).foregroundStyle(.secondaryText).lineLimit(1)
                             .accountDetailLine()
                     }
                     if let taskMoveLine {
                         Text(taskMoveLine).font(.system(size: 10.5))
-                            .foregroundStyle(taskMove?.failure == nil ? Color.secondary : Color.orange)
+                            .foregroundStyle(taskMove?.failure == nil ? ParityTheme.text2 : Color.orange)
                             .fixedSize(horizontal: false, vertical: true)
                             .accountDetailLine()
                     }
@@ -531,7 +531,7 @@ struct AccountRow: View {
 
     @ViewBuilder private var trailingStatus: some View {
         if choice.duplicateOf != nil {
-            Text(choice.status).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(choice.status).font(.system(size: 11)).foregroundStyle(.secondaryText)
         } else if let usage, !usage.usageBlocks.isEmpty {
             VStack(alignment: .trailing, spacing: ParitySpace.s8) {
                 ForEach(usage.usageBlocks) { block in
@@ -543,7 +543,7 @@ struct AccountRow: View {
         } else {
             let status = usage == nil ? choice.status : (usage?.usageUnavailableText ?? choice.usageUnavailableText)
             Text(status == title ? "" : status)
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.system(size: 11)).foregroundStyle(.secondaryText)
                 .multilineTextAlignment(isManaged ? .trailing : .leading)
                 .frame(width: isManaged ? nil : 190, alignment: .trailing)
                 .help(choice.snapshot?.detail ?? choice.status)
@@ -561,7 +561,7 @@ private struct AccountGroupHeader: View {
         AccountRowColumns(alignsTop: !isManaged, spacing: isManaged ? 8 : 12) {
             VStack(alignment: .leading, spacing: isManaged ? 2 : 3) {
                 AccountTitleLine(title: group.identity.displayLabel, organization: organization, weight: .semibold)
-                Text(AccountListProjection.groupLine(group)).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(AccountListProjection.groupLine(group)).font(.system(size: 11)).foregroundStyle(.secondaryText)
                     .lineLimit(isManaged ? 2 : 1)
                     .accountDetailLine()
                 AccountFreshnessLine(freshness: freshness).accountDetailLine()
@@ -570,7 +570,7 @@ private struct AccountGroupHeader: View {
                 .accessibilityLabel(group.identity.displayLabel + (organization.map { ", " + $0 } ?? "") + ", "
                     + AccountListProjection.groupLine(group))
             if group.usageBlocks.isEmpty {
-                Text(group.usageUnavailableText).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(group.usageUnavailableText).font(.system(size: 11)).foregroundStyle(.secondaryText)
                     .multilineTextAlignment(isManaged ? .trailing : .leading)
                     .frame(width: isManaged ? nil : 190, alignment: .trailing)
             } else {
@@ -643,7 +643,7 @@ struct AccountTitleLine: View {
         TitleAndOrganization {
             Text(title).lineLimit(1).truncationMode(organization == nil ? .tail : .middle)
             if let organization {
-                Text("(\(organization))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                Text("(\(organization))").foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.tail)
             }
         }
         .font(.parity(.control, weight: weight, scale: 1))
@@ -701,11 +701,11 @@ struct DiscoveredAccountsSection: View {
                         AccountTitleLine(title: home.email ?? home.title,
                                          organization: home.email == nil ? nil
                                              : AccountIdentityProjection.organizationTitle(home.organization, of: home.email))
-                        Text(home.subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(home.subtitle).font(.system(size: 11)).foregroundStyle(.secondaryText)
                             .lineLimit(1).truncationMode(.middle)
                         if home.keepsOwnHistory {
                             Text(L10n.string("Keeps its own conversation history"))
-                                .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.system(size: 10.5)).foregroundStyle(.secondaryText).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -732,7 +732,7 @@ struct AccountFreshnessLine: View {
                 }
                 .font(.system(size: 10.5))
                 .foregroundStyle(freshness.status == .checkFailed && !freshness.isChecking
-                    ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                    ? AnyShapeStyle(Color.orange) : AnyShapeStyle.secondaryText)
             }
         }
     }
@@ -748,7 +748,7 @@ struct AccountUsageBlockView: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
             if let harnessTitle = block.title {
-                Text(harnessTitle).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                Text(harnessTitle).font(.system(size: 10.5)).foregroundStyle(.secondaryText).lineLimit(1)
             }
             Button { showsAllLimits = true } label: {
                 Group {
@@ -763,7 +763,7 @@ struct AccountUsageBlockView: View {
                                 if block.metrics.count > shown.count {
                                     Text("+\(block.metrics.count - shown.count)").monospacedDigit()
                                 }
-                            }.font(.caption2).foregroundStyle(.secondary).fixedSize()
+                            }.font(.caption2).foregroundStyle(.secondaryText).fixedSize()
                         }
                         .fixedSize(horizontal: false, vertical: true)
                     }
@@ -788,15 +788,15 @@ struct AccountUsageBlockView: View {
         let line = parts.enumerated().reduce(Text(verbatim: "")) { line, part in
             line + Text(verbatim: part.offset == 0 ? "" : " · ")
                 + Text(verbatim: part.element.text)
-                .foregroundStyle(part.element.window.isNearlySpent ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                .foregroundStyle(part.element.window.isNearlySpent ? AnyShapeStyle(Color.orange) : AnyShapeStyle.secondaryText)
         }
         return VStack(alignment: .trailing, spacing: 2) {
             HStack(spacing: 6) {
-                line.font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                line.font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondaryText).lineLimit(1)
                 if block.metrics.count > parts.count {
-                    Text("+\(block.metrics.count - parts.count)").font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    Text("+\(block.metrics.count - parts.count)").font(.caption2).monospacedDigit().foregroundStyle(.secondaryText)
                 }
-                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondaryText)
             }
             .fixedSize()
             TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -814,7 +814,7 @@ struct AccountUsageBlockView: View {
     }
 
     private func resetLine(_ times: String) -> some View {
-        Text(L10n.format("Resets %@", times)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary)
+        Text(L10n.format("Resets %@", times)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondaryText)
             .lineLimit(1).fixedSize()
     }
 
@@ -831,7 +831,7 @@ struct AccountLimitsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L10n.string("Account limits")).font(.headline)
-            Text(title).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(title).font(.callout).foregroundStyle(.secondaryText).textSelection(.enabled)
             ScrollView {
                 AccountLimitWindowList(metrics: metrics, reset: .absolute, fontSize: 12, rowSpacing: ParitySpace.s8)
                     .padding(.vertical, 2)
@@ -840,7 +840,7 @@ struct AccountLimitsView: View {
             .fixedSize(horizontal: false, vertical: true)
             if let checkedAt {
                 Text(L10n.format("Last checked: %@", checkedAt.formatted(date: .abbreviated, time: .shortened)))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondaryText)
             }
         }.padding(18).frame(width: 500)
     }
@@ -857,7 +857,7 @@ struct AccountMoveSettingRow: View {
                 Text(YardletSetting.moveTasksToAccountsWithRoom.title).font(SettingsMetrics.titleFont)
                 Text(YardletSetting.moveTasksToAccountsWithRoom.detail ?? "")
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)

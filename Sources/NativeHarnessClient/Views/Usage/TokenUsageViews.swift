@@ -26,7 +26,7 @@ struct TokenUsageDayBars: View {
             if showsAxis {
                 Text(scaled.peakText)
                     .font(.parity(.caption, scale: scale).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             GeometryReader { geometry in
                 let count = CGFloat(max(days.count, 1))
@@ -58,7 +58,7 @@ struct TokenUsageDayBars: View {
                     Text(L10n.string("Today"))
                 }
                 .font(.parity(.caption, scale: scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -93,7 +93,7 @@ struct TokenUsageLimitRows: View {
                         if let harness = row.harness { HarnessIdentityIcon(harness: harness, size: 14) }
                         Text(row.name).font(.parity(.control, weight: .medium, scale: scale)).lineLimit(1)
                         if let harness = row.harness {
-                            Text(harness.displayName).font(.parity(.caption, scale: scale)).foregroundStyle(.secondary)
+                            Text(harness.displayName).font(.parity(.caption, scale: scale)).foregroundStyle(.secondaryText)
                         }
                     }
                     .padding(.top, index == 0 ? 0 : ParitySpace.s8)
@@ -104,7 +104,7 @@ struct TokenUsageLimitRows: View {
                             HarnessIdentityIcon(harness: harness, size: 12)
                                 .accessibilityLabel(harness.displayName)
                         }
-                        Text(row.name).foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.name).foregroundStyle(.secondaryText).lineLimit(1)
                     }
                     .fixedSize()
                     .limitWindowCell(.label, row: index)
@@ -137,7 +137,7 @@ struct TokenUsageLimitRows: View {
                 .foregroundStyle(Color.orange)
         } else if let reset = window.resetsAt, !isCompact {
             text = text + Text(verbatim: " ")
-                + Text(L10n.format("Resets %@", ProviderNoticeText.resetTime(reset))).foregroundStyle(.secondary)
+                + Text(L10n.format("Resets %@", ProviderNoticeText.resetTime(reset))).foregroundStyle(.secondaryText)
         }
         return text
     }
@@ -212,7 +212,7 @@ struct TokenUsageHomeBand: View {
         HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.parity(.caption, weight: .medium, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16)
             Text(L10n.string("Usage"))
                 .font(.parity(.body, weight: .semibold, scale: interfaceScale))
@@ -221,13 +221,13 @@ struct TokenUsageHomeBand: View {
             Text(overview.days.isEmpty ? L10n.string("Counting this Mac's transcripts…")
                  : TokenUsageFormat.today(overview.today))
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: ParitySpace.s8)
             Image(systemName: "chevron.right")
                 .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .accessibilityHidden(true)
         }
     }
@@ -259,7 +259,7 @@ struct TokenUsagePage: View {
                 if !overview.limits.isEmpty { Divider() }
                 if overview.days.isEmpty {
                     Text(L10n.string("Counting this Mac's transcripts…"))
-                        .font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                        .font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                 } else {
                     tokens(overview)
                 }
@@ -275,7 +275,7 @@ struct TokenUsagePage: View {
                 Spacer()
                 if let limitsCheckedAt = limitsCheckedAt() {
                     Text(L10n.format("Updated %@", limitsCheckedAt.formatted(.relative(presentation: .named))))
-                        .font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                        .font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                 }
             }
             TokenUsageLimitRows(rows: TokenUsageLimitRows.accounts(overview.limits))
@@ -308,7 +308,7 @@ struct TokenUsagePage: View {
 
             VStack(alignment: .leading, spacing: ParitySpace.s8) {
                 Text(L10n.string("API equivalent by day"))
-                    .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondary)
+                    .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondaryText)
                 TokenUsageDayBars(days: overview.days, highlighted: range.days, height: 92, showsAxis: true)
             }
 
@@ -320,7 +320,7 @@ struct TokenUsagePage: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+            Text(label).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
             Text(value).font(.parity(.section, scale: 1).monospacedDigit())
         }
         .accessibilityElement(children: .combine)
@@ -331,15 +331,15 @@ struct TokenUsagePage: View {
         let cost = max(amount.cost ?? 0, 0.000_001)
         return VStack(alignment: .leading, spacing: ParitySpace.s8) {
             Text(L10n.string("By kind"))
-                .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondary)
+                .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondaryText)
             Grid(alignment: .leading, horizontalSpacing: ParitySpace.s12, verticalSpacing: ParitySpace.s8) {
                 GridRow {
-                    Text(L10n.string("Tokens")).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                    Text(L10n.string("Tokens")).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                     shareBar { Double($0.tokens(in: amount)) / total }
                 }
                 if amount.cost != nil {
                     GridRow {
-                        Text(L10n.string("API equivalent")).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                        Text(L10n.string("API equivalent")).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                         shareBar { (amount.kindCost[$0] ?? 0) / cost }
                     }
                 }
@@ -354,10 +354,10 @@ struct TokenUsagePage: View {
                         }
                         .gridColumnAlignment(.leading)
                         Text(TokenUsageFormat.tokens(tokens))
-                        Text(TokenUsageFormat.percent(Double(tokens) / total)).foregroundStyle(.secondary)
+                        Text(TokenUsageFormat.percent(Double(tokens) / total)).foregroundStyle(.secondaryText)
                         if amount.cost != nil {
                             Text(TokenUsageFormat.cost(amount.kindCost[kind] ?? 0))
-                            Text(TokenUsageFormat.percent((amount.kindCost[kind] ?? 0) / cost)).foregroundStyle(.secondary)
+                            Text(TokenUsageFormat.percent((amount.kindCost[kind] ?? 0) / cost)).foregroundStyle(.secondaryText)
                         }
                     }
                     .font(.parity(.caption, scale: 1).monospacedDigit())
@@ -392,7 +392,7 @@ struct TokenUsagePage: View {
         return VStack(alignment: .leading, spacing: ParitySpace.s8) {
             HStack(alignment: .center) {
                 Text(L10n.string("Where it went"))
-                    .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondary)
+                    .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondaryText)
                 Spacer()
                 Picker(L10n.string("Group by"), selection: $grouping) {
                     ForEach(TokenUsageGrouping.allCases) { Text($0.title).tag($0) }
@@ -408,7 +408,7 @@ struct TokenUsagePage: View {
                             if let harness = row.harness { HarnessIdentityIcon(harness: harness, size: 13) }
                             Text(row.title).font(.parity(.control, scale: 1)).lineLimit(1).truncationMode(.middle)
                             if let detail = row.detail {
-                                Text(detail).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(detail).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText).lineLimit(1)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -436,7 +436,7 @@ struct TokenUsagePage: View {
                 }
                 .buttonStyle(.plain)
                 .font(.parity(.caption, scale: 1))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             }
         }
     }
@@ -444,7 +444,7 @@ struct TokenUsagePage: View {
     private var footnote: some View {
         Text(TokenUsagePrices.footnote)
             .font(.parity(.caption, scale: 1))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

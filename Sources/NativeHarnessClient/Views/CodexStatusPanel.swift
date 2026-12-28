@@ -44,7 +44,7 @@ struct CodexStatusPanel: View {
             HStack(spacing: 8) {
                 Text(words.string("Status panel"))
                     .font(.system(size: 13 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 GhostButton(action: onClose) {
@@ -116,14 +116,14 @@ struct CodexStatusPanel: View {
 
     private func labelText(_ label: String) -> some View {
         Text(label)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .lineLimit(1)
             .fixedSize()
     }
 
     private func valueText(_ text: String, metadata: String?) -> Text {
         var value = Text(text).foregroundStyle(.primary)
-        if let metadata { value = value + Text(verbatim: " ") + Text(metadata).foregroundStyle(.secondary) }
+        if let metadata { value = value + Text(verbatim: " ") + Text(metadata).foregroundStyle(.secondaryText) }
         return value
     }
 
@@ -167,7 +167,7 @@ struct CodexStatusPanel: View {
                             .font(.system(size: 9 * interfaceScale, weight: .semibold))
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.horizontal, 4)
                 }
                 .accessibilityLabel(expanded ? words.string("Collapse thread list")

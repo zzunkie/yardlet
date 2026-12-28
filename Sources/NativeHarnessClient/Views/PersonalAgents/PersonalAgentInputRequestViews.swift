@@ -35,7 +35,7 @@ struct PersonalAgentRequestCard: View {
             Label(words.state, systemImage: icon)
                 .labelStyle(.titleAndIcon)
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(words.title)
                 .font(.system(size: 13 * interfaceScale, weight: .semibold))
                 .textSelection(.enabled)
@@ -68,7 +68,7 @@ struct PersonalAgentRequestCard: View {
                 CodexMCPElicitationFormView(form: form, input: $item.formInput, isAnswerable: phase == .answerable)
                 if item.isSecureForm {
                     caution(L10n.string("What you type here stays only in memory. Yardlet clears it when you send, cancel or leave this conversation."),
-                            systemImage: "lock", color: .secondary)
+                            systemImage: "lock", color: ParityTheme.text2)
                 }
             }
         case let .unsupported(request):
@@ -121,7 +121,7 @@ struct PersonalAgentRequestCard: View {
                 .foregroundStyle(.orange)
         }
         if let limit = words.limit(of: approval) {
-            if limit.locksIt { caution(limit.words, systemImage: "lock", color: .secondary) } else { note(limit.words) }
+            if limit.locksIt { caution(limit.words, systemImage: "lock", color: ParityTheme.text2) } else { note(limit.words) }
         }
         if let parameters = approval.parameters {
             DisclosureGroup(L10n.string("Full parameters")) {
@@ -134,7 +134,7 @@ struct PersonalAgentRequestCard: View {
                 .frame(maxHeight: 180)
             }
             .font(.yardlet(.caption, scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
         }
     }
 
@@ -147,12 +147,12 @@ struct PersonalAgentRequestCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(change.name)
                         .font(.yardlet(.caption2, scale: interfaceScale).weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(change.before ?? L10n.string("None"))
                             .strikethrough(change.before != nil)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                            .foregroundStyle(.secondaryText)
+                        Image(systemName: "arrow.right").foregroundStyle(.secondaryText).accessibilityHidden(true)
                         Text(change.after ?? L10n.string("Removed")).fontWeight(.semibold)
                         if let difference = change.difference {
                             Text(difference).fontWeight(.semibold).foregroundStyle(.orange)
@@ -185,7 +185,7 @@ struct PersonalAgentRequestCard: View {
         if let deadline = item.deadline, phase == .answerable {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 caution(PersonalAgentRequestWords.timeLeft(until: deadline, now: context.date), systemImage: "timer",
-                        color: .secondary)
+                        color: ParityTheme.text2)
             }
         } else if phase == .closed(.lapsed) {
             note(words.missed)
@@ -196,7 +196,7 @@ struct PersonalAgentRequestCard: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name)
                 .font(.yardlet(.caption2, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
             Text(value)
                 .font(.system(.caption, design: .monospaced)).fontDesign(nil)
                 .textSelection(.enabled)
@@ -216,7 +216,7 @@ struct PersonalAgentRequestCard: View {
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.yardlet(.caption, scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -322,7 +322,7 @@ struct PersonalAgentOptionAnswerStatus: View {
         }
         .disabled(reply.isSending)
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .modifier(PersonalAgentConfirmationAlert(confirming: $confirming, confirm: confirm))
     }
 
@@ -392,7 +392,7 @@ struct PersonalAgentOptionQuestion: View {
                 Button { actions.choose(messageID, index) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: isChosen ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(isChosen ? ParityTheme.accent : Color.secondary)
+                            .foregroundStyle(isChosen ? ParityTheme.accent : ParityTheme.text2)
                             .accessibilityHidden(true)
                         Text(option)
                             .font(.yardlet(.callout, scale: interfaceScale).weight(isChosen ? .semibold : .regular))
@@ -426,7 +426,7 @@ struct PersonalAgentOptionQuestion: View {
                 ProgressView().controlSize(.small)
                 Text(L10n.string("Sending your answer…"))
             }
-            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
         } else if waitsHere, let problem = reply.problem {
             VStack(alignment: .leading, spacing: 6) {
                 Text(PersonalAgentOptionReply.words(whileWaiting: problem))
@@ -440,10 +440,10 @@ struct PersonalAgentOptionQuestion: View {
                     }
                 }
             }
-            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
         } else if !waitsHere, reply.pending == nil, reply.question == messageID, let problem = reply.problem {
             Text(PersonalAgentOptionReply.words(for: problem))
-                .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+                .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

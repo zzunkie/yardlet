@@ -68,7 +68,7 @@ struct MailListRail: View {
             Rectangle().fill(ParityTheme.separator).frame(height: 1).padding(.horizontal, -12)
             Text(MailListText.missingGoogleAccounts(accounts))
                 .font(.system(size: 11 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .fixedSize(horizontal: false, vertical: true)
@@ -107,31 +107,31 @@ struct MailListRail: View {
                 }
             }
             .font(.yardlet(.caption, scale: scale).weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             let folder = center.folder(window.mailbox)
             HStack(spacing: 6) {
                 Image(systemName: MailFolderIcon.name(window.searchResults != nil ? nil : folder?.role, all: window.mailbox == .allInboxes))
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(folder?.role.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(folder?.role.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle.secondaryText)
                 Text(MailListText.title(in: center, window: window))
                     .font(.system(size: 13 * scale, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let account = window.mailbox.accountID.flatMap(center.account) {
-                    Text(account.shortName).font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(account.shortName).font(.system(size: 11 * scale)).foregroundStyle(.secondaryText).lineLimit(1)
                 }
             }
             if window.searchResults == nil, let folder, folder.role.isSetAside,
                let account = window.mailbox.accountID.flatMap(center.account) {
                 Text(MailListText.note(on: folder.role, provider: account.provider))
                     .font(.system(size: 11 * scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let failure = MailListText.failure(in: center, window: window) {
                 Text(failure)
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -155,7 +155,7 @@ struct MailListRail: View {
     }
 
     private func line(_ text: String) -> some View {
-        Text(text).font(.system(size: 12 * scale)).foregroundStyle(.secondary).padding(10)
+        Text(text).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText).padding(10)
     }
 }
 
@@ -181,7 +181,7 @@ struct MailFolderTree: View {
                     window.foldedLabels.formSymmetricDifference([account.id])
                 }
             case let .failure(_, message):
-                Text(message).font(.system(size: 11 * scale)).foregroundStyle(.secondary)
+                Text(message).font(.system(size: 11 * scale)).foregroundStyle(.secondaryText)
                     .padding(.leading, 30).padding(.vertical, 4)
             case .gap:
                 Spacer().frame(height: 6)
@@ -203,12 +203,12 @@ struct MailFolderTree: View {
             HStack(spacing: 7) {
                 Image(systemName: systemName)
                     .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(role?.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(role?.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle.secondaryText)
                     .frame(width: 18 * scale)
                 Text(title).font(.system(size: 13 * scale)).lineLimit(1)
                 Spacer(minLength: 4)
                 if let count, count > 0 {
-                    Text("\(count)").font(.system(size: 11.5 * scale)).foregroundStyle(.secondary).monospacedDigit()
+                    Text("\(count)").font(.system(size: 11.5 * scale)).foregroundStyle(.secondaryText).monospacedDigit()
                 }
             }
             .padding(.leading, 8 + CGFloat(depth) * 14)
@@ -236,7 +236,7 @@ struct MailFolderTree: View {
                 Spacer(minLength: 0)
             }
             .font(.system(size: SidebarMetrics.projectHeaderFontSize * scale, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.leading, 6 + CGFloat(depth) * 14)
             .frame(height: SidebarMetrics.projectHeaderHeight * scale)
             .contentShape(Rectangle())
@@ -299,11 +299,11 @@ struct MailThreadRow: View {
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if thread.hasAttachments {
-                            Image(systemName: "paperclip").font(.system(size: 10 * scale)).foregroundStyle(.secondary)
+                            Image(systemName: "paperclip").font(.system(size: 10 * scale)).foregroundStyle(.secondaryText)
                         }
                         Text(MailText.listTime(thread.date))
                             .font(.system(size: 11 * scale))
-                            .foregroundStyle(thread.isUnread ? AnyShapeStyle(ParityTheme.accentText) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(thread.isUnread ? AnyShapeStyle(ParityTheme.accentText) : AnyShapeStyle.secondaryText)
                             .monospacedDigit()
                     }
                     HStack(spacing: 4) {
@@ -318,7 +318,7 @@ struct MailThreadRow: View {
                     .font(.system(size: 12.5 * scale, weight: thread.isUnread ? .semibold : .regular))
                     Text(account.map { "\($0.shortName) · \(thread.snippet)" } ?? thread.snippet)
                         .font(.system(size: 12 * scale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                 }
             }

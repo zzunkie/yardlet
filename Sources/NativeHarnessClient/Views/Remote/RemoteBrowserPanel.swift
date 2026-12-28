@@ -119,7 +119,7 @@ struct RemoteBrowserPanel: View {
     private func noticeBar(_ text: String, systemImage: String, close: (() -> Void)? = nil) -> some View {
         HStack(spacing: 8) {
             Label(text, systemImage: systemImage)
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if let close { ParityIconButton(systemName: "xmark", help: L10n.string("Close"), action: close) }
@@ -168,12 +168,12 @@ struct RemoteBrowserPanel: View {
         VStack(spacing: 8) {
             Image(systemName: systemName)
                 .font(.system(size: 22))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
             Text(title)
                 .font(.callout.weight(.semibold))
             Text(detail)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             if triesAgain { Button(L10n.string("Try again")) { browser.tryAgain() } }
         }
         .multilineTextAlignment(.center)

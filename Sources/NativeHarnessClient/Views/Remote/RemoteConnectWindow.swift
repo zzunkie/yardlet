@@ -23,7 +23,7 @@ struct RemoteConnectWindow: View {
                 if service?.account == nil {
                     Text(L10n.string("Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below."))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -61,14 +61,14 @@ struct RemoteConnectWindow: View {
                         HStack(spacing: 12) {
                             Image(systemName: "desktopcomputer")
                                 .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .frame(width: 28, height: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(host.name).font(.callout.weight(.medium))
                                 Text(host.lastConnectedAt.map { L10n.format("Last connected %@", $0.formatted(.relative(presentation: .named))) }
                                      ?? L10n.string("Never connected"))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                             }
                             Spacer(minLength: 8)
                             Button(L10n.string("Remove…"), role: .destructive) { hostToRemove = host }
@@ -119,7 +119,7 @@ struct RemoteConnectWindow: View {
             if isPairing {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(L10n.string("Connecting…")).font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.string("Connecting…")).font(.caption).foregroundStyle(.secondaryText)
                 }
             } else if let error {
                 Text(error)
@@ -129,7 +129,7 @@ struct RemoteConnectWindow: View {
             } else {
                 Text(L10n.string("The link works once, for 5 minutes. Pair once while both Macs are together; from then on this Mac connects on the same network, over Tailscale or through the Yardlet server."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

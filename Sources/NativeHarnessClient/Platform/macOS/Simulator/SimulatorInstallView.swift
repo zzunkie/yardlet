@@ -13,7 +13,7 @@ struct SimulatorMissingPart: View {
         case .preparing:
             VStack(spacing: 9) {
                 ProgressView().controlSize(.small)
-                Text(L10n.string("Checking the download…")).font(.callout).foregroundStyle(.secondary)
+                Text(L10n.string("Checking the download…")).font(.callout).foregroundStyle(.secondaryText)
             }
         case let .offered(.download(name, bytes, licenses)):
             offer(name: name, bytes: bytes, licenses: licenses)
@@ -58,7 +58,7 @@ struct SimulatorMissingPart: View {
             VStack(spacing: 10) {
                 Text(L10n.format("Install %@?", name)).font(.callout.weight(.semibold))
                 Text(size + " " + L10n.string("Read and accept the license to continue."))
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.caption).foregroundStyle(.secondaryText).multilineTextAlignment(.center)
                 ScrollView {
                     Text(licenses.map(\.text).joined(separator: "\n\n"))
                         .font(.caption)
@@ -88,7 +88,7 @@ struct SimulatorMissingPart: View {
             if let fraction = progress.fraction {
                 ProgressView(value: fraction).frame(width: 220)
                 Text(fraction.formatted(.percent.precision(.fractionLength(0))))
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.caption).foregroundStyle(.secondaryText).monospacedDigit()
             } else {
                 ProgressView().controlSize(.small)
             }

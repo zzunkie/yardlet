@@ -31,7 +31,7 @@ struct ConversationEditBanner: View {
                 Button(L10n.string("Cancel edit"), action: onCancel).buttonStyle(.plain)
             } else {
                 Text(L10n.string("Conversation changed. Send the edited message to continue."))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }.font(.caption).conversationColumn().padding(.vertical, 6)
     }
@@ -54,7 +54,7 @@ struct ClaudeFileRewindSheet: View {
             Text(L10n.string("Restore files")).font(.headline)
             if points.isEmpty {
                 Text(error ?? L10n.string("No saved conversation checkpoints are available."))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             } else {
                 Picker(L10n.string("Conversation checkpoint"), selection: $selectedPointID) {
                     ForEach(points.reversed()) { point in
@@ -130,16 +130,16 @@ struct FileRewindPreviewContent: View {
     let result: HarnessFileRewindResult
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let error = result.error { Text(error).foregroundStyle(.secondary) }
+            if let error = result.error { Text(error).foregroundStyle(.secondaryText) }
             if let files = result.filesChanged {
                 if files.isEmpty { Text(L10n.string("No file changes.")) }
                 ForEach(files, id: \.self) { Text($0).font(.system(.caption, design: .monospaced)).fontDesign(nil).lineLimit(2) }
             }
             if let changed = result.changedLines { Text(changed).font(.caption) }
             if let skipped = result.skippedLinksText {
-                Text(skipped).font(.caption).foregroundStyle(.secondary)
+                Text(skipped).font(.caption).foregroundStyle(.secondaryText)
             }
-            if result.inFlight == true { Text(L10n.string("File restore is still running.")).foregroundStyle(.secondary) }
+            if result.inFlight == true { Text(L10n.string("File restore is still running.")).foregroundStyle(.secondaryText) }
         }
     }
 }

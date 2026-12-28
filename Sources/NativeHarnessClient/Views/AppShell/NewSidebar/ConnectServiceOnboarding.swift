@@ -104,6 +104,7 @@ struct ConnectServiceOnboarding: View {
                 .accessibilityLabel(L10n.format("Connect %@", service.name))
         }
         .padding(.horizontal, ParitySpace.s16)
+        .padding(.vertical, ParitySpace.s12)
         .frame(minHeight: 60)
     }
 }

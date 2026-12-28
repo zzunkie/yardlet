@@ -42,7 +42,7 @@ struct RemoteSettingsView: View {
                     }
                     divider
                     row(title: L10n.string("Connections"), detail: reachText,
-                        detailColor: canPair ? .secondary : .orange) { EmptyView() }
+                        detailColor: canPair ? ParityTheme.text2 : .orange) { EmptyView() }
                 }
             }
             .padding(.horizontal, SettingsMetrics.groupHorizontalPadding)
@@ -63,7 +63,7 @@ struct RemoteSettingsView: View {
     private var divider: some View { Divider() }
 
     private func row<Accessory: View>(
-        title: String, detail: String, detailColor: Color = .secondary,
+        title: String, detail: String, detailColor: Color = ParityTheme.text2,
         @ViewBuilder accessory: () -> Accessory
     ) -> some View {
         HStack(spacing: ParitySpace.s12) {
@@ -127,12 +127,12 @@ struct RemoteSettingsView: View {
                         }
                         Text(L10n.string("On another computer, copy the link and open it in Yardlet there."))
                             .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(L10n.format("Works once for 5 minutes · %@ left", Self.remaining(until: pairing.expiresAt, now: context.date)))
                                 .font(SettingsMetrics.detailFont.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                         HStack(spacing: ParitySpace.s8) {
                             if let url = pairing.url {
@@ -141,7 +141,7 @@ struct RemoteSettingsView: View {
                                 if copiedLink == url {
                                     Text(L10n.string("Copied"))
                                         .font(SettingsMetrics.detailFont)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.secondaryText)
                                 }
                             }
                             Button(L10n.string("Cancel")) { service.cancelPairing() }
@@ -171,7 +171,7 @@ struct RemoteSettingsView: View {
             HStack(alignment: .center, spacing: ParitySpace.s12) {
                 Image(systemName: Self.icon(for: device))
                     .font(.system(size: 22))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: Self.confirmationIconWidth)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
@@ -180,7 +180,7 @@ struct RemoteSettingsView: View {
                         .lineLimit(2)
                     Text(L10n.string("Paired. Choose what this device can do."))
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             HStack(alignment: .bottom, spacing: ParitySpace.s12) {
@@ -189,7 +189,7 @@ struct RemoteSettingsView: View {
                                  name: device.name)
                     Text(Self.accessDetail(pairedChoice))
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -268,7 +268,7 @@ struct RemoteSettingsView: View {
                     .accessibilityValue(request.code)
                 Text(L10n.string("Allow it if the phone shows the same number."))
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 8)
             Button(L10n.string("Decline")) { Task { await service.answerLink(request, approve: false) } }
@@ -290,7 +290,7 @@ struct RemoteSettingsView: View {
             if service.devices.isEmpty {
                 Text(L10n.string("No paired devices"))
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.bottom, 14)
             }
             ForEach(Array(service.devices.enumerated()), id: \.element.id) { index, device in
@@ -301,7 +301,7 @@ struct RemoteSettingsView: View {
                         Text(device.name).font(SettingsMetrics.titleFont)
                         Text(deviceDetail(device))
                             .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                     Spacer(minLength: 8)
                     Button(L10n.string("Remove"), role: .destructive) { deviceToRemove = device }
@@ -360,7 +360,7 @@ struct RemoteSettingsView: View {
             .disabled(service.removingDeviceIDs.contains(device.id))
             Text(Self.accessDetail(shown))
                 .font(SettingsMetrics.detailFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             DisclosureGroup(isExpanded: Binding(
                 get: { isOpen },
@@ -386,7 +386,7 @@ struct RemoteSettingsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.string(title)).font(.parity(.control, scale: 1))
                 if let detail = permissionDetail(permission) {
-                    Text(detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                    Text(detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -447,7 +447,7 @@ struct RemoteSettingsIcon: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 15))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(width: Self.width)
             .accessibilityHidden(true)
     }

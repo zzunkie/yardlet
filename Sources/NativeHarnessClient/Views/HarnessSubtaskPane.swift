@@ -39,13 +39,13 @@ struct HarnessSubtaskPane: View {
                                       message: error, systemName: "text.bubble")
             } else if let presented {
                 if presentedTruncated {
-                    Text(L10n.string("Showing recent conversation")).font(.caption).foregroundStyle(.secondary).padding(8)
+                    Text(L10n.string("Showing recent conversation")).font(.caption).foregroundStyle(.secondaryText).padding(8)
                 }
                 ConversationTimeline(source: .presented(presented), placement: .panel, readingPosition: readingPosition, actions: actions)
             } else if let snapshot, !snapshot.entries.isEmpty {
                 if snapshot.isTruncated {
                     Text(L10n.string("Showing recent conversation"))
-                        .font(.caption).foregroundStyle(.secondary).padding(8)
+                        .font(.caption).foregroundStyle(.secondaryText).padding(8)
                 }
                 TranscriptConversationView(harness: session.harness, entries: snapshot.entries,
                     readingPosition: readingPosition, actions: actions)

@@ -486,7 +486,7 @@ struct ConnectionCenterContent: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: ParitySpace.s12) {
                 HStack(spacing: ParitySpace.s8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
                     TextField(L10n.string("Search harnesses"), text: $searchText)
                         .textFieldStyle(.plain)
                     if !searchText.isEmpty {
@@ -519,7 +519,7 @@ struct ConnectionCenterContent: View {
                     }
                 }
                 if let remoteNote {
-                    Text(remoteNote).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(remoteNote).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(ParitySpace.s16)
@@ -527,7 +527,7 @@ struct ConnectionCenterContent: View {
             ScrollView {
                 if filteredHarnesses.isEmpty {
                     VStack(spacing: ParitySpace.s12) {
-                        Image(systemName: "magnifyingglass").font(.parity(.section, scale: 1)).foregroundStyle(.secondary)
+                        Image(systemName: "magnifyingglass").font(.parity(.section, scale: 1)).foregroundStyle(.secondaryText)
                         Text(L10n.string("No matching harnesses")).font(.parity(.control, weight: .semibold, scale: 1))
                         Button(L10n.string("Show all harnesses")) { searchText = ""; filter = .all }
                             .parityPointer()
@@ -561,7 +561,7 @@ struct ConnectionCenterContent: View {
                     }
                     Spacer(minLength: ParitySpace.s12)
                     Label(status, systemImage: installed ? "checkmark.circle" : "minus.circle")
-                        .font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                        .font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -573,7 +573,7 @@ struct ConnectionCenterContent: View {
             if !installed, canInstall(descriptor) {
                 installButton(descriptor)
             }
-            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
         }
         .foregroundStyle(.primary)
@@ -629,7 +629,7 @@ struct ConnectionCenterContent: View {
                     Spacer()
                 }
                 if let remoteNote {
-                    Text(remoteNote).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(remoteNote).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack(alignment: .top, spacing: ParitySpace.s12) {
@@ -642,18 +642,18 @@ struct ConnectionCenterContent: View {
                             if hasSavedAccounts {
                                 Text(accounts.map(\.title).joined(separator: ", "))
                                     .font(.parity(.caption, scale: 1))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                     .lineLimit(2)
                             } else {
                                 if let summary = accountSummary(snapshot, harness: descriptor.id) {
                                     Text(summary)
                                         .font(.parity(.caption, scale: 1))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.secondaryText)
                                 }
                                 if let snapshot {
                                     Text(snapshot.detail)
                                         .font(.parity(.control, scale: 1))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.secondaryText)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -668,7 +668,7 @@ struct ConnectionCenterContent: View {
                             HStack(spacing: ParitySpace.s8) {
                                 Text(L10n.string("Default login") + " · " + AccountConnectionPresentation.status(for: snapshot))
                                     .font(.parity(.caption, scale: 1))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                 defaultLoginButton(descriptor: descriptor, snapshot: snapshot)
                             }
                         }
@@ -692,7 +692,7 @@ struct ConnectionCenterContent: View {
                     Label(L10n.string(runtimeSelections.knownURL(for: descriptor.id) == nil ? "Runtime unavailable" : "Runtime ready"), systemImage: "terminal")
                     Spacer()
                     Text(HarnessConnectionCapabilities.capabilities(for: descriptor.id).access.title)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }.font(.parity(.control, scale: 1)).padding(ParitySpace.s16).parityCard()
 
                 if AccountConnectionPresentation.usesProviderLanguage(descriptor.id) {
@@ -707,9 +707,9 @@ struct ConnectionCenterContent: View {
                         if let snapshot {
                             Divider()
                             Text(L10n.format("Stored by: %@", snapshot.credentialOwner))
-                                .font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                                .font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                             Text(L10n.format("Last checked: %@", snapshot.checkedAt.formatted(date: .abbreviated, time: .shortened)))
-                                .font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                                .font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                         }
                     }
                     .padding(.top, ParitySpace.s12)
@@ -725,14 +725,14 @@ struct ConnectionCenterContent: View {
                             Text(L10n.string("Usage"))
                                 .font(.parity(.control, weight: .semibold, scale: 1))
                             if let account = accountLabel(snapshot) {
-                                Text(account).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                                Text(account).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                             }
                             Spacer()
                             if let freshness = AccountFreshnessProjection.text(
                                 checkedAt: snapshot.checkedAt,
                                 status: connections.readingStatus[AccountSnapshotCache.defaultKey(for: descriptor.id)],
                                 isChecking: connections.isCheckingDefault(descriptor.id)) {
-                                Text(freshness).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                                Text(freshness).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
                             }
                         }
                         if !quotas.isEmpty {
@@ -918,14 +918,14 @@ struct ConnectionCenterContent: View {
                     if let label = remote.label {
                         Text(label)
                             .font(.system(size: ParityType.caption.size, design: .monospaced)).fontDesign(nil)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(2)
                             .textSelection(.enabled)
                     }
                     if let note = remote.versionNote {
                         Text(note)
                             .font(.parity(.caption, scale: 1))
-                            .foregroundStyle(remote.versionVerified == false ? Color.orange : Color.secondary)
+                            .foregroundStyle(remote.versionVerified == false ? Color.orange : ParityTheme.text2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
@@ -939,13 +939,13 @@ struct ConnectionCenterContent: View {
                     .foregroundStyle(.green)
                 Text(runtime.path(percentEncoded: false))
                     .font(.system(size: ParityType.caption.size, design: .monospaced)).fontDesign(nil)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(2)
                     .textSelection(.enabled)
                 if compatibility != nil, let runtimeVersionNote {
                     Text(runtimeVersionNote.text)
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(runtimeVersionNote.standing == .verified ? Color.secondary : Color.orange)
+                        .foregroundStyle(runtimeVersionNote.standing == .verified ? ParityTheme.text2 : Color.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -998,7 +998,7 @@ struct ConnectionCenterContent: View {
                         .font(.parity(.control, weight: .semibold, scale: 1))
                     Text(overview.taskTitle)
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 Spacer()
             }
@@ -1035,9 +1035,9 @@ struct ConnectionCenterContent: View {
                 Text(metric.label).font(.parity(.caption, weight: .medium, scale: 1))
                 Text(metric.evidence.displayName)
                     .font(.parity(.caption, scale: 1))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                 Spacer()
-                Text(metric.detail).font(.parity(.caption, scale: 1)).foregroundStyle(.secondary)
+                Text(metric.detail).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
             }
             if let usedFraction = metric.usedFraction {
                 ProgressView(value: min(max(1 - usedFraction, 0), 1))
@@ -1048,7 +1048,7 @@ struct ConnectionCenterContent: View {
                         resetsAt.formatted(date: .abbreviated, time: .shortened)
                     ))
                     .font(.parity(.caption, scale: 1))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                 }
             }
         }
@@ -1106,10 +1106,10 @@ struct ConnectionCenterContent: View {
                 Divider()
                 HStack(spacing: ParitySpace.s8) {
                     Image(systemName: "keyboard")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Text(L10n.string("Type directly in the terminal. Paste with Command-V."))
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Spacer()
                     if model.loginController.isRunning {
                         Button { model.loginController.moveUp() } label: { Image(systemName: "arrow.up") }
@@ -1184,7 +1184,7 @@ struct ConnectionCenterContent: View {
                 if let detail = connectionPhaseDetail {
                     Text(detail)
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 430)
                 }
@@ -1195,7 +1195,7 @@ struct ConnectionCenterContent: View {
                     VStack(alignment: .leading, spacing: ParitySpace.s4) {
                         Text(L10n.string("Verification code"))
                             .font(.parity(.caption, weight: .medium, scale: 1))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                         Text(code)
                             .font(.system(size: 15, weight: .semibold, design: .monospaced)).fontDesign(nil)
                             .textSelection(.enabled)
@@ -1257,7 +1257,7 @@ struct ConnectionCenterContent: View {
             }
             .buttonStyle(.plain)
             .font(.parity(.caption, scale: 1))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .parityPointer()
         }
         .padding(.horizontal, ParitySpace.s20)
@@ -1385,7 +1385,7 @@ struct ConnectionCenterContent: View {
         switch model.loginController.phase {
         case .completed: .green
         case .failed: .red
-        case .cancelled: .secondary
+        case .cancelled: ParityTheme.text2
         case .preparing, .browserHandoff, .inputRequired: ParityTheme.accent
         }
     }
@@ -1404,7 +1404,7 @@ struct ConnectionCenterContent: View {
         switch state {
         case .signedIn: .green
         case .signedOut, .actionRequired, .paymentRequired: .orange
-        case .unavailable, .unknown: .secondary
+        case .unavailable, .unknown: ParityTheme.text2
         }
     }
 }

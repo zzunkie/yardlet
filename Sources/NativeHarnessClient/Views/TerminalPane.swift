@@ -30,10 +30,10 @@ private struct TerminalSplitHalf<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "terminal").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "terminal").foregroundStyle(.secondaryText).accessibilityHidden(true)
                 Text(title).lineLimit(1).truncationMode(.middle)
                 if !session.isRunning {
-                    Text(session.statusText).foregroundStyle(.secondary).lineLimit(1)
+                    Text(session.statusText).foregroundStyle(.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 ParityIconButton(systemName: "xmark", help: L10n.string("Close tab"), action: onClose)
@@ -260,7 +260,7 @@ struct TerminalPane: View {
             workspaceURL: workspaceURL,
             status: session.actionError ?? (session.isRunning ? nil : session.statusText),
             statusTint: session.exitCode.map({ $0 != 0 }) == true || session.terminationSignal != nil
-                ? .red : .secondary,
+                ? .red : ParityTheme.text2,
             showsPanelControls: !isInSidePanel,
             onClose: tabs == nil ? onClose : { close([session]) }
         ) {
@@ -366,10 +366,10 @@ struct TerminalPane: View {
     private func folderNotice(_ target: URL) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "folder")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             Text(L10n.format("This terminal opened in %@, outside the task's folder.", workspaceURL.lastPathComponent))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(L10n.format("Restart in %@", target.lastPathComponent)) {

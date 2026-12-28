@@ -64,7 +64,7 @@ struct SidebarHoverCardView: View {
                         .layoutPriority(1)
                     if content.worktree == nil, let folder = content.folder {
                         Text(folder)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -77,7 +77,7 @@ struct SidebarHoverCardView: View {
                             .lineLimit(1)
                         if let folder = content.folder {
                             Text(folder)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -92,7 +92,7 @@ struct SidebarHoverCardView: View {
                             .truncationMode(.middle)
                         if let reason = content.accountReason {
                             Text(reason)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -103,7 +103,7 @@ struct SidebarHoverCardView: View {
             if let status = content.status {
                 line(SidebarTaskStatusView(status: status.status)) {
                     Text(status.text)
-                        .foregroundStyle(status.status.isProblem ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(status.status.isProblem ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -146,7 +146,7 @@ struct SidebarHoverCardView: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             icon
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16 * interfaceScale, height: 20 * interfaceScale)
                 .centeredOnCapHeight(ofTextSize: 13 * interfaceScale)
             words()

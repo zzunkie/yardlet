@@ -22,7 +22,7 @@ struct AccountHomeShareSheet: View {
             .fixedSize(horizontal: false, vertical: true)
             if let ownConversations = request.ownConversations(defaultFolder: defaultFolder) {
                 Text(ownConversations)
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -45,7 +45,7 @@ struct AccountHomeShareSheet: View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             Text(section.title).font(.parity(.caption, weight: .semibold, scale: 1))
             Text(section.names.joined(separator: ", "))
-                .font(.system(size: 12, design: .monospaced)).fontDesign(nil).foregroundStyle(.secondary)
+                .font(.system(size: 12, design: .monospaced)).fontDesign(nil).foregroundStyle(.secondaryText)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }

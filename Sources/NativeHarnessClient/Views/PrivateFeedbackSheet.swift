@@ -41,7 +41,7 @@ struct PrivateFeedbackSheet: View {
                     .accessibilityLabel(L10n.string("Where did you get stuck, or what bothered you?"))
                 if form.message.isEmpty {
                     Text(L10n.string("Where did you get stuck, or what bothered you?"))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                         .padding(.horizontal, 5)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -66,7 +66,7 @@ struct PrivateFeedbackSheet: View {
                     .onMacShortcutSubmit(.confirmDialog, perform: send)
                 Text(L10n.string("Leave blank to send anonymously without a reply."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 if !form.emailIsValid {
                     Text(L10n.string("Enter an email address, or leave it empty."))
                         .font(.caption)
@@ -82,7 +82,7 @@ struct PrivateFeedbackSheet: View {
                     if form.includesErrorSummary {
                         Text(verbatim: summary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -97,11 +97,11 @@ struct PrivateFeedbackSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("Sent privately to the Yardlet team, with:"))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
                 ForEach(form.context.includedLines, id: \.label) { line in
                     GridRow {
-                        Text(line.label).foregroundStyle(.secondary)
+                        Text(line.label).foregroundStyle(.secondaryText)
                         Text(line.value).textSelection(.enabled)
                     }
                 }
@@ -110,14 +110,14 @@ struct PrivateFeedbackSheet: View {
             .padding(.leading, 8)
             Text(L10n.string("Conversations, file paths, accounts, logs and screenshots are not included."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var sent: some View {
         Label(L10n.string("Feedback sent. Thank you."), systemImage: "checkmark.circle.fill")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .symbolRenderingMode(.multicolor)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 24)
@@ -132,7 +132,7 @@ struct PrivateFeedbackSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else if form.state == .sending {
                 ProgressView().controlSize(.small)
-                Text(L10n.string("Sending…")).font(.caption).foregroundStyle(.secondary)
+                Text(L10n.string("Sending…")).font(.caption).foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 8)
             if form.state == .sent {

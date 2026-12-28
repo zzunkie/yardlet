@@ -77,7 +77,7 @@ struct TranscriptReadingFixtureView: View {
         VStack(spacing: 0) {
             HStack {
                 HarnessIdentityLabel(harness: .grokBuild)
-                Text("Reading fixture").foregroundStyle(.secondary)
+                Text("Reading fixture").foregroundStyle(.secondaryText)
                 Spacer()
                 Button("Append response") {
                     entries.append(TranscriptEntry(content: .assistant(text: "New response\n\n" + Self.sample, isStreaming: false)))

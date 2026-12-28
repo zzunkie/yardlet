@@ -69,7 +69,7 @@ struct AppearanceThemeEditor: View {
             HStack {
                 Spacer()
                 ForEach(ThemeMode.allCases, id: \.self) { mode in
-                    Text(mode.title).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                    Text(mode.title).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                         .frame(width: 54)
                 }
             }.padding(.top, ParitySpace.s12)

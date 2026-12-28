@@ -165,7 +165,7 @@ struct AddProviderConnectionView: View {
                             if panel.runModal() == .OK { home = panel.url }
                         }
                         if let home {
-                            Text(home.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            Text(home.path).font(.caption).foregroundStyle(.secondaryText).textSelection(.enabled)
                             Button(L10n.string("Use a new account")) { self.home = nil }
                         }
                     }.padding(.top, ParitySpace.s12)

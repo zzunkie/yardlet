@@ -33,7 +33,7 @@ struct PersonalAgentOutputsList: View {
                     SessionRailRow(systemName: Self.symbol(output), title: output.title) {
                         if let date = output.producedAt {
                             Text(date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
-                                .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+                                .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiaryText).lineLimit(1)
                         }
                     }
                     .contentShape(Rectangle())
@@ -44,7 +44,7 @@ struct PersonalAgentOutputsList: View {
                 .accessibilityValue(PersonalAgentDetailWords.origin(output))
                 if let openFailure, openFailure.output.id == output.id {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(openFailure.failure.message).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+                        Text(openFailure.failure.message).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         Button(L10n.string("Try again")) { actions.open(output) }
                             .buttonStyle(.borderless).font(.yardlet(.caption, scale: interfaceScale)).parityPointer().disabled(isOpening)
@@ -55,7 +55,7 @@ struct PersonalAgentOutputsList: View {
             }
             if outputs.items.count > count {
                 Button(L10n.string("Show more")) { shown = count + Self.step }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).font(.yardlet(.caption, scale: interfaceScale)).parityPointer()
+                    .buttonStyle(.plain).foregroundStyle(.secondaryText).font(.yardlet(.caption, scale: interfaceScale)).parityPointer()
                     .padding(.top, 2)
             }
             status.padding(.top, outputs.items.isEmpty ? 0 : 4)
@@ -68,19 +68,19 @@ struct PersonalAgentOutputsList: View {
         if outputs.isLooking {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text(L10n.string("Looking for outputs…")).foregroundStyle(.secondary)
+                Text(L10n.string("Looking for outputs…")).foregroundStyle(.secondaryText)
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 if outputs.items.isEmpty {
-                    Text(L10n.string("No outputs found yet")).foregroundStyle(.secondary)
+                    Text(L10n.string("No outputs found yet")).foregroundStyle(.secondaryText)
                 }
                 if let problem = PersonalAgentDetailWords.outputsProblem(outputs) {
                     failed(problem.words, help: problem.detail)
                 }
                 if outputs.hasEarlier {
                     Button(L10n.string("Look further back"), action: actions.readEarlier)
-                        .buttonStyle(.plain).foregroundStyle(.secondary).font(.yardlet(.caption, scale: interfaceScale)).parityPointer()
+                        .buttonStyle(.plain).foregroundStyle(.secondaryText).font(.yardlet(.caption, scale: interfaceScale)).parityPointer()
                 }
             }
         }
@@ -88,7 +88,7 @@ struct PersonalAgentOutputsList: View {
 
     private func failed(_ text: String, help: String) -> some View {
         HStack(spacing: 6) {
-            Text(text).foregroundStyle(.secondary).help(help)
+            Text(text).foregroundStyle(.secondaryText).help(help)
             Button(L10n.string("Try again"), action: actions.retry).buttonStyle(.borderless).parityPointer()
         }
     }

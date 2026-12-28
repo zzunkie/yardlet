@@ -134,7 +134,7 @@ struct ImportConversationSheet: View {
                 Button(L10n.string("Done"), action: onDismiss)
             }
             Text(L10n.string("Continue a conversation started in another app or CLI. Its history stays where it is."))
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondaryText)
             Picker(L10n.string("Harness"), selection: $harness) {
                 ForEach(harnesses) { harness in
                     Text(harnesses.count > 3 ? harness.shortDisplayName : harness.displayName).tag(harness)
@@ -162,7 +162,7 @@ struct ImportConversationSheet: View {
             if let error { Text(error).font(.callout).foregroundStyle(.orange) }
             if ImportableConversation.canBeOpenElsewhere(harness) {
                 Text(L10n.string("A conversation still open in another app can be read here, and continues here once you close it there."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondaryText)
             }
         }
         .padding(20)
@@ -184,7 +184,7 @@ struct ImportConversationSheet: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
             TextField(L10n.string("Search Codex history"), text: $searchTerm)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(L10n.string("Search Codex history"))
@@ -203,7 +203,7 @@ struct ImportConversationSheet: View {
                 } else if page.conversations.isEmpty {
                     Text(search.isEmpty ? L10n.string("No conversations in this folder.")
                          : L10n.string("No matching Codex history"))
-                        .foregroundStyle(.secondary).padding(24)
+                        .foregroundStyle(.secondaryText).padding(24)
                 }
                 ForEach(page.conversations) { conversation in
                     row(conversation)
@@ -240,16 +240,16 @@ struct ImportConversationSheet: View {
                     }
                     if conversation.updatedAt != .distantPast {
                         Text(conversation.updatedAt.formatted(.relative(presentation: .named)))
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(.secondaryText)
                     }
                 }
                 Spacer()
                 if importingID == conversation.id {
                     ProgressView().controlSize(.small)
                 } else if imported {
-                    Text(L10n.string("Open")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L10n.string("Open")).font(.system(size: 11)).foregroundStyle(.secondaryText)
                 } else if conversation.isOpenElsewhere {
-                    Text(L10n.string("Open in another app")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L10n.string("Open in another app")).font(.system(size: 11)).foregroundStyle(.secondaryText)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -266,7 +266,7 @@ struct ImportConversationSheet: View {
 
     private func highlighted(_ text: String) -> Text {
         CodexHistorySearchProjection.segments(text, query: search).reduce(into: Text("")) { result, segment in
-            let part = Text(segment.text).foregroundStyle(segment.isMatch ? ParityTheme.accentText : .secondary)
+            let part = Text(segment.text).foregroundStyle(segment.isMatch ? ParityTheme.accentText : ParityTheme.text2)
             result = result + (segment.isMatch ? part.bold() : part)
         }
     }

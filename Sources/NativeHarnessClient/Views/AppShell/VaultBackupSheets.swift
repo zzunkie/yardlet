@@ -27,7 +27,7 @@ struct VaultRecoveryKeySheet: View {
                     .accessibilityLabel(L10n.string("Recovery key"))
                 Text(export.summary)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(20)
@@ -36,7 +36,7 @@ struct VaultRecoveryKeySheet: View {
                 if copied {
                     Text(L10n.string("Copied. It will be cleared from the clipboard in 90 seconds."))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 Spacer(minLength: 8)
                 Button(L10n.string("Copy")) {

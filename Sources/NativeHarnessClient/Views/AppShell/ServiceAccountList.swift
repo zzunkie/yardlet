@@ -74,7 +74,7 @@ struct ServiceAccountList: View {
                 .disabled(!canSignIn || newAccountServices.intersection(signInServices).isEmpty)
             }
             if !canSignIn {
-                Text(L10n.string("Save the Microsoft app first.")).font(.caption).foregroundStyle(.secondary)
+                Text(L10n.string("Save the Microsoft app first.")).font(.caption).foregroundStyle(.secondaryText)
             }
         }
     }
@@ -99,7 +99,7 @@ struct ServiceAccountList: View {
                     ProgressView().controlSize(.mini)
                     Text(busyWord)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Button(L10n.string("Cancel")) {
                         if let first = row.enabled.first { center.cancelConnect(first.id) }
                     }
@@ -156,11 +156,11 @@ struct ServiceAccountList: View {
             }
             if account.services.contains(where: { $0.hasGoogleUISignIn }) {
                 Label(L10n.string("Yardlet Calendar connected"), systemImage: "calendar")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondaryText)
             }
             if inMail {
                 Label(L10n.string("Shown in Mail"), systemImage: "envelope")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondaryText)
             }
             SentAttachmentFlow(spacing: 6, alignsTrailing: false) {
                 ForEach(row.chips) { chip in serviceChip(chip, account: account) }
@@ -174,7 +174,7 @@ struct ServiceAccountList: View {
             ForEach(row.notes, id: \.self) { note in
                 Text(note)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .help(note)
@@ -191,12 +191,12 @@ struct ServiceAccountList: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: chip.isOn ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(chip.isOn ? AnyShapeStyle(chip.state?.color ?? ParityTheme.accent) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(chip.isOn ? AnyShapeStyle(chip.state?.color ?? ParityTheme.accent) : AnyShapeStyle.tertiaryText)
                 Text(chip.service.shortName)
-                    .foregroundStyle(chip.isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(chip.isOn ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
                 if !chip.note.isEmpty {
                     Text(chip.note)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             .font(.caption)

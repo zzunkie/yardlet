@@ -61,7 +61,7 @@ struct RemoteConnectorAddSheet: View {
                         .font(.headline)
                     Text(L10n.format("Connect a service on %@.", hostName))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 Spacer()
             }
@@ -155,10 +155,10 @@ struct RemoteConnectorAddSheet: View {
                                 .frame(width: 28)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(preset.name).font(SettingsMetrics.titleFont)
-                                Text(RemoteConnectorForm.method(for: preset)).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                                Text(RemoteConnectorForm.method(for: preset)).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiaryText)
                         }
                         .contentShape(Rectangle())
                         .padding(.vertical, 10)
@@ -183,7 +183,7 @@ struct RemoteConnectorAddSheet: View {
             }
             Text(L10n.format("Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@.", hostName))
                 .font(SettingsMetrics.detailFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -193,7 +193,7 @@ struct RemoteConnectorAddSheet: View {
             if form.mayOpenBrowser {
                 Text(L10n.string("Sign-in opens in this computer's browser. Return here when it finishes."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if existingID != nil {
@@ -294,7 +294,7 @@ struct RemoteConnectorAddSheet: View {
     }
 
     private func detail(_ text: String) -> some View {
-        Text(text).font(SettingsMetrics.detailFont).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
     }
 
     private func connect() {

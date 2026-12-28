@@ -73,7 +73,7 @@ struct HarnessIdentityIcon: View {
                 Image(systemName: harness.symbolName)
                     .resizable()
                     .scaledToFit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
         .frame(width: size, height: size)

@@ -13,7 +13,7 @@ struct ComposerFileMentionPicker: View {
             } else if search.matches.isEmpty && search.isSearching {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(L10n.string("Searching files…")).foregroundStyle(.secondary)
+                    Text(L10n.string("Searching files…")).foregroundStyle(.secondaryText)
                 }
                 .padding(8)
             } else if search.failed {
@@ -54,7 +54,7 @@ struct ComposerFileMentionPicker: View {
     }
 
     private func status(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).padding(8)
+        Text(text).foregroundStyle(.secondaryText).padding(8)
     }
 }
 
@@ -71,11 +71,11 @@ struct ComposerFileMentionRow: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: match.isDirectory ? "folder" : "doc")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16)
             Text(match.name).font(.callout.weight(.medium)).lineLimit(1).layoutPriority(1)
             if !location.isEmpty {
-                Text(location).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(location).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
             }
         }
         .font(.callout)

@@ -274,7 +274,7 @@ struct TaskSidebar: View {
                                     .controlSize(.small)
                                 Text(L10n.string("Restoring tasks…"))
                                     .font(.yardlet(.caption, scale: interfaceScale))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                             }
                             .padding(.horizontal, 13)
                             .accessibilityElement(children: .combine)
@@ -403,7 +403,7 @@ struct TaskSidebar: View {
             if layout.states.isEmpty, layout.pinned.isEmpty, !searchText.isEmpty {
                 Text(L10n.string("No matching tasks."))
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.horizontal, 13)
             }
         } else {
@@ -422,7 +422,7 @@ struct TaskSidebar: View {
             if layout.sections.isEmpty, layout.pinned.isEmpty, layout.chats == nil, !searchText.isEmpty {
                 Text(L10n.string("No matching tasks."))
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.horizontal, 13)
             } else {
                 ForEach(layout.sections) { section in
@@ -463,7 +463,7 @@ struct TaskSidebar: View {
             if section.showsEmptyState {
                 SidebarNestedLine {
                     Text(L10n.string("No chats"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .opacity(0.5)
                 }
             }
@@ -655,7 +655,7 @@ struct TaskSidebar: View {
         if activity.sessions.isEmpty {
             Text(L10n.string(searchText.isEmpty ? "Nothing needs attention" : "No matching tasks."))
                 .font(.yardlet(.callout, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .opacity(searchText.isEmpty ? 0.7 : 1)
                 .padding(.horizontal, 13)
                 .padding(.vertical, 6)
@@ -701,7 +701,7 @@ private struct SidebarActivityHeader: View {
         HStack(spacing: 8) {
             Text(L10n.string("Priority"))
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Menu {
@@ -710,7 +710,7 @@ private struct SidebarActivityHeader: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
@@ -744,7 +744,7 @@ private struct SidebarGroupingMenu: View {
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 12 * interfaceScale, weight: .semibold))
-                .foregroundStyle(isEnabled ? .secondary : .tertiary)
+                .foregroundStyle(isEnabled ? .secondaryText : .tertiaryText)
                 .frame(width: 28 * interfaceScale, height: SidebarMetrics.rowHeight * interfaceScale)
                 .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear, in: SidebarMetrics.rowShape())
                 .contentShape(Rectangle())
@@ -774,10 +774,10 @@ struct SidebarStateHeader: View {
             HStack(spacing: 4) {
                 Text(title)
                     .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale))
-                    .foregroundStyle(isHovering ? .primary : .secondary)
+                    .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                     .lineLimit(1)
                 DisclosureCaret(isOpen: !isCollapsed, size: 8 * interfaceScale)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .opacity(isCollapsed || isHovering ? 1 : 0)
                 Spacer(minLength: 4)
             }
@@ -877,10 +877,10 @@ private struct ProjectTaskHeader: View {
                 HStack(spacing: 4) {
                     Text(displayName)
                         .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale, weight: .semibold))
-                        .foregroundStyle(isHovering ? .primary : .secondary)
+                        .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                         .lineLimit(1)
                     DisclosureCaret(isOpen: !isCollapsed, size: 8 * interfaceScale)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .opacity(isCollapsed || isHovering ? 1 : 0)
                     Spacer(minLength: 4)
                     if !isHovering {
@@ -913,7 +913,7 @@ private struct ProjectTaskHeader: View {
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 11 * interfaceScale, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
                     }
@@ -993,7 +993,7 @@ struct SidebarShowMoreButton: View {
             HStack(spacing: 0) {
                 Text(L10n.string("Show more"))
                     .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(isHovering ? .primary : .secondary)
+                    .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                 Spacer(minLength: 0)
             }
             .padding(.leading, SidebarRowLeading<EmptyView>.titleLeading())
@@ -1018,7 +1018,7 @@ struct SidebarCPUIndicatorView: View {
             Text(verbatim: "\(percent)%")
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .fixedSize()
         .padding(.horizontal, 2)
         .accessibilityElement(children: .ignore)
@@ -1036,13 +1036,13 @@ struct SidebarRowTrailingItemsView: View {
             case .scheduled:
                 Image(systemName: "clock")
                     .font(.system(size: 10 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 14 * interfaceScale, height: 14 * interfaceScale)
                     .accessibilityHidden(true)
             case .worktree:
                 Image(systemName: "arrow.triangle.branch")
                     .font(.system(size: 10 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 14 * interfaceScale, height: 14 * interfaceScale)
                     .accessibilityHidden(true)
             case let .pullRequest(mark):
@@ -1093,11 +1093,11 @@ struct SidebarTaskStatusView: View {
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
                 .foregroundStyle(ParityTheme.statusWarning)
         case .running:
-            SidebarStatusDot(color: .secondary, blinks: true)
+            SidebarStatusDot(color: ParityTheme.text2, blinks: true)
         case .reconnecting:
             Image(systemName: "network.slash")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         case .unread:
             SidebarStatusDot(color: ParityTheme.accent)
         }
@@ -1132,7 +1132,7 @@ private struct ProjectHoverActionButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
@@ -1363,13 +1363,14 @@ struct SidebarActionRow<Trailing: View>: View {
     var height: CGFloat = SidebarMetrics.rowHeight
     var isFilled = false
     var isSelected = false
+    var accentsSymbol = false
     let trailing: Trailing
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     init(systemName: String, title: String, symbolWeight: Font.Weight = .medium,
          titleWeight: Font.Weight = .regular, height: CGFloat = SidebarMetrics.rowHeight,
-         isFilled: Bool = false, isSelected: Bool = false,
+         isFilled: Bool = false, isSelected: Bool = false, accentsSymbol: Bool = false,
          @ViewBuilder trailing: () -> Trailing) {
         self.systemName = systemName
         self.title = title
@@ -1378,6 +1379,7 @@ struct SidebarActionRow<Trailing: View>: View {
         self.height = height
         self.isFilled = isFilled
         self.isSelected = isSelected
+        self.accentsSymbol = accentsSymbol
         self.trailing = trailing()
     }
 
@@ -1386,7 +1388,8 @@ struct SidebarActionRow<Trailing: View>: View {
             SidebarRowLeading {
                 Image(systemName: systemName)
                     .font(.system(size: 12 * interfaceScale, weight: isSelected ? .semibold : symbolWeight))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(ParityTheme.accentText) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(ParityTheme.accentText)
+                                     : accentsSymbol ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle.secondaryText)
             }
             Text(title)
                 .font(.parity(.control, weight: isSelected ? .semibold : titleWeight, scale: interfaceScale))
@@ -1406,10 +1409,10 @@ struct SidebarActionRow<Trailing: View>: View {
 extension SidebarActionRow where Trailing == EmptyView {
     init(systemName: String, title: String, symbolWeight: Font.Weight = .medium,
          titleWeight: Font.Weight = .regular, height: CGFloat = SidebarMetrics.rowHeight,
-         isFilled: Bool = false, isSelected: Bool = false) {
+         isFilled: Bool = false, isSelected: Bool = false, accentsSymbol: Bool = false) {
         self.init(systemName: systemName, title: title, symbolWeight: symbolWeight,
                   titleWeight: titleWeight, height: height, isFilled: isFilled,
-                  isSelected: isSelected) { EmptyView() }
+                  isSelected: isSelected, accentsSymbol: accentsSymbol) { EmptyView() }
     }
 }
 
@@ -1432,7 +1435,7 @@ struct SidebarPlacesHeader: View {
                 SidebarActionRow(systemName: isHomeSelected ? "house.fill" : "house",
                                  title: L10n.string("Home"),
                                  symbolWeight: .semibold, titleWeight: .medium, height: 28,
-                                 isSelected: isHomeSelected)
+                                 isSelected: isHomeSelected, accentsSymbol: NewDesign.isOn)
             }
             .buttonStyle(.borderless)
             .parityPointer()
@@ -1442,7 +1445,8 @@ struct SidebarPlacesHeader: View {
 
             if let onShowSchedules {
                 Button(action: onShowSchedules) {
-                    SidebarActionRow(systemName: "clock", title: L10n.string("Scheduled tasks"), height: 27)
+                    SidebarActionRow(systemName: "clock", title: L10n.string("Scheduled tasks"), height: 27,
+                                     accentsSymbol: NewDesign.isOn)
                 }
                 .buttonStyle(.borderless)
                 .parityPointer()
@@ -1495,7 +1499,7 @@ struct SidebarSearchField: View {
             SidebarRowLeading {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
@@ -1505,7 +1509,7 @@ struct SidebarSearchField: View {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 .buttonStyle(.borderless)
                 .parityPointer()
@@ -1599,7 +1603,7 @@ struct SidebarFamilySummaryLine: View {
                 }
             }
             .font(.parity(.caption, scale: interfaceScale))
-            .foregroundStyle(isHovering ? .primary : .secondary)
+            .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
             .lineLimit(1)
             .padding(.leading, SidebarMetrics.familyIndent
                      + (SidebarMetrics.gutterWidth - SidebarMetrics.nestedIconSize) / 2)
@@ -1681,7 +1685,7 @@ private struct SidebarSplitEntry: View {
                     SidebarRowLeading {
                         Image(systemName: splitSymbol)
                             .font(.system(size: 11 * interfaceScale, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                     Text(title)
                         .font(.parity(.control, weight: hasUnreadUpdate ? .semibold : .regular, scale: interfaceScale))
@@ -1879,7 +1883,7 @@ private struct TaskRow<Options: View>: View {
                         if let subtitle {
                             Text(subtitle)
                                 .font(.parity(.caption, scale: interfaceScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(1)
                         }
                     }
@@ -1973,7 +1977,7 @@ private struct TaskRow<Options: View>: View {
             toggle.action()
         } label: {
             DisclosureCaret(isOpen: !toggle.isCollapsed, size: 8 * interfaceScale)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 18 * interfaceScale, height: 22 * interfaceScale)
                 .contentShape(Rectangle())
         }
@@ -2085,7 +2089,7 @@ private struct TaskRowMenuButton<Options: View>: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 21, height: 22)
                 .contentShape(Rectangle())
                 .background(
@@ -2117,7 +2121,7 @@ private struct TaskRowActionButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 21, height: 22)
                 .contentShape(Rectangle())
                 .background(

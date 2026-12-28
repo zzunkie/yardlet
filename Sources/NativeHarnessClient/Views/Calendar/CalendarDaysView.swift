@@ -41,11 +41,11 @@ struct CalendarDaysView: View {
                 HStack(alignment: .center, spacing: 5) {
                     Text(CalendarText.weekday(day, calendar: calendar))
                         .font(.system(size: 12 * scale, weight: isToday ? .semibold : .medium))
-                        .foregroundStyle(isToday ? AnyShapeStyle(ParityTheme.accentText) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isToday ? AnyShapeStyle(ParityTheme.accentText) : AnyShapeStyle.secondaryText)
                     Text(String(calendar.component(.day, from: day)))
                         .font(.system(size: isToday ? 13.5 * scale : 15 * scale, weight: isToday ? .semibold : .medium).monospacedDigit())
                         .foregroundStyle(isToday ? AnyShapeStyle(ParityTheme.onAccentButton)
-                                         : isWeekend ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                                         : isWeekend ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
                         .frame(minWidth: isToday ? 24 * scale : 0, minHeight: isToday ? 24 * scale : 0)
                         .background {
                             if isToday {
@@ -68,7 +68,7 @@ struct CalendarDaysView: View {
         return HStack(alignment: .top, spacing: 0) {
             Text(L10n.string("All day"))
                 .font(.system(size: 10.5 * scale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .lineLimit(1)
                 .frame(width: Self.gutter - 8, alignment: .trailing)
                 .padding(.trailing, 8)
@@ -81,7 +81,7 @@ struct CalendarDaysView: View {
                     if list.more > 0 {
                         Text(L10n.format("%lld more", list.more))
                             .font(.system(size: 11 * scale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.leading, 6)
                             .frame(height: 20 * scale)
@@ -156,7 +156,7 @@ struct CalendarDaysView: View {
                 if hour > 0 {
                     Text(CalendarText.hour(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: today) ?? today, calendar: calendar))
                         .font(.system(size: 11 * scale).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .frame(width: Self.gutter - 8, alignment: .trailing)
                         .offset(y: CGFloat(hour) * perHour - 7 * scale)
@@ -245,7 +245,7 @@ struct CalendarEventBlock: View {
                 if showsTimes {
                     Text(CalendarText.time(event.start, calendar: calendar))
                         .font(.system(size: 11 * scale).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                 }
             }
@@ -350,7 +350,7 @@ struct CalendarRunBlock: View {
                 Image(systemName: "clock").font(.system(size: 8.5 * scale, weight: .semibold))
                 Text(slot.name).font(.system(size: 10.5 * scale, weight: .medium)).lineLimit(1)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.leading, 6)
             .padding(.trailing, 3)
             .padding(.top, 2)
@@ -386,7 +386,7 @@ struct CalendarRecurringLine: View {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 9 * scale, weight: .semibold))
                 Text(text).font(.system(size: 11 * scale, weight: .medium).monospacedDigit()).lineLimit(1)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 20 * scale)

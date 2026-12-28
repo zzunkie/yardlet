@@ -259,7 +259,7 @@ struct BrowserPane: View {
                 isLoading: model.isLoading,
                 workspaceURL: workspaceURL,
                 status: statusText,
-                statusTint: model.errorMessage == nil && model.addressError == nil ? .secondary : .red,
+                statusTint: model.errorMessage == nil && model.addressError == nil ? ParityTheme.text2 : .red,
                 onClose: onClose
             ) {
                 if model.requestedURL != nil {
@@ -349,7 +349,7 @@ struct BrowserPane: View {
         VStack(spacing: 10) {
             Image(systemName: "safari")
                 .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(L10n.string("Preview a local app"))
                 .font(.callout.weight(.semibold))
         }
@@ -366,7 +366,7 @@ struct BrowserPane: View {
                 .font(.callout.weight(.semibold))
             Text(message)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
                 .fixedSize(horizontal: false, vertical: true)

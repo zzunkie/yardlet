@@ -22,7 +22,7 @@ struct CodexSuggestedTaskCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string("Suggested task"))
                     .font(.system(size: 13 * interfaceScale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                 if !task.title.isEmpty {
                     Text(task.title)
                         .font(.system(size: 13 * interfaceScale, weight: .medium))
@@ -123,7 +123,7 @@ struct CodexReviewCommentsCard: View {
             HStack(spacing: 10) {
                 Image(systemName: "text.bubble")
                     .font(.system(size: 13 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 28 * interfaceScale, height: 28 * interfaceScale)
                     .background(ParityTheme.selectedFill, in: RoundedRectangle(cornerRadius: 7))
                     .accessibilityHidden(true)
@@ -159,7 +159,7 @@ struct CodexReviewCommentsCard: View {
                     if let priority = comment.priority {
                         Text(priority)
                             .font(.system(size: 11 * interfaceScale, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .padding(.horizontal, 5)
                             .overlay { RoundedRectangle(cornerRadius: 4).stroke(ParityTheme.strongSeparator) }
                     }
@@ -172,7 +172,7 @@ struct CodexReviewCommentsCard: View {
                     .layoutPriority(1)
                 Text(location)
                     .font(ParityTheme.conversationFont(scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.head)
                     .frame(minWidth: 96, maxWidth: .infinity, alignment: .trailing)
@@ -202,7 +202,7 @@ struct CodexReviewCommentsCard: View {
                     .accessibilityHidden(true)
             }
             .font(ParityTheme.conversationFont(scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 36 * interfaceScale, alignment: .leading)
             .contentShape(Rectangle())
@@ -223,7 +223,7 @@ struct CodexVisualizationCard: View {
         HStack(spacing: 10) {
             Image(systemName: "chart.bar.xaxis")
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 28 * interfaceScale, height: 28 * interfaceScale)
                 .background(ParityTheme.selectedFill, in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityHidden(true)
@@ -233,7 +233,7 @@ struct CodexVisualizationCard: View {
                     .lineLimit(2)
                 Text(L10n.string("Visualization unavailable on this device."))
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let retry {

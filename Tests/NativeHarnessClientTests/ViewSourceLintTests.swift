@@ -14,6 +14,26 @@ final class ViewSourceLintTests: XCTestCase {
         }
     }
 
+    func testTextTakesTheSecondaryTextStylesRatherThanTheHierarchicalOnes() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" && !$0.path.contains("/WinUI/") && $0.lastPathComponent != "ParityDesignSystem.swift" }
+        let hierarchical = #"(?<![\w.])\.(secondary|tertiary)\b"#
+        let patterns = [#"\.foreground(Style|Color)\(.*"# + hierarchical, #"AnyShapeStyle\("# + hierarchical, #"\bColor\.secondary\b"#]
+        var found: [String] = []
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            guard text.contains("import SwiftUI") else { continue }
+            for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+            where patterns.contains(where: { line.range(of: $0, options: .regularExpression) != nil }) {
+                found.append("\(file.lastPathComponent):\(index + 1)")
+            }
+        }
+        XCTAssertGreaterThan(files.count, 100)
+        XCTAssertEqual(found, [], "Use .secondaryText, .tertiaryText or ParityTheme.text2, which read at 4.5:1 in the next design")
+    }
+
     func testViewPreferenceKeysHaveNoDots() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

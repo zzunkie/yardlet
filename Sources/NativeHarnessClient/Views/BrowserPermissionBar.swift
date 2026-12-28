@@ -6,7 +6,7 @@ struct BrowserPermissionBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "hand.raised").foregroundStyle(.secondary)
+            Image(systemName: "hand.raised").foregroundStyle(.secondaryText)
             Text(text)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)

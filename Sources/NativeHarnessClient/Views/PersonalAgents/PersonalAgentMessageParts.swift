@@ -24,7 +24,7 @@ struct PersonalAgentMessageActions: View {
                         .buttonStyle(.borderless)
                         .parityPointer()
                         .font(.yardlet(.caption, scale: scale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .help(L10n.string("Reply"))
                     }
                 }
@@ -43,7 +43,7 @@ struct PersonalAgentDayDivider: View {
             rule
             Text(MessageTimeText.day(date))
                 .font(.yardlet(.caption, scale: scale).weight(.medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .lineLimit(1)
                 .fixedSize()
             rule
@@ -91,12 +91,12 @@ struct PersonalAgentChip: View {
         return HStack(spacing: 6) {
             Image(systemName: systemName)
                 .font(.system(size: 11 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             Text(title)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .foregroundStyle(action == nil ? .secondary : .primary)
+                .foregroundStyle(action == nil ? .secondaryText : AnyShapeStyle(.primary))
         }
         .font(.yardlet(.caption, scale: scale))
         .padding(.horizontal, isFile ? 10 : 8)
@@ -118,7 +118,7 @@ struct PersonalAgentTextButton: View {
         Button(action: action) {
             Text(title)
                 .font(.yardlet(.caption, scale: scale).weight(.medium))
-                .foregroundStyle(isHovering ? .primary : .secondary)
+                .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                 .padding(.horizontal, 6)
                 .frame(minHeight: 22 * scale)
                 .background(isHovering ? ParityTheme.hoverFill : .clear,
@@ -143,7 +143,7 @@ struct PersonalAgentNotice<Actions: View>: View {
         HStack(alignment: .center, spacing: 10) {
             Group {
                 if isWorking { ProgressView().controlSize(.small) }
-                else { Image(systemName: systemName).foregroundStyle(.secondary) }
+                else { Image(systemName: systemName).foregroundStyle(.secondaryText) }
             }
             .frame(width: 16 * scale)
             .accessibilityHidden(true)

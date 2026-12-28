@@ -186,7 +186,7 @@ struct RemoteComposer: View {
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 28, height: 28)
         }
         .buttonStyle(.borderless)
@@ -299,7 +299,7 @@ struct RemoteComposer: View {
                     Text("\(queued.count)").font(.caption2.monospacedDigit())
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(width: 30, height: 30)
             .background(ParityTheme.subtleFill, in: Circle())
         }

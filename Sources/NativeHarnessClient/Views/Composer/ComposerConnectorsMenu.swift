@@ -64,11 +64,11 @@ struct ConnectorIcon: View {
             } else if let symbol = presetID.flatMap(ConnectorPreset.preset(id:))?.symbol {
                 Image(systemName: symbol)
                     .font(.system(size: size * 0.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             } else {
                 Text(String(name.prefix(1)).uppercased())
                     .font(.system(size: size * 0.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
         .frame(width: size, height: size)
@@ -136,7 +136,7 @@ struct ComposerConnectorRow: View {
         switch row.state {
         case .failed: AnyShapeStyle(.red)
         case .needsAuthentication: AnyShapeStyle(.orange)
-        default: AnyShapeStyle(.secondary)
+        default: AnyShapeStyle.secondaryText
         }
     }
 }

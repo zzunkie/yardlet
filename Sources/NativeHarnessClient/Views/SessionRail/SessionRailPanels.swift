@@ -173,7 +173,7 @@ struct BackgroundOutputPane: View {
                             if output.isTruncated {
                                 Text(L10n.string("(Earlier output not shown)"))
                                     .font(.yardlet(.caption, scale: interfaceScale))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                             }
                             Text(output.text)
                                 .font(.system(size: 11.5 * interfaceScale, design: .monospaced)).fontDesign(nil)

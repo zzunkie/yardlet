@@ -63,9 +63,9 @@ struct MailContent: View {
     private func placeholder<Actions: View>(systemName: String, title: String, detail: String,
                                             @ViewBuilder actions: () -> Actions) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: systemName).font(.system(size: 34)).foregroundStyle(.secondary)
+            Image(systemName: systemName).font(.system(size: 34)).foregroundStyle(.secondaryText)
             Text(title).font(.title3.weight(.medium))
-            Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+            Text(detail).foregroundStyle(.secondaryText).multilineTextAlignment(.center).frame(maxWidth: 380)
             actions()
         }
         .font(.system(size: 13))
@@ -133,7 +133,7 @@ struct MailThreadView: View {
         HStack(spacing: 2) {
             Text("\(account.address) · \(account.serviceName)")
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 12)
             switch role {
@@ -207,7 +207,7 @@ struct MailThreadView: View {
     private var setAsideNote: some View {
         HStack(spacing: 8) {
             Image(systemName: role == .spam ? "exclamationmark.octagon" : "trash")
-                .foregroundStyle(role == .spam ? Color.red : .secondary)
+                .foregroundStyle(role == .spam ? Color.red : ParityTheme.text2)
             Text(L10n.string(role == .spam
                              ? "This message is in Spam. Check who sent it before opening its links or files."
                              : "This message is in the Trash."))
@@ -276,7 +276,7 @@ struct MailMessageView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(MailText.name(message.from, me: me)).font(.system(size: 13.5 * scale, weight: .semibold))
                         if message.from.name != nil {
-                            Text(message.from.address).font(.system(size: 12 * scale)).foregroundStyle(.secondary)
+                            Text(message.from.address).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText)
                         }
                         Spacer(minLength: 8)
                         if message.isDraft {
@@ -286,10 +286,10 @@ struct MailMessageView: View {
                                     over: ThemeSurface.elevated.resolve(in: environment), in: environment))
                         }
                         Text(MailText.messageTime(message.date))
-                            .font(.system(size: 12 * scale).monospacedDigit()).foregroundStyle(.secondary)
+                            .font(.system(size: 12 * scale).monospacedDigit()).foregroundStyle(.secondaryText)
                     }
                     .lineLimit(1)
-                    Text(MailText.recipients(of: message, me: me)).font(.system(size: 12 * scale)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(MailText.recipients(of: message, me: me)).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText).lineLimit(2)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { fold?() }
@@ -300,10 +300,10 @@ struct MailMessageView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(message.attachments) { attachment in
                         HStack(spacing: 6) {
-                            Image(systemName: "paperclip").foregroundStyle(.secondary)
+                            Image(systemName: "paperclip").foregroundStyle(.secondaryText)
                             Text(attachment.name).lineLimit(1)
                             Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                         .font(.system(size: 12.5 * scale))
                     }
@@ -351,9 +351,9 @@ struct MailMessageView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if !showsRemoteContent, MailHTMLDocument.hasRemoteContent(html) {
                     HStack(spacing: 8) {
-                        Image(systemName: "photo").foregroundStyle(.secondary)
+                        Image(systemName: "photo").foregroundStyle(.secondaryText)
                         Text(L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         Button(L10n.string("Show images")) { showsRemoteContent = true }
                             .parityLinkButton()
@@ -386,9 +386,9 @@ struct MailFoldedMessage: View {
             HStack(spacing: 10) {
                 MailSenderInitial(address: message.from, size: 30 * scale)
                 Text(MailText.name(message.from, me: me)).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(1)
-                Text(message.snippet).font(.system(size: 13 * scale)).foregroundStyle(.secondary).lineLimit(1)
+                Text(message.snippet).font(.system(size: 13 * scale)).foregroundStyle(.secondaryText).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(MailText.listTime(message.date)).font(.system(size: 12 * scale)).foregroundStyle(.secondary)
+                Text(MailText.listTime(message.date)).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText)
             }
             .padding(.vertical, 12)
             .contentShape(Rectangle())

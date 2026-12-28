@@ -20,7 +20,7 @@ struct CalendarListRail: View {
                     calendarList
                 }
                 heading("Yardlet").padding(.top, center.accounts.isEmpty ? 0 : 8)
-                CalendarToggleRow(title: L10n.string("Scheduled runs"), color: .secondary, isOn: center.showsSchedules,
+                CalendarToggleRow(title: L10n.string("Scheduled runs"), color: ParityTheme.text2, isOn: center.showsSchedules,
                                   showsClock: true) { center.setShowsSchedules(!center.showsSchedules) }
             }
             .padding(.horizontal, SidebarMetrics.rowInset + 2)
@@ -38,7 +38,7 @@ struct CalendarListRail: View {
         if days.isEmpty {
             Text(L10n.string(center.loading.isEmpty ? "Nothing in the coming days" : "Reading the calendar…"))
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.leading, SidebarMetrics.gutterWidth)
                 .frame(height: SidebarMetrics.secondaryLineHeight)
         }
@@ -46,7 +46,7 @@ struct CalendarListRail: View {
         ForEach(days, id: \.day) { day in
             Text(CalendarText.day(day.day, today: window.today, calendar: window.calendar))
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.leading, SidebarMetrics.gutterWidth)
                 .frame(height: 22 * scale)
                 .accessibilityAddTraits(.isHeader)
@@ -77,7 +77,7 @@ struct CalendarListRail: View {
             ForEach(CalendarGroup.groups(of: account, calendars: center.calendars)) { group in
                 Text(CalendarText.account(account, source: group.source))
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(.leading, SidebarMetrics.projectHeaderLeading - SidebarMetrics.rowInset)
@@ -94,7 +94,7 @@ struct CalendarListRail: View {
                 Button(action: onOpenConnectors) {
                     Text(failure)
                         .font(.system(size: 12 * scale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, SidebarMetrics.gutterWidth)
@@ -118,7 +118,7 @@ struct CalendarListRail: View {
         case .reading:
             Text(L10n.string("Reading the calendar…"))
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.leading, SidebarMetrics.gutterWidth)
                 .frame(height: SidebarMetrics.secondaryLineHeight)
         case let .refused(reason):
@@ -130,7 +130,7 @@ struct CalendarListRail: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(message)
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Button(button, action: action)
                 .controlSize(.small)
@@ -142,7 +142,7 @@ struct CalendarListRail: View {
     private func heading(_ title: String) -> some View {
         Text(title)
             .font(.system(size: SidebarMetrics.projectHeaderFontSize * scale, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.leading, SidebarMetrics.projectHeaderLeading - SidebarMetrics.rowInset)
             .frame(height: SidebarMetrics.projectHeaderHeight * scale)
             .accessibilityAddTraits(.isHeader)
@@ -167,7 +167,7 @@ private struct CalendarUpcomingRow: View {
                     if let color {
                         RoundedRectangle(cornerRadius: 1.5, style: .continuous).fill(color).frame(width: 3, height: 14 * scale)
                     } else {
-                        Image(systemName: "clock").font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(.secondary)
+                        Image(systemName: "clock").font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(.secondaryText)
                     }
                 }
                 Text(title)
@@ -185,7 +185,7 @@ private struct CalendarUpcomingRow: View {
                         .fixedSize()
                         .padding(.trailing, 6)
                 }
-                Text(time).font(.system(size: 12 * scale).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                Text(time).font(.system(size: 12 * scale).monospacedDigit()).foregroundStyle(.secondaryText).lineLimit(1).fixedSize()
             }
             .padding(.trailing, SidebarMetrics.rowTrailingPadding)
             .frame(height: SidebarMetrics.rowHeight * scale)
@@ -217,15 +217,15 @@ private struct CalendarToggleRow: View {
                 SidebarRowLeading {
                     Image(systemName: isOn ? "checkmark.square.fill" : "square")
                         .font(.system(size: 13 * scale, weight: .medium))
-                        .foregroundStyle(isOn ? color : Color.secondary)
+                        .foregroundStyle(isOn ? color : ParityTheme.text2)
                 }
                 if showsClock {
-                    Image(systemName: "clock").font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(.secondary)
+                    Image(systemName: "clock").font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(.secondaryText)
                         .padding(.trailing, 5)
                 }
                 Text(title)
                     .font(.system(size: 13 * scale))
-                    .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }

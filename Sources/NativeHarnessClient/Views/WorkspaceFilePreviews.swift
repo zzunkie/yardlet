@@ -128,7 +128,7 @@ struct WorkspaceFrontMatterView: View {
                     GridRow {
                         Text(verbatim: fields[index].key)
                             .font(.system(size: 12 * scale, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(width: keyWidth, alignment: .leading)

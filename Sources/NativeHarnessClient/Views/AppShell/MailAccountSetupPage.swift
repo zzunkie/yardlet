@@ -41,7 +41,7 @@ struct MailAccountSetupPage: View {
             if preset?.id == "gmail" {
                 Text(MailAccountWords.gmail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ConnectorSetupHeader(title: accounts.isEmpty ? L10n.string("Set up a mail account") : L10n.string("Add another mail account"),
@@ -65,7 +65,7 @@ struct MailAccountSetupPage: View {
             .parityCard(cornerRadius: 10)
             Text(MailAccountWords.removing)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: draft.presetID) { forgetServiceSteps() }
@@ -98,7 +98,7 @@ struct MailAccountSetupPage: View {
             if let preset, preset.id == "gmail" {
                 Text(verbatim: MailAccountWords.servers(of: preset))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             if draft.isOther { serverFields }
         }
@@ -119,7 +119,7 @@ struct MailAccountSetupPage: View {
     private func field(_ label: String, text: Binding<String>, prompt: String,
                        focus: FocusState<Bool>.Binding? = nil) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+            Text(label).font(.caption).foregroundStyle(.secondaryText).frame(width: 110, alignment: .leading)
             let field = TextField("", text: text, prompt: Text(prompt))
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -130,7 +130,7 @@ struct MailAccountSetupPage: View {
 
     private func portRow(_ label: String, port: Binding<Int>, security: Binding<MailSocketSecurity>) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+            Text(label).font(.caption).foregroundStyle(.secondaryText).frame(width: 110, alignment: .leading)
             TextField("", value: port, format: .number.grouping(.never))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 70)
@@ -175,10 +175,10 @@ struct MailAccountSetupPage: View {
                 HStack(spacing: 8) {
                     Text(record.account ?? record.name).font(.callout.weight(.medium))
                     if record.displayName != record.name {
-                        Text(record.name).font(.caption).foregroundStyle(.secondary)
+                        Text(record.name).font(.caption).foregroundStyle(.secondaryText)
                     }
                     Circle().fill(state.color).frame(width: 7, height: 7)
-                    Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondaryText)
                     if case .error(let reason) = state {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2).help(reason)
                     }
@@ -235,7 +235,7 @@ struct MailAppPasswordField<Field: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(L10n.string("App password"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 110, alignment: .leading)
             VStack(alignment: .leading, spacing: 6) {
                 field()

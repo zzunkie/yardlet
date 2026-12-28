@@ -49,5 +49,5 @@ struct NewWindowTabGround: View {
 enum NewWindowTabMetrics {
     static let tabHeight: CGFloat = DesignMetrics.small
     static let trackInset: CGFloat = 2
-    static let barHeight: CGFloat = 44
+    static let barHeight: CGFloat = 54
 }

@@ -12,7 +12,7 @@ struct ConnectorSetupHeader: View {
             Text(assistant.isComplete ? L10n.string("All set")
                  : L10n.format("%lld of %lld done", Int64(assistant.doneCount), Int64(assistant.steps.count)))
                 .font(.caption.weight(.medium))
-                .foregroundStyle(assistant.isComplete ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                .foregroundStyle(assistant.isComplete ? AnyShapeStyle(.green) : AnyShapeStyle.secondaryText)
         }
     }
 }
@@ -32,7 +32,7 @@ struct ConnectorSetupStepRow<Content: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(step.title)
                         .font(.callout.weight(isCurrent ? .semibold : .medium))
-                        .foregroundStyle(step.isDone && !isCurrent ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(step.isDone && !isCurrent ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 6)
                     if let link = step.link {
@@ -50,7 +50,7 @@ struct ConnectorSetupStepRow<Content: View>: View {
                 if let detail = step.detail, !step.isDone || isCurrent {
                     Text(detail)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !step.copies.isEmpty, !step.isDone || isCurrent {
@@ -85,7 +85,7 @@ struct ConnectorSetupStepRow<Content: View>: View {
                 } else {
                     Text("\(number)")
                         .font(.caption2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle.secondaryText)
                 }
             }
             .frame(width: 18, height: 18)

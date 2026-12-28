@@ -695,7 +695,7 @@ struct ComposerLabelChip: View {
             .help(L10n.string("Remove attachment"))
         }
         .font(.yardlet(.caption2, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .padding(.horizontal, 7)
         .frame(height: 24 * interfaceScale)
         .background(ParityTheme.subtleFill, in: Capsule())

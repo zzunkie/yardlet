@@ -11,7 +11,7 @@ struct SessionRailChangesCard: View {
             if let summary = changes.summary, !summary.isEmpty {
                 Button(action: actions.openChanges) {
                     HStack(spacing: ParitySpace.s8) {
-                        Image(systemName: "plusminus").foregroundStyle(.secondary).frame(width: 16 * interfaceScale)
+                        Image(systemName: "plusminus").foregroundStyle(.secondaryText).frame(width: 16 * interfaceScale)
                         Text(summary.fileCount == 1 ? L10n.string("1 file")
                              : L10n.format("%lld files", Int64(summary.fileCount)))
                         Spacer(minLength: ParitySpace.s8)
@@ -19,7 +19,7 @@ struct SessionRailChangesCard: View {
                         Text("−\(summary.deletions)").foregroundStyle(.red).monospacedDigit()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                     }
                     .frame(minHeight: 24)
                     .contentShape(Rectangle())
@@ -96,7 +96,7 @@ struct SessionRailPullRequestView: View {
             } else if let problem = state?.problem {
                 Text(problem.message)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             } else if state?.isLoading == true {
                 ProgressView().controlSize(.small)
@@ -132,7 +132,7 @@ struct SessionRailPullRequestView: View {
                         Image(systemName: "arrow.clockwise").font(.system(size: 10 * interfaceScale, weight: .semibold))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .parityPointer()
                     .help(L10n.string("Refresh"))
                     .accessibilityLabel(L10n.string("Refresh"))
@@ -146,7 +146,7 @@ struct SessionRailPullRequestView: View {
             if let head = detail?.headBranch {
                 Text([head, detail?.baseBranch].compactMap { $0 }.joined(separator: " → "))
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -171,7 +171,7 @@ struct SessionRailPullRequestView: View {
             }
         }
         return Label {
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(.secondaryText)
         } icon: {
             Image(systemName: symbol).foregroundStyle(tint)
         }
@@ -182,13 +182,13 @@ struct SessionRailPullRequestView: View {
         HStack(spacing: ParitySpace.s8) {
             Label(L10n.format("Auto-merge on · %@", method.title), systemImage: "arrow.triangle.merge")
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Spacer(minLength: ParitySpace.s4)
             if let prActions {
                 Button(L10n.string("Turn off")) { prActions.requestMerge(.disableAuto) }
                     .buttonStyle(.plain)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .parityPointer()
                     .disabled(state?.runningAction != nil)
             }
@@ -202,7 +202,7 @@ struct SessionRailPullRequestView: View {
             if let summary = detail.checksSummaryText {
                 Text(L10n.format("Checks: %@", summary))
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(shown) { check in
@@ -211,10 +211,10 @@ struct SessionRailPullRequestView: View {
             }
             if hiddenCount > 0 {
                 Button(L10n.format("Show %lld passing checks", Int64(hiddenCount))) { showsPassingChecks = true }
-                    .buttonStyle(.plain).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondary).parityPointer()
+                    .buttonStyle(.plain).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).parityPointer()
             } else if showsPassingChecks {
                 Button(L10n.string("Hide passing checks")) { showsPassingChecks = false }
-                    .buttonStyle(.plain).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondary).parityPointer()
+                    .buttonStyle(.plain).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).parityPointer()
             }
         }
     }
@@ -228,7 +228,7 @@ struct SessionRailPullRequestView: View {
                 ForEach(Array(decided.enumerated()), id: \.offset) { _, line in
                     Label {
                         Text(line.text)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     } icon: {
                         Image(systemName: line.symbol)
                             .foregroundStyle(line.color)
@@ -239,7 +239,7 @@ struct SessionRailPullRequestView: View {
         } else if detail.isOpen, detail.review == nil, detail.state == .open {
             Label(L10n.string("Waiting for review"), systemImage: "person.crop.circle.badge.clock")
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         }
     }
 
@@ -249,7 +249,7 @@ struct SessionRailPullRequestView: View {
         switch decision {
         case .approved: ("Approved by %@", "checkmark.circle", .green)
         case .changesRequested: ("Changes requested by %@", "xmark.circle", .red)
-        case .awaitingReview: ("Waiting for %@ to review again", "person.crop.circle.badge.clock", .secondary)
+        case .awaitingReview: ("Waiting for %@ to review again", "person.crop.circle.badge.clock", ParityTheme.text2)
         case .commented, .dismissed, .pending: nil
         }
     }
@@ -350,7 +350,7 @@ struct SessionRailPullRequestView: View {
                     if autoFix?.isOn == true, let sent = autoFix?.lastSentAt {
                         Text(L10n.format("Last sent %@", sent.formatted(.relative(presentation: .named))))
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                     }
                 }
             }
@@ -376,7 +376,7 @@ struct SessionRailCheckRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(check.name).lineLimit(1).truncationMode(.middle)
                     if let detail = detailText {
-                        Text(detail).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(detail).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1)
                     }
                 }
                 Spacer(minLength: ParitySpace.s4)
@@ -397,7 +397,7 @@ struct SessionRailCheckRow: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .centeredOnCapHeight(ofTextSize: ParityType.caption.size * interfaceScale)
                 .accessibilityLabel(L10n.format("%@ actions", check.name))
             }
@@ -418,7 +418,7 @@ struct SessionRailCheckRow: View {
         case .loading:
             ProgressView().controlSize(.mini).padding(.leading, 19)
         case let .failed(message):
-            Text(message).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondary).padding(.leading, 19)
+            Text(message).font(.parity(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).padding(.leading, 19)
         case let .loaded(text):
             ScrollView {
                 Text(text.isEmpty ? L10n.string("No failed steps were logged.") : text)
@@ -453,7 +453,7 @@ struct SessionRailCheckRow: View {
         case .failing: .red
         case .pending: .orange
         case .passing: .green
-        case .skipped: .secondary
+        case .skipped: ParityTheme.text2
         }
     }
 }

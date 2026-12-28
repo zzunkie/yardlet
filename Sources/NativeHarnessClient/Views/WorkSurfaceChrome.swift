@@ -161,7 +161,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
         isLoading: Bool = false,
         workspaceURL: URL? = nil,
         status: String? = nil,
-        statusTint: Color = .secondary,
+        statusTint: Color = ParityTheme.text2,
         showsPanelControls: Bool = true,
         onClose: @escaping () -> Void,
         @ViewBuilder trailing: @escaping () -> Trailing
@@ -296,7 +296,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
         PanelTabRoom(fills: fillsRoom) {
             HStack(spacing: 8) {
                 WorkSurfaceTabIcon(systemName: systemName, harness: harness, favicon: favicon, isLoading: isLoading)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .allowsHitTesting(false)
                 Text(title)
                     .font(.parity(.control, weight: .medium, scale: interfaceScale))
@@ -405,9 +405,9 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
                         updateShowsTitle()
                     }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(height: ParityHeader.controlSize)
-            .overlay { if !showsTitle { icon.foregroundStyle(.secondary) } }
+            .overlay { if !showsTitle { icon.foregroundStyle(.secondaryText) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -608,16 +608,16 @@ struct WorkSurfaceEmptyState<Actions: View>: View {
             if let systemName {
                 Image(systemName: systemName)
                     .font(.system(size: 19 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
             Text(title)
                 .font(.yardlet(.callout, scale: interfaceScale).weight(systemName == nil ? .regular : .semibold))
-                .foregroundStyle(systemName == nil ? .secondary : .primary)
+                .foregroundStyle(systemName == nil ? .secondaryText : AnyShapeStyle(.primary))
                 .multilineTextAlignment(.center)
             if let message {
                 Text(message)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
                     .fixedSize(horizontal: false, vertical: true)

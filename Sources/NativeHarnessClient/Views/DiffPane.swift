@@ -57,7 +57,7 @@ struct DiffPane: View {
             Divider()
             if let mutationError {
                 Label(mutationError, systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondaryText)
                     .padding(.horizontal, 10).padding(.vertical, ParitySpace.s8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(ParityTheme.subtleFill)
@@ -250,7 +250,7 @@ struct DiffPane: View {
                 }
                 if snapshot.isTruncated {
                     Label(L10n.string("Preview limited. Some changes are not shown."), systemImage: "scissors")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondaryText)
                         .padding(ParitySpace.s8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(ParityTheme.subtleFill)
                 }
@@ -292,7 +292,7 @@ struct DiffPane: View {
                                 .lineLimit(2).truncationMode(.middle)
                                 .multilineTextAlignment(.leading)
                             HStack(spacing: ParitySpace.s8) {
-                                Text(file.status).foregroundStyle(.secondary)
+                                Text(file.status).foregroundStyle(.secondaryText)
                                 Spacer(minLength: 0)
                                 Text("+\(file.additionCount)").foregroundStyle(.green)
                                 Text("−\(file.deletionCount)").foregroundStyle(.red)
@@ -346,7 +346,7 @@ struct DiffPane: View {
     }
 
     private var statusTint: Color {
-        errorMessage != nil ? .red : .secondary
+        errorMessage != nil ? .red : ParityTheme.text2
     }
 
     private var mutationIsAvailable: Bool {
@@ -475,7 +475,7 @@ private struct CodexChangeContext: View {
                 Text("\(changes.count)").monospacedDigit()
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -505,7 +505,7 @@ private struct CodexChangeContext: View {
                         Spacer(minLength: 0)
                         Text(change.status)
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                     }
                     .contentShape(Rectangle())
                 }
@@ -536,7 +536,7 @@ private struct CodexChangeContext: View {
                 systemImage: CodexEditorHandoffProjection.symbolName(for: outcome)
             )
             .font(.caption2)
-            .foregroundStyle(outcome == .opened ? Color.secondary : Color.red)
+            .foregroundStyle(outcome == .opened ? ParityTheme.text2 : Color.red)
             .accessibilityValue(L10n.string(CodexEditorHandoffProjection.messageKey(for: outcome)))
         }
     }

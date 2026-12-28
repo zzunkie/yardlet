@@ -46,7 +46,7 @@ private struct TaskSurfaceButtonLabel: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 12 * interfaceScale))
-            .foregroundStyle(isActive ? Color.primary : Color.secondary)
+            .foregroundStyle(isActive ? Color.primary : ParityTheme.text2)
             .frame(minWidth: ParityHeader.controlSize, minHeight: ParityHeader.controlSize)
             .background(isActive ? ParityTheme.selectedFill : (isHovering && isEnabled ? ParityTheme.hoverFill : .clear),
                         in: RoundedRectangle(cornerRadius: ParityHeader.controlRadius, style: .continuous))

@@ -67,14 +67,14 @@ struct ArchivedTaskList: View {
                                 .controlSize(.small)
                             Text(L10n.string("Loading archived tasks…"))
                                 .font(.yardlet(.caption, scale: interfaceScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                         .padding(.horizontal, 13)
                         .accessibilityElement(children: .combine)
                     } else if shown.isEmpty {
                         Text(L10n.string(searchText.isEmpty ? "No archived tasks." : "No matching archived tasks."))
                             .font(.yardlet(.caption, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .padding(.horizontal, 13)
                     } else {
                         ForEach(shown) { record in
@@ -143,7 +143,7 @@ struct ArchivedTaskRow: View {
                     .lineLimit(1)
                 Text(verbatim: "\(projectName) · \(session.harness.shortDisplayName)")
                     .font(.system(size: 10 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 3)
@@ -198,14 +198,14 @@ struct WorktreeNoticeBar: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Label(message, systemImage: systemImage)
                 .font(.yardlet(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Spacer(minLength: 8)
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
             }

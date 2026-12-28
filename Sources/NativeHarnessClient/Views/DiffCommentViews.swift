@@ -34,7 +34,7 @@ struct DiffCommentCard: View {
         .background { cardBackground }
         .overlay {
             RoundedRectangle(cornerRadius: ParityRadius.row)
-                .stroke(isEditing && isFocused ? Color.secondary.opacity(0.6) : ParityTheme.separator)
+                .stroke(isEditing && isFocused ? ParityTheme.text2.opacity(0.6) : ParityTheme.separator)
         }
         .onAppear { if isEditing { isFocused = true } }
         .accessibilityElement(children: .contain)
@@ -45,13 +45,13 @@ struct DiffCommentCard: View {
         HStack(spacing: 6) {
             Image(systemName: "person.crop.circle.fill")
                 .font(.system(size: 17 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             Text(L10n.string("You"))
                 .font(.parity(.caption, weight: .semibold, scale: interfaceScale))
             Text(verbatim: title)
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -103,7 +103,7 @@ struct DiffCommentCard: View {
                 Spacer(minLength: 0)
                 Button(L10n.string("Delete"), action: onDelete)
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .controlSize(.small)
                     .parityPointer()
             }
@@ -162,7 +162,7 @@ struct DiffCommentsChip: View {
             .help(L10n.string("Remove comments attachment"))
         }
         .font(.caption2)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .padding(.horizontal, 7)
         .frame(height: 24)
         .background(ParityTheme.subtleFill, in: Capsule())

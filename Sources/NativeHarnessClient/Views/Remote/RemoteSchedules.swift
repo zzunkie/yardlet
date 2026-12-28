@@ -23,7 +23,7 @@ struct LegacyRemoteScheduleList: View {
 
             SidebarActionRow(systemName: "plus", title: L10n.string("New scheduled task"), symbolWeight: .bold,
                              titleWeight: .medium, height: 32, isFilled: true)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .padding(.horizontal, SidebarMetrics.rowInset)
                 .padding(.top, 4)
                 .help(L10n.format("Create scheduled tasks on %@.", model.name))
@@ -64,7 +64,7 @@ struct LegacyRemoteScheduleList: View {
     private func line(_ text: String) -> some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.horizontal, 13)
     }
 
@@ -116,7 +116,7 @@ private struct RemoteScheduleRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(schedule.name)
                         .font(.system(size: 13 * interfaceScale))
-                        .foregroundStyle(schedule.enabled ? .primary : .secondary)
+                        .foregroundStyle(schedule.enabled ? AnyShapeStyle(.primary) : .secondaryText)
                         .lineLimit(1)
                     HStack(spacing: 4) {
                         if LegacyRemoteScheduleList.stoppedItself(schedule) {
@@ -126,11 +126,11 @@ private struct RemoteScheduleRow: View {
                         } else if !schedule.enabled, schedule.canResume == true {
                             Image(systemName: "pause.fill")
                                 .font(.system(size: 8))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                         Text(status)
                             .font(.system(size: 11 * interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                     }
                 }
@@ -196,7 +196,7 @@ struct LegacyRemoteScheduleDetail: View {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 10))
@@ -205,7 +205,7 @@ struct LegacyRemoteScheduleDetail: View {
                 if let run = schedule.lastRun { latestRun(run) }
                 Text(elsewhere)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .padding(.horizontal, 32)
             .padding(.vertical, 26)
@@ -224,7 +224,7 @@ struct LegacyRemoteScheduleDetail: View {
                     .textSelection(.enabled)
                 Text(verbatim: [schedule.when, schedule.status].compactMap { $0 }.joined(separator: " · "))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 12)
             Button {
@@ -259,14 +259,14 @@ struct LegacyRemoteScheduleDetail: View {
                 }
                 Text(run.line)
                     .font(.caption)
-                    .foregroundStyle(run.outcome == .failed ? .red : .secondary)
+                    .foregroundStyle(run.outcome == .failed ? .red : ParityTheme.text2)
                     .lineLimit(2)
             }
             Spacer(minLength: 8)
             if taskID != nil {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
         }
         .padding(.horizontal, 14)
@@ -275,7 +275,7 @@ struct LegacyRemoteScheduleDetail: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("Runs"))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Group {
                 if let taskID {
                     Button { model.select(.task(taskID)) } label: { content }
@@ -297,7 +297,7 @@ struct LegacyRemoteScheduleDetail: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(row.0)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 120, alignment: .leading)
                     Text(row.1)
                         .textSelection(.enabled)
