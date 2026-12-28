@@ -76,7 +76,6 @@ final class TaskDrag {
     var onStart: @MainActor () -> Void = {}
     var mainWindows: @MainActor () -> [MainWindowDoor] = { [] }
     private(set) var isDragging = false
-    private(set) var takesFromOtherWindow = false
     private var sight = Sight.own
     private weak var visitor: TaskDrag?
     let root: Grid
@@ -278,11 +277,7 @@ final class TaskDrag {
         cancel()
         guard let place else { return log.write("task drag: dropped nowhere") }
         log.write("task drag: dropped on \(Self.words(place))\(other == nil ? "" : Self.elsewhere)")
-        if let other, let subject = start.subject {
-            other.takesFromOtherWindow = true
-            defer { other.takesFromOtherWindow = false }
-            return other.targets.drop(subject, place, other.geometry)
-        }
+        if let other, let subject = start.subject { return other.targets.drop(subject, place, other.geometry) }
         if let inside = start.inside { return inside.drop(place) }
         guard let subject = start.subject else { return }
         let geometry = geometry

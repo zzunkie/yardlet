@@ -153,6 +153,7 @@ final class RemoteHostWindow {
             }
             WindowsSight.shared.cameForward()
             self?.refusalNotice.windowCameForward()
+            if let self, WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState) { self.detail?.focus() }
         }
         window.visibilityChanged.addHandler { [weak self, activity, log] _, args in
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }

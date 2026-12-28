@@ -26,7 +26,6 @@ final class MainWindow {
     private let history = HistoryButtons()
     private lazy var drag = TaskDrag(root: root, log: log)
     private var activityButton: ActivityButton?
-    private var leavesKeyboard = false
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
@@ -338,7 +337,7 @@ final class MainWindow {
             if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
             if args?.windowActivationState != .deactivated {
-                self.leavesKeyboard = false
+                if WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState) { self.giveKeyboard() }
                 self.settings?.windowBecameActive()
                 self.notices.windowCameForward()
                 self.agents?.center.windowCameForward()
@@ -670,8 +669,8 @@ final class MainWindow {
 
     private func giveKeyboard() {
         Task { @MainActor [weak self] in
-            guard let self, !self.isEnded, !self.leavesKeyboard, self.isSplitShown || self.shown == .task || self.shown == .remote,
-                  !SidebarRowSteps.holdsKeyboard else { return }
+            guard let self, !self.isEnded, self.isSplitShown || self.shown == .task || self.shown == .remote,
+                  !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.root) else { return }
             self.focusShownPane()
         }
     }
@@ -819,7 +818,6 @@ final class MainWindow {
 
     private func drop(_ subject: WindowDragSubject, on place: TaskDrag.Place, in geometry: WindowDropGeometry) {
         guard let task = subject.task, model.store.sessions.contains(where: { $0.id == task }) else { return }
-        leavesKeyboard = drag.takesFromOtherWindow
         switch place {
         case let .window(.windowTabs(index)):
             splits.openInOwnTab(task, before: geometry.windowTabs?.id(before: index) as? WindowItem)
@@ -835,7 +833,7 @@ final class MainWindow {
         case .newProject: return actions.makeProject(from: task)
         }
         followPanes()
-        if !leavesKeyboard { focusShownPane() }
+        if WindowKeyboard.mayMove(in: root) { focusShownPane() }
     }
 
     private func openInNewTab(_ item: WindowItem) {

@@ -75,7 +75,9 @@ final class AgentComposer {
 
         ComposerKeys.prepare(card.field, send: { [weak self] in self?.enter() })
         card.field.loaded.addHandler { [weak self] _, _ in
-            if let self, self.card.emphasis == .focused, !SidebarRowSteps.holdsKeyboard { self.focus() }
+            if let self, self.card.emphasis == .focused, !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.card.field) {
+                self.focus()
+            }
         }
         card.field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         typing.keep = { [weak self] in self?.typed() }

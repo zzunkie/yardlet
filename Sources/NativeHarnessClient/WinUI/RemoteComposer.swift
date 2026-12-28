@@ -105,7 +105,9 @@ final class RemoteComposer {
             self?.showPlus()
         }
         field.loaded.addHandler { [weak self] _, _ in
-            if let self, self.card.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard { self.focus() }
+            if let self, self.card.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.card.field) {
+                self.focus()
+            }
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         typing.keep = { [weak self] in self?.keepTyped() }
