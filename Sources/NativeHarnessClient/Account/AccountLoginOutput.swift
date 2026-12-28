@@ -1,6 +1,85 @@
 import Foundation
 
 extension AccountLoginController {
+    nonisolated private static let address = try! NSRegularExpression(
+        pattern: #"https://[A-Za-z0-9\[][A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]*"#
+    )
+    nonisolated private static let closingMarks: [Character: Character] = [")": "(", "]": "["]
+
+#if !canImport(Darwin)
+    nonisolated static func firstHTTPSURL(in value: String) -> URL? { firstSignInPage(of: addresses(in: value)) }
+#endif
+
+    nonisolated static func addresses(in value: String) -> [URL] {
+        address.matches(in: value, range: NSRange(value.startIndex..., in: value)).compactMap { match in
+            guard let range = Range(match.range, in: value) else { return nil }
+            var words = value[range]
+            while let last = words.last {
+                if let opening = closingMarks[last] {
+                    guard words.count(where: { $0 == last }) > words.count(where: { $0 == opening }) else { break }
+                } else if !".,;:!?'".contains(last) {
+                    break
+                }
+                words.removeLast()
+            }
+            return URL(string: String(words)).flatMap { $0.host?.isEmpty == false ? $0 : nil }
+        }
+    }
+
+    nonisolated static func firstSignInPage(of addresses: [URL]) -> URL? {
+        let candidates = addresses.filter { url in
+            guard url.scheme == "https" else { return false }
+            let parts = (url.host?.lowercased().components(separatedBy: ".") ?? [])
+                + url.path.lowercased().components(separatedBy: "/")
+            return !parts.contains { $0.hasPrefix("terms") || $0.contains("privacy")
+                || ["docs", "documentation", "policies", "tos"].contains($0) }
+        }
+        return candidates.first(where: isSignInURL) ?? candidates.first
+    }
+
+    nonisolated static func signInPage(in output: String, after found: URL?) -> URL? {
+        guard let url = firstHTTPSURL(in: output) else { return found }
+        guard let found else { return url }
+        let goesOn = isSignInURL(found) ? url.absoluteString.hasPrefix(found.absoluteString) : isSignInURL(url)
+        return goesOn ? url : found
+    }
+
+    nonisolated private static func isSignInURL(_ url: URL) -> Bool {
+        let hostLabel = url.host?.lowercased().split(separator: ".").first
+        if let hostLabel, ["accounts", "auth", "login"].contains(String(hostLabel)) { return true }
+        let authPaths = ["oauth", "oauth2", "authorize", "login", "device", "signin", "sso", "auth"]
+        return url.path.lowercased().split(separator: "/").contains { authPaths.contains(String($0)) }
+    }
+
+    nonisolated static func runningPhase(_ interaction: AccountConnectionInteraction, page: URL?, output: String,
+                                         automaticPrompt: String?, opensBrowser: Bool) -> AccountConnectionPhase {
+        if interaction == .terminalRequired { return .inputRequired }
+        if page != nil { return .browserHandoff }
+        if outputRequiresInput(output, automaticPrompt: automaticPrompt) { return .inputRequired }
+        return opensBrowser ? .browserHandoff : .preparing
+    }
+
+    nonisolated static func joiningAddresses(in output: String, columns: Int) -> String {
+        var lines: [String] = []
+        var goesOn = false
+        for line in output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            let indent = line.prefix { $0 == " " }.count
+            let words = line.trimmingCharacters(in: .whitespaces)
+            let widthOfLastRow = (indent + words.count - 1) % max(1, columns) + 1
+            let isRest = !words.isEmpty && words.unicodeScalars.allSatisfy { $0.isASCII && $0.value > 0x20 }
+                && !words.hasPrefix("https://")
+            if goesOn, isRest, let last = lines.indices.last {
+                lines[last] += words
+            } else {
+                lines.append(line.replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression))
+                goesOn = false
+            }
+            let endsInAddress = goesOn || words.range(of: #"https://[!-~]*$"#, options: .regularExpression) != nil
+            goesOn = endsInAddress && widthOfLastRow + indent >= columns - 1
+        }
+        return lines.joined(separator: "\n")
+    }
+
     nonisolated private static let deviceCode = try! NSRegularExpression(
         pattern: #"(?i:\bcode\b|코드)[^\r\nA-Za-z0-9]{0,12}([0-9]{3} [0-9]{3}|[A-Z0-9]{4,}(?:-[A-Z0-9]{4,})?)(?![\w-])"#
     )

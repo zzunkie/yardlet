@@ -1319,32 +1319,7 @@ struct ConnectionCenterContent: View {
     }
 
     private var connectionPhaseTitle: String {
-        if installing {
-            return switch model.loginController.phase {
-            case .preparing, .browserHandoff, .inputRequired: L10n.string("Installing…")
-            case .completed: L10n.string("Installed")
-            case .failed: L10n.string("Installation could not be completed")
-            case .cancelled: L10n.string("Installation cancelled")
-            }
-        }
-        if model.loginController.operation == .disconnect {
-            return switch model.loginController.phase {
-            case .preparing: L10n.string("Signing out…")
-            case .browserHandoff: L10n.string("Continue in your browser")
-            case .inputRequired: L10n.string("Continue signing out in the terminal")
-            case .completed: L10n.string("Signed out")
-            case .failed: L10n.string("Sign-out could not be completed")
-            case .cancelled: L10n.string("Sign-out cancelled")
-            }
-        }
-        return switch model.loginController.phase {
-        case .preparing: L10n.string("Preparing secure connection…")
-        case .browserHandoff: L10n.string("Continue in your browser")
-        case .inputRequired: L10n.string("One more setup step is required")
-        case .completed: L10n.string("Connection flow completed")
-        case .failed: L10n.string("Connection could not be completed")
-        case .cancelled: L10n.string("Connection cancelled")
-        }
+        model.loginController.phase.title(of: model.loginController.operation)
     }
 
     private var connectionPhaseDetail: String? {

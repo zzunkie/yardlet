@@ -40,12 +40,8 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
         if verificationFailed { return .failed }
         if isRunning, exitCode != nil { return .preparing }
         if isRunning {
-            if interaction == .terminalRequired { return .inputRequired }
-            if detectedURL != nil { return .browserHandoff }
-            if Self.outputRequiresInput(output, automaticPrompt: automaticPrompt) {
-                return .inputRequired
-            }
-            return opensBrowser ? .browserHandoff : .preparing
+            return Self.runningPhase(interaction, page: detectedURL, output: output, automaticPrompt: automaticPrompt,
+                                     opensBrowser: opensBrowser)
         }
         guard let exitCode else { return .preparing }
         return exitCode == 0 ? .completed : .failed
@@ -237,10 +233,8 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
         let bounded = text.utf8.count > outputLimit ? String(decoding: text.utf8.suffix(outputLimit), as: UTF8.self) : text
         guard bounded != output else { return }
         output = bounded
-        if detectedURL.map(Self.isSignInURL) != true, let url = Self.firstHTTPSURL(in: output),
-           detectedURL == nil || Self.isSignInURL(url) {
-            detectedURL = url
-        }
+        let page = Self.signInPage(in: output, after: detectedURL)
+        if page != detectedURL { detectedURL = page }
         if detectedCode == nil { detectedCode = Self.firstDeviceCode(in: output) }
     }
 
@@ -286,26 +280,10 @@ final class AccountLoginController: NSObject, @MainActor LocalProcessTerminalVie
         didTerminate(exitCode: exitCode)
     }
 
-    static func firstHTTPSURL(in value: String) -> URL? {
+    nonisolated static func firstHTTPSURL(in value: String) -> URL? {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         else { return nil }
         let range = NSRange(value.startIndex..<value.endIndex, in: value)
-        let candidates = detector.matches(in: value, range: range)
-            .compactMap(\.url)
-            .filter { url in
-                guard url.scheme == "https" else { return false }
-                let parts = (url.host?.lowercased().components(separatedBy: ".") ?? [])
-                    + url.path.lowercased().components(separatedBy: "/")
-                return !parts.contains { $0.hasPrefix("terms") || $0.contains("privacy")
-                    || ["docs", "documentation", "policies", "tos"].contains($0) }
-            }
-        return candidates.first(where: isSignInURL) ?? candidates.first
-    }
-
-    private static func isSignInURL(_ url: URL) -> Bool {
-        let hostLabel = url.host?.lowercased().split(separator: ".").first
-        if let hostLabel, ["accounts", "auth", "login"].contains(String(hostLabel)) { return true }
-        let authPaths = ["oauth", "oauth2", "authorize", "login", "device", "signin", "sso", "auth"]
-        return url.path.lowercased().split(separator: "/").contains { authPaths.contains(String($0)) }
+        return firstSignInPage(of: detector.matches(in: value, range: range).compactMap(\.url))
     }
 }

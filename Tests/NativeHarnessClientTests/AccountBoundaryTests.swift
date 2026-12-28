@@ -880,6 +880,33 @@ final class AccountBoundaryTests: XCTestCase {
         ))
     }
 
+    func testBothAddressReadersFindTheSameSignInPage() {
+        let long = "https://claude.ai/oauth/authorize?code=true&scope=user%3Aprofile&state=" + String(repeating: "x", count: 300)
+        let printed: [(output: String, address: String?)] = [
+            ("\u{1B}[32mOpen https://auth.example.test/device\u{1B}[0m\r\n", "https://auth.example.test/device"),
+            ("If the browser didn't open, visit: \(long)\n\nPaste code here if prompted > ", long),
+            ("Visit (https://example.test/device).", "https://example.test/device"),
+            ("Docs: https://docs.example.test/start and https://example.test/device", "https://example.test/device"),
+            ("https://example.test/home https://accounts.example.test/x", "https://accounts.example.test/x"),
+            ("Read https://example.test/privacy", nil),
+            ("Listening on http://localhost:1455/auth", nil),
+            ("No address", nil)
+        ]
+        for (output, address) in printed {
+            XCTAssertEqual(AccountLoginController.firstHTTPSURL(in: output)?.absoluteString, address, output)
+            XCTAssertEqual(AccountLoginController.firstSignInPage(of: AccountLoginController.addresses(in: output))?.absoluteString,
+                           address, output)
+        }
+        let first = URL(string: "https://example.test/home")
+        XCTAssertEqual(AccountLoginController.signInPage(in: "https://example.test/other", after: first), first)
+        XCTAssertEqual(AccountLoginController.signInPage(in: "https://example.test/login", after: first)?.path, "/login")
+        let half = URL(string: "https://example.test/oauth/authorize?client")
+        XCTAssertEqual(AccountLoginController.signInPage(in: "https://example.test/oauth/authorize?client_id=1", after: half)?.query,
+                       "client_id=1")
+        XCTAssertEqual(AccountLoginController.signInPage(in: "https://example.test/device", after: half), half)
+        XCTAssertEqual(AccountLoginController.signInPage(in: "", after: half), half)
+    }
+
     func testDeviceCodesKeepTheirPrintedFormatAndExcludeProse() {
         for code in ["123 456", "ABCD-1234", "8F2K-9P1Q", "ABCD-EFGH", "A1B2C3"] {
             XCTAssertEqual(AccountLoginController.firstDeviceCode(in: "Matching code: \(code)\nCheck the same code.\n\nPress q"), code)
