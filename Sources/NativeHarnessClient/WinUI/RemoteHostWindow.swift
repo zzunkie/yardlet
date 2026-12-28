@@ -53,6 +53,7 @@ final class RemoteHostWindow {
 
     func open() {
         placement.restore()
+        tabs.row.takeEscape(of: root)
         if let appWindow = window.appWindow {
             appWindow.closing.addHandler { [weak self] _, _ in self?.prepareToClose() }
         }

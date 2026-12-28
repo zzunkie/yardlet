@@ -8,6 +8,25 @@ final class WindowsHostTabsTests: XCTestCase {
     private let b = WindowItem.session(UUID())
     private let c = WindowItem.session(UUID())
 
+    func testATabDraggedAndTakenBackStandsWhereItStood() {
+        let d = WindowItem.home
+        for order in [[a, b, c, d], [d, c, b, a]] {
+            for item in order {
+                for place in order where place != item {
+                    let tabs = HostWindowTabs()
+                    tabs.noteShown(order[0], from: .home)
+                    for (last, next) in zip(order, order.dropFirst()) { tabs.open(next, shown: last) }
+                    XCTAssertEqual(tabs.items, order)
+                    tabs.move(item, before: place)
+                    tabs.move(item, before: WindowTabRow.next(after: item, in: order, among: tabs.items))
+                    XCTAssertEqual(tabs.items, order)
+                }
+            }
+        }
+        XCTAssertEqual(WindowTabRow.next(after: a, in: [a, b, c], among: [c, a]), c, "The tab beside it was closed meanwhile")
+        XCTAssertNil(WindowTabRow.next(after: c, in: [a, b, c], among: [c, a, b]))
+    }
+
     func testATaskOpensBesideTheShownOneAndKeepsItsHistory() {
         let tabs = HostWindowTabs()
         tabs.noteShown(a, from: .home)

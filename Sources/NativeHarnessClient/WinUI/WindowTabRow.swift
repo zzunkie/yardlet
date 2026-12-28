@@ -26,6 +26,7 @@ final class WindowTabRow {
     private struct Drag {
         let item: WindowItem
         let start: Double
+        let order: [WindowItem]
         var isMoving = false
     }
 
@@ -199,7 +200,7 @@ final class WindowTabRow {
                 args.handled = true
             } else if point.properties.isLeftButtonPressed {
                 args.handled = true
-                self.drag = Drag(item: item, start: Double(point.position.x))
+                self.drag = Drag(item: item, start: Double(point.position.x), order: self.drawing.tabs.map(\.id))
                 _ = try? element.view.capturePointer(args.pointer)
             }
         }
@@ -223,8 +224,7 @@ final class WindowTabRow {
         }
         view.pointerCaptureLost.addHandler { [weak self] _, _ in
             guard let self, self.drag?.item == item else { return }
-            self.drag = nil
-            self.taskDrag?.cancel()
+            self.putBack()
         }
         view.pointerExited.addHandler { [weak self] _, _ in self?.elements[item]?.isMiddlePressed = false }
         taskDrag?.record(view) { [weak self] in self?.lift(of: item) }
@@ -248,9 +248,32 @@ final class WindowTabRow {
         if taskDrag.isDragging {
             taskDrag.move(start, to: point)
         } else {
-            taskDrag.begin(start, at: point) { [weak self] in self?.drag = nil }
+            taskDrag.begin(start, at: point) { [weak self] in self?.putBack() }
         }
         return true
+    }
+
+    func takeEscape(of root: UIElement) {
+        root.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, self.drag?.isMoving == true, let args, args.key == .escape else { return }
+            args.handled = true
+            self.putBack()
+        }
+    }
+
+    private func putBack() {
+        guard let drag else { return }
+        self.drag = nil
+        taskDrag?.cancel()
+        let now = drawing.tabs.map(\.id)
+        guard drag.isMoving, now != drag.order, now.contains(drag.item) else { return }
+        QAEventLog.shared.write("tab drag: put back")
+        actions.move(drag.item, Self.next(after: drag.item, in: drag.order, among: now))
+    }
+
+    static func next(after item: WindowItem, in order: [WindowItem], among now: [WindowItem]) -> WindowItem? {
+        guard let index = order.firstIndex(of: item) else { return nil }
+        return order[(index + 1)...].first(where: now.contains)
     }
 
     private func drop(_ item: WindowItem) {

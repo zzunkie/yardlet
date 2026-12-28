@@ -786,6 +786,7 @@ final class MainWindow {
 
     private func connectDrag() {
         tabRow.taskDrag = drag
+        tabRow.takeEscape(of: root)
         panes.drag = drag
         panes.dragPreview = { [model] id in
             model.store.sessions.first { $0.id == id }.map { .init(title: $0.title, harness: $0.harness) }
