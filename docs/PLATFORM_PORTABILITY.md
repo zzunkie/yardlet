@@ -258,7 +258,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   reads the Mac's Review
   (`GitDiffReading`: `GitDiffService` for this computer's tasks, `RemoteGitDiffReading` for a host's) through the same
   `DiffReviewReading`: what is unstaged or staged, a commit, the branch, or the task's last turn, which follows the turn
-  while it runs. The scope, repository, commit and file chosen are kept with the task (`DiffReviewPreferences`). It lists the
+  while it runs. For a host's task the folders are asked for together, then the diff with its root, and whether there is
+  a last turn only after the diff is shown. The scope, repository, commit and file chosen are kept with the task (`DiffReviewPreferences`). It lists the
   changed files with their status and added and removed lines, and the chosen file's diff below them, or beside them
   where the panel is wide: its lines numbered and tinted, scrolling sideways for long lines and drawn as they come
   into view (`WinUI/DiffLinesView.swift`). Lines are chosen by their numbers or with the arrow keys, and a comment on them

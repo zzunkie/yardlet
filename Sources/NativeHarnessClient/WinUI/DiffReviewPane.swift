@@ -393,7 +393,10 @@ final class DiffReviewPane {
         }
         startLoading()
         let current = ticket
-        loadTask = Task { [weak self] in await self?.read(current) }
+        loadTask = Task { [weak self] in
+            let isTurnKnown = await self?.read(current)
+            if isTurnKnown == false { await self?.learnLastTurn(current) }
+        }
     }
 
     private func startLoading() {
@@ -429,22 +432,31 @@ final class DiffReviewPane {
         }
     }
 
-    private func read(_ current: Int) async {
+    private func learnLastTurn(_ current: Int) async {
+        guard ticket == current, !lastTurn.isOffered, let last = try? await remoteReading?.lastTurn(),
+              ticket == current else { return }
+        remoteLastTurn = last
+        drawBar()
+    }
+
+    private func read(_ current: Int) async -> Bool {
+        var isTurnKnown = remoteReading == nil
         do {
-            if let remoteReading {
+            if let remoteReading, review.scope == .lastTurn {
                 let last = try await remoteReading.lastTurn()
-                guard ticket == current else { return }
+                guard ticket == current else { return true }
                 remoteLastTurn = last
-                if review.scope == .lastTurn, !lastTurn.isOffered { review.scope = .unstaged }
+                isTurnKnown = true
+                if !lastTurn.isOffered { review.scope = .unstaged }
             }
             if review.scope == .lastTurn {
                 let read = await DiffReviewReading.lastTurn(lastTurn.diff)
-                guard ticket == current else { return }
-                return show(read, as: Shown(scope: .lastTurn, repository: nil, root: nil))
+                guard ticket == current else { return true }
+                show(read, as: Shown(scope: .lastTurn, repository: nil, root: nil))
+                return true
             }
-            let (workspace, roots) = try await workspaceFolders()
-            let found = roots.isEmpty ? [] : try await reading.repositories(containing: [workspace] + roots)
-            guard ticket == current, !Task.isCancelled else { return }
+            let (workspace, found) = try await folders()
+            guard ticket == current, !Task.isCancelled else { return true }
             self.workspace = workspace
             repositories = found
             var next = review
@@ -454,17 +466,18 @@ final class DiffReviewPane {
                 commits = listed
                 drawBar()
             }
-            guard ticket == current else { return }
+            guard ticket == current else { return true }
             next.commit = read.commit
             review.repositoryPath = next.repositoryPath
             review.commit = next.commit
             show(read, as: Shown(scope: next.scope, repository: repository, root: read.root ?? repository, target: read.target))
         } catch is CancellationError {
-            return
+            return true
         } catch {
-            guard ticket == current, !Task.isCancelled else { return }
+            guard ticket == current, !Task.isCancelled else { return true }
             show(error)
         }
+        return isTurnKnown
     }
 
     func select(_ path: String) {
@@ -490,11 +503,12 @@ final class DiffReviewPane {
         drawDiff()
     }
 
-    private func workspaceFolders() async throws -> (URL, [URL]) {
-        if case let .local(workspace, roots) = source { return (workspace, roots) }
-        guard let context = try await remoteReading?.context(), let workspace = context.workspace, !workspace.isEmpty
-        else { throw RemoteError(.unavailable) }
-        return (URL(filePath: workspace), (context.additionalRoots ?? []).map { URL(filePath: $0) })
+    private func folders() async throws -> (workspace: URL, repositories: [URL]) {
+        if case let .local(workspace, roots) = source {
+            return (workspace, roots.isEmpty ? [] : try await reading.repositories(containing: [workspace] + roots))
+        }
+        guard let remoteReading else { throw RemoteError(.unavailable) }
+        return try await remoteReading.folders()
     }
 
     private var changeHasKeyboard: Bool { [stage, discard, unstage].contains { $0.focusState != .unfocused } }

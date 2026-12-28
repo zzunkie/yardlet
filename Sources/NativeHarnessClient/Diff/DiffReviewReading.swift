@@ -43,11 +43,18 @@ struct DiffReviewReading: Equatable, Sendable {
         }
         if let target = read.target {
             try Task.checkCancellation()
+            async let besideDiff = reading.isRemote ? root(of: repository, using: reading) : nil
             read.snapshot = try await reading.load(workspaceURL: repository, target: target)
+            if !read.snapshot.isEmpty {
+                read.root = reading.isRemote ? await besideDiff : await root(of: repository, using: reading)
+            }
         }
-        if !read.snapshot.isEmpty { read.root = try? await reading.repositoryRoot(workspaceURL: repository) }
         try Task.checkCancellation()
         return read
+    }
+
+    private static func root(of repository: URL, using reading: any GitDiffReading) async -> URL? {
+        try? await reading.repositoryRoot(workspaceURL: repository)
     }
 
     static func lastTurn(_ diff: CodexLastTurnDiff?) async -> DiffReviewReading {

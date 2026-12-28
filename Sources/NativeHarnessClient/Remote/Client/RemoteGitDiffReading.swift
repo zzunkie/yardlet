@@ -54,6 +54,12 @@ struct RemoteGitDiffReading: GitDiffReading {
         let response = await read(.writeReview(taskID: taskID, change: change, confirmed: action == .discard))
         if !response.ok { throw await failure(response.error) }
     }
+    func folders() async throws -> (workspace: URL, repositories: [URL]) {
+        async let found = repositories(containing: [])
+        let context = try await context()
+        guard let workspace = context.workspace, !workspace.isEmpty else { throw RemoteError(.unavailable) }
+        return (URL(filePath: workspace), context.additionalRoots?.isEmpty == false ? try await found : [])
+    }
     func context() async throws -> RemoteReviewResult { try await request(.init(.context)) }
 
     func lastTurn() async throws -> ReviewLastTurn? {

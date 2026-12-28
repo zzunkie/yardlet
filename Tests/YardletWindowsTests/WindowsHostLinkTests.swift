@@ -117,6 +117,44 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertEqual(opened, ["file /app/index.html", "page /app/index.html", "file /app/index.html#L3", "file /app/A.swift"])
     }
 
+    func testAHostsChangesAreReadInTwoSteps() async throws {
+        actor Asked {
+            var log: [String] = [], alone: [String] = []
+            func pass(_ name: String) async {
+                log.append(name)
+                let pair = (log.count + 1) / 2 * 2
+                for _ in 0..<300 where log.count < pair { try? await Task.sleep(for: .milliseconds(10)) }
+                if log.count < pair { alone.append(name) }
+            }
+        }
+        let asked = Asked()
+        let reader = RemoteGitDiffReading(taskID: "task") { request in
+            guard case let .readReview(_, query) = request else { return .failure("", RemoteError(.badRequest)) }
+            await asked.pass("\(query.operation)")
+            var response = RemoteResponse(re: "read"), review = RemoteReviewResult()
+            switch query.operation {
+            case .context: (review.workspace, review.additionalRoots) = ("/work/app", ["/work/more"])
+            case .repositories: review.repositories = ["/work/app"]
+            case .diff: review.text = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
+            default: review.root = "/work/app"
+            }
+            response.review = review
+            return response
+        }
+        let folders = try await reader.folders()
+        XCTAssertEqual(folders.repositories.count, 1)
+        let first = await asked.log
+        XCTAssertEqual(Set(first), ["context", "repositories"])
+        let read = try await DiffReviewReading.read(DiffReviewPreferences(), in: folders.workspace, using: reader)
+        XCTAssertEqual(read.snapshot.files.map(\.path), ["a.txt"])
+        XCTAssertNotNil(read.root)
+        let all = await asked.log
+        XCTAssertEqual(all.count, 4)
+        XCTAssertEqual(Set(all.suffix(2)), ["diff", "root"])
+        let alone = await asked.alone
+        XCTAssertEqual(alone, [], "each pair is under way together")
+    }
+
     func testAHostsFolderInAnotherCaseStillFindsItsRepository() async throws {
         func target(workspace: String, root: String, path: String) async throws -> RemoteReviewFileTarget? {
             let reader = RemoteGitDiffReading(taskID: "task") { request in
