@@ -307,7 +307,9 @@ earlier Yardlet reads such a tab as Home and such a pane as an empty pane. `Remo
 window's task view with a host badge in its header, keeps the tab and its draft while the computer is away, and says
 so when the computer or the task is gone. An inline view never changes `RemoteHostModel.selection`, which belongs to
 the computer's own window: each view registers the task it shows with `showTask(_:in:)`, which opens its
-conversation and follows its rail; a conversation shown anywhere is not dropped from the kept subscriptions, a rail
+conversation and follows its rail; a conversation shown anywhere is not dropped from the six that are kept, one that
+nobody could see for 30 seconds is unsubscribed but kept, and catches up when it is shown again
+(`RemoteConversationRest`, told by each window through `setSight(_:for:followsSelection:)`), a rail
 stops being followed only when no view shows it, and presence counts every view, so two panes and the host's window
 on the same computer do not undo each other. A link to another task, a suggestion's Open task and a Codex subagent
 open in the main window's tab. Rename, Delete and the other confirmations a sidebar row asks for are shown by the key

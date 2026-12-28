@@ -1008,7 +1008,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   a task started or opened from New task opens in the window that showed it. A host's task that ends while it is shown in
   the window in front is marked read, one that ended behind other windows when its window comes forward. While Mail,
   Calendar, Scheduled tasks or Settings covers the task it stays unread and notifies as usual, and its notification
-  brings the task back in the host's window. After a reconnect the turns already loaded stay, so the place in a long conversation is kept. A project's New task on hover is hidden while its host is offline or cannot
+  brings the task back in the host's window. After a reconnect the turns already loaded stay, so the place in a long conversation is kept. A host stops sending a conversation that no window has shown for 30 seconds, or whose windows were all covered, minimized or behind the lock (`WinUI/RemoteHostSight.swift` looks every 10 seconds); it catches up the same way when it can be seen again. A project's New task on hover is hidden while its host is offline or cannot
   start one. When the host drops, the task stays open under the reconnecting banner with its unsent
   words and queue. New task shows Start on with This PC and each paired host (`MultiHostSidebarProjection.newTaskHosts`),
   a host that cannot take a task shown off with the reason; choosing a host, or a host heading's New task, opens that

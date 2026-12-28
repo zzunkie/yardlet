@@ -1,0 +1,171 @@
+import Foundation
+import XCTest
+import YardletRemote
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsHostRestTests: XCTestCase {
+    @MainActor
+    private final class Host {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        var turns = 3
+        var sent: [String] = []
+        var followed: [String] = []
+
+        init() {
+            model.deliver = { [weak self] id, request in await self?.take(id, request) ?? false }
+            model.onConversationFollowed = { [weak self] taskID, isFollowed in
+                self?.followed.append("\(isFollowed ? "taken" : "let go") \(taskID)")
+            }
+        }
+
+        func connect() { model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true)))) }
+
+        func item(_ number: Int, _ text: String = "") -> RemoteItem {
+            var item = RemoteItem(id: "i\(number)", turnId: "t\(number)", kind: .assistant)
+            item.role = "answer"
+            item.text = text
+            return item
+        }
+
+        func pass(_ seconds: TimeInterval) { model.reviewConversations(now: SteadyTime.now + seconds) }
+
+        private func take(_ id: String, _ request: RemoteRequest) -> Bool {
+            var response = RemoteResponse(re: id)
+            switch request {
+            case .snapshot:
+                response.tasks = ["a", "b", "c"].map {
+                    RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: .idle,
+                               unread: false, lastActivityAt: 1)
+                }
+            case let .subscribeTask(taskID, _):
+                sent.append("subscribe \(taskID)")
+                response.items = (max(1, turns - 2)...turns).map { item($0) }
+                response.cursor = "t:t\(max(1, turns - 2))"
+                response.hasOlder = true
+            case let .unsubscribeTask(taskID):
+                sent.append("unsubscribe \(taskID)")
+            default:
+                break
+            }
+            model.handle(.response(response))
+            return true
+        }
+    }
+
+    private func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done())
+    }
+
+    private func shown(_ taskID: String, in pane: UUID, turns: Int = 3) async throws -> Host {
+        let host = Host()
+        host.turns = turns
+        host.connect()
+        host.model.setSight(true, for: pane, followsSelection: false)
+        host.model.showTask(taskID, in: pane)
+        try await settle { host.model.hasSnapshot && host.model.currentConversations.contains(taskID) }
+        return host
+    }
+
+    func testATaskNoPaneShowsIsLetGoAfterAWhileAndTakenAgainAtOnce() async throws {
+        let pane = UUID()
+        let host = try await shown("a", in: pane, turns: 30), model = host.model
+        let first = try XCTUnwrap(model.conversations["a"])
+        XCTAssertFalse(first.prepend((21...27).map { host.item($0) }, cursor: "t:t21", hasOlder: true))
+        model.showTask("b", in: pane)
+        try await settle { model.currentConversations.contains("b") }
+        host.sent = []
+        host.pass(20)
+        model.showTask("a", in: pane)
+        model.showTask("b", in: pane)
+        host.pass(20)
+        XCTAssertEqual(host.followed, [], "a look at it starts the time again")
+        host.pass(31)
+        XCTAssertEqual(host.followed, ["let go a"])
+        XCTAssertFalse(model.currentConversations.contains("a"))
+        host.pass(90)
+        XCTAssertEqual(host.followed, ["let go a"], "the task that is shown stays")
+        XCTAssertTrue(model.conversations["a"] === first)
+
+        host.turns = 31
+        model.showTask("a", in: pane)
+        XCTAssertEqual(first.presentation.turns.count, 10, "what was there is shown until the host answers")
+        try await settle { model.currentConversations.contains("a") }
+        XCTAssertEqual(host.sent, ["unsubscribe a", "subscribe a"])
+        XCTAssertEqual(host.followed, ["let go a", "taken a"])
+        XCTAssertEqual(first.presentation.turns.map(\.id), (21...31).map { "t\($0)" }, "older turns stay")
+    }
+
+    func testAWindowNobodyCanSeeLetsItsTaskGoUnlessAnotherShowsIt() async throws {
+        let pane = UUID(), other = UUID()
+        let host = try await shown("a", in: pane), model = host.model
+        model.setSight(false, for: pane, followsSelection: false)
+        host.pass(20)
+        model.setSight(true, for: pane, followsSelection: false)
+        model.setSight(false, for: pane, followsSelection: false)
+        host.pass(20)
+        XCTAssertEqual(host.followed, [])
+        model.select(.task("a"))
+        model.setSight(true, for: other)
+        host.pass(60)
+        XCTAssertEqual(host.followed, [], "the computer's own window shows it too")
+        model.setCovered(true, for: other)
+        host.pass(60)
+        XCTAssertEqual(host.followed, ["let go a"])
+        model.setCovered(false, for: other)
+        XCTAssertEqual(host.followed, ["let go a", "taken a"])
+        try await settle { model.currentConversations.contains("a") }
+        model.setSight(false, for: other)
+        host.pass(60)
+        XCTAssertEqual(host.followed.last, "let go a", "a closed window's choice isn't shown")
+    }
+
+    func testAReconnectTakesOnlyWhatIsWantedThen() async throws {
+        let pane = UUID()
+        let host = try await shown("a", in: pane), model = host.model
+        for taskID in ["b", "c"] {
+            model.showTask(taskID, in: pane)
+            try await settle { model.currentConversations.contains(taskID) }
+        }
+        model.handle(.state(.waiting(retryAt: Date(), reason: "")))
+        host.sent = []
+        host.connect()
+        try await settle { model.currentConversations.contains("c") }
+        XCTAssertEqual(host.sent, ["subscribe c"])
+        XCTAssertEqual(host.followed, ["let go a", "let go b"])
+
+        model.setSight(false, for: pane, followsSelection: false)
+        host.pass(31)
+        model.handle(.state(.waiting(retryAt: Date(), reason: "")))
+        host.connect()
+        try await settle { model.isListCurrent }
+        model.setSight(true, for: pane, followsSelection: false)
+        try await settle { model.currentConversations.contains("c") }
+        XCTAssertEqual(host.sent, ["subscribe c", "unsubscribe c", "subscribe c"])
+    }
+
+    func testAWindowTellsWhenItCanBeSeenAgain() async throws {
+        let window = WindowActivity()
+        var isSeen = true, told: [Bool] = []
+        let sight = WindowsSight(sees: { _ in isSeen }, mayBeUncovered: { _ in false })
+        let watch = RemoteHostSight(window: window, handle: { 1 }, interval: .milliseconds(20), sight: sight,
+                                    sees: { _ in isSeen }, tell: { told.append($0) })
+        watch.show(true)
+        XCTAssertEqual(told, [true])
+        isSeen = false
+        try await settle { told == [true, false] }
+        sight.look()
+        XCTAssertEqual(told, [true, false])
+        isSeen = true
+        sight.look()
+        XCTAssertEqual(told, [true, false, true])
+        window.note(isSeen: false)
+        XCTAssertEqual(told.last, false)
+        watch.show(false)
+        window.note(isSeen: true)
+        sight.look()
+        XCTAssertEqual(told, [true, false, true, false])
+    }
+}

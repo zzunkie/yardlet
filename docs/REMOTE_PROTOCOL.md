@@ -183,6 +183,14 @@ badge read (`TaskAttentionProjection`, `SidebarTaskIndicatorProjection`).
 
 `{"re": "5", "ok": true}`. Unsubscribing a task that is not subscribed is fine.
 
+A client may unsubscribe a conversation nobody looks at and subscribe to it again when it is shown: both are answered
+in line (§4.3), so nothing of the earlier subscription comes after the new page. `tasksChanged` and `attention` do not
+depend on a subscription. Unsubscribing also ends `taskRailChanged` and `taskSettingsChanged` for the task, so read
+`taskRail`, `taskSettings` and `composerState` again after subscribing. The desktop client keeps the last six
+conversations it showed, and unsubscribes one that no window has shown, or whose windows could not be seen, for 30
+seconds; after a reconnect it subscribes only to those that are shown and were not let go. The phone apps keep
+their subscriptions.
+
 ### 4.3 `ping`
 
 ```json

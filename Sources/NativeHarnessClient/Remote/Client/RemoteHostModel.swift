@@ -148,7 +148,11 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var toldPresence: Bool?
     @ObservationIgnored private var hostTakesPresence = false
     @ObservationIgnored private var outbox: Task<Void, Never>?
-    @ObservationIgnored private var subscribed: [String] = []
+    @ObservationIgnored private(set) var subscribed: [String] = []
+    @ObservationIgnored var rest = RemoteConversationRest()
+    @ObservationIgnored var restTimer: Task<Void, Never>?
+    @ObservationIgnored var onConversationFollowed: ((String, Bool) -> Void)?
+    @ObservationIgnored var deliver: @Sendable (String, RemoteRequest) async -> Bool
     @ObservationIgnored private var viewers: [UUID: String] = [:]
     @ObservationIgnored private var presentViewers: Set<UUID> = []
     @ObservationIgnored private var frontViewers: Set<UUID> = []
@@ -172,6 +176,7 @@ final class RemoteHostModel: Identifiable {
         self.timing = timing
         connector = RemoteHostConnection(target: host.target ?? RemoteHostTarget(hostKey: Data(), direct: []),
                                          clientKey: clientKey, hello: hello, timing: timing)
+        deliver = { [connector] in await connector.send(id: $0, $1) }
         schedules.model = self
         files.model = self
         terminals.model = self
@@ -249,6 +254,8 @@ final class RemoteHostModel: Identifiable {
         snapshotRetry?.cancel()
         snapshotRetry = nil
         cancelHostSummaryReads()
+        restTimer?.cancel()
+        restTimer = nil
         stopDiscovery?()
         stopDiscovery = nil
         cache?.close()
@@ -285,7 +292,7 @@ final class RemoteHostModel: Identifiable {
         toConnector { await $0.resume() }
     }
 
-    private func handle(_ inbound: RemoteHostConnection.Inbound) {
+    func handle(_ inbound: RemoteHostConnection.Inbound) {
         switch inbound {
         case let .state(state):
             handle(state)
@@ -349,11 +356,11 @@ final class RemoteHostModel: Identifiable {
             onAttention?(event)
         case .conversation:
             guard let taskID = event.taskId, let conversation = conversations[taskID] else { return }
-            if !conversation.apply(event.changes ?? []) { subscribe(taskID) }
+            if !conversation.apply(event.changes ?? []), !rest.resting.contains(taskID) { subscribe(taskID) }
         case .conversationReset:
             guard let taskID = event.taskId, let conversation = conversations[taskID] else { return }
             conversation.load(event.items ?? [], cursor: event.cursor, hasOlder: event.hasOlder == true)
-            currentConversations.insert(taskID)
+            if !rest.resting.contains(taskID) { currentConversations.insert(taskID) }
             readShown()
         case .conversationEnded:
             guard let taskID = event.taskId else { return }
@@ -362,6 +369,7 @@ final class RemoteHostModel: Identifiable {
             taskRailFacts[taskID] = nil
             composerStates[taskID] = nil
             subscribed.removeAll { $0 == taskID }
+            rest.wake(taskID)
             applyTasks(changed: [], removed: [taskID])
         case .taskRailChanged:
             guard let taskID = event.taskId, isShowingTask(taskID) else { return }
@@ -404,7 +412,10 @@ final class RemoteHostModel: Identifiable {
         snapshotRequests = 0
         snapshotRefusal = nil
         requestSnapshot()
-        for taskID in subscribed { subscribe(taskID) }
+        for taskID in subscribed where !rest.resting.contains(taskID) {
+            if isShowingTask(taskID) { subscribe(taskID) } else { letGo(taskID, tellsHost: false) }
+        }
+        reviewConversations()
     }
 
     private func requestSnapshot() {
@@ -465,7 +476,7 @@ final class RemoteHostModel: Identifiable {
             let full = response.fullConversation == true
             if full != sendsFullConversation {
                 sendsFullConversation = full
-                for taskID in subscribed { subscribe(taskID) }
+                for taskID in subscribed where !rest.resting.contains(taskID) { subscribe(taskID) }
             }
             offersBrowser = response.browserTabs == true
             browser.canControlTabs = response.tabControls == true
@@ -511,6 +522,7 @@ final class RemoteHostModel: Identifiable {
         guard coveredViewers.contains(viewer) != covered else { return }
         if covered { coveredViewers.insert(viewer) } else { coveredViewers.remove(viewer) }
         if frontSelectionViewers.contains(viewer) { isWindowInFront = !frontSelectionViewers.isSubset(of: coveredViewers) }
+        reviewConversations()
         readShown()
     }
 
@@ -523,6 +535,19 @@ final class RemoteHostModel: Identifiable {
         selection == .task(taskID) || viewers.values.contains(taskID)
     }
 
+    var watchedTasks: Set<String> {
+        var watched = Set(viewers.filter { rest.isSeen($0.key, covered: coveredViewers) }.values)
+        if let taskID = selection.taskID, rest.isSelectionSeen(covered: coveredViewers) { watched.insert(taskID) }
+        return watched
+    }
+
+    func letGo(_ taskID: String, tellsHost: Bool = true) {
+        rest.rest(taskID)
+        currentConversations.remove(taskID)
+        if tellsHost, isConnected { requestInOrder(.unsubscribeTask(taskID: taskID)) }
+        onConversationFollowed?(taskID, false)
+    }
+
     func showTask(_ taskID: String, in viewer: UUID) {
         let previous = viewers[viewer]
         guard previous != taskID else { return }
@@ -533,12 +558,14 @@ final class RemoteHostModel: Identifiable {
         }
         if let previous, browser.taskID == previous, !isShowingTask(previous) { browser.hide() }
         openConversation(taskID)
+        reviewConversations()
         Task { await readTaskRail(taskID) }
     }
 
     func hideTasks(in viewer: UUID) {
         guard let previous = viewers.removeValue(forKey: viewer) else { return }
         stopWatchingRail(previous)
+        reviewConversations()
         guard !isShowingTask(previous) else { return }
         if browser.followedTaskID == previous { browser.follow(selection.taskID ?? viewers.values.first) }
         if browser.taskID == previous { browser.hide() }
@@ -633,6 +660,7 @@ final class RemoteHostModel: Identifiable {
         guard selection != self.selection else { return }
         let previous = self.selection
         self.selection = selection
+        defer { reviewConversations() }
         if case let .task(previous) = previous { stopWatchingRail(previous) }
         commandError = nil
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }
@@ -654,7 +682,10 @@ final class RemoteHostModel: Identifiable {
             conversations[taskID] = conversation
             currentConversations.remove(taskID)
             cache?.show(taskID, in: conversation)
+            rest.wake(taskID)
             subscribe(taskID)
+        } else if rest.resting.contains(taskID) {
+            takeAgain(taskID)
         } else {
             subscribed.removeAll { $0 == taskID }
             subscribed.append(taskID)
@@ -666,7 +697,13 @@ final class RemoteHostModel: Identifiable {
         onWithdrawTaskNotification?(taskID)
     }
 
-    private func subscribe(_ taskID: String) {
+    func takeAgain(_ taskID: String) {
+        guard rest.wake(taskID) else { return }
+        onConversationFollowed?(taskID, true)
+        subscribe(taskID, afterRest: true)
+    }
+
+    private func subscribe(_ taskID: String, afterRest: Bool = false) {
         subscribed.removeAll { $0 == taskID }
         subscribed.append(taskID)
         while subscribed.count > Self.keptSubscriptions,
@@ -676,17 +713,23 @@ final class RemoteHostModel: Identifiable {
             taskSettings[dropped] = nil
             taskRailFacts[dropped] = nil
             composerStates[dropped] = nil
-            send(.unsubscribeTask(taskID: dropped))
+            if !rest.wake(dropped) {
+                requestInOrder(.unsubscribeTask(taskID: dropped))
+                onConversationFollowed?(dropped, false)
+            }
         }
         guard isConnected else { return }
-        request(.subscribeTask(taskID: taskID, detail: sendsFullConversation ? .full : .basic)) { [weak self] response in
+        requestInOrder(.subscribeTask(taskID: taskID, detail: sendsFullConversation ? .full : .basic)) { [weak self] response in
             guard let conversation = self?.conversations[taskID] else { return }
             if response.ok {
                 conversation.load(response.items ?? [], cursor: response.cursor, hasOlder: response.hasOlder == true)
-                self?.currentConversations.insert(taskID)
+                if self?.rest.resting.contains(taskID) == false { self?.currentConversations.insert(taskID) }
                 self?.readShown()
                 for itemID in conversation.takeMissedDetails() { self?.loadDetail(taskID, itemID: itemID) }
-                Task { await self?.readTaskSettings(taskID) }
+                Task {
+                    await self?.readTaskSettings(taskID)
+                    if afterRest { _ = await self?.readComposerState(taskID) }
+                }
             } else if response.error?.code == .notFound {
                 self?.conversations[taskID] = nil
             }
@@ -705,7 +748,7 @@ final class RemoteHostModel: Identifiable {
                 if wasHeld { self?.loadOlder(taskID) }
             } else {
                 conversation.setLoadingOlder(false)
-                if response.error?.code == .invalidCursor { self?.subscribe(taskID) }
+                if response.error?.code == .invalidCursor, self?.rest.resting.contains(taskID) == false { self?.subscribe(taskID) }
             }
         }
     }
@@ -728,8 +771,8 @@ final class RemoteHostModel: Identifiable {
         nextRequest += 1
         let id = "c\(nextRequest)"
         pending[id] = { onResponse?($0) }
-        Task { [connector] in
-            let sent = await connector.send(id: id, request)
+        Task { [deliver] in
+            let sent = await deliver(id, request)
             if !sent { self.fail(id) }
         }
     }
@@ -739,9 +782,9 @@ final class RemoteHostModel: Identifiable {
         let id = "c\(nextRequest)"
         pending[id] = { onResponse?($0) }
         let previous = outbox
-        outbox = Task { [connector] in
+        outbox = Task { [deliver] in
             await previous?.value
-            let sent = await connector.send(id: id, request)
+            let sent = await deliver(id, request)
             if !sent { self.fail(id) }
         }
     }

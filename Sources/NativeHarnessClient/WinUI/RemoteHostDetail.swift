@@ -46,6 +46,7 @@ final class RemoteHostDetail {
     private var ownSelection = RemoteHostModel.Selection.none
     private let viewer = UUID()
     private let presence: RemoteHostPresence
+    private let sight: RemoteHostSight
     private let window: WindowActivity
     private let mailWindowHandle: @MainActor () -> UInt64
     private var pendingProjectID: String?
@@ -96,6 +97,13 @@ final class RemoteHostDetail {
         presence = RemoteHostPresence(window: window) { [model, viewer] state in
             model.setPresence(state.isPresent, front: state.isInFront, for: viewer, followsSelection: followsModel)
             log.write("remote presence: \(state.isPresent ? "here" : state.isInFront ? "idle" : "away")")
+        }
+        sight = RemoteHostSight(window: window, handle: { windowHandle() }) { [model, viewer] isSeen in
+            model.setSight(isSeen, for: viewer, followsSelection: followsModel)
+            log.write("remote window: \(isSeen ? "in sight" : "out of sight")")
+        }
+        model.onConversationFollowed = { taskID, isFollowed in
+            log.write("remote conversation: \(isFollowed ? "taken again" : "let go") \(taskID.prefix(8))")
         }
         self.followsModel = followsModel
         self.directory = directory
@@ -332,6 +340,7 @@ final class RemoteHostDetail {
         isShown = true
         banner.start()
         presence.show(true)
+        sight.show(true)
         window.follow(viewer) { [weak self] in self?.restUnseen() }
         if !followsModel { watchOwnTask() }
         follow()
@@ -344,6 +353,7 @@ final class RemoteHostDetail {
         generation += 1
         banner.stop()
         presence.show(false)
+        sight.show(false)
         window.unfollow(viewer)
         if !followsModel { model.hideTasks(in: viewer) }
         leave()

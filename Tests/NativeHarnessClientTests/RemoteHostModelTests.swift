@@ -1381,6 +1381,47 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(model.browser.followedTaskID, first)
     }
 
+    func testAConversationNobodyLooksAtIsLetGoAndCatchesUpWhenItIsShown() async throws {
+        typealias ID = RemoteFixtureBridge.ID
+        let stack = try await LoopbackStack(bridge: RemoteFixtureBridge(speed: 0.01))
+        defer { stack.stop() }
+        let ticket = await stack.server.openPairing()
+        let link = try XCTUnwrap(RemoteSecurePairingURL(macKey: stack.identity.noise.publicKey, secret: ticket.secret,
+                                                        name: "Loopback", hosts: ["127.0.0.1:\(stack.port)"]).url)
+        let directory = RemoteHostDirectory(store: RemoteHostStore(fileURL: nil), keys: RemoteMemoryClientKeys(),
+                                            hello: RemoteHandshakeHello(name: "MacBook Air", platform: "macos", appVersion: "test"))
+        let host = try await directory.pair(link: link.absoluteString)
+        defer { directory.close(host.id) }
+        let model = try XCTUnwrap(directory.model(for: host.id))
+        try await waitUntil { model.hasSnapshot }
+        func subscriptions() async -> Set<String> {
+            Set(await stack.server.connections.values.flatMap(\.subscriptions.keys))
+        }
+        model.select(.task(ID.idle))
+        let idle = try XCTUnwrap(model.conversations[ID.idle])
+        try await waitUntil { idle.isLoaded }
+        let turns = idle.presentation.turns.map(\.id)
+        model.select(.task(ID.approval))
+        try await waitUntil { await subscriptions() == [ID.idle, ID.approval] }
+
+        model.reviewConversations(now: SteadyTime.now + 20)
+        XCTAssertEqual(model.rest.resting, [], "a quick look at another task changes nothing")
+        model.reviewConversations(now: SteadyTime.now + 31)
+        try await waitUntil { await subscriptions() == [ID.approval] }
+        XCTAssertEqual(idle.presentation.turns.map(\.id), turns, "what was shown is kept")
+
+        let window = UUID()
+        model.setSight(false, for: window)
+        model.reviewConversations(now: SteadyTime.now + 31)
+        try await waitUntil { await subscriptions().isEmpty }
+        model.setSight(true, for: window)
+        try await waitUntil { await subscriptions() == [ID.approval] }
+        model.select(.task(ID.idle))
+        try await waitUntil { model.currentConversations.contains(ID.idle) }
+        XCTAssertTrue(model.conversations[ID.idle] === idle)
+        XCTAssertEqual(idle.presentation.turns.map(\.id), turns)
+    }
+
     func testBrowserSelectionSurvivesDelayedNavigationReplies() {
         let browser = RemoteBrowserModel()
         browser.canControlTabs = true

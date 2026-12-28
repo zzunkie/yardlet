@@ -925,6 +925,9 @@ struct RemotePresence: ViewModifier {
                 }
             }
             .onChange(of: isCovered, initial: true) { _, covered in model.setCovered(covered, for: viewer ?? own) }
+            .background(PersonalAgentWindowVisibility { seen, _ in
+                model.setSight(seen, for: viewer ?? own, followsSelection: followsSelection)
+            })
             .onDisappear {
                 model.setPresence(false, front: false, for: viewer ?? own, followsSelection: followsSelection)
                 model.setCovered(false, for: viewer ?? own)
