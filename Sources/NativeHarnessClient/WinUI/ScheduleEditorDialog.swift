@@ -376,7 +376,7 @@ final class ScheduleEditorDialog {
             }, chosen: draft.targetTaskID) { [weak self] id in
                 guard let self else { return }
                 self.draft.targetTaskID = id
-                note.text = self.continueNote()
+                WholeWords.show(self.continueNote(), in: note)
                 self.check()
             }
             taskPicker = picker

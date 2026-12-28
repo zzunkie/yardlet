@@ -135,8 +135,7 @@ enum AccountLimits {
         let heading = SettingsGroup.text(L10n.string("Account limits"), isTitle: true)
         heading.fontWeight = UWP.FontWeight(weight: 600)
         column.children.append(heading)
-        let name = SettingsGroup.text(title)
-        name.isTextSelectionEnabled = true
+        let name = SettingsGroup.text(title, selectable: true)
         column.children.append(name)
         let scroller = ScrollViewer()
         scroller.content = bars(block.metrics.map { (AccountLimitWindow(metric: $0), $0.detail) }, look: .card)

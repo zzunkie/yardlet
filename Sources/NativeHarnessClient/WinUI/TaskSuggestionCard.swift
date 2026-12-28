@@ -191,7 +191,7 @@ final class TaskSuggestionCard {
         body.padding = Thickness(left: 14, top: 10, right: 14, bottom: 10)
         body.children.append(heading(row))
         if case let .failed(reason)? = row.progress {
-            let words = ConversationStyle.text(reason, size: 12)
+            let words = ConversationStyle.prose(reason, size: 12)
             words.foreground = SidebarStyle.red.brush
             words.maxLines = 3
             words.textTrimming = .characterEllipsis

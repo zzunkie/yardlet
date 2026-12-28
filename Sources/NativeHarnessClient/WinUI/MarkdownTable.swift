@@ -120,8 +120,9 @@ final class MarkdownTable {
             texts.add(text, at: .cell(place.path, row: row == 0 ? nil : row - 1, column: column),
                       showing: cell.plainText, links: placed, actions: actions, part: .init(isShown: place.isShown),
                       unfold: place.unfold)
-        } else if !placed.isEmpty {
-            TextMenu.offer(on: text, links: placed)
+        } else {
+            if !placed.isEmpty { TextMenu.offer(on: text, links: placed) }
+            WholeWords.offerCopy(on: text)
         }
         let alignments = table.now.alignments
         text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {

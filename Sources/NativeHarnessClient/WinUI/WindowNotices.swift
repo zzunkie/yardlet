@@ -87,7 +87,7 @@ private final class NoticeLine {
 
     let view = Border()
     private static var said: Set<String> = []
-    private let words = SettingsGroup.text("")
+    private let words = SettingsGroup.text("", selectable: true)
     private var message: String?
 
     init(glyph: String, mark: ThemeColor = WindowsTheme.secondaryText, words color: ThemeColor = WindowsTheme.secondaryText,
@@ -99,7 +99,6 @@ private final class NoticeLine {
         icon.verticalAlignment = .center
         row.children.append(icon)
         words.foreground = color.brush
-        words.isTextSelectionEnabled = true
         words.verticalAlignment = .center
         try? Grid.setColumn(words, 1)
         row.children.append(words)

@@ -15,14 +15,14 @@ enum ConversationMessages {
                      links: ConversationLinks = ConversationLinks(), choices: ConversationDisclosureChoices? = nil) -> UIElement {
         let fold = Fold(choices: choices, key: "sent:" + item.id)
         if let notice = item.backgroundTaskNotice {
-            let words = ConversationStyle.text(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
+            let words = ConversationStyle.prose(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
             texts?.add(words, at: .text, showing: notice.summary)
             let line = ConversationStyle.line(ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12), words)
             try? AutomationProperties.setName(line, L10n.string("Background task"))
             return line
         }
         if item.isSystemNotice {
-            let words = ConversationStyle.text(text, size: ConversationStyle.calloutSize, tone: .secondary)
+            let words = ConversationStyle.prose(text, size: ConversationStyle.calloutSize, tone: .secondary)
             texts?.add(words, at: .text, showing: text)
             let line = ConversationStyle.line(ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12), words)
             try? AutomationProperties.setName(line, L10n.string("Yardlet notice"))
@@ -151,7 +151,7 @@ enum ConversationMessages {
     private static func quoted(_ quote: TaskMessage.Quote) -> UIElement {
         let words = StackPanel()
         words.spacing = 2
-        words.children.append(ConversationStyle.text(quote.text))
+        words.children.append(ConversationStyle.prose(quote.text))
         words.children.append(ConversationStyle.text(quote.label, size: ConversationStyle.captionSize, tone: .secondary))
         let bar = Border()
         bar.borderBrush = WindowsTheme.separator.brush
@@ -190,13 +190,14 @@ enum ConversationMessages {
         let state = ClipState()
         let fold = { (folded: Bool) in
             state.isFolded = folded
-            words.text = folded ? prefix.text : text
+            WholeWords.show(folded ? prefix.text : text, in: words)
             words.maxLines = folded ? Int32(clip.lineCount) : 0
             words.textTrimming = folded ? .characterEllipsis : .none
             label.text = folded ? L10n.string("Show more") : L10n.string("Show less of a sent message")
             chevron.glyph = folded ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronUp
         }
         fold(!choice.isOpen)
+        if texts == nil { WholeWords.offerCopy(on: words) }
         texts?.add(words, at: .text, showing: state.isFolded ? prefix.text : text) {
             if state.isFolded, !prefix.isWhole || words.isTextTrimmed {
                 fold(false)
@@ -241,8 +242,8 @@ enum ConversationMessages {
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
             size: ConversationStyle.calloutSize, semibold: true
         )
-        let summary = ConversationStyle.text(TranscriptRecoveryProjection.errorCardSummary(error.message, harness: harness),
-                                             size: ConversationStyle.calloutSize, tone: .secondary)
+        let summary = ConversationStyle.prose(TranscriptRecoveryProjection.errorCardSummary(error.message, harness: harness),
+                                              size: ConversationStyle.calloutSize, tone: .secondary)
         let words = StackPanel()
         words.spacing = 5
         words.children.append(heading)
@@ -295,7 +296,7 @@ enum ConversationMessages {
                                             color: WindowsTheme.accentText))
         }
         if let switchError, ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness) {
-            card.children.append(ConversationStyle.text(switchError, size: ConversationStyle.captionSize, tone: .secondary))
+            card.children.append(ConversationStyle.prose(switchError, size: ConversationStyle.captionSize, tone: .secondary))
         }
         card.children.append(errorDetails(error, harness: [.home, .localTask].contains(surface) ? harness : nil))
 

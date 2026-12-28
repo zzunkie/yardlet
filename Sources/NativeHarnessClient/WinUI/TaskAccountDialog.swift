@@ -17,7 +17,7 @@ final class TaskAccountDialog {
     private let dialog = ContentDialog()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
-    private let problem = SettingsGroup.text("")
+    private let problem = SettingsGroup.text("", selectable: true)
     private lazy var report = FeedbackDialog.link { [weak self] _ in self?.reportProblem() }
     private var feedback: PrivateFeedbackContext?
     private let empty = SettingsGroup.text("")
@@ -68,7 +68,6 @@ final class TaskAccountDialog {
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         problem.foreground = ComposerParts.orange.brush
-        problem.isTextSelectionEnabled = true
         let scroller = ScrollViewer()
         scroller.content = list.view
         scroller.maxHeight = Self.maxListHeight

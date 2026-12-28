@@ -233,9 +233,8 @@ final class HarnessPage {
         content.children.append(Self.titleRow("\u{E756}", title, trailing: ConversationStyle.row(controls, spacing: 8)))
         content.children.append(Self.availability(state.row))
         if let words = state.path {
-            let path = SettingsGroup.text(words)
+            let path = SettingsGroup.text(words, selectable: true)
             path.fontFamily = ConversationStyle.codeFont()
-            path.isTextSelectionEnabled = true
             content.children.append(path)
         }
         if let version = state.version {

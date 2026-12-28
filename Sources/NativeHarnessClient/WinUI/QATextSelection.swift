@@ -27,15 +27,20 @@ enum QATextSelection {
     private static func select(_ line: String, with selection: ConversationTextSelection, in area: UIElement,
                                scrolledBy scroller: ScrollViewer, file: String) {
         let numbers = line.split(separator: " ").compactMap { Double($0) }
-        guard numbers.count == 4, let content = area.xamlRoot?.content as? FrameworkElement else { return }
+        guard numbers.count == 2 || numbers.count == 4, let content = area.xamlRoot?.content as? FrameworkElement else { return }
         func place(_ x: Double, _ y: Double) -> Point {
             Point(x: Float(x * content.actualWidth), y: Float(y * content.actualHeight))
         }
-        let from = place(numbers[0], numbers[1]), to = place(numbers[2], numbers[3])
+        let from = place(numbers[0], numbers[1]), to = place(numbers[numbers.count - 2], numbers[numbers.count - 1])
         guard let seen = try? content.transformToVisual(scroller)?.transformPoint(from),
               seen.x >= 0, seen.y >= 0, Double(seen.x) <= scroller.actualWidth, Double(seen.y) <= scroller.actualHeight,
-              let map = try? content.transformToVisual(area),
-              let start = (try? map.transformPoint(from)).flatMap(selection.point),
+              let map = try? content.transformToVisual(area) else { return }
+        if numbers.count == 2 {
+            let word = (try? map.transformPoint(from)).map(selection.chooseWord) ?? ""
+            try? word.write(toFile: file + ".words", atomically: true, encoding: .utf8)
+            return
+        }
+        guard let start = (try? map.transformPoint(from)).flatMap(selection.point),
               let end = (try? map.transformPoint(to)).flatMap(selection.point) else { return }
         selection.show(from: start, to: end)
         try? selection.words.write(toFile: file + ".words", atomically: true, encoding: .utf8)

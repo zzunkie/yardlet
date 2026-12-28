@@ -451,7 +451,7 @@ final class GeneralSettings {
 
     private func describeUpdates() {
         guard !isChecking else { return }
-        updateLine.text = Self.updateText(updater)
+        WholeWords.show(Self.updateText(updater), in: updateLine)
         let title = switch updater?.line {
         case .waiting: YardletUpdateMenu.cancelWaiting.title
         case let .ready(build): MenuBarMenu.UpdateLine.ready(build: build).title
@@ -483,7 +483,7 @@ final class GeneralSettings {
         guard let updater, !isChecking else { return }
         isChecking = true
         checkButton.isEnabled = false
-        updateLine.text = L10n.string("Checking…")
+        WholeWords.show(L10n.string("Checking…"), in: updateLine)
         updateLine.visibility = .visible
         log.write("settings: checking for updates")
         Task {
@@ -492,9 +492,9 @@ final class GeneralSettings {
             checkButton.isEnabled = true
             describeUpdates()
             switch outcome {
-            case .none: updateLine.text = L10n.string("Up to date")
+            case .none: WholeWords.show(L10n.string("Up to date"), in: updateLine)
             case .downloaded: break
-            case let .failed(reason): updateLine.text = L10n.format("Couldn't check for updates: %@", AppUpdateOutcome.words(for: reason))
+            case let .failed(reason): WholeWords.show(L10n.format("Couldn't check for updates: %@", AppUpdateOutcome.words(for: reason)), in: updateLine)
             }
         }
     }
@@ -710,9 +710,10 @@ final class SettingsGroup {
         try? Grid.setColumnSpan(control, isBelow ? 2 : 1)
     }
 
-    static func text(_ value: String, isTitle: Bool = false) -> TextBlock {
+    static func text(_ value: String, isTitle: Bool = false, selectable: Bool = false) -> TextBlock {
         let block = TextBlock()
-        block.text = value
+        if selectable { block.text = value } else { WholeWords.show(value, in: block) }
+        block.isTextSelectionEnabled = selectable
         block.fontSize = isTitle ? 13 : 12
         block.foreground = isTitle ? WindowsTheme.text.brush : WindowsTheme.secondaryText.brush
         if isTitle { block.fontWeight = UWP.FontWeight(weight: 500) }

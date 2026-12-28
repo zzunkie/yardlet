@@ -82,11 +82,10 @@ final class ComposerListRows {
     }
 
     func say(_ value: String, isError: Bool = false) {
-        let words = SettingsGroup.text(value)
+        let words = SettingsGroup.text(value, selectable: isError)
         words.margin = Self.wordsMargin
         if isError {
             words.foreground = ComposerParts.red.brush
-            words.isTextSelectionEnabled = true
         }
         rows.children.append(words)
     }

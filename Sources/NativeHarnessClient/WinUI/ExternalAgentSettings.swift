@@ -105,9 +105,8 @@ final class ExternalAgentSettings {
         let row = Grid()
         row.columnSpacing = 12
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
-        let command = SettingsGroup.text("")
+        let command = SettingsGroup.text("", selectable: true)
         command.fontFamily = ConversationStyle.codeFont()
-        command.isTextSelectionEnabled = true
         let warning = SettingsGroup.text(L10n.format("Use 1 to %lld English letters, digits, spaces or - _ . ( ).",
                                                      Int64(ExternalAgentToolCatalog.maximumNameLength)))
         warning.foreground = ComposerParts.orange.brush

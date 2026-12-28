@@ -132,8 +132,8 @@ enum RequestParts {
         label.margin = Thickness(left: 0, top: 0, right: 0, bottom: 7)
         label.children.append(title)
         if let description = option.description, !description.isEmpty {
-            label.children.append(ConversationStyle.text(description, size: ConversationStyle.captionSize, tone: .secondary,
-                                                         selectable: false))
+            label.children.append(ConversationStyle.prose(description, size: ConversationStyle.captionSize, tone: .secondary,
+                                                          selectable: false))
         }
         return (label, title)
     }
@@ -159,8 +159,8 @@ enum RequestParts {
 
     private static func answerLine(_ answer: ConversationQuestionAnswer?, isSecret: Bool) -> Grid {
         let given = answer.flatMap { $0.values.isEmpty ? nil : $0.text(isSecret: isSecret) }
-        let words = ConversationStyle.text(given ?? L10n.string("Not answered"), size: ConversationStyle.calloutSize,
-                                           tone: given == nil ? .secondary : .primary)
+        let words = ConversationStyle.prose(given ?? L10n.string("Not answered"), size: ConversationStyle.calloutSize,
+                                            tone: given == nil ? .secondary : .primary)
         if given != nil { words.fontWeight = UWP.FontWeight(weight: 500) }
         let mark = ConversationStyle.icon(given == nil ? "\u{E738}" : ConversationStyle.Glyph.check, size: 12,
                                           brush: (given == nil ? WindowsTheme.secondaryText : WindowsTheme.accent).brush)

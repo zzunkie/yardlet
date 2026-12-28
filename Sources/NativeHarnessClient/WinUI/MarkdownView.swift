@@ -117,8 +117,9 @@ enum MarkdownView {
                 let marker = code == nil || self.marker.isEmpty ? self.marker : self.marker + "\n"
                 texts.add(block, at: .block(path), showing: text, byLine: byLine, links: placed, actions: actions,
                           part: .init(marker: marker, whole: code, isShown: isShown, showRest: showRest), unfold: unfold, here: here)
-            } else if !placed.isEmpty {
-                TextMenu.offer(on: block, links: placed)
+            } else {
+                if !placed.isEmpty { TextMenu.offer(on: block, links: placed) }
+                WholeWords.offerCopy(on: block)
             }
         }
     }
@@ -272,6 +273,7 @@ enum MarkdownView {
     private static func text(_ content: TranscriptInlineContent, size: Double, links: ConversationLinks) -> TextBlock {
         let (block, placed) = words(content, size: size, tone: .primary, links: links)
         if !placed.isEmpty { TextMenu.offer(on: block, links: placed) }
+        WholeWords.offerCopy(on: block)
         return block
     }
 
@@ -294,10 +296,13 @@ enum MarkdownView {
 
     private static func fill(_ block: TextBlock, with attributed: AttributedString,
                              links: ConversationLinks) -> [ConversationLinks.Placed] {
-        var placed: [ConversationLinks.Placed] = []
+        var placed: [ConversationLinks.Placed] = [], whole = "", isJoined = false
+        let joins = WholeWords.isOn
         for run in attributed.runs {
-            let words = Run()
-            words.text = String(attributed[run.range].characters)
+            let words = Run(), text = String(attributed[run.range].characters)
+            words.text = joins ? WholeWords.joined(text, after: whole.utf16.last) : text
+            isJoined = isJoined || words.text.utf16.count != text.utf16.count
+            whole += text
             if let intent = run.inlinePresentationIntent {
                 if intent.contains(.stronglyEmphasized) { words.fontWeight = UWP.FontWeight(weight: 700) }
                 if intent.contains(.emphasized) { words.fontStyle = .italic }
@@ -307,11 +312,12 @@ enum MarkdownView {
             if let link = run.link.flatMap(links.target) {
                 let place = Self.link(words, to: link, links: links)
                 block.inlines.append(place)
-                placed.append(.init(place: place, url: link, text: words.text, links: links))
+                placed.append(.init(place: place, url: link, text: text, links: links))
             } else {
                 block.inlines.append(words)
             }
         }
+        WholeWords.name(block, as: whole, isJoined: isJoined)
         return placed
     }
 

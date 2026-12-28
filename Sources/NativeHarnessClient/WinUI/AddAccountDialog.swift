@@ -15,9 +15,9 @@ final class AddAccountDialog {
     private let choices = WrappingRow(spacing: 4)
     private let provider = ComboBox()
     private let name = TextBox()
-    private let folder = SettingsGroup.text("")
+    private let folder = SettingsGroup.text("", selectable: true)
     private let linkNote = SettingsGroup.text("")
-    private let problem = SettingsGroup.text("")
+    private let problem = SettingsGroup.text("", selectable: true)
     private let advanced = StackPanel()
     private let caret = ConversationStyle.caret(isOpen: false, size: 9)
     private var useNew: Button?
@@ -56,7 +56,6 @@ final class AddAccountDialog {
         content.children.append(linkNote)
         content.children.append(makeAdvanced())
         problem.foreground = SidebarStyle.red.brush
-        problem.isTextSelectionEnabled = true
         content.children.append(problem)
 
         dialog.title = L10n.string("Add another account")
@@ -86,7 +85,6 @@ final class AddAccountDialog {
             self?.draw()
         }
         useNew = new
-        folder.isTextSelectionEnabled = true
         advanced.spacing = 14
         advanced.padding = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         advanced.visibility = .collapsed
@@ -183,9 +181,8 @@ enum AccountShareDialog {
             let block = StackPanel()
             block.spacing = 4
             block.children.append(SettingsGroup.text(section.title, isTitle: true))
-            let names = SettingsGroup.text(section.names.joined(separator: ", "))
+            let names = SettingsGroup.text(section.names.joined(separator: ", "), selectable: true)
             names.fontFamily = ConversationStyle.codeFont()
-            names.isTextSelectionEnabled = true
             block.children.append(names)
             if let note = section.note { block.children.append(SettingsGroup.text(note)) }
             list.children.append(block)

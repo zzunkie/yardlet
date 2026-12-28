@@ -70,14 +70,14 @@ enum ConnectorSetupParts {
     }
 
     static func smallHeading(_ words: String) -> TextBlock {
-        let block = SettingsGroup.text(words)
+        let block = SettingsGroup.text(words, selectable: true)
         block.fontWeight = UWP.FontWeight(weight: 600)
         try? AutomationProperties.setHeadingLevel(block, .level3)
         return block
     }
 
     static func word(_ words: String = "") -> TextBlock {
-        let block = SettingsGroup.text(words)
+        let block = SettingsGroup.text(words, selectable: true)
         block.fontWeight = UWP.FontWeight(weight: 500)
         block.textWrapping = .noWrap
         return block
@@ -92,19 +92,18 @@ enum ConnectorSetupParts {
     static func shorten(_ block: TextBlock) {
         block.textWrapping = .noWrap
         block.textTrimming = .characterEllipsis
-        if !block.text.isEmpty { try? ToolTipService.setToolTip(block, block.text) }
+        if !block.text.isEmpty { try? ToolTipService.setToolTip(block, WholeWords.plain(block.text)) }
     }
 
     static func problem(_ words: String = "") -> TextBlock {
         let block = SettingsGroup.text(words)
         block.foreground = SidebarStyle.red.brush
-        block.isTextSelectionEnabled = true
         block.visibility = words.isEmpty ? .collapsed : .visible
         return block
     }
 
     static func show(_ words: String?, in block: TextBlock) {
-        block.text = words ?? ""
+        if block.isTextSelectionEnabled { block.text = words ?? "" } else { WholeWords.show(words ?? "", in: block) }
         block.visibility = (words ?? "").isEmpty ? .collapsed : .visible
     }
 
@@ -233,7 +232,6 @@ enum ConnectorSetupParts {
     static func code(_ words: String) -> TextBlock {
         let block = SettingsGroup.text(words)
         block.fontFamily = ConversationStyle.codeFont()
-        block.isTextSelectionEnabled = true
         return block
     }
 
@@ -390,7 +388,7 @@ final class ConnectorStateLine {
     let view = StackPanel()
     private let dot = ConnectorSetupParts.dot(.notConnected)
     private let word = ConnectorSetupParts.word()
-    private let detail = SettingsGroup.text("")
+    private let detail = SettingsGroup.text("", selectable: true)
 
     init(name: String? = nil, service: String? = nil, startsWithName: Bool = false) {
         view.spacing = 2
@@ -406,7 +404,6 @@ final class ConnectorStateLine {
             let parts: [FrameworkElement?] = [dot, title, word]
             view.children.append(ConnectorSetupParts.line(spacing: 6, parts.compactMap { $0 }))
         }
-        detail.isTextSelectionEnabled = true
         view.children.append(detail)
     }
 

@@ -69,9 +69,9 @@ enum ConversationNotices {
             : notice.details
         let words = StackPanel()
         words.spacing = 2
-        words.children.append(ConversationStyle.text(notice.displayMessage, size: ConversationStyle.captionSize, tone: .secondary))
+        words.children.append(ConversationStyle.prose(notice.displayMessage, size: ConversationStyle.captionSize, tone: .secondary))
         if let details, !details.allSatisfy(\.isWhitespace) {
-            words.children.append(ConversationStyle.text(details, size: ConversationStyle.captionSize, tone: .tertiary))
+            words.children.append(ConversationStyle.prose(details, size: ConversationStyle.captionSize, tone: .tertiary))
         }
         let mark = isReroute ? ConversationStyle.icon(ConversationStyle.Glyph.branch, size: 11)
             : ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 11, brush: ConversationStyle.orange.solid.brush)
@@ -112,10 +112,10 @@ enum ConversationNotices {
         }
         let words = StackPanel()
         words.spacing = 5
-        words.children.append(ConversationStyle.text(ProviderNoticeText.limitHeadline(limit),
-                                                     size: ConversationStyle.calloutSize, semibold: true))
+        words.children.append(ConversationStyle.prose(ProviderNoticeText.limitHeadline(limit),
+                                                      size: ConversationStyle.calloutSize, semibold: true))
         if let detail, !detail.isEmpty {
-            words.children.append(ConversationStyle.text(detail, size: ConversationStyle.calloutSize, tone: .secondary))
+            words.children.append(ConversationStyle.prose(detail, size: ConversationStyle.calloutSize, tone: .secondary))
         }
         let windows = AccountLimitWindow.windows(reportedBy: limit)
         if !windows.isEmpty {
@@ -152,7 +152,7 @@ enum ConversationNotices {
                 stack.children.append(WrappingRow(spacing: 14, actions).view)
             }
             if let error = notices.switchError, !error.isEmpty {
-                let words = ConversationStyle.text(error, size: ConversationStyle.captionSize)
+                let words = ConversationStyle.prose(error, size: ConversationStyle.captionSize)
                 words.foreground = ConversationStyle.orange.solid.brush
                 stack.children.append(words)
             }

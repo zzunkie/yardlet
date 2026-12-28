@@ -357,9 +357,8 @@ final class ConnectorSettings {
         words.children.append(SettingsGroup.text(row.name, isTitle: true))
         if let detail = row.detail { words.children.append(ConnectorSetupParts.short(detail)) }
         if case let .error(reason) = row.state {
-            let line = SettingsGroup.text(reason)
+            let line = SettingsGroup.text(reason, selectable: true)
             line.foreground = SidebarStyle.red.brush
-            line.isTextSelectionEnabled = true
             words.children.append(line)
         } else if let note = row.note {
             words.children.append(ConnectorSetupParts.short(note))
@@ -446,9 +445,8 @@ final class ConnectorSettings {
     }
 
     private func gitHubCode(_ code: String) -> UIElement {
-        let value = SettingsGroup.text(code, isTitle: true)
+        let value = SettingsGroup.text(code, isTitle: true, selectable: true)
         value.fontFamily = ConversationStyle.codeFont()
-        value.isTextSelectionEnabled = true
         let words = SettingsGroup.text(L10n.string("Paste this code on GitHub's page:"))
         words.verticalAlignment = .center
         let line = ConnectorSetupParts.ending(words, [
@@ -659,7 +657,7 @@ final class ConnectorSettings {
     private func confirmRemoval(_ row: Row) {
         guard let record = center.connectors.first(where: { $0.id == row.id }) else { return }
         let message = TextBlock()
-        message.text = ConnectorSettingsProjection.removalMessage(record, in: center)
+        WholeWords.show(ConnectorSettingsProjection.removalMessage(record, in: center), in: message)
         message.textWrapping = .wrap
         let dialog = ContentDialog()
         dialog.title = L10n.format("Remove %@?", row.displayName)

@@ -124,7 +124,7 @@ final class RemoteSettingsPane {
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
         let canPair = reach.direct || reach.relay == .connected
-        reachLine.text = reachText
+        WholeWords.show(reachText, in: reachLine)
         reachLine.foreground = (canPair ? WindowsTheme.secondaryText : ComposerParts.orange).brush
         reachLine.visibility = .visible
         reachRow.visibility = isEnabled ? .visible : .collapsed
@@ -386,7 +386,7 @@ final class RemoteSettingsPane {
         let detail = SettingsGroup.text(Self.accessDetail(pairedChoiceIsFull ? .full : .basic))
         let access = RemoteAccessChoice(name: device.name, tier: pairedChoiceIsFull ? .full : .basic) { [weak self] full in
             self?.pairedChoiceIsFull = full
-            detail.text = Self.accessDetail(full ? .full : .basic)
+            WholeWords.show(Self.accessDetail(full ? .full : .basic), in: detail)
         }
         pairedChoice = access
         let choice = StackPanel()
@@ -476,7 +476,7 @@ final class RemoteSettingsPane {
                 }
                 if let access = accessControls[device.id] {
                     access.choice.show(row.tier)
-                    access.detail.text = row.accessText
+                    WholeWords.show(row.accessText, in: access.detail)
                 }
             }
             return

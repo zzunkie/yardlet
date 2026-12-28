@@ -54,6 +54,7 @@ final class ConversationTextSelection {
             guard let self, (try? args?.getCurrentPoint(self.area))?.properties?.isRightButtonPressed != true else { return }
             self.clear()
         }
+        WholeWords.followClicks(on: area)
         area.previewKeyDown.addHandler { [weak self] _, args in
             guard let args, !args.handled, self?.take(args.key) == true else { return }
             args.handled = true
@@ -64,7 +65,7 @@ final class ConversationTextSelection {
     }
 
     var words: String {
-        guard isDrawn, !parts.isEmpty else { return focused?.selectedText ?? "" }
+        guard isDrawn, !parts.isEmpty else { return WholeWords.plain(focused?.selectedText ?? "") }
         return ConversationTextSpan.joined(parts.compactMap { part in
             part.piece.texts.words(at: part.piece.key).map {
                 ConversationTextPart(message: part.piece.message, key: part.piece.key, text: $0.text, marker: $0.marker,
@@ -108,7 +109,7 @@ final class ConversationTextSelection {
         guard let focused, ComposerKeys.isControlDown, !ComposerKeys.isAltDown else { return false }
         switch key {
         case .c, .insert:
-            guard isDrawn, !parts.isEmpty else { return false }
+            guard isDrawn, !parts.isEmpty else { return WholeWords.copies(key, from: focused) }
             return ConversationStyle.copy(words)
         case .a:
             guard focused.tag is ShownText else { return false }
@@ -267,6 +268,16 @@ final class ConversationTextSelection {
         show(from: start, to: end, in: pieces())
         note()
     }
+
+#if DEBUG
+    func chooseWord(at place: Point) -> String {
+        guard let point = point(at: place), let block = pieces()[point.piece].block, let positions = TextPositions(block)
+        else { return "" }
+        positions.select(NSRange(location: point.index, length: 1), in: block)
+        WholeWords.chooseWord(in: block)
+        return WholeWords.plain(block.selectedText)
+    }
+#endif
 
     private func show(from start: ConversationTextPoint, to end: ConversationTextPoint, in pieces: [Piece]) {
         let before = parts

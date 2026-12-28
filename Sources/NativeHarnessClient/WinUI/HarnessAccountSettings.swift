@@ -455,7 +455,7 @@ enum AccountDialogs {
 
     static func words(_ text: String) -> TextBlock {
         let block = TextBlock()
-        block.text = text
+        WholeWords.show(text, in: block)
         block.textWrapping = .wrap
         return block
     }

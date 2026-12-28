@@ -619,6 +619,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Enter and Shift+Enter go to the next and previous match, which scrolls into view and opens the folded turn or
   message it stands in, and Esc closes the bar. Matches are marked in the text with WinUI's `TextHighlighter`
   (`WinUI/FindableTexts.swift`).
+- **Korean words stay whole.** WinUI ends a line between any two Hangul syllables and has no setting for it, where the
+  Mac breaks between words. Answers, messages, cards, settings and dialogs therefore show their Korean words with
+  U+2060 (word joiner) between the syllables (`WinUI/WholeWords.swift`); a word longer than the line still breaks. The
+  marks are in the shown text only: what is copied, found, selected across paragraphs or attached is the text as it was
+  written, the block's accessible name too, and a double click chooses the whole word. While a screen reader is on,
+  nothing is marked. A label that can be selected in the settings, such as a path or a command, shows its text as it is.
 - **Suggested tasks.** Tasks an agent suggests stand in the turn as the Mac's card (`WinUI/TaskSuggestionCard.swift`):
   a click on one shows its prompt, Start starts it, Do it here sends it to this task, and Options
   (`WinUI/TaskSuggestionOptionsFlyout.swift`) chooses the harness, account, place, model and permissions first. What

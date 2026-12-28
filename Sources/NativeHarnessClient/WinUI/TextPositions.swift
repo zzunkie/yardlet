@@ -6,20 +6,21 @@ import WinUI
 struct TextPositions {
     let length: Int
     private let start: TextPointer
-    private let runs: [(run: Run, first: Int, length: Int)]
+    private let runs: [(run: Run, first: Int, length: Int, joints: WholeWords.Joints)]
     private let runsLeftward: Bool
 
     init?(_ block: TextBlock) {
         guard let start = block.contentStart, let inlines = block.inlines else { return nil }
-        var runs: [(run: Run, first: Int, length: Int)] = []
+        var runs: [(run: Run, first: Int, length: Int, joints: WholeWords.Joints)] = []
         var length = 0
         var runsLeftward = false
         func add(_ inline: Inline?) {
             if let run = inline as? Run {
                 let text = run.text
-                let count = text.utf16.count
+                let joints = WholeWords.Joints(in: text.utf16)
+                let count = joints.index(ofShown: text.utf16.count)
                 guard count > 0 else { return }
-                runs.append((run, length, count))
+                runs.append((run, length, count, joints))
                 if !runsLeftward { runsLeftward = Self.runsLeftward(text) }
                 length += count
             } else if let span = inline as? Span {
@@ -37,7 +38,13 @@ struct TextPositions {
         guard let offset = place?.offset else { return nil }
         let count = Self.count(of: runs) { ($0.run.contentStart?.offset ?? 0) <= offset }
         guard count > 0, let begin = runs[count - 1].run.contentStart?.offset else { return 0 }
-        return runs[count - 1].first + min(Int(offset - begin), runs[count - 1].length)
+        let run = runs[count - 1]
+        return run.first + min(run.joints.index(ofShown: Int(offset - begin)), run.length)
+    }
+
+    func select(_ range: NSRange, in block: TextBlock) {
+        guard let start = place(range.location, .forward), let end = place(range.location + range.length, .backward) else { return }
+        try? block.select(start, end)
     }
 
     nonisolated static func runsLeftward(_ text: String) -> Bool {
@@ -82,10 +89,15 @@ struct TextPositions {
     }
 
     private func edge(_ index: Int, _ side: LogicalDirection) -> WindowsFoundation.Rect? {
+        try? place(index, side)?.getCharacterRect(side)
+    }
+
+    private func place(_ index: Int, _ side: LogicalDirection) -> TextPointer? {
         let count = Self.count(of: runs) { $0.first <= index }
         guard count > 0, let begin = runs[count - 1].run.contentStart?.offset else { return nil }
-        let offset = begin - start.offset + Int32(index - runs[count - 1].first)
-        return try? start.getPositionAtOffset(offset, side)?.getCharacterRect(side)
+        let run = runs[count - 1], inside = index - run.first
+        let shown = side == .forward ? run.joints.shown(inside) : run.joints.shownEnd(inside)
+        return try? start.getPositionAtOffset(begin - start.offset + Int32(shown), side)
     }
 
     private static func count<Items: RandomAccessCollection>(of items: Items, while isBefore: (Items.Element) -> Bool) -> Int

@@ -1682,7 +1682,7 @@ final class MainWindow {
 
     func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool? {
         let message = TextBlock()
-        message.text = confirmation.message
+        WholeWords.show(confirmation.message, in: message)
         message.textWrapping = .wrap
         let dialog = ContentDialog()
         dialog.title = confirmation.title

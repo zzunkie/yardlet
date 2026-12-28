@@ -128,9 +128,8 @@ enum HarnessInstallDialog {
     }
 
     private static func commandBox(_ option: CLIInstallOption) -> (box: Border, command: TextBlock) {
-        let command = SettingsGroup.text("")
+        let command = SettingsGroup.text("", selectable: true)
         command.fontFamily = ConversationStyle.codeFont()
-        command.isTextSelectionEnabled = true
         show(option, in: command)
         let box = Border()
         box.background = WindowsTheme.input.brush

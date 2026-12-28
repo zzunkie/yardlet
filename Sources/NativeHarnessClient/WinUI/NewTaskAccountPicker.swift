@@ -34,7 +34,7 @@ final class NewTaskAccountPicker {
     private let content = StackPanel()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
-    private let problem = SettingsGroup.text("")
+    private let problem = SettingsGroup.text("", selectable: true)
     private let empty = SettingsGroup.text("")
     private let automatic = Border()
     private var automaticButton: Button?
@@ -89,7 +89,6 @@ final class NewTaskAccountPicker {
         content.xyFocusKeyboardNavigation = .enabled
         content.children.append(header())
         problem.foreground = ComposerParts.orange.brush
-        problem.isTextSelectionEnabled = true
         content.children.append(problem)
         content.children.append(empty)
         automatic.visibility = .collapsed

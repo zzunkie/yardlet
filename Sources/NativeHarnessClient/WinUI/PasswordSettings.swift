@@ -188,12 +188,12 @@ final class PasswordLockRow {
 
     private func open() {
         ConnectorSetupParts.enable(button, false)
-        detail.text = Self.words
+        WholeWords.show(Self.words, in: detail)
         Task {
             do {
                 try await unlock()
             } catch {
-                if isClosed() { detail.text = Self.words + "\n" + error.localizedDescription }
+                if isClosed() { WholeWords.show(Self.words + "\n" + error.localizedDescription, in: detail) }
             }
             ConnectorSetupParts.enable(button, true)
         }

@@ -136,12 +136,12 @@ enum SidePanelParts {
             mark.horizontalAlignment = .center
             stack.children.append(mark)
         }
-        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize,
-                                             tone: glyph == nil ? .secondary : .primary, semibold: glyph != nil)
+        let heading = ConversationStyle.prose(title, size: ConversationStyle.calloutSize,
+                                              tone: glyph == nil ? .secondary : .primary, semibold: glyph != nil)
         heading.textAlignment = .center
         stack.children.append(heading)
         if let detail, !detail.isEmpty {
-            let line = ConversationStyle.text(detail, size: ConversationStyle.captionSize, tone: .secondary)
+            let line = ConversationStyle.prose(detail, size: ConversationStyle.captionSize, tone: .secondary)
             line.textAlignment = .center
             stack.children.append(line)
         }

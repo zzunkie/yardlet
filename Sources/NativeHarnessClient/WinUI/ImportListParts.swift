@@ -7,7 +7,7 @@ import WinUI
 enum ImportListParts {
     static func text(_ words: String) -> TextBlock {
         let block = TextBlock()
-        block.text = words
+        WholeWords.show(words, in: block)
         block.textWrapping = .wrap
         return block
     }

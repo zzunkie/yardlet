@@ -105,6 +105,14 @@ enum ConversationStyle {
         return block
     }
 
+    static func prose(_ string: String, size: Double = bodySize, tone: Tone = .primary, semibold: Bool = false,
+                      selectable: Bool = true) -> TextBlock {
+        let block = text("", size: size, tone: tone, semibold: semibold, selectable: selectable)
+        WholeWords.show(string, in: block)
+        WholeWords.offerCopy(on: block)
+        return block
+    }
+
     static func icon(_ glyph: String, size: Double = 12, brush: SolidColorBrush = WindowsTheme.secondaryText.brush) -> FontIcon {
         let icon = FontIcon()
         icon.glyph = glyph

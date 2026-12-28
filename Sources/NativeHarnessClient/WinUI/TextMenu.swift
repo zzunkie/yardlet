@@ -77,7 +77,7 @@ enum TextMenu {
         if !message.isEmpty { first.append(copy(L10n.string("Copy message"), message)) }
         var second: [MenuFlyoutItemBase] = []
         if block.isTextSelectionEnabled {
-            let selected = selection?.covers(block) == true ? selection?.words ?? "" : block.selectedText
+            let selected = selection?.covers(block) == true ? selection?.words ?? "" : WholeWords.plain(block.selectedText)
             if !selected.isEmpty { second.append(copy(L10n.string("Copy"), selected)) }
             second.append(TaskActions.item(L10n.string("Select All")) { [weak selection] in
                 _ = try? block.focus(.programmatic)

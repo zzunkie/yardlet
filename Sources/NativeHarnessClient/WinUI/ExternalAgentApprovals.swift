@@ -55,7 +55,7 @@ final class ExternalAgentApprovals {
     private func ask(_ approval: ExternalAgentApproval) async {
         guard let owner = root(), let root = owner.xamlRoot else { return }
         let message = TextBlock()
-        message.text = approval.message
+        WholeWords.show(approval.message, in: message)
         message.textWrapping = .wrap
         let scroller = ScrollViewer()
         scroller.content = message

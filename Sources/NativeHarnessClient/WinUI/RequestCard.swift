@@ -788,7 +788,7 @@ final class RequestCard {
 
     static func text(_ string: String, size: Double = ConversationStyle.bodySize, semibold: Bool = false,
                      muted: Bool = false) -> TextBlock {
-        ConversationStyle.text(string, size: size, tone: muted ? .secondary : .primary, semibold: semibold)
+        ConversationStyle.prose(string, size: size, tone: muted ? .secondary : .primary, semibold: semibold)
     }
 
     static func wrapLabel(_ control: ContentControl, _ title: String) {
@@ -831,7 +831,7 @@ final class RequestCard {
     }
 
     private static func notice(_ text: String) -> UIElement {
-        let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+        let block = ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
         block.margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
         return block
     }

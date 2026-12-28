@@ -123,7 +123,7 @@ final class YardletAccountSettings {
     }
 
     private func draw(_ state: State) {
-        detail.text = Self.detail(state)
+        WholeWords.show(Self.detail(state), in: detail)
         detail.foreground = (state.error == nil ? WindowsTheme.secondaryText : Self.warning).brush
         detail.visibility = .visible
         if isPart {

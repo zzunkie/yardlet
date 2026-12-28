@@ -37,7 +37,7 @@ final class FindableTexts {
              byLine: Bool = false, links: [ConversationLinks.Placed] = [], actions: [TextMenu.Action] = [],
              part: Part = Part(), unfold: (@MainActor () -> Void)? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
         block.tag = ShownText(key, in: self, links: links, actions: actions)
-        if let menu { block.contextFlyout = menu.flyout }
+        if let menu { block.contextFlyout = menu.flyout } else { WholeWords.offerCopy(on: block) }
         entries[key] = Entry(block: block, part: part, shown: shown, unfold: unfold, byLine: byLine, here: here)
         here?(Self.isHere(key, query: query, active: active))
         draw(key)
@@ -139,7 +139,8 @@ final class FindableTexts {
     private static func highlight(_ ranges: [NSRange], in block: TextBlock, background: SolidColorBrush?,
                                   foreground: SolidColorBrush = WindowsTheme.text.brush) {
         guard !ranges.isEmpty else { return }
-        block.textHighlighters?.append(highlighter(ranges, background: background, foreground: foreground))
+        let joints = WholeWords.Joints(in: block.text.utf16)
+        block.textHighlighters?.append(highlighter(ranges.map(joints.shown), background: background, foreground: foreground))
     }
 
     static func highlighter(_ ranges: [NSRange], color: ThemeColor) -> TextHighlighter {
