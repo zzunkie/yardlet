@@ -6,18 +6,26 @@ struct TranscriptTopLoading: Equatable {
     private(set) var inFlight: String?
     private var isArmed = true
 
+    static func reach(ahead viewport: CGFloat) -> CGFloat { max(reach, viewport * 2) }
+
+    mutating func loadEnded(at key: String?) {
+        guard let inFlight, inFlight == key else { return }
+        self.inFlight = nil
+        isArmed = false
+    }
+
     mutating func readerBeganScrolling() {
         isArmed = true
     }
 
-    mutating func shouldLoad(offset: CGFloat, userDriven: Bool, key: String?) -> Bool {
+    mutating func shouldLoad(offset: CGFloat, reach: CGFloat = TranscriptTopLoading.reach, userDriven: Bool, key: String?) -> Bool {
         if let inFlight, inFlight != key {
             self.inFlight = nil
             isArmed = false
         }
-        if offset > Self.reach { isArmed = true }
-        if offset > Self.reach * 4 { inFlight = nil }
-        guard userDriven, let key, offset <= Self.reach, isArmed, inFlight == nil else { return false }
+        if offset > reach { isArmed = true }
+        if offset > reach + Self.reach * 3 { inFlight = nil }
+        guard userDriven, let key, offset <= reach, isArmed, inFlight == nil else { return false }
         inFlight = key
         isArmed = false
         return true

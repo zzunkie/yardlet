@@ -42,6 +42,9 @@ final class ConversationTimeline {
     var loadLineDetail: (@MainActor (String) -> Void)?
     private var topLoading = TranscriptTopLoading()
     private var earlierKey: String?
+    var loadsAhead = false
+    var isLoadingEarlier = false
+    private let earlierRing = ConversationStyle.spinner(size: 14)
     var retry: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var signIn: ConversationSignInDoor?
     var workspaceURL: URL?
@@ -94,7 +97,7 @@ final class ConversationTimeline {
     private let marks = ConversationTurnMarks()
     private let latest = ConversationLatestButton()
     private let planDock = ConversationPlanDock()
-    private lazy var covered = CoveredColumn(in: view, under: [historyArea, marks.view, latest.view])
+    private lazy var covered = CoveredColumn(in: view, under: [historyArea, marks.view, latest.view, earlierRing])
     var cover: Double {
         get { covered.width }
         set { covered.width = newValue }
@@ -130,6 +133,12 @@ final class ConversationTimeline {
         view.rowDefinitions.append(transcriptRow)
         view.rowDefinitions.append(dockRow)
         view.children.append(historyArea)
+        earlierRing.verticalAlignment = .top
+        earlierRing.margin = Thickness(left: 0, top: (ConversationStyle.topPadding - earlierRing.height) / 2, right: 0, bottom: 0)
+        earlierRing.isHitTestVisible = false
+        earlierRing.visibility = .collapsed
+        try? AutomationProperties.setName(earlierRing, L10n.string("Loading conversation"))
+        view.children.append(earlierRing)
         try? Grid.setRow(dock.view, 1)
         view.children.append(dock.view)
         try? Grid.setRow(planDock.view, 1)
@@ -317,6 +326,7 @@ final class ConversationTimeline {
             planDock.show(nil, of: nil)
             marks.show([], hasMore: false)
             latest.isShown = false
+            earlierRing.visibility = .collapsed
             if let presentation { say(presentation, request: nil) }
             let placeholder = isLoading ? L10n.string("Loading conversation")
                 : placeholder ?? (presentation == nil ? nil : L10n.string("Start a conversation"))
@@ -356,6 +366,7 @@ final class ConversationTimeline {
         hidesRows = windowed.earlier.isLocal
         let loadsMore = windowed.earlier != .none && (loadEarlier != nil || hidesRows)
         earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
+        if loadsAhead, !isLoadingEarlier { topLoading.loadEnded(at: earlierKey) }
         marks.show(rows.recentTurns(with: windowed.turns).map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
         draw(windowed, of: rows, requestNote: requestNote)
         if find.isPresented { find.updateSource(.conversation(rows.presentation)) }
@@ -493,6 +504,8 @@ final class ConversationTimeline {
         hold.standStill()
         let isAtEnd = isAtEnd || (hold.isResting && returnsTo == nil)
         latest.isShown = shown != nil && !isAtEnd && history.viewportHeight >= 60
+        let isRingShown = shown != nil && isLoadingEarlier && history.verticalOffset < 4
+        if isRingShown != (earlierRing.visibility == .visible) { earlierRing.visibility = isRingShown ? .visible : .collapsed }
         let row = chosenTurn ?? (isAtEnd ? order.last : turnInView)
         marks.focus(on: row.flatMap { rows?.turnID(of: $0) })
     }
@@ -595,8 +608,9 @@ final class ConversationTimeline {
         let byReader = hold.scrolled(isMoving: isMoving)
         followPlace()
         if !isMoving { saveReading() }
+        let reach = loadsAhead ? TranscriptTopLoading.reach(ahead: history.viewportHeight) : TranscriptTopLoading.reach
         guard history.viewportHeight >= 60,
-              topLoading.shouldLoad(offset: history.verticalOffset, userDriven: byReader, key: earlierKey) else { return }
+              topLoading.shouldLoad(offset: history.verticalOffset, reach: reach, userDriven: byReader, key: earlierKey) else { return }
         Task { @MainActor [weak self] in self?.showMore() }
     }
 

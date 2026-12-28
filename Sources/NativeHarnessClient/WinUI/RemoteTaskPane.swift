@@ -70,6 +70,7 @@ final class RemoteTaskPane {
         let task: RemoteTask?
         let error: String?
         let reading: String?
+        let isLoadingOlder: Bool
         let retries: Bool
         let edits: Bool
         let restores: Bool
@@ -143,6 +144,7 @@ final class RemoteTaskPane {
             guard let self, let taskID = self.taskID else { return }
             self.model.loadDetail(taskID, itemID: itemID)
         }
+        timeline.loadsAhead = true
         timeline.loadEarlier = { [weak self] in
             guard let self, let taskID = self.taskID else { return }
             self.model.loadOlder(taskID)
@@ -207,6 +209,7 @@ final class RemoteTaskPane {
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
                       error: model.commandError,
                       reading: model.files.reading.map { L10n.format("Reading %@ from %@…", $0, model.name) },
+                      isLoadingOlder: conversation.isLoadingOlder,
                       retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
                       edits: model.taskControls, restores: model.offersFileRewind,
                       answersWhileWorking: model.nextSteps && model.isConnected,
@@ -289,6 +292,7 @@ final class RemoteTaskPane {
             }
         }
         timeline.notices = shown.limit
+        timeline.isLoadingEarlier = shown.isLoadingOlder
         timeline.problem = task?.notices?.error ?? error
         timeline.show(presentation, conversationID: taskID,
                       isLoading: !conversation.isLoaded)
