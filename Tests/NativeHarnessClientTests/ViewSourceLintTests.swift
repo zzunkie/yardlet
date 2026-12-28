@@ -135,4 +135,19 @@ final class ViewSourceLintTests: XCTestCase {
                            "\(file.lastPathComponent) opens something itself: Windows handles input meanwhile, which ends the app")
         }
     }
+
+    func testTheMenuBarOffersEveryTitleBarAction() throws {
+        let views = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient/Views/AppShell")
+        let menus = try ["TaskCommands.swift", "SplitCommands.swift", "ConversationFindCommands.swift"]
+            .map { try String(contentsOf: views.appending(path: $0), encoding: .utf8) }.joined()
+        let keys = ["New task", "New Tab", "Back", "Forward", "Rename task", "Pin Tab", "Unpin Tab", "Close Tab",
+                    "Reopen Closed Tab", "Archive task", "Find"]
+        for key in keys {
+            XCTAssertTrue(menus.contains("\"\(key)\""), key)
+        }
+        for title in ["TaskCommandTitle.sidebar(", "TaskCommandTitle.sidePanel(", "TaskCommandTitle.terminal(",
+                      "TaskCommandTitle.activity(", "TaskCommandTitle.pin(", "sessionRail?.toggleTitle("] {
+            XCTAssertTrue(menus.contains(title), title)
+        }
+    }
 }

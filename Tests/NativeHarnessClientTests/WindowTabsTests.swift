@@ -4,8 +4,9 @@ import XCTest
 
 @MainActor
 final class WindowTabsTests: XCTestCase {
-    private func readyStore(_ repository: any SplitRepository = InMemorySplitRepository()) -> SplitStore {
-        let store = SplitStore(repository: repository)
+    private func readyStore(_ repository: any SplitRepository = InMemorySplitRepository(),
+                            crossesTabs: Bool = false) -> SplitStore {
+        let store = SplitStore(repository: repository, crossesTabs: crossesTabs)
         store.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
         return store
     }
@@ -235,6 +236,74 @@ final class WindowTabsTests: XCTestCase {
         store.goBack()
         XCTAssertEqual(store.selection, .session(a), "an item open in another tab is passed over")
         XCTAssertEqual(store.tabs, [.session(a), .session(b)])
+    }
+
+    func testInTheNextDesignBackAndForwardCrossTabsAndATabSwitchIsAStep() {
+        let store = readyStore(crossesTabs: true)
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        XCTAssertFalse(store.canGoBack)
+        store.activate(.session(a))
+        store.activate(.session(b))
+        store.openInNewTab(.session(c))
+        XCTAssertTrue(store.canGoBack, "a new tab keeps the window's history")
+        store.selectTab(.session(b))
+        store.selectTab(.session(c))
+
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(b), "a tab switch is one step")
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(c))
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(b))
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(a), "back reaches what the first tab showed before")
+        XCTAssertEqual(store.tabs, [.session(a), .session(c)])
+        for _ in 0..<4 { store.goForward() }
+        XCTAssertEqual(store.selection, .session(c))
+        XCTAssertEqual(store.tabs, [.session(b), .session(c)])
+        XCTAssertFalse(store.canGoForward)
+
+        store.goBack()
+        store.activate(.session(d))
+        XCTAssertFalse(store.canGoForward, "a new visit drops what lay ahead")
+        XCTAssertEqual(store.tabs, [.session(d), .session(c)])
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(b))
+        store.goForward()
+        XCTAssertEqual(store.selection, .session(d))
+    }
+
+    func testInTheNextDesignClosedTabsAreSkippedAndReopenedOnesCountAgain() {
+        let store = readyStore(crossesTabs: true)
+        let a = UUID(), b = UUID(), c = UUID()
+        store.activate(.session(a))
+        store.openInNewTab(.session(b))
+        store.selectTab(.session(a))
+        store.closeTab(.session(b))
+        store.reopenClosedTab()
+        XCTAssertEqual(store.selection, .session(b))
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(a))
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(b), "the reopened tab's earlier visit counts again")
+
+        store.selectTab(.session(a))
+        store.closeTab(.session(b))
+        store.goBack()
+        XCTAssertEqual(store.selection, .home, "a closed tab is passed over")
+        store.goForward()
+        XCTAssertEqual(store.selection, .session(a))
+
+        store.openInNewTab(.session(c))
+        store.showNewTask()
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(c))
+        store.goForward()
+        XCTAssertEqual(store.selection, .home, "the new task screen is a step too")
+        store.removeSession(c)
+        store.goBack()
+        XCTAssertEqual(store.selection, .session(a), "an archived task is passed over")
+        XCTAssertEqual(store.tabs, [.session(a)])
     }
 
     func testReopeningATabRestoresItsPlaceAndHistory() {

@@ -1333,7 +1333,10 @@ struct MainWindow: View {
                 closeTab: { closeTab() },
                 selectNextTab: { selectTab(offset: 1) },
                 selectPreviousTab: { selectTab(offset: -1) },
-                reopenClosedTab: reopenClosedTab
+                reopenClosedTab: reopenClosedTab,
+                canPinTab: isShowingWindowTab,
+                isTabPinned: model.splits.isPinned(model.splits.selection),
+                togglePinTab: { model.splits.togglePinTab(model.splits.selection) }
             )
         )
     }
@@ -1472,6 +1475,7 @@ struct MainWindow: View {
             commands.stop = stopShownTask
             commands.goBack = goBack
             commands.goForward = goForward
+            commands.renameTask = sessionRecord(commandTaskID).map { session in { presentTaskRename(session) } }
             commands.openModelMenu = sidebarSection == .tasks ? {
                 let focus = model.store.selectedSessionID.map {
                     model.taskWorkspaces.state(for: $0, initialSurface: model.initialTaskSurface).keyboardFocus

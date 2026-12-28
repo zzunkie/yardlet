@@ -63,6 +63,25 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         XCTAssertEqual(isEnabled(L10n.string("Back"), in: host.hosting), true)
     }
 
+    func testInTheNextDesignBackFromANewTabGoesToTheTabBefore() async throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        let (model, sessions) = try makeModel()
+        model.splits.activate(.session(sessions[0].id))
+        model.splits.openInNewTab(.session(sessions[1].id))
+        let host = makeHost(model, size: NSSize(width: 1180, height: 640))
+        defer { host.close() }
+        host.settle(passes: 12)
+        try assertButtons(in: host, backEnabled: true, forwardEnabled: false)
+
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Back")))
+        await host.settle(until: { model.splits.selection == .session(sessions[0].id) })
+        XCTAssertEqual(model.splits.tabs, [.session(sessions[0].id), .session(sessions[1].id)])
+        await host.settle(until: { isEnabled(L10n.string("Forward"), in: host.hosting) == true })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Forward")))
+        await host.settle(until: { model.splits.selection == .session(sessions[1].id) })
+    }
+
     func testPressingBackOrForwardInAnUnfocusedPaneLeavesTheFocusWhereItWas() async throws {
         let (model, sessions) = try makeModel()
         model.splits.activate(.session(sessions[2].id))

@@ -6,7 +6,12 @@ struct WindowTabBar<SelectedTitle: View>: View {
     var history: TitleBarHistory? = nil
     @ViewBuilder let selectedTitle: () -> SelectedTitle
 
+    @ViewBuilder
     var body: some View {
+        if NewDesign.isOn { NewWindowTabBar(bar: self) } else { legacy }
+    }
+
+    private var legacy: some View {
         HStack(spacing: 0) {
             if let windowLead {
                 windowLead.overlay(alignment: .bottom) {
@@ -100,7 +105,8 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                         }
                     }
                     .padding(.horizontal, WindowTabMetrics.inset)
-                    .frame(height: proxy.size.height, alignment: .bottom)
+                    .modifier(WindowTabTrack())
+                    .frame(height: proxy.size.height, alignment: NewDesign.isOn ? .center : .bottom)
                     .animation(.easeOut(duration: 0.15), value: slideGap)
                 }
             }
@@ -114,7 +120,7 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                 onDrop: { id, index in onOpenTask(id, tabs.indices.contains(index) ? tabs[index].id : nil) }))
             ParityHeaderButton(systemName: "plus", help: L10n.string("New Tab"), shortcut: MacShortcut.newTab.binding,
                                action: onNewTab)
-                .padding(.top, WindowTabMetrics.barHeight - WindowTabMetrics.tabHeight)
+                .padding(.top, NewDesign.isOn ? 0 : WindowTabMetrics.barHeight - WindowTabMetrics.tabHeight)
         }
         .onChange(of: tabs.map(\.id), initial: true) { register() }
         .onDisappear { drag?.removeWindowTabs(token: token) }
@@ -176,9 +182,9 @@ enum WindowTabMetrics {
     static let tabMaxWidth: CGFloat = WindowTabWidths.most
     static let tabMinWidth: CGFloat = WindowTabWidths.least
     static let spacing: CGFloat = 0
-    static let inset: CGFloat = 10
-    static let barHeight: CGFloat = ParityTheme.windowTabBarHeight
-    static let tabHeight: CGFloat = 30
+    static var inset: CGFloat { NewDesign.isOn ? NewWindowTabMetrics.trackInset : 10 }
+    static var barHeight: CGFloat { ParityTheme.windowTabBarHeight }
+    static var tabHeight: CGFloat { NewDesign.isOn ? NewWindowTabMetrics.tabHeight : 30 }
     static let cornerRadius: CGFloat = 8
     static let footRadius: CGFloat = 6
 
@@ -232,7 +238,9 @@ private struct WindowTabButton<SelectedTitle: View>: View {
         }
     }
 
-    private var showsClose: Bool { menu.close != nil && (isHovering || isSelected) && showsTitle }
+    private var showsClose: Bool {
+        menu.close != nil && (isSelected || isHovering && !NewDesign.isOn) && showsTitle
+    }
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -361,7 +369,9 @@ private struct WindowTabGround: View {
     let showsDivider: Bool
 
     var body: some View {
-        if isSelected {
+        if NewDesign.isOn {
+            NewWindowTabGround(isSelected: isSelected, isHovering: isHovering)
+        } else if isSelected {
             ZStack {
                 WindowTabShape(closesBottom: true).fill(ParityTheme.canvas)
                 WindowTabShape(closesBottom: false)
@@ -382,6 +392,12 @@ private struct WindowTabGround: View {
                 }
             }
         }
+    }
+}
+
+private struct WindowTabTrack: ViewModifier {
+    func body(content: Content) -> some View {
+        if NewDesign.isOn { content.modifier(NewWindowTabTrack()) } else { content }
     }
 }
 

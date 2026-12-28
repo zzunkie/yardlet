@@ -35,7 +35,12 @@ struct TaskHeaderIdentity: View {
     var showsHarnessName = true
     var dragsByHarness = false
 
+    @ViewBuilder
     var body: some View {
+        if NewDesign.isOn, !compact { NewTaskHeaderIdentity(identity: self) } else { legacy }
+    }
+
+    private var legacy: some View {
         HStack(spacing: ParitySpace.s8) {
             TaskTitleMenu(session: session, actions: actions, type: compact ? .caption : .control)
                 .layoutPriority(1)
@@ -53,6 +58,7 @@ struct TaskTitleMenu: View {
     let session: SessionRecord
     let actions: TaskHeaderActions
     var type: ParityType = .control
+    var weight: Font.Weight = .medium
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.taskTitleFaded) private var isFaded
     @Environment(\.colorScheme) private var colorScheme
@@ -63,7 +69,7 @@ struct TaskTitleMenu: View {
     var body: some View {
         Menu { menuContents } label: {
             Text(session.title)
-                .font(.parity(type, weight: .medium, scale: interfaceScale))
+                .font(.parity(type, weight: weight, scale: interfaceScale))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .contentShape(Rectangle())
