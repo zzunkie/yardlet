@@ -231,23 +231,25 @@ struct RemoteInlineNewTask: View {
 @MainActor
 @Observable
 final class RemoteTabTitles {
-    private(set) var sessions: [RemoteTaskRef: SessionRecord] = [:]
+    private(set) var tasks: [RemoteTaskRef: RemoteTabTask] = [:]
 
-    func update(_ next: [RemoteTaskRef: SessionRecord]) {
-        if next.mapValues(Shown.init) != sessions.mapValues(Shown.init) { sessions = next }
+    func update(_ next: [RemoteTaskRef: RemoteTabTask]) {
+        if next.mapValues(Shown.init) != tasks.mapValues(Shown.init) { tasks = next }
     }
 
     private struct Shown: Equatable {
         let title: String
         let kind: HarnessKind
         let status: SessionStatus
+        let indicator: SidebarTaskStatus?
         let unread: Bool
 
-        init(_ session: SessionRecord) {
-            title = session.title
-            kind = session.harness
-            status = session.status
-            unread = session.hasUnreadUpdate
+        init(_ task: RemoteTabTask) {
+            title = task.session.title
+            kind = task.session.harness
+            status = task.session.status
+            indicator = task.status
+            unread = task.session.hasUnreadUpdate
         }
     }
 }
@@ -262,17 +264,17 @@ struct RemoteTabTitleFollower: View {
             .onChange(of: listed, initial: true) { _, next in titles.update(next) }
     }
 
-    private var listed: [RemoteTaskRef: SessionRecord] {
+    private var listed: [RemoteTaskRef: RemoteTabTask] {
         guard !refs.isEmpty else { return [:] }
-        var sessions: [RemoteTaskRef: SessionRecord] = [:]
+        var tasks: [RemoteTaskRef: RemoteTabTask] = [:]
         for hostID in Set(refs.map(\.hostID)) {
-            guard let listed = directory.sidebarHost(hostID)?.sidebar.sessions else { continue }
-            for session in listed {
+            guard let sidebar = directory.sidebarHost(hostID)?.sidebar else { continue }
+            for session in sidebar.sessions {
                 let ref = RemoteTaskRef(hostID: hostID, taskID: session.id)
-                if refs.contains(ref) { sessions[ref] = session }
+                if refs.contains(ref) { tasks[ref] = RemoteTabTask(session, detail: sidebar.details[session.id]) }
             }
         }
-        return sessions
+        return tasks
     }
 }
 

@@ -749,7 +749,7 @@ struct MainWindow: View {
             case let .personalAgent(agent):
                 WindowTabTitle(title: agentsWindow.name(of: agent))
             case let .remoteTask(ref):
-                WindowTabTitle(title: remoteTitles.sessions[ref]?.title ?? L10n.string("Task"))
+                WindowTabTitle(title: remoteTitles.tasks[ref]?.session.title ?? L10n.string("Task"))
             }
         }
     }
@@ -830,7 +830,7 @@ struct MainWindow: View {
         })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Pane"))
-        .accessibilityValue(paneAccessibilityValue(session: session ?? pane.remote.flatMap { remoteTitles.sessions[$0] },
+        .accessibilityValue(paneAccessibilityValue(session: session ?? pane.remote.flatMap { remoteTitles.tasks[$0]?.session },
                                                    agent: pane.agent, isFocused: isFocused))
         .accessibilitySortPriority(ParityAccessibility.mainContent - Double(order))
         .focusSection()
@@ -1071,7 +1071,7 @@ struct MainWindow: View {
         WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
                                  details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
                                  pinned: model.splits.pinnedTabs, agentNames: agentsWindow.names,
-                                 remoteTasks: remoteTitles.sessions)
+                                 remoteTasks: remoteTitles.tasks)
     }
 
     @ViewBuilder
@@ -1507,7 +1507,7 @@ struct MainWindow: View {
     private func splitName(_ split: SplitGroup) -> String {
         split.customName ?? split.panes.compactMap { pane in
             sessionRecord(pane.sessionID)?.title ?? pane.agent.map(agentsWindow.name(of:))
-                ?? pane.remote.flatMap { remoteTitles.sessions[$0]?.title }
+                ?? pane.remote.flatMap { remoteTitles.tasks[$0]?.session.title }
         }.joined(separator: " + ")
     }
 

@@ -296,8 +296,8 @@ own, Reconnect, automatic connection, and Remove Computer, which closes the comp
 and a row to connect another computer. A search also lists the matches of collapsed and offline sections and filters
 remote Pinned rows, and each computer keeps its own Chats "Show more". Pin and Archive are dimmed on an offline
 computer's rows. Each remote section reads only `RemoteHostDirectory.sidebarHost(_:)` for its own host, and the main
-window reads remote tab titles through `RemoteTabTitles`, which changes only when a shown title, harness, status or
-unread mark does, so a task streaming on one computer redraws only that computer's section.
+window reads remote tab titles through `RemoteTabTitles`, which changes only when a shown title, harness, status
+mark or unread mark does, so a task streaming on one computer redraws only that computer's section.
 
 A remote task opens in the main window as a tab, in a split pane, or in place of the shown task, as a local task does.
 `WindowItem.remoteTask` and `SplitPane.remote` hold a `RemoteTaskRef` (the paired host's ID and the task's ID), saved in

@@ -29,7 +29,7 @@ final class MainWindow {
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
-    private var remoteTitles: [RemoteTaskRef: SessionRecord] = [:]
+    private var remoteTitles: [RemoteTaskRef: RemoteTabTask] = [:]
     private var savedRemotes: Set<RemoteTaskRef>
     private lazy var notices = WindowNotices(model: model, log: log)
     private var keys: TaskKeys?
@@ -526,7 +526,7 @@ final class MainWindow {
     private func splitName(_ split: SplitGroup) -> String {
         split.customName ?? split.panes.compactMap { pane in
             pane.sessionID.flatMap { id in model.store.sessions.first { $0.id == id }?.title }
-                ?? pane.agent.flatMap { agents?.name(of: $0) } ?? pane.remote.flatMap { remoteTitles[$0]?.title }
+                ?? pane.agent.flatMap { agents?.name(of: $0) } ?? pane.remote.flatMap { remoteTitles[$0]?.session.title }
         }.joined(separator: " + ")
     }
 
@@ -539,8 +539,8 @@ final class MainWindow {
         let history = HistoryButtons.State(canGoBack: shown == .other || splits.canGoBack, canGoForward: splits.canGoForward)
         var gone: [RemoteTaskRef] = []
         for ref in Self.remoteTasks(in: splits) {
-            let sessions = directory.sidebarHost(ref.hostID)?.sidebar.sessions
-            if let session = sessions?.first(where: { $0.id == ref.taskID }) { remoteTitles[ref] = session }
+            if let sidebar = directory.sidebarHost(ref.hostID)?.sidebar,
+               let task = RemoteTabTask(ref.taskID, in: sidebar) { remoteTitles[ref] = task }
             if isGone(ref) { gone.append(ref) }
         }
         guard !model.isRestoringIndex, splits.showsTabStrip(isShowingTab: isShowingTab) else {

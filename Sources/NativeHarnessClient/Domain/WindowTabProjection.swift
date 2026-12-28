@@ -16,6 +16,23 @@ struct WindowTab: Identifiable, Equatable {
     var isPinned = false
 }
 
+struct RemoteTabTask: Equatable {
+    let session: SessionRecord
+    let detail: TaskAttentionDetail?
+
+    init(_ session: SessionRecord, detail: TaskAttentionDetail? = nil) {
+        self.session = session
+        self.detail = detail
+    }
+
+    init?(_ taskID: UUID, in sidebar: RemoteSidebarMirror) {
+        guard let session = sidebar.sessions.first(where: { $0.id == taskID }) else { return nil }
+        self.init(session, detail: sidebar.details[taskID])
+    }
+
+    var status: SidebarTaskStatus? { SidebarTaskIndicatorProjection.status(of: session, detail: detail) }
+}
+
 enum WindowTabProjection {
     static func tabs(
         _ items: [WindowItem],
@@ -26,7 +43,7 @@ enum WindowTabProjection {
         pinned: Set<WindowItem> = [],
         agentNames: [PersonalAgentIdentity: String] = [:],
         unreadAgents: Set<PersonalAgentIdentity> = [],
-        remoteTasks: [RemoteTaskRef: SessionRecord] = [:]
+        remoteTasks: [RemoteTaskRef: RemoteTabTask] = [:]
     ) -> [WindowTab] {
         let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let agents = Agents(names: agentNames, unread: unreadAgents, remoteTasks: remoteTasks)
@@ -40,11 +57,11 @@ enum WindowTabProjection {
     private struct Agents {
         let names: [PersonalAgentIdentity: String]
         let unread: Set<PersonalAgentIdentity>
-        var remoteTasks: [RemoteTaskRef: SessionRecord] = [:]
+        var remoteTasks: [RemoteTaskRef: RemoteTabTask] = [:]
 
         func name(_ agent: PersonalAgentIdentity) -> String { names[agent] ?? L10n.string("Personal agent") }
 
-        func title(_ remote: RemoteTaskRef) -> String { remoteTasks[remote]?.title ?? L10n.string("Task") }
+        func title(_ remote: RemoteTaskRef) -> String { remoteTasks[remote]?.session.title ?? L10n.string("Task") }
     }
 
     private static func tab(_ item: WindowItem, byID: [UUID: SessionRecord], splits: [SplitGroup],
@@ -67,23 +84,25 @@ enum WindowTabProjection {
             let titles = split.panes.compactMap { pane in
                 pane.sessionID.flatMap { byID[$0]?.title } ?? pane.agent.map(agents.name) ?? pane.remote.map(agents.title)
             }
+            let remotes = split.remoteTasks.compactMap { agents.remoteTasks[$0] }
+            let statuses = [SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy)]
+                + remotes.map(\.status)
             return WindowTab(
                 id: item,
                 title: split.customName ?? titles.joined(separator: " + "),
                 kind: .split(isVertical: split.isVertical),
-                status: members.isEmpty ? nil
-                    : SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy),
-                hasUnreadUpdate: members.contains(where: \.hasUnreadUpdate))
+                status: statuses.compactMap(\.self).min { $0.urgency < $1.urgency },
+                hasUnreadUpdate: (members + remotes.map(\.session)).contains(where: \.hasUnreadUpdate)
+                    || split.agent.map(agents.unread.contains) == true)
         case let .personalAgent(agent):
             return WindowTab(id: item, title: agents.name(agent), kind: .personalAgent, status: nil,
                              hasUnreadUpdate: agents.unread.contains(agent))
         case let .remoteTask(remote):
-            guard let session = agents.remoteTasks[remote] else {
+            guard let task = agents.remoteTasks[remote] else {
                 return WindowTab(id: item, title: agents.title(remote), kind: .task(.codex), status: nil, hasUnreadUpdate: false)
             }
-            return WindowTab(id: item, title: session.title, kind: .task(session.harness),
-                             status: SidebarTaskIndicatorProjection.status(of: session, detail: nil, isShellBusy: false),
-                             hasUnreadUpdate: session.hasUnreadUpdate)
+            return WindowTab(id: item, title: task.session.title, kind: .task(task.session.harness), status: task.status,
+                             hasUnreadUpdate: task.session.hasUnreadUpdate)
         }
     }
 }
