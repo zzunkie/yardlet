@@ -350,6 +350,7 @@ final class ConversationTimeline {
         if self.placeholder != nil || order.isEmpty {
             turnsPanel.children.clear()
             self.placeholder = nil
+            learnWidth()
         }
         shown = (presentation, requestNote)
         let rows = rowCache.rows(of: presentation)
@@ -583,6 +584,11 @@ final class ConversationTimeline {
         }
         try? view.updateLayout()
         hold.scrollToEnd(animated: true)
+    }
+
+    private func learnWidth() {
+        try? view.updateLayout()
+        fitColumn()
     }
 
     private func fitColumn() {
