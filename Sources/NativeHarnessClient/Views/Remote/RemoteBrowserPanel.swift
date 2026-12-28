@@ -133,16 +133,27 @@ struct RemoteBrowserPanel: View {
 
     @ViewBuilder
     private var page: some View {
-        if browser.isListed, browser.tabs.isEmpty {
+        let cover = browser.cover(isConnected: model.isConnected, hasPicture: browser.frame != nil)
+        switch cover {
+        case .away:
+            placeholder(systemName: "globe", title: model.awayLine,
+                        detail: L10n.format("This task's browser tabs on %@ show here.", model.name))
+        case .unlisted:
+            placeholder(systemName: "exclamationmark.triangle", title: L10n.string("The browser tabs couldn't be read."),
+                        detail: L10n.format("%@ didn't send this task's tabs.", model.name), triesAgain: true)
+        case .late:
+            placeholder(systemName: "globe", title: L10n.string("No picture of this page yet"),
+                        detail: L10n.format("It may still be loading on %@, or have stopped there.", model.name), triesAgain: true)
+        case .noTabs:
             placeholder(systemName: "globe", title: L10n.string("No browser tabs"),
                         detail: L10n.format("This task's browser tabs on %@ show here.", model.name))
-        } else if browser.watchedTab?.url == "file://" {
+        case .outsideFile:
             placeholder(systemName: "doc", title: L10n.format("This page shows only on %@.", model.name),
                         detail: L10n.string("It is a file outside this task's folders."))
-        } else {
+        case .none, .loading:
             ZStack {
                 RemoteBrowserPage(browser: browser, hostName: model.name)
-                if browser.frame == nil { ProgressView().controlSize(.small) }
+                if cover == .loading { ProgressView().controlSize(.small) }
                 RemoteViewportHUD(note: browser.viewportNote)
                 if browser.isAgentHolding {
                     BrowserAgentHoldOverlay(heldPresses: browser.heldPresses) { browser.takeControl() }
@@ -153,7 +164,7 @@ struct RemoteBrowserPanel: View {
         }
     }
 
-    private func placeholder(systemName: String, title: String, detail: String) -> some View {
+    private func placeholder(systemName: String, title: String, detail: String, triesAgain: Bool = false) -> some View {
         VStack(spacing: 8) {
             Image(systemName: systemName)
                 .font(.system(size: 22))
@@ -163,6 +174,7 @@ struct RemoteBrowserPanel: View {
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if triesAgain { Button(L10n.string("Try again")) { browser.tryAgain() } }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 24)

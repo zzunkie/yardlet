@@ -4093,6 +4093,10 @@
 "Hide browser" = "ブラウザを非表示";
 "No browser tabs" = "ブラウザタブはありません";
 "This task's browser tabs on %@ show here." = "%@ 上のこのタスクのブラウザタブがここに表示されます。";
+"The browser tabs couldn't be read." = "ブラウザタブを読み込めませんでした。";
+"%@ didn't send this task's tabs." = "%@ からこのタスクのタブが送られてきませんでした。";
+"No picture of this page yet" = "このページの画面はまだ届いていません";
+"It may still be loading on %@, or have stopped there." = "%@ でまだ読み込み中か、停止している可能性があります。";
 "This page shows only on %@." = "このページは %@ 上でのみ表示されます。";
 "It is a file outside this task's folders." = "このタスクのフォルダ外にあるファイルです。";
 "Files outside this task's folders open only on %@." = "このタスクのフォルダ外のファイルは %@ 上でのみ開きます。";

@@ -187,6 +187,13 @@ final class RemoteHostModel: Identifiable {
         return false
     }
 
+    var awayLine: String {
+        switch connection {
+        case .unreachable, .removed: L10n.format("Can't reach %@ right now.", name)
+        case .connecting, .connected, .stopped: L10n.format("Connecting to %@…", name)
+        }
+    }
+
     func start() {
         guard reader == nil else { return }
         files.removeAll()

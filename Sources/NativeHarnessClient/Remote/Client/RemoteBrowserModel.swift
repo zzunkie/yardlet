@@ -47,6 +47,10 @@ final class RemoteBrowserModel {
     private var takenTabID: String?
     private(set) var frame: Frame?
     private(set) var isListed = false
+    private(set) var isUnlisted = false
+    private(set) var isPictureLate = false
+    @ObservationIgnored private var pictureWait: Task<Void, Never>?
+    @ObservationIgnored var pictureLimit: Duration = .seconds(8)
     var refusal: String?
     var canControlTabs = false
     var answersPermissions = false
@@ -137,6 +141,7 @@ final class RemoteBrowserModel {
             tabs = rememberedTabs[taskID]?.tabs ?? []
             self.tabID = nil
             isListed = false
+            isUnlisted = false
             frame = nil
             dropNote()
         }
@@ -155,6 +160,8 @@ final class RemoteBrowserModel {
         tabID = nil
         frame = nil
         isListed = false
+        isUnlisted = false
+        endPictureWait()
         panelResize?.cancel()
         dropNote()
         followList(ending: taskID)
@@ -164,6 +171,12 @@ final class RemoteBrowserModel {
         dropScroll()
         takenTabID = nil
         if taskID != nil { watch(tabID) } else { followList(ending: nil) }
+    }
+
+    func tryAgain() {
+        guard let taskID else { return }
+        send(.unwatchTab(taskID: taskID), nil)
+        watch(tabID)
     }
 
     func follow(_ taskID: String?) {
@@ -278,6 +291,8 @@ final class RemoteBrowserModel {
         panelResize?.cancel()
         if tabID != self.tabID { frame = nil }
         self.tabID = tabID
+        isUnlisted = false
+        waitForPicture()
         send(.watchTab(taskID: taskID, tabID: tabID, maxWidth: pictureSize.width, maxHeight: pictureSize.height,
                        viewport: viewport, framesInFlight: takesFramesInFlight ? 2 : nil)) { [weak self] response in
             guard let self, self.taskID == taskID, self.watchRevision == revision else { return }
@@ -285,14 +300,31 @@ final class RemoteBrowserModel {
                 self.tabs = response.tabs ?? []
                 self.remember(self.tabs, for: taskID)
                 self.isListed = true
+                self.isUnlisted = false
                 if self.tabID != response.tabId { self.dropScroll(); self.frame = nil }
                 self.tabID = response.tabId
             } else if response.error?.code == .notFound, tabID != nil {
                 self.watch(nil)
             } else {
-                self.isListed = true
+                self.isUnlisted = true
             }
         }
+    }
+
+    private func waitForPicture() {
+        endPictureWait()
+        guard frame == nil else { return }
+        pictureWait = Task { [weak self, pictureLimit] in
+            try? await Task.sleep(for: pictureLimit)
+            guard !Task.isCancelled, let self, self.frame == nil else { return }
+            self.isPictureLate = true
+        }
+    }
+
+    private func endPictureWait() {
+        pictureWait?.cancel()
+        pictureWait = nil
+        if isPictureLate { isPictureLate = false }
     }
 
     nonisolated static let viewportSides: ClosedRange<Double> = 0...100_000
@@ -314,10 +346,12 @@ final class RemoteBrowserModel {
                   Self.viewportSides.contains(viewportWidth), Self.viewportSides.contains(viewportHeight) else { return }
             frame = Frame(number: number, image: image, width: event.width ?? 0, height: event.height ?? 0,
                           viewportWidth: viewportWidth, viewportHeight: viewportHeight)
+            endPictureWait()
             if let note = viewportNote, let frame,
                note.isShown(viewportWidth: frame.viewportWidth, viewportHeight: frame.viewportHeight) { settleNote() }
         case .browserTabsChanged:
             tabs = event.tabs ?? []
+            isUnlisted = false
             if let tabID, !tabs.contains(where: { $0.tabId == tabID }) {
                 watch(tabs.first { $0.active == true }?.tabId ?? tabs.first?.tabId)
             } else if tabID == nil, !tabs.isEmpty {

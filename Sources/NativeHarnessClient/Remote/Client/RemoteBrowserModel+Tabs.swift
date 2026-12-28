@@ -71,6 +71,22 @@ extension RemoteBrowserModel {
         openAddress("about:blank", inNewTab: true)
     }
 
+    enum Cover: Equatable {
+        case none, loading, late, away, unlisted, noTabs, outsideFile
+    }
+
+    func cover(isConnected: Bool, hasPicture: Bool) -> Cover {
+        if tabs.isEmpty {
+            if !isConnected { return .away }
+            if isUnlisted { return .unlisted }
+            if isListed { return .noTabs }
+        }
+        if watchedTab?.url == "file://" { return .outsideFile }
+        if hasPicture { return .none }
+        if !isConnected { return .away }
+        return isPictureLate && watchedTab?.waiting == nil ? .late : .loading
+    }
+
     func waitNotice(host: String) -> String? {
         guard let tab = watchedTab, tab.requestId == nil,
               let waiting = tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)),

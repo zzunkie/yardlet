@@ -4093,6 +4093,10 @@
 "Hide browser" = "브라우저 닫기";
 "No browser tabs" = "브라우저 탭 없음";
 "This task's browser tabs on %@ show here." = "%@에서 이 작업이 연 브라우저 탭이 여기에 보입니다.";
+"The browser tabs couldn't be read." = "브라우저 탭을 읽지 못했습니다.";
+"%@ didn't send this task's tabs." = "%@에서 이 작업의 탭을 보내지 않았습니다.";
+"No picture of this page yet" = "아직 이 페이지의 화면이 오지 않았습니다";
+"It may still be loading on %@, or have stopped there." = "%@에서 아직 불러오는 중이거나 멈췄을 수 있습니다.";
 "This page shows only on %@." = "이 페이지는 %@에서만 볼 수 있습니다.";
 "It is a file outside this task's folders." = "이 작업의 폴더 밖에 있는 파일입니다.";
 "Files outside this task's folders open only on %@." = "작업 폴더 밖의 파일은 %@에서만 열 수 있습니다.";

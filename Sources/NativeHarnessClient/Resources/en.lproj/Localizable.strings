@@ -4237,6 +4237,10 @@
 "Hide browser" = "Hide browser";
 "No browser tabs" = "No browser tabs";
 "This task's browser tabs on %@ show here." = "This task's browser tabs on %@ show here.";
+"The browser tabs couldn't be read." = "The browser tabs couldn't be read.";
+"%@ didn't send this task's tabs." = "%@ didn't send this task's tabs.";
+"No picture of this page yet" = "No picture of this page yet";
+"It may still be loading on %@, or have stopped there." = "It may still be loading on %@, or have stopped there.";
 "This page shows only on %@." = "This page shows only on %@.";
 "It is a file outside this task's folders." = "It is a file outside this task's folders.";
 "Files outside this task's folders open only on %@." = "Files outside this task's folders open only on %@.";

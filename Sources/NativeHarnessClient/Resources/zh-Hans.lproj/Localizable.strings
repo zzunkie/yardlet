@@ -4093,6 +4093,10 @@
 "Hide browser" = "隐藏浏览器";
 "No browser tabs" = "没有浏览器标签页";
 "This task's browser tabs on %@ show here." = "此任务在 %@ 上的浏览器标签页会显示在这里。";
+"The browser tabs couldn't be read." = "无法读取浏览器标签页。";
+"%@ didn't send this task's tabs." = "%@ 没有发送此任务的标签页。";
+"No picture of this page yet" = "尚未收到此页面的画面";
+"It may still be loading on %@, or have stopped there." = "页面可能仍在 %@ 上加载，或已在那里停止。";
 "This page shows only on %@." = "此页面仅在 %@ 上显示。";
 "It is a file outside this task's folders." = "这是一个位于此任务文件夹之外的文件。";
 "Files outside this task's folders open only on %@." = "位于此任务文件夹之外的文件只能在 %@ 上打开。";

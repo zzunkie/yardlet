@@ -197,6 +197,53 @@ final class WindowsHostBrowserTests: XCTestCase {
         }
     }
 
+    func testAPanelSaysWhyItShowsNoPage() async throws {
+        let browser = RemoteBrowserModel()
+        browser.pictureLimit = .milliseconds(20)
+        var asked: [(request: RemoteRequest, answer: ((RemoteResponse) -> Void)?)] = []
+        browser.send = { asked.append(($0, $1)) }
+        func cover(isConnected: Bool = true) -> RemoteBrowserModel.Cover {
+            browser.cover(isConnected: isConnected, hasPicture: browser.frame != nil)
+        }
+        func answer(_ tabs: [RemoteBrowserTab], watching: String? = nil) {
+            var response = RemoteResponse(re: "watch")
+            response.tabs = tabs
+            response.tabId = watching
+            asked.last?.answer?(response)
+        }
+        browser.show(taskID: "task")
+        XCTAssertEqual(cover(), .loading)
+        XCTAssertEqual(cover(isConnected: false), .away)
+        asked.last?.answer?(.failure("watch", RemoteError(.unavailable, "")))
+        XCTAssertEqual(cover(), .unlisted, "tabs that couldn't be read aren't called none")
+        XCTAssertEqual(cover(isConnected: false), .away)
+
+        browser.tryAgain()
+        XCTAssertEqual(cover(), .loading)
+        guard case .unwatchTab("task")? = asked.dropLast().last?.request else {
+            return XCTFail("the host forgets what it sent, so that it sends the picture anew")
+        }
+        answer([])
+        XCTAssertEqual(cover(), .noTabs)
+        XCTAssertEqual(cover(isConnected: false), .away)
+
+        browser.show(taskID: "task", tabID: "page")
+        answer([RemoteBrowserTab(tabId: "page")], watching: "page")
+        XCTAssertEqual(cover(), .loading)
+        for _ in 0..<100 where cover() != .late { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(cover(), .late)
+
+        var event = RemoteEvent(.tabFrame)
+        event.taskId = "task"
+        event.tabId = "page"
+        event.frame = 1
+        event.image = Data([1])
+        browser.receive(event)
+        XCTAssertEqual(cover(), .none)
+        XCTAssertEqual(cover(isConnected: false), .none, "the last picture stays while the host is away")
+        XCTAssertFalse(browser.isPictureLate)
+    }
+
     func testATabIsAskedForInItsOwnTask() {
         let task = UUID().uuidString, tab = UUID().uuidString
         let browser = browser([.init(tabId: tab, title: "One")], task: task)

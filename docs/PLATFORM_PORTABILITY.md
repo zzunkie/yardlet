@@ -596,6 +596,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/RemoteBrowserPane.swift`, `WinUI/RemoteBrowserPage.swift`) draws the pictures the host sends and gives it clicks,
   drags, the wheel and typing; a hidden text box takes the keys, so an input method composes here and the host gets the
   finished text. Keys go under the names hosts take (`WinUI/RemotePageKeys.swift`), so Ctrl works as Command does on a Mac.
+  When there is no page to draw it says why (`RemoteBrowserModel.cover`, the same on the Mac): the host is away, its tabs
+  couldn't be read, the task has none, or no picture has come for 8 seconds; the second and the last offer to try again.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a
   page paints, so a very small screencast runs while someone watches and says only that something changed.
   While its window is minimized or hidden, a paired computer's conversation and rail aren't drawn, as with this PC's own;

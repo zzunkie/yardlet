@@ -8,7 +8,8 @@ import YardletRemote
 @MainActor
 final class RemoteBrowserPane {
     private enum Cover: Equatable {
-        case none, loading, noTabs, outsideFile, elsewhere
+        case page(RemoteBrowserModel.Cover, away: String?)
+        case elsewhere
     }
 
     private struct Shown: Equatable {
@@ -21,7 +22,8 @@ final class RemoteBrowserPane {
         var isConnected: Bool
         var canControl: Bool
         var isHere: Bool
-        var isEmpty: Bool
+        var cover: RemoteBrowserModel.Cover
+        var awayLine: String
         var bars: Bars
     }
 
@@ -147,7 +149,7 @@ final class RemoteBrowserPane {
             return Shown(host: model.name, tab: tab, mode: browser.viewportMode, note: browser.viewportNote,
                          isHolding: isHere && browser.isAgentHolding, heldPresses: browser.heldPresses,
                          isConnected: model.isConnected, canControl: browser.canControlTabs, isHere: isHere,
-                         isEmpty: isHere && browser.isListed && browser.tabs.isEmpty,
+                         cover: browser.cover(isConnected: model.isConnected, hasPicture: hasPicture), awayLine: model.awayLine,
                          bars: Bars(handoff: tab?.requestId, reason: tab?.reason ?? "",
                                     permission: isHere ? browser.shownPermission : nil,
                                     wait: isHere ? browser.waitNotice(host: model.name) : nil, refusal: browser.refusal))
@@ -200,35 +202,37 @@ final class RemoteBrowserPane {
     }
 
     private func drawCover(_ next: Shown) {
-        let wanted: Cover = if !next.isHere {
-            .elsewhere
-        } else if next.isEmpty {
-            .noTabs
-        } else if next.tab?.url == "file://" {
-            .outsideFile
-        } else {
-            hasPicture || !next.isConnected ? .none : .loading
-        }
+        let wanted: Cover = next.isHere ? .page(next.cover, away: next.cover == .away ? next.awayLine : nil) : .elsewhere
         guard wanted != drawnCover else { return }
         drawnCover = wanted
         cover.child = element(for: wanted, host: next.host)
         cover.visibility = cover.child == nil ? .collapsed : .visible
-        cover.background = wanted == .loading ? nil : WindowsTheme.canvas.brush
-        log.write("host page cover: \(wanted)")
+        cover.background = wanted == .page(.loading, away: nil) ? nil : WindowsTheme.canvas.brush
+        log.write("host page cover: \(next.isHere ? "\(next.cover)" : "elsewhere")")
     }
 
     private func element(for cover: Cover, host: String) -> UIElement? {
         switch cover {
-        case .none: return nil
-        case .loading:
+        case .page(.none, _): return nil
+        case .page(.loading, _):
             let ring = ConversationStyle.spinner(size: 18)
             ring.horizontalAlignment = .center
             ring.verticalAlignment = .center
             return ring
-        case .noTabs:
+        case .page(.noTabs, _):
             return MailParts.placeholder(glyph: "\u{E774}", title: L10n.string("No browser tabs"),
                                          detail: L10n.format("This task's browser tabs on %@ show here.", host))
-        case .outsideFile:
+        case let .page(.away, line):
+            return MailParts.placeholder(glyph: "\u{E774}", title: line ?? "",
+                                         detail: L10n.format("This task's browser tabs on %@ show here.", host))
+        case .page(.unlisted, _):
+            return MailParts.placeholder(glyph: ConversationStyle.Glyph.warning, title: L10n.string("The browser tabs couldn't be read."),
+                                         detail: L10n.format("%@ didn't send this task's tabs.", host), action: tryAgain())
+        case .page(.late, _):
+            return MailParts.placeholder(glyph: "\u{E774}", title: L10n.string("No picture of this page yet"),
+                                         detail: L10n.format("It may still be loading on %@, or have stopped there.", host),
+                                         action: tryAgain())
+        case .page(.outsideFile, _):
             return MailParts.placeholder(glyph: "\u{E8A5}", title: L10n.format("This page shows only on %@.", host),
                                          detail: L10n.string("It is a file outside this task's folders."))
         case .elsewhere:
@@ -236,6 +240,10 @@ final class RemoteBrowserPane {
                                          detail: L10n.string("This browser is open in a separate window."),
                                          action: ConversationStyle.grayButton(L10n.string("Show")) { [weak self] in self?.watch() })
         }
+    }
+
+    private func tryAgain() -> Button {
+        ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.browser.tryAgain() }
     }
 
     private func drawBars(_ next: Bars, host: String) {
@@ -336,7 +344,7 @@ extension RemoteBrowserPane {
         page.onPicture = { [weak self] hasPicture in
             guard let self, !self.isStopped else { return }
             self.hasPicture = hasPicture
-            if let shown = self.shown { self.drawCover(shown) }
+            if self.shown != nil { self.follow() }
         }
         address.gotFocus.addHandler { [weak self] _, _ in
             self?.isAddressFocused = true
