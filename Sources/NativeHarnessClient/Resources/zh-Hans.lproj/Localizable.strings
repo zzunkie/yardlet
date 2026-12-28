@@ -2318,6 +2318,8 @@
 "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@." = "%1$@ %2$@ 未通过 Yardlet 的检查，因此 Yardlet 已回退到 %3$@。";
 "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to." = "%1$@ %2$@ 未通过 Yardlet 的检查，且没有可回退的早期版本。";
 "Yardlet could not keep the current version" = "Yardlet 无法保留当前版本";
+"The update ended, but version %@ is still installed" = "更新已结束，但版本仍是 %@";
+"This scheduled task was deleted." = "此定时任务已被删除。";
 "unknown" = "未知";
 "Installed %@" = "已安装 %@";
 "Installed %1$@ · Latest %2$@" = "已安装 %1$@ · 最新版本 %2$@";
@@ -3149,6 +3151,7 @@
 "Update the saved password of %@ for %@?" = "要更新 %2$@ 上 %1$@ 的已保存密码吗？";
 "Not for This Site" = "不用于此网站";
 "This page has no sign-in field to fill." = "此页面没有可填充的登录字段。";
+"The page changed or didn't answer, so nothing was filled." = "页面已更改或没有响应，因此未填充任何内容。";
 "Add to Password Manager…" = "添加到密码管理器…";
 "Make a Yardlet Passkey" = "创建 Yardlet 通行密钥";
 "The next passkey this site makes is saved in the password manager." = "此网站接下来创建的通行密钥将保存在密码管理器中。";

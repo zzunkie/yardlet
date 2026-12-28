@@ -16,6 +16,12 @@ extension RemoteHostSchedules {
 
     var definitions: [ScheduledTask] { (list ?? []).compactMap(\.localDefinition) }
 
+    func edited(_ edited: ScheduledTask, openedAs start: ScheduledTask?, picks: [String: String],
+                hasPicked: Bool) -> (schedule: ScheduledTask, picks: [String: String]) {
+        guard let start, let present = schedule(start.id.uuidString)?.localDefinition else { return (edited, picks) }
+        return ScheduleRunPolicy.edited(edited, openedAs: start, over: present, picks: picks, hasPicked: hasPicked)
+    }
+
     func nextRun(_ schedule: ScheduledTask) -> Date? {
         self.schedule(schedule.id.uuidString)?.nextRunAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
     }

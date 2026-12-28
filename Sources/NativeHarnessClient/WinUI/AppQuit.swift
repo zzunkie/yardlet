@@ -146,7 +146,9 @@ final class AppQuit {
     }
 
     private func waitForTasks() {
-        updater?.waitForTasks(activeTasks: { [weak model] in model?.activeLocalSessions.count ?? 0 },
+        updater?.waitForTasks(activeTasks: { [weak model] in
+            (model?.activeLocalSessions.count ?? 0) + (DialogLeaving.holdsTyping ? 1 : 0)
+        },
                               restart: { [weak self] in self?.leave(.unattended) })
     }
 

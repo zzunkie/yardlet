@@ -12,13 +12,23 @@ final class DialogLeaving {
         var standard: ContentDialogButton
     }
 
+    private struct Open {
+        weak var leaving: DialogLeaving?
+    }
+
+    private static var open: [Open] = []
+    static var holdsTyping: Bool { open.contains { $0.leaving?.hasTyped() == true } }
+
     var hasTyped: @MainActor () -> Bool = { false }
     var goBack: @MainActor () -> Void = {}
     private let dialog: ContentDialog
     private var face: Face?
     private var leaves = false
 
-    init(_ dialog: ContentDialog) { self.dialog = dialog }
+    init(_ dialog: ContentDialog) {
+        self.dialog = dialog
+        Self.open.append(Open(leaving: self))
+    }
 
     var isAsking: Bool { face != nil }
 
@@ -34,6 +44,12 @@ final class DialogLeaving {
     }
 
     func mayClose() -> Bool {
+        let closes = closes()
+        if closes { Self.open.removeAll { $0.leaving == nil || $0.leaving === self } }
+        return closes
+    }
+
+    private func closes() -> Bool {
         if leaves { return true }
         if let face {
             self.face = nil

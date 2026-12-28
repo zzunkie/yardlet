@@ -2318,6 +2318,8 @@
 "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@." = "%1$@ %2$@ が Yardlet のチェックに通らなかったため、%3$@ に戻しました。";
 "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to." = "%1$@ %2$@ が Yardlet のチェックに通らず、戻せる以前のバージョンもありません。";
 "Yardlet could not keep the current version" = "現在のバージョンを保持できませんでした";
+"The update ended, but version %@ is still installed" = "アップデートは終わりましたが、バージョンは %@ のままです";
+"This scheduled task was deleted." = "このスケジュールタスクは削除されました。";
 "unknown" = "不明";
 "Installed %@" = "インストール済み: %@";
 "Installed %1$@ · Latest %2$@" = "インストール済み %1$@ · 最新 %2$@";
@@ -3149,6 +3151,7 @@
 "Update the saved password of %@ for %@?" = "%2$@ の %1$@ の保存済みパスワードを更新しますか？";
 "Not for This Site" = "このサイトでは使用しない";
 "This page has no sign-in field to fill." = "このページには入力できるサインイン欄がありません。";
+"The page changed or didn't answer, so nothing was filled." = "ページが変わったか応答しなかったため、何も入力しませんでした。";
 "Add to Password Manager…" = "パスワードマネージャに追加…";
 "Make a Yardlet Passkey" = "Yardlet パスキーを作成";
 "The next passkey this site makes is saved in the password manager." = "このサイトで次に作成されるパスキーはパスワードマネージャに保存されます。";

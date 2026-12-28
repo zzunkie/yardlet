@@ -63,14 +63,18 @@ struct ScheduledTasksMain: View {
                 projectName: projectName,
                 onCancel: { state.editor = nil },
                 onSave: { schedule in
-                    if request.existing == nil {
-                        center.create(schedule)
+                    if let existing = request.existing {
+                        guard center.save(schedule, openedAs: existing) else {
+                            state.editor?.error = L10n.string("This scheduled task was deleted.")
+                            return
+                        }
                     } else {
-                        center.update(schedule)
+                        center.create(schedule)
                     }
                     state.selection = schedule.id
                     state.editor = nil
-                })
+                },
+                errorMessage: request.error)
         }
         .sheet(isPresented: $state.isImporting) {
             ScheduleImportSheet(

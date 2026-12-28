@@ -241,8 +241,14 @@ extension BrowserVaultPanel {
               refused: @escaping @MainActor () async -> Void = {}) {
         guard let tab else { return }
         Task { @MainActor [weak self] in
-            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)),
-                  origin.map({ VaultSite.origin(of: $0) == VaultSite.origin(of: frame.origin) }) ?? true else { return }
+            let answered = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10))
+            guard let self else { return }
+            guard let frame = answered,
+                  origin.map({ VaultSite.origin(of: $0) == VaultSite.origin(of: frame.origin) }) ?? true else {
+                guard self.tab === tab else { return }
+                self.vaultSays(L10n.string("The page changed or didn't answer, so nothing was filled."))
+                return await refused()
+            }
             do {
                 try await self.vault.open()
             } catch {
@@ -251,8 +257,14 @@ extension BrowserVaultPanel {
             }
             var item = item
             if let site, VaultSite.matches(site, origin: frame.origin) { item = await self.vault.link(item.id, to: site) ?? item }
-            guard let grant = await self.vault.valuesForPerson(item, origin: frame.origin, codeOnly: codeOnly) else { return }
-            guard self.tab === tab, self.vault.isEnabled else { return }
+            let read: VaultFillGrant?
+            do {
+                read = try await self.vault.valuesForPerson(item, origin: frame.origin, codeOnly: codeOnly)
+            } catch {
+                self.vaultSays(HostWords.passwordUnreadable)
+                return await refused()
+            }
+            guard let grant = read, self.tab === tab, self.vault.isEnabled else { return }
             let secrets = [grant.password] + (grant.secretFields ?? []).map(\.value)
             self.noteVaultValues(secrets + [grant.code])
             let guarded = secrets.compactMap { $0 }.filter { $0.count >= VaultScrubList.shortest }

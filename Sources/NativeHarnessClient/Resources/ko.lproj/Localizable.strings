@@ -2318,6 +2318,8 @@
 "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@." = "%1$@ %2$@ 버전이 Yardlet 확인을 통과하지 못해 %3$@ 버전으로 되돌렸습니다.";
 "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to." = "%1$@ %2$@ 버전이 Yardlet 확인을 통과하지 못했고, 되돌아갈 이전 버전이 없습니다.";
 "Yardlet could not keep the current version" = "Yardlet이 현재 버전을 보관하지 못했습니다";
+"The update ended, but version %@ is still installed" = "업데이트가 끝났지만 버전은 그대로 %@입니다";
+"This scheduled task was deleted." = "이 예약된 작업은 삭제되었습니다.";
 "unknown" = "알 수 없음";
 "Installed %@" = "설치됨 %@";
 "Installed %1$@ · Latest %2$@" = "설치됨 %1$@ · 최신 %2$@";
@@ -3149,6 +3151,7 @@
 "Update the saved password of %@ for %@?" = "%2$@에 저장한 %1$@의 비밀번호를 바꿀까요?";
 "Not for This Site" = "이 사이트는 안 함";
 "This page has no sign-in field to fill." = "이 페이지에는 채울 로그인 칸이 없습니다.";
+"The page changed or didn't answer, so nothing was filled." = "페이지가 바뀌었거나 응답하지 않아 아무것도 채우지 않았습니다.";
 "Add to Password Manager…" = "비밀번호 관리자에 추가…";
 "Make a Yardlet Passkey" = "Yardlet 패스키 만들기";
 "The next passkey this site makes is saved in the password manager." = "이 사이트에서 다음에 만드는 패스키를 비밀번호 관리자에 저장합니다.";

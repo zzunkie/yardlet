@@ -56,6 +56,83 @@ final class WindowsScheduleWaitTests: XCTestCase {
         XCTAssertEqual(center.schedules[0].state.stopReason, .finished)
     }
 
+    func testAScheduleChangedWhileAnotherStartsIsNotPutBack() async throws {
+        let clock = Clock(), center = center(clock, Runs()), day: TimeInterval = 86_400
+        center.create(once(clock.now.addingTimeInterval(8 * day - 60)))
+        center.create(once(clock.now.addingTimeInterval(60)))
+        let missed = try XCTUnwrap(center.schedules.last)
+        center.start = { _, _, _ in
+            var changed = missed
+            changed.prompt = "Go there."
+            center.update(changed)
+            return .started(taskID: UUID())
+        }
+        clock.now = clock.now.addingTimeInterval(8 * day)
+        await center.checkDue()
+        XCTAssertEqual(center.schedules.first?.state.stopReason, .finished)
+        XCTAssertEqual(center.schedule(id: missed.id)?.state.stopReason, .expired)
+        XCTAssertEqual(center.schedule(id: missed.id)?.prompt, "Go there.")
+    }
+
+    func testSavingAnOpenedScheduleKeepsWhatChangedMeanwhile() throws {
+        let clock = Clock(), center = center(clock, Runs())
+        center.create(once(clock.now.addingTimeInterval(3_600)))
+        let opened = try XCTUnwrap(center.schedules.first), elsewhere = UUID()
+        var renamed = opened
+        renamed.name = "Renamed"
+        center.setEnabled(false, for: opened.id)
+        var changed = try XCTUnwrap(center.schedules.first)
+        changed.prompt = "Go there."
+        changed.agentTaskID = elsewhere
+        center.update(changed)
+        XCTAssertTrue(center.save(renamed, openedAs: opened))
+        let saved = try XCTUnwrap(center.schedules.first)
+        XCTAssertEqual(saved.name, "Renamed")
+        XCTAssertEqual(saved.prompt, "Go there.")
+        XCTAssertEqual(saved.agentTaskID, elsewhere)
+        XCTAssertFalse(saved.isEnabled, "it was paused while the editor was open")
+
+        var written = opened
+        written.prompt = "Go elsewhere."
+        XCTAssertTrue(center.save(written, openedAs: opened))
+        XCTAssertEqual(center.schedules.first?.prompt, "Go elsewhere.")
+        XCTAssertEqual(center.schedules.first?.name, "Renamed")
+        XCTAssertNil(center.schedules.first?.agentTaskID, "these are the person's own words")
+
+        center.delete([opened.id])
+        XCTAssertFalse(center.save(written, openedAs: opened))
+        XCTAssertTrue(center.schedules.isEmpty)
+    }
+
+    func testAHostKeepsWhereAScheduleRunsUnlessItWasChangedHere() throws {
+        let project = Project(name: "Project", primaryRoot: URL(filePath: "C:/made-up")), picks = ["model": "opus"]
+        var opened = once(Date(timeIntervalSince1970: 1_790_000_000))
+        opened.destination.projectID = project.id
+        opened.destination.workspacePath = AppModelRemoteBridge.hostFolder
+        var present = opened
+        present.destination.harness = .codex
+        present.prompt = "Go there."
+        func saved(hasPicked: Bool = false, _ change: (inout ScheduleDraft) -> Void)
+            -> (schedule: ScheduledTask, picks: [String: String]) {
+            var draft = ScheduleDraft(editing: opened, now: opened.createdAt)
+            change(&draft)
+            return ScheduleRunPolicy.edited(draft.schedule(projects: [project], existing: opened, now: opened.createdAt),
+                                            openedAs: opened, over: present, picks: picks, hasPicked: hasPicked)
+        }
+        let renamed = saved { $0.name = "Renamed" }
+        XCTAssertEqual(renamed.schedule.name, "Renamed")
+        XCTAssertEqual(renamed.schedule.prompt, "Go there.")
+        XCTAssertEqual(renamed.schedule.destination, present.destination)
+        XCTAssertTrue(renamed.picks.isEmpty)
+        let picked = saved(hasPicked: true) { _ in }
+        XCTAssertEqual(picked.schedule.destination, opened.destination, "the model belongs to the harness that was shown")
+        XCTAssertEqual(picked.picks, picks)
+        let moved = saved { $0.place = .chat }
+        XCTAssertNil(moved.schedule.destination.projectID)
+        XCTAssertNil(moved.schedule.destination.workspacePath)
+        XCTAssertEqual(moved.picks, picks)
+    }
+
     func testAWaitEndsWhereAMissedRunIsNoLongerWanted() async {
         let clock = Clock(), runs = Runs(), center = center(clock, runs)
         let due = clock.now.addingTimeInterval(60)

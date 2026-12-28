@@ -5,6 +5,7 @@ struct CLIUpdateRecord: Codable, Equatable, Sendable {
     var verifiedVersion: String?
     var verifiedExecutable: String?
     var failedVersion: String?
+    var unreadVersion: String?
     var previous: CLIPreviousVersion?
     var lastCheck: Date?
     var running: CLIRunningUpdate?
@@ -104,6 +105,8 @@ final class CLIUpdateCenter {
     @ObservationIgnored private var waiting: Set<HarnessKind> = []
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var sleeper: Task<Void, any Error>?
+    @ObservationIgnored private var isWoken = false
     @ObservationIgnored private var startedAt: Date?
 
     init(dependencies: Dependencies) {
@@ -162,7 +165,11 @@ final class CLIUpdateCenter {
                                                   now: self.dependencies.now(), launchedAt: self.startedAt)
                 let delay = next.at.timeIntervalSince(self.dependencies.now())
                 if delay > 0 {
-                    do { try await self.dependencies.sleep(delay) } catch { return }
+                    do {
+                        guard try await self.sleep(for: delay) else { continue }
+                    } catch {
+                        return
+                    }
                 }
                 guard !Task.isCancelled else { return }
                 await self.run(next.pass)
@@ -173,6 +180,20 @@ final class CLIUpdateCenter {
     func stop() {
         loop?.cancel()
         loop = nil
+    }
+
+    private func sleep(for delay: TimeInterval) async throws -> Bool {
+        let sleep = dependencies.sleep
+        let sleeper = Task { try await sleep(delay) }
+        self.sleeper = sleeper
+        isWoken = false
+        defer { self.sleeper = nil }
+        do {
+            try await withTaskCancellationHandler { try await sleeper.value } onCancel: { sleeper.cancel() }
+            return true
+        } catch where isWoken {
+            return false
+        }
     }
 
     func run(_ pass: CLIUpdateSchedule.Pass) async {
@@ -300,8 +321,8 @@ final class CLIUpdateCenter {
             refreshRows()
             return
         }
-        await goBack(plan, failed: failed, to: cutOff.previous.flatMap { Self.isProgram($0.executable) ? $0 : nil })
-        if installed == nil { modifyRecord(harness) { $0.failedVersion = nil } }
+        await goBack(plan, failed: failed, isRead: installed != nil,
+                     to: cutOff.previous.flatMap { Self.isProgram($0.executable) ? $0 : nil })
     }
 
     private func noteUpdateRuns(_ plan: CLIUpdatePlan, installed: String?, previous: CLIPreviousVersion?,
@@ -350,8 +371,11 @@ final class CLIUpdateCenter {
     }
 
     private func wait(_ harness: HarnessKind) {
+        guard isAutoUpdateEnabled else { return }
         waiting.insert(harness)
         update(harness) { $0.phase = .waitingForTasks }
+        isWoken = true
+        sleeper?.cancel()
     }
 
     private func verifyOutsideUpdate(_ plan: CLIUpdatePlan, installed: String, record: CLIUpdateRecord) async {
@@ -419,6 +443,15 @@ final class CLIUpdateCenter {
             previous = nil
         }
 
+        guard isAutoUpdateEnabled else { return forgetWhatWasKept() }
+        if let previous, !Self.isProgram(previous.executable) {
+            update(harness) { $0.outcome = .updateFailed(L10n.string("Yardlet could not keep the current version")) }
+            return
+        }
+        guard !dependencies.busyHarnesses().contains(harness) else {
+            update(harness) { $0.decision = .waitForIdle }
+            return wait(harness)
+        }
         await noteUpdateRuns(plan, installed: installed, previous: previous, copies: copies)
         defer { noteUpdateEnded(harness) }
         let result = await dependencies.runner.run(updateCommand)
@@ -428,21 +461,29 @@ final class CLIUpdateCenter {
         }
         let after = await version(of: plan)
         update(harness) { $0.installed = after }
-        guard let after, after != installed else {
-            update(harness) { $0.latest = .upToDate }
+        let newest: String? = if case let .available(version)? = row(for: harness)?.latest { version } else { nil }
+        if let after, after == installed {
+            update(harness) {
+                if newest != nil {
+                    $0.outcome = .updateFailed(L10n.format("The update ended, but version %@ is still installed", after))
+                } else {
+                    $0.outcome = nil
+                    $0.latest = .upToDate
+                }
+            }
             return
         }
 
         update(harness) { $0.phase = .verifying }
         if await dependencies.verifier.verify(harness, executable: plan.launcher) == .passed {
-            accept(plan, version: after, previous: previous)
+            if let after { accept(plan, version: after, previous: previous) }
             update(harness) {
-                if let installed { $0.outcome = .updated(from: installed, to: after) }
-                $0.latest = .upToDate
+                $0.outcome = if let installed, let after { .updated(from: installed, to: after) } else { nil }
+                if after != nil { $0.latest = .upToDate }
             }
             await dependencies.runtimeChanged(harness, plan.launcher)
         } else {
-            await goBack(plan, failed: after,
+            await goBack(plan, failed: after ?? newest ?? L10n.string("unknown"), isRead: after != nil,
                          to: previous.flatMap { Self.isProgram($0.executable) ? $0 : nil })
         }
     }
@@ -454,19 +495,20 @@ final class CLIUpdateCenter {
             $0.verifiedVersion = version
             $0.verifiedExecutable = Self.resolvedPath(plan.launcher)
             $0.failedVersion = nil
+            $0.unreadVersion = nil
             $0.previous = previous
         }
-        if isAutoUpdateEnabled {
-            pruneCopies(of: harness, keeping: previous)
-        } else {
-            try? FileManager.default.removeItem(at: dependencies.previousVersionsDirectory)
-            records = [:]
-            saveRecords()
-        }
+        if isAutoUpdateEnabled { pruneCopies(of: harness, keeping: previous) } else { forgetWhatWasKept() }
         update(harness) { $0.outcome = nil }
     }
 
-    private func goBack(_ plan: CLIUpdatePlan, failed: String, to previous: CLIPreviousVersion?) async {
+    private func forgetWhatWasKept() {
+        try? FileManager.default.removeItem(at: dependencies.previousVersionsDirectory)
+        records = [:]
+        saveRecords()
+    }
+
+    private func goBack(_ plan: CLIUpdatePlan, failed: String, isRead: Bool = true, to previous: CLIPreviousVersion?) async {
         let harness = plan.harness
         guard isAutoUpdateEnabled else {
             dependencies.overrides.set(nil, for: harness)
@@ -474,7 +516,8 @@ final class CLIUpdateCenter {
             return
         }
         modifyRecord(harness) {
-            $0.failedVersion = failed
+            $0.failedVersion = isRead || $0.unreadVersion == failed ? failed : nil
+            $0.unreadVersion = isRead ? nil : failed
             if let previous { $0.previous = previous }
         }
         if let previous {

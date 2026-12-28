@@ -58,7 +58,7 @@ struct ScheduleSource {
             editor: { id, saved in
                 let existing = id.flatMap { center.schedule(id: $0) }
                 let draft = existing.map { ScheduleDraft(editing: $0, now: center.now()) } ?? model.newScheduleDraft()
-                let desk = LocalScheduleDesk(model: model, draft: draft, isNew: existing == nil, log: log)
+                let desk = LocalScheduleDesk(model: model, draft: draft, existing: existing, log: log)
                 let editor = ScheduleEditorDialog(desk: desk, draft: draft, existing: existing, log: log)
                 editor.onSaved = saved
                 return editor

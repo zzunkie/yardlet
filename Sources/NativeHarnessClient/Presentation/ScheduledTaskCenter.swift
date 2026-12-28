@@ -184,6 +184,12 @@ final class ScheduledTaskCenter {
         persist()
     }
 
+    func save(_ edited: ScheduledTask, openedAs start: ScheduledTask) -> Bool {
+        guard let present = schedule(id: start.id) else { return false }
+        update(ScheduleRunPolicy.edited(edited, openedAs: start, over: present))
+        return true
+    }
+
     func delete(_ ids: Set<UUID>) {
         guard schedules.contains(where: { ids.contains($0.id) }) else { return }
         schedules.removeAll { ids.contains($0.id) }
@@ -242,8 +248,9 @@ final class ScheduledTaskCenter {
         lastCheck = now
         looksAgain = false
         if isAsleep { computerWoke() }
-        for schedule in schedules where !startingIDs.contains(schedule.id) {
+        for id in schedules.map(\.id) {
             guard !Task.isCancelled else { return }
+            guard !startingIDs.contains(id), let schedule = schedule(id: id) else { continue }
             switch ScheduleRunPolicy.decide(schedule, now: now, calendar: calendar) {
             case .wait:
                 setWait(nil, for: schedule.id)

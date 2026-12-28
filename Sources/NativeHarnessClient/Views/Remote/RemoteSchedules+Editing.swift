@@ -88,6 +88,7 @@ struct RemoteScheduleEditor: View {
     var loadsOptions = true
     @State private var options: RemoteResponse?
     @State private var settings: [String: String] = [:]
+    @State private var hasPicked = false
     @State private var pending: ScheduledTask?
     @State private var confirmation: RemoteSetting.Confirmation?
     @State private var saving = false
@@ -108,7 +109,7 @@ struct RemoteScheduleEditor: View {
         ScheduledTaskEditor(
             draft: request.draft, existing: request.existing, projects: model.sidebar.projects,
             tasks: model.sidebar.sessions.sorted { $0.updatedAt > $1.updatedAt },
-            destinationChoices: { draft in AnyView(RemoteScheduleDestination(model: model, draft: draft, options: $options, settings: $settings,
+            destinationChoices: { draft in AnyView(RemoteScheduleDestination(model: model, draft: draft, options: $options, settings: $settings, hasPicked: $hasPicked,
                     validatedOptions: $validatedOptions, consentedOptions: $consentedOptions, editorError: $editorError,
                     existing: request.existing.flatMap { model.schedules.schedule($0.id.uuidString) }, loadsOptions: loadsOptions)) },
             calendar: model.schedules.calendar,
@@ -151,15 +152,16 @@ struct RemoteScheduleEditor: View {
     }
 
     private func send(_ schedule: ScheduledTask, confirmed: Bool) {
-        var schedule = schedule
+        var picks = settings
+        for setting in options?.settings ?? [] where picks[setting.id] == nil { picks[setting.id] = setting.value }
+        let edited = model.schedules.edited(schedule, openedAs: request.existing, picks: picks, hasPicked: hasPicked)
+        var schedule = edited.schedule
         if schedule.destination.workspacePath != "yardlet-host-folder" { schedule.destination.workspacePath = nil }
         guard let definition = try? JSONEncoder().encode(schedule) else { return }
         saving = true
         editorError = nil
-        var picks = settings
-        for setting in options?.settings ?? [] where picks[setting.id] == nil { picks[setting.id] = setting.value }
         model.request(.saveScheduledTask(scheduleID: request.existing?.id.uuidString, definition: definition,
-                                         settings: picks, confirmed: confirmed)) { response in
+                                         settings: edited.picks, confirmed: confirmed)) { response in
             saving = false
             model.schedules.refused(response)
             if !response.ok { editorError = RemoteHostModel.message(for: response.error, host: model.name) }
@@ -177,6 +179,7 @@ private struct RemoteScheduleDestination: View {
     @Binding var draft: ScheduleDraft
     @Binding var options: RemoteResponse?
     @Binding var settings: [String: String]
+    @Binding var hasPicked: Bool
     @Binding var validatedOptions: RemoteScheduleOptionsKey?
     @Binding var consentedOptions: RemoteScheduleOptionsKey?
     @Binding var editorError: String?
@@ -322,6 +325,7 @@ private struct RemoteScheduleDestination: View {
                 settings["serviceTier"] = nil
             }
             settings[id] = value
+            hasPicked = true
             if options?.settings?.first(where: { $0.id == id })?.choices.first(where: { $0.value == value })?.confirm != nil {
                 consentedOptions = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)
             }

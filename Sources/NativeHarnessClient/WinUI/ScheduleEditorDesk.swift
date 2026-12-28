@@ -41,11 +41,11 @@ final class LocalScheduleDesk: ScheduleEditorDesk {
     let calendar = Calendar.autoupdatingCurrent
     let rows: any ScheduleRunRows
     private let model: AppModel
-    private let isNew: Bool
+    private let existing: ScheduledTask?
 
-    init(model: AppModel, draft: ScheduleDraft, isNew: Bool, log: QAEventLog) {
+    init(model: AppModel, draft: ScheduleDraft, existing: ScheduledTask?, log: QAEventLog) {
         self.model = model
-        self.isNew = isNew
+        self.existing = existing
         rows = ScheduleRunChoices(model: model, picks: .init(draft, projects: model.projects.projects), log: log)
     }
 
@@ -64,7 +64,11 @@ final class LocalScheduleDesk: ScheduleEditorDesk {
     func isReady(_ picks: ScheduleRunChoices.Picks, mode: ScheduleDestination.Mode) -> Bool { true }
 
     func save(_ schedule: ScheduledTask, confirmed: Bool) async -> ScheduleSaveOutcome {
-        if isNew { model.scheduledTasks.create(schedule) } else { model.scheduledTasks.update(schedule) }
-        return .saved(schedule.id)
+        guard let existing else {
+            model.scheduledTasks.create(schedule)
+            return .saved(schedule.id)
+        }
+        return model.scheduledTasks.save(schedule, openedAs: existing) ? .saved(schedule.id)
+            : .failed(L10n.string("This scheduled task was deleted."))
     }
 }

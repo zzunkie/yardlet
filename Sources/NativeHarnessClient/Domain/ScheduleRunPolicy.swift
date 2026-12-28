@@ -141,6 +141,31 @@ enum ScheduleRunPolicy {
         return schedule
     }
 
+    static func edited(_ edited: ScheduledTask, openedAs start: ScheduledTask, over present: ScheduledTask) -> ScheduledTask {
+        var result = present
+        if edited.name != start.name { result.name = edited.name }
+        if edited.prompt != start.prompt {
+            result.prompt = edited.prompt
+            result.agentTaskID = edited.agentTaskID
+        }
+        if edited.trigger != start.trigger { result.trigger = edited.trigger }
+        if edited.destination != start.destination { result.destination = edited.destination }
+        return result
+    }
+
+    static func edited(_ edited: ScheduledTask, openedAs start: ScheduledTask, over present: ScheduledTask,
+                       picks: [String: String], hasPicked: Bool) -> (schedule: ScheduledTask, picks: [String: String]) {
+        var edited = edited
+        if let project = edited.destination.projectID, project == start.destination.projectID,
+           edited.destination.mode == start.destination.mode {
+            edited.destination.workspacePath = start.destination.workspacePath
+        }
+        var result = Self.edited(edited, openedAs: start, over: present)
+        guard hasPicked || edited.destination != start.destination else { return (result, [:]) }
+        result.destination = edited.destination
+        return (result, picks)
+    }
+
     static func edit(_ schedule: ScheduledTask, to edited: ScheduledTask, now: Date) -> ScheduledTask {
         var result = edited
         result.id = schedule.id

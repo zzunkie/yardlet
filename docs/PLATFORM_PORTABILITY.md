@@ -727,7 +727,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and WinGet installs count as installed by hand, so the page says to update them yourself. Windows does not let a
   running program's file be replaced, and a harness can also run outside Yardlet, in a terminal for example, so an
   update waits while a program it would replace is running (`Platform/Windows/WindowsRunningPrograms.swift`). Claude
-  Code's updater moves the running file aside instead, so its update waits only for Yardlet's own tasks. An update that
+  Code's updater moves the running file aside instead, so its update waits only for Yardlet's own tasks. Just before an
+  update starts Yardlet looks again whether such a task has started or automatic updates were switched off. When the
+  version can't be read afterwards, nothing is called up to date, and a version that fails its check then is tried once
+  more at the next check. An update that
   Yardlet's end cut off leaves its mark in the records (`CLIRunningUpdate`), written to disk before the update starts.
   The next start checks that CLI as after an update, before it continues or schedules anything, and goes back to the
   kept version when it is broken; when the CLI can't even be found any more, the kept files go back to their place. A notice below

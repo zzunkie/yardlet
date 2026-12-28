@@ -51,13 +51,14 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
         if let question, !confirmed, !options.hasConsent {
             return .asks(.init(title: question.title, message: question.message, confirm: question.button))
         }
-        var schedule = schedule
+        var (schedule, picks) = model.schedules.edited(schedule, openedAs: existing, picks: options.picks,
+                                                       hasPicked: options.hasPicked)
         if schedule.destination.workspacePath != AppModelRemoteBridge.hostFolder { schedule.destination.workspacePath = nil }
         guard let definition = try? JSONEncoder().encode(schedule) else {
             return .failed(RemoteHostModel.message(for: RemoteError(.badRequest), host: model.name))
         }
         let response = await model.response(to: .saveScheduledTask(
-            scheduleID: existing?.id.uuidString, definition: definition, settings: isNewTask ? options.picks : [:],
+            scheduleID: existing?.id.uuidString, definition: definition, settings: isNewTask ? picks : [:],
             confirmed: question != nil))
         guard response.ok else { return .failed(RemoteHostModel.message(for: response.error, host: model.name)) }
         model.schedules.load()

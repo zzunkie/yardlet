@@ -27,7 +27,9 @@ final class ScheduleEditorDialog {
     private var days: ScheduleDayChoices?
     private var times: WrappingRow?
     private var taskPicker: ScheduleTaskPicker?
-    private var isSaving = false
+    private static let longestSave: Duration = .seconds(15)
+    private var savingSince: ContinuousClock.Instant?
+    private var isSaving: Bool { savingSince != nil }
     private var failure: String?
     private var offered: Offered?
 
@@ -65,7 +67,9 @@ final class ScheduleEditorDialog {
         }
         leaving.goBack = { [weak self] in self?.check() }
         dialog.closing.addHandler { [weak self] _, args in
-            if self?.leaving.mayClose() == false { args?.cancel = true }
+            guard let self else { return }
+            let isSaved = self.savingSince.map { .now - $0 >= Self.longestSave } ?? true
+            if !isSaved || !self.leaving.mayClose() { args?.cancel = true }
         }
         desk.rows.onPick = { [weak self] picks in
             guard let self else { return }
@@ -111,7 +115,7 @@ final class ScheduleEditorDialog {
     private func save(confirmed: Bool) {
         takeTyped()
         guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return check() }
-        isSaving = true
+        savingSince = .now
         changed()
         let schedule = draft.schedule(
             projects: desk.projects, existing: existing, now: desk.now(), calendar: calendar,
@@ -119,7 +123,7 @@ final class ScheduleEditorDialog {
         Task { [weak self] in
             guard let self else { return }
             let outcome = await self.desk.save(schedule, confirmed: confirmed)
-            self.isSaving = false
+            self.savingSince = nil
             switch outcome {
             case let .saved(id):
                 self.log.write("scheduled task: \(self.existing == nil ? "created" : "saved") \(schedule.trigger)")
@@ -469,11 +473,11 @@ final class ScheduleEditorDialog {
 
     private func check() {
         let now = desk.now()
-        let issue = problemText() ?? failure
+        let issue = problemText() ?? failure ?? (isSaving ? L10n.string("Saving…") : nil)
         let words = SessionTitleProjection.provisionalTitle(from: draft.prompt)
         name.placeholderText = words.isEmpty ? L10n.string("Named after the instructions") : words
         WholeWords.show(issue ?? "", in: problem)
-        problem.foreground = (problemText() == nil ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
+        problem.foreground = (problemText() == nil && failure != nil ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         problem.margin = Thickness(left: 0, top: issue == nil ? 0 : 12, right: 0, bottom: 0)
         problem.visibility = issue == nil ? .collapsed : .visible
         if !leaving.isAsking {

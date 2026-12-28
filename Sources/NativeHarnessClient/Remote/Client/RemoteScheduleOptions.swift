@@ -30,6 +30,7 @@ final class RemoteScheduleOptions {
 
     private(set) var response: RemoteResponse?
     private(set) var problem: String?
+    private(set) var hasPicked = false
     private var settings: [String: String] = [:]
     private var read: Key?
     private var consented: Key?
@@ -125,6 +126,7 @@ final class RemoteScheduleOptions {
             settings["serviceTier"] = nil
         }
         settings[id] = value
+        hasPicked = true
         if chosen?.choices.first(where: { $0.value == value })?.confirm != nil {
             consented = Key(target: target, settings: settings)
         }

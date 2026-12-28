@@ -2386,6 +2386,8 @@
 "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@." = "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@.";
 "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to." = "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to.";
 "Yardlet could not keep the current version" = "Yardlet could not keep the current version";
+"The update ended, but version %@ is still installed" = "The update ended, but version %@ is still installed";
+"This scheduled task was deleted." = "This scheduled task was deleted.";
 "unknown" = "unknown";
 "Installed %@" = "Installed %@";
 "Installed %1$@ · Latest %2$@" = "Installed %1$@ · Latest %2$@";
@@ -3253,6 +3255,7 @@
 "Update the saved password of %@ for %@?" = "Update the saved password of %@ for %@?";
 "Not for This Site" = "Not for This Site";
 "This page has no sign-in field to fill." = "This page has no sign-in field to fill.";
+"The page changed or didn't answer, so nothing was filled." = "The page changed or didn't answer, so nothing was filled.";
 "Add to Password Manager…" = "Add to Password Manager…";
 "Make a Yardlet Passkey" = "Make a Yardlet Passkey";
 "The next passkey this site makes is saved in the password manager." = "The next passkey this site makes is saved in the password manager.";

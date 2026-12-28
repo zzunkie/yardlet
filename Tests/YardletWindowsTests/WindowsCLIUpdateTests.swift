@@ -90,6 +90,104 @@ final class WindowsCLIUpdateTests: XCTestCase {
         XCTAssertEqual(native(overrides.executable(for: .claudeCode, requested: codex)), native(codex))
     }
 
+    func testAnUpdateThatLeavesTheOldVersionIsNotCalledUpToDate() async throws {
+        let codex = try npmInstall(version: "1.0.0")
+        let runner = Runner { command in
+            switch command.arguments.first {
+            case "install": Self.answer("")
+            case "view": Self.answer("\"2.0.0\"")
+            default: Self.answer("1.0.0")
+            }
+        }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), overrides = CLIRuntimeOverrides(defaults: nil)
+        let center = center(codex, runner: runner, defaults: defaults, overrides: overrides)
+        await center.checkAll()
+        let row = try XCTUnwrap(center.row(for: .codex))
+        XCTAssertEqual(row.installed, "1.0.0")
+        XCTAssertEqual(row.latest, .available("2.0.0"))
+        XCTAssertEqual(row.outcome, .updateFailed(L10n.format("The update ended, but version %@ is still installed", "1.0.0")))
+        XCTAssertNil(overrides.entry(for: .codex))
+    }
+
+    func testAVersionThatCannotBeReadAfterAnUpdateIsNotShutOut() async throws {
+        for passes in [false, true] {
+            let codex = try npmInstall(version: "1.0.0")
+            let script = place("npm/node_modules/@openai/codex/bin/codex.js"), updated = OpenPrograms()
+            let runner = Runner { command in
+                switch command.arguments.first {
+                case "install":
+                    updated.value = true
+                    if !passes { try? Data("2.0.0".utf8).write(to: script) }
+                    return Self.answer("")
+                case "view": return Self.answer("\"2.0.0\"")
+                default: return Self.answer(updated.value ? "" : "1.0.0")
+                }
+            }
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defaults.removePersistentDomain(forName: suite)
+            let center = center(codex, runner: runner, defaults: defaults, overrides: CLIRuntimeOverrides(defaults: nil))
+            await center.checkAll()
+            let row = try XCTUnwrap(center.row(for: .codex))
+            XCTAssertNil(row.installed)
+            XCTAssertEqual(row.latest, .available("2.0.0"), "it is not known to be up to date")
+            XCTAssertNil(row.outcome)
+            XCTAssertNil(center.record(for: .codex)?.failedVersion)
+            XCTAssertEqual(center.notice, passes ? nil
+                : CLIUpdateNotice(harness: .codex, failedVersion: "2.0.0", restoredVersion: "1.0.0"))
+            guard !passes else { continue }
+            await center.checkAll()
+            XCTAssertEqual(center.record(for: .codex)?.failedVersion, "2.0.0", "it failed a second time")
+            await center.checkAll()
+            XCTAssertEqual(runner.commands.filter { $0.arguments.first == "install" }.count, 2)
+        }
+    }
+
+    func testAnUpdateDoesNotStartOnceItIsSwitchedOffOrATaskStarted() async throws {
+        for switchesOff in [true, false] {
+            let codex = try npmInstall(version: "1.0.0"), busy = OpenPrograms()
+            let runner = Runner { $0.arguments.first == "view" ? Self.answer("\"2.0.0\"") : Self.answer("1.0.0") }
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defaults.removePersistentDomain(forName: suite)
+            var center: CLIUpdateCenter?
+            let verifier = Meanwhile { if switchesOff { center?.setAutoUpdate(false) } else { busy.value = true } }
+            let made = CLIUpdateCenter(dependencies: .init(
+                runtimes: { [.codex: codex] }, busyHarnesses: { busy.value ? [.codex] : [] }, runner: runner, verifier: verifier,
+                overrides: CLIRuntimeOverrides(defaults: nil), defaults: defaults,
+                previousVersionsDirectory: place("cli-previous"), environment: [:]))
+            center = made
+            await made.checkAll()
+            XCTAssertFalse(runner.commands.contains { $0.arguments.first == "install" })
+            XCTAssertNil(made.record(for: .codex)?.running)
+            XCTAssertEqual(made.row(for: .codex)?.phase, switchesOff ? .idle : .waitingForTasks)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: place("cli-previous/codex").path(percentEncoded: false)), !switchesOff)
+            center = nil
+        }
+    }
+
+    func testAWaitFoundByHandIsLookedAtAgainSoon() async throws {
+        let codex = try npmInstall(version: "1.0.0"), offers = OpenPrograms(), sleeps = Sleeps()
+        let runner = Runner { command in
+            command.arguments.first == "view" ? Self.answer(offers.value ? "\"2.0.0\"" : "\"1.0.0\"") : Self.answer("1.0.0")
+        }
+        let center = CLIUpdateCenter(dependencies: .init(
+            runtimes: { [.codex: codex] }, busyHarnesses: { offers.value ? [.codex] : [] }, runner: runner, verifier: Verifier(),
+            overrides: CLIRuntimeOverrides(defaults: nil), defaults: try XCTUnwrap(UserDefaults(suiteName: suite)),
+            previousVersionsDirectory: place("cli-previous"), environment: [:],
+            sleep: { seconds in
+                sleeps.add(seconds)
+                try await Task.sleep(for: .seconds(60))
+            }))
+        center.start(delaysFirstCheck: false)
+        defer { center.stop() }
+        try await sleeps.wait(for: 1)
+        offers.value = true
+        await center.check(.codex)
+        XCTAssertEqual(center.row(for: .codex)?.phase, .waitingForTasks)
+        try await sleeps.wait(for: 2)
+        XCTAssertEqual(sleeps.all[0], CLIUpdateSchedule.checkInterval, accuracy: 5)
+        XCTAssertEqual(sleeps.all[1], CLIUpdateSchedule.waitingRetryInterval, accuracy: 5)
+    }
+
     func testAnUpdateThatWasCutOffIsCheckedAtTheNextStart() async throws {
         for (left, isFound) in [("", false), ("2.0.0", true), ("1.0.0", true)] {
             let codex = try npmInstall(version: "1.0.0")
@@ -193,6 +291,31 @@ final class WindowsCLIUpdateTests: XCTestCase {
 
     private final class OpenPrograms: @unchecked Sendable {
         var value = false
+    }
+
+    private final class Sleeps: @unchecked Sendable {
+        private let lock = NSLock()
+        private var log: [TimeInterval] = []
+
+        var all: [TimeInterval] { lock.withLock { log } }
+
+        func add(_ seconds: TimeInterval) { lock.withLock { log.append(seconds) } }
+
+        func wait(for count: Int) async throws {
+            for _ in 0..<500 where all.count < count { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertGreaterThanOrEqual(all.count, count)
+        }
+    }
+
+    private struct Meanwhile: CLIVerifying {
+        let happens: @MainActor @Sendable () -> Void
+
+        func canVerify(_ harness: HarnessKind) -> Bool { true }
+
+        func verify(_ harness: HarnessKind, executable: URL) async -> CLIVerification {
+            await happens()
+            return .passed
+        }
     }
 
     private final class Marks: @unchecked Sendable {
