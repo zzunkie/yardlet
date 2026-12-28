@@ -1855,14 +1855,14 @@ struct MainWindow: View {
                 try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
             },
             connectorViews: model.connectorViewHost(for: session.id),
-            planProceed: session.harness == .claudeCode ? .claude : nil,
-            proceedPlan: session.harness == .claudeCode ? { requestID, mode in
+            planProceed: .offered(by: session.harness),
+            proceedPlan: { requestID, mode in
                 Task {
                     await model.setProviderOption(ClaudeLaunchOption.permissionMode, value: mode, for: session)
                     await model.respond(to: requestID, decision: .allow, in: session)
                 }
-            } : nil,
-            takesDenialReasons: session.harness == .claudeCode
+            },
+            takesDenialReasons: ConversationRequestControls.takesDenialReasons(session.harness)
         )
     }
 

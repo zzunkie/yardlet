@@ -100,3 +100,15 @@ struct ConversationPlanProceed: Equatable {
         return Mode(value: value, name: name)
     })
 }
+
+extension ConversationPlanProceed {
+    static func offered(by harness: HarnessKind) -> ConversationPlanProceed? {
+        harness == .claudeCode ? claude : nil
+    }
+}
+
+extension ConversationRequestControls {
+    static func takesDenialReasons(_ harness: HarnessKind) -> Bool {
+        harness == .claudeCode
+    }
+}

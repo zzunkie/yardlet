@@ -39,8 +39,7 @@ struct NewTaskModelPicker: View {
                                          codex: catalogs.codexModels(for: connection)).modelName(value)
             },
             chooseHarness: { kind in
-                guard kind != draft.harness else { return }
-                draft.harness = kind
+                guard draft.switchHarness(to: kind) else { return }
                 Task { await prepare(kind) }
             },
             applyRecent: { combination in
@@ -49,8 +48,7 @@ struct NewTaskModelPicker: View {
                 chosen.effort = combination.effort
                 draft.modelChoices[combination.harness] = chosen
                 draft.notice = nil
-                if draft.harness != combination.harness {
-                    draft.harness = combination.harness
+                if draft.switchHarness(to: combination.harness) {
                     Task { await prepare(combination.harness) }
                 }
             },
