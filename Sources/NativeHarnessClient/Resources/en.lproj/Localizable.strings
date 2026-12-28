@@ -5218,3 +5218,7 @@
 "More ways to deny" = "More ways to deny";
 "Deny and explain…" = "Deny and explain…";
 "Tell Claude why" = "Tell Claude why";
+"Sending denies the waiting request and adds this message to the turn" = "Sending denies the waiting request and adds this message to the turn";
+"Sending denies the waiting request and gives this message at the next step" = "Sending denies the waiting request and gives this message at the next step";
+"Sending denies the waiting request, stops this turn and starts a new one with this message" = "Sending denies the waiting request, stops this turn and starts a new one with this message";
+"This message doesn’t answer the waiting request. Answer it above." = "This message doesn’t answer the waiting request. Answer it above.";

@@ -314,6 +314,10 @@ struct PromptComposer: View {
                     sendOnce(action, limit)
                 }
             }
+            if NewDesign.isOn, isRunning, !isBashMode, let approvalWaitSend = actions.approvalWaitSend {
+                DesignApprovalWaitHint(hasText: !currentDraft.isEmpty, send: approvalWaitSend)
+                    .equatable()
+            }
             if showsPausedCodexQueue {
                 ComposerQueuePausedRow(resume: actions.resumeQueue)
             }

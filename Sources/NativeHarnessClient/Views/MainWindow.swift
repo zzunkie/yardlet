@@ -1909,7 +1909,12 @@ struct MainWindow: View {
             refreshConnectors: { await model.refreshMCPServers(for: session) },
             showHarnessSettings: { presentHarnessSettings(session, section: $0) },
             prepareCodexCommands: { await model.prepareCodexComposerCommands(for: session) },
-            answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) }
+            answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) },
+            approvalWaitSend: {
+                guard let current = model.store.sessions.first(where: { $0.id == session.id }),
+                      current.status == .waitingForApproval else { return nil }
+                return model.approvalWaitSend(for: current)
+            }
         )
         actions.planLimit = { model.planLimit(for: session, action: $0) }
         actions.switchAccount = {
