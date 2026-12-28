@@ -340,11 +340,6 @@ struct ComposerDetachedNotice: View {
 
 struct HarnessIntelligencePicker: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
-    private enum PickerView {
-        case effort
-        case models
-    }
-
     let modelSelector: ProviderCapabilitySelector?
     let reasoningSelector: ProviderCapabilitySelector?
     let isAttached: Bool
@@ -353,13 +348,13 @@ struct HarnessIntelligencePicker: View {
     var speedSelector: ProviderCapabilitySelector? = nil
     var opensModelList = false
 
-    @State private var pickerView: PickerView?
+    @State private var pickerView: IntelligencePickerPage?
     @State private var pendingEffort: String?
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var showsModels: Bool {
-        (pickerView ?? (opensModelList ? .models : .effort)) == .models || reasoningSelector == nil
+        IntelligencePickerPage.shown(pickerView, opensModelList: opensModelList, hasEffort: reasoningSelector != nil) == .models
     }
 
     var body: some View {
@@ -647,11 +642,9 @@ struct HarnessIntelligencePicker: View {
     }
 
     private func stepEffort(_ selector: ProviderCapabilitySelector, by offset: Int) {
-        let levels = IntelligenceEffortSlider.levels(of: selector)
-        guard !levels.isEmpty else { return }
-        let current = levels.firstIndex { $0.value == (pendingEffort ?? selector.currentValue) }
-        let next = current.map { min(max($0 + offset, 0), levels.count - 1) } ?? (offset > 0 ? 0 : levels.count - 1)
-        pickEffort(levels[next].value, in: selector)
+        let shown = pendingEffort ?? selector.currentValue
+        guard let next = ReasoningLevels(selector).value(steppingFrom: shown, by: offset) else { return }
+        pickEffort(next, in: selector)
     }
 
     private func selectedName(for selector: ProviderCapabilitySelector) -> String {
@@ -669,16 +662,8 @@ struct IntelligenceEffortSlider: View {
     @State private var dragIndex: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static func levels(of selector: ProviderCapabilitySelector) -> [ProviderCapabilityChoice] {
-        ConversationSessionStatusProjection.orderedReasoningChoices(selector.choices).filter { !isDefault($0) }
-    }
-
-    static func isDefault(_ choice: ProviderCapabilityChoice) -> Bool {
-        choice.value.lowercased() == "default"
-    }
-
-    private var levels: [ProviderCapabilityChoice] { Self.levels(of: selector) }
-    private var defaultChoice: ProviderCapabilityChoice? { selector.choices.first(where: Self.isDefault) }
+    private var levels: [ProviderCapabilityChoice] { ReasoningLevels(selector).choices }
+    private var defaultChoice: ProviderCapabilityChoice? { ReasoningLevels(selector).defaultChoice }
     private var selectedIndex: Int? { levels.firstIndex { $0.value == shownValue } }
     private var shownIndex: Int? { dragIndex ?? selectedIndex }
 
@@ -728,8 +713,7 @@ struct IntelligenceEffortSlider: View {
     }
 
     private var isMaximum: Bool {
-        guard let index = shownIndex else { return false }
-        return levels.count > 2 && index == levels.count - 1
+        ReasoningLevels(selector).isHighest(shownIndex)
     }
 
     private let defaultWidth: CGFloat = 58
@@ -810,11 +794,11 @@ struct IntelligenceEffortSlider: View {
                 DragGesture(minimumDistance: 3)
                     .onChanged { value in
                         guard isEnabled, count > 0 else { return }
-                        dragIndex = nearest(value.location.x, inset: inset, step: step, count: count)
+                        dragIndex = ReasoningLevels.nearest(value.location.x, inset: inset, step: step, count: count)
                     }
                     .onEnded { value in
                         guard isEnabled, count > 0 else { return }
-                        let index = nearest(value.location.x, inset: inset, step: step, count: count)
+                        let index = ReasoningLevels.nearest(value.location.x, inset: inset, step: step, count: count)
                         dragIndex = nil
                         onPick(levels[index].value)
                     }
@@ -822,11 +806,6 @@ struct IntelligenceEffortSlider: View {
             .parityPointer()
         }
         .frame(height: 22)
-    }
-
-    private func nearest(_ x: CGFloat, inset: CGFloat, step: CGFloat, count: Int) -> Int {
-        guard count > 1, step > 0 else { return 0 }
-        return min(max(Int(((x - inset) / step).rounded()), 0), count - 1)
     }
 }
 

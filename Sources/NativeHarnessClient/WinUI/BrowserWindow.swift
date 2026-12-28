@@ -144,8 +144,8 @@ final class BrowserElsewherePane {
     let view = Grid()
 
     init(show: @escaping @MainActor () -> Void, dock: @escaping @MainActor () -> Void) {
-        let words = ConversationStyle.text(L10n.string("This browser is open in a separate window."),
-                                           size: ConversationStyle.calloutSize, tone: .secondary)
+        let words = ConversationStyle.prose(L10n.string("This browser is open in a separate window."),
+                                            size: ConversationStyle.calloutSize, tone: .secondary)
         words.textAlignment = .center
         let buttons = ConversationStyle.row([
             ConversationStyle.grayButton(L10n.string("Show Window"), action: show),

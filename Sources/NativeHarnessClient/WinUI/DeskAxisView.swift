@@ -89,7 +89,8 @@ final class DeskAxisView {
             line.background = WindowsTheme.separator.brush
             line.isHitTestVisible = false
             hours.children.append(line)
-            let words = ComposerParts.label(hour < range.upperBound ? String(format: "%02d:00", hour) : "", size: 11, weight: 400)
+            let words = ConversationStyle.steady(ComposerParts.label(
+                hour < range.upperBound ? String(format: "%02d:00", hour) : "", size: 11, weight: 400))
             words.horizontalAlignment = .left
             words.verticalAlignment = .top
             try? AutomationProperties.setAccessibilityView(words, .raw)

@@ -120,7 +120,10 @@ final class RemoteScheduleChoices: ScheduleRunRows {
         follow()
     }
 
-    func close() { isClosed = true }
+    func close() {
+        isClosed = true
+        chips.leaveTask()
+    }
 
     private func follow() {
         generation += 1
@@ -149,7 +152,8 @@ final class RemoteScheduleChoices: ScheduleRunRows {
     }
 
     private func draw() {
-        guard !chips.holdsForMenu() else { return }
+        let slots = RemoteTaskSettingsProjection.options(options.shownSettings, task: nil)
+        guard !chips.holdsForMenu(slots) else { return }
         let isCurrent = options.isCurrent(picks.target)
         let accounts = (options.response?.accounts ?? []).filter { $0.available != false }.map { (value: $0.id, title: $0.name) }
         let chosen = picks.accountID ?? options.response?.accountId
@@ -164,7 +168,6 @@ final class RemoteScheduleChoices: ScheduleRunRows {
                 self?.chooseAccount($0)
             }
         }
-        let slots = RemoteTaskSettingsProjection.options(options.shownSettings, task: nil)
         let controls = (chips.trailing(slots) + chips.leading(slots)).compactMap { $0 as? FrameworkElement }
         for control in controls { (control as? WinUI.Control)?.isEnabled = isCurrent }
         rows[1].visibility = options.shownSettings.isEmpty ? .collapsed : .visible
@@ -177,7 +180,7 @@ final class RemoteScheduleChoices: ScheduleRunRows {
                 self?.draw()
             }
         }
-        problem.text = options.problem ?? ""
+        WholeWords.show(options.problem ?? "", in: problem)
         problem.visibility = options.problem == nil ? .collapsed : .visible
     }
 

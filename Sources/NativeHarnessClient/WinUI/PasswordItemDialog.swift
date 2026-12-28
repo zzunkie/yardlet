@@ -428,15 +428,16 @@ final class PasswordItemDialog {
             let isFilled = use.outcome == .filled
             let when = PasswordParts.small(use.at.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
             when.width = 120
-            let place = PasswordParts.small([use.taskTitle ?? "—", VaultSite.host(of: use.origin)].joined(separator: " · "))
-            place.foreground = WindowsTheme.text.brush
+            ConversationStyle.steadyDigits(when)
+            let place = MiddleLabel([use.taskTitle ?? "—", VaultSite.host(of: use.origin)].joined(separator: " · "),
+                                    size: SettingsStyle.detailFontSize, color: WindowsTheme.text, weight: 400).view
             let outcome = PasswordParts.small(L10n.string(isFilled ? "Filled" : "Refused"))
             outcome.fontWeight = UWP.FontWeight(weight: 500)
             if !isFilled { outcome.foreground = ComposerParts.orange.brush }
             let row = Grid()
             row.columnSpacing = 10
             SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-            for (column, words) in [when, place, outcome].enumerated() {
+            for (column, words) in ([when, place, outcome] as [FrameworkElement]).enumerated() {
                 try? Grid.setColumn(words, Int32(column))
                 row.children.append(words)
             }

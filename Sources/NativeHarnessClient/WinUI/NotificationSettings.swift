@@ -61,7 +61,7 @@ final class NotificationSettings {
                 self.follow()
             }
         }
-        words.text = authorization.displayName
+        WholeWords.show(authorization.displayName, in: words)
         open.visibility = authorization == .denied || authorization == .unknown ? .visible : .collapsed
     }
 }

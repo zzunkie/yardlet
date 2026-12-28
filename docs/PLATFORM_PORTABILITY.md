@@ -306,16 +306,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   When what has the focus is hidden, WinUI passes the focus on, often to the line that resizes the sidebar; the window
   gives it to the message box instead, trying again for a few seconds while that isn't shown yet.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
-  the question before and after, and in the open model
-  menu 1 to 9 choose a model (`WinUI/QuestionKeys.swift`). Below the conversation is the task's
-  composer as the Mac's (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
+  the question before and after, and in the open model picker Left and Right step the reasoning effort, and 1 to 9
+  choose a model in its list (`WinUI/QuestionKeys.swift`). Below the conversation is the task's composer as the Mac's
+  (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
   (the mode or Codex's Plan indicator, the permissions, Codex's skills and the model menu, from `ComposerSessionOptionsProjection`,
-  `WinUI/ComposerOptionChips.swift`; the model in Windows' own menu, the mode and the permissions with each choice's
-  explanation under it as the Mac shows them, `WinUI/ComposerChoicesFlyout.swift`; while a menu's choices are read, a
+  `WinUI/ComposerOptionChips.swift`; the model, its reasoning effort and speed in the Mac's
+  picker, which stays open after a choice and takes what the task then offers, `WinUI/ComposerModelPicker.swift`; the
+  mode and the permissions with each choice's explanation under it as the Mac shows them, `WinUI/ComposerChoicesFlyout.swift`; while a menu's choices are read, a
   spinner stands where it opens, then the menu, or Models unavailable with Retry, and nothing opens once it is closed,
   `WinUI/ComposerWaitFlyout.swift`), the context ring where the harness reports its window,
-  and Send, which Stop replaces while the turn runs and which stops it through the harness's own cancel
+  and Send, whose tooltip names the key that sends; Stop replaces it while the turn runs
+  and stops the turn through the harness's own cancel
   (`AppModel.interrupt`). When the card is too narrow for one row, the controls on the right move to a second row, in
   New task's composer as in a task's. The card casts the Mac's two shadows (`WinUI/CardShadow.swift`), deeper while its text has the focus,
   when it also has the Mac's accent border and halo; its text grows to 8 lines, 10 in New task's. While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
@@ -470,7 +472,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   offers the default browser too, `WinUI/ConversationLinks.swift`; a file opens in the Files panel, a task's link its
   task, a mail link the mail app, and any other address, such as a script, stays plain words,
   `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors
-  (`TranscriptCodeSyntax`), tables as cards, whose columns share the conversation's width as the Mac's do
+  (`TranscriptCodeSyntax`; View full code shows a long one whole in a dialog, and Find opens it in its place),
+  tables as cards, whose columns share the conversation's width as the Mac's do
   (`TranscriptTableWidths`) and scroll sideways when there are too many, and rules; code is in Cascadia Mono, or Consolas where it is missing.
   The app brings the font's file (`Resources/Fonts`), because the installed one comes with Windows Terminal: an update of
   Terminal moves it away, and XAML ends the app when a font it draws with is gone. A message's
@@ -513,7 +516,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   when it fits (`SessionRailPlacement`); where it doesn't, it opens over the conversation, and Escape or a click
   outside closes it. The header's button, Ctrl+Alt+I and the command palette show and hide it. A card's menu moves,
   hides and shows cards, and Alt+click folds or opens them all. The Changes card has the pull request's details from
-  `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent opens its conversation beside the task and
+  `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). A click on an output opens it in Files, as a
+  file link of the conversation does, also in a paired computer's task; Open in its app in its menu starts the program.
+  An agent opens its conversation beside the task and
   a background command its output (see below). While the rail is off screen, or a card of running work is hidden,
   a bar above the message box says how many run and unfolds into their list (`WinUI/BackgroundTasksTray.swift`).
   A card is dragged by its header onto the card it should stand above. While an agent uses a tab of the
@@ -626,11 +631,23 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   message it stands in, and Esc closes the bar. Matches are marked in the text with WinUI's `TextHighlighter`
   (`WinUI/FindableTexts.swift`).
 - **Korean words stay whole.** WinUI ends a line between any two Hangul syllables and has no setting for it, where the
-  Mac breaks between words. Answers, messages, cards, settings and dialogs therefore show their Korean words with
-  U+2060 (word joiner) between the syllables (`WinUI/WholeWords.swift`); a word longer than the line still breaks. The
-  marks are in the shown text only: what is copied, found, selected across paragraphs or attached is the text as it was
-  written, the block's accessible name too, and a double click chooses the whole word. While a screen reader is on,
-  nothing is marked. A label that can be selected in the settings, such as a path or a command, shows its text as it is.
+  Mac breaks between words. Answers, messages, cards, settings, dialogs, mail, calendar, schedules, personal agents, the
+  rail, banners and every other label that may take more than one line therefore show their Korean words with U+2060
+  (word joiner) between the syllables (`WinUI/WholeWords.swift`); a word longer than the line still breaks. The marks are
+  in the shown text only: what is copied, found, selected across paragraphs or attached is the text as it was written,
+  the block's accessible name too, and a double click chooses the whole word. A mouse drag that starts in the empty
+  space beside the messages selects from the nearest text on (`WinUI/ConversationTextSelection.swift`). While a screen
+  reader is on, nothing is marked. Paths, commands, code and labels of one line show their text as it is. A label whose
+  words change later gets them through `WholeWords.show`, never through `text`; a dialog's title and plain content
+  through `ContentDialog.keepWordsWhole`, which `place(over:)` calls.
+- **Long names keep their end.** WinUI cuts a label only at its end, where the Mac cuts paths, addresses and names in the
+  middle. Such a label of one line (`WinUI/MiddleLabel.swift`) shows its text whole while it fits. When it doesn't, two
+  pieces stand in its place: the first is cut at its end and the second shows the file or folder name, or the last
+  letters, in at most about two thirds of the room. It measures that room itself, so a page sets no width for the end. The
+  whole text stays the accessible name and, where nothing else on the row says it, the tooltip of a cut label. The live
+  work line, whose light runs over one text, paths of two lines and menu items are still cut at the end.
+- **Counting digits.** Times, counts and percentages that change or stand below each other ask for the font's tabular
+  digits (`ConversationStyle.steadyDigits`), as the Mac's do.
 - **Suggested tasks.** Tasks an agent suggests stand in the turn as the Mac's card (`WinUI/TaskSuggestionCard.swift`):
   a click on one shows its prompt, Start starts it, Do it here sends it to this task, and Options
   (`WinUI/TaskSuggestionOptionsFlyout.swift`) chooses the harness, account, place, model and permissions first. What
@@ -652,8 +669,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   limits, and each row's menu. **Add account** and the accounts found on the PC (`WinUI/AddAccountDialog.swift`) work as
   the Mac's do, over the same `AccountAddition` and `AccountHomeSharing`. **Choose account…** in a task's title and row
   menus opens the same rows for that task (`WinUI/TaskAccountDialog.swift`, the switch mode; a paired computer's task
-  reads that computer's accounts), and a change that waits shows above the composer with Cancel
-  (`WinUI/AccountMoveLine.swift`). Signing out asks first and runs the harness's sign-out command
+  reads that computer's accounts), and a change that waits shows above the composer and in that dialog with Cancel
+  (`WinUI/AccountMoveLine.swift`). Up and Down move between the accounts that can be chosen there, Enter chooses, and a
+  row that can't be chosen says why under the pointer. Signing out asks first and runs the harness's sign-out command
   (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does. How a Claude folder is linked and
   deleted on Windows is in PROVIDER_CONNECTIONS.md ("Links and deletion on Windows").
 - **Harnesses.** Settings › Harnesses (`WinUI/HarnessSettings.swift`) lists the harnesses the Mac's page would
@@ -666,7 +684,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **A task's harness settings.** **Harness settings…** in a task's title menu, where the Mac has it in ⌘K, opens the
   Mac's sheet as a dialog (`WinUI/TaskHarnessSettingsDialog.swift`) over the same `HarnessSettingsSheetProjection`: the
   harness's controls, and its skills and plugins with their switches (PROVIDER_CONNECTIONS.md, "Skill and plugin
-  switches"). Sending `/plugin` in a Claude Code task and an error card's Harness settings button open it too. A
+  switches"). Left and Right switch its sections. Sending `/plugin` in a Claude Code task and an error card's Harness settings button open it too. A
   permission mode that asks first asks inside the dialog, as Windows shows one dialog at a time. A paired computer's
   task does not have it.
 - **Token usage.** Settings › Usage (`WinUI/TokenUsageSettings.swift`) is the Mac's page (docs/TOKEN_USAGE.md), its

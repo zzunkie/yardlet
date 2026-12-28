@@ -29,7 +29,7 @@ final class MailThreadRow {
     private let dot = Border()
     private let sender = ComposerParts.label("", color: WindowsTheme.text)
     private let clip = ComposerParts.glyph(MailParts.Glyph.attachment, size: 10)
-    private let time = ComposerParts.label("", size: 11, weight: 400)
+    private let time = ConversationStyle.steady(ComposerParts.label("", size: 11, weight: 400))
     private let draft = ComposerParts.label(L10n.string("Draft"), size: 12, color: ComposerParts.orange, weight: 600)
     private let subject = ComposerParts.label("", size: 12.5, color: WindowsTheme.text)
     private let snippet = ComposerParts.label("", size: 12, weight: 400)

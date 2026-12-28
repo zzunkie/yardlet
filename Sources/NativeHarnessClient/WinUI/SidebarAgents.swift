@@ -41,7 +41,7 @@ final class SidebarAgents {
     private let caret = SidebarStyle.glyph("\u{E76C}", size: 8, color: WindowsTheme.secondaryText)
     private let unread = SidebarAgentRow.dot()
     private let account = Button()
-    private let accountTitle = SidebarStyle.label("", size: 11)
+    private let accountTitle = MiddleLabel(size: 11, weight: 400, offersWhole: false)
     private let refresh: Button
     private let ring = ConnectorSetupParts.ring(12)
     private let list = SidebarList()
@@ -103,9 +103,9 @@ final class SidebarAgents {
         SidebarStyle.least(20, of: account)
         account.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         account.verticalAlignment = .center
-        accountTitle.maxWidth = 100
+        accountTitle.view.maxWidth = 100 * TextScale.shared.value.ratio(11)
         account.content = ConversationStyle.row([
-            accountTitle, ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 7)
+            accountTitle.view, ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 7)
         ], spacing: 3)
         try? ToolTipService.setToolTip(account, L10n.string("ChatGPT account"))
         try? Grid.setColumn(account, 1)
@@ -199,7 +199,7 @@ final class SidebarAgents {
 
     private func drawAccount(_ next: Drawing) {
         let title = next.accounts.first { $0.id == next.accountID }?.title ?? "ChatGPT"
-        accountTitle.text = title
+        accountTitle.show(title)
         try? AutomationProperties.setName(account, L10n.string("ChatGPT account") + ", " + title)
         let menu = MenuFlyout()
         for choice in next.accounts {
@@ -238,7 +238,7 @@ final class SidebarAgents {
         let words = next.isExpanded ? next.note : nil
         ConnectorSetupParts.show(note, when: words != nil)
         guard let words else { return }
-        note.children.append(ConversationStyle.text(words, size: 12, tone: .secondary, selectable: false))
+        note.children.append(ConversationStyle.prose(words, size: 12, tone: .secondary, selectable: false))
         guard let failure = next.failure else { return }
         note.children.append(AgentParts.remedy(for: failure, accounts: { [weak self] in self?.doors.accounts() },
                                                retry: { [weak self] in self?.agents.reconnect() }))

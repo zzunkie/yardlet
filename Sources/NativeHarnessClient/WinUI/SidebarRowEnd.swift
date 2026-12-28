@@ -218,7 +218,7 @@ final class SidebarRowEnd {
             row.spacing = 2
             row.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             row.children.append(ComposerParts.glyph("\u{E950}", size: 10))
-            row.children.append(ComposerParts.label("\(percent)%", size: 12, weight: 400))
+            row.children.append(ConversationStyle.steady(ComposerParts.label("\(percent)%", size: 12, weight: 400)))
             return row
         case let .status(status): return place(SidebarStatusMark.view(status))
         }

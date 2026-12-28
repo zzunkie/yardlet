@@ -167,6 +167,7 @@ final class RemoteComposer {
         sending.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         chips.redraw = { [weak self] in self?.redrawControls() }
         chips.host = { [weak self] in self?.card.view }
+        chips.relabeled = { [weak self] in self?.card.fitFooter() }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] hasChoices in
             guard let self, let taskID = self.taskID else { return }
@@ -321,7 +322,7 @@ final class RemoteComposer {
     }
 
     private func redrawControls() {
-        guard !chips.holdsForMenu() else { return }
+        guard !chips.holdsForMenu(shown?.isConnected == true ? shown?.options : nil) else { return }
         let held = card.heldControl
         showPrompt()
         card.leading.children.clear()
@@ -373,6 +374,8 @@ final class RemoteComposer {
             chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.send.keys))
+            try? AutomationProperties.setHelpText(followUpButton.button, shown.policy.returnHint(preferred: shown.preferred,
+                                                                                                keys: shown.send.keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
@@ -380,6 +383,7 @@ final class RemoteComposer {
         stopButton.visibility = shown.isRunning ? .visible : .collapsed
         stopButton.isEnabled = shown.isConnected
         sendButton.visibility = shown.isRunning ? .collapsed : .visible
+        ComposerParts.name(sendButton, L10n.string("Send"), sending: shown.send.keys)
         card.trailing.children.append(stopButton)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: options?.model == nil ? nil : chips.modelLabel)

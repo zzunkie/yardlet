@@ -6,6 +6,7 @@ struct RailActions {
     var isOnHost = false
     var openURL: @MainActor (URL) -> Void = { _ in }
     var openFile: @MainActor (URL) -> Void = { _ in }
+    var openInItsApp: @MainActor (URL) -> Void = { _ in }
     var reveal: (@MainActor (URL) -> Void)?
     var openChanges: (@MainActor () -> Void)?
     var openBrowserTab: (@MainActor (UUID) -> Void)?

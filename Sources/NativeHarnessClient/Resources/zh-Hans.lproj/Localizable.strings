@@ -59,6 +59,8 @@
 "Use the left and right arrow keys to switch task surfaces." = "使用左、右方向键切换任务界面。";
 "Expanded" = "已展开";
 "Collapsed" = "已折叠";
+"Sorted ascending" = "已按升序排序";
+"Sorted descending" = "已按降序排序";
 "Quit and stop active work" = "退出并停止活动工作";
 "Quitting will stop these local tasks:\n%@" = "退出将停止以下本地任务：\n%@";
 "Quitting ends what these tasks still run in the background:\n%@" = "退出将结束以下任务仍在后台运行的内容：\n%@";

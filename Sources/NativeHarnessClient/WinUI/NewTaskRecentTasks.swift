@@ -110,7 +110,8 @@ final class NewTaskRecentTasks {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(ComposerParts.label(session.title, size: 13, color: WindowsTheme.text))
-        words.children.append(ComposerParts.label("\(place) · \(session.harness.displayName)", size: 12, weight: 400))
+        words.children.append(MiddleLabel("\(place) · \(session.harness.displayName)", size: 12, weight: 400,
+                                          ending: .from(" · ")).view)
         try? Grid.setColumn(words, 1)
         row.children.append(words)
         let state = ComposerParts.label(session.status.displayName, size: 12,
@@ -123,6 +124,7 @@ final class NewTaskRecentTasks {
         row.children.append(chevron)
         button.content = row
         try? AutomationProperties.setName(button, session.title)
+        HomeRows.tell([place, session.harness.displayName, session.status.displayName], of: button)
         button.click.addHandler { _, _ in open() }
         return button
     }

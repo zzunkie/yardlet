@@ -51,6 +51,7 @@ final class BrowserPanel {
     private let pick = BrowserPanelParts.tool("\u{E8B0}", L10n.string("Select an element"))
     private let pickFill = Border()
     private let zoom = Button()
+    private let zoomText = ConversationStyle.steady(ComposerParts.label("", size: 11, color: WindowsTheme.text, weight: 400))
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
     private let barScroller = ScrollViewer()
@@ -62,7 +63,7 @@ final class BrowserPanel {
     private let hold = BrowserAgentHold()
     private let pointer = BrowserAgentPointer()
     private let bubble = Border()
-    private let bubbleText = ComposerParts.label("", size: 11.5)
+    private let bubbleText = MiddleLabel(size: 11.5, offersWhole: false)
     private let dialogCard = BrowserDialogCard()
     private let signInCard = BrowserSignInCard()
     private let downloads = BrowserDownloadList()
@@ -777,7 +778,8 @@ extension BrowserPanel {
         page.children.append(stage)
         cover.visibility = .collapsed
         page.children.append(cover)
-        bubble.child = bubbleText
+        bubble.child = bubbleText.view
+        bubbleText.hideFromScreenReaders()
         bubble.padding = Thickness(left: 7, top: 3, right: 7, bottom: 3)
         bubble.maxWidth = 480
         bubble.horizontalAlignment = .left
@@ -840,7 +842,7 @@ extension BrowserPanel {
         zoom.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
         zoom.horizontalAlignment = .right
         zoom.verticalAlignment = .center
-        zoom.fontSize = 11
+        zoom.content = zoomText
         zoom.visibility = .collapsed
         box.children.append(zoom)
         try? Grid.setColumn(box, 1)
@@ -1096,7 +1098,7 @@ extension BrowserPanel {
         drawCover()
         let status = drawnCover == nil ? statusText : nil
         bubble.visibility = status == nil ? .collapsed : .visible
-        if let status { bubbleText.text = status }
+        if let status { bubbleText.show(status) }
         drawDialog()
         drawSignIn()
         if pageHere?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
@@ -1109,6 +1111,7 @@ extension BrowserPanel {
     private func drawPick() {
         BrowserPanelParts.enable(pick, tab != nil && tab?.openFailure == nil)
         pickFill.background = picker == nil ? nil : WindowsTheme.selectedFill.brush
+        try? AutomationProperties.setItemStatus(pick, picker == nil ? "" : L10n.string("Selected"))
         try? ToolTipService.setToolTip(pick, L10n.string(picker == nil ? "Select an element to attach to your message"
             : "Stop selecting (Esc)"))
     }
@@ -1225,7 +1228,7 @@ extension BrowserPanel {
         let percent = tab?.zoomPercent ?? 100, isShown = percent != 100 && !isBlankPage
         zoom.visibility = isShown ? .visible : .collapsed
         address.leaveRoom(isShown ? 56 : 10)
-        zoom.content = "\(percent)%"
+        zoomText.text = "\(percent)%"
         try? AutomationProperties.setName(zoom, L10n.string("Reset zoom") + ", \(percent)%")
         try? ToolTipService.setToolTip(zoom, WindowsShortcut.browserReset.named(L10n.string("Reset zoom")))
     }
@@ -1323,7 +1326,7 @@ extension BrowserPanel {
         var box: CheckBox?
         if question.offersAlwaysAllow {
             let check = CheckBox()
-            check.content = ConversationStyle.text(text.alwaysAllow, size: ConversationStyle.calloutSize)
+            check.content = ConversationStyle.prose(text.alwaysAllow, size: ConversationStyle.calloutSize, selectable: false)
             check.isChecked = alwaysAllowsApp
             check.click.addHandler { [weak self] sender, _ in self?.alwaysAllowsApp = (sender as? CheckBox)?.isChecked == true }
             box = check

@@ -97,7 +97,10 @@ final class ScheduleRunChoices: ScheduleRunRows {
         readDefaults()
     }
 
-    func close() { isClosed = true }
+    func close() {
+        isClosed = true
+        chips.leaveTask()
+    }
 
     static func profiles(_ named: [(id: UUID, name: String)]) -> [Option] {
         [Option(value: shared, title: L10n.string("Shared"))]
@@ -145,11 +148,12 @@ final class ScheduleRunChoices: ScheduleRunRows {
                 self.follow()
             }
         }
+        chips.showInPicker(next.options)
         if next != shown { draw() }
     }
 
     private func draw() {
-        guard !chips.holdsForMenu() else { return }
+        guard !chips.holdsForMenu(optionsNow()) else { return }
         let next = toShow()
         shown = next
         rows[0].visibility = next.accounts.isEmpty ? .collapsed : .visible

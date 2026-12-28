@@ -301,7 +301,8 @@ final class ProviderNoticeLines {
         row.columnSpacing = 6
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         let mark = ConversationStyle.icon(glyph, size: 12)
-        let words = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary, wraps: lines > 1)
+        let words = lines > 1 ? ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
+            : ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary, wraps: false)
         words.maxLines = lines
         words.textTrimming = .characterEllipsis
         if let brush {

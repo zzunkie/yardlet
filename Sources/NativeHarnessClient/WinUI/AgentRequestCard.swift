@@ -143,11 +143,11 @@ final class AgentRequestCard {
     private func drawHeader() {
         let words = words
         try? AutomationProperties.setName(place.view, words.state)
-        let state = ConversationStyle.text(words.state, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
+        let state = ConversationStyle.prose(words.state, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
         let head = StackPanel()
         head.spacing = 2
         head.children.append(line(state, glyph: Self.glyph(words.mark), color: WindowsTheme.secondaryText))
-        head.children.append(ConversationStyle.text(words.title, size: ConversationStyle.calloutSize, semibold: true))
+        head.children.append(ConversationStyle.prose(words.title, size: ConversationStyle.calloutSize, semibold: true))
         add(head)
     }
 
@@ -165,7 +165,7 @@ final class AgentRequestCard {
     private func drawApproval(_ approval: DotsApproval, _ next: Reading) {
         let isWaiting = words.isWaiting
         if approval.family == .tool, !approval.message.isEmpty {
-            add(ConversationStyle.text(approval.message, size: ConversationStyle.calloutSize))
+            add(ConversationStyle.prose(approval.message, size: ConversationStyle.calloutSize))
         }
         if let subtitle = approval.presentation.subtitle, !subtitle.isEmpty { add(note(subtitle)) }
         if let origin = approval.origin { add(detail(L10n.string("Site"), origin)) }
@@ -201,7 +201,7 @@ final class AgentRequestCard {
 
     private func drawElsewhere(_ request: DotsUnsupportedRequest) {
         if let detail = request.detail, !detail.isEmpty {
-            add(ConversationStyle.text(detail, size: ConversationStyle.calloutSize))
+            add(ConversationStyle.prose(detail, size: ConversationStyle.calloutSize))
         }
         if request.reason == .link, let link = PersonalAgentHandoff.url(request.link) {
             add(note(L10n.string("This request continues on a web page. Open it in your browser, finish there, then come back.")))
@@ -227,8 +227,8 @@ final class AgentRequestCard {
 
     private func drawFooter(_ next: Reading) {
         if let deadline = item.deadline, next.phase == .answerable {
-            let words = ConversationStyle.text(PersonalAgentRequestWords.timeLeft(until: deadline, now: Date()),
-                                               size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
+            let words = ConversationStyle.prose(PersonalAgentRequestWords.timeLeft(until: deadline, now: Date()),
+                                                size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
             timeLeft = words
             add(line(words, glyph: ConversationStyle.Glyph.clock, color: WindowsTheme.secondaryText))
             countDown(to: deadline)
@@ -238,8 +238,8 @@ final class AgentRequestCard {
         switch next.phase {
         case .answerable, .sending:
             if let attempt = next.attempt {
-                let problem = ConversationStyle.text(PersonalAgentRequestWords.problem(attempt),
-                                                     size: ConversationStyle.captionSize)
+                let problem = ConversationStyle.prose(PersonalAgentRequestWords.problem(attempt),
+                                                      size: ConversationStyle.captionSize)
                 problem.foreground = ConversationStyle.red.solid.brush
                 add(problem)
             }
@@ -283,7 +283,7 @@ final class AgentRequestCard {
 
     private func showTimeLeft() {
         guard !isClosed, let timeLeft, let deadline = item.deadline else { return }
-        timeLeft.text = PersonalAgentRequestWords.timeLeft(until: deadline, now: Date())
+        WholeWords.show(PersonalAgentRequestWords.timeLeft(until: deadline, now: Date()), in: timeLeft)
         countDown(to: deadline)
     }
 
@@ -293,8 +293,8 @@ final class AgentRequestCard {
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
-                guard !Task.isCancelled, let self else { return }
-                self.timeLeft?.text = PersonalAgentRequestWords.timeLeft(until: deadline, now: Date())
+                guard !Task.isCancelled, let timeLeft = self?.timeLeft else { return }
+                WholeWords.show(PersonalAgentRequestWords.timeLeft(until: deadline, now: Date()), in: timeLeft)
             }
         }
     }
@@ -319,12 +319,12 @@ final class AgentRequestCard {
     }
 
     private func note(_ text: String) -> TextBlock {
-        ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+        ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
     }
 
     private func caution(_ text: String, glyph: String, color: ThemeColor = WindowsTheme.secondaryText,
                          semibold: Bool = false) -> Grid {
-        let words = ConversationStyle.text(text, size: ConversationStyle.captionSize, semibold: semibold)
+        let words = ConversationStyle.prose(text, size: ConversationStyle.captionSize, semibold: semibold)
         words.foreground = color.brush
         return line(words, glyph: glyph, color: color)
     }
@@ -345,7 +345,7 @@ final class AgentRequestCard {
     private func detail(_ name: String, _ value: String) -> StackPanel {
         let row = StackPanel()
         row.spacing = 2
-        row.children.append(ConversationStyle.text(name, size: 11, tone: .tertiary, semibold: true, selectable: false))
+        row.children.append(ConversationStyle.prose(name, size: 11, tone: .tertiary, semibold: true, selectable: false))
         let text = ConversationStyle.text(value, size: ConversationStyle.smallCodeSize)
         text.fontFamily = ConversationStyle.codeFont()
         text.maxLines = 6
@@ -371,7 +371,7 @@ final class AgentRequestCard {
         for change in changes {
             let row = StackPanel()
             row.spacing = 2
-            row.children.append(ConversationStyle.text(change.name, size: 11, tone: .tertiary, semibold: true, selectable: false))
+            row.children.append(ConversationStyle.prose(change.name, size: 11, tone: .tertiary, semibold: true, selectable: false))
             row.children.append(values(of: change))
             rows.children.append(row)
         }
@@ -409,7 +409,7 @@ final class AgentRequestCard {
         ConnectorSetupParts.show(scroller, when: showsParameters)
         let title = L10n.string("Full parameters")
         let toggle = ConversationStyle.disclosure(
-            ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary, selectable: false),
+            ConversationStyle.prose(title, size: ConversationStyle.captionSize, tone: .secondary, selectable: false),
             name: title, isOpen: showsParameters) { [weak self] isOpen in
                 self?.showsParameters = isOpen
                 ConnectorSetupParts.show(scroller, when: isOpen)

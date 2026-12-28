@@ -19,7 +19,7 @@ enum ConversationNotices {
         let failed = compaction.phase == .failed
         let tone: ConversationStyle.Tone = failed ? .primary : .secondary
         func words(_ text: String, centered: Bool = false) -> TextBlock {
-            let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: tone)
+            let block = ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: tone)
             if centered { block.textAlignment = .center }
             return block
         }
@@ -31,7 +31,7 @@ enum ConversationNotices {
                                           size: 12, brush: failed ? ConversationStyle.orange.solid.brush
                                               : WindowsTheme.secondaryText.brush)
         }
-        let title = words(ProviderNoticeText.compaction(compaction))
+        let title = ConversationStyle.steady(words(ProviderNoticeText.compaction(compaction)))
         title.verticalAlignment = .center
         let middle = ConversationStyle.row([mark, title], spacing: 6)
         middle.verticalAlignment = .center
@@ -57,7 +57,7 @@ enum ConversationNotices {
         stack.children.append(line)
         if failed, let message = compaction.message, !message.isEmpty { stack.children.append(words(message, centered: true)) }
         if let note = ProviderNoticeText.idleCompactionNote(compaction) { stack.children.append(words(note, centered: true)) }
-        try? AutomationProperties.setName(stack, title.text)
+        try? AutomationProperties.setName(stack, ProviderNoticeText.compaction(compaction))
         return stack
     }
 
@@ -176,7 +176,8 @@ enum ConversationNotices {
     }
 
     private static func actionWords(_ title: String, wraps: Bool = false) -> TextBlock {
-        let words = ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false, wraps: wraps)
+        let words = wraps ? ConversationStyle.prose(title, size: ConversationStyle.calloutSize, selectable: false)
+            : ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false, wraps: false)
         words.fontWeight = UWP.FontWeight(weight: 500)
         words.verticalAlignment = .center
         return words

@@ -316,8 +316,7 @@ final class SettingsNavigation {
         words.margin = Thickness(left: 0, top: 8, right: 0, bottom: 8)
         words.verticalAlignment = .center
         let title = SidebarStyle.label(item.title, size: SettingsStyle.controlFontSize, color: WindowsTheme.text)
-        title.textWrapping = .wrap
-        title.maxLines = 2
+        WholeWords.wrap(title, lines: 2)
         words.children.append(title)
         if item.kind != .section {
             words.children.append(SidebarStyle.label(item.section.title, size: SettingsStyle.detailFontSize))

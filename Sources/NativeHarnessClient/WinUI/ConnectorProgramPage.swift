@@ -58,11 +58,8 @@ final class ConnectorProgramPage: ConnectorServicePage {
     }
 
     static func subtitle(_ draft: ConnectorProgramDraft) -> FrameworkElement {
-        let origin = SettingsGroup.text(L10n.format("From %@", draft.origin))
+        let origin = MiddleLabel(L10n.format("From %@", draft.origin), size: 12, weight: 400).view
         origin.maxWidth = 400
-        origin.textWrapping = .noWrap
-        origin.textTrimming = .characterEllipsis
-        try? ToolTipService.setToolTip(origin, draft.origin)
         guard let repository = draft.repository else { return origin }
         return ConnectorSetupParts.line(spacing: 8, [origin, ConnectorSetupParts.link(L10n.string("Source"), url: repository)])
     }

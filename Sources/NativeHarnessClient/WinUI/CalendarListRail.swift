@@ -119,9 +119,8 @@ final class CalendarListRail {
             words.margin = Thickness(left: SidebarStyle.gutterWidth, top: 3, right: 8, bottom: 3)
             return words
         case let .group(title):
-            let words = heading(title)
+            let words = MiddleLabel(title, size: SidebarStyle.labelFontSize, weight: 400, level: .level4).view
             words.margin = Thickness(left: 9, top: 4, right: 8, bottom: 4)
-            try? ToolTipService.setToolTip(words, title)
             return words
         case let .note(words):
             let note = SidebarStyle.label(words)
@@ -159,8 +158,7 @@ final class CalendarListRail {
             }
         case let .failure(message):
             let words = SidebarStyle.label(message)
-            words.textWrapping = .wrap
-            words.maxLines = 0
+            WholeWords.wrap(words)
             guard let open = doors.openConnectors else {
                 words.margin = Thickness(left: SidebarStyle.gutterWidth, top: 4, right: 8, bottom: 4)
                 return words
@@ -173,8 +171,7 @@ final class CalendarListRail {
         case .noAccounts:
             let words = SidebarStyle.label(L10n.string(
                 "Connect Google Calendar or Outlook Calendar in Settings › Connectors to see your calendars here."))
-            words.textWrapping = .wrap
-            words.maxLines = 0
+            WholeWords.wrap(words)
             var parts: [UIElement] = [words]
             if let open = doors.openConnectors {
                 parts.append(ConversationStyle.grayButton(L10n.string("Open Connectors")) { open() })
@@ -202,7 +199,7 @@ final class CalendarListRail {
         let unanswered = SidebarStyle.label(note ?? "", size: 11, color: SidebarStyle.orange)
         unanswered.fontWeight = UWP.FontWeight(weight: 500)
         unanswered.margin = Thickness(left: note == nil ? 0 : 6, top: 0, right: 0, bottom: 0)
-        let ending = SidebarStyle.label(time)
+        let ending = ConversationStyle.steady(SidebarStyle.label(time))
         ending.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
         for (column, element) in ([mark, words, unanswered, ending] as [FrameworkElement]).enumerated() {
             try? Grid.setColumn(element, Int32(column))

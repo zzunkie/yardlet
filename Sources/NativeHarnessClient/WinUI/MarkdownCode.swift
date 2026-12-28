@@ -1,5 +1,6 @@
 import Foundation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -70,6 +71,36 @@ final class MarkdownCode {
         draw()
     }
 
+    private func openWhole(over root: XamlRoot?) {
+        guard let root else { return }
+        let code = code
+        let words = MarkdownView.codeText()
+        words.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
+        MarkdownView.color(words, code, MarkdownView.codeTokens(in: code, language: language))
+        TextMenu.offer(on: words) { [.init(title: L10n.string("Copy code")) { _ in _ = ConversationStyle.copy(code) }] }
+        let scroller = ScrollViewer()
+        scroller.horizontalScrollBarVisibility = .auto
+        scroller.horizontalScrollMode = .enabled
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.width = max(320, Double(root.size.width) - 160)
+        scroller.height = max(200, Double(root.size.height) - 260)
+        scroller.content = words
+        try? AutomationProperties.setName(scroller, L10n.string("Code"))
+        let dialog = ContentDialog()
+        for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
+        dialog.title = language ?? L10n.string("Code")
+        dialog.content = scroller
+        dialog.primaryButtonText = L10n.string("Copy code")
+        dialog.closeButtonText = L10n.string("Done")
+        dialog.defaultButton = .close
+        dialog.place(over: root)
+        dialog.primaryButtonClick.addHandler { _, args in
+            args?.cancel = true
+            _ = ConversationStyle.copy(code)
+        }
+        Task { _ = try? await dialog.showAsync()?.get() }
+    }
+
     private func showRunButton() {
         run = place.links.run(AgentCommandInTerminal(language: language, code: code))
         if runButton == nil, run != nil {
@@ -88,7 +119,7 @@ final class MarkdownCode {
         more.content = L10n.string("View full code")
         more.fontSize = ConversationStyle.captionSize
         more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
-        more.click.addHandler { [weak self] _, _ in self?.showWhole() }
+        more.click.addHandler { [weak self] sender, _ in self?.openWhole(over: (sender as? UIElement)?.xamlRoot) }
         rest.children.append(MarkdownView.rule())
         rest.children.append(more)
         rest.visibility = .collapsed

@@ -51,6 +51,7 @@ final class TaskHeader {
         let title: String
         let harness: HarnessKind
         let status: SessionStatus
+        let project: String?
         let host: Host?
         let folder: String?
     }
@@ -183,7 +184,7 @@ final class TaskHeader {
         guard view.visibility == .visible else { return [] }
         if showsHome { return panelButtons.interactive }
         return (activity.visibility == .visible ? [title, activity] : [title]) + (pullRequest?.interactive ?? [])
-            + (servers?.interactive ?? []) + panelButtons.interactive
+            + (servers?.interactive ?? []) + (hostBadge.visibility == .visible ? [hostBadge] : []) + panelButtons.interactive
     }
 
     func showHome(_ panel: TaskSidePanel) {
@@ -205,7 +206,8 @@ final class TaskHeader {
         servers?.show(host == nil ? session?.id : nil)
         let isLocal = host == nil && (actions ?? self.actions).managesWorkspace
         let state = session.map {
-            State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host,
+            State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status,
+                  project: (actions ?? self.actions).place(of: $0), host: host,
                   folder: isLocal ? $0.workspaceURL.nativePath : nil)
         }
         let swapped = actions.map { $0 !== self.actions } ?? false
@@ -224,6 +226,10 @@ final class TaskHeader {
         if before?.title != state.title {
             titleText.text = state.title
             try? AutomationProperties.setName(title, state.title)
+        }
+        if before?.project != state.project || before?.status != state.status {
+            try? AutomationProperties.setItemStatus(title, [state.project, state.status.displayName].compactMap { $0 }
+                .joined(separator: ", "))
         }
         if before?.title != state.title || before?.folder != state.folder {
             try? ToolTipService.setToolTip(title, [state.title, state.folder].compactMap { $0 }.joined(separator: "\n"))
@@ -256,8 +262,9 @@ final class TaskHeader {
         }
         hostName.text = host.name
         hostDot.fill = SidebarHostStyle.color(host.connection).brush
-        let line = L10n.format("%@, %@", host.name, SidebarHostStyle.connectionName(host.connection))
-        try? AutomationProperties.setName(hostBadge, line)
+        let connection = SidebarHostStyle.connectionName(host.connection)
+        try? AutomationProperties.setName(hostBadge, L10n.format("%@, %@", host.name, connection))
+        try? ToolTipService.setToolTip(hostBadge, L10n.format("%@ · %@", host.name, connection))
         hostBadge.visibility = .visible
         fitWidth()
     }

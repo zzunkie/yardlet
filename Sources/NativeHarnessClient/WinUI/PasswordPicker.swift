@@ -135,13 +135,13 @@ final class PasswordPicker {
     }
 
     private func add(header words: String) {
-        let label = ComposerParts.label(words, size: 11.5, weight: 600)
+        let label = MiddleLabel(words, size: 11.5, weight: 600).view
         label.margin = Thickness(left: 8, top: 4, right: 8, bottom: 0)
         list.children.append(label)
     }
 
     private func add(note words: String) {
-        let note = ConversationStyle.text(words, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
+        let note = ConversationStyle.prose(words, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
         note.margin = Thickness(left: 8, top: 4, right: 8, bottom: 4)
         list.children.append(note)
     }
@@ -152,12 +152,12 @@ final class PasswordPicker {
         let title = Grid()
         title.columnSpacing = 8
         SidebarStyle.columns(title, [SidebarStyle.star, SidebarStyle.auto])
-        title.children.append(ComposerParts.label(item.accountTitle, size: 13, color: WindowsTheme.text, weight: 400))
+        title.children.append(MiddleLabel(item.accountTitle, color: WindowsTheme.text, weight: 400).view)
         let what = ComposerParts.label(fills, size: 11.5, weight: 400)
         try? Grid.setColumn(what, 1)
         title.children.append(what)
         let words = ConnectorSetupParts.column(spacing: 1, [title])
-        if !detail.isEmpty { words.children.append(ComposerParts.label(detail, size: 11.5, weight: 400)) }
+        if !detail.isEmpty { words.children.append(MiddleLabel(detail, size: 11.5, weight: 400).view) }
         let sign = isCode ? PasswordParts.code : item.hasPassword ? PasswordParts.key : PasswordParts.passkey
         let line = PasswordParts.line(sign, words, [], isSmall: true)
         let name = [item.accountTitle, fills, detail].filter { !$0.isEmpty }.joined(separator: ", ")

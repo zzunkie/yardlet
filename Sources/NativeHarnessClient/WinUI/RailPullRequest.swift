@@ -66,6 +66,7 @@ struct RailPullRequest {
         if let error = state?.actionError {
             let label = wrapped(error, color: SidebarStyle.red)
             label.isTextSelectionEnabled = true
+            WholeWords.offerCopy(on: label)
             list.children.append(label)
         }
         return list
@@ -115,8 +116,8 @@ struct RailPullRequest {
         if let title = detail?.title ?? pullRequest.title, !title.isEmpty { list.children.append(Self.named(title)) }
         if let head = detail?.headBranch {
             let branches = [head, detail?.baseBranch].compactMap { $0 }.joined(separator: " → ")
-            let label = RailCards.words(branches, color: WindowsTheme.secondaryText)
-            try? ToolTipService.setToolTip(label, branches)
+            let label = RailCards.middle(branches, color: WindowsTheme.secondaryText,
+                                         ending: detail?.baseBranch == nil ? .automatic : .from(" → "))
             list.children.append(label)
         }
         return list
@@ -177,8 +178,7 @@ struct RailPullRequest {
             BackgroundTasksProjection.elapsedText(since: Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: $0))
         }
         let facts = [check.workflow, duration].compactMap { $0 }.joined(separator: " · ")
-        let name = RailCards.words(check.name)
-        try? ToolTipService.setToolTip(name, check.name)
+        let name = RailCards.middle(check.name, ending: .words)
         let words = RailCards.stack([name] + (facts.isEmpty ? [] : [RailCards.words(facts, color: WindowsTheme.secondaryText)]),
                                     spacing: 0)
         var entries: [RailCards.MenuEntry] = []
@@ -230,7 +230,9 @@ struct RailPullRequest {
             list.children.append(label)
         case let .loaded(text):
             parts.placeLog(text, of: check.id, in: list) {
-                let words = wrapped(text.isEmpty ? L10n.string("No failed steps were logged.") : text, color: WindowsTheme.text)
+                let words = RailCards.words(text.isEmpty ? L10n.string("No failed steps were logged.") : text)
+                words.textWrapping = .wrap
+                words.maxLines = 0
                 words.fontFamily = ConversationStyle.codeFont()
                 words.fontSize = ConversationStyle.smallCodeSize
                 words.isTextSelectionEnabled = true
@@ -380,8 +382,7 @@ struct RailPullRequest {
 
     private static func wrapped(_ words: String, color: ThemeColor) -> TextBlock {
         let label = RailCards.words(words, color: color)
-        label.textWrapping = .wrap
-        label.maxLines = 0
+        WholeWords.wrap(label)
         return label
     }
 

@@ -59,6 +59,8 @@
 "Use the left and right arrow keys to switch task surfaces." = "左右の矢印キーでタスク画面を切り替えます。";
 "Expanded" = "展開済み";
 "Collapsed" = "折りたたみ済み";
+"Sorted ascending" = "昇順で並べ替え済み";
+"Sorted descending" = "降順で並べ替え済み";
 "Quit and stop active work" = "終了して実行中の作業を停止";
 "Quitting will stop these local tasks:\n%@" = "終了すると、次のローカルタスクが停止します:\n%@";
 "Quitting ends what these tasks still run in the background:\n%@" = "終了すると、次のタスクがバックグラウンドで実行中の項目が終了します:\n%@";

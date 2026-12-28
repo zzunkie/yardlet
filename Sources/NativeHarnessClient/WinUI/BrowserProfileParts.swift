@@ -155,7 +155,7 @@ final class BrowserProfileSettings {
         guard let profile = browser.profiles.namedProfile(id) else { return }
         let dialog = ContentDialog()
         dialog.title = L10n.format("Delete the profile “%@”?", profile.name)
-        dialog.content = ConversationStyle.text(L10n.string(
+        dialog.content = ConversationStyle.prose(L10n.string(
             "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared."))
         dialog.primaryButtonText = L10n.string("Delete")
         dialog.closeButtonText = L10n.string("Cancel")

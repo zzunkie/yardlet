@@ -331,6 +331,11 @@ final class WindowsSidebarTests: XCTestCase {
         ].joined(separator: ", "))
         state = SidebarTaskRow.State(title: "Badges", mark: .harness(.codex), isUnread: true, status: .unread)
         XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SidebarTaskStatus.unread.accessibilityName)
+        state.idleStatus = SessionStatus.completed.displayName
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SidebarTaskStatus.unread.accessibilityName)
+        state.status = nil
+        state.isUnread = false
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SessionStatus.completed.displayName)
         state = SidebarTaskRow.State(title: "Two", mark: .split(isVertical: false), isUnread: false,
                                      members: [.init(id: UUID(), title: "One", help: ""), .init(id: UUID(), title: "Two", help: "")])
         XCTAssertEqual(state.spokenName, L10n.format("Split view: %@", "One, Two"))

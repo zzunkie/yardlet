@@ -17,7 +17,7 @@ final class AddAccountDialog {
     private let name = TextBox()
     private let folder = SettingsGroup.text("", selectable: true)
     private let linkNote = SettingsGroup.text("")
-    private let problem = SettingsGroup.text("", selectable: true)
+    private let problem = SettingsGroup.prose()
     private let advanced = StackPanel()
     private let caret = ConversationStyle.caret(isOpen: false, size: 9)
     private var useNew: Button?
@@ -118,8 +118,8 @@ final class AddAccountDialog {
         provider.visibility = addition.takesProvider ? .visible : .collapsed
         Self.show(addition.home?.nativePath, in: folder)
         useNew?.visibility = addition.home == nil ? .collapsed : .visible
-        Self.show(addition.linkNote, in: linkNote)
-        Self.show(words, in: problem)
+        ConnectorSetupParts.show(addition.linkNote, in: linkNote)
+        ConnectorSetupParts.show(words, in: problem)
         dialog.primaryButtonText = L10n.string(addition.home == nil ? "Continue to sign in" : "Use this account")
         dialog.isPrimaryButtonEnabled = addition.canAdd(runtimeSelections: model.runtimeSelections)
     }
@@ -233,8 +233,8 @@ enum FoundAccountRows {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(AccountEntryView.title(home.email ?? home.title, organization: home.email == nil ? nil
-            : AccountIdentityProjection.organizationTitle(home.organization, of: home.email), weight: 500))
-        words.children.append(AccountEntryView.detail(home.subtitle))
+            : AccountIdentityProjection.organizationTitle(home.organization, of: home.email), weight: 500, offersWhole: false))
+        words.children.append(MiddleLabel(home.subtitle, size: AccountListStyle.detailSize, weight: 400, offersWhole: false).view)
         if home.keepsOwnHistory {
             words.children.append(AccountEntryView.note(L10n.string("Keeps its own conversation history")))
         }

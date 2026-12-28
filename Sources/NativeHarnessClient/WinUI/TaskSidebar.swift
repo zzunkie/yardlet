@@ -707,7 +707,8 @@ final class TaskSidebar {
                 return SidebarActivityList.RemoteRow(key: key, host: host.id, id: session.id, state: SidebarTaskRow.State(
                     title: session.title, subtitle: place, mark: .harness(session.harness),
                     isUnread: session.hasUnreadUpdate,
-                    status: SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: false)),
+                    status: SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: false),
+                    idleStatus: session.status.displayName),
                     actions: hosts.actions(host.id))
             }
         }
@@ -758,7 +759,7 @@ final class TaskSidebar {
                 isUnread: row.session.hasUnreadUpdate,
                 status: SidebarTaskIndicatorProjection.status(of: row.session, detail: details[hostID]?[row.session.id],
                                                               isShellBusy: false),
-                isOffline: row.isOffline)
+                idleStatus: row.session.status.displayName, isOffline: row.isOffline)
             drawing.remotePinned.append((key: SidebarRowKey.remote(hostID, row.session.id), host: hostID, id: row.session.id,
                                          state: state))
         }
@@ -771,6 +772,7 @@ final class TaskSidebar {
         let isSearching = query != nil
         activityList.show(drawing.activity, isSearching: isSearching, actions: actions)
         groupingButton.isAvailable = !showsActivity
+        groupingButton.showValue()
 
         var listedPinned = Set<String>()
         var summarized = Set<UUID>()
@@ -1209,13 +1211,14 @@ final class SidebarTaskBody {
         case let .session(session):
             return .task(session.id, SidebarTaskRow.State(
                 title: title, subtitle: subtitle, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
-                status: status(session), place: row.familyPlace,
+                status: status(session), idleStatus: session.status.displayName, place: row.familyPlace,
                 isFamilyFolded: row.hasFamily ? folds?.isCollapsed(SidebarProjection.familyKey(for: session.id)) : nil,
                 worktree: SidebarWorktreeProjection.detail(for: session)))
         case let .split(split, members):
             return .split(split.id, SidebarTaskRow.State(
                 title: title, mark: .split(isVertical: split.isVertical), isUnread: members.contains(where: \.hasUnreadUpdate),
                 status: SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy),
+                idleStatus: members.map(\.status.displayName).joined(separator: ", "),
                 members: members.map { member in
                     let words = [member.title, member.harness.displayName, status(member)?.accessibilityName]
                     return .init(id: member.id, title: member.title, help: words.compactMap { $0 }.joined(separator: " · "))

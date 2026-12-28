@@ -34,6 +34,7 @@ final class ComposerAttachments {
     private var listedConnectors: ComposerConnectorList?
 
     private static let thumbnailSide: Double = 48
+    private static let longestNote = 60
     private static let removeFill = ThemeColor(light: .ink(0.6), dark: .ink(0.6))
 
     init(log: QAEventLog) {
@@ -134,17 +135,20 @@ final class ComposerAttachments {
             item.items.append(ComposerParts.menuItem(L10n.string("Manage connectors")) { onManageConnectors(false) })
             item.items.append(ComposerParts.menuItem(L10n.string("Add connectors")) { onManageConnectors(true) })
         }
-        let yardlet = list.rows.filter { $0.source == .yardlet }
+        let yardlet = list.yardletRows, notes = list.footnotes(switches: true)
         let session = list.rows.filter { $0.source == .session }
         if !yardlet.isEmpty, item.items.size > 0 { item.items.append(MenuFlyoutSeparator()) }
-        let turnedOff = list.footnotes(switches: true).first
+        let turnedOff = notes.first { $0.displayColumns > Self.longestNote }
         for row in yardlet { item.items.append(connectorRow(row, turnedOff: turnedOff)) }
         if !session.isEmpty {
             if item.items.size > 0 { item.items.append(MenuFlyoutSeparator()) }
             item.items.append(Self.words(L10n.string("The harness's own servers")))
             for row in session { item.items.append(Self.words(row.name, status: row.statusText)) }
         }
-        if item.items.size == 0 { item.items.append(Self.words(L10n.string("No connectors yet."))) }
+        for note in notes where note.displayColumns <= Self.longestNote {
+            if item.items.size > 0 { item.items.append(MenuFlyoutSeparator()) }
+            item.items.append(Self.words(note))
+        }
         log.write("composer connectors: \(list.rows.map { "\(QAEventLog.masked($0.name)) \($0.state)" }.joined(separator: ", "))")
     }
 
@@ -173,7 +177,10 @@ final class ComposerAttachments {
         toggle.isChecked = row.isOn
         toggle.keyboardAcceleratorTextOverride = row.statusText
         try? AutomationProperties.setName(toggle, row.name)
-        if row.state == .offInTask, let turnedOff { try? ToolTipService.setToolTip(toggle, turnedOff) }
+        if row.state == .offInTask, let turnedOff {
+            try? ToolTipService.setToolTip(toggle, turnedOff)
+            try? AutomationProperties.setHelpText(toggle, turnedOff)
+        }
         toggle.click.addHandler { [weak self] sender, _ in
             guard let toggle = sender as? ToggleMenuFlyoutItem else { return }
             self?.onConnectorSwitch(id, toggle.isChecked)
@@ -289,8 +296,7 @@ final class ComposerAttachments {
             return chip
         }
         let words = ComposerParts.label(comment.chipLabel, size: 11, weight: 400)
-        words.textWrapping = .wrap
-        words.maxLines = 2
+        WholeWords.wrap(words, lines: 2)
         words.maxWidth = 160
         words.verticalAlignment = .center
         let row = StackPanel()
@@ -319,6 +325,9 @@ final class ComposerAttachments {
                 }
             }, remove: remove)
         }
+        if case let .image(url, _) = input, url.isFileURL || url.scheme == "data" || url.scheme == TranscriptMemoryImages.scheme {
+            return Self.thumbnail(url, name: name, remove: remove)
+        }
         let chip = Self.labelChip(name, glyph: Self.glyph(for: input), remove: remove)
         try? AutomationProperties.setName(chip, "\(L10n.string("Attached input")): \(name)")
         try? ToolTipService.setToolTip(chip, name)
@@ -337,7 +346,7 @@ final class ComposerAttachments {
         row.spacing = 4
         row.children.append(isBusy ? ConversationStyle.spinner(size: 10) as UIElement
             : ComposerParts.glyph(glyph, size: 10, color: tint) as UIElement)
-        let words = ComposerParts.label(name, size: 11, weight: 400)
+        let words = MiddleLabel(name, size: 11, weight: 400).view
         words.maxWidth = 220
         row.children.append(words)
         row.children.append(removeButton(size: 16, name: removing, of: name, action: remove))
@@ -352,9 +361,25 @@ final class ComposerAttachments {
 
     static func thumbnail(_ url: URL, name: String, markUp: (@MainActor (XamlRoot) -> Void)? = nil,
                           remove: @escaping @MainActor () -> Void) -> Grid {
-        let side = thumbnailSide
+        let side = thumbnailSide, tile = Grid()
+        let shown = ConversationPicture(key: url.absoluteString, name: name, source: .url(url))
+        let showLabel: @MainActor () -> Void = {
+            for _ in 0..<min(2, tile.children.size) { tile.children.removeAt(0) }
+            tile.width = .nan
+            tile.height = .nan
+            let chip = labelChip(name, glyph: ComposerParts.Glyph.image, remove: remove)
+            chip.verticalAlignment = .center
+            try? ToolTipService.setToolTip(chip, name)
+            tile.children.insertAt(0, chip)
+        }
+        try? AutomationProperties.setName(tile, "\(L10n.string("Attached input")): \(name)")
+        guard let bitmap = ConversationImages.bitmap(for: shown, width: Int32(side * 2), height: Int32(side * 2),
+                                                     failed: showLabel) else {
+            showLabel()
+            return tile
+        }
         let image = Image()
-        image.source = PackagedImage.thumbnail(of: url, width: Int32(side * 2), height: Int32(side * 2))
+        image.source = bitmap
         image.stretch = .uniformToFill
         let frame = Border()
         frame.width = side
@@ -372,9 +397,7 @@ final class ComposerAttachments {
         picture.content = frame
         try? AutomationProperties.setName(picture, name)
         try? ToolTipService.setToolTip(picture, L10n.format("%@ · Click to view", name))
-        ConversationImages.opensViewer(picture, [ConversationPicture(key: url.absoluteString, name: name, source: .url(url))],
-                                       at: 0, markUp: markUp)
-        let tile = Grid()
+        ConversationImages.opensViewer(picture, [shown], at: 0, markUp: markUp)
         tile.width = side
         tile.height = side
         tile.children.append(picture)
@@ -383,7 +406,6 @@ final class ComposerAttachments {
         button.verticalAlignment = .top
         button.margin = Thickness(left: 0, top: 3, right: 3, bottom: 0)
         tile.children.append(button)
-        try? AutomationProperties.setName(tile, "\(L10n.string("Attached input")): \(name)")
         return tile
     }
 

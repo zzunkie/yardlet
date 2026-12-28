@@ -74,6 +74,7 @@ final class RemoteSettingsPane {
         keepAwakeRow = connections.append(keepAwake)
         let (reach, reachLine) = SettingsGroup.row(title: L10n.string("Connections"))
         self.reachLine = reachLine
+        SettingsGroup.offerSelection(on: reachLine)
         reachRow = connections.append(reach)
         view.children.append(connections.view)
         linkCard = SettingsGroup([linkPanel]).view
@@ -233,7 +234,7 @@ final class RemoteSettingsPane {
             words.children.append(SettingsGroup.text(L10n.string(
                 "If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”.")))
         }
-        let countdown = SettingsGroup.text("")
+        let countdown = ConversationStyle.steady(SettingsGroup.text(""))
         words.children.append(countdown)
         self.countdown = countdown
         let buttons = StackPanel()
@@ -280,9 +281,9 @@ final class RemoteSettingsPane {
         guard !isPaused, view.isLoaded, countdown != nil, let pairing = shownPairing else { return }
         countdownTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                self.countdown?.text = L10n.format("Works once for 5 minutes · %@ left",
-                                                   Self.remaining(until: pairing.expiresAt, now: Date()))
+                guard let countdown = self?.countdown else { return }
+                WholeWords.show(L10n.format("Works once for 5 minutes · %@ left",
+                                            Self.remaining(until: pairing.expiresAt, now: Date())), in: countdown)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -296,10 +297,10 @@ final class RemoteSettingsPane {
         options.isRoamable = false
         guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
         log.write("remote host link copied")
-        copiedNote?.text = L10n.string("Copied")
+        if let copiedNote { WholeWords.show(L10n.string("Copied"), in: copiedNote) }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            self?.copiedNote?.text = ""
+            if let copiedNote = self?.copiedNote { WholeWords.show("", in: copiedNote) }
         }
     }
 

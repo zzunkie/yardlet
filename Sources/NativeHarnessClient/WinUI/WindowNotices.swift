@@ -87,7 +87,7 @@ private final class NoticeLine {
 
     let view = Border()
     private static var said: Set<String> = []
-    private let words = SettingsGroup.text("", selectable: true)
+    private let words = SettingsGroup.prose()
     private var message: String?
 
     init(glyph: String, mark: ThemeColor = WindowsTheme.secondaryText, words color: ThemeColor = WindowsTheme.secondaryText,
@@ -120,7 +120,7 @@ private final class NoticeLine {
         if let shown = self.message { Self.said.remove(shown) }
         self.message = message
         view.visibility = message == nil ? .collapsed : .visible
-        if let message { words.text = message }
+        if let message { WholeWords.show(message, in: words) }
         say()
         return true
     }

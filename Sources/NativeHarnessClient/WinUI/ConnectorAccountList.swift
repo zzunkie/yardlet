@@ -120,8 +120,7 @@ final class ConnectorAccountList {
             drawn = row
             self.mail = mail
             content.children.clear()
-            let title = ConnectorSetupParts.short(row.title, isTitle: true)
-            title.verticalAlignment = .center
+            let title = MiddleLabel(row.title, color: WindowsTheme.text).view
             content.children.append(ConnectorSetupParts.ending(title, controls(row)))
             if row.account.services.contains(where: \.hasGoogleUISignIn) {
                 content.children.append(ConnectorSetupParts.line(spacing: 5, [
@@ -268,7 +267,8 @@ final class ConnectorAccountList {
             close()
             let work = ConnectorWork()
             self.work = work
-            let password = ConnectorField(L10n.string("App password"), isSecret: true)
+            let password = ConnectorField(L10n.string("App password"), isSecret: true, placeholder: "xxxx xxxx xxxx xxxx",
+                                          label: .above)
             appPassword = password
             let send: @MainActor () -> Void = { [weak self, weak work, center] in
                 let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
@@ -298,7 +298,7 @@ final class ConnectorAccountList {
             var contents: [UIElement] = [
                 SettingsGroup.text(L10n.string("Show in Mail"), isTitle: true),
                 SettingsGroup.text(L10n.string("Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords.")),
-                SettingsGroup.text(address), password.view
+                SettingsGroup.text(address, selectable: true), password.view
             ]
             if let url = gmail.appPasswordURL(for: address) {
                 contents.append(ConnectorSetupParts.link(L10n.string("Create app password"), url: url))

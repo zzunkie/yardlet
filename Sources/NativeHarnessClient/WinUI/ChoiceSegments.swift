@@ -67,6 +67,14 @@ enum ChoiceSegments {
         return part
     }
 
+    static func explain(_ hint: String, named name: String, in track: Border) {
+        guard let row = track.child as? StackPanel else { return }
+        for index in 0..<row.children.size {
+            guard let button = (row.children.getAt(index) as? Grid)?.children.getAt(1) as? Button else { continue }
+            try? AutomationProperties.setHelpText(button, hint.isEmpty ? name : name + "\n" + hint)
+        }
+    }
+
     static func choose(_ index: Int, in track: Border) -> Bool {
         guard let row = track.child as? StackPanel, index < Int(row.children.size) else { return false }
         show(index, in: row)

@@ -199,6 +199,8 @@ final class TaskComposer {
 
         chips.redraw = { [weak self] in self?.redrawControls() }
         chips.host = { [weak self] in self?.card.view }
+        chips.relabeled = { [weak self] in self?.card.fitFooter() }
+        chips.namesModelKey = place == .task
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
         chips.prepare = { [weak self] in await self?.prepareSettings() }
@@ -434,7 +436,7 @@ final class TaskComposer {
     }
 
     private func redrawControls() {
-        guard !chips.holdsForMenu() else { return }
+        guard !chips.holdsForMenu(shown?.options) else { return }
         let held = card.heldControl
         guard let shown, let session else {
             card.leading.children.clear()
@@ -471,6 +473,7 @@ final class TaskComposer {
             chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + running.runningPlaceholder(preferred: followUpMode, keys: keys))
+            try? AutomationProperties.setHelpText(followUpButton.button, running.returnHint(preferred: followUpMode, keys: keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
@@ -480,6 +483,7 @@ final class TaskComposer {
         try? ToolTipService.setToolTip(stopButton, "\(stop) (Esc)")
         stopButton.visibility = stops ? .visible : .collapsed
         sendButton.visibility = stops ? .collapsed : .visible
+        ComposerParts.name(sendButton, L10n.string("Send"), sending: keys)
         card.trailing.children.append(stopButton)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
@@ -725,7 +729,7 @@ final class TaskComposer {
     private func run(_ command: CodexComposerCommand, in session: SessionRecord) {
         switch command {
         case .model, .reasoning:
-            chips.openModelMenu(atEffort: command == .reasoning)
+            chips.openModelMenu(atModels: command == .model)
         case let .skill(name, path):
             model.composerDrafts.tasks.draft(for: session.id).attachments.append(.skill(name: name, path: URL(filePath: path)))
             focus()

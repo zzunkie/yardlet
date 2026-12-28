@@ -153,7 +153,7 @@ final class CLIUpdateEntry {
     let harness: HarnessKind
     let view = Grid()
     private let method = SettingsGroup.text("")
-    private let versions = SettingsGroup.text("")
+    private let versions = ConversationStyle.steady(SettingsGroup.text(""))
     private let status = SettingsGroup.text("")
     private let newer = Grid()
     private let newerWords = SettingsGroup.text("")
@@ -199,14 +199,14 @@ final class CLIUpdateEntry {
     }
 
     func show(_ state: State, isEditable: Bool) {
-        method.text = state.method
-        versions.text = state.versions
-        status.text = state.status ?? ""
+        WholeWords.show(state.method, in: method)
+        WholeWords.show(state.versions, in: versions)
+        WholeWords.show(state.status ?? "", in: status)
         status.visibility = state.status == nil ? .collapsed : .visible
         status.foreground = (state.isWarning ? ComposerParts.orange : WindowsTheme.secondaryText).brush
         newer.visibility = state.newerWords == nil ? .collapsed : .visible
         if let words = state.newerWords {
-            newerWords.text = words
+            WholeWords.show(words, in: newerWords)
             try? AutomationProperties.setName(
                 useButton, L10n.format("Use %1$@ %2$@", harness.displayName, state.newerVersion ?? ""))
         }

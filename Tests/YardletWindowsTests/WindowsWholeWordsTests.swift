@@ -21,6 +21,14 @@ final class WindowsWholeWordsTests: XCTestCase {
         XCTAssertEqual(marked(" 다음", after: bold.utf16.last), " 다+음")
     }
 
+    func testAWordStaysWholeOverSeveralRuns() {
+        let runs = ["남은 사용", "", "량이 ", "적음"]
+        let shown = WholeWords.joined(runs: runs)
+        XCTAssertEqual(shown.map { $0.replacingOccurrences(of: "\u{2060}", with: "+") }, ["남+은 사+용", "", "+량+이 ", "적+음"])
+        XCTAssertEqual(shown.map(WholeWords.plain), runs)
+        XCTAssertEqual(WholeWords.joined(runs: ["45%", " left"]), ["45%", " left"])
+    }
+
     func testCopiedWordsHoldWhatWasWritten() {
         for text in ["메시지를 보내세요.", "Windows에서는 40%가", "plain", ""] {
             XCTAssertEqual(WholeWords.plain(WholeWords.joined(text)), text)

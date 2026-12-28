@@ -141,10 +141,10 @@ final class SidePanelLauncherPane {
         try? Grid.setColumn(title, 1)
         line.children.append(title)
         if let words = tab.shortcut ?? tab.detail {
-            let trailing = ComposerParts.label(words, size: 12, color: WindowsTheme.tertiaryText, weight: 400)
-            trailing.maxWidth = 180
-            try? Grid.setColumn(trailing, 2)
-            line.children.append(trailing)
+            let trailing = MiddleLabel(words, size: 12, color: WindowsTheme.tertiaryText, weight: 400, offersWhole: false)
+            trailing.view.maxWidth = 180 * TextScale.shared.value.ratio(12)
+            try? Grid.setColumn(trailing.view, 2)
+            line.children.append(trailing.view)
         }
         let button = Button()
         ComposerParts.styleFlat(button, radius: 8)

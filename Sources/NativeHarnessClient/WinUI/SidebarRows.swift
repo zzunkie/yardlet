@@ -363,6 +363,7 @@ final class SidebarTaskRow {
         var mark: Mark
         var isUnread: Bool
         var status: SidebarTaskStatus?
+        var idleStatus: String?
         var place: SidebarFamilyPlace?
         var isFamilyFolded: Bool?
         var isOffline = false
@@ -383,7 +384,8 @@ final class SidebarTaskRow {
         }
 
         func spokenStatus(_ facts: SidebarRowFacts) -> String {
-            ([status?.accessibilityName, isUnread && status != .unread ? SidebarTaskStatus.unread.accessibilityName : nil,
+            ([status?.accessibilityName ?? idleStatus,
+              isUnread && status != .unread ? SidebarTaskStatus.unread.accessibilityName : nil,
               subtitle, place == nil ? nil : L10n.string("Nested session")].compactMap(\.self)
                 + facts.spoken(worktree: worktree)).joined(separator: ", ")
         }

@@ -33,6 +33,10 @@ final class SidebarGroupingButton {
         }
     }
 
+    func showValue() {
+        try? AutomationProperties.setItemStatus(button, SidebarGroupingStore.shared.grouping.title)
+    }
+
     init() {
         view.background = SidebarStyle.clear
         view.child = button

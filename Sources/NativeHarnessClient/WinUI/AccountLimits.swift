@@ -71,8 +71,8 @@ final class LimitRows {
             text.textWrapping = .wrap
             text.textTrimming = .none
             text.maxLines = 0
-            text.inlines.append(AccountEntryView.run(value, tint))
-            if let note { text.inlines.append(AccountEntryView.run(" " + note, noteColor)) }
+            WholeWords.fill(text, with: [AccountEntryView.run(value, tint)]
+                + (note.map { [AccountEntryView.run(" " + $0, noteColor)] } ?? []))
         } else if let note {
             last = words(note, noteColor)
             place(last, 3)
@@ -95,7 +95,7 @@ final class LimitRows {
     }
 
     private func words(_ text: String, _ color: ThemeColor) -> TextBlock {
-        SidebarStyle.label(text, size: look.size, color: color)
+        ConversationStyle.steady(SidebarStyle.label(text, size: look.size, color: color))
     }
 
     static func fit(_ grid: Grid, in width: Double, dropsBar: Bool = false) {

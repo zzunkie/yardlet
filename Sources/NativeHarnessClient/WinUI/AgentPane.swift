@@ -466,8 +466,8 @@ final class AgentPane {
         if !next.rows.isEmpty {
             quiet.child = nil
         } else if next.hasLoaded {
-            let words = ConversationStyle.text(L10n.string("No messages yet"), size: ConversationStyle.calloutSize, tone: .secondary,
-                                               selectable: false)
+            let words = ConversationStyle.prose(L10n.string("No messages yet"), size: ConversationStyle.calloutSize, tone: .secondary,
+                                                selectable: false)
             words.horizontalAlignment = .center
             quiet.child = words
         } else if next.isLoading {

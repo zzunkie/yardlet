@@ -273,7 +273,7 @@ final class ScheduleEditorDialog {
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
-        let label = ConversationStyle.text(L10n.string("Time"), size: 13, selectable: false)
+        let label = ConversationStyle.prose(L10n.string("Time"), size: 13, selectable: false)
         label.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
         row.children.append(label)
         let times = WrappingRow(spacing: 8)
@@ -471,7 +471,7 @@ final class ScheduleEditorDialog {
         let issue = problemText() ?? failure
         let words = SessionTitleProjection.provisionalTitle(from: draft.prompt)
         name.placeholderText = words.isEmpty ? L10n.string("Named after the instructions") : words
-        problem.text = issue ?? ""
+        WholeWords.show(issue ?? "", in: problem)
         problem.foreground = (problemText() == nil ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         problem.margin = Thickness(left: 0, top: issue == nil ? 0 : 12, right: 0, bottom: 0)
         problem.visibility = issue == nil ? .collapsed : .visible
@@ -479,7 +479,7 @@ final class ScheduleEditorDialog {
             dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
         }
         let next = problemText() == nil ? draft.nextRun(now: now, calendar: calendar) : nil
-        nextRun.text = next.map { L10n.format("Next run %@", ScheduleText.moment($0, relativeTo: now, calendar: calendar)) }
-            ?? L10n.string("Yardlet runs scheduled tasks only while it is open.")
+        let coming = next.map { L10n.format("Next run %@", ScheduleText.moment($0, relativeTo: now, calendar: calendar)) }
+        WholeWords.show(coming ?? L10n.string("Yardlet runs scheduled tasks only while it is open."), in: nextRun)
     }
 }

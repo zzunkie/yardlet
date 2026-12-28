@@ -263,7 +263,7 @@ final class ConnectorSettings {
     }
 
     private func draw(_ state: Drawn) {
-        if let host = state.host { hostNote.text = host.note }
+        if let host = state.host { WholeWords.show(host.note, in: hostNote) }
         ConnectorSetupParts.show(warning, when: state.cannotRead)
         ConnectorSetupParts.show(empty, when: state.rows.isEmpty)
         ConnectorSetupParts.show(list, when: !state.rows.isEmpty)
@@ -355,9 +355,9 @@ final class ConnectorSettings {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(SettingsGroup.text(row.name, isTitle: true))
-        if let detail = row.detail { words.children.append(ConnectorSetupParts.short(detail)) }
+        if let detail = row.detail { words.children.append(MiddleLabel(detail, size: 12, weight: 400).view) }
         if case let .error(reason) = row.state {
-            let line = SettingsGroup.text(reason, selectable: true)
+            let line = SettingsGroup.prose(reason)
             line.foreground = SidebarStyle.red.brush
             words.children.append(line)
         } else if let note = row.note {

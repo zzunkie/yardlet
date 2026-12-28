@@ -477,7 +477,7 @@ final class NewTaskHomeListsView {
             row.children.append(badge)
         }
         if let others = panel.otherPullRequests {
-            let more = ComposerParts.label("+\(others.count)", size: 12, weight: 400)
+            let more = ConversationStyle.steady(ComposerParts.label("+\(others.count)", size: 12, weight: 400))
             try? ToolTipService.setToolTip(more, others.help)
             try? Grid.setColumn(more, 4)
             row.children.append(more)
@@ -485,7 +485,9 @@ final class NewTaskHomeListsView {
         button.content = row
         try? ToolTipService.setToolTip(button, panel.help)
         try? AutomationProperties.setName(button, panel.name)
-        try? AutomationProperties.setItemStatus(button, panel.isChosen ? L10n.string("New tasks start here") : "")
+        HomeRows.tell([panel.isChosen ? L10n.string("New tasks start here") : nil, panel.facts,
+                       panel.pill.map { "#\($0.number) \($0.title)" },
+                       panel.otherPullRequests?.help.replacingOccurrences(of: "\n", with: ", ")], of: button)
         let action = panel.choose
         let url = panel.pill?.url
         button.click.addHandler { [weak self] _, _ in
@@ -500,7 +502,6 @@ final class NewTaskHomeListsView {
 
     private func taskRow(_ task: TaskLine) -> FrameworkElement {
         let button = self.row("task \(task.id)", vertical: task.answer == nil ? 0 : 5, isAnswering: task.isAnswering)
-        if task.isAnswering { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
@@ -534,11 +535,13 @@ final class NewTaskHomeListsView {
             SidebarStyle.least(18, of: capsule)
             capsule.verticalAlignment = .center
             capsule.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
-            capsule.child = ComposerParts.label(subtasks, size: 12, weight: 400)
+            capsule.child = ConversationStyle.steady(ComposerParts.label(subtasks, size: 12, weight: 400))
             add(capsule, SidebarStyle.auto)
         }
-        if let number = task.pullRequestNumber { add(ComposerParts.label(number, size: 12, weight: 400), SidebarStyle.auto) }
-        add(ComposerParts.label(task.time, size: 12, weight: 400), SidebarStyle.auto)
+        if let number = task.pullRequestNumber {
+            add(ConversationStyle.steady(ComposerParts.label(number, size: 12, weight: 400)), SidebarStyle.auto)
+        }
+        add(ConversationStyle.steady(ComposerParts.label(task.time, size: 12, weight: 400)), SidebarStyle.auto)
         for width in columns {
             let column = ColumnDefinition()
             column.width = width
@@ -559,6 +562,8 @@ final class NewTaskHomeListsView {
         button.content = row
         let name = ([task.statusName, task.title].compactMap { $0 }).joined(separator: " ")
         try? AutomationProperties.setName(button, name)
+        HomeRows.tell([task.isAnswering ? L10n.string("Selected") : nil, task.harness.displayName, task.detail, task.subtasks,
+                       task.pullRequestNumber, task.time, task.answer], of: button)
         try? ToolTipService.setToolTip(button, task.title)
 
         let id = task.id
@@ -604,6 +609,7 @@ final class NewTaskHomeListsView {
         row.children.append(chevron)
         button.content = row
         try? AutomationProperties.setName(button, title)
+        HomeRows.tell([task], of: button)
         button.click.addHandler { [weak self] _, _ in self?.onAction(action) }
         return button
     }
@@ -622,7 +628,7 @@ final class NewTaskHomeListsView {
         let name = ComposerParts.label(schedule.title, size: 13, color: WindowsTheme.text, weight: 400)
         try? Grid.setColumn(name, 2)
         row.children.append(name)
-        let time = ComposerParts.label(schedule.time, size: 12, weight: 400)
+        let time = ConversationStyle.steady(ComposerParts.label(schedule.time, size: 12, weight: 400))
         try? Grid.setColumn(time, 3)
         row.children.append(time)
         let chevron = HomeRows.chevron()
@@ -696,6 +702,7 @@ final class NewTaskHomeListsView {
         row.children.append(chevron)
         button.content = row
         try? AutomationProperties.setName(button, project.name)
+        HomeRows.tell([project.workLeft, project.time], of: button)
         try? ToolTipService.setToolTip(button, project.help)
         let choose = project.choose
         let open = project.open
@@ -736,7 +743,8 @@ final class NewTaskHomeListsView {
         border.minHeight = 18
         border.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         border.verticalAlignment = .center
-        border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 12, color: colors.text)
+        border.child = ConversationStyle.steady(
+            ComposerParts.label("#\(pill.number) \(pill.title)", size: 12, color: colors.text))
         try? ToolTipService.setToolTip(border, pill.url.absoluteString)
         return border
     }

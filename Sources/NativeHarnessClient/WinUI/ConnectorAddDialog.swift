@@ -69,7 +69,10 @@ final class ConnectorAddDialog {
             self?.registry?.showMore()
         }
         search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
-        search.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
+        search.loaded.addHandler { [weak self] sender, _ in
+            _ = try? (sender as? TextBox)?.focus(.programmatic)
+            if self?.expanded != nil { Task { try? self?.entryField?.startBringIntoView() } }
+        }
         ListKeys.move(in: list, from: search)
         directory.children.append(SearchRow.style(search, words: L10n.string("Search services")))
         directory.children.append(scroller)
@@ -372,7 +375,9 @@ final class ConnectorAddDialog {
         let isSearching = !query.isEmpty
         return ConnectorSetupParts.fold(title, name: words, isOpen: showsOwnApps || isSearching, note: note, contents) {
             [weak self] isOpen in
-            if !isSearching { self?.showsOwnApps = isOpen }
+            guard !isSearching else { return }
+            self?.showsOwnApps = isOpen
+            if isOpen { Task { try? contents.startBringIntoView() } }
         }
     }
 

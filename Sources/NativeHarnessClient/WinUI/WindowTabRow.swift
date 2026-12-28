@@ -85,6 +85,7 @@ final class WindowTabRow {
         WindowsShortcutPreferences.follow { [weak self] in
             guard let self else { return false }
             try? ToolTipService.setToolTip(self.add, WindowsShortcut.newTab.named(L10n.string("New Tab")))
+            for element in self.elements.values { element.describeClose() }
             return true
         }
         add.click.addHandler { [weak self] _, _ in self?.actions.newTab() }
@@ -440,7 +441,13 @@ private final class WindowTabElement {
         let name = [tab.title] + (tab.status.map { [$0.accessibilityName] } ?? [])
         try? AutomationProperties.setName(button, name.joined(separator: ", "))
         try? AutomationProperties.setItemStatus(button, isSelected ? L10n.string("Selected") : "")
+        if before?.isSelected != isSelected { describeClose() }
         drawPlate()
+    }
+
+    func describeClose() {
+        let title = L10n.string("Close tab")
+        try? ToolTipService.setToolTip(close, drawn?.isSelected == true ? WindowsShortcut.closeTab.named(title) : title)
     }
 
     func show(height: Double) {

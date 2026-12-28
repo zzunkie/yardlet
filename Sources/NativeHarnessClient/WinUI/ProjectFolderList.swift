@@ -20,7 +20,6 @@ final class ProjectFolderList {
     static let width: Double = 460
     static let spacing: Double = 16
     private static let rowHeight: Double = 32
-    private static let longestName: Double = 200
 
     let view = ConnectorSetupParts.column(spacing: 6)
     var onChange: @MainActor (Change) -> Void = { _ in }
@@ -69,7 +68,8 @@ final class ProjectFolderList {
             remove.click.addHandler { [weak self] _, _ in self?.onChange(.remove(folder)) }
             controls.append(remove)
         }
-        let parts = [ComposerParts.glyph(ComposerParts.Glyph.folder, size: 12), Self.path(folder.nativePath),
+        let path = MiddleLabel(folder.nativePath, size: 12, color: WindowsTheme.text, weight: 400).view
+        let parts = [ComposerParts.glyph(ComposerParts.Glyph.folder, size: 12), path,
                      ConnectorSetupParts.line(spacing: 4, controls)] as [FrameworkElement]
         for (column, part) in parts.enumerated() {
             part.verticalAlignment = .center
@@ -77,29 +77,6 @@ final class ProjectFolderList {
             line.children.append(part)
         }
         return line
-    }
-
-    private static func path(_ path: String) -> Grid {
-        let parts = split(path)
-        let start = ComposerParts.label(parts.start, size: 12, color: WindowsTheme.text, weight: 400)
-        let name = ComposerParts.label(parts.name, size: 12, color: WindowsTheme.text, weight: 400)
-        name.maxWidth = longestName
-        try? AutomationProperties.setName(start, path)
-        try? AutomationProperties.setAccessibilityView(name, .raw)
-        let line = Grid()
-        line.horizontalAlignment = .left
-        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
-        line.children.append(start)
-        try? Grid.setColumn(name, 1)
-        line.children.append(name)
-        try? ToolTipService.setToolTip(line, path)
-        return line
-    }
-
-    nonisolated static func split(_ path: String) -> (start: String, name: String) {
-        guard let cut = path.dropLast().lastIndex(where: { $0 == "\\" || $0 == "/" }), cut > path.startIndex
-        else { return (path, "") }
-        return (String(path[..<cut]), String(path[cut...]))
     }
 
     private static func primaryMark() -> Border {

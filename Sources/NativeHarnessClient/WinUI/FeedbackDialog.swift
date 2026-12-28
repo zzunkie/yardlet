@@ -17,10 +17,10 @@ final class FeedbackDialog {
     private let note = TextBox()
     private let email = TextBox()
     private let summarySwitch = CheckBox()
-    private let summary = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary)
+    private let summary = ConversationStyle.prose("", size: ConversationStyle.captionSize, tone: .secondary)
     private let tooLong = FeedbackDialog.problem()
     private let badEmail = FeedbackDialog.problem(L10n.string("Enter an email address, or leave it empty."))
-    private let status = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary)
+    private let status = ConversationStyle.prose("", size: ConversationStyle.captionSize, tone: .secondary)
     private let sending = ConversationStyle.spinner(size: 14)
     private lazy var statusRow = ConversationStyle.marked(sending, status, spacing: 0)
     private var reads = 0
@@ -49,7 +49,7 @@ final class FeedbackDialog {
     }
 
     private static func problem(_ words: String = "") -> TextBlock {
-        let block = ConversationStyle.text(words, size: ConversationStyle.captionSize)
+        let block = ConversationStyle.prose(words, size: ConversationStyle.captionSize)
         block.foreground = ConversationStyle.red.solid.brush
         block.visibility = .collapsed
         return block
@@ -97,7 +97,7 @@ final class FeedbackDialog {
             summarySwitch.isChecked = true
             summarySwitch.checked.addHandler { [weak self] _, _ in self?.form.includesErrorSummary = true }
             summarySwitch.unchecked.addHandler { [weak self] _, _ in self?.form.includesErrorSummary = false }
-            summary.text = words
+            WholeWords.show(words, in: summary)
             editor.children.append(summarySwitch)
             editor.children.append(summary)
         }
@@ -115,8 +115,8 @@ final class FeedbackDialog {
     }
 
     private func makeIncluded() {
-        let heading = ConversationStyle.text(L10n.string("Sent privately to the Yardlet team, with:"),
-                                             size: ConversationStyle.captionSize, tone: .secondary)
+        let heading = ConversationStyle.prose(L10n.string("Sent privately to the Yardlet team, with:"),
+                                              size: ConversationStyle.captionSize, tone: .secondary)
         heading.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         editor.children.append(heading)
         let lines = Grid()
@@ -128,8 +128,8 @@ final class FeedbackDialog {
             let row = RowDefinition()
             row.height = SidebarStyle.auto
             lines.rowDefinitions.append(row)
-            let label = ConversationStyle.text(line.label, size: ConversationStyle.captionSize, tone: .secondary)
-            let value = ConversationStyle.text(line.value, size: ConversationStyle.captionSize)
+            let label = ConversationStyle.prose(line.label, size: ConversationStyle.captionSize, tone: .secondary)
+            let value = ConversationStyle.prose(line.value, size: ConversationStyle.captionSize)
             for (column, block) in [label, value].enumerated() {
                 try? Grid.setRow(block, Int32(index))
                 try? Grid.setColumn(block, Int32(column))
@@ -141,7 +141,7 @@ final class FeedbackDialog {
     }
 
     private static func caption(_ words: String) -> TextBlock {
-        ConversationStyle.text(L10n.string(words), size: ConversationStyle.captionSize, tone: .secondary)
+        ConversationStyle.prose(L10n.string(words), size: ConversationStyle.captionSize, tone: .secondary)
     }
 
     static func lines(_ text: String) -> String {
@@ -162,7 +162,7 @@ final class FeedbackDialog {
     private func draw() {
         let state = form.state, asks = form.confirmsDiscard, canSend = form.canSend
         let wasSending = sending.visibility == .visible
-        tooLong.text = L10n.format("Use %@ characters or fewer for your note.", form.messageLimit.formatted())
+        WholeWords.show(L10n.format("Use %@ characters or fewer for your note.", form.messageLimit.formatted()), in: tooLong)
         tooLong.visibility = form.isTooLong ? .visible : .collapsed
         badEmail.visibility = form.emailIsValid ? .collapsed : .visible
         summary.visibility = form.includesErrorSummary ? .visible : .collapsed
@@ -195,6 +195,7 @@ final class FeedbackDialog {
 
     private func show(title: String, _ words: String?, primary: String, close: String) {
         dialog.title = title
+        dialog.keepWordsWhole()
         dialog.primaryButtonText = primary.isEmpty ? "" : L10n.string(primary)
         dialog.closeButtonText = L10n.string(close)
         dialog.isPrimaryButtonEnabled = true
@@ -206,7 +207,7 @@ final class FeedbackDialog {
             return
         }
         showsEditor = false
-        let line = form.state == .sent ? Self.sentLine(words) : ConversationStyle.text(words)
+        let line = form.state == .sent ? Self.sentLine(words) : ConversationStyle.prose(words)
         line.width = editor.width
         dialog.content = line
     }
@@ -214,7 +215,7 @@ final class FeedbackDialog {
     private static func sentLine(_ words: String) -> FrameworkElement {
         let mark = ConversationStyle.icon("\u{E930}", size: 16, brush: ConversationStyle.green.solid.brush)
         mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
-        let line = ConversationStyle.marked(mark, ConversationStyle.text(words, tone: .secondary), spacing: 8)
+        let line = ConversationStyle.marked(mark, ConversationStyle.prose(words, tone: .secondary), spacing: 8)
         line.margin = Thickness(left: 0, top: 24, right: 0, bottom: 24)
         return line
     }
@@ -222,7 +223,7 @@ final class FeedbackDialog {
     private var showsEditor = false
 
     private func showStatus(_ words: String, failed: Bool) {
-        status.text = words
+        WholeWords.show(words, in: status)
         status.foreground = failed ? ConversationStyle.red.solid.brush : WindowsTheme.secondaryText.brush
         ConnectorSetupParts.show(statusRow, when: !words.isEmpty)
         ConnectorSetupParts.show(sending, when: form.state == .sending)

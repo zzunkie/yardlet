@@ -25,8 +25,9 @@ final class ComposerOptionChips {
     private var waitFlyout: ComposerWaitFlyout?
     private var waitingKey: String?
     private var opening: Opening?
-    private var startsAtEffort = false
-    private var openModel: ((_ atEffort: Bool) -> Void)?
+    private var startsAtModels = false
+    private var openModel: ((_ atModels: Bool) -> Void)?
+    private var picker: ComposerModelPicker?
     private var menus: [FlyoutBase] = []
     private var redrawsAfterMenu = false
     private var drawn: [String: Button] = [:]
@@ -34,7 +35,19 @@ final class ComposerOptionChips {
     private var visit = 0
     private var question: ContentDialog?
 
+    var namesModelKey = false {
+        didSet {
+            guard namesModelKey, !oldValue else { return }
+            WindowsShortcutPreferences.follow { [weak self] in
+                self?.nameModel(self?.drawn["model"])
+                return self != nil
+            }
+        }
+    }
+
     private(set) var modelLabel: ComposerParts.ControlLabel?
+    private var modelWords = ""
+    var relabeled: (() -> Void)?
 
     @discardableResult
     func leaveTask() -> Bool {
@@ -43,13 +56,28 @@ final class ComposerOptionChips {
         isPreparing = false
         waitingKey = nil
         opening = nil
-        startsAtEffort = false
+        startsAtModels = false
         closeMenus()
         try? question?.hide()
         return wasPreparing
     }
 
-    func holdsForMenu() -> Bool {
+    func showInPicker(_ options: ComposerSessionOptions?) {
+        guard let picker else { return }
+        picker.show(options?.model)
+        guard picker.flyout.isOpen, let menu = options?.model?.menu, let label = modelLabel else { return }
+        let words = [menu.triggerTitle, menu.triggerDetail].compactMap(\.self).joined(separator: ", ")
+        guard words != modelWords else { return }
+        modelWords = words
+        label.title.text = menu.triggerTitle
+        label.showDetail(menu.triggerDetail)
+        label.title.maxWidth = label.titleLimit
+        if let chip = drawn["model"] { ComposerParts.showValue(words, of: chip) }
+        relabeled?()
+    }
+
+    func holdsForMenu(_ options: ComposerSessionOptions?) -> Bool {
+        showInPicker(options)
         guard menus.contains(where: \.isOpen) else {
             menus = []
             focused = drawn.first { $0.value.focusState != .unfocused }?.key
@@ -164,19 +192,21 @@ final class ComposerOptionChips {
 
     func trailing(_ options: ComposerSessionOptions) -> [UIElement] {
         openModel = nil
+        picker = nil
         modelLabel = nil
         guard let slot = options.model else { return [] }
         let menu = slot.menu
         let control = ComposerParts.control(title: menu.triggerTitle, detail: menu.triggerDetail, chevron: true,
                                             name: L10n.string("Model")) { self.modelLabel = $0 }
-        try? ToolTipService.setToolTip(control, L10n.string("Select model"))
+        modelWords = [menu.triggerTitle, menu.triggerDetail].compactMap(\.self).joined(separator: ", ")
+        nameModel(control)
         let canChoose = menu.canChoose && !menu.isEmpty
         attach(key: "model", to: control, canChoose: canChoose) { [weak self] in
-            self?.modelMenu(menu, apply: slot.apply)
+            self?.modelPicker(slot) { self?.drawn["model"] }
         }
-        openModel = { [weak self] atEffort in
+        openModel = { [weak self] atModels in
             guard let self, control.isEnabled else { return }
-            self.startsAtEffort = atEffort
+            self.startsAtModels = atModels
             if let flyout = control.flyout {
                 try? flyout.showAt(control)
             } else {
@@ -186,8 +216,14 @@ final class ComposerOptionChips {
         return [control]
     }
 
-    func openModelMenu(atEffort: Bool = false) {
-        openModel?(atEffort)
+    private func nameModel(_ control: Button?) {
+        let title = L10n.string("Select model")
+        guard let control else { return }
+        try? ToolTipService.setToolTip(control, namesModelKey ? WindowsShortcut.openModelMenu.named(title) : title)
+    }
+
+    func openModelMenu(atModels: Bool = false) {
+        openModel?(atModels)
     }
 
     private func attach(key: String, to control: Button, canChoose: Bool, menu: @escaping () -> FlyoutBase?) {
@@ -197,7 +233,7 @@ final class ComposerOptionChips {
         guard canChoose else {
             control.click.addHandler { [weak self] sender, _ in
                 guard let self, let control = sender as? Button else { return }
-                self.startsAtEffort = false
+                self.startsAtModels = false
                 self.wait(for: key, at: control)
             }
             return
@@ -275,7 +311,7 @@ final class ComposerOptionChips {
             guard visit == self.visit else { return }
             isPreparing = false
             guard waitFlyout?.view.isOpen == true else {
-                startsAtEffort = false
+                startsAtModels = false
                 redraw()
                 return
             }
@@ -301,86 +337,16 @@ final class ComposerOptionChips {
         }
     }
 
-    @discardableResult
-    private func append(_ selector: ProviderCapabilitySelector, _ choices: [ProviderCapabilityChoice]? = nil,
-                        to menu: MenuFlyout, apply: ComposerApplyPath) -> [RadioMenuFlyoutItem] {
-        (choices ?? selector.choices).map { choice in
-            let item = RadioMenuFlyoutItem()
-            item.text = choice.name
-            item.groupName = selector.id
-            item.isChecked = choice.value == selector.currentValue
-            if let description = choice.description, !description.isEmpty {
-                try? ToolTipService.setToolTip(item, description)
-            }
-            let value = choice.value
-            item.click.addHandler { [weak self] _, _ in
-                guard let self, value != selector.currentValue else { return }
-                self.pick(value, id: selector.id, apply: apply, confirmation: nil)
-            }
-            menu.items.append(item)
-            return item
+    private func modelPicker(_ slot: ComposerModelSlot, at control: @escaping @MainActor () -> Button?) -> Flyout {
+        let picker = ComposerModelPicker(slot)
+        picker.start = { [weak self] in
+            let atModels = self?.startsAtModels == true
+            self?.startsAtModels = false
+            return .init(atModels: atModels, byKeyboard: control()?.focusState != .pointer)
         }
-    }
-
-    private func modelMenu(_ menu: ComposerModelMenu, apply: ComposerApplyPath) -> MenuFlyout {
-        let flyout = MenuFlyout()
-        let models = menu.model.map { append($0, to: flyout, apply: apply) } ?? []
-        var levels: [RadioMenuFlyoutItem] = []
-        if let effort = menu.effort {
-            if menu.model != nil { flyout.items.append(MenuFlyoutSeparator()) }
-            let heading = MenuFlyoutItem()
-            heading.text = effort.name
-            heading.isEnabled = false
-            flyout.items.append(heading)
-            let choices = ConversationSessionStatusProjection.orderedReasoningChoices(effort.choices)
-            levels = append(effort, choices, to: flyout, apply: apply)
-        }
-        if let speed = menu.speed {
-            if menu.model != nil || menu.effort != nil { flyout.items.append(MenuFlyoutSeparator()) }
-            if speed.isBinarySpeedSwitch {
-                let toggle = ToggleMenuFlyoutItem()
-                toggle.text = speed.name
-                toggle.isChecked = speed.currentValue == "on"
-                if let description = speed.description { try? ToolTipService.setToolTip(toggle, description) }
-                toggle.click.addHandler { [weak self] _, _ in
-                    self?.pick(speed.currentValue == "on" ? "off" : "on", id: speed.id, apply: apply, confirmation: nil)
-                }
-                flyout.items.append(toggle)
-            } else {
-                let heading = MenuFlyoutItem()
-                heading.text = speed.name
-                heading.isEnabled = false
-                flyout.items.append(heading)
-                append(speed, to: flyout, apply: apply)
-            }
-        }
-        if let model = menu.model { takeNumbers(model, models, in: flyout, apply: apply) }
-        let model = models.first(where: \.isChecked) ?? models.first
-        let level = levels.first(where: \.isChecked) ?? levels.first
-        flyout.opened.addHandler { [weak self] _, _ in
-            let startsAtEffort = self?.startsAtEffort == true
-            self?.startsAtEffort = false
-            _ = try? (startsAtEffort ? level ?? model : model ?? level)?.focus(.programmatic)
-        }
-        return flyout
-    }
-
-    private func takeNumbers(_ selector: ProviderCapabilitySelector, _ choices: [RadioMenuFlyoutItem], in menu: MenuFlyout,
-                             apply: ComposerApplyPath) {
-        for (index, item) in choices.prefix(NumberKeys.last).enumerated() where !item.isChecked {
-            item.keyboardAcceleratorTextOverride = "\(index + 1)"
-        }
-        let values = selector.choices.prefix(NumberKeys.last).map(\.value)
-        for item in menu.items {
-            item?.keyDown.addHandler { [weak self] _, args in
-                guard let self, let args, let number = NumberKeys.number(args),
-                      values.indices.contains(number - 1) else { return }
-                args.handled = true
-                self.closeMenus()
-                guard values[number - 1] != selector.currentValue else { return }
-                self.pick(values[number - 1], id: selector.id, apply: apply, confirmation: nil)
-            }
-        }
+        picker.onPick = { [weak self] id, value, apply in self?.pick(value, id: id, apply: apply, confirmation: nil) }
+        self.picker = picker
+        return picker.flyout
     }
 
     private func pick(_ value: String, id: String, apply: ComposerApplyPath,

@@ -14,7 +14,7 @@ final class ArchivedTasksPane {
     private let model: AppModel
     private let log: QAEventLog
     private let timeline = ConversationTimeline()
-    private let refusal = ConversationStyle.text("", size: ConversationStyle.calloutSize, tone: .secondary)
+    private let refusal = ConversationStyle.prose("", size: ConversationStyle.calloutSize, tone: .secondary)
     private let note = Border()
     private let ring = ConversationStyle.spinner(size: 16)
     private var unarchive = Button()
@@ -96,8 +96,8 @@ final class ArchivedTasksPane {
         let mark = SidebarStyle.glyph("\u{E7B8}", size: 14, color: WindowsTheme.secondaryText)
         mark.verticalAlignment = .center
         bar.children.append(mark)
-        let words = ConversationStyle.text(L10n.string("This task is archived. Unarchive it to keep working in it."),
-                                           size: ConversationStyle.calloutSize, selectable: false)
+        let words = ConversationStyle.prose(L10n.string("This task is archived. Unarchive it to keep working in it."),
+                                            size: ConversationStyle.calloutSize, selectable: false)
         words.verticalAlignment = .center
         try? Grid.setColumn(words, 1)
         bar.children.append(words)
@@ -174,16 +174,17 @@ final class ArchivedTasksPane {
             timeline.loadEarlier = nil
         }
         let id = "archived:" + session.id.uuidString
-        refusal.text = switch outcome {
+        let reason = switch outcome {
         case .unsupported:
             L10n.format("Yardlet can't show archived %@ conversations. Unarchive the task to open it.", session.harness.displayName)
         case .unavailable:
             L10n.format("This conversation could not be read from %@'s history.", session.harness.displayName)
         case .reading, .shown: ""
         }
-        refusal.visibility = refusal.text.isEmpty ? .collapsed : .visible
-        timeline.view.visibility = refusal.text.isEmpty ? .visible : .collapsed
-        guard refusal.text.isEmpty else { return timeline.show(nil, conversationID: id, placeholder: nil) }
+        WholeWords.show(reason, in: refusal)
+        refusal.visibility = reason.isEmpty ? .collapsed : .visible
+        timeline.view.visibility = reason.isEmpty ? .visible : .collapsed
+        guard reason.isEmpty else { return timeline.show(nil, conversationID: id, placeholder: nil) }
         let presentation = codex.map { cache.codex($0, workspaceURL: session.workspaceURL, historySelection: nil) }
             ?? cache.transcript(transcript, harness: session.harness, status: .ready,
                                 latestTurnIsComplete: session.completionState == .completed,

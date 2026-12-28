@@ -21,7 +21,7 @@ final class HarnessAccountSettings {
     private let problem = SettingsGroup.text("")
     private lazy var report = FeedbackDialog.link { [weak self] link in
         FeedbackDialog.open(.problem(surface: .settings, harness: nil, failure: .init(kind: "accountCheck"),
-                                     message: self?.problem.text), from: link)
+                                     message: (self?.problem.text).map(WholeWords.plain)), from: link)
     }
     private let empty = SettingsGroup.text("")
     private lazy var list = AccountListRows(.settings, resetContext: computer?.model.usageResetContext,
@@ -288,7 +288,7 @@ final class HarnessAccountSettings {
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
-        block.text = words ?? ""
+        WholeWords.show(words ?? "", in: block)
         block.visibility = words == nil ? .collapsed : .visible
     }
 

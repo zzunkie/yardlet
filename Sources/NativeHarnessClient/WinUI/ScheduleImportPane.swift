@@ -128,7 +128,7 @@ final class ScheduleImportPane {
     private func showState() {
         let count = listing?.chosen(selection).count ?? 0
         dialog?.isPrimaryButtonEnabled = count > 0
-        status.text = L10n.format("%lld selected", Int64(count))
+        WholeWords.show(L10n.format("%lld selected", Int64(count)), in: status)
     }
 
     private func importSelection() {

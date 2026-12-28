@@ -89,17 +89,22 @@ enum ConversationWorkLines {
     }
 
     private static func labels(_ lines: [ConversationLineWords], phase: ConversationItemPhase, size: Double,
-                               trailing: [UIElement], caret: FontIcon?) -> (view: StackPanel, subjects: [TextBlock]) {
-        var subjects: [TextBlock] = []
+                               trailing: [UIElement], caret: FontIcon?) -> (view: StackPanel, subjects: [MiddleLabel]) {
+        var subjects: [MiddleLabel] = []
         let labels = StackPanel()
         for (index, line) in lines.enumerated() {
             var pieces: [(element: UIElement, shrinks: Bool)] = []
             for (part, isSubject) in [(line.leading, true), (line.verb, false), (line.trailing, true)] where !part.isEmpty {
-                let tone: ConversationStyle.Tone = isSubject || phase == .running ? .secondary : .tertiary
-                let piece = ConversationStyle.text(part, size: size, tone: tone, selectable: false, wraps: false)
-                piece.verticalAlignment = .center
-                if isSubject { subjects.append(piece) }
-                pieces.append((piece, isSubject))
+                let tone: ConversationStyle.Tone = phase == .running ? .secondary : .tertiary
+                if isSubject {
+                    let piece = MiddleLabel(part, size: size, weight: 400, offersWhole: false)
+                    subjects.append(piece)
+                    pieces.append((piece.view, true))
+                } else {
+                    let piece = ConversationStyle.text(part, size: size, tone: tone, selectable: false, wraps: false)
+                    piece.verticalAlignment = .center
+                    pieces.append((piece, false))
+                }
             }
             if index == 0 {
                 pieces += trailing.map { (element: $0, shrinks: false) }
@@ -183,6 +188,7 @@ enum ConversationWorkLines {
         detail.foreground = WindowsTheme.tertiaryText.brush
         detail.verticalAlignment = .center
         detail.isTextSelectionEnabled = false
+        ConversationStyle.steadyDigits(detail)
         var pieces: [UIElement] = [liveMark(face.activity.mark), activity, detail]
         let caret = ConversationStyle.caret(isOpen: false)
         if face.opens { pieces.append(caret) }
@@ -250,7 +256,7 @@ enum ConversationWorkLines {
                     let stack = StackPanel()
                     stack.spacing = 6
                     for text in texts {
-                        let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+                        let block = ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
                         block.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.captionSize)
                         stack.children.append(block)
                     }
@@ -289,9 +295,10 @@ enum ConversationWorkLines {
                 }
                 if !commandOutput.isEmpty { stack.children.append(output.makeView(copying: showsCommand ? nil : command.command)) }
                 if let exitCode = command.exitCode, exitCode != 0 {
-                    let exit = ConversationStyle.text(L10n.format("Exit code %lld", exitCode),
-                                                      size: ConversationStyle.captionSize)
+                    let exit = ConversationStyle.prose(L10n.format("Exit code %lld", exitCode),
+                                                       size: ConversationStyle.captionSize)
                     exit.foreground = ConversationStyle.red.solid.brush
+                    ConversationStyle.steadyDigits(exit)
                     stack.children.append(exit)
                 }
                 return stack
@@ -450,14 +457,14 @@ enum ConversationWorkLines {
     static func section(_ title: String, _ text: String) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 5
-        stack.children.append(ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .tertiary,
-                                                     semibold: true))
+        stack.children.append(ConversationStyle.prose(title, size: ConversationStyle.captionSize, tone: .tertiary,
+                                                      semibold: true))
         stack.children.append(outputBox(text))
         return stack
     }
 
     static func errorText(_ text: String) -> TextBlock {
-        let block = ConversationStyle.text(TerminalEscapes.stripped(text), size: ConversationStyle.captionSize)
+        let block = ConversationStyle.prose(TerminalEscapes.stripped(text), size: ConversationStyle.captionSize)
         block.foreground = ConversationStyle.red.solid.brush
         return block
     }

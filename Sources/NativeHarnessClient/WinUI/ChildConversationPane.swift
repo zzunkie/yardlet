@@ -132,8 +132,8 @@ final class ChildConversationPane {
     }
 
     private func showNote(_ words: String?) {
-        let isNew = words != note.text || note.visibility == .collapsed
-        if let words { note.text = words }
+        let isNew = words != WholeWords.plain(note.text) || note.visibility == .collapsed
+        if let words { WholeWords.show(words, in: note) }
         note.visibility = words == nil ? .collapsed : .visible
         if isNew, let words { ScreenReader.say(words, from: note) }
     }

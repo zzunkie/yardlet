@@ -66,7 +66,7 @@ final class SidePanelStrip {
     private let scroller = ScrollViewer()
     private let add: Button
     private let end: Button
-    private let status = ComposerParts.label("", size: ConversationStyle.captionSize, weight: 400)
+    private let status = MiddleLabel(size: ConversationStyle.captionSize, weight: 400)
     private let trailing = StackPanel()
     private let expand = SidePanelStrip.button("\u{E740}", name: L10n.string("Expand panel"))
     private var drag: (drag: TaskDrag, owner: UUID)?
@@ -104,12 +104,12 @@ final class SidePanelStrip {
         trailing.orientation = .horizontal
         trailing.spacing = Self.spacing
         trailing.verticalAlignment = .center
-        status.horizontalAlignment = .right
-        status.visibility = .collapsed
+        status.view.horizontalAlignment = .right
+        status.view.visibility = .collapsed
         end.click.addHandler { [weak self] _, _ in self?.closePanel() }
         expand.click.addHandler { [weak self] _, _ in self?.toggleExpansion() }
         expand.visibility = .collapsed
-        for (column, part) in [(1, add), (2, status), (3, trailing), (4, expand), (5, end)] as [(Int32, FrameworkElement)] {
+        for (column, part) in [(1, add), (2, status.view), (3, trailing), (4, expand), (5, end)] as [(Int32, FrameworkElement)] {
             try? Grid.setColumn(part, column)
             bar.children.append(part)
         }
@@ -171,9 +171,8 @@ final class SidePanelStrip {
     }
 
     func show(status words: String?, isAlert: Bool = false) {
-        status.text = words ?? ""
+        status.show(words ?? "")
         status.foreground = (isAlert ? ComposerParts.red : WindowsTheme.secondaryText).brush
-        try? ToolTipService.setToolTip(status, words)
         fit()
     }
 
@@ -228,7 +227,7 @@ final class SidePanelStrip {
         let widths = PanelTabMetrics.widths(natural: tabs.map { CGFloat($0.naturalWidth) },
                                             shown: items.firstIndex(where: \.isShown) ?? items.count, room: CGFloat(room - gaps))
         let left = room - gaps - Double(widths.reduce(0, +))
-        status.visibility = status.text.isEmpty || left < Self.leastStatusWidth ? .collapsed : .visible
+        status.view.visibility = status.words.isEmpty || left < Self.leastStatusWidth ? .collapsed : .visible
         guard room > 0 else { return }
         for (tab, width) in zip(tabs, widths) { tab.fit(Double(width)) }
     }

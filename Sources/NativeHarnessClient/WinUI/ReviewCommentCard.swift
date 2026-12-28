@@ -10,7 +10,7 @@ final class ReviewCommentCard {
     private let title: String
     private let isNew: Bool
     private let editor = TextBox()
-    private let words = ConversationStyle.text("", size: ConversationStyle.calloutSize, selectable: false)
+    private let words = ConversationStyle.prose("", size: ConversationStyle.calloutSize, selectable: false)
     private let reading = StackPanel()
     private let writing = StackPanel()
     private let accept: Button
@@ -141,7 +141,7 @@ final class ReviewCommentCard {
     private var canSave: Bool { !written.isEmpty && (isNew || written != text) }
 
     private func draw() {
-        words.text = text
+        WholeWords.show(text, in: words)
         writing.visibility = isEditing ? .visible : .collapsed
         reading.visibility = isEditing ? .collapsed : .visible
         drawAccept()

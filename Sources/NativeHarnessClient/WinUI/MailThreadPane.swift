@@ -24,8 +24,8 @@ final class MailThreadPane {
     private let failure = ConnectorSetupParts.problem()
     private let note = Border()
     private let noteMark = SidebarStyle.glyph(MailParts.Glyph.trash, size: 13)
-    private let noteWords = ConversationStyle.text("", size: 12.5)
-    private let subject = ConversationStyle.text("", size: 20, semibold: true)
+    private let noteWords = ConversationStyle.prose("", size: 12.5)
+    private let subject = ConversationStyle.prose("", size: 20, semibold: true)
     private let messages = StackPanel()
     private let replies = WrappingRow(spacing: 8)
     private let replyAll: Button
@@ -146,7 +146,7 @@ final class MailThreadPane {
         ConnectorSetupParts.show(original, when: state.thread.webURL != nil)
         showNote(role)
         ConnectorSetupParts.show(state.failure, in: failure)
-        subject.text = MailText.subject(summary.subject)
+        WholeWords.show(MailText.subject(summary.subject), in: subject)
         showMessages(state)
         let last = answered(in: state.thread)
         ConnectorSetupParts.show(replies.view, when: last != nil)
@@ -160,9 +160,9 @@ final class MailThreadPane {
         noteMark.glyph = isSpam ? ConversationStyle.Glyph.warning : MailParts.Glyph.trash
         noteMark.foreground = (isSpam ? SidebarStyle.red : WindowsTheme.secondaryText).brush
         note.background = (isSpam ? ConversationStyle.red.opacity(0.08) : WindowsTheme.subtleFill).brush
-        noteWords.text = L10n.string(isSpam
+        WholeWords.show(L10n.string(isSpam
             ? "This message is in Spam. Check who sent it before opening its links or files."
-            : "This message is in the Trash.")
+            : "This message is in the Trash."), in: noteWords)
     }
 
     private func answered(in thread: MailThread) -> MailMessage? {

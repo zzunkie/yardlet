@@ -82,8 +82,8 @@ final class AgentReplyPanel {
     private let log: QAEventLog
     private let failure = Border()
     private let earlier = StackPanel()
-    private let empty = ConversationStyle.text(L10n.string("No replies loaded"), size: ConversationStyle.calloutSize,
-                                               tone: .secondary, selectable: false)
+    private let empty = ConversationStyle.prose(L10n.string("No replies loaded"), size: ConversationStyle.calloutSize,
+                                                tone: .secondary, selectable: false)
     private let stack = StackPanel()
     private let scroll: EndFollowingScroll
     private let newest: Button

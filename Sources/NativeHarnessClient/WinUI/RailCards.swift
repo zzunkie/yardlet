@@ -103,6 +103,11 @@ struct RailCards {
         ComposerParts.label(words, size: textSize, color: color, weight: weight)
     }
 
+    static func middle(_ words: String, color: ThemeColor = WindowsTheme.text, ending: MiddleLabel.Ending = .automatic,
+                       offersWhole: Bool = true) -> Grid {
+        MiddleLabel(words, size: textSize, color: color, weight: 400, ending: ending, offersWhole: offersWhole).view
+    }
+
     static func row(_ glyph: String?, _ title: FrameworkElement, trailing: [FrameworkElement] = [],
                     minHeight: Double = 24) -> Grid {
         let line = Grid()
@@ -134,8 +139,8 @@ struct RailCards {
         return line
     }
 
-    static func row(_ glyph: String?, _ title: String, trailing: [FrameworkElement] = []) -> Grid {
-        row(glyph, words(title), trailing: trailing)
+    static func row(_ glyph: String?, _ title: String, trailing: [FrameworkElement] = [], offersWhole: Bool = true) -> Grid {
+        row(glyph, middle(title, offersWhole: offersWhole), trailing: trailing)
     }
 
     static func button(_ content: UIElement, name: String, help: String? = nil,
@@ -190,12 +195,12 @@ struct RailCards {
         let list = Self.stack()
         list.children.append(Self.row(environment.worktreeName == nil ? Glyph.computer : Glyph.branch,
                                       environment.locationTitle, trailing: environment.worktreeName.map { name in
-            let label = Self.words(name, color: WindowsTheme.secondaryText)
-            label.maxWidth = 130
-            try? ToolTipService.setToolTip(label, name)
+            let label = Self.middle(name, color: WindowsTheme.secondaryText)
+            label.maxWidth = 130 * TextScale.shared.value.ratio(Self.textSize)
             return [label]
         } ?? []))
-        let folder = Self.row(Glyph.folder, environment.folderName)
+        let folder = Self.row(Glyph.folder, environment.folderName,
+                              offersWhole: environment.folderURL == nil || actions.reveal == nil)
         if let url = environment.folderURL, let reveal = actions.reveal {
             let path = ProjectSidebarPresentation.displayPath(for: url)
             let button = Self.button(folder, name: environment.folderName, help: path) { reveal(url) }
@@ -233,7 +238,7 @@ struct RailCards {
         var open: (@MainActor () -> Void)?
         if let url { open = { openURL(url) } }
         let openTitle = L10n.string("Open branch on GitHub"), copyTitle = L10n.string("Copy branch name")
-        let button = Self.button(Self.row(Glyph.branch, name), name: name, help: open == nil ? copyTitle : openTitle,
+        let button = Self.button(Self.row(Glyph.branch, name, offersWhole: false), name: name, help: open == nil ? copyTitle : openTitle,
                                  action: open ?? copy)
         button.contextFlyout = Self.menu((open.map { [MenuEntry(openTitle, $0)] } ?? []) + [MenuEntry(copyTitle, copy)])
         return button
@@ -245,7 +250,8 @@ struct RailCards {
             color: WindowsTheme.secondaryText)])
         list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         for path in sources.paths.prefix(Self.instructionSourceLimit) {
-            let label = Self.words(actions.isOnHost ? path : ProjectSidebarPresentation.displayPath(for: URL(filePath: path)))
+            let label = Self.middle(actions.isOnHost ? path : ProjectSidebarPresentation.displayPath(for: URL(filePath: path)),
+                                    offersWhole: false)
             try? ToolTipService.setToolTip(label, actions.isOnHost ? path : PathRules.current.nativePath(path))
             list.children.append(label)
         }
@@ -284,7 +290,7 @@ struct RailCards {
                 try? ToolTipService.setToolTip(control, account)
                 add(L10n.string("Account"), control)
             } else {
-                add(L10n.string("Account"), Self.words(account, color: WindowsTheme.secondaryText))
+                add(L10n.string("Account"), Self.middle(account, color: WindowsTheme.secondaryText))
             }
         }
         return list
@@ -321,11 +327,12 @@ struct RailCards {
     }
 
     private func usage(_ account: SessionRailAccount) -> UIElement {
-        let list = Self.stack([Self.words(account.name, color: WindowsTheme.secondaryText)], spacing: 8)
+        let list = Self.stack([Self.middle(account.name, color: WindowsTheme.secondaryText)], spacing: 8)
         for window in account.windows {
             let used = window.usedPercent ?? 0
             let share = Self.words(L10n.format("%.0f%% used", used),
                                    color: window.isNearlySpent ? ComposerParts.orange : WindowsTheme.text)
+            ConversationStyle.steadyDigits(share)
             let part = Self.stack([
                 ContextUsageDetails.ends(Self.words(window.name, color: WindowsTheme.secondaryText), share),
                 RailMeter.element(used / 100, tint: window.isNearlySpent ? ComposerParts.orange : WindowsTheme.secondaryText)
@@ -395,7 +402,7 @@ struct RailCards {
     private func progress(_ progress: SessionRailContent.Progress) -> UIElement {
         let list = Self.stack(spacing: 4)
         if let explanation = progress.plan.explanation, !explanation.isEmpty {
-            let words = ConversationStyle.text(explanation, size: Self.textSize, tone: .secondary)
+            let words = ConversationStyle.prose(explanation, size: Self.textSize, tone: .secondary)
             words.maxLines = 3
             words.textTrimming = .characterEllipsis
             list.children.append(words)
@@ -414,8 +421,8 @@ struct RailCards {
             mark.width = 13
             mark.verticalAlignment = .top
             mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
-            let words = ConversationStyle.text(step.text, size: Self.textSize, tone: isDone ? .secondary : .primary,
-                                               semibold: isCurrent)
+            let words = ConversationStyle.prose(step.text, size: Self.textSize, tone: isDone ? .secondary : .primary,
+                                                semibold: isCurrent)
             if isDone { words.textDecorations = .strikethrough }
             let line = Grid()
             line.columnSpacing = 8
@@ -439,11 +446,12 @@ struct RailCards {
                 ticks.add(eachSecond: false, update)
                 return label
             }
-            let openFile = actions.openFile, reveal = actions.reveal
+            let openFile = actions.openFile, openInItsApp = actions.openInItsApp, reveal = actions.reveal
             let path = actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath
-            let button = Self.button(Self.row(Self.glyph(output.url), output.name, trailing: date.map { [$0] } ?? []),
+            let button = Self.button(Self.row(Self.glyph(output.url), output.name, trailing: date.map { [$0] } ?? [],
+                                              offersWhole: false),
                                      name: output.name, help: path) { openFile(output.url) }
-            var items = [MenuEntry(L10n.string("Open in its app")) { openFile(output.url) }]
+            var items = [MenuEntry(L10n.string("Open in its app")) { openInItsApp(output.url) }]
             if let reveal { items.append(MenuEntry(L10n.string("Show in File Explorer")) { reveal(output.url) }) }
             items.append(MenuEntry(L10n.string("Copy path")) { ConversationStyle.copy(path) })
             button.contextFlyout = Self.menu(items)

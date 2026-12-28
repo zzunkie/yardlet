@@ -17,10 +17,11 @@ final class TaskAccountDialog {
     private let dialog = ContentDialog()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
-    private let problem = SettingsGroup.text("", selectable: true)
+    private let problem = SettingsGroup.prose()
     private lazy var report = FeedbackDialog.link { [weak self] _ in self?.reportProblem() }
     private var feedback: PrivateFeedbackContext?
     private let empty = SettingsGroup.text("")
+    private let move = AccountMoveLine()
     private let loading = ConversationStyle.spinner(size: 20)
     private lazy var list = AccountListRows(.cards, resetContext: source.usageResetContext,
                                             onClosed: { [weak self] in self?.follow() },
@@ -38,6 +39,7 @@ final class TaskAccountDialog {
         var problem: String?
         var isChecking = false
         var isLoading = false
+        var move: TaskAccountMoveNotice?
     }
 
     init(source: TaskSource, task: SessionRecord, log: QAEventLog,
@@ -69,11 +71,14 @@ final class TaskAccountDialog {
         header.children.append(refresh)
         problem.foreground = ComposerParts.orange.brush
         let scroller = ScrollViewer()
+        list.moveByKeys()
         scroller.content = list.view
         scroller.maxHeight = Self.maxListHeight
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
-        for element in [header, problem, report, empty, loading, scroller] as [UIElement] { content.children.append(element) }
+        for element in [header, move.view, problem, report, empty, loading, scroller] as [UIElement] {
+            content.children.append(element)
+        }
 
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
         dialog.title = L10n.string(continuing == nil ? "Choose account" : "Continue with another account")
@@ -94,7 +99,8 @@ final class TaskAccountDialog {
     }
 
     private func reportProblem() {
-        feedback = .problem(surface: .localTask, harness: nil, failure: .init(kind: "accountCheck"), message: problem.text)
+        feedback = .problem(surface: .localTask, harness: nil, failure: .init(kind: "accountCheck"),
+                            message: WholeWords.plain(problem.text))
         try? dialog.hide()
     }
 
@@ -102,7 +108,11 @@ final class TaskAccountDialog {
         guard isOpen else { return }
         generation += 1
         let current = generation
-        let state = withObservationTracking { read() } onChange: { [weak self] in
+        let state = withObservationTracking {
+            var state = read()
+            state.move = pendingMove()
+            return state
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
@@ -110,6 +120,7 @@ final class TaskAccountDialog {
         }
         refresh.isEnabled = !state.isChecking
         ConnectorSetupParts.show(loading, when: state.isLoading)
+        move.show(state.move)
         Self.show(state.problem, in: problem)
         report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
@@ -118,7 +129,7 @@ final class TaskAccountDialog {
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
-        block.text = words ?? ""
+        WholeWords.show(words ?? "", in: block)
         block.visibility = words == nil ? .collapsed : .visible
     }
 
@@ -147,6 +158,23 @@ final class TaskAccountDialog {
                          empty: hasNoOther ? AccountListProjection.noOtherAccountText(for: task.harness) : nil,
                          problem: hostProblem, isChecking: isBusy,
                          isLoading: hostAccounts == nil && hostProblem == nil)
+        }
+    }
+
+    private func pendingMove() -> TaskAccountMoveNotice? {
+        guard continuing == nil else { return nil }
+        let notice = switch source {
+        case let .local(model): model.accountMoveNotice(for: session)
+        case let .remote(model): model.task(task.id.uuidString)?.notices?.accountMoveNotice { [id = task.id.uuidString] in
+            model.send(.cancelAccountMove(taskID: id))
+        }
+        }
+        return notice.map { notice in
+            TaskAccountMoveNotice(accountName: notice.accountName, waitsFor: notice.waitsFor) { [weak self] in
+                self?.log.write("task account: change cancelled")
+                self?.list.focusFirstChoice()
+                notice.cancel()
+            }
         }
     }
 

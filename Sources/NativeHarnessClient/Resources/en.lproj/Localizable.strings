@@ -59,6 +59,8 @@
 "Use the left and right arrow keys to switch task surfaces." = "Use the left and right arrow keys to switch task surfaces.";
 "Expanded" = "Expanded";
 "Collapsed" = "Collapsed";
+"Sorted ascending" = "Sorted ascending";
+"Sorted descending" = "Sorted descending";
 "Quit and stop active work" = "Quit and stop active work";
 "Quitting will stop these local tasks:\n%@" = "Quitting will stop these local tasks:\n%@";
 "Quitting ends what these tasks still run in the background:\n%@" = "Quitting ends what these tasks still run in the background:\n%@";

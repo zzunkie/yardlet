@@ -832,6 +832,12 @@ extension ConversationItem {
         }
     }
 
+    var unknownPhase: String? {
+        guard case let .codex(item, _) = source, case let .agentMessage(message) = item.content,
+              case let .unknown(phase) = message.phase else { return nil }
+        return phase
+    }
+
     var isVisibleAgentOutput: Bool {
         switch kind {
         case let .answer(text, _), let .commentary(text, _), let .proposedPlan(text, _):

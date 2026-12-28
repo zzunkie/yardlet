@@ -37,12 +37,13 @@ enum PackagedImage {
         }
     }
 
-    static func thumbnail(of file: URL, width: Int32, height: Int32) -> BitmapImage {
+    static func thumbnail(of file: URL, width: Int32, height: Int32,
+                          failed: @escaping @MainActor () -> Void = {}) -> BitmapImage {
         let bitmap = BitmapImage()
         bitmap.autoPlay = false
         Task {
             decode(bitmap, await AnswerPictureReading.size(ofFile: file), toCover: width, by: height)
-            await read(file, into: bitmap)
+            if await !read(file, into: bitmap) { failed() }
         }
         return bitmap
     }

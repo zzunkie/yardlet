@@ -13,9 +13,9 @@ final class FileRestoreDialog {
     private let previewButton = Button()
     private let details = StackPanel()
     private let restoreButton = Button()
-    private let question = ConversationStyle.text("", size: ConversationStyle.calloutSize)
+    private let question = ConversationStyle.prose("", size: ConversationStyle.calloutSize)
     private let cancel = Button()
-    private let problem = ConversationStyle.text("", size: ConversationStyle.calloutSize)
+    private let problem = ConversationStyle.prose("", size: ConversationStyle.calloutSize)
     private var points: [ClaudeConversationPoint] = []
     private var preview: FileRewindPreview?
     private var result: HarnessFileRewindResult?
@@ -141,7 +141,7 @@ final class FileRestoreDialog {
 
     private func ask(_ asks: Bool) {
         isAsking = asks
-        question.text = files.host.map { L10n.format("This changes files on %@.", $0()) } ?? ""
+        WholeWords.show(files.host.map { L10n.format("This changes files on %@.", $0()) } ?? "", in: question)
         draw()
         if asks { _ = try? cancel.focus(.programmatic) }
     }
@@ -186,19 +186,19 @@ final class FileRestoreDialog {
         restoreButton.isEnabled = !isBusy
         question.visibility = canRestore && isAsking ? .visible : .collapsed
         cancel.visibility = question.visibility
-        problem.text = error ?? ""
+        WholeWords.show(error ?? "", in: problem)
         problem.visibility = error == nil ? .collapsed : .visible
     }
 
     private func describe(_ shown: HarnessFileRewindResult) {
         if result?.isRestored == true {
-            details.children.append(ConversationStyle.text(L10n.string("Files restored."), size: ConversationStyle.calloutSize))
+            details.children.append(ConversationStyle.prose(L10n.string("Files restored."), size: ConversationStyle.calloutSize))
         }
         if let error = shown.error { details.children.append(Self.words(error)) }
         if let files = shown.filesChanged {
             if files.isEmpty { details.children.append(Self.words(L10n.string("No file changes."))) }
             for file in files {
-                let line = Self.words(file)
+                let line = ConversationStyle.text(file, size: ConversationStyle.captionSize, tone: .secondary)
                 line.fontFamily = ConversationStyle.codeFont()
                 line.textWrapping = .wrapWholeWords
                 line.maxLines = 2
@@ -210,6 +210,6 @@ final class FileRestoreDialog {
     }
 
     private static func words(_ text: String) -> TextBlock {
-        ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+        ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
     }
 }

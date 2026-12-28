@@ -45,7 +45,7 @@ final class PullRequestPill {
     let view = Button()
     private let pill = Border()
     private let mark = ComposerParts.glyph("", size: 11)
-    private let number = ComposerParts.label("", size: 12)
+    private let number = ConversationStyle.steady(ComposerParts.label("", size: 12))
     private let checks = Ellipse()
     private var badge: TaskPullRequestBadge?
     private static let height: Double = 20

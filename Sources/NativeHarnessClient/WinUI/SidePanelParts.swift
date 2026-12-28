@@ -40,6 +40,7 @@ enum SidePanelParts {
         button.verticalAlignment = .center
         button.content = ComposerParts.label(title, size: 12, color: isOn ? WindowsTheme.text : WindowsTheme.secondaryText)
         try? AutomationProperties.setName(button, title)
+        if isOn { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
         button.click.addHandler { _, _ in action() }
         return button
     }
@@ -79,6 +80,7 @@ enum SidePanelParts {
         let minus = ConversationStyle.text("\u{2212}\(removed)", size: ConversationStyle.captionSize, selectable: false,
                                            wraps: false)
         minus.foreground = ConversationStyle.red.solid.brush
+        ConversationStyle.steadyDigits(plus, minus)
         let row = ConversationStyle.row([plus, minus], spacing: 4)
         row.verticalAlignment = .center
         return row
@@ -112,7 +114,7 @@ enum SidePanelParts {
     }
 
     static func notice(_ text: String) -> TextBlock {
-        let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+        let block = ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
         block.margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
         return block
     }
@@ -158,8 +160,8 @@ enum SidePanelParts {
         try? AutomationProperties.setName(ring, title)
         stack.children.append(ring)
         if showsTitle {
-            stack.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, tone: .secondary,
-                                                         selectable: false))
+            stack.children.append(ConversationStyle.prose(title, size: ConversationStyle.calloutSize, tone: .secondary,
+                                                          selectable: false))
         }
         return stack
     }

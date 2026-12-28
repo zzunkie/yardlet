@@ -109,7 +109,16 @@ enum ConversationStyle {
                       selectable: Bool = true) -> TextBlock {
         let block = text("", size: size, tone: tone, semibold: semibold, selectable: selectable)
         WholeWords.show(string, in: block)
-        WholeWords.offerCopy(on: block)
+        WholeWords.offerCopy(on: block, changes: string.isEmpty)
+        return block
+    }
+
+    static func steadyDigits(_ blocks: TextBlock...) {
+        for block in blocks { try? Typography.setNumeralAlignment(block, .tabular) }
+    }
+
+    static func steady(_ block: TextBlock) -> TextBlock {
+        steadyDigits(block)
         return block
     }
 

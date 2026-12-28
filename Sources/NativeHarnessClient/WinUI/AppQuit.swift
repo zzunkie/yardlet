@@ -172,7 +172,7 @@ final class AppQuit {
         scroller.maxHeight = tallest
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.verticalScrollBarVisibility = .auto
-        scroller.content = ConversationStyle.text(message, size: ConversationStyle.calloutSize)
+        scroller.content = ConversationStyle.prose(message, size: ConversationStyle.calloutSize)
         let dialog = ContentDialog()
         dialog.title = title
         dialog.content = scroller

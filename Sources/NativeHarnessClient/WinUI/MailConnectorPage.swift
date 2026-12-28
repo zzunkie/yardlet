@@ -91,7 +91,9 @@ final class MailConnectorPage: ConnectorServicePage {
         let isGmail = preset?.id == "gmail"
         ConnectorSetupParts.show(gmail, when: isGmail)
         ConnectorSetupParts.show(create, when: preset?.appPasswordURL(for: draft.trimmedAddress) != nil)
-        ConnectorSetupParts.show(isGmail ? preset.map(MailAccountWords.servers) : nil, in: servers)
+        let places = isGmail ? preset.map(MailAccountWords.servers) : nil
+        servers.text = places ?? ""
+        ConnectorSetupParts.show(servers, when: places != nil)
         ConnectorSetupParts.show(other, when: draft.isOther)
         steps?.title = lines.isEmpty ? L10n.string("Set up a mail account") : L10n.string("Add another mail account")
         steps?.refresh()

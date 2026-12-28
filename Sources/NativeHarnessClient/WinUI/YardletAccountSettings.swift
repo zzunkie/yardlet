@@ -50,6 +50,7 @@ final class YardletAccountSettings {
         copiedWords.verticalAlignment = .center
         let (row, detail) = SettingsGroup.row(title: L10n.string("Account"), control: accessory)
         self.detail = detail
+        SettingsGroup.offerSelection(on: detail)
         accountRow = row
         let content = StackPanel()
         content.spacing = 8

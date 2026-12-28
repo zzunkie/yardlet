@@ -139,8 +139,8 @@ final class NewTaskHomeReplyPane {
         HomeRows.shareRoom(of: header, name: title, column: 2)
         try? Grid.setColumn(title, 2)
         header.children.append(title)
-        let facts = ComposerParts.label(([line.place] + (line.status.map { [$0] } ?? [])).joined(separator: " · "),
-                                        size: 12, weight: 400)
+        let facts = MiddleLabel(([line.place] + (line.status.map { [$0] } ?? [])).joined(separator: " · "),
+                                size: 12, weight: 400, ending: line.status == nil ? .automatic : .from(" · ")).view
         try? Grid.setColumn(facts, 3)
         header.children.append(facts)
         let open = MailParts.iconButton(Self.openGlyph, name: L10n.string("Open task")) { [weak self] in

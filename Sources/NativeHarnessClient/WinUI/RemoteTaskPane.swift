@@ -22,7 +22,7 @@ final class RemoteTaskPane {
     private var missingFolder: FolderMissingLine?
     private var providerLines: ProviderNoticeLines?
     private let refusal = TextBlock()
-    private let reading = ConversationStyle.text("", size: 12, tone: .secondary)
+    private let reading = ConversationStyle.prose("", size: 12, tone: .secondary)
     private var taskID: String?
     private var generation = 0
     private let pace = RedrawPace()
@@ -116,6 +116,7 @@ final class RemoteTaskPane {
         above.children.append(composer.editBanner)
         refusal.textWrapping = .wrap
         refusal.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: refusal, changes: true)
         refusal.fontSize = 12
         refusal.foreground = ComposerParts.orange.brush
         WindowsTheme.conversationColumn(refusal, top: 8)
@@ -292,9 +293,9 @@ final class RemoteTaskPane {
         timeline.show(presentation, conversationID: taskID,
                       isLoading: !conversation.isLoaded)
         showNotices(task?.notices, harness: conversation.harness)
-        refusal.text = error ?? ""
+        WholeWords.show(error ?? "", in: refusal)
         refusal.visibility = (error ?? "").isEmpty ? .collapsed : .visible
-        reading.text = shown.reading ?? ""
+        WholeWords.show(shown.reading ?? "", in: reading)
         reading.visibility = shown.reading == nil ? .collapsed : .visible
         logAnswer(presentation, title: task?.title)
     }
@@ -340,7 +341,7 @@ final class RemoteTaskPane {
     private func confirmStop(of activity: HarnessActivity, in taskID: String) async {
         let dialog = ContentDialog()
         dialog.title = L10n.string("Stop task")
-        dialog.content = ConversationStyle.text(activity.title, size: ConversationStyle.bodySize)
+        dialog.content = ConversationStyle.prose(activity.title, size: ConversationStyle.bodySize)
         dialog.primaryButtonText = L10n.string("Stop task")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
@@ -409,8 +410,8 @@ final class RemoteTaskPane {
         log.write("remote asks: \(QAEventLog.masked(action.label))")
         let words = StackPanel()
         words.spacing = 8
-        words.children.append(ConversationStyle.text(action.label, size: ConversationStyle.bodySize, semibold: true))
-        words.children.append(ConversationStyle.text(
+        words.children.append(ConversationStyle.prose(action.label, size: ConversationStyle.bodySize, semibold: true))
+        words.children.append(ConversationStyle.prose(
             L10n.format("This answer stays in effect on %@ after this request.", model.name), size: ConversationStyle.bodySize))
         let dialog = ContentDialog()
         dialog.title = L10n.string("Allow and save this rule?")

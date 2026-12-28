@@ -16,7 +16,7 @@ final class TaskSuggestionCard {
     private var links: ConversationLinks
     private var generation = 0
     private var shown: [Row]?
-    private var options: TaskSuggestionOptionsFlyout?
+    private var options: (suggestion: ConversationTaskSuggestion.ID, flyout: TaskSuggestionOptionsFlyout)?
 
     private struct Row: Equatable {
         var suggestion: ConversationTaskSuggestion
@@ -39,6 +39,10 @@ final class TaskSuggestionCard {
         view.borderBrush = WindowsTheme.strongSeparator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.child = content
+        view.unloaded.addHandler { [weak self] _, _ in
+            guard let self, !self.view.isLoaded else { return }
+            self.options?.flyout.withdraw()
+        }
         follow()
     }
 
@@ -79,6 +83,9 @@ final class TaskSuggestionCard {
     }
 
     private func draw(_ rows: [Row]) {
+        if let options, !rows.contains(where: { $0.suggestion.id == options.suggestion && $0.resolution == nil }) {
+            options.flyout.withdraw()
+        }
         content.children.clear()
         view.visibility = rows.isEmpty ? .collapsed : .visible
         guard !rows.isEmpty else { return }
@@ -204,12 +211,16 @@ final class TaskSuggestionCard {
         let isFree = row.progress != .sending
         let choices = ComposerParts.control(title: L10n.string("Options"))
         choices.isEnabled = isFree && row.optionsUnavailable == nil
-        try? ToolTipService.setToolTip(choices, row.optionsUnavailable ?? L10n.string("taskSuggestion.optionsHelp"))
+        let explained = Border()
+        explained.background = SidebarStyle.clear
+        explained.child = choices
+        try? ToolTipService.setToolTip(explained, row.optionsUnavailable ?? L10n.string("taskSuggestion.optionsHelp"))
+        try? AutomationProperties.setHelpText(choices, Self.title(suggestion))
         choices.click.addHandler { [weak self] sender, _ in
             guard let control = sender as? FrameworkElement else { return }
             self?.showOptions(for: suggestion, at: control)
         }
-        ends.children.append(choices)
+        ends.children.append(explained)
         let here = ConversationStyle.grayButton(L10n.string("Do it here")) { PressOnce.act { actions.doHere(suggestion) } }
         try? Grid.setColumn(here, 2)
         ends.children.append(here)
@@ -234,7 +245,7 @@ final class TaskSuggestionCard {
         SidebarStyle.columns(heading, [SidebarStyle.star, SidebarStyle.auto])
         let words = StackPanel()
         words.spacing = 2
-        let title = ConversationStyle.text(name, size: ConversationStyle.calloutSize, selectable: false)
+        let title = ConversationStyle.prose(name, size: ConversationStyle.calloutSize, selectable: false)
         title.fontWeight = UWP.FontWeight(weight: 500)
         title.maxLines = 2
         title.textTrimming = .characterEllipsis
@@ -268,13 +279,12 @@ final class TaskSuggestionCard {
                      place.settings.map { ($0, WindowsTheme.tertiaryText) },
                      tldr.map { ($0, WindowsTheme.secondaryText) }].compactMap { $0 }
         guard !parts.isEmpty else { return nil }
-        let block = ConversationStyle.text("", size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
+        let block = ConversationStyle.prose("", size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
         block.maxLines = 3
         block.textTrimming = .characterEllipsis
-        for (index, part) in parts.enumerated() {
-            if index > 0 { block.inlines.append(run(" · ", WindowsTheme.secondaryText)) }
-            block.inlines.append(run(part.0, part.1))
-        }
+        WholeWords.fill(block, with: parts.enumerated().flatMap { index, part in
+            (index > 0 ? [run(" · ", WindowsTheme.secondaryText)] : []) + [run(part.0, part.1)]
+        })
         return block
     }
 
@@ -289,15 +299,15 @@ final class TaskSuggestionCard {
         let words = StackPanel()
         words.spacing = 6
         words.width = popoverWidth
-        words.children.append(ConversationStyle.text(L10n.string("taskSuggestion.popoverLabel"), size: 11, tone: .secondary,
-                                                     semibold: true, selectable: false))
+        words.children.append(ConversationStyle.prose(L10n.string("taskSuggestion.popoverLabel"), size: 11, tone: .secondary,
+                                                      semibold: true, selectable: false))
         if let title = suggestion.title {
-            words.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, tone: .secondary))
+            words.children.append(ConversationStyle.prose(title, size: ConversationStyle.calloutSize, tone: .secondary))
         }
         let scroll = ScrollViewer()
         scroll.maxHeight = 360
         scroll.horizontalScrollBarVisibility = .disabled
-        scroll.content = ConversationStyle.text(suggestion.prompt, size: 12)
+        scroll.content = ConversationStyle.prose(suggestion.prompt, size: 12)
         words.children.append(scroll)
         let flyout = Flyout()
         flyout.placement = .bottomEdgeAlignedLeft
@@ -311,9 +321,9 @@ final class TaskSuggestionCard {
         let place = (try? control.transformToVisual(view)?.transformPoint(below)) ?? below
         let options = TaskSuggestionOptionsFlyout(source: source, card: view, place: place)
         options.onClosed = { [weak self, weak options] in
-            if let options, self?.options === options { self?.options = nil }
+            if let options, self?.options?.flyout === options { self?.options = nil }
         }
-        self.options = options
+        self.options = (suggestion.id, options)
         options.show()
     }
 }

@@ -59,6 +59,8 @@
 "Use the left and right arrow keys to switch task surfaces." = "왼쪽 및 오른쪽 화살표 키로 작업 표면을 전환하세요.";
 "Expanded" = "펼쳐짐";
 "Collapsed" = "접힘";
+"Sorted ascending" = "오름차순으로 정렬됨";
+"Sorted descending" = "내림차순으로 정렬됨";
 "Quit and stop active work" = "종료하고 실행 중인 작업 중지";
 "Quitting will stop these local tasks:\n%@" = "종료하면 다음 로컬 작업이 중지됩니다:\n%@";
 "Quitting ends what these tasks still run in the background:\n%@" = "종료하면 다음 작업이 백그라운드에서 실행 중인 항목이 끝납니다:\n%@";

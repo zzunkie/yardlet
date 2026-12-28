@@ -111,8 +111,9 @@ final class RailPane {
             let isFolded = folds.isFolded(kind)
             card.show(.init(rollup: content.rollup(kind), meter: content.meter(kind), isFolded: isFolded))
             defer { if kind == .changes { pullRequestParts.showLoading(content.changes, glyph: RailPullRequest.Glyph.refresh) } }
+            if kind == .settings { actions.chips.showInPicker(reading.options) }
             guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
-            if kind == .settings, actions.chips.holdsForMenu(), card.drawn != nil { continue }
+            if kind == .settings, actions.chips.holdsForMenu(reading.options), card.drawn != nil { continue }
             if kind == .preview { card.put(nil, drawing: nil) }
             card.ticks.clear()
             var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))

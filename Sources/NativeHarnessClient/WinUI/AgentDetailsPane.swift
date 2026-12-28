@@ -87,7 +87,7 @@ final class AgentDetailsPane {
     private let stack = StackPanel()
     private let avatar = AgentAvatar(size: 40, plays: true)
     private let name = ComposerParts.label("", size: 13, color: WindowsTheme.text, weight: 600)
-    private let account = RailCards.words("", color: WindowsTheme.secondaryText)
+    private let account = MiddleLabel(size: RailCards.textSize, weight: 400)
     private let paused = RailCards.words(L10n.string("Paused"), color: WindowsTheme.secondaryText)
     private let close: Button
     private lazy var activity = AgentCard<Activity>(L10n.string("Activity")) { [weak self] in self?.rows(of: $0) }
@@ -161,7 +161,7 @@ final class AgentDetailsPane {
         let words = StackPanel()
         words.spacing = 2
         words.verticalAlignment = .center
-        for part in [name, account, paused] { words.children.append(part) }
+        for part in [name, account.view, paused] { words.children.append(part) }
         let line = Grid()
         line.columnSpacing = 12
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -236,8 +236,8 @@ final class AgentDetailsPane {
         if old?.profile != next.profile {
             avatar.show(next.profile.look, motion: next.profile.motion)
             name.text = next.profile.look.name
-            account.text = next.profile.account ?? ""
-            ConnectorSetupParts.show(account, when: next.profile.account != nil)
+            account.show(next.profile.account ?? "")
+            ConnectorSetupParts.show(account.view, when: next.profile.account != nil)
             ConnectorSetupParts.show(paused, when: next.profile.isPaused)
         }
         activity.show(next.activity)
@@ -265,8 +265,7 @@ final class AgentDetailsPane {
     private static func problem(_ words: String, _ detail: String?, isStacked: Bool = false,
                                 retry: @escaping @MainActor () -> Void) -> FrameworkElement {
         let text = RailCards.words(words, color: WindowsTheme.secondaryText)
-        text.textWrapping = .wrap
-        text.maxLines = 0
+        WholeWords.wrap(text)
         try? ToolTipService.setToolTip(text, detail)
         let again = RailCards.textButton(L10n.string("Try again"), action: retry)
         if isStacked { return RailCards.stack([text, again]) }
@@ -287,11 +286,14 @@ final class AgentDetailsPane {
         return [RailCards.words(RelativeTime.ago(date, relativeTo: Date(), named: true), color: WindowsTheme.tertiaryText)]
     }
 
-    private static func note(_ words: String) -> TextBlock { RailCards.words(words, color: WindowsTheme.secondaryText) }
+    private static func note(_ words: String, offersWhole: Bool = true) -> Grid {
+        RailCards.middle(words, color: WindowsTheme.secondaryText, offersWhole: offersWhole)
+    }
 
-    private static func line(_ glyph: String, _ title: String, below: String?, trailing: [TextBlock] = []) -> Grid {
-        guard let below else { return RailCards.row(glyph, title, trailing: trailing) }
-        let words = RailCards.stack([RailCards.words(title), note(below)], spacing: 1)
+    private static func line(_ glyph: String, _ title: String, below: String?, trailing: [TextBlock] = [],
+                             offersWhole: Bool = true) -> Grid {
+        guard let below else { return RailCards.row(glyph, title, trailing: trailing, offersWhole: offersWhole) }
+        let words = RailCards.stack([RailCards.words(title), note(below, offersWhole: offersWhole)], spacing: 1)
         let line = RailCards.row(glyph, words, trailing: trailing)
         for time in trailing { time.verticalAlignment = .top }
         if let mark = line.children.getAt(0) as? FontIcon {
@@ -330,7 +332,8 @@ final class AgentDetailsPane {
         part(reading.items, empty: L10n.string("No activity yet")) { items in
             guard !items.isEmpty else { return nil }
             let stack = RailCards.stack(items.map { item in
-                let line = RailCards.row(AgentParts.glyph(item), item.title, trailing: Self.ago(item.updatedAt))
+                let line = RailCards.row(AgentParts.glyph(item), item.title, trailing: Self.ago(item.updatedAt),
+                                         offersWhole: false)
                 return Self.opening(line, name: item.title,
                              help: item.preview ?? item.title, status: [PersonalAgentDetailWords.status(item)],
                              isOpened: item.id == reading.opened) { [center] in center.openActivity(item.id) }
@@ -356,7 +359,8 @@ final class AgentDetailsPane {
     private func row(_ thread: PersonalAgentThread, _ reading: Tasks) -> UIElement {
         let activity = thread.activity
         let place = PersonalAgentThreadPlace(thread, computers: reading.computers)?.text
-        let line = Self.line(AgentParts.glyph(activity), thread.displayTitle, below: place, trailing: Self.ago(activity.updatedAt))
+        let line = Self.line(AgentParts.glyph(activity), thread.displayTitle, below: place, trailing: Self.ago(activity.updatedAt),
+                             offersWhole: false)
         return Self.opening(line, name: thread.displayTitle, help: thread.preview ?? thread.displayTitle,
                             status: [place, PersonalAgentDetailWords.status(activity)],
                             isOpened: thread.id == reading.opened, room: 2) { [center] in center.openThread(thread.id) }
@@ -382,15 +386,14 @@ final class AgentDetailsPane {
         let note = PersonalAgentDetailWords.note(schedule), problem = PersonalAgentDetailWords.problem(schedule)
         if let note {
             let words = Self.note(note)
-            try? ToolTipService.setToolTip(words, note)
-            let line = schedule.kind == .heartbeat ? words : marked("\u{E718}", words, color: WindowsTheme.secondaryText)
+            let line: FrameworkElement = schedule.kind == .heartbeat ? words
+                : marked("\u{E718}", words, color: WindowsTheme.secondaryText)
             line.margin = inset
             stack.children.append(line)
         }
         if let problem {
             let words = RailCards.words(problem, color: SidebarStyle.orange)
-            words.textWrapping = .wrap
-            words.maxLines = 3
+            WholeWords.wrap(words, lines: 3)
             let line = marked(ConversationStyle.Glyph.warning, words, color: SidebarStyle.orange)
             line.margin = inset
             stack.children.append(line)
@@ -399,7 +402,7 @@ final class AgentDetailsPane {
         return stack
     }
 
-    private static func marked(_ glyph: String, _ words: TextBlock, color: ThemeColor) -> FrameworkElement {
+    private static func marked(_ glyph: String, _ words: FrameworkElement, color: ThemeColor) -> FrameworkElement {
         let mark = ComposerParts.glyph(glyph, size: 11, color: color)
         mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
         return ConversationStyle.marked(mark, words, spacing: 4)
@@ -431,9 +434,9 @@ final class AgentDetailsPane {
         let count = max(reading.count, failedAt.map { $0 + 1 } ?? 0)
         let stack = RailCards.stack()
         for output in reading.items.prefix(count) {
-            let line = RailCards.row(Self.glyph(output), output.title, trailing: Self.ago(output.producedAt))
+            let line = RailCards.row(Self.glyph(output), output.title, trailing: Self.ago(output.producedAt), offersWhole: false)
             let origin = PersonalAgentDetailWords.origin(output)
-            let button = Self.opening(line, name: output.title, help: origin, status: [origin], isOpened: false) { [weak self] in
+            let button = Self.opening(line, name: output.title, help: "\(output.title)\n\(origin)", status: [origin], isOpened: false) { [weak self] in
                 self?.open(output)
             }
             ConnectorSetupParts.enable(button, !reading.isOpening)

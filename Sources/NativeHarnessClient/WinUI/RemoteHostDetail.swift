@@ -173,6 +173,9 @@ final class RemoteHostDetail {
         panel.onCover = { [weak self] in self?.pane.setCover($0) }
         rail.doors = .init(
             openWeb: { [weak self] in self?.openWeb($0) },
+            openFile: { [weak self] in
+                if RemoteFileReference.pagePath($0) == nil { self?.openFile($0) } else { self?.openHostPage($0) }
+            },
             openChanges: { [weak self] in
                 if let panel = self?.panel, panel.state.mode != .review { panel.toggle(.review) }
             },
@@ -490,7 +493,7 @@ final class RemoteHostDetail {
             placeholderText.text = waiting
             placeholderComputer.view.visibility = selection == .newTask ? .visible : .collapsed
             placeholderNewTask.visibility = startsTasks ? .visible : .collapsed
-            placeholderRefusal.text = problem ?? ""
+            WholeWords.show(problem ?? "", in: placeholderRefusal)
             placeholderRefusal.visibility = (problem ?? "").isEmpty ? .collapsed : .visible
         }
     }
@@ -649,12 +652,12 @@ final class RemoteHostDetail {
         let warning = ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 22, brush: WindowsTheme.tertiaryText.brush)
         warning.horizontalAlignment = .center
         unpaired.children.append(warning)
-        let title = ConversationStyle.text(L10n.string("This computer is no longer paired."), size: ConversationStyle.calloutSize,
-                                           semibold: true)
+        let title = ConversationStyle.prose(L10n.string("This computer is no longer paired."), size: ConversationStyle.calloutSize,
+                                            semibold: true)
         title.textAlignment = .center
         unpaired.children.append(title)
-        let hint = ConversationStyle.text(L10n.string("Pair it again from Settings › Connect to another computer."),
-                                          size: ConversationStyle.captionSize, tone: .secondary)
+        let hint = ConversationStyle.prose(L10n.string("Pair it again from Settings › Connect to another computer."),
+                                           size: ConversationStyle.captionSize, tone: .secondary)
         hint.textAlignment = .center
         unpaired.children.append(hint)
     }

@@ -29,10 +29,10 @@ final class ArchivedTaskList {
     var onUnarchive: (ArchivedSessionRecord) -> Void = { _ in }
     private let onOpen: (@MainActor (ArchivedSessionRecord) -> Void)?
     private let search = TextBox()
-    private let problem = ConversationStyle.text("", size: 12, selectable: false)
+    private let problem = ConversationStyle.prose("", size: 12, selectable: false)
     private var problemLine = Grid()
     private let loading = ConversationStyle.spinner(size: 14)
-    private let status = ConversationStyle.text("", size: 12, tone: .secondary, selectable: false)
+    private let status = ConversationStyle.prose("", size: 12, tone: .secondary, selectable: false)
     private var statusLine = Grid()
     private lazy var rows = KeyedRows<Row>(spacing: 1) { [unowned self] in self.make($0) }
     private var lines: [String: ArchivedTaskLine] = [:]
@@ -112,16 +112,17 @@ final class ArchivedTaskList {
     private func draw() {
         let projects = state.projects
         let shown = Self.matches(state.records ?? [], query: query) { projects[$0.id] ?? "" }
-        problem.text = state.problem ?? ""
+        WholeWords.show(state.problem ?? "", in: problem)
         problemLine.visibility = state.problem == nil ? .collapsed : .visible
         let isLoading = state.records == nil ? state.problem == nil : state.isReadingOn && shown.isEmpty
-        status.text = isLoading ? L10n.string("Loading archived tasks…")
+        let words = isLoading ? L10n.string("Loading archived tasks…")
             : state.records == nil || !shown.isEmpty ? ""
             : L10n.string(query.isEmpty ? "No archived tasks." : "No matching archived tasks.")
+        WholeWords.show(words, in: status)
         loading.isActive = isLoading
         loading.visibility = isLoading ? .visible : .collapsed
         statusLine.columnSpacing = isLoading ? 8 : 0
-        statusLine.visibility = status.text.isEmpty ? .collapsed : .visible
+        statusLine.visibility = words.isEmpty ? .collapsed : .visible
 
         let focused = page.hasKeyboard ? order.enumerated().first { lines[$0.element.id.uuidString]?.hasFocus == true } : nil
         let old = focused.flatMap { lines[$0.element.id.uuidString] }

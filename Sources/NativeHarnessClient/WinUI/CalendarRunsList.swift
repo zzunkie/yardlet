@@ -12,7 +12,7 @@ final class CalendarRunsList {
     let view = Border()
     private let calendar: @MainActor () -> Calendar
     private let openSchedule: (@MainActor (UUID) -> Void)?
-    private let count = SidebarStyle.label("")
+    private let count = ConversationStyle.steady(SidebarStyle.label(""))
     private lazy var rows = KeyedRows<Row>(spacing: 0) { [unowned self] in self.make($0.row) }
     private var slots: [CalendarScheduleSlot] = []
     private var day: Date?
@@ -100,7 +100,8 @@ final class CalendarRunsList {
         row.columnSpacing = 6
         SidebarStyle.columns(row, [SidebarStyle.words(62, size: 11.5), SidebarStyle.pixels(15), SidebarStyle.star])
         let parts: [FrameworkElement] = [
-            SidebarStyle.label(time, size: 11.5, color: isPast ? WindowsTheme.tertiaryText : WindowsTheme.secondaryText),
+            ConversationStyle.steady(SidebarStyle.label(
+                time, size: 11.5, color: isPast ? WindowsTheme.tertiaryText : WindowsTheme.secondaryText)),
             SidebarStyle.glyph(glyph, size: 11, color: WindowsTheme.secondaryText),
             SidebarStyle.label(title, size: 12.5, color: isPast ? WindowsTheme.secondaryText : WindowsTheme.text)
         ]

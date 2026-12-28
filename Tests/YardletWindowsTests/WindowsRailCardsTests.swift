@@ -103,6 +103,18 @@ final class WindowsRailCardsTests: XCTestCase {
         XCTAssertEqual(redrawn(reading(status: .completed)), [.context])
     }
 
+    func testConnectorsToReconnectStandBehindTheOthers() {
+        func row(_ name: String, _ state: ComposerConnectorList.Row.State,
+                 _ source: ComposerConnectorList.Row.Source = .yardlet) -> ComposerConnectorList.Row {
+            .init(id: name, name: name, state: state, toolCount: nil, source: source)
+        }
+        let list = ComposerConnectorList(rows: [
+            row("a", .needsAuthentication), row("b", .connected), row("own", .connected, .session), row("c", .notConnected),
+            row("d", .offInTask)
+        ])
+        XCTAssertEqual(list.yardletRows.map(\.name), ["b", "d", "a", "c"])
+    }
+
     @MainActor
     func testConnectorsAreReadAgainOnlyWhileOneIsConnecting() async throws {
         func list(_ state: HarnessMCPServerStatus.State) throws -> ComposerConnectorList {

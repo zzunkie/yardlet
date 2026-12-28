@@ -56,6 +56,14 @@ enum WholeWords {
         return String(decoding: units, as: UTF16.self)
     }
 
+    static func joined(runs: [String]) -> [String] {
+        var last: UInt16?
+        return runs.map { text in
+            defer { last = text.utf16.last ?? last }
+            return joined(text, after: last)
+        }
+    }
+
     static func isJoined(_ text: String) -> Bool { text.utf16.contains(joiner) }
 
     static func plain(_ text: String) -> String {
@@ -104,14 +112,32 @@ extension WholeWords {
     }
 
     @MainActor
+    static func wrap(_ block: TextBlock, lines: Int32 = 0) {
+        block.textWrapping = .wrap
+        block.maxLines = lines
+        show(plain(block.text), in: block)
+    }
+
+    @MainActor
+    static func fill(_ block: TextBlock, with runs: [Run]) {
+        let joins = isOn, texts = runs.map { $0.text }
+        let shown = joins ? joined(runs: texts) : texts
+        for (run, words) in zip(runs, shown) {
+            if joins { run.text = words }
+            block.inlines.append(run)
+        }
+        name(block, as: texts.joined(), isJoined: shown != texts)
+    }
+
+    @MainActor
     static func name(_ block: TextBlock, as text: String, isJoined: Bool) {
         guard isJoined || (try? AutomationProperties.getName(block))?.isEmpty == false else { return }
         try? AutomationProperties.setName(block, isJoined ? text : "")
     }
 
     @MainActor
-    static func offerCopy(on block: TextBlock) {
-        guard block.isTextSelectionEnabled, isJoined(block.text) else { return }
+    static func offerCopy(on block: TextBlock, changes: Bool = false) {
+        guard block.isTextSelectionEnabled, changes || isJoined(block.text) else { return }
         if block.contextFlyout == nil { TextMenu.offer(on: block) }
         block.previewKeyDown.addHandler { sender, args in
             guard let args, !args.handled, let block = sender as? TextBlock, copies(args.key, from: block) else { return }

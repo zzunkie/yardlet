@@ -85,7 +85,7 @@ final class CommandLineControls {
             update(background, title: state.isMoving ? "Moving to background" : "Run in background", state, isBusy: isBusy)
         }
         if let stop { update(stop, title: state.isStopping ? "Stop requested" : "Stop task", state, isBusy: isBusy) }
-        error.text = state.error ?? ""
+        WholeWords.show(state.error ?? "", in: error)
         error.visibility = state.error == nil ? .collapsed : .visible
     }
 

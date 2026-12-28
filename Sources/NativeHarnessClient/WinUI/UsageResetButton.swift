@@ -118,7 +118,7 @@ final class UsageResetButton {
         let title = SettingsGroup.text(shown.heading, isTitle: true)
         title.fontWeight = UWP.FontWeight(weight: 600)
         heading.children.append(title)
-        heading.children.append(SidebarStyle.label(shown.title, size: SettingsStyle.detailFontSize))
+        heading.children.append(MiddleLabel(shown.title, size: SettingsStyle.detailFontSize, weight: 400).view)
         card.children.append(heading)
         if !shown.limits.isEmpty {
             let limits = StackPanel()
@@ -137,6 +137,7 @@ final class UsageResetButton {
         if let answer = shown.answer {
             let words = Self.words(answer, shown.isTrouble ? ComposerParts.orange : WindowsTheme.text)
             words.isTextSelectionEnabled = true
+            WholeWords.offerCopy(on: words)
             card.children.append(words)
             if shown.hasFailed {
                 card.children.append(SettingsGroup.text(

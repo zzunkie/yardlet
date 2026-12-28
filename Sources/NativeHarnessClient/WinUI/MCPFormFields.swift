@@ -102,7 +102,7 @@ final class MCPFormFields {
         issue.foreground = ConversationStyle.red.solid.brush
         refreshers.append { [form, read] in
             let shown = form.shownIssue(of: field, in: read())
-            issue.text = shown?.message ?? ""
+            WholeWords.show(shown?.message ?? "", in: issue)
             issue.visibility = shown == nil ? .collapsed : .visible
         }
         panel.children.append(issue)

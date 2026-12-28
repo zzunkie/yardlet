@@ -30,7 +30,7 @@ final class HeaderServers {
     var onCount: @MainActor () -> Void = {}
     private let link = Button()
     private let globe = ComposerParts.glyph("\u{E774}", size: 11)
-    private let address = ComposerParts.label("", size: 12, weight: 400)
+    private let address = ConversationStyle.steady(ComposerParts.label("", size: 12, weight: 400))
     private let others = DropDownButton()
     private let othersCount = ComposerParts.label("", size: 12, weight: 400)
     private let read: @MainActor (UUID) -> [TaskServerPort]

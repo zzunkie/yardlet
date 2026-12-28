@@ -169,6 +169,7 @@ final class ComposerFollowUpButton {
         content.horizontalAlignment = .center
         content.children.append(ComposerParts.glyph(ComposerParts.Glyph.queue, size: 12))
         count.fontSize = 10
+        ConversationStyle.steadyDigits(count)
         count.foreground = WindowsTheme.secondaryText.brush
         count.verticalAlignment = .center
         count.visibility = .collapsed

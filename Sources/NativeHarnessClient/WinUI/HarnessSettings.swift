@@ -318,7 +318,7 @@ final class HarnessSettings {
     }
 
     private func draw(_ state: State) {
-        note.text = state.note ?? ""
+        WholeWords.show(state.note ?? "", in: note)
         note.visibility = state.note == nil ? .collapsed : .visible
         for part in [controls, line, rows] as [FrameworkElement] {
             part.visibility = state.page == nil ? .visible : .collapsed

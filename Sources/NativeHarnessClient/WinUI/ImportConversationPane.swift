@@ -202,6 +202,7 @@ final class ImportConversationPane {
                                                     weight: chosen ? 600 : 400))
             button.content = row
             try? AutomationProperties.setName(button, kind.displayName)
+            if chosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
             button.click.addHandler { [weak self] _, _ in self?.choose(kind) }
             return button
         }
@@ -457,6 +458,7 @@ final class ImportConversationPane {
         button.isEnabled = importingID == nil
         try? AutomationProperties.setName(button, CodexHistorySearchProjection.accessibleSummary(
             title: conversation.title, snippet: conversation.snippet, updatedLabel: updated))
+        try? ToolTipService.setToolTip(button, conversation.title)
         button.click.addHandler { [weak self] _, _ in self?.importConversation(conversation) }
         return button
     }
@@ -472,15 +474,15 @@ final class ImportConversationPane {
         let block = ImportListParts.detail("")
         block.maxLines = 2
         block.textTrimming = .characterEllipsis
-        for segment in CodexHistorySearchProjection.segments(snippet, query: search) {
+        WholeWords.fill(block, with: CodexHistorySearchProjection.segments(snippet, query: search).map { segment in
             let run = Run()
             run.text = segment.text
             if segment.isMatch {
                 run.foreground = WindowsTheme.accentText.brush
                 run.fontWeight = UWP.FontWeight(weight: 700)
             }
-            block.inlines.append(run)
-        }
+            return run
+        })
         return block
     }
 

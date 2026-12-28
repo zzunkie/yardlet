@@ -116,6 +116,7 @@ final class RemoteHostFooter {
         let words = RemoteConnectionText.line(connection)
         name.text = title
         removal?.title = L10n.format("Remove %@?", title)
+        removal?.keepWordsWhole()
         line.text = words
         line.visibility = words.isEmpty ? .collapsed : .visible
         try? AutomationProperties.setName(host, L10n.format("%@, %@", title, words))

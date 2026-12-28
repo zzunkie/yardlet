@@ -40,9 +40,9 @@ final class BrowserSignInCard {
         guard let question else { return }
         let card = StackPanel()
         card.spacing = 10
-        card.children.append(ConversationStyle.text(L10n.string("Sign in"), size: 14, semibold: true))
-        card.children.append(ConversationStyle.text(L10n.format("%@ asks you to sign in", WebPageRules.signInSite(question.address)),
-                                                    size: ConversationStyle.calloutSize))
+        card.children.append(ConversationStyle.prose(L10n.string("Sign in"), size: 14, semibold: true))
+        card.children.append(ConversationStyle.prose(L10n.format("%@ asks you to sign in", WebPageRules.signInSite(question.address)),
+                                                     size: ConversationStyle.calloutSize))
         let name = TextBox(), password = PasswordBox()
         name.placeholderText = L10n.string("User name")
         password.placeholderText = L10n.string("Password")

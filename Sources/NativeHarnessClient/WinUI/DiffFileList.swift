@@ -92,7 +92,8 @@ final class DiffFileList {
     private func mark(_ row: Row, at index: Int) {
         let isOn = index == selected
         row.fill.visibility = isOn ? .visible : .collapsed
-        try? AutomationProperties.setItemStatus(row.button, isOn ? L10n.string("Selected") : "")
+        let counts = "+\(row.facts.added), −\(row.facts.removed)"
+        try? AutomationProperties.setItemStatus(row.button, isOn ? "\(L10n.string("Selected")), \(counts)" : counts)
     }
 
     private func file(at index: Int) -> DiffFile? { files.indices.contains(index) ? files[index] : nil }

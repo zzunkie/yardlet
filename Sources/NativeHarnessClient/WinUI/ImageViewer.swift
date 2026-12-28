@@ -44,12 +44,13 @@ final class ImageViewer {
     private let scroller = ScrollViewer()
     private let image = Image()
     private let ring = ProgressRing()
-    private let note = ConversationStyle.text("", size: 13, selectable: false)
-    private let title = ConversationStyle.text("", size: 13, semibold: true, selectable: false, wraps: false)
+    private let note = ConversationStyle.prose("", size: 13, selectable: false)
+    private let title = MiddleLabel(weight: 600)
     private let count = ConversationStyle.text("", size: 12, selectable: false, wraps: false)
     private var copyButton = Button()
     private var saveButton = Button()
     private var markUpButton: Button?
+    private let revealItem = TaskActions.item(L10n.string("Show in File Explorer")) {}
     private var previousButton: Button?
     private var nextButton: Button?
     private var outButton: Button?
@@ -136,10 +137,10 @@ final class ImageViewer {
 
     private func header() -> Grid {
         title.foreground = Self.ink
-        title.textTrimming = .characterEllipsis
-        title.maxWidth = 480
+        title.view.maxWidth = 480
+        ConversationStyle.steadyDigits(count)
         count.foreground = Self.shade(0.6)
-        let words = ConversationStyle.row([title, count], spacing: 8)
+        let words = ConversationStyle.row([title.view, count], spacing: 8)
         words.horizontalAlignment = .center
         words.verticalAlignment = .center
         copyButton = Self.button(ConversationStyle.Glyph.copy, L10n.string("Copy Image")) {
@@ -244,6 +245,7 @@ final class ImageViewer {
         percent.foreground = Self.ink
         percent.fontWeight = UWP.FontWeight(weight: 500)
         percent.minWidth = 48
+        ConversationStyle.steadyDigits(percent)
         percent.textAlignment = .center
         percentButton = ConversationStyle.plainButton(percent, name: L10n.string("Actual Size")) { [weak self] in
             guard let self else { return }
@@ -308,12 +310,11 @@ final class ImageViewer {
         }
         menu.items.append(TaskActions.item(L10n.string("Copy Image")) { [weak self] in self?.copy() })
         menu.items.append(TaskActions.item(L10n.string("Save Image…")) { [weak self] in self?.save() })
-        if items.contains(where: { $0.file != nil }) {
-            menu.items.append(TaskActions.item(L10n.string("Show in File Explorer")) { [weak self] in
-                guard let self, let file = self.items[self.index].file else { return }
-                WindowsFileExplorer.reveal(file)
-            })
+        revealItem.click.addHandler { [weak self] _, _ in
+            guard let self, let file = self.items[self.index].file else { return }
+            WindowsFileExplorer.reveal(file)
         }
+        menu.items.append(revealItem)
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(TaskActions.item(L10n.string("Actual Size")) { [weak self] in self?.step(.actualSize) })
         menu.items.append(TaskActions.item(L10n.string("Zoom to Fit")) { [weak self] in self?.step(.fit) })
@@ -346,9 +347,10 @@ final class ImageViewer {
 
     private func load() {
         let item = items[index]
-        title.text = item.name
+        title.show(item.name)
         count.text = "\(index + 1) / \(items.count)"
         count.visibility = items.count > 1 ? .visible : .collapsed
+        revealItem.visibility = item.file == nil ? .collapsed : .visible
         try? AutomationProperties.setName(count, L10n.format("Image %lld of %lld", index + 1, items.count))
         Self.enable(previousButton, index > 0)
         Self.enable(nextButton, index < items.count - 1)
@@ -358,7 +360,7 @@ final class ImageViewer {
         fitsWindow = true
         image.source = nil
         image.visibility = .collapsed
-        note.text = ""
+        WholeWords.show("", in: note)
         ring.visibility = .visible
         ring.isActive = true
         update()
@@ -381,7 +383,7 @@ final class ImageViewer {
         ring.isActive = false
         let shown = pixels ?? ImagePixelSize(width: Int(bitmap.pixelWidth), height: Int(bitmap.pixelHeight))
         guard isRead, let data, shown.width > 0, shown.height > 0 else {
-            note.text = L10n.string("The image could not be opened.")
+            WholeWords.show(L10n.string("The image could not be opened."), in: note)
             QAEventLog.shared.write("image preview: \(QAEventLog.masked(item.name)) not opened")
             return
         }
@@ -457,7 +459,7 @@ final class ImageViewer {
         Task {
             let problem = await ImageActions.save(data, name: name, over: root)
             isSaving = false
-            if problem != nil || index == self.index { note.text = problem?.localizedDescription ?? "" }
+            if problem != nil || index == self.index { WholeWords.show(problem?.localizedDescription ?? "", in: note) }
         }
     }
 

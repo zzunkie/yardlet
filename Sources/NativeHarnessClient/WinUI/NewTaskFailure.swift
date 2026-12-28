@@ -31,6 +31,7 @@ final class NewTaskFailure {
         words.foreground = WindowsTheme.text.brush
         words.textWrapping = .wrap
         words.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: words, changes: true)
         try? Grid.setColumn(words, 1)
         view.children.append(words)
         view.children.append(links)
@@ -46,8 +47,8 @@ final class NewTaskFailure {
         self.report = report
         self.reportPublicly = reportPublicly
         view.visibility = .visible
-        guard message != words.text else { return }
-        words.text = message
+        guard message != WholeWords.plain(words.text) else { return }
+        WholeWords.show(message, in: words)
         widths = (HomeRows.width(words) + 1, HomeRows.width(links))
         fit()
     }

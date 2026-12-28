@@ -12,8 +12,7 @@ enum PasswordParts {
     private static let leastNameWidth: Double = 48
 
     static func words(_ title: String, beside: String = "", detail: String) -> StackPanel {
-        let name = ConversationStyle.text(title, size: SettingsStyle.controlFontSize, selectable: false, wraps: false)
-        name.fontWeight = UWP.FontWeight(weight: 500)
+        let name = MiddleLabel(title, size: SettingsStyle.controlFontSize, color: WindowsTheme.text).view
         let column = ConnectorSetupParts.column(spacing: 2)
         if beside.isEmpty {
             column.children.append(name)
@@ -26,12 +25,12 @@ enum PasswordParts {
                 more.maxWidth = max(0, Double(change.newSize.width) - leastNameWidth)
             }
         }
-        if !detail.isEmpty { column.children.append(small(detail)) }
+        if !detail.isEmpty { column.children.append(MiddleLabel(detail, size: SettingsStyle.detailFontSize, weight: 400).view) }
         column.verticalAlignment = .center
         return column
     }
 
-    private static func heading(_ name: TextBlock, _ more: TextBlock) -> Grid {
+    private static func heading(_ name: FrameworkElement, _ more: TextBlock) -> Grid {
         let heading = Grid()
         heading.columnSpacing = 8
         heading.horizontalAlignment = .left
@@ -158,6 +157,7 @@ final class PasswordLiveCode {
         left.height = 12
         left.background = WindowsTheme.separator.brush
         seconds.minWidth = 16
+        ConversationStyle.steadyDigits(seconds)
         for part in [left, seconds] as [UIElement] { try? AutomationProperties.setAccessibilityView(part, .raw) }
         let copy = MailParts.iconButton(ConversationStyle.Glyph.copy, name: L10n.string("Copy Code")) { [weak self] in
             self?.copy()

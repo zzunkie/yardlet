@@ -249,6 +249,7 @@ final class RequestCard {
             let lines = Self.text(L10n.counted(diff.additions + content.omittedLineCount, "%lld line", "%lld lines"),
                                   size: ConversationStyle.captionSize, muted: true)
             lines.verticalAlignment = .center
+            ConversationStyle.steadyDigits(lines)
             return diffBox(path: path, diff: diff, emptyText: L10n.string("Empty file"), summary: lines)
         case let .command(command, description):
             let stack = StackPanel()
@@ -316,8 +317,8 @@ final class RequestCard {
             form.children.append(Self.text(text, size: ConversationStyle.bodySize, semibold: true))
         }
         if step.allowsMultipleSelections {
-            form.children.append(ConversationStyle.text(L10n.string("Choose one or more"), size: ConversationStyle.captionSize,
-                                                        tone: .secondary))
+            form.children.append(ConversationStyle.prose(L10n.string("Choose one or more"), size: ConversationStyle.captionSize,
+                                                         tone: .secondary))
         }
         if step.isFreeTextOnly {
             let field = answerField(step, placeholder: L10n.string("Answer"), steps: steps, isAnswerable: isAnswerable)
@@ -363,7 +364,8 @@ final class RequestCard {
             row.columnDefinitions.append(column)
         }
         row.children.append(ConversationStyle.icon(symbol, size: 13, brush: WindowsTheme.accent.brush))
-        let label = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true, wraps: wraps)
+        let label = wraps ? ConversationStyle.prose(title, size: ConversationStyle.calloutSize, semibold: true)
+            : ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true, wraps: false)
         label.verticalAlignment = .center
         try? AutomationProperties.setHeadingLevel(label, .level3)
         try? Grid.setColumn(label, 1)
@@ -426,6 +428,7 @@ final class RequestCard {
                 size: ConversationStyle.captionSize, tone: .secondary, selectable: false, wraps: false
             )
             place.verticalAlignment = .center
+            ConversationStyle.steadyDigits(place)
             let pager = ConversationStyle.row([
                 pagerButton(ConversationStyle.Glyph.chevronLeft, label: L10n.string("Previous question"),
                             isEnabled: stepper.hasPrevious) { onMove(stepper.index - 1, $0) },
@@ -792,7 +795,7 @@ final class RequestCard {
     }
 
     static func wrapLabel(_ control: ContentControl, _ title: String) {
-        control.content = ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false)
+        control.content = ConversationStyle.prose(title, size: ConversationStyle.calloutSize, selectable: false)
         control.minWidth = 0
         control.horizontalAlignment = .stretch
         try? AutomationProperties.setName(control, title)

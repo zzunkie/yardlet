@@ -246,7 +246,7 @@ enum MarkdownView {
 
     private static func details(_ summary: String, isOpen: Bool, _ blocks: [TranscriptMarkdownBlock],
                                 tone: ConversationStyle.Tone, at place: Place) -> UIElement {
-        let heading = ConversationStyle.text(summary, tone: tone, selectable: false)
+        let heading = ConversationStyle.prose(summary, tone: tone, selectable: false)
         heading.fontWeight = UWP.FontWeight(weight: 500)
         place.mark(heading, summary)
         let state = Unfolding()

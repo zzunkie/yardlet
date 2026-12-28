@@ -131,7 +131,7 @@ final class RemoteHostSettingsPane {
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
-        block.text = words ?? ""
+        WholeWords.show(words ?? "", in: block)
         block.visibility = words == nil ? .collapsed : .visible
     }
 
@@ -331,10 +331,13 @@ final class RemoteHostSettingsPane {
         let values = model.hostSettings?.values ?? [:]
         let sections = Self.sections(of: model)
         let onPages = sections.contains(.accounts) ? accounts.places.merging(connectors.places) { first, _ in first } : [:]
-        let settings = YardletSettingCatalog.all.filter {
-            values[$0.id] != nil && value($0) != nil || onPages[$0.id]?.visibility == .visible
+        let settings = YardletSettingCatalog.all.compactMap { setting -> (setting: YardletSetting, target: YardletSetting)? in
+            guard values[setting.id] != nil || onPages[setting.id]?.visibility == .visible else { return nil }
+            guard let parent = setting.shownWhileOn.flatMap(YardletSettingCatalog.setting), parent.section == setting.section
+            else { return (setting, setting) }
+            return (setting, parent)
         }
-        return SettingsSearch.items(sections: sections, settings: settings.map { ($0, $0) },
+        return SettingsSearch.items(sections: sections, settings: settings,
                                     pageItems: SettingsSearch.pageItems.filter {
             switch $0.destination.anchor {
             case SettingsSearch.Anchor.cliVersions?: true

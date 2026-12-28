@@ -155,10 +155,11 @@ final class SidePanelTaskPane {
         guard let next else { return }
         let icon = HarnessIcon.element(for: next.harness, size: 14)
         icon?.verticalAlignment = .center
-        let words = [(next.harness.displayName, WindowsTheme.secondaryText), ("·", WindowsTheme.tertiaryText),
-                     (next.projectName, WindowsTheme.secondaryText)].map { words, color in
-            ComposerParts.label(words, size: 12, color: color, weight: 400)
-        }
+        let words: [FrameworkElement] = [
+            ComposerParts.label(next.harness.displayName, size: 12, weight: 400),
+            ComposerParts.label("·", size: 12, color: WindowsTheme.tertiaryText, weight: 400),
+            MiddleLabel(next.projectName, size: 12, weight: 400).view
+        ]
         let parts: [FrameworkElement] = (icon.map { [$0] } ?? []) + words
         identity.children.append(ConversationStyle.row(parts, shortening: parts.count - 1))
     }

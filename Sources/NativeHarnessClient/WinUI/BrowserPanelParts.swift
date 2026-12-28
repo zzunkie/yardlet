@@ -38,8 +38,8 @@ enum BrowserPanelParts {
         let words = StackPanel()
         words.spacing = 4
         words.verticalAlignment = .center
-        if let title { words.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)) }
-        if let message { words.children.append(ConversationStyle.text(message, size: ConversationStyle.calloutSize, tone: tone)) }
+        if let title { words.children.append(ConversationStyle.prose(title, size: ConversationStyle.calloutSize, semibold: true)) }
+        if let message { words.children.append(ConversationStyle.prose(message, size: ConversationStyle.calloutSize, tone: tone)) }
         if let below { words.children.append(below) }
         try? Grid.setColumn(words, 1)
         row.children.append(words)
@@ -106,10 +106,10 @@ enum BrowserPanelParts {
         stack.padding = Thickness(left: 24, top: 24, right: 24, bottom: 24)
         stack.maxWidth = 508
         stack.children.append(ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 20, brush: ConversationStyle.orange.solid.brush))
-        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)
+        let heading = ConversationStyle.prose(title, size: ConversationStyle.calloutSize, semibold: true)
         heading.textAlignment = .center
         stack.children.append(heading)
-        let words = ConversationStyle.text(message, size: ConversationStyle.captionSize, tone: .secondary)
+        let words = ConversationStyle.prose(message, size: ConversationStyle.captionSize, tone: .secondary)
         words.textAlignment = .center
         stack.children.append(words)
         let button = ConversationStyle.grayButton(action, action: perform)
@@ -134,8 +134,8 @@ enum BrowserPanelParts {
     }
 
     static func elsewhere(_ show: @escaping @MainActor () -> Void) -> UIElement {
-        let words = ConversationStyle.text(L10n.string("This page is open in another window."),
-                                           size: ConversationStyle.calloutSize, tone: .secondary)
+        let words = ConversationStyle.prose(L10n.string("This page is open in another window."),
+                                            size: ConversationStyle.calloutSize, tone: .secondary)
         words.textAlignment = .center
         let icon = ConversationStyle.icon("\u{E8A7}", size: 26), button = ConversationStyle.grayButton(L10n.string("Show Here"), action: show)
         let stack = StackPanel()
@@ -194,8 +194,8 @@ final class BrowserDialogCard {
         kind = dialog.kind
         let card = StackPanel()
         card.spacing = 10
-        card.children.append(ConversationStyle.text(BrowserPanelText.dialogTitle(dialog), size: 14, semibold: true))
-        let message = ConversationStyle.text(BrowserPanelText.dialogMessage(dialog), size: ConversationStyle.calloutSize)
+        card.children.append(ConversationStyle.prose(BrowserPanelText.dialogTitle(dialog), size: 14, semibold: true))
+        let message = ConversationStyle.prose(BrowserPanelText.dialogMessage(dialog), size: ConversationStyle.calloutSize)
         message.maxLines = 16
         message.textTrimming = .characterEllipsis
         card.children.append(message)
@@ -260,7 +260,7 @@ final class BrowserFindRow {
     var step: (_ backward: Bool) -> Void = { _ in }
     var close: () -> Void = {}
     private let field = TextBox()
-    private let result = ComposerParts.label("", size: ConversationStyle.captionSize)
+    private let result = ConversationStyle.steady(ComposerParts.label("", size: ConversationStyle.captionSize))
     private let matchCase = Button()
     private let matchCaseWord = ComposerParts.label("Aa", size: 12, weight: 600)
     private let matchCaseFill = Border()

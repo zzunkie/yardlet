@@ -106,8 +106,7 @@ final class MailListPane {
         list.view.margin = Thickness(left: -SidebarStyle.rowInset, top: 0, right: -SidebarStyle.rowInset, bottom: 0)
         try? AutomationProperties.setName(list.view, L10n.string("Mail"))
         threads.children.append(list.view)
-        empty.textWrapping = .wrap
-        empty.maxLines = 0
+        WholeWords.wrap(empty)
         empty.margin = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         threads.children.append(empty)
         more.height = 32
@@ -167,8 +166,7 @@ final class MailListPane {
             name.children.append(element)
         }
         for words in [note, failure] {
-            words.textWrapping = .wrap
-            words.maxLines = 0
+            WholeWords.wrap(words)
         }
         let heading = StackPanel()
         heading.spacing = 4
@@ -183,8 +181,7 @@ final class MailListPane {
         google.margin = Thickness(left: 12, top: 0, right: 12, bottom: 10)
         let line = SidePanelParts.rule()
         line.margin = Thickness(left: -12, top: 0, right: -12, bottom: 4)
-        googleWords.textWrapping = .wrap
-        googleWords.maxLines = 2
+        WholeWords.wrap(googleWords, lines: 2)
         google.children.append(line)
         google.children.append(googleWords)
         let add = ConnectorSetupParts.link(L10n.string("Add to Mail…")) { [doors] in doors.addGoogleAccounts() }
@@ -319,7 +316,7 @@ final class MailListPane {
         moreRing.isActive = next.hasMore && next.isBusy
         ConnectorSetupParts.show(google, when: !next.google.isEmpty)
         if !next.google.isEmpty {
-            googleWords.text = MailListText.missingGoogleAccounts(next.google)
+            WholeWords.show(MailListText.missingGoogleAccounts(next.google), in: googleWords)
             try? ToolTipService.setToolTip(googleWords, next.google.joined(separator: ", "))
         }
         if next.folders == nil { drawRows(next) }

@@ -13,8 +13,8 @@ enum MarkdownReviewPage {
         page.padding = Thickness(left: 0, top: 8, right: 0, bottom: 24)
         let isUnchanged = !rows.contains { if case .block = $0 { true } else { false } }
         if isUnchanged {
-            let words = ConversationStyle.text(L10n.string("The rendered document has no changed blocks."),
-                                               size: ConversationStyle.calloutSize, tone: .secondary)
+            let words = ConversationStyle.prose(L10n.string("The rendered document has no changed blocks."),
+                                                size: ConversationStyle.calloutSize, tone: .secondary)
             words.margin = Thickness(left: 14, top: 10, right: 14, bottom: 10)
             page.children.append(words)
         }

@@ -71,7 +71,7 @@ enum ImportListParts {
         let words = StackPanel()
         words.spacing = 2
         words.children.append(ComposerParts.label(title, size: 13, color: WindowsTheme.text, weight: 500))
-        words.children.append(ComposerParts.label(detail, size: 11, color: WindowsTheme.secondaryText))
+        words.children.append(MiddleLabel(detail, size: 11).view)
         for note in notes { words.children.append(note) }
         try? ToolTipService.setToolTip(words, title)
         box.minWidth = 0

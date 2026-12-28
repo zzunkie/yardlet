@@ -54,7 +54,7 @@ final class RemoteBrowserPane {
     private let bars = StackPanel()
     private let cover = Border()
     private let note = Border()
-    private let noteText = ConversationStyle.text("", size: ConversationStyle.calloutSize, semibold: true)
+    private let noteText = ConversationStyle.prose("", size: ConversationStyle.calloutSize, semibold: true)
     private let agent = BrowserAgentSign()
     private var surface: String?
     private var shown: Shown?
@@ -179,7 +179,7 @@ final class RemoteBrowserPane {
         hold.show(next.isHolding)
         if before?.isConnected != next.isConnected { hold.allowTaking(next.isConnected) }
         if next.isHolding, let before, before.heldPresses != next.heldPresses { hold.answer() }
-        if let words = next.note?.words { noteText.text = words }
+        if let words = next.note?.words { WholeWords.show(words, in: noteText) }
         note.visibility = next.note == nil ? .collapsed : .visible
         if before?.bars != next.bars || before?.host != next.host { drawBars(next.bars, host: next.host) }
         drawCover(next)
