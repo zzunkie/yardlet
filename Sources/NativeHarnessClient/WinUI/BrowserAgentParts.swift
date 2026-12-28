@@ -71,13 +71,15 @@ final class BrowserAgentHold {
     private func followWindow() {
         guard !followsWindow, let root = view.xamlRoot else { return }
         followsWindow = true
+        WindowsSight.shared.follow(self) { [weak self] in self?.breathe() }
         root.changed.addHandler { [weak self] _, _ in self?.breathe() }
     }
 
     private func breathe() {
         let isHeld = view.visibility == .visible && view.isLoaded
         if isHeld { followWindow() }
-        let moves = isHeld && view.xamlRoot?.isHostVisible == true && settings.animationsEnabled
+        let moves = isHeld && view.xamlRoot?.isHostVisible == true && !WindowsSight.shared.isAway
+            && settings.animationsEnabled
         guard moves != isBreathing, let visual = try? ElementCompositionPreview.getElementVisual(aura) else { return }
         isBreathing = moves
         guard moves, let breathing = try? visual.compositor?.createScalarKeyFrameAnimation() else {

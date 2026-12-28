@@ -95,10 +95,10 @@ final class AgentScreen {
         details.hide()
     }
 
-    func windowHidden(_ isHidden: Bool) {
-        guard isHidden != self.isHidden else { return }
-        self.isHidden = isHidden
-        pane.windowHidden(isHidden)
+    func windowHidden(_ isHidden: Bool, isAway: Bool) {
+        pane.windowHidden(isHidden, isAway: isAway)
+        guard (isHidden || isAway) != self.isHidden else { return }
+        self.isHidden = isHidden || isAway
         followDetails()
     }
 

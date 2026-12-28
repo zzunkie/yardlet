@@ -569,6 +569,7 @@ final class WindowsCloseToTray {
     private let onTaskbarButton: @MainActor () -> Void
     private let onScaleChange: @MainActor () -> Void
     private var sleepNews: HPOWERNOTIFY?
+    private var displayNews: HPOWERNOTIFY?
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
@@ -595,6 +596,7 @@ final class WindowsCloseToTray {
         original = previous
         Self.hearOfTaskbar(window)
         sleepNews = RegisterSuspendResumeNotification(UnsafeMutableRawPointer(window), DWORD(DEVICE_NOTIFY_WINDOW_HANDLE))
+        displayNews = WindowsDisplayNews.follow(window)
         noteSeen()
     }
 
@@ -620,7 +622,7 @@ final class WindowsCloseToTray {
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
-        if Self.all.first === self { handleForApp(message, wParam) }
+        if Self.all.first === self { handleForApp(message, wParam, lParam) }
         if Self.isTaskbarButton(message) { onTaskbarButton() }
         switch message {
         case UINT(WM_QUERYENDSESSION):
@@ -634,6 +636,8 @@ final class WindowsCloseToTray {
         case UINT(WM_NCDESTROY):
             if let sleepNews { UnregisterSuspendResumeNotification(sleepNews) }
             sleepNews = nil
+            if let displayNews { UnregisterPowerSettingNotification(displayNews) }
+            displayNews = nil
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             Self.all.removeAll { $0 === self }
         case UINT(WM_CLOSE) where !sessionEnding:
@@ -660,7 +664,7 @@ final class WindowsCloseToTray {
         }
     }
 
-    private func handleForApp(_ message: UINT, _ wParam: WPARAM) {
+    private func handleForApp(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) {
         if message == UINT(WM_WTSSESSION_CHANGE) { WindowsSight.shared.sessionChanged(Int32(truncatingIfNeeded: wParam)) }
         switch message {
         case UINT(WM_ENDSESSION) where wParam != 0:
@@ -678,6 +682,10 @@ final class WindowsCloseToTray {
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
             QAEventLog.shared.write("power: resume")
             onSleep(false)
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_POWERSETTINGCHANGE):
+            guard let isOff = WindowsDisplayNews.isOff(UnsafeRawPointer(bitPattern: Int(lParam))) else { return }
+            QAEventLog.shared.write("display: \(isOff ? "off" : "on")")
+            WindowsSight.shared.displayChanged(isOff: isOff)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
             onPowerChange()
         case UINT(WM_SYSCOLORCHANGE), UINT(WM_THEMECHANGED):

@@ -61,6 +61,9 @@ final class MainWindows {
     var front: MainWindow? { all.first { $0.splits === model.splits } ?? all.first }
 
     func start() {
+#if DEBUG
+        WindowsSight.shared.followCheck()
+#endif
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
         model.splitWindows.isSeen = { [weak self] id in
             self?.all.first { $0.splits.id == id }.map { WindowsSight.isSeen($0.windowHandle) } ?? true

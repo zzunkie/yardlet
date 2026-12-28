@@ -90,6 +90,7 @@ final class AgentPane {
     private var showing: PersonalAgentIdentity?
     private var isShown = false
     private var isHidden = false
+    private var isAway = false
     private var heading: Heading?
     private var messages: Messages?
     private var headingReads = 0
@@ -152,8 +153,9 @@ final class AgentPane {
         syncVisibility()
     }
 
-    func windowHidden(_ isHidden: Bool) {
+    func windowHidden(_ isHidden: Bool, isAway: Bool) {
         self.isHidden = isHidden
+        self.isAway = isAway
         fitRest()
         syncVisibility()
     }
@@ -167,7 +169,7 @@ final class AgentPane {
     func showDetails(isOn: Bool) { AgentParts.mark(details, isOn: isOn) }
 
     private func fitRest() {
-        let rests = isHidden || !isShown || isCovered
+        let rests = isHidden || isAway || !isShown || isCovered
         avatar.isPaused = rests
         list.isPaused = rests
         replies.isPaused = rests

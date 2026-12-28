@@ -13,18 +13,47 @@ final class WindowsSight {
         let id: Foundation.UUID
     }
 
+    struct Absence: Equatable {
+        var isLocked = false
+        var isDisconnected = false
+        var isDisplayOff = false
+
+        var isAway: Bool { isLocked || isDisconnected || isDisplayOff }
+        var reasons: String {
+            [isLocked ? "locked" : nil, isDisconnected ? "disconnected" : nil, isDisplayOff ? "display off" : nil]
+                .compactMap(\.self).joined(separator: ", ")
+        }
+    }
+
     private static let interval: Duration = .seconds(1)
+    private static let inputInterval: Duration = .seconds(2)
+    private static let inputGrace = 1.0
+    private static let repeatInterval: Duration = .seconds(30)
     private let sees: @MainActor (UInt64) -> Bool
     private let mayBeUncovered: @MainActor (UInt64) -> Bool
     private var waiting: [Wait: @MainActor () -> Void] = [:]
     private var watch: Task<Void, Never>?
-    private var isLocked = false
-    private var isDisconnected = false
+    private let idleSeconds: @MainActor () -> Double
+    private let now: @MainActor () -> Double
+    private var offSince = 0.0
+    private var inputWatch: Task<Void, Never>?
+    private let followers = Followers()
+    private let repeatedly = Followers()
+    private var repeating: Task<Void, Never>?
+    private var isTold = false
+    private var askedAway = false
+    private var absence = Absence() {
+        didSet { if absence != oldValue { tellSoon() } }
+    }
 
     init(sees: @escaping @MainActor (UInt64) -> Bool = { WindowsSight.isSeen($0) },
-         mayBeUncovered: @escaping @MainActor (UInt64) -> Bool = { WindowsSight.isOpen($0) }) {
+         mayBeUncovered: @escaping @MainActor (UInt64) -> Bool = { WindowsSight.isOpen($0) },
+         idleSeconds: @escaping @MainActor () -> Double = { WindowsIdleTime.seconds },
+         now: @escaping @MainActor () -> Double = { Double(GetTickCount64()) / 1000 }) {
         self.sees = sees
         self.mayBeUncovered = mayBeUncovered
+        self.idleSeconds = idleSeconds
+        self.now = now
     }
 
     func whenSeen(_ window: UInt64, _ part: Part, _ id: Foundation.UUID, _ action: @escaping @MainActor () -> Void) {
@@ -33,8 +62,8 @@ final class WindowsSight {
     }
 
     func cameForward() {
-        isLocked = false
-        isDisconnected = false
+        absence.isLocked = false
+        absence.isDisconnected = false
         lookSoon()
     }
 
@@ -73,16 +102,80 @@ final class WindowsSight {
 
     func sessionChanged(_ change: Int32) {
         switch change {
-        case WTS_SESSION_LOCK: isLocked = true
-        case WTS_SESSION_UNLOCK: isLocked = false
-        case WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT: isDisconnected = true
-        case WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT: isDisconnected = false
+        case WTS_SESSION_LOCK: absence.isLocked = true
+        case WTS_SESSION_UNLOCK: absence.isLocked = false
+        case WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT: absence.isDisconnected = true
+        case WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT: absence.isDisconnected = false
         default: return
         }
         lookSoon()
     }
 
-    var isAway: Bool { (isLocked || isDisconnected) && !QABackground.isOn }
+    func displayChanged(isOff: Bool) {
+        inputWatch?.cancel()
+        inputWatch = nil
+        absence.isDisplayOff = isOff
+        guard isOff else { return lookSoon() }
+        offSince = now()
+        inputWatch = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: Self.inputInterval)
+                guard !Task.isCancelled, let self else { return }
+                self.lookForInput()
+            }
+        }
+    }
+
+    func lookForInput() {
+        guard absence.isDisplayOff, idleSeconds() + Self.inputGrace < now() - offSince else { return }
+        QAEventLog.shared.write("display: used although told off, counts as on")
+        displayChanged(isOff: false)
+    }
+
+    var isAway: Bool { QABackground.isOn ? askedAway : absence.isAway }
+
+    func follow(_ owner: AnyObject, repeatedly repeats: Bool = false, changed: @escaping @MainActor () -> Void) {
+        followers.add(owner, changed: changed)
+        if repeats { repeatedly.add(owner, changed: changed) }
+        if isAway { Task { @MainActor [weak owner] in if owner != nil { changed() } } }
+    }
+
+    private func tellSoon() {
+        Task { @MainActor in self.tell() }
+    }
+
+    func tell() {
+        let away = isAway
+        guard away != isTold else { return }
+        isTold = away
+        QAEventLog.shared.write(away ? "windows: rest (\(QABackground.isOn ? "asked" : absence.reasons))" : "windows: go on")
+        followers.tell()
+        repeating?.cancel()
+        repeating = away ? Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: Self.repeatInterval)
+                guard !Task.isCancelled, let self else { return }
+                self.repeatedly.tell()
+            }
+        } : nil
+        if !away { lookSoon() }
+    }
+
+#if DEBUG
+    func followCheck() {
+        guard QABackground.isOn, let file = ProcessInfo.processInfo.environment["YARDLET_AWAY_QA"] else { return }
+        Task { @MainActor in
+            while true {
+                let last = (try? String(contentsOfFile: file, encoding: .utf8))?.split(whereSeparator: \.isWhitespace).last
+                if let last, last == "away" || last == "back", askedAway != (last == "away") {
+                    askedAway = last == "away"
+                    tell()
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+#endif
 
     static func isOpen(_ handle: UInt64) -> Bool {
         guard let window = HWND(bitPattern: UInt(handle)) else { return false }

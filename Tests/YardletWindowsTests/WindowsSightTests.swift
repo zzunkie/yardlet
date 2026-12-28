@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import WinSDK
 @testable import NativeHarnessClient
 
 @MainActor
@@ -78,7 +79,7 @@ struct WindowsSightTests {
     func whatWaitsHappensOnceWhenItsWindowIsSeen() {
         var seen: Set<UInt64> = [], told: [String] = []
         let sight = WindowsSight(sees: { seen.contains($0) }, mayBeUncovered: { _ in false })
-        let id = UUID()
+        let id = Foundation.UUID()
         sight.whenSeen(1, .task, id) { told.append("first") }
         sight.whenSeen(1, .task, id) { told.append("task") }
         sight.whenSeen(2, .task, id) { told.append("other") }
@@ -92,5 +93,121 @@ struct WindowsSightTests {
         seen = [2]
         sight.look()
         #expect(told == ["task"])
+    }
+
+    @MainActor
+    private final class Desk {
+        var idle = 0.0
+        var clock = 1000.0
+        var told: [Bool] = []
+        lazy var sight = WindowsSight(sees: { _ in false }, mayBeUncovered: { _ in false },
+                                      idleSeconds: { [unowned self] in idle }, now: { [unowned self] in clock })
+
+        func follow() { sight.follow(self) { [unowned self] in told.append(sight.isAway) } }
+    }
+
+    @Test
+    func aNewWindowsSessionCountsAsLookedAt() {
+        #expect(!Desk().sight.isAway)
+    }
+
+    @Test
+    func everyReasonToBeAwayHasToEnd() {
+        typealias Step = @MainActor (WindowsSight) -> Void
+        let reasons: [(leave: Step, comeBack: Step)] = [
+            ({ $0.sessionChanged(Int32(WTS_SESSION_LOCK)) }, { $0.sessionChanged(Int32(WTS_SESSION_UNLOCK)) }),
+            ({ $0.sessionChanged(Int32(WTS_REMOTE_DISCONNECT)) }, { $0.sessionChanged(Int32(WTS_CONSOLE_CONNECT)) }),
+            ({ $0.displayChanged(isOff: true) }, { $0.displayChanged(isOff: false) })
+        ]
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+        for leaving in orders {
+            for returning in orders {
+                let desk = Desk()
+                for reason in leaving {
+                    reasons[reason].leave(desk.sight)
+                    #expect(desk.sight.isAway)
+                }
+                for reason in returning {
+                    #expect(desk.sight.isAway)
+                    reasons[reason].comeBack(desk.sight)
+                }
+                #expect(!desk.sight.isAway)
+            }
+        }
+    }
+
+    @Test
+    func aWindowThatComesForwardEndsALockButNotADisplayThatIsOff() {
+        let desk = Desk()
+        desk.sight.sessionChanged(Int32(WTS_SESSION_LOCK))
+        desk.sight.cameForward()
+        #expect(!desk.sight.isAway)
+        desk.sight.sessionChanged(Int32(WTS_SESSION_LOCK))
+        desk.sight.displayChanged(isOff: true)
+        desk.sight.cameForward()
+        #expect(desk.sight.isAway)
+    }
+
+    @Test
+    func aDisplayToldOffCountsAsOnOnceSomebodyUsesThePC() {
+        let desk = Desk()
+        desk.idle = 300
+        desk.sight.displayChanged(isOff: true)
+        desk.clock += 60
+        desk.idle = 360
+        desk.sight.lookForInput()
+        #expect(desk.sight.isAway)
+        desk.idle = 59.5
+        desk.sight.lookForInput()
+        #expect(desk.sight.isAway, "what turned the display off is no use of it")
+        desk.idle = 2
+        desk.sight.lookForInput()
+        #expect(!desk.sight.isAway)
+        desk.sight.sessionChanged(Int32(WTS_SESSION_LOCK))
+        desk.sight.lookForInput()
+        #expect(desk.sight.isAway, "words typed on the lock screen don't end the lock")
+    }
+
+    @Test
+    func followersHearOnlyOfChanges() {
+        let desk = Desk()
+        desk.follow()
+        desk.sight.displayChanged(isOff: true)
+        desk.sight.tell()
+        desk.sight.sessionChanged(Int32(WTS_SESSION_LOCK))
+        desk.sight.tell()
+        desk.sight.displayChanged(isOff: false)
+        desk.sight.tell()
+        #expect(desk.told == [true])
+        desk.sight.sessionChanged(Int32(WTS_SESSION_UNLOCK))
+        desk.sight.tell()
+        desk.sight.tell()
+        #expect(desk.told == [true, false])
+    }
+
+    @Test
+    func whoFollowsWhileAwayHearsOfIt() async {
+        let desk = Desk()
+        desk.sight.displayChanged(isOff: true)
+        desk.sight.tell()
+        desk.follow()
+        for _ in 0..<200 where desk.told.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(desk.told == [true])
+    }
+
+    @Test
+    func displayNewsIsReadFromItsMessage() {
+        func read(_ setting: GUID, _ state: DWORD, length: DWORD = 4) -> Bool? {
+            var bytes = withUnsafeBytes(of: setting) { Array($0) }
+            for value in [length, state] { withUnsafeBytes(of: value) { bytes += Array($0) } }
+            return bytes.withUnsafeBytes { WindowsDisplayNews.isOff($0.baseAddress) }
+        }
+        let display = WindowsDisplayNews.sessionDisplay
+        #expect(read(display, 0) == true)
+        #expect(read(display, 1) == false)
+        #expect(read(display, 2) == false, "a dimmed display is on")
+        #expect(read(display, 0, length: 0) == nil)
+        #expect(read(GUID(), 0) == nil)
+        #expect(WindowsDisplayNews.isOff(nil) == nil)
     }
 }

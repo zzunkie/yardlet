@@ -15,7 +15,7 @@ final class SharedMotion {
     private static var windows: [Watched] = []
     private static var watch: Task<Void, Never>?
 
-    static var isWatched: Bool { windows.contains { $0.window?.isSeen == true && $0.window?.isCovered == false } }
+    static var isWatched: Bool { windows.contains { $0.window?.isInView == true && $0.window?.isCovered == false } }
 
     static func follow(_ window: WindowActivity) {
         windows = windows.filter { $0.window != nil } + [Watched(window: window)]
@@ -28,7 +28,7 @@ final class SharedMotion {
     }
 
     private static var isWanted: Bool {
-        (!dots.shown.isEmpty || !rings.shown.isEmpty) && windows.contains { $0.window?.isSeen == true }
+        (!dots.shown.isEmpty || !rings.shown.isEmpty) && windows.contains { $0.window?.isInView == true }
     }
 
     private static func keepLooking() {

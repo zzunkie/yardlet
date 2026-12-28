@@ -223,7 +223,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   lines, subagents) turn the same way: an arc drawn once and turned by one shared animation (`WorkingRing`), because
   `ProgressRing` draws its arc anew for every frame of the screen, for as long as a turn runs. Both, and the light over the
   live work line, also hold still while other windows cover every window of the app (looked at every two seconds, and once
-  a second while covered) and while the PC is locked. What it lists, in what order and with what state is the
+  a second while covered) and while nobody can look at the PC (see "While nobody can look").
+  What it lists, in what order and with what state is the
   Mac's reading (`SidebarProjection`, `SidebarTaskIndicatorProjection`), followed through Observation; a row whose
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
@@ -547,7 +548,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   A card is dragged by its header onto the card it should stand above. While an agent uses a tab of the
   task's browser and the panel doesn't show it, the preview card has the page's picture with a click that opens the tab
   (`WinUI/RailBrowserPicture.swift`). The Mac draws the tab's own surface there; here Yardlet asks the page for a small
-  picture every two seconds, or six while the agent rests, and none while the window is unseen.
+  picture every two seconds, or six while the agent rests, and none while the window is minimized or hidden or nobody can
+  look at the PC. A window that is only covered by others goes on asking.
 - **Subagents.** A subagent in a conversation has the Mac's card (`WinUI/ConversationAgentCard.swift`): its state,
   input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
   outputs open in the side panel in place of Review or Files, which come back when they close
@@ -650,8 +652,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a
   page paints, so a very small screencast runs while someone watches and says only that something changed.
-  While its window is minimized or hidden, a paired computer's conversation and rail aren't drawn, as with this PC's own;
-  they catch up when it shows again.
+  While its window is minimized or hidden, or nobody can look at the PC, a paired computer's conversation and rail aren't
+  drawn, as with this PC's own; they catch up when it shows again.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
@@ -1116,6 +1118,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   runs its own loop. XAML lets go of the application only as the process ends and XAML's DLL is unloaded, after the
   windowing layer's, and the window the application still held then ended the process in an abort each time the
   window was closed; the install check fails when the app quits with any exit code but 0.
+- **While nobody can look.** `Platform/Windows/WindowsSight.swift` counts the PC as left while it is locked, its session is
+  disconnected or the display of the app's own session is off (`WindowsDisplayNews.swift`, `GUID_SESSION_DISPLAY_STATUS`; a
+  dimmed display is on, and so is one Windows says nothing about). Input in the session after the display went off counts it
+  as on again. All windows then rest as minimized ones do: conversations, rails, terminals, command output, pets and the
+  light over an agent's page aren't drawn, and all are brought up to date when somebody is back. Turns, saving,
+  notifications, schedules, mail and what paired devices ask for go on, and a terminal's output is still read. A window that is only covered by others doesn't rest.
 - **A window that stands still.** `Platform/Windows/WindowsHangWatch.swift` writes a line to `hangs.log` in the folder
   Show Diagnostic Logs opens when the window's thread answered nothing for 2 seconds: the time, the length and
   Yardlet's version, no stack yet. A standstill of 10 seconds is written while it still lasts, since it may end with

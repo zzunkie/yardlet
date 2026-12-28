@@ -138,6 +138,8 @@ final class RemoteHostWindow {
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
         activity.isUncovered = { [weak self] in self.map { WindowsSight.isSeen($0.windowHandle) } ?? true }
         SharedMotion.follow(activity)
+        activity.follow(UUID()) { [weak self] in self?.restUnseen() }
+        activity.followSight()
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
@@ -156,8 +158,6 @@ final class RemoteHostWindow {
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
             log.write("remote window: \(isSeen ? "seen" : "not seen")")
             activity.note(isSeen: isSeen)
-            self?.sidebar?.setPaused(!isSeen)
-            self?.header?.isPaused = !isSeen
             if isSeen { WindowsSight.shared.lookSoon() }
         }
         WindowsHeldTitleBar.follow(handle)?.onTaskbarChange = { [weak self] in self?.onTaskbarChange() }
@@ -169,6 +169,11 @@ final class RemoteHostWindow {
         followTasks()
         followNewTask()
         detail.show()
+    }
+
+    private func restUnseen() {
+        sidebar?.setPaused(!activity.isInView)
+        header?.isPaused = !activity.isInView
     }
 
     private func connectDrag(_ sidebar: TaskSidebar, _ actions: TaskActions) {

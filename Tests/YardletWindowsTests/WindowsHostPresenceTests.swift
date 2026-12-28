@@ -79,6 +79,22 @@ final class WindowsHostPresenceTests: XCTestCase {
         XCTAssertEqual(told, [false, true])
     }
 
+    func testAWindowIsInViewOnlyWhileSeenAndSomebodyIsThere() {
+        let window = WindowActivity(), id = UUID()
+        var told: [Bool] = []
+        window.follow(id) { told.append(window.isInView) }
+        window.note(isAway: true)
+        window.note(isAway: true)
+        window.note(isSeen: false)
+        window.note(isAway: false)
+        window.note(isSeen: true)
+        XCTAssertEqual(told, [false, false, false, true])
+        window.isUncovered = { false }
+        window.note(isAway: true)
+        window.look()
+        XCTAssertFalse(window.isCovered, "a locked PC says nothing about other windows")
+    }
+
     func testAWindowNobodyLooksAtAnyMoreIsNotKeptAsCovered() {
         let window = WindowActivity(), id = UUID()
         var told: [Bool] = []

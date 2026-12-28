@@ -324,6 +324,7 @@ final class MainWindow {
         self.keys = keys
         activity.isUncovered = { [weak self] in self.map { WindowsSight.isSeen($0.windowHandle) } ?? true }
         SharedMotion.follow(activity)
+        WindowsSight.shared.follow(self) { [weak self] in self?.sightChanged() }
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
@@ -464,7 +465,7 @@ final class MainWindow {
         guard !isEnded else { return }
         tabsGeneration += 1
         let generation = tabsGeneration
-        let isSeen = isSeen
+        let isSeen = activity.isInView
         let (tabs, selection, split) = withObservationTracking {
             (isSeen ? readTabs() : nil, splits.selection, activeSplit)
         } onChange: { [weak self] in
@@ -1123,7 +1124,7 @@ final class MainWindow {
 
     private func runCalendar() {
         guard let calendar else { return }
-        if isShowingCalendar, isSeen, !isInTray, !isEnded { calendar.show() } else { calendar.hide() }
+        if isShowingCalendar, activity.isInView, !isInTray, !isEnded { calendar.show() } else { calendar.hide() }
     }
 
     private func showSchedules(_ shows: Bool) {
@@ -1196,7 +1197,7 @@ final class MainWindow {
     private func followPets(in rows: SidebarAgents, _ splitter: SidebarSplitter) {
         rows.isInView = { [weak self] in
             guard let self, !self.isEnded, self.splitter?.isShown == true, self.column?.page == nil else { return false }
-            return self.activity.isActive && self.activity.isSeen
+            return self.activity.isActive && self.activity.isInView
         }
         splitter.onApply = { [weak rows] in rows?.fitMotion() }
         activity.follow(UUID()) { [weak rows] in rows?.fitMotion() }
@@ -1258,7 +1259,7 @@ final class MainWindow {
         let screen = AgentScreen(agents, doors: .init(
             accounts: { [weak self] in self?.showAgentAccounts() }, openWeb: { WindowsBrowser.openLink($0) },
             windowHandle: { [weak self] in self?.windowHandle ?? 0 }), log: log)
-        screen.windowHidden(!isSeen)
+        screen.windowHidden(!isSeen, isAway: activity.isAway)
         agentScreen = screen
         return screen
     }
@@ -1621,15 +1622,23 @@ final class MainWindow {
         if isSeen { WindowsSight.shared.lookSoon() }
     }
 
+    private func sightChanged() {
+        guard !isEnded else { return }
+        activity.note(isAway: WindowsSight.shared.isAway)
+        pauseUnseen()
+        followTabs()
+    }
+
     private func pauseUnseen() {
-        agentScreen?.windowHidden(!isSeen)
-        sidebar?.setPaused(!isSeen)
-        header?.isPaused = !isSeen
-        panes.setPaused(!isSeen || !showsTasks)
-        homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
-        newTask?.reply?.setPaused(!isSeen)
-        newTask?.isUnseen = !isSeen
-        settings?.setPaused(!isSeen)
+        let isUnseen = !activity.isInView
+        agentScreen?.windowHidden(!isSeen, isAway: activity.isAway)
+        sidebar?.setPaused(isUnseen)
+        header?.isPaused = isUnseen
+        panes.setPaused(isUnseen || !showsTasks)
+        homeWorkspace?.setPaused(isUnseen || !showsHomeWorkspace)
+        newTask?.reply?.setPaused(isUnseen)
+        newTask?.isUnseen = isUnseen
+        settings?.setPaused(isUnseen)
         runCalendar()
     }
 
@@ -1833,7 +1842,7 @@ final class MainWindow {
         pane.onRemoveHost = { [weak self] hostID in self?.windows.forgetHost(hostID) }
         pane.onOfferUpdate = { [weak self] in self?.windows.onOfferUpdate() }
         pane.onRestart = { [weak self] in self?.windows.onRestart() }
-        pane.setPaused(!isSeen)
+        pane.setPaused(!activity.isInView)
         settings = pane
         return pane
     }

@@ -5,6 +5,8 @@ final class WindowActivity {
     private(set) var isActive = false
     private(set) var isSeen = true
     private(set) var isCovered = false
+    private(set) var isAway = false
+    var isInView: Bool { isSeen && !isAway }
     var isUncovered: @MainActor () -> Bool = { true }
     private var followers: [UUID: @MainActor () -> Void] = [:]
 
@@ -21,8 +23,19 @@ final class WindowActivity {
         tell()
     }
 
+    func note(isAway: Bool) {
+        guard isAway != self.isAway else { return }
+        self.isAway = isAway
+        isCovered = false
+        tell()
+    }
+
+    func followSight() {
+        WindowsSight.shared.follow(self) { [weak self] in self?.note(isAway: WindowsSight.shared.isAway) }
+    }
+
     func look() {
-        let covered = isSeen && !isUncovered()
+        let covered = isInView && !isUncovered()
         guard covered != isCovered else { return }
         isCovered = covered
         tell()

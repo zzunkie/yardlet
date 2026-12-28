@@ -364,11 +364,12 @@ final class RemoteHostDetail {
     }
 
     private func restUnseen() {
-        pane.setPaused(!window.isSeen)
-        newTask.isUnseen = !window.isSeen
-        panel.isPaused = !window.isSeen
-        railFrame.setPaused(!window.isSeen)
-        terminal.isPaused = !window.isSeen
+        let isUnseen = !window.isInView
+        pane.setPaused(isUnseen)
+        newTask.isUnseen = isUnseen
+        panel.isPaused = isUnseen
+        railFrame.setPaused(isUnseen)
+        terminal.isPaused = isUnseen
     }
 
     private func showPanels(of taskID: String?) {
