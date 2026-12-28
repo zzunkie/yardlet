@@ -108,8 +108,56 @@ final class NewRequestRenderTests: XCTestCase {
                 CodexImplementPlanPrompt(onImplement: {})
                     .environment(\.answerCodexQuestion, { _ in })
                     .padding(16))),
+            Scene(name: "codex-plan-question", height: 640, view: AnyView(
+                ConversationTimeline(source: .codex(planQuestions(), workspaceURL: workspace, historySelection: nil),
+                                     actions: ConversationActions())
+                    .environment(\.answerCodexQuestion, { _ in }))),
             Scene(name: "composer-wait", height: 300, drawsOff: false, view: AnyView(composerHints))
         ]
+    }
+
+    private func planQuestions() -> CodexTaskState {
+        let decoder = CodexTaskDecoder()
+        let text = """
+        Before I plan, two questions.
+
+        :::question_for_user{recommend=1}
+
+        ### Who should try the pilot first?
+
+        Pick the group that will give feedback fastest.
+
+        1. **Our support team**
+           _They see the most tickets._
+
+        2. **Invited customers**
+
+        :::
+
+        :::question_for_user{}
+
+        ### Where should keyboard focus land when you return?
+
+        1. **Where you left it**
+        2. **In the composer**
+
+        :::
+        """
+        var thread = decoder.thread(from: .object(["id": .string("thread-questions")]))!
+        var turn = decoder.turn(from: .object(["id": .string("turn-q"), "status": .string("completed"),
+                                               "items": .array([])]), fallbackID: "turn-q")!
+        turn.items = [
+            decoder.item(from: .object([
+                "id": .string("u1"), "type": .string("userMessage"),
+                "content": .array([.object(["type": .string("text"), "text": .string("Plan the pilot")])])
+            ]), fallbackID: "u1", lifecycle: .completed),
+            decoder.item(from: .object([
+                "id": .string("a1"), "type": .string("agentMessage"), "text": .string(text),
+                "phase": .string("final_answer")
+            ]), fallbackID: "a1", lifecycle: .completed)
+        ]
+        thread.turns = [turn]
+        return CodexTaskState(thread: thread)
     }
 
     private var composerHints: some View {

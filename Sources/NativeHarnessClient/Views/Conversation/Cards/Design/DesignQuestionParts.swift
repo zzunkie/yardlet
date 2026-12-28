@@ -101,10 +101,11 @@ struct DesignQuestionFooter<Buttons: View>: View {
     @ViewBuilder let buttons: () -> Buttons
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.designQuestionInHeader) private var questionInHeader
 
     private var note: String? {
         var parts: [String] = []
-        if stepper.isStepped {
+        if stepper.isStepped, questionInHeader {
             parts.append(L10n.format("Question %lld of %lld", Int64(stepper.index + 1), Int64(stepper.steps.count)))
         }
         if allowsMany { parts.append(L10n.string("Choose one or more")) }
