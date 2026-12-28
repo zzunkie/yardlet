@@ -4,11 +4,20 @@ import YardletRemote
 extension RemoteHostModel {
     func readTaskSettings(_ taskID: String, prepare: Bool = false, modelsOnly: Bool = false) async {
         guard taskControls, isConnected else { return }
-        let response = await response(to: .taskSettings(taskID: taskID, prepare: prepare, modelsOnly: modelsOnly))
-        if response.ok, conversations[taskID] != nil {
-            let settings = response.settings ?? []
-            if taskSettings[taskID] != settings { taskSettings[taskID] = settings }
+        takeTaskSettings(await response(to: .taskSettings(taskID: taskID, prepare: prepare, modelsOnly: modelsOnly)), of: taskID)
+    }
+
+    func requestTaskSettings(_ taskID: String) {
+        guard taskControls, isConnected else { return }
+        requestInOrder(.taskSettings(taskID: taskID, prepare: false, modelsOnly: false)) { [weak self] response in
+            self?.takeTaskSettings(response, of: taskID)
         }
+    }
+
+    private func takeTaskSettings(_ response: RemoteResponse, of taskID: String) {
+        guard response.ok, conversations[taskID] != nil else { return }
+        let settings = response.settings ?? []
+        if taskSettings[taskID] != settings { taskSettings[taskID] = settings }
     }
 
     func setTaskSetting(_ taskID: String, id: String, value: String, confirmed: Bool) {

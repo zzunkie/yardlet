@@ -176,6 +176,7 @@ final class RemoteHostModel: Identifiable {
         self.store = store
         self.cache = cache
         self.discovery = discovery
+        sendsFullConversation = host.fullConversation == true
         files = RemoteHostFiles(hostID: host.id, hostFolder: cache?.folder)
         self.timing = timing
         connector = RemoteHostConnection(target: host.target ?? RemoteHostTarget(hostKey: Data(), direct: []),
@@ -348,8 +349,7 @@ final class RemoteHostModel: Identifiable {
             closingReason = nil
             connectionFailure = nil
             host.update(from: reply)
-            if let saved = store?.host(id) { host.autoConnect = saved.autoConnect }
-            store?.save(host)
+            saveHost()
             if let target = host.target { toConnector { await $0.update(target: target) } }
             for conversation in conversations.values { conversation.renameHost(host.name) }
             browser.hostName = host.name
@@ -437,21 +437,26 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
+    private func saveHost() {
+        if let saved = store?.host(id) { host.autoConnect = saved.autoConnect }
+        store?.save(host)
+    }
+
     private func resync() {
         snapshotRetry?.cancel()
         snapshotRetry = nil
         snapshotRequests = 0
         snapshotRefusal = nil
-        requestSnapshot()
         for taskID in subscribed where !rest.resting.contains(taskID) {
             if isShowingTask(taskID) { subscribe(taskID) } else { letGo(taskID, tellsHost: false) }
         }
+        requestSnapshot()
         reviewConversations()
     }
 
     private func requestSnapshot() {
         snapshotRequests += 1
-        request(.snapshot) { [weak self] response in
+        requestInOrder(.snapshot) { [weak self] response in
             guard let self, isConnected else { return }
             guard response.ok else {
                 snapshotRefusal = response.error
@@ -493,6 +498,7 @@ final class RemoteHostModel: Identifiable {
             bankedResets = response.bankedResets == true
             taskActions = response.taskActions == true
             composerExtensions = response.composerExtensions == true
+            let hadTaskControls = taskControls
             taskControls = response.taskControls == true
             offersSuggestionOptions = response.suggestionOptions == true
             offersHostSettings = response.hostSettings == true
@@ -507,7 +513,11 @@ final class RemoteHostModel: Identifiable {
             let full = response.fullConversation == true
             if full != sendsFullConversation {
                 sendsFullConversation = full
+                host.fullConversation = full
+                saveHost()
                 for taskID in subscribed where !rest.resting.contains(taskID) { subscribe(taskID) }
+            } else if !hadTaskControls {
+                for taskID in subscribed where !rest.resting.contains(taskID) { requestTaskSettings(taskID) }
             }
             offersBrowser = response.browserTabs == true
             browser.canControlTabs = response.tabControls == true
@@ -770,14 +780,12 @@ final class RemoteHostModel: Identifiable {
                 if self?.rest.resting.contains(taskID) == false { self?.currentConversations.insert(taskID) }
                 self?.readShown()
                 for itemID in conversation.takeMissedDetails() { self?.loadDetail(taskID, itemID: itemID) }
-                Task {
-                    await self?.readTaskSettings(taskID)
-                    if afterRest { _ = await self?.readComposerState(taskID) }
-                }
+                if afterRest { Task { _ = await self?.readComposerState(taskID) } }
             } else if response.error?.code == .notFound {
                 self?.conversations[taskID] = nil
             }
         }
+        requestTaskSettings(taskID)
     }
 
     func loadOlder(_ taskID: String) {

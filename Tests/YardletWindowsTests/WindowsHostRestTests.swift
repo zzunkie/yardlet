@@ -7,9 +7,9 @@ import YardletRemote
 final class WindowsHostRestTests: XCTestCase {
     @MainActor
     private final class Host {
-        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
-                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let model: RemoteHostModel
         var turns = 3
+        var asked: [String] = []
         var sent: [String] = []
         var followed: [String] = []
         var texts: [Int: String] = [:]
@@ -18,7 +18,10 @@ final class WindowsHostRestTests: XCTestCase {
         var answersLighter = false
         var misnames = false
 
-        init() {
+        init(sentFull: Bool? = nil) {
+            var saved = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
+            saved.fullConversation = sentFull
+            model = RemoteHostModel(host: saved, clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
             model.deliver = { [weak self] id, request in await self?.take(id, request) ?? false }
             model.onConversationFollowed = { [weak self] taskID, isFollowed in
                 self?.followed.append("\(isFollowed ? "taken" : "let go") \(taskID)")
@@ -40,11 +43,17 @@ final class WindowsHostRestTests: XCTestCase {
             var response = RemoteResponse(re: id)
             switch request {
             case .snapshot:
+                asked.append("list")
+                response.taskControls = true
+                response.fullConversation = true
                 response.tasks = ["a", "b", "c"].map {
                     RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: .idle,
                                unread: false, lastActivityAt: 1)
                 }
-            case let .subscribeTask(taskID, _, marks):
+            case let .taskSettings(taskID, _, _):
+                asked.append("settings \(taskID)")
+            case let .subscribeTask(taskID, detail, marks):
+                asked.append("\(detail) \(taskID)")
                 sent.append("subscribe \(taskID)")
                 have.append(marks)
                 let page = (max(1, turns - 2)...turns).map { item($0, texts[$0] ?? "") }
@@ -165,6 +174,27 @@ final class WindowsHostRestTests: XCTestCase {
         try await takeAgain()
         XCTAssertEqual(host.arrived.last, ["i29", "i30", "i31"])
         XCTAssertEqual(conversation.newestItems.map(\.text), ["", "", "older host"])
+    }
+
+    func testTheShownConversationIsAskedForOnceAndBeforeTheList() async throws {
+        let host = Host(sentFull: true), model = host.model
+        model.showTask("a", in: UUID())
+        host.connect()
+        try await settle { host.asked.contains("settings a") }
+        XCTAssertEqual(host.asked, ["full a", "list", "settings a"])
+
+        host.asked = []
+        model.handle(.state(.waiting(retryAt: Date(), reason: "")))
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(host.asked, ["full a", "settings a", "list"], "the settings no longer wait for the page")
+
+        let unknown = Host()
+        unknown.model.showTask("a", in: UUID())
+        unknown.connect()
+        try await settle { unknown.asked.contains("settings a") }
+        XCTAssertEqual(unknown.asked, ["basic a", "list", "full a", "settings a"])
+        XCTAssertEqual(unknown.model.host.fullConversation, true, "the next start knows it")
     }
 
     func testAWindowNobodyCanSeeLetsItsTaskGoUnlessAnotherShowsIt() async throws {

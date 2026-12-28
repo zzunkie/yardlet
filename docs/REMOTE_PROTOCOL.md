@@ -3365,8 +3365,8 @@ connect on their own at launch and after sleep unless the person turns that off 
   counted, is replaced without asking, since the host has let go of it (§13.3); a younger one is asked with a `ping` and
   replaced after 5 s without an answer, or at the next change of the network. Its window says after half a second that it
   is connecting, as long as what it shows is from before; a
-  refused snapshot is asked again after 1 s to 30 s. After every new connection it reads the snapshot and its open
-  conversations again. A host can be set not to connect on its own: opening it or Try Again makes one attempt, and
+  refused snapshot is asked again after 1 s to 30 s. After every new connection it reads the conversation shown and
+  then the snapshot again. A host can be set not to connect on its own: opening it or Try Again makes one attempt, and
   it is not retried after that. The engine can also connect each other paired host in the background and pause those
   attempts, Bonjour's included, while the computer sleeps, checking once on waking (docs/ARCHITECTURE.md, "Several
   computers in one sidebar"); no window uses this yet.
