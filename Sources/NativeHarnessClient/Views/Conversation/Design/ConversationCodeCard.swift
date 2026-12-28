@@ -4,16 +4,13 @@ import SwiftUI
 struct ConversationCodeCard: Equatable {
     let fill: ThemeRGB
     let label: ThemeRGB
-    let line: NSColor
+    let line: ThemeRGB
 
-    init?(theme: MacColorTheme, colorScheme: ColorScheme, contrast: ColorSchemeContrast) {
-        guard NewDesign.isOn else { return nil }
-        let mode = ThemeMode(colorScheme)
-        let palette = theme.designPalette(in: mode, systemAccent: MacSystemAccent.chosen(in: mode))
-        let skin = DesignSkin(palette: palette, strong: contrast == .increased)
-        fill = skin.card.over(palette.main)
+    init?(skin: DesignSkin?) {
+        guard let skin else { return nil }
+        fill = skin.card.over(skin.palette.main)
         label = skin.text2.over(fill)
-        line = skin.line.over(fill).nsColor
+        line = skin.line.over(fill)
     }
 
     func draw(in context: CGContext, box: CGRect, language: String, isTruncated: Bool) {
@@ -24,7 +21,7 @@ struct ConversationCodeCard: Equatable {
         context.setFillColor(fill.nsColor.cgColor)
         context.fillPath()
         if isTruncated {
-            context.setFillColor(line.cgColor)
+            context.setFillColor(line.nsColor.cgColor)
             context.fill(CGRect(x: box.minX + TranscriptProseMetrics.codePadding,
                                 y: box.maxY - TranscriptProseMetrics.codeFooterHeight,
                                 width: box.width - 2 * TranscriptProseMetrics.codePadding, height: 1))

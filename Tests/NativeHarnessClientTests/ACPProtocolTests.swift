@@ -62,8 +62,18 @@ final class ACPProtocolTests: XCTestCase {
         let later = try XCTUnwrap(ACPEventProjector().activity(from: .object(["toolCallId": .string("shot")]),
                                                                 fallback: activity))
         XCTAssertEqual(later.images, activity.images)
+        let image: JSONValue = .object(["type": .string("image"), "mimeType": .string("image/png"), "data": .string(picture)])
+        let bare = try XCTUnwrap(ACPEventProjector().activity(from: .object([
+            "toolCallId": .string("bare"), "content": .array([image])
+        ])))
+        XCTAssertEqual(bare.images?.count, 1, "An image block without its content wrapper stays too")
+        let raw = try XCTUnwrap(ACPEventProjector().activity(from: .object([
+            "toolCallId": .string("raw"), "rawOutput": .object(["content": .array([image])])
+        ])))
+        XCTAssertEqual(raw.images?.count, 1, "An image only in the raw output stays too")
 
         XCTAssertNotNil(ACPStopReason.cutOffNotice("max_tokens"))
+        XCTAssertNotNil(ACPStopReason.cutOffNotice("max_turn_requests"))
         XCTAssertNotNil(ACPStopReason.cutOffNotice("refusal"))
         XCTAssertNil(ACPStopReason.cutOffNotice("end_turn"))
         XCTAssertNil(ACPStopReason.cutOffNotice("cancelled"))

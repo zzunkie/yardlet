@@ -282,6 +282,9 @@ final class ConversationTurnHostTests: XCTestCase {
         feed.notices?.canContinue = true
         host.settle(passes: 4)
         XCTAssertEqual(ViewBodyCensus[.conversationTurn], 1, "Whether the task can continue is its limit card's to read")
+        feed.notices?.setAutoContinue = { _, _ in }
+        host.settle(passes: 4)
+        XCTAssertEqual(ViewBodyCensus[.conversationTurn], 2, "Whether the task can continue after the reset is its limit card's to read")
     }
 
     func testControlChangesReachTheMountedShellRowWithoutRebuildingTheTurn() throws {

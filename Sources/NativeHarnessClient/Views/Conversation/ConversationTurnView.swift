@@ -19,6 +19,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
     let drawsLimitCard: Bool
     let limitCardEntryID: UUID?
     let autoContinueResetsAt: Date?
+    let canAutoContinue: Bool
     let canContinue: Bool
     let switchError: String?
     let docksRequests: Bool
@@ -47,6 +48,7 @@ struct ConversationTurnOffers: Equatable, Sendable {
         let notices = drawsLimitCard || billing ? actions.providerNotices : nil
         limitCardEntryID = drawsLimitCard ? context.limitCardEntryID : nil
         autoContinueResetsAt = notices?.autoContinueResetsAt
+        canAutoContinue = notices?.setAutoContinue != nil
         canContinue = notices?.canContinue ?? false
         switchError = notices?.switchError
         docksRequests = context.docksRequests

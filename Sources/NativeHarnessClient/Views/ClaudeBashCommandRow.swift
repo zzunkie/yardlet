@@ -64,7 +64,7 @@ struct ClaudeBashCommandRow: View {
             if run?.state == .stopped {
                 Label(L10n.string("Stopped"), systemImage: "stop")
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,7 +87,7 @@ struct ClaudeBashCommandRow: View {
         }, HoverCopyItem(title: L10n.string("Copy output"), systemName: "doc.on.doc") { output }].compactMap { $0 }
         let text = Text(verbatim: content.text)
             .font(codeFont.font(ofSize: codeFont.size(12, scale: interfaceScale))).fontDesign(nil)
-            .foregroundStyle(content.isError ? Color.red : Color.secondary)
+            .foregroundStyle(content.isError ? ConversationDesign.failureInk : ParityTheme.text2)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

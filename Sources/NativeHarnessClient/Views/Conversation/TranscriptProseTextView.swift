@@ -28,6 +28,7 @@ struct TranscriptProseText: NSViewRepresentable {
         view.workspaceURL = environment.transcriptWorkspaceURL
         view.pauseFollowing = environment.pauseTranscriptFollowing
         view.terminalRun = environment.transcriptTerminalRun
+        view.controlTheme = environment.yardletColorTheme
         view.textView.copyDetails = copyDetails
         view.segmentKey = segmentKey
         view.fitsWidth = fitsWidth
@@ -67,6 +68,9 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
     var pauseFollowing: () -> Void = {}
     var terminalRun = TranscriptTerminalRun() {
         didSet { if terminalRun != oldValue { updateCodeControls(rebuilding: true) } }
+    }
+    var controlTheme = MacColorTheme() {
+        didSet { if controlTheme != oldValue { updateCodeControls(rebuilding: true) } }
     }
     var segmentKey: ConversationFindSegmentKey?
     var fitsWidth = false
@@ -157,7 +161,8 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
 
     @discardableResult
     func update(blocks: [TranscriptProseBlock], style: TranscriptProseStyle) -> Bool {
-        if style != self.style {
+        let restyled = style != self.style
+        if restyled {
             self.style = style
             built = []
             listItems = .init()
@@ -218,7 +223,7 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
         sizes = [:]
         wholeLayoutWidth = nil
         finishDeferredResize()
-        updateCodeControls()
+        updateCodeControls(rebuilding: restyled)
         needsLayout = true
         textView.window?.invalidateCursorRects(for: textView)
         return true
@@ -418,31 +423,37 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
                 .split(whereSeparator: { $0 == "\u{2028}" || $0.isNewline }).first.map(String.init) ?? ""
             let detail = [block.language, firstLine.trimmingCharacters(in: .whitespaces)]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ": ")
-            let copy = NSHostingView(rootView: AnyView(TranscriptCopyButton(
-                title: L10n.string("Copy code"), detail: String(detail.prefix(80)), payload: payload)))
+            let copy = hosted(TranscriptCopyButton(
+                title: L10n.string("Copy code"), detail: String(detail.prefix(80)), payload: payload))
             addSubview(copy)
             var run: NSHostingView<AnyView>?
             if terminalRun.run != nil,
                TerminalCodeBlockCommand.command(language: block.language, code: payload() ?? "") != nil {
-                let view = NSHostingView(rootView: AnyView(TranscriptRunInTerminalButton(detail: String(detail.prefix(80))) {
+                let view = hosted(TranscriptRunInTerminalButton(detail: String(detail.prefix(80))) {
                     [weak self] in
                     guard let self, let command = TerminalCodeBlockCommand.command(language: block.language,
                                                                                     code: payload() ?? "") else { return }
                     self.terminalRun.run?(command)
-                }))
+                })
                 addSubview(view)
                 run = view
             }
             var full: NSHostingView<AnyView>?
             if block.isTruncated {
-                let view = NSHostingView(rootView: AnyView(TranscriptFullCodeButton(
+                let view = hosted(TranscriptFullCodeButton(
                     language: block.language, scale: style?.scale ?? 1, payload: payload,
-                    pauseFollowing: { [weak self] in self?.pauseFollowing() })))
+                    pauseFollowing: { [weak self] in self?.pauseFollowing() }))
                 addSubview(view)
                 full = view
             }
             return CodeControls(block: block, copy: copy, run: run, full: full)
         }
+    }
+
+    private func hosted(_ control: some View) -> NSHostingView<AnyView> {
+        NSHostingView(rootView: AnyView(control
+            .environment(\.yardletColorTheme, controlTheme)
+            .environment(\.yardletInterfaceScale, style?.scale ?? 1)))
     }
 
     private func layoutCodeControls() {

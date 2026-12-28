@@ -327,7 +327,7 @@ struct ACPEventProjector: Sendable {
             output: content.output ?? outputText(from: update["rawOutput"]) ?? fallback?.output,
             diff: diffs.first,
             additionalDiffs: diffs.count > 1 ? Array(diffs.dropFirst()) : nil,
-            images: content.images ?? fallback?.images
+            images: content.images ?? update["rawOutput"]?["content"]?.contentImages ?? fallback?.images
         )
     }
 
@@ -388,6 +388,8 @@ struct ACPEventProjector: Sendable {
                 editsByPath[path, default: []].append(edit)
             case "content" where item["content"]?["type"]?.stringValue == "image":
                 if let picture = item["content"] { pictures.append(picture) }
+            case "image":
+                pictures.append(item)
             default:
                 if let text = item["content"]?["text"]?.stringValue
                     ?? item["text"]?.stringValue

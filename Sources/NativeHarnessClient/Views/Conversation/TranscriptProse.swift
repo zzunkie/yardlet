@@ -25,6 +25,7 @@ struct TranscriptProseStyle: Equatable {
     var codeFont = YardletCodeFont.standard
     var uiFont = InterfaceFont.system
     var text: ThemeRGB?
+    var secondaryText: ThemeRGB?
     var codeCard: ConversationCodeCard?
 }
 
@@ -283,7 +284,7 @@ struct TranscriptProseBuilder {
         case let .blockQuote(blocks):
             var inner = context
             inner.indent += TranscriptProseMetrics.quoteIndent
-            inner.color = style.text?.nsColor.withAlphaComponent(0.70) ?? .secondaryLabelColor
+            inner.color = style.secondaryText?.nsColor ?? style.text?.nsColor.withAlphaComponent(0.70) ?? .secondaryLabelColor
             let first = output.paragraphs.count
             if blocks.isEmpty {
                 emptyParagraph(context: inner, spacingAfter: spacingAfter, into: output)
@@ -357,7 +358,7 @@ struct TranscriptProseBuilder {
 
     private func markerText(_ marker: Marker) -> NSAttributedString {
         NSAttributedString(string: marker.text + "\t", attributes: [
-            .font: markerFont(), .foregroundColor: NSColor.secondaryLabelColor,
+            .font: markerFont(), .foregroundColor: style.secondaryText?.nsColor ?? NSColor.secondaryLabelColor,
             .transcriptCopyText: marker.copyText
         ])
     }
@@ -437,7 +438,8 @@ struct TranscriptProseBuilder {
     private func code(language: String?, text: String, path: [Int], context: Context, spacingAfter: CGFloat,
                       into output: Output) {
         let window = TranscriptCodeWindow(text)
-        let code = TranscriptCodeBlock.highlightedText(window.text, language: language, isDark: style.isDark)
+        let code = TranscriptCodeBlock.highlightedText(window.text, language: language, isDark: style.isDark,
+                                                        comment: style.codeCard?.label.nsColor)
         let range = NSRange(location: 0, length: code.length)
         code.addAttribute(.font, value: font(size: codeSize, monospaced: true), range: range)
         code.enumerateAttribute(.foregroundColor, in: range) { value, run, _ in

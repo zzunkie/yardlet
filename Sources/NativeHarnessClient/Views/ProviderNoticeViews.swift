@@ -189,7 +189,7 @@ struct CompactionMarker: View {
                 rule
                 HStack(spacing: 6) {
                     if compaction.phase == .started {
-                        ProgressView().controlSize(.mini)
+                        ConversationDesign.Spinner(isSpoken: true)
                     } else {
                         Image(systemName: compaction.phase == .failed
                             ? "exclamationmark.triangle" : "rectangle.compress.vertical")

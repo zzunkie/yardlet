@@ -493,7 +493,7 @@ struct ConversationWorkLine: View, Equatable {
                     .font(.system(size: 13 * interfaceScale).monospacedDigit())
             }
             if item.phase == .running {
-                ProgressView().controlSize(.mini)
+                ConversationDesign.Spinner(isSpoken: true)
                     .centeredOnCapHeight(ofTextSize: ConversationStatusLineFont.size * interfaceScale)
             } else if marksFailure {
                 Text(L10n.string("Failed")).foregroundStyle(ConversationDesign.failureInk)
