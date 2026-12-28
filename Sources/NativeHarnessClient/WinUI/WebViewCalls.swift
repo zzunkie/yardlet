@@ -131,9 +131,9 @@ enum WebViewCalls {
         return try abi.get_CookieManager()
     }
 
-    static func domain(of cookie: CoreWebView2Cookie) throws -> String {
+    static func place(of cookie: CoreWebView2Cookie) throws -> WebPageCookies.Place {
         let abi: WebViewABI.ICoreWebView2Cookie = try interface(of: cookie)
-        return try abi.get_Domain()
+        return try .init(name: abi.get_Name(), domain: abi.get_Domain(), path: abi.get_Path())
     }
 
     static func fill(_ made: CoreWebView2Cookie, from cookie: BrowserImportedCookie) throws {

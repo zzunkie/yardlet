@@ -106,6 +106,19 @@ final class WindowsLoginImportTests: XCTestCase {
         XCTAssertEqual((0...3).map(WebPageCookies.sameSite), [.lax, CoreWebView2CookieSameSiteKind.none, .lax, .strict])
     }
 
+    func testACookieOnItsWayOutIsNotCountedAsTakenIn() {
+        let old = WebPageCookies.Place(name: "old", domain: ".example.com", path: "/")
+        let kept = WebPageCookies.Place(name: "SID", domain: ".example.com", path: "/")
+        let new = WebPageCookies.Place(name: "SID", domain: "accounts.example.com", path: "/")
+        let cookies = [kept, new].map {
+            BrowserImportedCookie(name: $0.name, value: "b", domain: $0.domain, path: $0.path, secure: true, httpOnly: false,
+                                  sameSite: 0, priority: 0)
+        }
+        XCTAssertEqual(WebPageCookies.count([old, kept, new], replacing: [old, kept], with: cookies), 2)
+        XCTAssertEqual(WebPageCookies.count([kept, new], replacing: [old, kept], with: cookies), 2)
+        XCTAssertEqual(WebPageCookies.count([old], replacing: [old], with: []), 0)
+    }
+
     @MainActor
     func testChosenSitesGoIntoTheTasksProfile() async throws {
         try makeFirefox(in: root)

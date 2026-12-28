@@ -3,6 +3,12 @@ import Foundation
 @preconcurrency import WindowsFoundation
 
 enum WebPageCookies {
+    struct Place: Hashable {
+        var name: String
+        var domain: String
+        var path: String
+    }
+
     static let longestLife: TimeInterval = 400 * 86_400
 
     static func expires(_ cookie: BrowserImportedCookie, now: Date = Date()) -> Double? {
@@ -19,26 +25,32 @@ enum WebPageCookies {
         }
     }
 
+    static func count(_ stored: [Place], replacing before: [Place], with cookies: [BrowserImportedCookie]) -> Int {
+        let leaving = Set(before).subtracting(cookies.map { Place(name: $0.name, domain: $0.domain, path: $0.path) })
+        return stored.count { !leaving.contains($0) }
+    }
+
     @MainActor
     static func replace(_ sites: [String], with cookies: [BrowserImportedCookie],
                         in manager: CoreWebView2CookieManager) async throws -> Int {
-        for cookie in try await stored(for: sites, in: manager) { try manager.deleteCookie(cookie) }
+        let before = try await stored(for: sites, in: manager)
+        for (cookie, _) in before { try manager.deleteCookie(cookie) }
         for cookie in cookies {
             guard let made = try? manager.createCookie(cookie.name, cookie.value, cookie.domain, cookie.path),
                   (try? WebViewCalls.fill(made, from: cookie)) != nil else { continue }
             try? manager.addOrUpdateCookie(made)
         }
-        let count = try await stored(for: sites, in: manager).count
-        guard count > 0 || cookies.isEmpty else { throw BrowserLoginImport.Failure.hostDidNotAnswer }
-        return count
+        let after = try await stored(for: sites, in: manager)
+        guard !after.isEmpty || cookies.isEmpty else { throw BrowserLoginImport.Failure.hostDidNotAnswer }
+        return count(after.map(\.place), replacing: before.map(\.place), with: cookies)
     }
 
     @MainActor
-    private static func stored(for sites: [String], in manager: CoreWebView2CookieManager) async throws -> [CoreWebView2Cookie] {
+    private static func stored(for sites: [String], in manager: CoreWebView2CookieManager) async throws
+        -> [(cookie: CoreWebView2Cookie, place: Place)] {
         guard let all = try await manager.getCookiesAsync("")?.get() else { return [] }
-        return try (0..<all.size).compactMap { all.getAt($0) }.filter { cookie in
-            let domain = try WebViewCalls.domain(of: cookie)
-            return sites.contains { BrowserLoginImport.covers($0, domain) }
+        return try (0..<all.size).compactMap { all.getAt($0) }.map { ($0, try WebViewCalls.place(of: $0)) }.filter { _, place in
+            sites.contains { BrowserLoginImport.covers($0, place.domain) }
         }
     }
 }
