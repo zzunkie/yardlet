@@ -194,6 +194,30 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertFalse(WebPageRules.endsPage(nil))
     }
 
+    func testScreenshotsOfATabAreTakenOneAtATime() async throws {
+        var sent: [String] = []
+        let client = BrowserDevToolsClient { sent.append($0); return true }
+        let shots = (1...3).map { _ in Task { try await client.send("Page.captureScreenshot", timeout: .seconds(20)) } }
+        while sent.isEmpty { await Task.yield() }
+        let other = Task { try await client.send("Page.getLayoutMetrics") }
+        while sent.count < 2 { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        let requests = try sent.map { try XCTUnwrap(WebPageRules.devToolsRequest($0)) }
+        XCTAssertEqual(requests.map(\.method), ["Page.captureScreenshot", "Page.getLayoutMetrics"])
+
+        client.receive(WebPageRules.devToolsFailure(requests[0].id, message: "no picture"))
+        while sent.count < 3 { await Task.yield() }
+        client.receive(WebPageRules.devToolsAnswer(requests[1].id, result: "{}"))
+        client.receive(WebPageRules.devToolsAnswer(try XCTUnwrap(WebPageRules.devToolsRequest(sent[2])).id, result: "{\"data\":\"b\"}"))
+        while sent.count < 4 { await Task.yield() }
+        client.receive(WebPageRules.devToolsAnswer(try XCTUnwrap(WebPageRules.devToolsRequest(sent[3])).id, result: "{\"data\":\"c\"}"))
+        _ = try await other.value
+        var pictures: [String?] = []
+        for shot in shots { pictures.append(try? await shot.value["data"]?.stringValue) }
+        XCTAssertEqual(pictures.compactMap { $0 }.sorted(), ["b", "c"])
+        XCTAssertEqual(sent.count, 4)
+    }
+
     func testDevToolsMessagesAreTheProtocolsOwn() async throws {
         var sent: [String] = []
         let client = BrowserDevToolsClient { sent.append($0); return true }

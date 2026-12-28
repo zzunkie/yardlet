@@ -38,6 +38,7 @@ final class BrowserHost {
     private var nextCookieCopy: Int32 = 1
     private var cookieImports: [Int32: Int] = [:]
     private lazy var discarder = TabDiscarder(send: { [weak self] in self?.send($0) })
+    private let screenshots = ScreenshotHold(refresh: { yardlet_cef_refresh(Int32($0)) })
 
     init(arguments: HostArguments, output: EventOutput) {
         self.arguments = arguments
@@ -304,8 +305,7 @@ final class BrowserHost {
                 deferredDevTools[tab, default: []].append(message)
                 return
             }
-            let sent = message.withCString { yardlet_cef_send_devtools_message(Int32(tab), $0, strlen($0)) }
-            if sent != 1 {
+            if !sendDevTools(message, tab: tab) {
                 HostLog.write("devtools message refused tab=\(tab)")
                 refuse(message, tab: tab, because: "The browser tab is gone.")
             }
@@ -496,8 +496,15 @@ final class BrowserHost {
         if let enabled = waiting.accessibilityEnabled { yardlet_cef_set_accessibility(Int32(tab), enabled ? 1 : 0) }
         if waiting.url != waiting.start { yardlet_cef_load_url(Int32(tab), waiting.url) }
         for message in deferredDevTools.removeValue(forKey: tab) ?? [] {
-            _ = message.withCString { yardlet_cef_send_devtools_message(Int32(tab), $0, strlen($0)) }
+            _ = sendDevTools(message, tab: tab)
         }
+    }
+
+    private func sendDevTools(_ message: String, tab: Int) -> Bool {
+        screenshots.willSend(message, tab: tab)
+        let sent = message.withCString { yardlet_cef_send_devtools_message(Int32(tab), $0, strlen($0)) } == 1
+        if !sent { screenshots.notSent(message, tab: tab) }
+        return sent
     }
 
     private func cookiesCopied(request: Int32, count: Int) {
@@ -746,6 +753,7 @@ final class BrowserHost {
 
     func paint(tab: Int, layer: Int32, buffer: UnsafeRawPointer, width: Int, height: Int) {
         let paintedAt = DispatchTime.now().uptimeNanoseconds
+        if layer == 0, holdsForScreenshot(tab) { return }
         let layerName = layer == 0 ? "view" : "popup"
         let surface = surfaces?.surface(copyingBuffer: buffer, width: width, height: height, key: "\(tab).\(layerName)")
         guard layer != 0 || notePaint(tab: tab, sent: surface != nil), let surface else { return }
@@ -754,10 +762,17 @@ final class BrowserHost {
 
     func acceleratedPaint(tab: Int, layer: Int32, surface source: IOSurfaceRef, format: Int32) {
         let paintedAt = DispatchTime.now().uptimeNanoseconds
+        if layer == 0, holdsForScreenshot(tab) { return }
         let layerName = layer == 0 ? "view" : "popup"
         let surface = surfaces?.surface(copyingSurface: source, format: format, key: "\(tab).\(layerName)")
         guard layer != 0 || notePaint(tab: tab, sent: surface != nil), let surface else { return }
         sendFrame(tab: tab, layer: layerName, surface: surface, paintedAt: paintedAt, source: "accelerated")
+    }
+
+    private func holdsForScreenshot(_ tab: Int) -> Bool {
+        guard screenshots.holdsFrame(tab: tab) else { return false }
+        _ = notePaint(tab: tab, sent: false)
+        return true
     }
 
     func contextMenu(tab: Int, menu: [String: Any]) {
@@ -908,6 +923,7 @@ final class BrowserHost {
     }
 
     func devTools(tab: Int, message: String) {
+        screenshots.answered(message, tab: tab)
         guard message.utf8.count > EventOutput.maximumMessageLength
                 || output.write(["devTools": ["tab": tab, "message": message]]) == 0 else { return }
         let size = message.utf8.count
@@ -1010,6 +1026,7 @@ final class BrowserHost {
     }
 
     private func forgetPainting(_ tab: Int) {
+        screenshots.forget(tab: tab)
         shownWithoutFrame[tab] = nil
         hiddenSince[tab] = nil
         lastFrames[tab] = nil

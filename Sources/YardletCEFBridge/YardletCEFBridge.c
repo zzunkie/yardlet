@@ -3331,6 +3331,13 @@ void yardlet_cef_set_accessibility(int tab, int enabled) {
     YARDLET_RELEASE(host);
 }
 
+void yardlet_cef_refresh(int tab) {
+    cef_browser_host_t *host = host_for_tab(tab);
+    if (host == NULL) return;
+    host->invalidate(host, PET_VIEW);
+    YARDLET_RELEASE(host);
+}
+
 int yardlet_cef_refresh_after_letterbox(int tab) {
     BrowserSlot *slot = slot_for_tab(tab);
     if (slot == NULL || !slot->letterboxPending || monotonic_seconds() - slot->resizedAt < 1) return 0;

@@ -320,6 +320,33 @@ final class BrowserHostClientTests: XCTestCase {
         XCTAssertEqual(tab.currentURL, "https://a.test/next")
     }
 
+    func testDevToolsClientTakesATabsScreenshotsOneAtATime() async throws {
+        var sent: [Int64] = []
+        var methods: [String] = []
+        let devTools = BrowserDevToolsClient { message in
+            let value = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8))
+            sent.append(value?["id"]?.integerValue ?? 0)
+            methods.append(value?["method"]?.stringValue ?? "")
+            return true
+        }
+        let first = Task { try await devTools.send("Page.captureScreenshot") }
+        while sent.isEmpty { await Task.yield() }
+        let second = Task { try await devTools.send("Page.captureScreenshot") }
+        let other = Task { try await devTools.send("Page.getLayoutMetrics") }
+        while sent.count < 2 { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(methods, ["Page.captureScreenshot", "Page.getLayoutMetrics"])
+        devTools.receive(#"{"id":\#(sent[1]),"result":{}}"#)
+        _ = try await other.value
+        devTools.receive(#"{"id":\#(sent[0]),"error":{"message":"no picture"}}"#)
+        let failed = try? await first.value
+        XCTAssertNil(failed)
+        while sent.count < 3 { await Task.yield() }
+        devTools.receive(#"{"id":\#(sent[2]),"result":{"data":"b"}}"#)
+        let picture = try await second.value
+        XCTAssertEqual(picture["data"]?.stringValue, "b")
+    }
+
     func testDevToolsClientBoundsEventRetentionAndPreservesConsumerSemanticsAcrossTrims() {
         let devTools = BrowserDevToolsClient(maxRetainedEvents: 100) { _ in true }
         let page = BrowserAgentPage(cdp: devTools, tabID: 1)

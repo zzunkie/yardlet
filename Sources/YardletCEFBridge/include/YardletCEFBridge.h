@@ -190,6 +190,7 @@ void yardlet_cef_save_url(int tab, const char *url);
 void yardlet_cef_edit(int tab, int action);
 void yardlet_cef_set_focus(int tab, int focused);
 void yardlet_cef_set_hidden(int tab, int hidden);
+void yardlet_cef_refresh(int tab);
 int yardlet_cef_refresh_after_letterbox(int tab);
 unsigned yardlet_cef_letterboxed_frames(int tab);
 

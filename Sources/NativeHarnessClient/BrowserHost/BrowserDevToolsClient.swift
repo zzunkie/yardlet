@@ -66,6 +66,8 @@ final class BrowserDevToolsClient {
         }
     }
     private var attachesFrames = false
+    private var isTakingScreenshot = false
+    private var screenshotsWaiting: [CheckedContinuation<Void, Never>] = []
     var onTimeout: ((String) -> Void)?
     var onAnswer: ((String) -> Void)?
     private var eventObservers: [UUID: (String, JSONValue) -> Void] = [:]
@@ -102,6 +104,16 @@ final class BrowserDevToolsClient {
     func send(
         _ method: String, _ params: [String: JSONValue] = [:], session: String? = nil, timeout: Duration = .seconds(30)
     ) async throws -> JSONValue {
+        guard method == "Page.captureScreenshot" else { return try await ask(method, params, session: session, timeout: timeout) }
+        if isTakingScreenshot { await withCheckedContinuation { screenshotsWaiting.append($0) } }
+        isTakingScreenshot = true
+        defer {
+            if screenshotsWaiting.isEmpty { isTakingScreenshot = false } else { screenshotsWaiting.removeFirst().resume() }
+        }
+        return try await ask(method, params, session: session, timeout: timeout)
+    }
+
+    private func ask(_ method: String, _ params: [String: JSONValue], session: String?, timeout: Duration) async throws -> JSONValue {
         let id = nextID
         nextID += 1
         var fields: [String: JSONValue] = ["id": .integer(id), "method": .string(method), "params": .object(params)]
