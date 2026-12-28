@@ -157,6 +157,7 @@ final class RemoteHostWindow {
             self?.refusalNotice.windowCameForward()
             if let self, WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState),
                WindowDialogs.open(over: self.root.xamlRoot).isEmpty { self.detail?.focus() }
+            self?.keys?.windowCameForward(by: args?.windowActivationState)
         }
         window.visibilityChanged.addHandler { [weak self, activity, log] _, args in
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }

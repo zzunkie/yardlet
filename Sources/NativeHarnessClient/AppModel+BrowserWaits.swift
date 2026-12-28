@@ -59,7 +59,7 @@ extension AppModel {
             guard let wait = next[session], previous[session]?.wait != wait.wait,
                   let tab = client.tab(key: wait.tabKey, forSession: session) else { continue }
             if !client.tabs(forSession: session).contains(where: { $0.visiblePanelCount > 0 }) {
-                showBrowserTab(wait.tabKey, under: session)
+                offerBrowserTab(wait.tabKey, under: session)
             }
             let seen = tab.visiblePanelCount > 0 && applicationAttention?.isActive == true
             if wait.wait.kind != .handoff, !seen { announce(wait, in: session) }

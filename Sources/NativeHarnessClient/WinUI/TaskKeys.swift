@@ -40,6 +40,8 @@ final class TaskKeys {
     var panes: Panes?
     var panel: @MainActor () -> TaskSidePanel? = { nil }
     var focusMessage: (@MainActor () -> Void)?
+    var takeStray: (@MainActor () -> @MainActor () -> Void)?
+    private var strayWhileAway: (control: Control, before: DependencyObject?, root: UIElement)?
     var titleButtons: [FrameworkElement] = []
     var goBack: (@MainActor () -> Void)?
     var goForward: (@MainActor () -> Void)?
@@ -99,6 +101,9 @@ final class TaskKeys {
                                            focused: focused) else { return }
             args.handled = true
             if !args.keyStatus.wasKeyDown || !Self.actsOnce(press) { action() }
+        }
+        element.gotFocus.addHandler { _, args in
+            if (args?.originalSource as? Control)?.focusState == .pointer { WindowKeyboard.pointerFocused() }
         }
         followStrayKeyboard(in: element)
     }
@@ -268,14 +273,32 @@ final class TaskKeys {
                   self.getsStrays(next, isPointer: args.focusState == .pointer) else { return }
             let before = args.oldFocusedElement
             Task { @MainActor in
-                guard next.focusState != .unfocused, !Self.isShown(before, in: root) else { return }
-                self.focusMessage?()
-                for pause in Self.strayPauses {
-                    try? await Task.sleep(for: pause)
-                    guard next.focusState != .unfocused else { return }
-                    self.focusMessage?()
+                guard next.focusState != .unfocused else {
+                    if let window = Self.window(of: root), !WindowKeyboard.isIn(window) { self.strayWhileAway = (next, before, root) }
+                    return
                 }
+                await self.bringBack(from: next, before: before, in: root)
             }
+        }
+    }
+
+    private func bringBack(from stray: Control, before: DependencyObject?, in root: UIElement) async {
+        guard stray.focusState != .unfocused, !Self.isShown(before, in: root) else { return }
+        let give = takeStray?() ?? { [weak self] in self?.focusMessage?() }
+        give()
+        for pause in Self.strayPauses {
+            try? await Task.sleep(for: pause)
+            guard stray.focusState != .unfocused else { return }
+            give()
+        }
+    }
+
+    func windowCameForward(by activation: WindowActivationState?) {
+        guard let missed = strayWhileAway else { return }
+        strayWhileAway = nil
+        guard activation == .codeActivated else { return }
+        Task { @MainActor [weak self] in
+            await self?.bringBack(from: missed.control, before: missed.before, in: missed.root)
         }
     }
 

@@ -28,7 +28,12 @@ final class MainWindow {
     private var activityButton: ActivityButton?
     private var tabsGeneration = 0
     private var showsTabs = false
-    private var shownItem: WindowItem?
+    private var shownItem: WindowItem? {
+        didSet { if shownItem != nil { shownContent = splitContent } }
+    }
+    private var shownContent: WindowItem?
+    private var isByItself = false
+    private var bodyHasKeyboard = false
     private var remoteTitles: [RemoteTaskRef: RemoteTabTask] = [:]
     private var savedRemotes: Set<RemoteTaskRef>
     private let refusals = HostRefusals()
@@ -220,6 +225,9 @@ final class MainWindow {
             return self.history.interactive + titles
         }
         self.chrome = chrome
+        KeyboardRest.prepare(chrome.body)
+        chrome.body.gotFocus.addHandler { [weak self] _, _ in self?.bodyHasKeyboard = true }
+        chrome.body.lostFocus.addHandler { [weak self] _, _ in self?.bodyHasKeyboard = false }
         chrome.onTitleRow = { [weak self] in self?.placePaneHeaders() }
         connectTabs()
         connectPanes()
@@ -268,6 +276,10 @@ final class MainWindow {
             return self.shown == .remote ? self.shownDetail?.panel : self.shownPanel
         }
         keys.focusMessage = { [weak self] in self?.focusShownPane() }
+        keys.takeStray = { [weak self] in
+            guard let self, WindowKeyboard.isLeftAlone(self.windowHandle) else { return { self?.focusShownPane() } }
+            return { [weak self] in self?.restKeyboard() }
+        }
         keys.goBack = { [weak self] in self?.goBack() }
         keys.goForward = { [weak self] in self?.goForward() }
         keys.newTask = { [weak self] in self?.startNewTask() }
@@ -340,6 +352,7 @@ final class MainWindow {
                 if WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState), !self.showsDialog {
                     self.giveKeyboard()
                 }
+                self.keys?.windowCameForward(by: args?.windowActivationState)
                 self.settings?.windowBecameActive()
                 self.notices.windowCameForward()
                 self.agents?.center.windowCameForward()
@@ -429,6 +442,35 @@ final class MainWindow {
         shown = .other
     }
 
+    private var splitContent: WindowItem {
+        guard let pane = splits.activeSplit?.focusedPane else { return splits.selection }
+        return pane.sessionID.map { .session($0) } ?? pane.agent.map { .personalAgent($0) }
+            ?? pane.remote.map { .remoteTask($0) } ?? splits.selection
+    }
+
+    private func byItself(_ change: () -> Void) {
+        let hadKeyboard = bodyHasKeyboard, wasLeftAlone = WindowKeyboard.isLeftAlone(windowHandle)
+        guard WindowKeyboard.standing != .holds, WindowKeyboard.hasBeenUsed, WindowKeyboard.isIn(windowHandle),
+              !hadKeyboard || wasLeftAlone || splitContent != shownContent else { return change() }
+        if hadKeyboard, let body = chrome?.body { KeyboardRest.take(in: body) }
+        WindowKeyboard.leaveAlone(windowHandle)
+        isByItself = true
+        change()
+        isByItself = false
+        guard hadKeyboard else { return }
+        Task { @MainActor [weak self] in
+            if let self, let body = self.chrome?.body, KeyboardRest.has(body) { self.restKeyboard() }
+        }
+    }
+
+    private func restKeyboard() {
+        switch shown {
+        case .task: surface.timeline.holdKeyboard()
+        case .remote: shownDetail?.holdKeyboard()
+        case .newTask, .agent, .other: if let body = chrome?.body { KeyboardRest.take(in: body) }
+        }
+    }
+
     private func showItem(_ item: WindowItem) {
         guard !isEnded, item != shownItem else { return }
         switch item {
@@ -451,8 +493,14 @@ final class MainWindow {
                 self.showItem(self.splits.selection)
             },
             close: { [weak self] in self?.closeTab($0) },
-            closeOthers: { [weak self] in self?.splits.closeOtherTabs(than: $0) },
-            closeToRight: { [weak self] in self?.splits.closeTabs(toTheRightOf: $0) },
+            closeOthers: { [weak self] in
+                WindowKeyboard.ask()()
+                self?.splits.closeOtherTabs(than: $0)
+            },
+            closeToRight: { [weak self] in
+                WindowKeyboard.ask()()
+                self?.splits.closeTabs(toTheRightOf: $0)
+            },
             togglePin: { [weak self] in self?.splits.togglePinTab($0) },
             move: { [weak self] in self?.splits.moveTab($0, before: $1) },
             reopenClosed: { [weak self] in self?.reopenClosedTab() },
@@ -479,9 +527,9 @@ final class MainWindow {
         if let gone = tabs?.gone, !gone.isEmpty { return leaveRemoteTasks(gone) }
         if let tabs { show(tabs) }
         if let shownItem, selection != shownItem {
-            showItem(selection)
+            if typesOnInNewTask { showItem(selection) } else { byItself { showItem(selection) } }
         } else if shownItem != nil, let split, split != panes.drawing {
-            showSplit()
+            if splitContent == shownContent { showSplit() } else { byItself { showSplit() } }
         }
     }
 
@@ -526,7 +574,7 @@ final class MainWindow {
             savedRemotes.remove(ref)
         }
         log.write("window tabs: \(gone.count) of another computer gone")
-        if shown != .other { showItem(splits.selection) }
+        if shown != .other { byItself { showItem(splits.selection) } }
         followTabs()
     }
 
@@ -670,6 +718,8 @@ final class MainWindow {
     }
 
     private func giveKeyboard() {
+        guard !isByItself else { return }
+        WindowKeyboard.takeAgain(windowHandle)
         Task { @MainActor [weak self] in
             guard let self, !self.isEnded, self.isSplitShown || self.shown == .task || self.shown == .remote,
                   !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.root) else { return }
@@ -777,7 +827,10 @@ final class MainWindow {
         commands.close = { [weak self] in self?.closePane() }
         commands.toggleMaximized = { [weak self] in self?.toggleMaximizedPane() }
         commands.moveFocus = { [weak self] in self?.movePaneFocus($0) }
-        commands.end = { splits.dissolve(split.id) }
+        commands.end = {
+            WindowKeyboard.ask()()
+            splits.dissolve(split.id)
+        }
         commands.rename = { actions.rename(split) }
         commands.togglePinned = { splits.togglePinned(split.id) }
         if !members.isEmpty { commands.archive = { actions.archive(split) } }
@@ -798,6 +851,8 @@ final class MainWindow {
         drag.targets.holds = { [model] id in model.store.sessions.contains { $0.id == id } }
         drag.mainWindows = { [weak self] in self?.windows.all.map(\.dropDoor) ?? [] }
     }
+
+    func wouldCoverTyping(in task: UUID) -> Bool { shown == .task && panes.wouldCoverTyping(in: task) }
 
     var dropDoor: TaskDrag.MainWindowDoor {
         .init(drag: drag, handle: windowHandle) { [weak self] in
@@ -1466,6 +1521,7 @@ final class MainWindow {
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
             self.log.write("remote host removed: \(QAEventLog.masked(saved.name))")
+            WindowKeyboard.ask()()
             self.windows.forgetHost(hostID)
             await self.directory.forget(hostID)
         }
@@ -1483,7 +1539,7 @@ final class MainWindow {
         remoteTitles = remoteTitles.filter { $0.key.hostID != hostID }
         if shownHost == hostID {
             shownItem = nil
-            showItem(splits.selection)
+            byItself { showItem(splits.selection) }
         }
         hostDetails[hostID]?.forget()
         hostDetails[hostID] = nil
@@ -1540,7 +1596,9 @@ final class MainWindow {
         root: { [weak self] in self?.root },
         handle: { [weak self] in self?.windowHandle ?? 0 },
         actions: { [weak self] in self?.actions },
-        openTask: { [weak self] in self?.show(.task($0)) },
+        openTask: { [weak self] id in
+            if WindowKeyboard.takesLateReveal() { self?.byItself { self?.show(.task(id)) } } else { self?.show(.task(id)) }
+        },
         openSchedule: { [weak self] in self?.showSchedule($0) },
         manageConnectors: { [weak self] adding in
             self?.showSettings()
@@ -1591,8 +1649,11 @@ final class MainWindow {
 
     private func showStartedTask(_ id: SessionRecord.ID) {
         guard shown == .task || shown == .newTask, splits.focusedSessionID == id else { return }
-        show(.task(id))
+        guard WindowKeyboard.standing == .void else { return show(.task(id)) }
+        if typesOnInNewTask { show(.task(id)) } else if shown == .newTask { byItself { show(.task(id)) } }
     }
+
+    private var typesOnInNewTask: Bool { shown == .newTask && bodyHasKeyboard && WindowKeyboard.standing == .void }
 
     func showSelectedTask() {
         guard let id = splits.focusedSessionID else { return showNewTaskPage() }
@@ -1743,6 +1804,7 @@ final class MainWindow {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.place(over: root.xamlRoot)
+        dialog.leavesOutQuickPresses()
         guard let operation = try? dialog.showAsync() else { return nil }
         log.write("connector sign-in confirmation: \(QAEventLog.masked(confirmation.signInHost))")
         return (try? await operation.get()) == .primary
@@ -1783,7 +1845,7 @@ final class MainWindow {
         followRevealRequests()
         guard isFront else { return }
         shownItem = nil
-        showItem(splits.selection)
+        if WindowKeyboard.takesLateReveal() { byItself { showItem(splits.selection) } } else { showItem(splits.selection) }
     }
 
     private func followArchiveRequests() {

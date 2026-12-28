@@ -650,6 +650,7 @@ final class TaskWorkspaceStore {
     private var sizesDirty = false
     var onSideChatClose: ((UUID) -> Void)?
     var onSimulatorTabsClose: ((UUID, [UUID]) -> Void)?
+    var panelWouldCoverTyping: @MainActor (UUID) -> Bool = { _ in false }
 
     let browserClient: @MainActor () -> BrowserHostClient?
 

@@ -84,7 +84,8 @@ final class ListArrival {
     }
 
     private func takeKeyboard() {
-        guard isAwaited, isOpen, isLoaded else { return }
+        guard isAwaited, isOpen, isLoaded,
+              WindowKeyboard.mayMove(in: list, later: { [weak self] in self?.takeKeyboard() }) else { return }
         let held = place.flatMap { $0 < list.children.size ? ListKeys.firstControl(in: list.children.getAt($0)) : nil }
         guard let row = held ?? ListKeys.firstControl(in: list) else { return }
         try? list.updateLayout()

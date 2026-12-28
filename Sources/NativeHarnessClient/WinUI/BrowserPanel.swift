@@ -87,6 +87,7 @@ final class BrowserPanel {
     private var errorMessage: String?
     private var errorAddress: String?
     private var pendingError: (address: String, message: String)?
+    private var isNewBlankPage = false
     private var isBlankPage = true
     private var notice: String?
     private var noticeTask: Task<Void, Never>?
@@ -154,7 +155,18 @@ final class BrowserPanel {
 
     func takeKeyboard() {
         follow()
+        isNewBlankPage = false
         if isBlankPage { address.focus() } else { focusPage() }
+    }
+
+    func takeNewAddress() {
+        follow()
+        guard isNewBlankPage, let key else { return }
+        isNewBlankPage = false
+        Task { [weak self] in
+            guard let self, !self.isStopped, self.key == key else { return }
+            self.address.focus()
+        }
     }
 
     func stop() {
@@ -272,6 +284,7 @@ final class BrowserPanel {
 
     private func show(_ key: UUID) {
         self.key = key
+        isNewBlankPage = false
         if let tab { release(tab) }
         clearError()
         closeFind(focusingPage: false)
@@ -295,10 +308,7 @@ final class BrowserPanel {
             let existed = client.tab(key: key, forSession: session) != nil
             let opened = try workspace.openBrowserEngineTab(key, viewport: viewport)
             if !existed, let opened, opened.lastPageURL == nil, isBlankPage {
-                Task { [weak self] in
-                    guard let self, !self.isStopped, self.key == key else { return }
-                    self.address.focus()
-                }
+                isNewBlankPage = true
             }
         } catch is BrowserTabLimitError {
             errorMessage = L10n.string("Tab limit reached. Close a tab to open a new one.")
@@ -596,7 +606,10 @@ extension BrowserPanel {
         case .selectTab(let number):
             let keys = keys
             let index = number == 9 ? keys.count - 1 : number - 1
-            if keys.indices.contains(index) { choose(keys[index]) }
+            if keys.indices.contains(index) {
+                choose(keys[index])
+                takeNewAddress()
+            }
         case .zoom(let action):
             guard let tab else { return }
             tab.send(.zoom(tab: tab.id, action: action))
@@ -615,13 +628,14 @@ extension BrowserPanel {
         let keys = keys
         guard keys.count > 1, let key, let index = keys.firstIndex(of: key) else { return }
         choose(keys[(index + offset + keys.count) % keys.count])
+        takeNewAddress()
     }
 
     private func newTab(after key: UUID?) {
         guard workspace.openBrowserTab(after: key.map(TaskSurfaceNavigationProjection.browserTabID)) != nil else {
             return refuseTab()
         }
-        follow()
+        takeNewAddress()
     }
 
     private func close(_ tabs: [String]) {

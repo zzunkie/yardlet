@@ -11,6 +11,7 @@ final class TaskActions {
     private let log: QAEventLog
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
+    private static let hostPatience = Duration.seconds(30)
     private var editedFolders: ProjectFolderList?
     private var editedInstructions: ProjectInstructions?
     var onMovedToProject: (Project) -> Void = { _ in }
@@ -134,8 +135,9 @@ final class TaskActions {
 
     private var splits: SplitStore? { ownSplits ?? model?.splits }
 
-    private func reveal(_ next: UUID, unlessLeft wasOnPage: Bool, in model: AppModel) {
+    private func reveal(_ next: UUID, unlessLeft wasOnPage: Bool, in model: AppModel, _ asked: KeyboardPromise) {
         guard splits === model.splits, model.store.selectedSessionID == next, wasOnPage || !showsPage() else { return }
+        WindowKeyboard.noteReveal(of: asked)
         model.revealTask(next)
     }
 
@@ -390,13 +392,16 @@ final class TaskActions {
         log.write("original conversation: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
-            let wasOnPage = showsPage()
+            let wasOnPage = showsPage(), asked = WindowKeyboard.promise(), end = WindowKeyboard.ask()
             Task {
+                defer { end() }
                 guard let original = await model.openOriginalClaudeConversation(from: session) else { return }
-                reveal(original.id, unlessLeft: wasOnPage, in: model)
+                reveal(original.id, unlessLeft: wasOnPage, in: model, asked)
             }
         case let .remote(model):
+            let end = WindowKeyboard.ask()
             Task {
+                defer { end() }
                 if let original = await model.originalConversation(of: session) { onOpenRemoteTask(original) }
             }
         }
@@ -462,8 +467,15 @@ final class TaskActions {
         guard let session = session(id) else { return }
         log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
-        case let .local(model): Task { await model.archive(session) }
-        case let .remote(model): send(.archiveTask(taskID: session.id.uuidString), to: model)
+        case let .local(model):
+            let end = WindowKeyboard.ask()
+            Task {
+                await model.archive(session)
+                end()
+            }
+        case let .remote(model):
+            _ = WindowKeyboard.ask(lasting: Self.hostPatience)
+            send(.archiveTask(taskID: session.id.uuidString), to: model)
         }
     }
 
@@ -503,15 +515,19 @@ final class TaskActions {
         guard let session = session(id) else { return }
         switch source {
         case .local: Task { await branch(id) }
-        case let .remote(model): model.fork(session.id.uuidString, turnID: nil)
+        case let .remote(model):
+            _ = WindowKeyboard.ask(lasting: Self.hostPatience)
+            model.fork(session.id.uuidString, turnID: nil)
         }
     }
 
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
-        let wasOnPage = showsPage()
-        guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
+        guard let model, let session = session(id) else { return }
+        let wasOnPage = showsPage(), asked = WindowKeyboard.promise(), end = WindowKeyboard.ask()
+        defer { end() }
+        guard let child = await model.branch(session, at: point) else { return }
         log.write("branched: \(QAEventLog.masked(session.title))")
-        reveal(child.id, unlessLeft: wasOnPage, in: model)
+        reveal(child.id, unlessLeft: wasOnPage, in: model, asked)
     }
 
     func rename(_ id: UUID) {
@@ -569,6 +585,7 @@ final class TaskActions {
 
     private func appendSplitEnding(_ split: SplitGroup, to menu: MenuFlyout) {
         menu.items.append(Self.item(L10n.string("End split view")) { [weak self] in
+            WindowKeyboard.ask()()
             self?.splits?.dissolve(split.id)
         })
         menu.items.append(MenuFlyoutSeparator())
@@ -631,7 +648,9 @@ final class TaskActions {
             self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)
-            case let .remote(model): self.act(.init(.delete, confirmed: true), on: session, in: model)
+            case let .remote(model):
+                _ = WindowKeyboard.ask(lasting: Self.hostPatience)
+                self.act(.init(.delete, confirmed: true), on: session, in: model)
             }
         }
     }
@@ -810,7 +829,9 @@ final class TaskActions {
         Task {
             let result = await DialogLeaving.answer(of: dialog) { field?.text != opened }
             guard let result, result == .primary || !cancels else { return }
+            let end = WindowKeyboard.ask()
             await action()
+            end()
         }
     }
 

@@ -120,7 +120,7 @@ final class TaskSidePanel {
     private var offeredByHost: [Mode] = []
     private var hostPages = HostPages()
     private var pageReads = 0
-    private var typesInNewPage = false
+    private var newPageKeyboard: KeyboardPromise?
     private var content: Content?
     private var generation = 0
     private var workspaceReads = 0
@@ -249,6 +249,8 @@ final class TaskSidePanel {
         set { frame.onCover = newValue }
     }
 
+    var wouldCoverTyping: Bool { state.mode == nil && frame.wouldCoverTyping }
+
     func fit() {
         frame.fit()
     }
@@ -261,7 +263,7 @@ final class TaskSidePanel {
         guard target != self.target else { return }
         self.target = target
         if case .remote = target { followHost() } else { generation += 1 }
-        typesInNewPage = false
+        newPageKeyboard = nil
         followHostPages()
         followWorkspace()
         apply()
@@ -318,6 +320,7 @@ final class TaskSidePanel {
         switch content {
         case let .task(pane): pane.takeKeyboard()
         case let .terminal(panel): panel.shownInSidePanel()
+        case let .browser(panel): panel.takeNewAddress()
         default: break
         }
     }
@@ -360,15 +363,15 @@ final class TaskSidePanel {
 
     func openFile(_ url: URL) {
         guard case let .local(_, folder, _) = target else { return }
-        let asked = target
+        let asked = target, keyboard = WindowKeyboard.promise()
         fileOpening?.cancel()
         fileOpening = WorkspaceFilePlace.find(url, in: folder) { [weak self] place in
             guard let self, self.target == asked else { return }
-            self.openFile(url, at: place, in: folder)
+            self.openFile(url, at: place, in: folder, keyboard)
         }
     }
 
-    private func openFile(_ url: URL, at place: WorkspaceFilePlace, in folder: URL) {
+    private func openFile(_ url: URL, at place: WorkspaceFilePlace, in folder: URL, _ keyboard: KeyboardPromise) {
         guard let workspace = localWorkspace else { return }
         if case let .folder(shown) = place {
             WindowsFileExplorer.open(shown)
@@ -381,7 +384,7 @@ final class TaskSidePanel {
         log.write("files: opening \(QAEventLog.masked(url.lastPathComponent))")
         endDetail()
         apply()
-        if case let .files(pane) = content { pane.takeKeyboard() }
+        if case let .files(pane) = content { pane.takeKeyboard(keyboard) }
     }
 
     func openHostFile(_ location: WorkspaceFileLocation) {
@@ -458,7 +461,7 @@ final class TaskSidePanel {
             host.commandError = L10n.format("Update Yardlet on %@ to open addresses in its browser.", host.name)
             return
         }
-        typesInNewPage = true
+        newPageKeyboard = WindowKeyboard.promise()
         host.browser.refusal = nil
         host.browser.newSurfaceTab(taskID: taskID)
     }
@@ -488,7 +491,7 @@ final class TaskSidePanel {
             if next != panels { panels = next }
         }
         if let refusal = hostPages.refusal, refusal != before.refusal {
-            typesInNewPage = false
+            newPageKeyboard = nil
             if state.mode != .browser { host.commandError = refusal }
         }
         guard let watched = hostPages.watched, watched != before.watched, panels.trailingSurfaceID != watched else { return }
@@ -689,9 +692,12 @@ final class TaskSidePanel {
     private func showHostPage() {
         guard case let .hostBrowser(pane) = content, let shown = panels.trailingSurfaceID else { return }
         pane.show(shown)
-        guard typesInNewPage, hostPages.watched == shown, let tab = host?.browser.watchedTab else { return }
-        typesInNewPage = false
-        if BrowserTabAddress.isBlank(tab.url) { pane.takeKeyboard() }
+        guard let newPageKeyboard, hostPages.watched == shown, let tab = host?.browser.watchedTab else { return }
+        self.newPageKeyboard = nil
+        if BrowserTabAddress.isBlank(tab.url),
+           WindowKeyboard.keeps(newPageKeyboard, in: view, later: { [weak pane] in
+               if WindowKeyboard.holds(newPageKeyboard) { pane?.takeKeyboard() }
+           }) { pane.takeKeyboard() }
     }
 
     private var hasKeyboard: Bool {
@@ -889,7 +895,7 @@ final class TaskSidePanel {
 
     private func place(_ mode: Mode?) {
         let hadKeyboard = frame.hasKeyboard
-        defer { if hadKeyboard, mode == nil { onLeave() } }
+        defer { if hadKeyboard, mode == nil, !WindowKeyboard.isLeftAlone(windowHandle()) { onLeave() } }
         content?.stop()
         content = nil
         fileReading?.cancel()

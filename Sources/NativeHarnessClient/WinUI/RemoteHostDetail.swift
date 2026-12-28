@@ -62,6 +62,9 @@ final class RemoteHostDetail {
         var openLink: @MainActor (URL, String) -> Void = { _, _ in }
     }
 
+    private var keyboard: KeyboardPromise?
+    private var drawnTaskID: String?
+
     private enum Showing: Equatable { case task, newTask, placeholder, unpaired, place(Place), refused(Place, host: String) }
 
     enum Place: Equatable {
@@ -130,6 +133,7 @@ final class RemoteHostDetail {
         terminal.isOffered = false
         newTask = RemoteNewTaskPane(model: model, drafts: drafts, log: log)
         pane.windowHandle = windowHandle
+        pane.mayTakeKeyboard = { [weak self] in WindowKeyboard.holds(self?.keyboard) }
         newTask.windowHandle = windowHandle
         newTask.onStarted = { [weak self] taskID in self?.go(to: .task(taskID)) }
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
@@ -229,7 +233,10 @@ final class RemoteHostDetail {
 
     var openRail: RailFrame? { openSession == nil ? nil : rail.frame }
 
+    private func promiseKeyboard() { keyboard = WindowKeyboard.promise(in: mailWindowHandle()) }
+
     func choose(_ selection: RemoteHostModel.Selection) {
+        promiseKeyboard()
         let leavesPlace = over != nil
         over = nil
         if followsModel {
@@ -268,7 +275,12 @@ final class RemoteHostDetail {
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { pane.emphasize(emphasis) }
 
+    func holdKeyboard() {
+        if showing == .task { pane.holdKeyboard() }
+    }
+
     func focus() {
+        promiseKeyboard()
         if showing == .task { pane.focus() }
         if showing == .newTask { newTask.focus() }
     }
@@ -282,6 +294,7 @@ final class RemoteHostDetail {
 
     func leavePlace() {
         guard over != nil else { return }
+        promiseKeyboard()
         over = nil
         if isShown { follow() }
     }
@@ -337,6 +350,7 @@ final class RemoteHostDetail {
 
     func show() {
         guard !isShown else { return }
+        if keyboard == nil { promiseKeyboard() }
         isShown = true
         banner.start()
         presence.show(true)
@@ -488,6 +502,15 @@ final class RemoteHostDetail {
             return
         }
         over = nil
+        if showing == .task, pane.isTyping {
+            if taskID == nil, !isNewTask {
+                promiseKeyboard()
+            } else if taskID != drawnTaskID, !WindowKeyboard.holds(keyboard), WindowKeyboard.standing != .holds {
+                pane.holdKeyboard()
+            }
+        }
+        if showing == .newTask, taskID != nil, newTask.hasKeyboard { promiseKeyboard() }
+        drawnTaskID = taskID
         if let taskID {
             if showing != .task {
                 leave()

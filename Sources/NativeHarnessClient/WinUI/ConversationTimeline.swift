@@ -152,6 +152,7 @@ final class ConversationTimeline {
         view.children.append(earlierRing)
         try? Grid.setRow(dock.view, 1)
         view.children.append(dock.view)
+        dock.onLoseKeyboard = { [weak self] in self?.holdKeyboard() }
         try? Grid.setRow(planDock.view, 1)
         view.children.append(planDock.view)
         view.children.append(marks.view)
@@ -951,7 +952,7 @@ final class ConversationTimeline {
         return drawn[turnID] ?? element
     }
 
-    private func holdKeyboard() {
+    func holdKeyboard() {
         history.isTabStop = true
         _ = try? history.focus(.programmatic)
     }

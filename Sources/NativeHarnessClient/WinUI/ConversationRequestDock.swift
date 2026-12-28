@@ -15,6 +15,7 @@ final class ConversationRequestDock {
     private var previousScrollEnd: Double?
     private var layoutCheckPending = false
     private(set) var hasKeyboard = false
+    var onLoseKeyboard: @MainActor () -> Void = {}
 
     init() {
         view.visibility = .collapsed
@@ -66,6 +67,7 @@ final class ConversationRequestDock {
         card?.waitingBehind = max(0, count - 1)
         guard front !== card else { return }
         front = card
+        if hasKeyboard { onLoseKeyboard() }
         slot.children.clear()
         previousScrollEnd = nil
         view.visibility = card == nil ? .collapsed : .visible

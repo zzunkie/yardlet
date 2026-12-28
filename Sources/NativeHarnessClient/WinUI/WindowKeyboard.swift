@@ -3,21 +3,128 @@ import WinUI
 
 @MainActor
 enum WindowKeyboard {
-    private static var waiting: Set<UInt64> = []
+    private static let settling = Duration.seconds(1)
+    private static var waiting: [UInt64: (@MainActor () -> Void)?] = [:]
+    private static var leftAlone: [UInt64: ContinuousClock.Instant] = [:]
+    private static var presses = PersonPresses()
+    private static var asks = KeyboardAsks()
 
-    static func mayMove(in part: UIElement?) -> Bool {
+    static func saw(_ message: MSG) -> Bool {
+        guard message.message == UINT(WM_KEYDOWN) || message.message == UINT(WM_SYSKEYDOWN) else {
+            presses.pressed(x: Int32(message.pt.x), y: Int32(message.pt.y), within: PressOnce.pause)
+            return false
+        }
+        presses.took(Int32(truncatingIfNeeded: message.wParam), isHeld: message.lParam & 0x4000_0000 != 0,
+                     isChord: TaskKeys.isControlDown || TaskKeys.isAltDown, within: PressOnce.pause)
+        return true
+    }
+
+    static func pointerFocused() {
+        if [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].contains(where: { GetAsyncKeyState($0) < 0 }) { pointerPressed() }
+    }
+
+    static func pointerPressed() {
+        var place = POINT()
+        GetCursorPos(&place)
+        presses.pressed(x: Int32(place.x), y: Int32(place.y), within: PressOnce.pause)
+    }
+
+    static var hasBeenUsed: Bool { presses.count > 0 }
+
+    static func promise() -> KeyboardPromise { KeyboardPromise(after: presses, inPage: WebPageKeys.hasKeyboard) }
+
+    static func promise(in window: UInt64) -> KeyboardPromise? { isLeftAlone(window) ? nil : promise() }
+
+    static func holds(_ promise: KeyboardPromise?) -> Bool {
+        promise?.holds(after: presses, inPage: WebPageKeys.hasKeyboard) == true
+    }
+
+    static func keeps(_ promise: KeyboardPromise?, in part: UIElement?, later: (@MainActor () -> Void)? = nil) -> Bool {
+        guard holds(promise) else { return false }
         guard let window = TaskKeys.window(of: part), isInAnotherWindow(than: window) else { return true }
-        waiting.insert(window)
+        if let later { waiting.updateValue(later, forKey: window) }
+        return false
+    }
+
+    static func ask(lasting limit: Duration? = nil) -> @MainActor () -> Void {
+        let id = asks.begin(promise())
+        let end: @MainActor (Duration) -> Void = { pause in
+            Task { @MainActor in
+                try? await Task.sleep(for: pause)
+                asks.end(id)
+            }
+        }
+        if let limit { end(limit) }
+        return { end(settling) }
+    }
+
+    static var standing: KeyboardAsks.Standing { asks.standing(after: presses, inPage: WebPageKeys.hasKeyboard) }
+
+    private static var lateReveal: ContinuousClock.Instant?
+
+    static func noteReveal(of promise: KeyboardPromise) { lateReveal = holds(promise) ? nil : .now }
+
+    static func takesLateReveal() -> Bool {
+        defer { lateReveal = nil }
+        return lateReveal.map { .now - $0 < settling } ?? false
+    }
+
+    static func leaveAlone(_ window: UInt64) { leftAlone[window] = .now }
+
+    static func takeAgain(_ window: UInt64) { leftAlone[window] = nil }
+
+    static func isLeftAlone(_ window: UInt64) -> Bool {
+        leftAlone[window].map { .now - $0 < settling } ?? false
+    }
+
+    static func mayMove(in part: UIElement?, later: (@MainActor () -> Void)? = nil) -> Bool {
+        guard let window = TaskKeys.window(of: part) else { return true }
+        guard !isLeftAlone(window) else { return false }
+        guard isInAnotherWindow(than: window) else { return true }
+        if later != nil || waiting[window] == nil { waiting.updateValue(later, forKey: window) }
         return false
     }
 
     static func comesTo(_ window: UInt64, by activation: WindowActivationState?) -> Bool {
-        guard let activation, activation != .deactivated else { return false }
-        return waiting.remove(window) != nil && activation == .codeActivated
+        guard let activation, activation != .deactivated, let later = waiting.removeValue(forKey: window),
+              activation == .codeActivated else { return false }
+        guard let later else { return true }
+        Task { @MainActor in later() }
+        return false
     }
 
+    static func isIn(_ window: UInt64) -> Bool { frontWindow == window }
+
     private static func isInAnotherWindow(than window: UInt64) -> Bool {
-        guard let active = GetActiveWindow(), let front = GetAncestor(active, UINT(GA_ROOTOWNER)) else { return false }
-        return UInt64(UInt(bitPattern: front)) != window
+        frontWindow.map { $0 != window } ?? false
+    }
+
+    private static var frontWindow: UInt64? {
+        guard let active = GetActiveWindow(), let front = GetAncestor(active, UINT(GA_ROOTOWNER)) else { return nil }
+        return UInt64(UInt(bitPattern: front))
+    }
+}
+
+@MainActor
+private final class DialogArrival {
+    var place = NewPlace()
+}
+
+extension ContentDialog {
+    @MainActor
+    func leavesOutQuickPresses() {
+        let arrival = DialogArrival()
+        arrival.place.appear()
+        opened.addHandler { _, _ in arrival.place.appear() }
+        previewKeyDown.addHandler { _, args in
+            guard let args, !arrival.place.takesPress, [.enter, .space, .escape].contains(args.key) else { return }
+            args.handled = true
+        }
+        primaryButtonClick.addHandler { _, args in
+            if !arrival.place.takesPress { args?.cancel = true }
+        }
+        closeButtonClick.addHandler { _, args in
+            if !arrival.place.takesPress { args?.cancel = true }
+        }
     }
 }

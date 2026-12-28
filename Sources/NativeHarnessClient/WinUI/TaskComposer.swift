@@ -61,6 +61,7 @@ final class TaskComposer {
 
     private var gitFolder: (url: URL, isRepository: Bool)?
     private var keyboardPlace = NewPlace()
+    private var continueKeyboard: KeyboardPromise?
     private let queueRows = ComposerQueueRows()
 
     private struct Shown: Equatable {
@@ -425,17 +426,32 @@ final class TaskComposer {
 
     private func showMissingFolder() {
         guard let session, let state = shown?.missingFolder else { return missingFolder.show(nil) }
-        missingFolder.show(.local(state.missing, for: session, model: model,
-                                  openTask: { [weak self] next in
-            if let self, self.session?.id == session.id { self.onContinueElsewhere?(next) }
-        },
-                                  pickFolder: { [weak self] use in
+        var notice = TaskFolderMissingNotice.local(state.missing, for: session, model: model, openTask: { [weak self] next in
+            guard let self, self.session?.id == session.id else { return }
+            if let asked = self.continueKeyboard { WindowKeyboard.noteReveal(of: asked) }
+            self.onContinueElsewhere?(next)
+        }, pickFolder: { [weak self] use in
             guard let window = self?.windowHandle() else { return }
             Task {
                 let folder = await WindowsFolderPicker.chooseFolder(window: window, title: L10n.string("Choose project"))
-                if let folder { use(folder.standardizedFileURL) }
+                guard let folder else { return }
+                self?.continueKeyboard = WindowKeyboard.promise()
+                use(folder.standardizedFileURL)
             }
-        }))
+        })
+        if let goOn = notice.continueInOrigin {
+            notice.continueInOrigin = { [weak self] in
+                self?.continueKeyboard = WindowKeyboard.promise()
+                goOn()
+            }
+        }
+        if let archive = notice.archiveTask {
+            notice.archiveTask = {
+                _ = WindowKeyboard.ask(lasting: .seconds(30))
+                archive()
+            }
+        }
+        missingFolder.show(notice)
         log.write("task folder missing: \(QAEventLog.masked(state.missing.path))")
     }
 

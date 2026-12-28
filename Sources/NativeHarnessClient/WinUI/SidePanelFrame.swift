@@ -31,6 +31,11 @@ final class SidePanelFrame {
     var isSearched: Bool { hasKeyboard || hidesConversation }
     var hidesConversation: Bool { placement?.hidesConversation == true && slot.child != nil }
 
+    var wouldCoverTyping: Bool {
+        !isShown && conversationHasKeyboard && view.actualWidth > 0
+            && SidePanelPlacement(areaWidth: view.actualWidth, expanded: preferences().isExpanded).hidesConversation
+    }
+
     init(beside element: FrameworkElement) {
         self.element = element
         grip = SidePanelGrip(in: view)

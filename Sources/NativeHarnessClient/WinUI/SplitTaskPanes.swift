@@ -86,6 +86,10 @@ final class SplitTaskPanes {
         }
     }
 
+    func wouldCoverTyping(in task: SessionRecord.ID) -> Bool {
+        surfaces.contains { !$0.isResting && $0.sessionID == task && $0.sidePanel.wouldCoverTyping }
+    }
+
     func end() {
         endGuests { _ in true }
         for surface in surfaces { surface.end() }

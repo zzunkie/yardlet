@@ -17,6 +17,8 @@ enum WebPageKeys {
         if let page { view = page } else if view === old { view = nil }
     }
 
+    static var hasKeyboard: Bool { view != nil || panel?.hasPageKeyboard == true }
+
     static var returnToPage: (@MainActor () -> Void)? {
         guard let panel, panel.hasPageKeyboard else { return nil }
         return { [weak panel] in panel?.focusPage() }

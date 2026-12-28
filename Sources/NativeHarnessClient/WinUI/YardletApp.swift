@@ -83,7 +83,7 @@ final class YardletApp: XamlApplication {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention,
                                       browserClient: { AppBrowser.shared.client })
-            XamlApplication.keyDown = { HeldKeys.ignores($0) || WebPageKeys.take($0) }
+            XamlApplication.keyDown = { WindowKeyboard.saw($0) && (HeldKeys.ignores($0) || WebPageKeys.take($0)) }
             WindowsAgentToolService.shared.attach(to: model)
             WindowsProblemReport.runtimeSelections = model.runtimeSelections
             AppBrowser.shared.notifications = model.systemNotificationCenter
@@ -97,6 +97,9 @@ final class YardletApp: XamlApplication {
                                                                   set: { [weak updater] in updater?.checksAutomatically = $0 })
             }
             let windows = MainWindows(model: model, directory: directory, updater: updater)
+            model.taskWorkspaces.panelWouldCoverTyping = { [weak windows] task in
+                windows?.all.contains { !$0.isEnded && $0.wouldCoverTyping(in: task) } ?? false
+            }
             windows.onRestored = { Task { await remote.start() } }
             windows.start()
             WindowsAppRuntimeDeployment.closeWaitWindow()

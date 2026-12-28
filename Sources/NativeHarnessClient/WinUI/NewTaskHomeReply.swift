@@ -10,6 +10,7 @@ final class NewTaskHomeReplyPane {
     var onClose: () -> Void = {}
     var onReplied: () -> Void = {}
     private(set) var sessionID: SessionRecord.ID?
+    private(set) var hasKeyboard = false
 
     private let model: AppModel
     private lazy var pace = RedrawPace { [view] in WindowCover.shared.isBehind(view) }
@@ -58,6 +59,8 @@ final class NewTaskHomeReplyPane {
         try? Grid.setRow(beside.view, 1)
         view.children.append(beside.view)
 
+        view.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
         conversation.onReplied = { [weak self] in self?.onReplied() }
         conversation.composer.onSent = { [weak self] in self?.onReplied() }
         conversation.composer.onEscape = { [weak self] in self?.onClose() }

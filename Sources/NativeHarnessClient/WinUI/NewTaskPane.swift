@@ -151,6 +151,7 @@ final class NewTaskPane {
         home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
+        KeyboardRest.prepare(view)
         view.children.append(home.view)
         WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in
@@ -415,7 +416,7 @@ final class NewTaskPane {
         today.show(isInTray || isUnseen ? nil : day)
         readFolderGit(draft.startsChat ? nil : draft.workspaceURL)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
-            Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
+            Task { @MainActor [weak self] in self?.leaveGoneReply() }
         }
         let showsRecent = reading.showsRecentTasks
         if recent != shownRecent || showsRecent != shownRecentRows {
@@ -595,7 +596,19 @@ final class NewTaskPane {
             if status != .awaitingApproval, status != .needsInput { Task { await model.store.markRead(ids: [old]) } }
         }
         placeReply(id)
-        if id == nil { _ = try? card.field.focus(.programmatic) } else { reply?.focus() }
+        if id == nil { takeKeyboard() } else { reply?.focus() }
+        redrawLists()
+    }
+
+    private func takeKeyboard() {
+        if WindowKeyboard.mayMove(in: card.field) { _ = try? card.field.focus(.programmatic) }
+    }
+
+    private func leaveGoneReply() {
+        guard let id = replyTaskID, !model.store.sessions.contains(where: { $0.id == id }) else { return }
+        guard WindowKeyboard.standing != .holds else { return showReply(nil, markingRead: false) }
+        if reply?.hasKeyboard == true { KeyboardRest.take(in: view) }
+        placeReply(nil)
         redrawLists()
     }
 
@@ -966,7 +979,9 @@ final class NewTaskPane {
         let previousError = model.bootstrapError
         let wantsWorktree = begun.startsChat ? false : selectedProjectID.map { draft.startsInNewWorktree(projectID: $0) } == true
         showControls()
+        let endAsk = WindowKeyboard.ask()
         Task {
+            defer { endAsk() }
             var submission = begun
             if wantsWorktree, let folder = begun.workspaceURL, !DiskLook.isQuick(folder) {
                 await RememberedFolders.shared.refresh(folder)

@@ -315,7 +315,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and Ctrl+, opens the host's settings there; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing.
   When what has the focus is hidden, WinUI passes the focus on, often to the line that resizes the sidebar; the window
-  gives it to the message box instead, trying again for a few seconds while that isn't shown yet.
+  gives it to the message box instead, trying again for a few seconds while that isn't shown yet, and looks again when it
+  comes forward other than by a click if that happened behind another program.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
   the question before and after, and in the open model picker Left and Right step the reasoning effort, and 1 to 9
   choose a model in its list (`WinUI/QuestionKeys.swift`). A press that comes within a double click of a new question, page
@@ -614,6 +615,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - WinUI brings a window forward when anything in it gets the keyboard's focus. So a window that shows another task while
   the person is in another Yardlet window leaves the keyboard alone, and its message box gets it once that window comes
   forward other than by a click (`WinUI/WindowKeyboard.swift`).
+- **Who gets the keyboard late.** What a press asked for may be ready seconds later: a side chat, a fork, a file, a web
+  page, a paired computer's task. It takes the keyboard only if the person has pressed no other key or button in Yardlet
+  since (`KeyboardPromise`); a modifier alone, a held key's repeats and the second press of a double click don't count.
+  Otherwise it is shown and the keyboard stays. The message loop hands every key and pointer press to `WindowKeyboard`.
+  A new task is the exception: somebody who sends it and types on in New Task goes on in its message box.
+  When the shown task goes by itself, such as one archived on the phone, the conversation shown next gets the keyboard and
+  not its message box, so the rest of a sentence isn't written into another task. A request answered elsewhere leaves the
+  keyboard to the conversation too. A page an agent hands over only adds its tab while the person types in a window so
+  narrow that the panel would cover the message box.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.
@@ -720,7 +730,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   account's note stands, the person sees the stage, the code with **Copy sign-in code**, **Continue in browser**, which
   opens an `https` address again only when pressed, **Show CLI details** and Cancel. The details
   (`WinUI/SignInDetails.swift`) are a dialog with the terminal; it opens by itself once, when the CLI asks for something
-  Yardlet doesn't type. Hiding it leaves the sign-in running. Cancel and quitting end the console and the CLI's own
+  Yardlet doesn't type and the person has pressed nothing since the sign-in began. Hiding it leaves the sign-in running. Cancel and quitting end the console and the CLI's own
   processes, and leave a program with windows that it opened, such as the browser (`WindowsConsoleTree`). Nothing the CLI
   prints is logged or saved; after a failure it can be read until the next sign-in. The CLI opens the browser itself, and
   the login is read again once the CLI ends, or while it runs for one that stays open after signing in (Antigravity, Pi),

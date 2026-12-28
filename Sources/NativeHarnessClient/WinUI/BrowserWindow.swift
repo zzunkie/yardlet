@@ -95,6 +95,7 @@ final class BrowserWindow {
         WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)
         panel.start()
+        panel.takeNewAddress()
         followTabs()
         request.log.write("browser: in a window of its own")
     }

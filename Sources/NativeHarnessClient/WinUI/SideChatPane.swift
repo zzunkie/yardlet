@@ -17,7 +17,7 @@ final class SideChatPane {
     private var asking: Set<SessionRecord.ID> = []
     private var reads = 0
     private var shown: SideChatReading?
-    private var wantsKeyboard = false
+    private var keyboard: KeyboardPromise?
 
     private var conversation: TaskConversationPane { beside.conversation }
 
@@ -45,14 +45,14 @@ final class SideChatPane {
         guard parent != parentID else { return }
         parentID = parent
         shown = nil
-        wantsKeyboard = false
+        keyboard = nil
         read()
     }
 
     func open() {
         guard let parentID, let parent = model.store.sessions.first(where: { $0.id == parentID }),
               asking.insert(parentID).inserted else { return }
-        wantsKeyboard = true
+        keyboard = WindowKeyboard.promise()
         read()
         giveKeyboard()
         Task {
@@ -124,12 +124,13 @@ final class SideChatPane {
     }
 
     private func giveKeyboard() {
-        guard wantsKeyboard, view.isLoaded, let shown else { return }
+        guard let keyboard, view.isLoaded, let shown, shown.child != nil || !shown.isOpening,
+              WindowKeyboard.keeps(keyboard, in: view, later: { [weak self] in self?.giveKeyboard() }) else { return }
+        self.keyboard = nil
         if shown.child != nil {
-            wantsKeyboard = false
             try? view.updateLayout()
             conversation.composer.focus()
-        } else if !shown.isOpening {
+        } else {
             _ = try? start.focus(.programmatic)
         }
     }

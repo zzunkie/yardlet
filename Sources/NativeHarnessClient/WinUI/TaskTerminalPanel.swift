@@ -114,7 +114,7 @@ final class TaskTerminalPanel {
     private var reads = 0
     private var dragStart: (y: Double, height: Double)?
     private static var waitingHandoffs: Set<TerminalCommandRequest.ID> = []
-    private var keyboardWanted: ContinuousClock.Instant?
+    private var keyboardWanted: (until: ContinuousClock.Instant, promise: KeyboardPromise)?
     private static let keyboardPatience = Duration.seconds(3)
 
     convenience init(above: UIElement, workspaces: TaskWorkspaceStore, log: QAEventLog) {
@@ -209,7 +209,7 @@ final class TaskTerminalPanel {
             keyboardWanted = nil
             Task { grid.focus() }
         } else {
-            keyboardWanted = .now + Self.keyboardPatience
+            keyboardWanted = (.now + Self.keyboardPatience, WindowKeyboard.promise())
             _ = try? start.focus(.programmatic)
         }
     }
@@ -339,7 +339,7 @@ final class TaskTerminalPanel {
         if isOnScreen { for (id, grid) in shown where !placed.contains(id) { attach(grid) } }
         placed = ids
         log.write("terminal: \(ids.count) on screen")
-        let wanted = keyboardWanted.map { .now < $0 } == true ? drawing.shown : nil
+        let wanted = keyboardWanted.map { .now < $0.until && WindowKeyboard.keeps($0.promise, in: view) } == true ? drawing.shown : nil
         if !ids.isEmpty { keyboardWanted = nil }
         for id in ids {
             guard let session = session(id), session.focusesWhenShown || id == wanted, let grid = grids[id] else { continue }

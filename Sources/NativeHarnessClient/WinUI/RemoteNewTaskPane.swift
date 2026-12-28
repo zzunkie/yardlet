@@ -394,6 +394,8 @@ final class RemoteNewTaskPane {
         }
     }
 
+    var hasKeyboard: Bool { card.field.focusState != .unfocused }
+
     func focus() {
         try? view.updateLayout()
         _ = try? card.field.focus(.programmatic)

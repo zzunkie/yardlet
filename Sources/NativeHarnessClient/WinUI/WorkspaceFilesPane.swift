@@ -24,7 +24,7 @@ final class WorkspaceFilesPane {
     private var edits: Edits?
     private var notOpened: String?
     private var editor: FileEditor?
-    private var wantsKeyboard = false
+    private var keyboard: KeyboardPromise?
     private var wanted: WorkspaceFileLocation?
     private var navigated: Foundation.UUID?
     private var hasIndexed = false
@@ -583,8 +583,8 @@ final class WorkspaceFilesPane {
         listedKey = key
     }
 
-    func takeKeyboard() {
-        wantsKeyboard = true
+    func takeKeyboard(_ promise: KeyboardPromise? = nil) {
+        keyboard = promise ?? WindowKeyboard.promise()
         showRequestedLine()
     }
 
@@ -596,13 +596,12 @@ final class WorkspaceFilesPane {
     }
 
     private func giveKeyboard() {
-        guard wantsKeyboard, !state.isLoading, drawn?.place == currentPlace() else { return }
+        guard let keyboard, !state.isLoading, drawn?.place == currentPlace(), shown?.isLoaded ?? preview?.isLoaded ?? false,
+              WindowKeyboard.keeps(keyboard, in: view, later: { [weak self] in self?.giveKeyboard() }) else { return }
+        self.keyboard = nil
         if let shown {
-            guard shown.isLoaded else { return }
-            wantsKeyboard = false
             shown.focus(line: shown.line)
-        } else if let preview, preview.isLoaded {
-            wantsKeyboard = false
+        } else if let preview {
             _ = try? preview.focus(.programmatic)
         }
     }

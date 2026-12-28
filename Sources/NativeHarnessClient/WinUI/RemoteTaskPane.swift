@@ -175,6 +175,15 @@ final class RemoteTaskPane {
 
     func focus() { composer.focus() }
 
+    var isTyping: Bool { composer.hasKeyboard }
+
+    func holdKeyboard() { timeline.holdKeyboard() }
+
+    var mayTakeKeyboard: @MainActor () -> Bool {
+        get { composer.mayTakeKeyboard }
+        set { composer.mayTakeKeyboard = newValue }
+    }
+
     func emphasize(_ emphasis: ComposerCard.Emphasis) { composer.emphasize(emphasis) }
 
     var suggestions: TaskSuggestionActions? { timeline.suggestions }
@@ -276,6 +285,7 @@ final class RemoteTaskPane {
                 timeline.editMessage = { [weak self] turn in self?.beginEdit(turn) }
                 timeline.fork = { [weak self] turn in
                     guard let self, let taskID = self.taskID else { return }
+                    _ = WindowKeyboard.ask(lasting: .seconds(30))
                     self.model.fork(taskID, turnID: turn.id)
                 }
             } else {

@@ -104,9 +104,15 @@ open class XamlApplication: Application, IXamlMetadataProvider {
         return unsafeBitCast(address, to: PreTranslate.self)
     }()
 
+    private static let presses: Set<Int32> = [
+        WM_KEYDOWN, WM_SYSKEYDOWN, WM_POINTERDOWN, WM_NCPOINTERDOWN,
+        WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN,
+        WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN, WM_NCXBUTTONDOWN,
+    ]
+
     @MainActor
     private static func takesKey(_ message: MSG) -> Bool {
-        guard let keyDown, message.message == UINT(WM_KEYDOWN) || message.message == UINT(WM_SYSKEYDOWN) else { return false }
+        guard let keyDown, presses.contains(Int32(truncatingIfNeeded: message.message)) else { return false }
         return keyDown(message)
     }
 

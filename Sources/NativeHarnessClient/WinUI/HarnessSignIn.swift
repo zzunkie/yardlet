@@ -50,6 +50,7 @@ final class HarnessSignIn {
     @ObservationIgnored private var cancelled: Set<String> = []
     @ObservationIgnored private var asked: Set<String> = []
     @ObservationIgnored private var roots: [String: XamlRoot] = [:]
+    @ObservationIgnored private var keyboards: [String: KeyboardPromise] = [:]
     @ObservationIgnored private var details: SignInDetailsDialog?
     @ObservationIgnored private let log = QAEventLog.shared
 
@@ -165,7 +166,7 @@ final class HarnessSignIn {
         let id = choice.id
         guard !cancelled.contains(id) else { return }
         if phases[id] != .inside(progress) { phases[id] = .inside(progress) }
-        guard progress.asksForTyping, details == nil, asked.insert(id).inserted else { return }
+        guard progress.asksForTyping, details == nil, asked.insert(id).inserted, WindowKeyboard.holds(keyboards[id]) else { return }
         showDetails(choice, in: roots[id])
     }
 
@@ -173,10 +174,12 @@ final class HarnessSignIn {
                          _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
         guard running.insert(choice.id).inserted else { return }
         roots[choice.id] = root
+        keyboards[choice.id] = WindowKeyboard.promise()
         Task {
             await work(self)
             running.remove(choice.id)
             roots[choice.id] = nil
+            keyboards[choice.id] = nil
         }
     }
 

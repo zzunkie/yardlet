@@ -47,6 +47,7 @@ final class RemoteComposer {
     private var isSending: Bool { tasks.isSending(taskID) }
     private var autosave: Task<Void, Never>?
     private var keyboardPlace = NewPlace()
+    var mayTakeKeyboard: @MainActor () -> Bool = { true }
     private let queueRows = ComposerQueueRows()
 
     var windowHandle: () -> UInt64 {
@@ -105,7 +106,8 @@ final class RemoteComposer {
             self?.showPlus()
         }
         field.loaded.addHandler { [weak self] _, _ in
-            if let self, self.card.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.card.field) {
+            if let self, self.card.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard, self.mayTakeKeyboard(),
+               WindowKeyboard.mayMove(in: self.card.field) {
                 self.focus()
             }
         }
@@ -208,6 +210,8 @@ final class RemoteComposer {
     }
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
+
+    var hasKeyboard: Bool { card.field.focusState != .unfocused }
 
     func focus() {
         if card.field.focusState == .unfocused { keyboardPlace.appear() }

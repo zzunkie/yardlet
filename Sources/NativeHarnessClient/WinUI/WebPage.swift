@@ -49,6 +49,7 @@ final class WebPage {
     }
     private var isResting = false
     private var hasKeyboard = false
+    private var focusPromise: KeyboardPromise?
     private var lastUse: ContinuousClock.Instant?
     private var toldRest: String?
 
@@ -133,6 +134,7 @@ final class WebPage {
         }
         view.pointerPressed.addHandler { [weak self] _, args in
             guard let self else { return }
+            WindowKeyboard.pointerPressed()
             self.isMiddlePress = (try? args?.getCurrentPoint(self.view))?.properties.isMiddleButtonPressed == true
             self.onUse(.pressed)
         }
@@ -265,12 +267,24 @@ final class WebPage {
         let commands = waiting
         waiting = []
         commands.forEach(perform)
+        takePromisedKeyboard()
+    }
+
+    private func takePromisedKeyboard() {
+        guard !isClosed, let focusPromise else { return }
+        guard WindowKeyboard.keeps(focusPromise, in: view, later: { [weak self] in self?.takePromisedKeyboard() }) else { return }
+        self.focusPromise = nil
+        _ = try? view.focus(.programmatic)
     }
 
     func perform(_ command: BrowserHostCommand) {
         guard !isClosed else { return }
         guard let core else {
-            waiting.append(command)
+            if case .focus(_, let isFocused) = command {
+                focusPromise = isFocused ? WindowKeyboard.promise() : nil
+            } else {
+                waiting.append(command)
+            }
             return
         }
         switch command {

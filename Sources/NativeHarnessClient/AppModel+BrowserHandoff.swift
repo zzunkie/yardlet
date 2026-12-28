@@ -9,8 +9,7 @@ extension AppModel: BrowserHandoffPresenting {
             let workspace = taskWorkspaces.state(for: session)
             if let agentRun, let client = workspace.browserClient,
                let tab = client.tab(key: tabKey, forSession: agentRun.id) { client.lend(tab, to: session) }
-            workspace.setPanels(TaskSurfaceNavigationProjection.showing(
-                TaskSurfaceNavigationProjection.browserTabID(tabKey), in: workspace.panels))
+            offerBrowserTab(tabKey, under: session)
         }
         let title = store.sessions.first { $0.id == session }?.title ?? ""
         BrowserHandoffNotices.pending.insert(notice)
@@ -148,6 +147,13 @@ extension AppModel: BrowserHandoffPresenting {
 }
 
 extension AppModel {
+    func offerBrowserTab(_ tabKey: UUID, under session: UUID) {
+        guard taskWorkspaces.panelWouldCoverTyping(session) else { return showBrowserTab(tabKey, under: session) }
+        let workspace = taskWorkspaces.state(for: session)
+        workspace.setPanels(TaskSurfaceNavigationProjection.addingTrailingTab(
+            TaskSurfaceNavigationProjection.browserTabID(tabKey), in: workspace.panels))
+    }
+
     func showBrowserTab(_ tabKey: UUID, under session: UUID) {
         let workspace = taskWorkspaces.state(for: session)
         workspace.setPanels(TaskSurfaceNavigationProjection.showing(

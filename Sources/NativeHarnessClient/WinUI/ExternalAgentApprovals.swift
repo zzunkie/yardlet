@@ -69,6 +69,7 @@ final class ExternalAgentApprovals {
         dialog.closeButtonText = L10n.string("Deny")
         dialog.defaultButton = .close
         dialog.place(over: root)
+        dialog.leavesOutQuickPresses()
         guard let operation = try? dialog.showAsync() else { return }
         shown = (approval.id, dialog, owner)
         log.write("external agent request shown: \(approval.tool)")

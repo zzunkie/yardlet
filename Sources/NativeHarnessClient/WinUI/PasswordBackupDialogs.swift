@@ -130,9 +130,14 @@ final class PasswordBackupKeyDialog {
             if restored != nil {
                 try? dialog?.hide()
             } else {
-                _ = try? key.focus(.programmatic)
+                takeKeyboard()
             }
         }
+    }
+
+    private func takeKeyboard() {
+        guard WindowKeyboard.mayMove(in: key, later: { [weak self] in self?.takeKeyboard() }) else { return }
+        _ = try? key.focus(.programmatic)
     }
 
     private func mark(busy: Bool) {
