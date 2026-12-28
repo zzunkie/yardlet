@@ -777,6 +777,19 @@ private struct NewTaskComposer: View {
             }
     }
 
+    private var designModelPicker: some View {
+        NewTaskModelPicker(
+            draft: draft, harnesses: availableHarnesses.map(\.id), options: sessionOptions,
+            runtimeSelections: runtimeSelections, connections: connections, models: models,
+            accounts: connections.map { store in
+                ModelPickerNewTaskAccounts(store: store, runtimeSelections: runtimeSelections,
+                    onManage: { if let harness = draft.harness { onManageAccounts?(harness) ?? onShowHarnesses() } },
+                    onAdd: { if let harness = draft.harness { onAddAccount?(harness) ?? onShowHarnesses() } },
+                    onConnect: { onConnectAccount?($0) ?? onShowHarnesses() })
+            },
+            onChoose: { choose($0, for: $1) }, onShowHarnesses: onShowHarnesses)
+    }
+
     var body: some View {
         ComposerEditor(
             draft: draft, placeholder: placeholder, metrics: .newTask,
@@ -847,12 +860,12 @@ private struct NewTaskComposer: View {
                 addMenu
                 primaryRootMenu
                 worktreeMenu
-                if !availableHarnesses.isEmpty { harnessMenu }
+                if !availableHarnesses.isEmpty, !NewDesign.isOn { harnessMenu }
             } secondary: {
-                accountPicker
+                if !NewDesign.isOn { accountPicker }
                 sessionControls(.leading)
             } trailing: {
-                sessionControls(.trailing)
+                if NewDesign.isOn { designModelPicker } else { sessionControls(.trailing) }
                 startAction
             }
             .task(id: modelSettingsContext) {

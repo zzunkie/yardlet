@@ -75,7 +75,8 @@ struct ComposerSessionControls: View {
         if let model = options.model {
             ComposerModelControl(menu: model.menu, onPrepare: onPrepare, prepareModels: prepareModels, onSetOption: { id, value in
                 if let choice = model.apply.choice(id: id, value: value) { onChoose(choice) }
-            }, openRequest: modelOpenRequest, isDisabled: isDisabled, registersTaskFocus: registersTaskFocus)
+            }, openRequest: modelOpenRequest, isDisabled: isDisabled, registersTaskFocus: registersTaskFocus,
+               design: NewDesign.isOn ? .task(harness: options.input.harness, slot: model, onChoose: onChoose) : nil)
             .fixedSize(horizontal: !shortensModelToFit, vertical: true)
         }
     }

@@ -36,6 +36,7 @@ struct ProviderConnectionPicker: View {
     let onManage: () -> Void
     let onAdd: () -> Void
     let onConnect: (AccountChoice) -> Void
+    var isCapsule = false
     @State private var isPresented = false
 
     private var selectedChoice: AccountChoice? {
@@ -45,7 +46,17 @@ struct ProviderConnectionPicker: View {
         ProviderConnectionDisplay(choice: selectedChoice, automatic: store.startsNewTasksAutomatically(for: harness))
     }
     var body: some View {
-        ProviderConnectionControl(title: display.title, accessibilityTitle: display.accessibilityTitle) { isPresented.toggle() }
+        Group {
+            if isCapsule {
+                Button { isPresented.toggle() } label: { ModelPickerCapsule(title: display.title) }
+                    .buttonStyle(.plain).parityPointer()
+                    .help(display.accessibilityTitle)
+                    .accessibilityLabel(L10n.string("Choose account"))
+                    .accessibilityValue(display.accessibilityTitle)
+            } else {
+                ProviderConnectionControl(title: display.title, accessibilityTitle: display.accessibilityTitle) { isPresented.toggle() }
+            }
+        }
         .popover(isPresented: $isPresented) {
             AccountList(mode: .newTask(harness), store: store, runtimeSelections: runtimeSelections,
                 onChoose: { store.choose($0); isPresented = false },
