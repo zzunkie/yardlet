@@ -1022,8 +1022,9 @@ final class BrowserHostPaneController: BrowserVaultPanel {
     }
 
     func answerPermission(_ result: BrowserPermissionResult, to asked: Int? = nil) {
+        let current = tab?.permissionPrompt
         tab?.answerPermission(result, to: asked)
-        permissionPrompt = nil
+        permissionPrompt = asked == nil || asked == current?.id ? nil : current
     }
 
     func answerExternalApp(open: Bool) {
