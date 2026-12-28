@@ -262,7 +262,12 @@ struct RemoteHostView: View {
         }
         .navigationTitle(model.name)
         .navigationSubtitle(RemoteConnectionText.line(model.connection))
-        .modifier(RemotePresence(model: model))
+        .modifier(RemotePresence(model: model, isCovered: showsMail || showsCalendar))
+        .onChange(of: model.reveals, initial: true) { _, reveals in
+            guard shell.reveals != reveals else { return }
+            shell.reveals = reveals
+            shell.section = .tasks
+        }
         .modifier(RemoteTaskActionAlerts(model: model))
         .modifier(RemoteScheduleSheets(model: model))
         .onChange(of: model.showsSettings || isPresentingCommandPalette) { _, presented in
@@ -389,7 +394,7 @@ struct RemoteHostView: View {
             onDelete: model.taskActions ? { model.deleteTask = $0 } : nil,
             onRename: model.taskActions ? { model.renameTitle = $0.title; model.renameTask = $0 } : nil,
             onChooseAccount: model.chooseTaskAccount,
-            onMarkRead: { session in model.send(.markRead(taskID: session.id.uuidString)) },
+            onMarkRead: { session in model.markRead([session.id.uuidString]) },
             onMarkUnread: model.taskActions ? { model.taskAction($0, .init(.markUnread)) } : nil,
             onMoveToProject: model.taskActions ? { model.taskAction($0, .init(.move, value: $1?.id.uuidString)) } : nil,
             onNest: model.taskActions ? { task, parent in model.send(.taskAction(taskID: task.uuidString, action: .init(.nest, value: parent?.uuidString))) } : nil,
@@ -442,11 +447,7 @@ struct RemoteHostView: View {
             sessions: query.isEmpty ? listed : TaskNavigationProjection.filteredSessions(listed, query: query),
             selectedSessionID: shownTaskID,
             subtitle: { names[$0.id] ?? L10n.string("Chats") },
-            onMarkAllRead: {
-                for session in mirror.sessions where session.hasUnreadUpdate {
-                    model.send(.markRead(taskID: session.id.uuidString))
-                }
-            })
+            onMarkAllRead: { model.markRead(mirror.sessions.filter(\.hasUnreadUpdate).map(\.id.uuidString)) })
     }
 
     private var needsAttention: Bool {
@@ -846,6 +847,7 @@ final class RemoteHostShell {
     let projects = ProjectStore()
     let tabs = HostWindowTabs()
     var section: ShellSection = .tasks
+    var reveals = 0
     let calendarWindow = CalendarWindowState()
     let mailWindow = MailWindowState()
     let id = UUID()
@@ -910,6 +912,7 @@ struct RemotePresence: ViewModifier {
     let model: RemoteHostModel
     var viewer: UUID?
     var followsSelection = true
+    var isCovered = false
     @Environment(\.controlActiveState) private var activeState
     @State private var own = UUID()
 
@@ -926,8 +929,10 @@ struct RemotePresence: ViewModifier {
                     try? await Task.sleep(for: Self.checkInterval)
                 }
             }
+            .onChange(of: isCovered, initial: true) { _, covered in model.setCovered(covered, for: viewer ?? own) }
             .onDisappear {
                 model.setPresence(false, front: false, for: viewer ?? own, followsSelection: followsSelection)
+                model.setCovered(false, for: viewer ?? own)
             }
     }
 }

@@ -56,6 +56,7 @@ final class RemoteHostPresence {
     private let window: WindowActivity
     private let interval: Duration
     private let idleSeconds: @MainActor () -> Double
+    private let isAway: @MainActor () -> Bool
     private let tell: @MainActor (State) -> Void
     private let id = UUID()
     private var told = State()
@@ -64,10 +65,12 @@ final class RemoteHostPresence {
 
     init(window: WindowActivity, interval: Duration = checkInterval,
          idleSeconds: @escaping @MainActor () -> Double = { WindowsIdleTime.seconds },
+         isAway: @escaping @MainActor () -> Bool = { WindowsSight.shared.isAway },
          tell: @escaping @MainActor (State) -> Void) {
         self.window = window
         self.interval = interval
         self.idleSeconds = idleSeconds
+        self.isAway = isAway
         self.tell = tell
     }
 
@@ -97,7 +100,7 @@ final class RemoteHostPresence {
     }
 
     private func read() {
-        let isInFront = isShown && window.isActive
+        let isInFront = isShown && window.isActive && !isAway()
         let state = State(isPresent: isInFront && idleSeconds() < Self.idleLimit, isInFront: isInFront)
         guard state != told else { return }
         told = state

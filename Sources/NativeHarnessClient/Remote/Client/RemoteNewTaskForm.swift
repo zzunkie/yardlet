@@ -257,7 +257,7 @@ extension RemoteHostModel {
         activity.latestTurn = { mirror.latestTurns[$0] }
         activity.pullRequest = { mirror.pullRequests[$0] }
         activity.placeName = { names[$0.id] ?? L10n.string("Chats") }
-        activity.onMarkRead = { [weak self] ids in for id in ids { self?.send(.markRead(taskID: id.uuidString)) } }
+        activity.onMarkRead = { [weak self] ids in self?.markRead(ids.map(\.uuidString)) }
         activity.notices = { [weak self] in
             NewTaskHomeListsProjection.usageNotices(
                 choices: self?.remoteConnections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)) ?? [])

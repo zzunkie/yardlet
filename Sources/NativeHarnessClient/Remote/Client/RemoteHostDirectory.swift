@@ -275,7 +275,7 @@ final class RemoteHostDirectory {
 
     func reveal(hostID: String, taskID: String) {
         guard let model = model(for: hostID) else { return }
-        model.select(.task(taskID))
+        model.reveal(taskID)
         openHostWindow?(hostID)
     }
 

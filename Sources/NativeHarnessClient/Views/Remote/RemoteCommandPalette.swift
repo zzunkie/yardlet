@@ -83,7 +83,7 @@ struct RemoteCommandPalette {
         }
         items.append(CommandPaletteItem(id: "mark-read-\(session.id)", title: L10n.string("Mark task as read"),
                                         subtitle: session.title, systemName: "checkmark.circle",
-                                        action: { [model] in model.send(.markRead(taskID: taskID)) }))
+                                        action: { [model] in model.markRead([taskID]) }))
         if model.taskActions, !session.hasUnreadUpdate {
             items.append(CommandPaletteItem(id: "mark-unread-\(session.id)", title: L10n.string("Mark task as unread"),
                                             subtitle: session.title, systemName: "circlebadge",

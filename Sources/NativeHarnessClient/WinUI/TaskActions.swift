@@ -417,7 +417,7 @@ final class TaskActions {
         log.write("marked read: \(QAEventLog.masked(session(id)?.title ?? ""))")
         switch source {
         case let .local(model): Task { await model.store.markRead(id: id) }
-        case let .remote(model): model.send(.markRead(taskID: id.uuidString))
+        case let .remote(model): model.markRead([id.uuidString])
         }
     }
 

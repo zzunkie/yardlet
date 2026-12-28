@@ -2242,6 +2242,7 @@ public actor RemoteServer {
             response.workspaceFileWrites = response.workspaceFiles == true && published?.workspaceFileWrites == true ? true : nil
             response.presence = true
             response.clientMessageIds = true
+            response.quickReadMarks = true
             response.composerExtensions = published?.composerExtensions == true ? true : nil
             response.taskControls = published?.taskControls == true ? true : nil
             response.conversationBodies = published?.conversationBodies == true ? true : nil

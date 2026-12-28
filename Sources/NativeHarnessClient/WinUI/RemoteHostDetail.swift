@@ -53,7 +53,7 @@ final class RemoteHostDetail {
     private var calendar: CalendarPane?
     private var schedules: SchedulesPane?
     private var settings: RemoteHostSettingsPane?
-    private var over: (place: Place, selection: RemoteHostModel.Selection)?
+    private var over: (place: Place, selection: RemoteHostModel.Selection, reveals: Int)?
     private let refusal = Border()
     private let doors: Doors
 
@@ -257,7 +257,7 @@ final class RemoteHostDetail {
 
     func show(_ place: Place) {
         guard offers(place) else { return }
-        over = (place, selection)
+        over = (place, selection, model.reveals)
         if isShown { follow() }
         if showing == .place(.schedules), let schedules { column?.show(schedules.list) }
     }
@@ -429,7 +429,9 @@ final class RemoteHostDetail {
         generation += 1
         let current = generation
         let (taskID, isNewTask, isPaired, waiting, startsTasks, problem, shown, isAllowed, terminals) = withObservationTracking {
-            let place = over.flatMap { $0.selection == selection && offers($0.place) ? $0.place : nil }
+            let place = over.flatMap {
+                $0.selection == selection && (!followsModel || $0.reveals == model.reveals) && offers($0.place) ? $0.place : nil
+            }
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask && model.newTask != nil, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
                     model.hasSnapshot && model.newTask != nil && selection != .newTask, model.commandError,
@@ -444,6 +446,7 @@ final class RemoteHostDetail {
         }
         terminal.isOffered = terminals
         onUpdate(shown)
+        model.setCovered(shown.place != nil, for: viewer)
         guard isPaired else {
             if showing != .unpaired {
                 drafts.stopSaving()

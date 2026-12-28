@@ -283,6 +283,10 @@ means the Mac accepted the command; what happens next arrives as events.
 
 Clears the task's unread result (idempotent). Errors: `notFound`.
 
+A Mac whose snapshot carries `quickReadMarks: true` counts it as an ordinary request, not as a command (§7), so many
+tasks can be marked at once. An older Mac counts each as a command: a client sends it a few and then one every few
+seconds, leaving room for what the person sends.
+
 ## 5. Events
 
 ### 5.1 `tasksChanged`
@@ -530,7 +534,7 @@ The provider's notices beside the turn (a model reroute, a warning) and context 
 
 - Client frame ≤ 65,536 bytes (1009 close). `sendMessage.text` ≤ 32,000 characters.
 - Requests: a burst of 30, then 10 per second per connection. Commands (`sendMessage`,
-  `answerApproval`, `stopTurn`, `markRead`): a burst of 10, then one per 3 s. Over the limit a request
+  `answerApproval`, `stopTurn`; `markRead` only on a Mac without `quickReadMarks`): a burst of 10, then one per 3 s. Over the limit a request
   gets `rateLimited` and is dropped; 20 in a row closes the connection (4429). File reads have a byte budget per
   device besides (§15.22). A browser tab's requests (`watchTab`, `unwatchTab`, `tabFrameAck`, `tabInput`, §15.25) have a
   bucket of their own instead: a burst of 60, then 30 per second. A matching `tabFrameAck` for a frame the
@@ -3325,6 +3329,12 @@ connect on their own at launch and after sleep unless the person turns that off 
   moved the pointer in the last two minutes, and `false` once not, telling only a change and again after each new
   connection. Meanwhile the Mac holds the phones' attention pushes (§16), as Claude Code's remote control does not push
   to a phone while the person watches the terminal. Not a command; a connection's presence ends with it.
+- **Read marks:** a task that turns unread is marked read (`markRead`, §4.4) once its conversation is shown in a window
+  in front with no Mail, Calendar or other page over it; a task marked unread by hand stays so. Marks go one after the
+  other, a refused or lost one again, and one is dropped when a newer result came.
+- **After a reconnect:** the new subscription's page takes the place of the turns it holds, and the turns loaded before
+  it stay when the page begins at one of them; otherwise the page stands alone. `loadOlder` goes on from the new
+  page's `cursor`, and the client asks on until a page brings turns it did not hold.
 - **On Windows:** Yardlet on Windows follows a host the same way (docs/PLATFORM_PORTABILITY.md, "The Windows app"):
   Connect to another computer in its settings pairs with the same link, message 1 names the `platform` `windows`, and each
   host opens in a window of its own with the host's tasks, a task's conversation and a composer. It has no Bonjour, so

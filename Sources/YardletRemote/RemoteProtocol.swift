@@ -1244,7 +1244,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .openOriginalConversation, .projectAction, .taskAction: true
         case .saveScheduledTask, .deleteScheduledTasks: true
         case .setHostSetting, .saveHostInstructions, .hostCLIUpdate: true
-        case .sendMessage, .answerApproval, .stopTurn, .markRead, .answerQuestion, .reviewPlan, .createTask,
+        case .sendMessage, .answerApproval, .stopTurn, .answerQuestion, .reviewPlan, .createTask,
              .actOnSuggestion, .setPinned, .archiveTask, .answerLink, .continueWithAccount, .setAutoContinue, .actOnQueued,
              .answerHandoff, .fillCode, .chooseAnswer, .runScheduledTask, .setScheduledTaskEnabled, .setTaskSetting, .runComposerCommand,
              .composerAction, .editMessage, .forkTask, .railAction: true
@@ -2294,6 +2294,7 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var scheduledTasks: Bool?
     public var presence: Bool?
     public var clientMessageIds: Bool?
+    public var quickReadMarks: Bool?
     public var schedules: [RemoteSchedule]?
     public var reviewReading: Bool?
     public var reviewWriting: Bool?
