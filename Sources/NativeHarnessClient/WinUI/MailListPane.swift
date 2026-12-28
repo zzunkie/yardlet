@@ -361,8 +361,10 @@ final class MailListPane {
             return (key: key, item: row.entry)
         }
         rows = kept
+        let held = SidebarHeldRow(in: [list])
         list.take(filled)
         list.choose(next.selection.map(Self.key))
+        if let held { threads.holdStill { _ = held.restore(in: [list]) } }
     }
 
     private static func key(_ id: MailThreadKey) -> String { "\(id.accountID.uuidString)/\(id.threadID)" }

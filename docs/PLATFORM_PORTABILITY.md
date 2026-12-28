@@ -330,7 +330,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   New task's composer as in a task's. The card casts the Mac's two shadows (`WinUI/CardShadow.swift`), deeper while its text has the focus,
   when it also has the Mac's accent border and halo; its text grows to 8 lines, 10 in New task's. While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
   queued for after it, Ctrl+Enter sends the other way (Ctrl+Shift+Enter once Ctrl+Enter is the key that sends), and the queue-or-steer button beside Stop chooses either; the
-  queued messages stand above the text with the Mac's actions for each (`ComposerQueueChip`), and Escape denies a
+  queued messages stand above the text with the Mac's actions for each (`ComposerQueueChip`). The keyboard's focus stays
+  with a message's button while the queue changes and goes to the message box once that message has gone
+  (`WinUI/ComposerQueueRows.swift`). Escape denies a
   waiting tool approval or stops the turn. "+" at the start of the bottom row adds files or photos and folders
   through Windows' own dialog, and a paste of copied files or of a picture with no text joins the draft rather than
   the text (`WinUI/ComposerAttachments.swift`, `Platform/Windows/WindowsClipboard.swift`): each is taken as the Mac's
@@ -381,8 +383,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   in the composer's place, in its own conversation and composer under a line naming it
   (`WinUI/NewTaskHomeReply.swift`), until the person sends or answers there and the next task that needs them takes
   its place; Escape or Close preview gives the new task its composer back, and a double-click, like any other task's
-  line, opens the task. Each panel is drawn again only when what
-  it shows changes. While no project has anything to show, the recent tasks are there instead; Import conversation…
+  line, opens the task. Only the lines that changed are drawn again, and the page stays where it was scrolled to while
+  the keyboard's focus is in a line (`WinUI/HomeRowFocus.swift`). While no project has anything to show, the recent tasks are there instead; Import conversation…
   and Import Conversations from Other Apps… stand over either, since Windows has no File menu. Scheduled tasks are listed
   as on the Mac, and one opens in Scheduled tasks. Over the title stand what runs low, the usage summary and the chosen folder's rows
   (`WinUI/HomeNotices.swift`), one of which turns on New worktree while another task runs in that folder. At its foot are
@@ -562,7 +564,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   with their state and the Mac's menu (`SidebarProjection`). A task's row can be dragged onto a split view's row, between the
   window's tabs or onto a half of the task or pane on screen, which opens it there (`WinUI/TaskDrag.swift`). A tab
   pulled down out of the row goes there too, and so does a pane by its header, which changes places with the pane it is
-  dropped in the middle of. The side panel's tabs are dragged into another order the same way, and a task's
+  dropped in the middle of. The keyboard's focus stays with a tab of the side panel while others open or close. These tabs
+  are dragged into another order the same way, and a task's
   tab can leave the panel for the tab row or a pane.
 - **More than one window.** New Window (Ctrl+Shift+N, the command palette, the account menu) opens another main window
   over the same model (`WinUI/MainWindows.swift`). Unlike on the Mac, whose windows show the same tabs, each has a
@@ -579,7 +582,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Task Resource Usage.** The account menu and the command palette open a window (`WinUI/TaskResourceWindow.swift`) with
   the Mac's rows (`TaskResourceMonitor`, which reads every 3 seconds, every 10 on Windows while nothing runs and no shell is
   open, and every minute while besides no window can be seen). A column's head sorts by it, a second press turns the order around, and a new
-  column of numbers starts with the largest, as in Windows' Task Manager.
+  column of numbers starts with the largest, as in Windows' Task Manager. While the pointer is over the list or the
+  keyboard is in it, the numbers go on changing but the rows keep their order, and a new task comes last.
 - **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
   (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content
   (`WinUI/InterfaceScale.swift`). A flyout with content of its own, such as the composer's choices, grows and shrinks

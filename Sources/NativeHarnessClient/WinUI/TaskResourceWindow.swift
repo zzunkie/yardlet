@@ -43,6 +43,13 @@ struct TaskResourceOrder: Equatable {
         }.map(\.element)
     }
 
+    func sorted(_ rows: [TaskResourceMonitor.Row], keeping shown: [TaskResourceOwner]) -> [TaskResourceMonitor.Row] {
+        let rows = sorted(rows)
+        let places = Dictionary(zip(shown, shown.indices), uniquingKeysWith: { first, _ in first })
+        let kept = rows.filter { places[$0.id] != nil }.sorted { places[$0.id, default: 0] < places[$1.id, default: 0] }
+        return kept + rows.filter { places[$0.id] == nil }
+    }
+
     private func compare(_ left: TaskResourceMonitor.Row, _ right: TaskResourceMonitor.Row) -> ComparisonResult {
         switch column {
         case .task: left.title.localizedStandardCompare(right.title)
@@ -74,7 +81,9 @@ final class TaskResourceTable {
     private let scroller = ScrollViewer()
     private var marks: [TaskResourceOrder.Column: FontIcon] = [:]
     private var heads: [TaskResourceOrder.Column: Button] = [:]
-    private var lines: [TaskResourceLine] = []
+    private var lines: [TaskResourceOwner: TaskResourceLine] = [:]
+    private var placed: [TaskResourceOwner] = []
+    private var isUnderPointer = false
     private var order = TaskResourceOrder()
     private var isFollowing = false
 
@@ -99,11 +108,16 @@ final class TaskResourceTable {
         body.children.append(head)
 
         list.spacing = 1
+        list.background = SidebarStyle.clear
         list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         try? AutomationProperties.setName(list, L10n.string("Task Resource Usage"))
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = list
+        for (event, isOver) in [(scroller.pointerEntered, true), (scroller.pointerExited, false)] {
+            event.addHandler { [weak self] _, _ in self?.pointerIsOverList(isOver) }
+        }
+        list.lostFocus.addHandler { [weak self] _, _ in Task { @MainActor in self?.sortAgain() } }
         try? Grid.setRow(scroller, 1)
         body.children.append(scroller)
 
@@ -121,7 +135,7 @@ final class TaskResourceTable {
     }
 
     private func fitColumns() {
-        for grid in [head] + lines.map(\.cells) { Self.fit(grid) }
+        for grid in [head] + lines.values.map(\.cells) { Self.fit(grid) }
         fitWidth()
     }
 
@@ -174,7 +188,7 @@ final class TaskResourceTable {
         button.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.order.choose(column)
-            self.draw(self.monitor.rows)
+            self.draw(self.monitor.rows, holdsOrder: false)
         }
         try? Grid.setColumn(button, Int32(column.rawValue))
         head.children.append(button)
@@ -187,8 +201,26 @@ final class TaskResourceTable {
         })
     }
 
-    private func draw(_ rows: [TaskResourceMonitor.Row]) {
-        let rows = order.sorted(rows)
+    private func pointerIsOverList(_ isOver: Bool) {
+        isUnderPointer = isOver
+        sortAgain()
+    }
+
+    private func sortAgain() {
+        if isFollowing, !isInUse { draw(monitor.rows) }
+    }
+
+    private var isInUse: Bool { isUnderPointer || lines.values.contains { $0.button.focusState == .keyboard } }
+
+    private var focusable: [HomeRowFocus.Row] {
+        placed.compactMap { id in
+            guard id.taskID != nil, let line = lines[id] else { return nil }
+            return .init(key: "\(id)", button: line.button)
+        }
+    }
+
+    private func draw(_ rows: [TaskResourceMonitor.Row], holdsOrder: Bool = true) {
+        let rows = holdsOrder && isInUse ? order.sorted(rows, keeping: placed) : order.sorted(rows)
         nothing.visibility = rows.isEmpty ? .visible : .collapsed
         head.visibility = rows.isEmpty ? .collapsed : .visible
         scroller.visibility = head.visibility
@@ -199,19 +231,24 @@ final class TaskResourceTable {
                 try? AutomationProperties.setItemStatus(head, column == order.column ? order.spokenDirection : "")
             }
         }
-        while lines.count < rows.count {
-            let line = TaskResourceLine(onOpen: onOpen)
-            lines.append(line)
-            list.children.append(line.view)
+        let focus = HomeRowFocus(in: focusable), before = placed.compactMap { lines[$0]?.view }
+        var next: [TaskResourceOwner: TaskResourceLine] = [:]
+        for row in rows {
+            let line = lines[row.id] ?? TaskResourceLine(onOpen: onOpen)
+            line.show(row)
+            next[row.id] = line
         }
-        for (index, line) in lines.enumerated() { line.show(index < rows.count ? rows[index] : nil) }
+        lines = next
+        placed = rows.map(\.id)
+        list.keepChildren(placed.compactMap { lines[$0]?.view }, shown: before)
+        focus?.restore(in: focusable)
     }
 }
 
 @MainActor
 final class TaskResourceLine {
     let view = Border()
-    private let button = Button()
+    let button = Button()
     let cells = Grid()
     private let harness = Border()
     private let texts: [TaskResourceOrder.Column: TextBlock]
@@ -256,9 +293,8 @@ final class TaskResourceLine {
         }
     }
 
-    func show(_ row: TaskResourceMonitor.Row?) {
-        view.visibility = row == nil ? .collapsed : .visible
-        guard let row, row != shown else { return }
+    func show(_ row: TaskResourceMonitor.Row) {
+        guard row != shown else { return }
         let mark = row.harness
         if drawnMark != mark {
             drawnMark = mark

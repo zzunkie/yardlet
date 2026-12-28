@@ -38,6 +38,21 @@ final class WindowsTaskResourceTests: XCTestCase {
         XCTAssertEqual(order.sorted(rows).map(\.title), ["Gamma", "Beta", "alpha", "Delta"])
     }
 
+    private func usage(_ id: UUID, cpu: Double) -> TaskResourceMonitor.Row {
+        TaskResourceMonitor.Row(id: .task(id), harness: .claudeCode, title: "\(cpu)", location: "Yardlet", cpuPercent: cpu,
+                                memoryBytes: 1 << 20, processCount: 1)
+    }
+
+    func testTheOrderStaysWhileTheListIsInUseAndANewTaskComesLast() {
+        let first = UUID(), second = UUID(), gone = UUID(), new = UUID()
+        let shown = [first, gone, second].map(TaskResourceOwner.task)
+        let rows = [usage(first, cpu: 1), usage(second, cpu: 50), usage(new, cpu: 99)]
+        let order = TaskResourceOrder()
+        XCTAssertEqual(order.sorted(rows, keeping: shown).map(\.id.taskID), [first, second, new])
+        XCTAssertEqual(order.sorted(rows, keeping: []).map(\.id.taskID), [new, second, first])
+        XCTAssertEqual(order.sorted(rows).map(\.id.taskID), [new, second, first])
+    }
+
     func testARowSaysEveryColumn() {
         let words = TaskResourceLine.words(rows[3])
         XCTAssertEqual(words[.cpu], "–")

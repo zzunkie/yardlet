@@ -286,7 +286,6 @@ final class ComposerCard {
     private let shellBadge = Border()
     private(set) var isShellMode = false
     var prompt: ComposerPrompt?
-    private var topHasKeyboard = false
     private static let shellFontSize: Double = 13
     var emphasis = Emphasis.alone {
         didSet { if emphasis != oldValue { showFocus(field.focusState != .unfocused) } }
@@ -314,8 +313,6 @@ final class ComposerCard {
     init(metrics: Metrics) {
         self.metrics = metrics
         drop = ComposerDrop(on: view)
-        top.gotFocus.addHandler { [weak self] _, _ in self?.topHasKeyboard = true }
-        top.lostFocus.addHandler { [weak self] _, _ in self?.topHasKeyboard = false }
         view.children.append(shadow.view)
         halo.isHitTestVisible = false
         halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
@@ -482,11 +479,6 @@ final class ComposerCard {
 
     private static func key(_ control: Control) -> String {
         String(((try? AutomationProperties.getName(control)) ?? "").prefix { $0 != "," })
-    }
-
-    func clearTop() {
-        if topHasKeyboard { _ = try? field.focus(.programmatic) }
-        top.children.clear()
     }
 
     var heldControl: String? { controls.first { $0.focusState != .unfocused }.map(Self.key) }

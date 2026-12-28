@@ -507,27 +507,15 @@ private final class DeskSection {
         shown = section
         view.visibility = section == nil ? .collapsed : .visible
         if section?.title != old?.title || section?.count != old?.count || section?.dot != old?.dot { showTitle(section) }
-        var listed = Set<String>()
+        var drawn = Set<String>(), listed = Set<String>()
+        let before = (old?.rows ?? []).filter { drawn.insert($0.id).inserted }.compactMap { views[$0.id]?.view }
         let wanted = (section?.rows ?? []).filter { listed.insert($0.id).inserted }
         var kept: [String: Drawn] = [:]
-        var changed: [Int] = []
-        for (index, row) in wanted.enumerated() {
-            if let view = views[row.id], view.row == row {
-                kept[row.id] = view
-            } else {
-                kept[row.id] = make(row)
-                changed.append(index)
-            }
+        for row in wanted {
+            if let view = views[row.id], view.row == row { kept[row.id] = view } else { kept[row.id] = make(row) }
         }
         views = kept
-        if wanted.map(\.id) == old?.rows.map(\.id) {
-            for index in changed {
-                if let view = kept[wanted[index].id]?.view { rows.children.setAt(UInt32(index), view) }
-            }
-        } else {
-            rows.children.clear()
-            for row in wanted { if let view = kept[row.id]?.view { rows.children.append(view) } }
-        }
+        rows.keepChildren(wanted.compactMap { kept[$0.id]?.view }, shown: before)
     }
 
     private func showTitle(_ section: DeskReading.Section?) {

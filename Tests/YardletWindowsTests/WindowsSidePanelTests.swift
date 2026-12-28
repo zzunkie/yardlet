@@ -260,4 +260,10 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertEqual(PanelTabMetrics.offset(revealing: 2, widths: widths, from: 40, room: 140), 40)
         XCTAssertEqual(PanelTabMetrics.offset(revealing: 1, widths: widths, from: 0, room: 400), 0)
     }
+
+    func testAFileIsKnownByItsPathAlsoWhenItIsListedTwice() {
+        let keys = DiffFileList.keys(of: ["a", "b", "a"])
+        XCTAssertEqual(Set(keys).count, 3)
+        XCTAssertEqual(DiffFileList.keys(of: ["new", "a", "b", "a"]).suffix(3), keys[...])
+    }
 }

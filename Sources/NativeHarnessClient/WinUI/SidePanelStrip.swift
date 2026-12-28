@@ -124,7 +124,7 @@ final class SidePanelStrip {
     func offer(_ drag: TaskDrag, owner: UUID) {
         guard self.drag == nil else { return }
         self.drag = (drag, owner)
-        for index in tabs.indices { offerDrag(at: index) }
+        for tab in tabs { offerDrag(on: tab) }
     }
 
     func dropStrip(in root: UIElement) -> WindowDropGeometry.Strip? {
@@ -135,15 +135,14 @@ final class SidePanelStrip {
         return .init(frame: frame, tabs: shown.map(\.1), ids: shown.map { AnyHashable($0.0) })
     }
 
-    private func offerDrag(at index: Int) {
+    private func offerDrag(on view: SidePanelTabView) {
         guard let (drag, owner) = drag else { return }
-        let handle = TaskDrag.Handle(button: tabs[index].handle) { [weak self] in
-            guard let self, self.tabs.indices.contains(index) else { return nil }
-            return self.tabs[index].view
+        let id = view.id
+        let handle = TaskDrag.Handle(button: view.handle) { [weak self] in
+            self?.tabs.first { $0.id == id }?.view
         }
-        drag.offer(on: tabs[index].view, handle: handle) { [weak self] in
-            guard let self, self.items.indices.contains(index) else { return nil }
-            let tab = self.items[index].tab
+        drag.offer(on: view.view, handle: handle) { [weak self] in
+            guard let tab = self?.items.first(where: { $0.tab.id == id })?.tab else { return nil }
             return .init(subject: .panelTab(owner: owner, tab: tab.id), preview: .init(title: tab.title, harness: tab.harness))
         }
     }
@@ -188,13 +187,19 @@ final class SidePanelStrip {
         guard items != self.items else { return }
         let shownBefore = self.items.first(where: \.isShown)?.tab.id
         self.items = items
-        while tabs.count > items.count {
-            tabs.removeLast()
-            row.children.removeAtEnd()
-        }
-        while tabs.count < items.count { addView() }
+        let old = tabs, held = old.enumerated().lazy.compactMap { index, tab in tab.held.map { (index, tab.id, $0) } }.first
+        let kept = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        tabs = items.map { kept[$0.tab.id] ?? makeView($0.tab.id) }
+        row.keepChildren(tabs.map(\.view), shown: old.map(\.view))
         for (tab, item) in zip(tabs, items) { tab.show(item) }
         fit()
+        if let (index, id, held) = held {
+            if let tab = tabs.first(where: { $0.id == id }) {
+                tab.focus(held.part, held.state)
+            } else if !tabs.isEmpty {
+                tabs[min(index, tabs.count - 1)].takeOver(held.state)
+            }
+        }
         if items.first(where: \.isShown)?.tab.id != shownBefore { reveal() }
     }
 
@@ -204,17 +209,12 @@ final class SidePanelStrip {
         tabs[shown].focus()
     }
 
-    private func addView() {
-        let index = tabs.count
-        let tab = SidePanelTabView(kind: kind)
-        tab.perform = { [weak self] action in
-            guard let self, self.items.indices.contains(index) else { return }
-            self.perform(action, self.items[index].tab.id)
-        }
-        tab.fill = { [weak self] menu in self?.fill(menu, at: index) }
-        tabs.append(tab)
-        row.children.append(tab.view)
-        offerDrag(at: index)
+    private func makeView(_ id: String) -> SidePanelTabView {
+        let tab = SidePanelTabView(id, kind: kind)
+        tab.perform = { [weak self] action in self?.perform(action, id) }
+        tab.fill = { [weak self] menu in self?.fill(menu, for: id) }
+        offerDrag(on: tab)
+        return tab
     }
 
     private func fit() {
@@ -246,10 +246,10 @@ final class SidePanelStrip {
         ComposerParts.iconButton(glyph, name: name, size: 12, foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     }
 
-    private func fill(_ menu: MenuFlyout, at index: Int) {
+    private func fill(_ menu: MenuFlyout, for id: String) {
         menu.items.clear()
-        guard items.indices.contains(index) else { return }
-        let item = items[index], id = item.tab.id
+        guard let index = items.firstIndex(where: { $0.tab.id == id }) else { return }
+        let item = items[index]
         func add(_ title: String, enabled: Bool = true, _ action: Action) {
             let entry = TaskActions.item(L10n.string(title)) { [weak self] in self?.perform(action, id) }
             entry.isEnabled = enabled

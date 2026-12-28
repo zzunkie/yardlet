@@ -6,6 +6,9 @@ import WinUI
 final class SidePanelTabView {
     private static let height: Double = 28
 
+    enum Part: CaseIterable { case title, mute, close }
+
+    let id: String
     let view = Grid()
     var perform: @MainActor (SidePanelStrip.Action) -> Void = { _ in }
     var fill: @MainActor (MenuFlyout) -> Void = { _ in }
@@ -31,7 +34,8 @@ final class SidePanelTabView {
     private static let end: Double = 3
     private static let pixelRounding: Double = 2
 
-    init(kind: SidePanelStrip.Kind) {
+    init(_ id: String, kind: SidePanelStrip.Kind) {
+        self.id = id
         self.kind = kind
         close = Self.button("\u{E711}", L10n.string("Close tab"), size: 9)
         mute = Self.button("\u{E767}", L10n.string("Mute Tab"), size: 11)
@@ -81,6 +85,32 @@ final class SidePanelTabView {
 
     func focus() {
         _ = try? button.focus(.programmatic)
+    }
+
+    private func button(_ part: Part) -> Button {
+        switch part {
+        case .title: button
+        case .mute: mute
+        case .close: close
+        }
+    }
+
+    var held: (part: Part, state: FocusState)? {
+        Part.allCases.lazy.map { ($0, self.button($0).focusState) }.first { $0.1 != .unfocused }
+    }
+
+    func focus(_ part: Part, _ state: FocusState) {
+        let wanted = button(part), takes = wanted.isEnabled && wanted.visibility == .visible
+        let next = takes ? wanted : button
+        guard next.focusState == .unfocused else { return }
+        try? next.updateLayout()
+        next.focusInPlace(state)
+        if !takes { next.leaveOutQuickPress() }
+    }
+
+    func takeOver(_ state: FocusState) {
+        focus(.title, state)
+        button.leaveOutQuickPress()
     }
 
     func show(_ item: SidePanelStrip.Item) {

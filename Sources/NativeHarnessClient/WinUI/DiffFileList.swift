@@ -18,10 +18,13 @@ final class DiffFileList {
     }
 
     private struct Row {
-        let facts: Facts
+        let key: String
         let view: Grid
         let fill: Border
         let button: Button
+        let facts: Grid
+        var shown: Facts?
+        var isMarked = false
     }
 
     private static let step = 40
@@ -33,7 +36,8 @@ final class DiffFileList {
     private let menu: @MainActor (DiffFile) -> MenuFlyout?
     private var files: [DiffFile] = []
     private var rows: [Row] = []
-    private var selected: Int?
+    private var keys: [String] = []
+    private var selected: String?
 
     init(choose: @escaping @MainActor (DiffFile) -> Void, menu: @escaping @MainActor (DiffFile) -> MenuFlyout?) {
         self.choose = choose
@@ -49,30 +53,34 @@ final class DiffFileList {
     }
 
     func show(_ next: [DiffFile], selected id: DiffFile.ID?) {
-        let before = selected
-        selected = next.firstIndex { $0.id == id }
-        if next != files {
-            let held = rows.firstIndex { $0.button.focusState != .unfocused }
-            let heldPath = held.map { rows[$0].facts.path }
+        let changed = next != files
+        if changed {
             files = next
-            while rows.count > next.count {
-                rows.removeLast()
-                column.children.removeAtEnd()
-            }
-            for index in rows.indices where rows[index].facts != Facts(next[index]) {
-                rows[index] = makeRow(at: index)
-                column.children.setAt(UInt32(index), rows[index].view)
-            }
-            if rows.count < Self.step { addRows() }
-            addNearEnd()
-            if let held, let last = rows.last {
-                let isThere = rows.indices.contains(held), stays = isThere && rows[held].facts.path == heldPath
-                let row = (stays ? rows[held] : rows.first { $0.facts.path == heldPath }) ?? (isThere ? rows[held] : last)
-                if row.button.focusState == .unfocused { _ = try? row.button.focus(.programmatic) }
-            }
+            keys = Self.keys(of: next.map(\.path))
         }
-        guard before != selected else { return }
-        for index in [before, selected] { if let index, rows.indices.contains(index) { mark(rows[index], at: index) } }
+        selected = next.firstIndex { $0.id == id }.map { keys[$0] }
+        if changed {
+            let focus = HomeRowFocus(in: focusable), before = rows.map(\.view)
+            let held = rows.first { $0.button.focusState != .unfocused }.flatMap { keys.firstIndex(of: $0.key) }
+            let kept = Dictionary(rows.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            rows = keys.prefix(max(rows.count, Self.step, held.map { $0 + 1 } ?? 0)).map { kept[$0] ?? makeRow($0) }
+            for index in rows.indices { fill(index) }
+            column.keepChildren(rows.map(\.view), shown: before)
+            addNearEnd()
+            focus?.restore(in: focusable)
+        }
+        for index in rows.indices { mark(index) }
+    }
+
+    private var focusable: [HomeRowFocus.Row] { rows.map { .init(key: $0.key, button: $0.button) } }
+
+    nonisolated static func keys(of paths: [String]) -> [String] {
+        var seen: [String: Int] = [:]
+        return paths.map { path in
+            let count = seen[path, default: 0]
+            seen[path] = count + 1
+            return count == 0 ? path : "\(path)\u{1F}\(count)"
+        }
     }
 
     private func addNearEnd() {
@@ -83,35 +91,54 @@ final class DiffFileList {
 
     private func addRows() {
         for index in rows.count..<min(files.count, rows.count + Self.step) {
-            let row = makeRow(at: index)
+            let row = makeRow(keys[index])
             rows.append(row)
+            fill(index)
+            mark(index)
             column.children.append(row.view)
         }
     }
 
-    private func mark(_ row: Row, at index: Int) {
-        let isOn = index == selected
+    private func mark(_ index: Int) {
+        let row = rows[index], isOn = row.key == selected
+        guard isOn != row.isMarked else { return }
+        rows[index].isMarked = isOn
         row.fill.visibility = isOn ? .visible : .collapsed
-        let counts = "+\(row.facts.added), −\(row.facts.removed)"
-        try? AutomationProperties.setItemStatus(row.button, isOn ? "\(L10n.string("Selected")), \(counts)" : counts)
+        tell(index)
     }
 
-    private func file(at index: Int) -> DiffFile? { files.indices.contains(index) ? files[index] : nil }
+    private func tell(_ index: Int) {
+        guard let shown = rows[index].shown else { return }
+        let counts = "+\(shown.added), −\(shown.removed)"
+        try? AutomationProperties.setItemStatus(rows[index].button,
+                                                rows[index].isMarked ? "\(L10n.string("Selected")), \(counts)" : counts)
+    }
 
-    private func makeRow(at index: Int) -> Row {
-        let file = files[index]
-        let path = ConversationStyle.text(Self.shortened(file.path, to: 40), size: ConversationStyle.calloutSize,
-                                          selectable: false)
+    private func file(_ key: String) -> DiffFile? { keys.firstIndex(of: key).map { files[$0] } }
+
+    private func fill(_ index: Int) {
+        let file = files[index], next = Facts(file), row = rows[index]
+        guard next != row.shown else { return }
+        rows[index].shown = next
+        let counts = SidePanelParts.counts(added: next.added, removed: next.removed)
+        counts.spacing = 8
+        try? Grid.setColumn(counts, 1)
+        row.facts.children.clear()
+        row.facts.children.append(ConversationStyle.text(next.status, size: ConversationStyle.captionSize, tone: .secondary,
+                                                         selectable: false, wraps: false))
+        row.facts.children.append(counts)
+        try? AutomationProperties.setName(row.button, L10n.format("%@, %@", next.path, next.status))
+        tell(index)
+    }
+
+    private func makeRow(_ key: String) -> Row {
+        let name = file(key)?.path ?? key
+        let path = ConversationStyle.text(Self.shortened(name, to: 40), size: ConversationStyle.calloutSize, selectable: false)
         path.fontWeight = UWP.FontWeight(weight: 500)
         path.maxLines = 2
         path.textTrimming = .characterEllipsis
-        let facts = Grid(), counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)
+        let facts = Grid()
         SidebarStyle.columns(facts, [SidebarStyle.star, SidebarStyle.auto])
-        facts.children.append(ConversationStyle.text(file.status, size: ConversationStyle.captionSize, tone: .secondary,
-                                                     selectable: false, wraps: false))
-        counts.spacing = 8
-        try? Grid.setColumn(counts, 1)
-        facts.children.append(counts)
         let words = StackPanel()
         words.spacing = 5
         words.children.append(path)
@@ -122,23 +149,21 @@ final class DiffFileList {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.content = words
-        try? AutomationProperties.setName(button, L10n.format("%@, %@", file.path, file.status))
-        try? ToolTipService.setToolTip(button, file.path)
+        try? ToolTipService.setToolTip(button, name)
         button.click.addHandler { [weak self] _, _ in
-            guard let self, let file = self.file(at: index) else { return }
+            guard let self, let file = self.file(key) else { return }
             self.choose(file)
         }
         SidePanelParts.offerMenu(on: button) { [weak self] in
-            guard let self, let file = self.file(at: index) else { return nil }
+            guard let self, let file = self.file(key) else { return nil }
             return self.menu(file)
         }
         let fill = Border(), place = Grid()
         fill.background = WindowsTheme.selectedFill.brush
         fill.cornerRadius = ConversationStyle.corners(7)
+        fill.visibility = .collapsed
         for part in [fill, button] as [FrameworkElement] { place.children.append(part) }
-        let row = Row(facts: Facts(file), view: place, fill: fill, button: button)
-        mark(row, at: index)
-        return row
+        return Row(key: key, view: place, fill: fill, button: button, facts: facts)
     }
 
     nonisolated static func shortened(_ path: String, to limit: Int) -> String {

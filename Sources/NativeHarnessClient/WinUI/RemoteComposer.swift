@@ -47,6 +47,7 @@ final class RemoteComposer {
     private var isSending: Bool { tasks.isSending(taskID) }
     private var autosave: Task<Void, Never>?
     private var keyboardPlace = NewPlace()
+    private let queueRows = ComposerQueueRows()
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -169,6 +170,7 @@ final class RemoteComposer {
         chips.redraw = { [weak self] in self?.redrawControls() }
         chips.host = { [weak self] in self?.card.view }
         chips.relabeled = { [weak self] in self?.card.fitFooter() }
+        queueRows.act = { [weak self] action, message in self?.queued(action, message) }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] hasChoices in
             guard let self, let taskID = self.taskID else { return }
@@ -207,6 +209,11 @@ final class RemoteComposer {
 
     func focus() {
         if card.field.focusState == .unfocused { keyboardPlace.appear() }
+        _ = try? card.field.focus(.programmatic)
+    }
+
+    private func takeKeyboard() {
+        keyboardPlace.appear()
         _ = try? card.field.focus(.programmatic)
     }
 
@@ -415,50 +422,37 @@ final class RemoteComposer {
     }
 
     private func redrawQueue() {
-        card.clearTop()
-        guard let shown else {
-            card.top.visibility = .collapsed
-            return
+        var rows: [ComposerQueueRows.Row] = []
+        if let shown {
+            if queuedEdit != nil { rows.append(.editing) }
+            if shown.isQueuePaused { rows.append(.paused) }
+            for (index, item) in shown.queued.enumerated() {
+                let row = RemoteQueuedRow(item, at: index, of: shown.queued.count, policy: shown.policy, extended: shown.extended)
+                var offers: Set<ComposerQueueRows.Action> = [.moveUp, .moveDown]
+                if row.retries { offers.insert(.retry) }
+                if row.sendsNow { offers.insert(.sendNow) }
+                if row.stopsAndSends { offers.insert(.stopAndSend) }
+                if row.edits { offers.insert(.edit) }
+                if row.removes { offers.insert(.remove) }
+                rows.append(.message(.init(id: item.id, title: item.text ?? "", hasFailed: row.failed, chip: row.chip,
+                                           offers: offers, isConnected: shown.isConnected)))
+            }
         }
-        if queuedEdit != nil { card.top.children.append(queueEditRow()) }
-        if shown.isQueuePaused {
-            card.top.children.append(ComposerFollowUps.pausedRow { [weak self] in self?.act("resume") })
-        }
-        for (index, item) in shown.queued.enumerated() {
-            let row = RemoteQueuedRow(item, at: index, of: shown.queued.count, policy: shown.policy, extended: shown.extended)
-            let itemID = item.id
-            var actions = ComposerFollowUps.RowActions()
-            actions.moveUp = { [weak self] in self?.act("moveUp", itemID: itemID) }
-            actions.moveDown = { [weak self] in self?.act("moveDown", itemID: itemID) }
-            if row.retries { actions.retry = { [weak self] in self?.act("retry", itemID: itemID) } }
-            if row.sendsNow { actions.sendNow = { [weak self] in self?.queued(itemID, .sendNow) } }
-            if row.stopsAndSends { actions.stopAndSend = { [weak self] in self?.queued(itemID, .stopAndSend) } }
-            if row.edits { actions.edit = { [weak self] in self?.beginQueueEdit(itemID) } }
-            if row.removes { actions.remove = { [weak self] in self?.queued(itemID, .remove) } }
-            let element = ComposerFollowUps.queueRow(title: item.text ?? "", failed: row.failed, fromTask: false,
-                                                     chip: row.chip, actions: actions)
-            element.isHitTestVisible = shown.isConnected
-            element.opacity = shown.isConnected ? 1 : 0.5
-            card.top.children.append(element)
-        }
-        card.top.visibility = card.top.children.size == 0 ? .collapsed : .visible
+        queueRows.show(rows, of: taskID, in: card.top) { [weak self] in self?.takeKeyboard() }
     }
 
-    private func queueEditRow() -> UIElement {
-        let row = Grid()
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            row.columnDefinitions.append(column)
+    private func queued(_ action: ComposerQueueRows.Action, _ itemID: String) {
+        switch action {
+        case .moveUp: act("moveUp", itemID: itemID)
+        case .moveDown: act("moveDown", itemID: itemID)
+        case .retry: act("retry", itemID: itemID)
+        case .sendNow: queued(itemID, .sendNow)
+        case .stopAndSend: queued(itemID, .stopAndSend)
+        case .edit: beginQueueEdit(itemID)
+        case .remove: queued(itemID, .remove)
+        case .resume: act("resume")
+        case .cancelEdit: cancelQueueEdit()
         }
-        let words = ComposerParts.label(L10n.string("Edit message"), size: 12, weight: 400)
-        row.children.append(words)
-        let cancel = ComposerParts.control(title: L10n.string("Cancel"))
-        cancel.click.addHandler { [weak self] _, _ in self?.cancelQueueEdit() }
-        try? Grid.setColumn(cancel, 1)
-        row.children.append(cancel)
-        row.margin = Thickness(left: 5, top: 0, right: 0, bottom: 0)
-        return row
     }
 
     private func queued(_ itemID: String, _ action: RemoteQueuedAction) {
