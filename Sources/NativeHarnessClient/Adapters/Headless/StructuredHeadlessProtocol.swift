@@ -113,18 +113,22 @@ struct StructuredHeadlessEventProjector: Sendable {
             )
         case "tool_call":
             let callID = value["call_id"]?.stringValue ?? UUID().uuidString
+            let subtype = value["subtype"]?.stringValue
             let toolObject = value["tool_call"]?.objectValue ?? [:]
             let name = toolObject.keys.sorted().first ?? L10n.string("Agent activity")
             let body = toolObject[name]
+            let isCompleted = subtype == "completed" || subtype == "failed" || subtype == "error"
+            let failed = isFailedToolCall(value, body: body)
             let activity = HarnessActivity(
                 id: callID,
                 kind: name,
                 title: humanize(name),
                 detail: compactJSON(value["tool_call"]),
+                outcome: isCompleted && failed ? .failed : nil,
                 input: body?["args"]?.readableText,
                 output: body?["result"]?.readableText ?? value["tool_call"]?.readableText
             )
-            let payload: HarnessEventPayload = value["subtype"]?.stringValue == "completed"
+            let payload: HarnessEventPayload = isCompleted
                 ? .activityCompleted(activity)
                 : .activityStarted(activity)
             return StructuredHeadlessProjection(
@@ -158,6 +162,59 @@ struct StructuredHeadlessEventProjector: Sendable {
                 payloads: [],
                 isTerminal: false
             )
+        }
+    }
+
+    private static let failureResultKeys: Set<String> = [
+        "error", "failure", "failed", "rejected", "timeout",
+        "spawnError", "spawn_error",
+        "permissionDenied", "permission_denied",
+        "readPermissionDenied", "read_permission_denied",
+        "writePermissionDenied", "write_permission_denied",
+        "fileNotFound", "file_not_found",
+        "notFound", "not_found",
+        "notFile", "not_file",
+        "fileBusy", "file_busy",
+        "invalidFile", "invalid_file",
+        "noSpace", "no_space",
+        "toolNotFound", "tool_not_found",
+        "serverNotFound", "server_not_found",
+        "sandboxUnsupported", "sandbox_unsupported",
+        "responseSizeLimitExceeded", "response_size_limit_exceeded",
+        "mismatch"
+    ]
+
+    private func isFailedToolCall(_ value: JSONValue, body: JSONValue?) -> Bool {
+        if value["is_error"]?.boolValue == true || value["isError"]?.boolValue == true { return true }
+        if ["failed", "error"].contains(value["subtype"]?.stringValue?.lowercased()) { return true }
+        if ["failed", "error"].contains(value["status"]?.stringValue?.lowercased()) { return true }
+        guard let body else { return false }
+        if body["is_error"]?.boolValue == true || body["isError"]?.boolValue == true { return true }
+        if ["failed", "error"].contains(body["status"]?.stringValue?.lowercased()) { return true }
+        if let error = body["error"], error != .null {
+            if case let .string(text) = error {
+                if !text.isEmpty { return true }
+            } else {
+                return true
+            }
+        }
+        guard let result = body["result"] else { return false }
+        if let text = result.stringValue {
+            return ["error", "failed", "failure", "rejected"].contains(text.lowercased())
+        }
+        guard let object = result.objectValue else { return false }
+        if object["is_error"]?.boolValue == true || object["isError"]?.boolValue == true { return true }
+        if let status = object["status"]?.stringValue, ["failed", "error"].contains(status.lowercased()) {
+            return true
+        }
+        if let exitCode = (object["exitCode"] ?? object["exit_code"])?.integerValue, exitCode != 0 {
+            return true
+        }
+        return object.contains { key, entry in
+            guard Self.failureResultKeys.contains(key), entry != .null else { return false }
+            if case let .bool(flag) = entry { return flag }
+            if case let .string(text) = entry { return !text.isEmpty }
+            return true
         }
     }
 

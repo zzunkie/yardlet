@@ -554,7 +554,7 @@ what the app sends on `thread/start`, `thread/resume` and every `turn/start`:
 | Ask for approval (the default) | `:workspace` | `on-request` | `user` |
 | Approve for me | `:workspace` | `on-request` | `guardian_subagent` (the App Server's older name for `auto_review`, which the app still sends) |
 | Full access, asked about first in the app's words | `:danger-full-access` | `never` | `user` |
-| Custom (config.toml) | none | none | none: the App Server takes them from `config.toml` |
+| Custom (config.toml), asked about first and highlighted as elevated | none | none | none: the App Server takes them from `config.toml` |
 | Read-only | `:read-only` | `on-request` | `user` |
 
 Approve for me is offered unless the account's `config.toml` sets `features.guardian_approval = false`, and Custom only

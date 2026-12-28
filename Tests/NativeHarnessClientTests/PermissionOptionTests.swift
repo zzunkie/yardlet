@@ -103,6 +103,89 @@ final class PermissionOptionTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testACPAllowWithoutRecognizedAllowOptionDoesNotCancelOrRecordAllow() async throws {
+        let transport = PermissionOptionTransport()
+        let adapter = ACPAdapter(
+            kind: .openCode,
+            executableURL: URL(filePath: "/unused"),
+            transportFactory: { transport }
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: UUID(),
+                workspaceURL: FileManager.default.temporaryDirectory,
+                initialPrompt: nil
+            )
+        )
+        let events = await adapter.events(for: handle)
+        var iterator = events.makeAsyncIterator()
+        func nextPermission() async throws -> PermissionRequest {
+            while let event = await iterator.next() {
+                if case let .permissionRequested(value) = event.payload { return value }
+            }
+            XCTFail("Expected an ACP permission request")
+            throw CancellationError()
+        }
+
+        await transport.emitPermission(
+            rpcID: "permission-rpc-unknown-only",
+            providerSessionID: handle.providerSessionID,
+            options: [
+                ("allow-session", "Allow for session", "allow_session")
+            ]
+        )
+        let unknownOnly = try await nextPermission()
+        XCTAssertFalse(unknownOnly.actions.isEmpty)
+        XCTAssertTrue(unknownOnly.actions.allSatisfy { $0.decision == .deny })
+        XCTAssertFalse(
+            ConversationRequestResponses.plain(providerActions: unknownOnly.actions)
+                .contains { response in
+                    switch response.route {
+                    case .decision(.allow): return true
+                    case let .providerAction(action): return action.decision == .allow
+                    default: return false
+                    }
+                }
+        )
+        do {
+            try await adapter.respond(to: unknownOnly.id, decision: .allow, in: handle)
+            XCTFail("Expected allow without a recognized allow option to fail")
+        } catch HarnessAdapterError.invalidProviderEvent {}
+        let afterFailedAllow = await transport.sentMessages
+        XCTAssertTrue(afterFailedAllow.isEmpty)
+
+        let cancelAction = try XCTUnwrap(unknownOnly.actions.first)
+        try await adapter.respond(to: unknownOnly.id, selectedActionID: cancelAction.id, in: handle)
+        let afterCancel = await transport.sentMessages
+        XCTAssertEqual(afterCancel.count, 1)
+        XCTAssertEqual(afterCancel.first?["id"]?.stringValue, "permission-rpc-unknown-only")
+        XCTAssertEqual(afterCancel.first?["result"]?["outcome"]?["outcome"]?.stringValue, "cancelled")
+
+        await transport.emitPermission(
+            rpcID: "permission-rpc-reject-only",
+            providerSessionID: handle.providerSessionID,
+            options: [
+                ("allow-session", "Allow for session", "allow_session"),
+                ("reject-once", "Reject", "reject_once")
+            ]
+        )
+        let rejectOnly = try await nextPermission()
+        XCTAssertEqual(rejectOnly.actions.map(\.id), ["reject-once"])
+        do {
+            try await adapter.respond(to: rejectOnly.id, decision: .allow, in: handle)
+            XCTFail("Expected allow with only a reject option to fail")
+        } catch HarnessAdapterError.invalidProviderEvent {}
+        let beforeDeny = await transport.sentMessages
+        XCTAssertEqual(beforeDeny.count, 1)
+
+        try await adapter.respond(to: rejectOnly.id, decision: .deny, in: handle)
+        let afterDeny = await transport.sentMessages
+        XCTAssertEqual(afterDeny.count, 2)
+        XCTAssertEqual(afterDeny.last?["id"]?.stringValue, "permission-rpc-reject-only")
+        XCTAssertEqual(afterDeny.last?["result"]?["outcome"]?["optionId"]?.stringValue, "reject-once")
+        await adapter.close(handle)
+    }
+
     func testFallbackPrefersTheNarrowestScopeForEveryProviderVocabulary() {
         let acp = [
             PermissionRequestAction(id: "allow-always", label: "Always", decision: .allow, kind: "allow_always"),
@@ -188,12 +271,13 @@ private actor PermissionOptionTransport: ACPTransport {
     }
 
     func emitPermission(
+        rpcID: String = "permission-rpc-1",
         providerSessionID: String,
         options: [(String, String, String)]
     ) {
         let frame: JSONValue = .object([
             "jsonrpc": .string("2.0"),
-            "id": .string("permission-rpc-1"),
+            "id": .string(rpcID),
             "method": .string("session/request_permission"),
             "params": .object([
                 "sessionId": .string(providerSessionID),

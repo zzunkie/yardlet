@@ -127,6 +127,10 @@ enum CodexRunLocation: String, Codable, CaseIterable, Equatable, Identifiable, S
         case .dangerFullAccess, .custom: ClaudePermissionMode.freedom(ClaudePermissionMode.bypassPermissions)
         }
     }
+
+    var isElevated: Bool {
+        freedom >= ClaudePermissionMode.freedom(ClaudePermissionMode.bypassPermissions)
+    }
 }
 
 struct CodexPermissionConfig: Equatable, Sendable {

@@ -75,6 +75,122 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
         XCTAssertTrue(activity.detail?.contains("pwd") == true)
     }
 
+    func testCursorFailedToolCallProjectsFailedOutcome() throws {
+        let projector = StructuredHeadlessEventProjector(flavor: .cursor)
+        let failures: [(String, JSONValue)] = [
+            ("shell failure", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-shell-fail"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("exit 1")]),
+                        "result": .object([
+                            "failure": .object([
+                                "exitCode": .integer(1),
+                                "stderr": .string("boom")
+                            ])
+                        ])
+                    ])
+                ])
+            ])),
+            ("read error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-read-err"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "args": .object(["path": .string("missing.txt")]),
+                        "result": .object([
+                            "error": .object(["errorMessage": .string("ENOENT")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("edit rejected", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-edit-rej"),
+                "tool_call": .object([
+                    "editToolCall": .object([
+                        "args": .object(["path": .string("a.swift")]),
+                        "result": .object([
+                            "rejected": .object(["reason": .string("denied")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("read fileNotFound", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-not-found"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "args": .object(["path": .string("missing.txt")]),
+                        "result": .object([
+                            "fileNotFound": .object(["path": .string("missing.txt")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("top-level is_error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "is_error": .bool(true),
+                "call_id": .string("call-is-error"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("false")])
+                    ])
+                ])
+            ])),
+            ("failed subtype", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("failed"),
+                "call_id": .string("call-subtype-failed"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("false")])
+                    ])
+                ])
+            ]))
+        ]
+
+        var builder = TranscriptBuilder()
+        for (name, event) in failures {
+            let projection = projector.project(event, hasAssistantText: false)
+            guard case let .activityCompleted(activity) = projection.payloads.first else {
+                return XCTFail("Expected failed completion for \(name), got \(projection.payloads)")
+            }
+            XCTAssertEqual(activity.outcome, .failed, name)
+            builder.apply(.activityCompleted(activity))
+            XCTAssertEqual(builder.entries.last?.content, .activity(activity, state: .failed), name)
+        }
+
+        let succeeded = projector.project(
+            .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-shell-ok"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "args": .object(["command": .string("echo ok")]),
+                        "result": .object([
+                            "success": .object(["exitCode": .integer(0), "stdout": .string("ok")])
+                        ])
+                    ])
+                ])
+            ]),
+            hasAssistantText: false
+        )
+        guard case let .activityCompleted(okActivity) = succeeded.payloads.first else {
+            return XCTFail("Expected completed tool call")
+        }
+        XCTAssertNil(okActivity.outcome)
+        builder.apply(.activityCompleted(okActivity))
+        XCTAssertEqual(builder.entries.last?.content, .activity(okActivity, state: .completed))
+    }
+
     func testCursorProjectsThinkingEventsBlocksAndResultUsage() throws {
         let projector = StructuredHeadlessEventProjector(flavor: .cursor)
 

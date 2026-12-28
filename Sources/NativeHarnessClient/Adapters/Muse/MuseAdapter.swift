@@ -357,7 +357,10 @@ actor MuseAdapter:
         }
         if result["terminal"]?.boolValue == true {
             permissions.removeValue(forKey: permissionRequestID)
-            emit(.sessionStatusChanged(.running), for: session.localSessionID)
+            emit(
+                .sessionStatusChanged(hasPendingRequests(for: session.localSessionID) ? .waitingForApproval : .running),
+                for: session.localSessionID
+            )
         } else {
             emit(.sessionStatusChanged(.waitingForApproval), for: session.localSessionID)
         }
@@ -454,9 +457,21 @@ actor MuseAdapter:
         }
     }
 
-    private func settleUserInput(_ context: UserInputContext) {
+    private func settleUserInput(_ context: UserInputContext, expired: Bool = false, rawData: Data? = nil) {
         guard userInputs.removeValue(forKey: context.prompt.userInputID) != nil else { return }
-        emit(.sessionStatusChanged(.running), for: context.localSessionID)
+        if expired {
+            emit(.permissionExpired(context.prompt.userInputID), for: context.localSessionID, rawData: rawData)
+        }
+        emit(
+            .sessionStatusChanged(hasPendingRequests(for: context.localSessionID) ? .waitingForApproval : .running),
+            for: context.localSessionID,
+            rawData: rawData
+        )
+    }
+
+    private func hasPendingRequests(for localSessionID: UUID) -> Bool {
+        permissions.values.contains { $0.localSessionID == localSessionID }
+            || userInputs.values.contains { $0.localSessionID == localSessionID }
     }
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
@@ -818,16 +833,23 @@ actor MuseAdapter:
             }
 
         case "approval/resolved":
-            if let approvalID = params["approvalId"]?.stringValue {
+            if let approvalID = params["approvalId"]?.stringValue,
+               let context = permissions[approvalID],
+               context.localSessionID == localSessionID {
                 permissions.removeValue(forKey: approvalID)
+                emit(.permissionExpired(approvalID), for: localSessionID, rawData: frame.data)
             }
-            emit(.sessionStatusChanged(.running), for: localSessionID, rawData: frame.data)
+            emit(
+                .sessionStatusChanged(hasPendingRequests(for: localSessionID) ? .waitingForApproval : .running),
+                for: localSessionID,
+                rawData: frame.data
+            )
 
         case "userInput/settled":
             if let userInputID = params["userInputId"]?.stringValue,
                let context = userInputs[userInputID],
                context.localSessionID == localSessionID {
-                settleUserInput(context)
+                settleUserInput(context, expired: true, rawData: frame.data)
             }
 
         case "turn/completed":

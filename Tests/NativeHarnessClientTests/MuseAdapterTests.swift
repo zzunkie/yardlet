@@ -1129,6 +1129,70 @@ final class MuseAdapterTests: XCTestCase {
         await routed.close(handle)
     }
 
+    func testApprovalResolvedDismissesPendingPermissionBeforeTurnEnds() async throws {
+        let transport = FakeMuseTransport()
+        let adapter = MuseAdapter(
+            executableURL: URL(filePath: "/tmp/fake-muse"),
+            transport: transport
+        )
+        let handle = try await adapter.createSession(
+            CreateHarnessSessionRequest(
+                localSessionID: UUID(),
+                workspaceURL: URL(filePath: "/home/me/src/proj"),
+                initialPrompt: nil
+            )
+        )
+        let recorder = MusePayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) {
+                await recorder.append(event.payload)
+            }
+        }
+        defer { collector.cancel() }
+
+        try await adapter.send("Run build", to: handle)
+        await transport.emit(Self.turnStartedFrame())
+        await transport.emit(try decode(MuseProtocolTests.recordedApprovalRequest))
+        let approval = try await waitForPermission(Self.approvalID, in: recorder)
+
+        var builder = TranscriptBuilder()
+        builder.apply(.permissionRequested(approval))
+        XCTAssertEqual(builder.pendingPermissionEntries.count, 1)
+
+        await transport.emit(Self.notification("approval/resolved", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):9"),
+            "approvalId": .string(Self.approvalID)
+        ]))
+        try await waitUntil {
+            await recorder.payloads.contains(.permissionExpired(Self.approvalID))
+        }
+        let payloadsAfterApproval = await recorder.payloads
+        XCTAssertFalse(payloadsAfterApproval.contains(.turnCompleted))
+        builder.apply(.permissionExpired(Self.approvalID))
+        XCTAssertTrue(builder.pendingPermissionEntries.isEmpty)
+        XCTAssertEqual(builder.entries.first?.content, .permission(approval, state: .expired))
+
+        await transport.emit(try userInputFrame(rpcID: 31, userInputID: "prompt-settled-early"))
+        let prompt = try await waitForPermission("prompt-settled-early", in: recorder)
+        builder.apply(.permissionRequested(prompt))
+        XCTAssertEqual(builder.pendingPermissionEntries.count, 1)
+
+        await transport.emit(Self.notification("userInput/settled", [
+            "sessionId": .string(Self.sessionID),
+            "viewCursor": .string("v:\(Self.sessionID):10"),
+            "userInputId": .string("prompt-settled-early"),
+            "outcome": .string("timedOut")
+        ]))
+        try await waitUntil {
+            await recorder.payloads.contains(.permissionExpired("prompt-settled-early"))
+        }
+        builder.apply(.permissionExpired("prompt-settled-early"))
+        XCTAssertTrue(builder.pendingPermissionEntries.isEmpty)
+
+        await adapter.close(handle)
+    }
+
     private func userInputFrame(
         rpcID: Int64,
         userInputID: String,

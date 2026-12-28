@@ -389,11 +389,17 @@ enum ComposerSessionOptionsProjection {
                 choices: CodexRunLocation.menu(current: location, config: config).map {
                     .init(value: $0.rawValue, name: $0.displayName, description: $0.choiceDescription)
                 }),
-            confirmations: [CodexRunLocation.dangerFullAccess.rawValue: .init(
-                title: L10n.string("Turn on full access?"),
-                message: L10n.string("Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection."),
-                confirm: L10n.string("Confirm"))],
-            canChoose: true, apply: .codexRunLocation, isElevated: location == .dangerFullAccess,
+            confirmations: [
+                CodexRunLocation.dangerFullAccess.rawValue: .init(
+                    title: L10n.string("Turn on full access?"),
+                    message: L10n.string("Codex will be able to run commands, use the internet, and create and edit files anywhere on this computer without your permission. This comes with risks like loss or exposure of sensitive data and prompt injection."),
+                    confirm: L10n.string("Confirm")),
+                CodexRunLocation.custom.rawValue: .init(
+                    title: L10n.string("Use custom permissions?"),
+                    message: L10n.string("Codex will follow the permissions in config.toml, which may allow running commands, using the internet, or editing files without asking."),
+                    confirm: L10n.string("Confirm"))
+            ],
+            canChoose: true, apply: .codexRunLocation, isElevated: location.isElevated,
             accessibilityHint: L10n.string("Change permissions"))
     }
 
