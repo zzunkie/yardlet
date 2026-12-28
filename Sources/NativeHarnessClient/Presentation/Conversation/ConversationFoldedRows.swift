@@ -35,6 +35,7 @@ extension ConversationTurnRows {
     }
 
     private static func startsStretch(_ item: ConversationItem) -> Bool {
-        !item.isReadByQuestionCard && (item.isPersonMessage || ConversationTurnLayout.isAnswer(item))
+        !item.isReadByQuestionCard
+            && (item.isPersonMessage || item.taskMessage != nil || ConversationTurnLayout.isAnswer(item))
     }
 }

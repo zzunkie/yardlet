@@ -21,12 +21,60 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(turn.workKeptWhenFolded.map(\.id), ["u2"], "the person's message stays in view after the answer")
 
         let fromTask = TaskMessage(senderID: UUID().uuidString, senderName: "Coordinator", body: "Use Python instead")
-        let sentByTask = try XCTUnwrap(CodexConversationProjection.presentation(
+        let sentByTaskPresentation = CodexConversationProjection.presentation(
             codexThread(finished: true, followUp: fromTask.text(in: .yardlet)),
             workspaceURL: Self.workspace, historySelection: nil
+        )
+        let sentByTask = try XCTUnwrap(sentByTaskPresentation.turns.first)
+        let taskItem = try XCTUnwrap(sentByTask.work.first { $0.id == "u2" })
+        XCTAssertNotNil(taskItem.taskMessage)
+        XCTAssertFalse(taskItem.isPersonMessage)
+        XCTAssertFalse(sentByTask.place(of: taskItem).isRequest)
+        XCTAssertEqual(sentByTask.workKeptWhenFolded.map(\.id), ["u2"],
+                       "another task's message stays in view after the answer")
+        let taskStretches = sentByTask.workStretches
+        XCTAssertEqual(taskStretches.count, 2)
+        XCTAssertNil(taskStretches[0].message)
+        XCTAssertEqual(taskStretches[0].work.map(\.id), ["m1", "c1"])
+        XCTAssertTrue(taskStretches[0].kept.isEmpty)
+        XCTAssertTrue(taskStretches[0].hidesWork)
+        XCTAssertNotNil(taskStretches[0].foldTitle(harness: .codex))
+        XCTAssertEqual(taskStretches[1].message?.id, "u2")
+        XCTAssertEqual(taskStretches[1].work.map(\.id), ["m2"])
+        XCTAssertTrue(taskStretches[1].kept.isEmpty)
+        XCTAssertTrue(taskStretches[1].hidesWork)
+
+        let remoteTaskTurn = RemoteConversationProjection.turn(sentByTask, harness: .codex, workspaceURL: Self.workspace)
+        let remoteTaskItem = try XCTUnwrap(remoteTaskTurn.items.first { $0.id == "i:u2" })
+        XCTAssertNotEqual(remoteTaskItem.inWork, true)
+        XCTAssertEqual(remoteTaskItem.sender?.kind, "task")
+        let remoteRows = RemoteTurnFold.rows(remoteTaskTurn.items, folds: true)
+        XCTAssertTrue(remoteRows.contains(.item(remoteTaskItem)))
+        XCTAssertTrue(remoteRows.contains(.fold(after: remoteTaskItem.id)))
+
+        let findUnits = ConversationFindSource.conversation(sentByTaskPresentation).units
+        let taskFindUnit = try XCTUnwrap(findUnits.first { $0.id == "u2" })
+        XCTAssertNil(taskFindUnit.revealID)
+
+        var onlyKeptWork = decoder.thread(from: .object(["id": .string("thread-only-task")]))!
+        onlyKeptWork.turns = [decoder.turn(from: .object([
+            "id": .string("turn-only"), "status": .string("completed"),
+            "items": .array([
+                user("u1", "Port the script to Swift"),
+                .object(["id": .string("a0"), "type": .string("agentMessage"),
+                         "text": .string("Starting."), "phase": .string("final_answer")]),
+                user("u2", fromTask.text(in: .yardlet)),
+                .object(["id": .string("a1"), "type": .string("agentMessage"),
+                         "text": .string("Done."), "phase": .string("final_answer")])
+            ])
+        ]), fallbackID: "turn-only")!]
+        let withoutHiddenWork = try XCTUnwrap(CodexConversationProjection.presentation(
+            CodexTaskState(thread: onlyKeptWork), workspaceURL: Self.workspace, historySelection: nil
         ).turns.first)
-        XCTAssertNotNil(sentByTask.work.first { $0.id == "u2" }?.taskMessage)
-        XCTAssertEqual(sentByTask.workKeptWhenFolded.map(\.id), [], "the answer followed the task's message, so it folds")
+        XCTAssertEqual(withoutHiddenWork.work.map(\.id), ["a0", "u2"])
+        XCTAssertEqual(withoutHiddenWork.workKeptWhenFolded.map(\.id), ["a0", "u2"])
+        XCTAssertFalse(withoutHiddenWork.opensFoldedWork)
+        XCTAssertEqual(withoutHiddenWork.workStretches.map(\.hidesWork), [false, false, false])
 
         var opening = codexThread(finished: true)
         opening.thread?.turns[0].items.swapAt(1, 3)
@@ -65,6 +113,114 @@ final class ConversationFollowUpPlacementTests: XCTestCase {
         XCTAssertEqual(TranscriptConversationProjection.presentation(
             from: sequential, harness: .claudeCode, status: .ready, latestTurnIsComplete: true
         ).turns.count, 2)
+    }
+
+    func testATaskMessageStaysInViewWhileNoticesAndScheduledMessagesStillFold() throws {
+        var seconds = 0.0
+        func next(_ content: TranscriptEntryContent, origin: TranscriptRequestOrigin? = nil,
+                  joins: Bool? = nil) -> TranscriptEntry {
+            defer { seconds += 1 }
+            return TranscriptEntry(createdAt: start.addingTimeInterval(seconds), content: content,
+                                   joinsRunningTurn: joins, origin: origin)
+        }
+        func bash(_ id: String, _ command: String) -> TranscriptEntry {
+            next(.activity(HarnessActivity(id: id, kind: "Bash", title: "Bash", input: command, output: "ok\n"),
+                           state: .completed))
+        }
+
+        let fromTask = TaskMessage(senderID: UUID().uuidString, senderName: "Coordinator", body: "Check tests too")
+        let backgroundNotice = "<task-notification><status>completed</status><summary>Build finished</summary></task-notification>"
+        let request = next(.user(text: "Port the script to Swift"))
+        let firstReply = next(.assistant(text: "Reading the script first.", isStreaming: false))
+        let firstCall = bash("toolu_1", "cat script.sh")
+        let taskEntry = next(.user(text: fromTask.text(in: .yardlet)), joins: true)
+        let secondCall = bash("toolu_2", "swift test")
+        let noticeEntry = next(.user(text: backgroundNotice), joins: true)
+        let systemNoticeEntry = next(.user(text: YardletSystemNotice.usageLimitReset.text), joins: true)
+        let scheduledEntry = next(.user(text: "Check build"), origin: .scheduled, joins: true)
+        let thirdCall = bash("toolu_3", "ls")
+        let answer = next(.assistant(text: "Ported and tested.", isStreaming: false))
+
+        let claude = try XCTUnwrap(TranscriptConversationProjection.presentation(
+            from: [request, firstReply, firstCall, taskEntry, secondCall,
+                   noticeEntry, systemNoticeEntry, scheduledEntry, thirdCall, answer],
+            harness: .claudeCode, status: .ready, latestTurnIsComplete: true
+        ).turns.first)
+        XCTAssertTrue(claude.foldsWork)
+        let taskItem = try XCTUnwrap(claude.work.first { $0.id == taskEntry.id.uuidString })
+        XCTAssertNotNil(taskItem.taskMessage)
+        XCTAssertFalse(taskItem.isPersonMessage)
+        let noticeItem = try XCTUnwrap(claude.work.first { $0.id == noticeEntry.id.uuidString })
+        XCTAssertTrue(noticeItem.isNotice)
+        let systemNoticeItem = try XCTUnwrap(claude.work.first { $0.id == systemNoticeEntry.id.uuidString })
+        XCTAssertTrue(systemNoticeItem.isNotice)
+        let scheduledItem = try XCTUnwrap(claude.work.first { $0.id == scheduledEntry.id.uuidString })
+        if case .scheduledTaskMessage = scheduledItem.kind {} else { XCTFail("expected scheduledTaskMessage") }
+
+        XCTAssertEqual(claude.workKeptWhenFolded.map(\.id), [firstReply.id.uuidString, taskEntry.id.uuidString])
+        let stretches = claude.workStretches
+        XCTAssertEqual(stretches.map { $0.message?.id }, [nil, firstReply.id.uuidString, taskEntry.id.uuidString])
+        XCTAssertEqual(stretches[1].work.map(\.id), [firstCall.id.uuidString])
+        XCTAssertTrue(stretches[1].hidesWork)
+        XCTAssertEqual(stretches[2].work.map(\.id), [
+            secondCall.id.uuidString, noticeEntry.id.uuidString, systemNoticeEntry.id.uuidString,
+            scheduledEntry.id.uuidString, thirdCall.id.uuidString
+        ])
+        XCTAssertTrue(stretches[2].kept.isEmpty)
+        XCTAssertTrue(stretches[2].hidesWork)
+        XCTAssertNotNil(stretches[2].foldTitle(harness: .claudeCode))
+
+        let heartbeat = "<heartbeat><current_time_iso>t</current_time_iso><instructions>Check</instructions></heartbeat>"
+        let codexScheduled = try XCTUnwrap(CodexConversationProjection.presentation(
+            codexThread(finished: true, followUp: heartbeat),
+            workspaceURL: Self.workspace, historySelection: nil
+        ).turns.first)
+        if case .scheduledTaskMessage = codexScheduled.work.first(where: { $0.id == "u2" })?.kind {} else {
+            XCTFail("expected Codex scheduledTaskMessage")
+        }
+        XCTAssertEqual(codexScheduled.workKeptWhenFolded.map(\.id), [],
+                       "scheduled task messages still fold after an answer")
+
+        let codexNotice = try XCTUnwrap(CodexConversationProjection.presentation(
+            codexThread(finished: true, followUp: YardletSystemNotice.usageLimitReset.text),
+            workspaceURL: Self.workspace, historySelection: nil
+        ).turns.first)
+        XCTAssertEqual(codexNotice.work.first { $0.id == "u2" }?.isNotice, true)
+        XCTAssertEqual(codexNotice.workKeptWhenFolded.map(\.id), [],
+                       "system notices still fold after an answer")
+
+        func makeItem(_ id: String, _ kind: ConversationItemKind,
+                      taskMessage: TaskMessage? = nil) -> ConversationItem {
+            var item = ConversationItem(id: id, kind: kind, phase: .completed,
+                                        source: .transcript(TranscriptEntry(content: .plan(id))))
+            item.taskMessage = taskMessage
+            return item
+        }
+        var manyWork: [ConversationItem] = []
+        for index in 0..<15 {
+            let msg = TaskMessage(senderID: "sender-\(index)", senderName: "Worker \(index)", body: "Update \(index)")
+            manyWork.append(makeItem("task-\(index)", .userMessage(text: msg.body, images: []), taskMessage: msg))
+            manyWork.append(makeItem("cmd-\(index)", .command(ConversationCommand(
+                command: "ls", workingDirectory: nil, status: "completed", output: nil,
+                exitCode: nil, durationMilliseconds: nil
+            ))))
+        }
+        let largeTurn = ConversationTurn(
+            id: "large-task-turn", status: .completed, timing: ConversationTurnTiming(),
+            prompt: [makeItem("p0", .userMessage(text: "Start", images: []))],
+            work: manyWork,
+            answers: [makeItem("end", .answer(text: "Done", isStreaming: false))]
+        )
+        let split = try XCTUnwrap(ConversationTurnRows.splitFolded(largeTurn))
+        let folded = try XCTUnwrap(split.folded)
+        XCTAssertGreaterThan(split.parts.count, 3)
+        XCTAssertEqual(split.parts.flatMap(\.work), largeTurn.work)
+        let splitStretches = zip(split.parts, folded).flatMap { part, foldedPart in
+            part.workStretches(in: foldedPart).filter { $0.message != nil || !$0.work.isEmpty }
+        }
+        let wholeStretches = largeTurn.workStretches.filter { $0.message != nil || !$0.work.isEmpty }
+        XCTAssertEqual(splitStretches.map { $0.message?.id }, wholeStretches.map { $0.message?.id })
+        XCTAssertEqual(splitStretches.map { $0.hidden.map(\.id) }, wholeStretches.map { $0.hidden.map(\.id) })
     }
 
     func testLastTurnStartsAtTheTurnsRequest() throws {
