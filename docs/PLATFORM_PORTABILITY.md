@@ -321,7 +321,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   place of "Load more history", for the update button that comes up in the sidebar, for Clear and Restore default of a
   shortcut after "Try another key", for the passwords of the browser panel's list after their order changed, and for the
   window with a backup's recovery key, which is shown only once. A double click on Show more or on a folded family in the
-  sidebar doesn't open the task that takes its place (`PressOnce.repeatsUnfolding`).
+  sidebar doesn't open the task that takes its place (`PressOnce.repeatsUnfolding`). Where a whole page takes a list's
+  place, as a harness's page in Settings, the accounts opened from it and the pages of the two dialogs that add a
+  connector do, nothing on it takes the pointer for as long, while the keyboard works at once (`WinUI/StillPlace.swift`);
+  in the dialogs that holds for their own buttons too, which move when the dialog changes its height.
   Below the conversation is the task's composer as the Mac's
   (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
@@ -1328,7 +1331,8 @@ update. Velopack checks a download against the SHA-256 the feed lists; nothing
 else vouches for it until the files are signed, where the Mac's updates also carry an EdDSA signature that Sparkle
 checks. Settings › General shows the installed version with Check for Updates, which looks at once and downloads
 what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
-that it does not update itself.
+that it does not update itself. What a check answered stays for a minute after it was seen, and goes when the page is
+shown again or an automatic check ends after that.
 
 Signing takes a certificate and nothing more. `-SignParameters`, or `YARDLET_WINDOWS_SIGN_PARAMETERS`, hands the
 signtool `vpk` carries the arguments for a certificate in the Windows user's store, as a smart card's or a cloud

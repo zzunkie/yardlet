@@ -2851,6 +2851,7 @@
 "The sign-in is no longer valid: %@" = "The sign-in is no longer valid: %@";
 "The sign-in server is not answering right now: %@" = "The sign-in server is not answering right now: %@";
 "The sign-in could not be renewed just now: %@" = "The sign-in could not be renewed just now: %@";
+"Yardlet could not read the saved sign-in or access token: %@" = "Yardlet could not read the saved sign-in or access token: %@";
 "Google did not issue a lasting sign-in. Connect again." = "Google did not issue a lasting sign-in. Connect again.";
 "Google signed in %@, not %@. Reconnect and choose %@." = "Google signed in %@, not %@. Reconnect and choose %@.";
 "To: %@" = "To: %@";

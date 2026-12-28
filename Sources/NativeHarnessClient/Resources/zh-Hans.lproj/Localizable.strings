@@ -2758,6 +2758,7 @@
 "The sign-in is no longer valid: %@" = "登录已失效：%@";
 "The sign-in server is not answering right now: %@" = "登录服务器当前无响应：%@";
 "The sign-in could not be renewed just now: %@" = "暂时无法续期登录：%@";
+"Yardlet could not read the saved sign-in or access token: %@" = "无法读取已保存的登录信息或访问令牌：%@";
 "Google did not issue a lasting sign-in. Connect again." = "Google 未签发长期有效的登录凭据，请重新连接。";
 "Google signed in %@, not %@. Reconnect and choose %@." = "Google 登录的是 %@，而不是 %@。请重新连接并选择 %@。";
 "To: %@" = "收件人：%@";

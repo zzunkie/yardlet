@@ -826,6 +826,42 @@ final class ConnectorTests: XCTestCase {
         XCTAssertFalse(guarded.requests.contains { $0.url?.path() == "/register" }, "A token connector never starts a sign-in")
     }
 
+    private final class HeldCredentials: ConnectorCredentialStoring, @unchecked Sendable {
+        private let lock = NSLock()
+        private var isHeld = true
+
+        func release() { lock.withLock { isHeld = false } }
+
+        func load(_ id: UUID) throws -> ConnectorCredential? {
+            if lock.withLock({ isHeld }) { throw CocoaError(.fileReadNoPermission) }
+            return .token("pasted")
+        }
+
+        func save(_ credential: ConnectorCredential, for id: UUID) throws {}
+        func delete(_ id: UUID) throws {}
+    }
+
+    func testATokenThatCouldNotBeReadIsReadAgainAtTheNextCall() async throws {
+        let server = FakeConnectorServer(), credentials = HeldCredentials()
+        server.validTokens.insert("pasted")
+        let tool = ToolJSON.object(["name": .string("whoami"), "inputSchema": .object(["type": .string("object")])])
+        let record = ConnectorRecord(name: "Example", slug: "example", serverURL: FakeConnectorServer.mcpURL,
+                                     authorization: .token, status: .connected, tools: [tool], toolsUpdatedAt: Date())
+        let center = ConnectorCenter(environment: ConnectorCenter.Environment(
+            repository: InMemoryConnectorRepository(records: [record]), credentials: credentials, http: server,
+            userAgent: nil, sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9"))
+        let refused = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
+        XCTAssertEqual(refused?.failure?.retry, .later)
+        XCTAssertEqual(center.record(record.id)?.status, .connected)
+        XCTAssertNotNil(center.failures[record.id])
+        XCTAssertTrue(server.requests.isEmpty)
+
+        credentials.release()
+        let answered = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
+        XCTAssertEqual(answered?.isError, false, answered?.text ?? "")
+        XCTAssertNil(center.failures[record.id])
+    }
+
     func testASecretGoesOnlyWhereItIsBound() async throws {
         let server = FakeConnectorServer(publishesResourceMetadata: false)
         server.validTokens.insert("pasted")

@@ -32,6 +32,7 @@ final class HarnessSettings {
     private let head = StackPanel()
     private let controls = StackPanel()
     private let line = Border()
+    private lazy var still = StillPlace([view, head])
     private lazy var detail = HarnessPage { [weak self] in self?.perform($0) }
     private let search = TextBox()
     private let filters = Border()
@@ -290,6 +291,7 @@ final class HarnessSettings {
     }
 
     private func open(_ harness: HarnessKind?) {
+        still.appear()
         opened = harness
         detail.close()
         log.write("settings harness: \(harness?.rawValue ?? "list")")

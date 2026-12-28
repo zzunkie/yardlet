@@ -15,6 +15,43 @@ enum UpdateCheckPreference {
     }
 }
 
+struct UpdateCheckAnswer {
+    static let stay: Duration = .seconds(60)
+
+    private(set) var isChecking = false
+    private var words: String?
+    private var seen: ContinuousClock.Instant?
+
+    mutating func begin() {
+        isChecking = true
+        forget()
+    }
+
+    mutating func end(_ outcome: AppUpdateOutcome) {
+        isChecking = false
+        seen = nil
+        words = switch outcome {
+        case .none: L10n.string("Up to date")
+        case .downloaded: nil
+        case let .failed(reason): L10n.format("Couldn't check for updates: %@", AppUpdateOutcome.words(for: reason))
+        }
+    }
+
+    mutating func forget() {
+        words = nil
+        seen = nil
+    }
+
+    mutating func shown(isSeen: Bool, at time: ContinuousClock.Instant = .now) -> String? {
+        if let seen, time - seen >= Self.stay {
+            forget()
+        } else if isSeen, words != nil, seen == nil {
+            seen = time
+        }
+        return words
+    }
+}
+
 @MainActor
 @Observable
 final class WindowsUpdater {
@@ -30,6 +67,7 @@ final class WindowsUpdater {
     @ObservationIgnored var restart = AppUpdateRestart.none
     private(set) var downloaded: String?
     private(set) var isWaiting = false
+    private(set) var automaticChecks = 0
 
     var line: MenuBarMenu.UpdateLine? {
         isWaiting ? .waiting : downloaded.map { .ready(build: $0) }
@@ -74,6 +112,7 @@ final class WindowsUpdater {
                 guard let outcome = await self?.checkOnce() else { return }
                 guard let self else { return }
                 self.log("update: \(outcome.note)")
+                self.automaticChecks += 1
                 if case let .downloaded(version) = outcome {
                     self.downloaded = version
                     return

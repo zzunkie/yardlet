@@ -88,9 +88,32 @@ final class RemoteConnectorSetupClientTests: XCTestCase {
         allowed = false
         try await waitUntil { !client.isRunning }
         XCTAssertEqual(client.state?.status, .cancelled)
-        XCTAssertGreaterThan(cancellations, 0)
+        try await waitUntil { cancellations > 0 }
         XCTAssertEqual(callbackAnswers, 0)
         XCTAssertNotNil(client.error)
+    }
+
+    func testCancellingEndsAtOnceWhileTheHostDoesNotAnswer() async throws {
+        var actions: [RemoteConnectorSetupRequest.Action] = []
+        var late: CheckedContinuation<RemoteResponse, Never>?
+        let step = RemoteConnectorSetupStep(id: UUID().uuidString, kind: .open, url: "https://example.test/signin")
+        let agent = FakeUserAgent()
+        let client = RemoteConnectorSetupClient(host: "Studio", userAgent: agent, request: { request in
+            actions.append(request.action)
+            if request.action == .start { return await withCheckedContinuation { late = $0 } }
+            return self.response(.init(operationID: request.operationID, status: .cancelled))
+        })
+        client.start(draft: .init(presetID: "linear"))
+        try await waitUntil { late != nil }
+        client.cancel()
+        XCTAssertFalse(client.isRunning)
+        let id = try XCTUnwrap(client.state?.operationID)
+        try await waitUntil { actions == [.start, .cancel] }
+        late?.resume(returning: response(.init(operationID: id, step: step)))
+        try await waitUntil { actions == [.start, .cancel, .cancel] }
+        XCTAssertTrue(agent.opened.isEmpty)
+        XCTAssertNil(client.error)
+        XCTAssertEqual(client.state?.status, .cancelled)
     }
 
     func testAHostCannotOpenAFileOrAnApplicationAsASignInPage() async throws {

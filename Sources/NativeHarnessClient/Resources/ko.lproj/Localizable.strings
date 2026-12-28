@@ -2758,6 +2758,7 @@
 "The sign-in is no longer valid: %@" = "로그인이 더 이상 유효하지 않습니다: %@";
 "The sign-in server is not answering right now: %@" = "로그인 서버가 지금 응답하지 않습니다: %@";
 "The sign-in could not be renewed just now: %@" = "지금은 로그인을 갱신하지 못했습니다: %@";
+"Yardlet could not read the saved sign-in or access token: %@" = "저장된 로그인이나 액세스 토큰을 읽지 못했습니다: %@";
 "Google did not issue a lasting sign-in. Connect again." = "Google이 유지되는 로그인을 주지 않았습니다. 다시 연결하세요.";
 "Google signed in %@, not %@. Reconnect and choose %@." = "Google이 %2$@ 대신 %1$@(으)로 로그인했습니다. 다시 연결하고 %3$@을(를) 고르세요.";
 "To: %@" = "받는 사람: %@";

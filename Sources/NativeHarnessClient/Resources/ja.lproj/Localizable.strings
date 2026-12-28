@@ -2758,6 +2758,7 @@
 "The sign-in is no longer valid: %@" = "サインインが無効になりました: %@";
 "The sign-in server is not answering right now: %@" = "サインインサーバーが現在応答していません: %@";
 "The sign-in could not be renewed just now: %@" = "現在サインインを更新できませんでした: %@";
+"Yardlet could not read the saved sign-in or access token: %@" = "保存されたサインインまたはアクセストークンを読み取れませんでした: %@";
 "Google did not issue a lasting sign-in. Connect again." = "Google から継続的なサインインが発行されませんでした。もう一度接続してください。";
 "Google signed in %@, not %@. Reconnect and choose %@." = "Google には %2$@ ではなく %1$@ でサインインされました。再接続して %3$@ を選択してください。";
 "To: %@" = "宛先: %@";

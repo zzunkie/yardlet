@@ -598,8 +598,9 @@ are not copied to the client or exposed in the shared connector list. GitHub's d
 in the remote sheet without replacing the host clipboard.
 
 Closing the sheet, losing the connection or Change settings permission, or reaching the five-minute
-deadline cancels pending setup. Programs, local app connections, macOS data permissions, mail passwords
-and App Store Connect key files are still set up on the host. Editing a connector's destination also
+deadline cancels pending setup. The sheet is free at once, also while the host doesn't answer; the host is told
+to cancel, and an answer that comes later is dropped. Programs, local app connections, macOS data permissions,
+mail passwords and App Store Connect key files are still set up on the host. Editing a connector's destination also
 remains on the host. The wire contract is in [Remote protocol §15.37](REMOTE_PROTOCOL.md#1537-host-accounts-harness-runtimes-and-connectors).
 
 ### Antigravity
@@ -799,8 +800,10 @@ What the person does (per service):
 - On Windows the same JSON value is a file named by the connector UUID in `%LOCALAPPDATA%\Yardlet\connector-credentials`,
   sealed with DPAPI for the Windows user (`CryptProtectData` with `<bundle ID>.connectors` as its entropy,
   `WindowsConnectorCredentialStore`), because a Credential Manager item holds at most 2,560 bytes and a credential can be
-  longer. A file that does not unseal is an error, not a missing credential. Unlike a Keychain item, which only Yardlet
-  reads without asking, any program running as the same Windows user can unseal these files. Program connectors work in
+  longer. A file that does not unseal is an error, not a missing credential. On both systems a credential that could
+  not be read is read again at the next call or Connect, and the connector's row says so meanwhile. Unlike a Keychain
+  item, which only Yardlet reads without asking, any program running as the same Windows user can unseal these files.
+  Program connectors work in
   `%LOCALAPPDATA%\Yardlet\ConnectorPrograms\<connector ID>`.
 - `connectors.json` holds every tool list and can run to a megabyte, so it is read and written off the main thread: read
   once at launch, then written after each change, in order, with changes made close together written once. The main

@@ -35,6 +35,7 @@ final class SettingsPageFrame {
     private var shown: SettingsPage?
     private var scrollsFoot = false
     private var held: HeldPage?
+    private lazy var still = StillPlace([side])
 
     init(notes: [UIElement] = []) {
         SidebarStyle.columns(view, [SidebarStyle.pixels(SettingsStyle.listWidth), SidebarStyle.star])
@@ -129,6 +130,8 @@ final class SettingsPageFrame {
     }
 
     var isEmpty: Bool { body.child == nil }
+
+    func standStill() { still.appear() }
 
     func show(_ section: SettingsSection, page: SettingsPage, keepsPlace: Bool = false) {
         let place = keepsPlace ? scroller.verticalOffset : 0

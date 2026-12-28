@@ -57,6 +57,48 @@ final class WindowsUpdateWaitTests: XCTestCase {
         XCTAssertEqual(source.applied, [.whileWatched])
     }
 
+    func testTheAnswerOfACheckStaysForAMinuteAfterItWasSeen() {
+        let start = ContinuousClock.now, upToDate = L10n.string("Up to date")
+        var answer = UpdateCheckAnswer()
+        XCTAssertNil(answer.shown(isSeen: true, at: start))
+        answer.begin()
+        XCTAssertTrue(answer.isChecking)
+        answer.end(.none)
+        XCTAssertFalse(answer.isChecking)
+        XCTAssertEqual(answer.shown(isSeen: true, at: start), upToDate)
+        XCTAssertEqual(answer.shown(isSeen: true, at: start + .seconds(59)), upToDate, "Looking again doesn't lengthen it")
+        XCTAssertNil(answer.shown(isSeen: true, at: start + .seconds(60)))
+        XCTAssertNil(answer.shown(isSeen: true, at: start + .seconds(61)))
+    }
+
+    func testAnAnswerThatCameWhileNobodyLookedWaitsForThePerson() {
+        let start = ContinuousClock.now
+        let failed = L10n.format("Couldn't check for updates: %@", AppUpdateOutcome.words(for: "made-up reason"))
+        var answer = UpdateCheckAnswer()
+        answer.begin()
+        answer.end(.failed("made-up reason"))
+        XCTAssertEqual(answer.shown(isSeen: false, at: start), failed, "The line is drawn as soon as the check ends")
+        XCTAssertEqual(answer.shown(isSeen: false, at: start + .seconds(600)), failed, "An automatic check ended meanwhile")
+        XCTAssertEqual(answer.shown(isSeen: true, at: start + .seconds(3_600)), failed, "The person comes back")
+        XCTAssertEqual(answer.shown(isSeen: true, at: start + .seconds(3_630)), failed)
+        XCTAssertNil(answer.shown(isSeen: true, at: start + .seconds(3_660)))
+    }
+
+    func testANewCheckOrADownloadLeavesNoOldAnswer() {
+        let start = ContinuousClock.now
+        var answer = UpdateCheckAnswer()
+        answer.begin()
+        answer.end(.none)
+        XCTAssertNotNil(answer.shown(isSeen: true, at: start))
+        answer.begin()
+        XCTAssertNil(answer.shown(isSeen: true, at: start))
+        answer.end(.none)
+        XCTAssertNotNil(answer.shown(isSeen: true, at: start + .seconds(90)), "Its minute is its own")
+        answer.begin()
+        answer.end(.downloaded("1.1.0"))
+        XCTAssertNil(answer.shown(isSeen: true, at: start + .seconds(91)))
+    }
+
     func testOnlyAGitHubRepositoryIsReadThroughGitHub() {
         for feed in ["https://github.com/owner/app", "https://github.com/owner/app/"] {
             XCTAssertTrue(VelopackManager.isGitHubRepository(feed), feed)

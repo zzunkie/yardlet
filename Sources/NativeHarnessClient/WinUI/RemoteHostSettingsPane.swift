@@ -27,7 +27,10 @@ final class RemoteHostSettingsPane {
     private lazy var connectors = ConnectorSettings(host: model, windowHandle: windowHandle)
     private lazy var harnesses: HarnessSettings = {
         let page = HarnessSettings(host: model, log: log)
-        page.onShowAccounts = { [weak self] in self?.openAccounts(of: $0) }
+        page.onShowAccounts = { [weak self] in
+            self?.frame.standStill()
+            self?.openAccounts(of: $0)
+        }
         return page
     }()
 

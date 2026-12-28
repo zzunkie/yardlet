@@ -24,6 +24,7 @@ final class ConnectorAddDialog {
     private let windowHandle: @MainActor () -> UInt64
     private let start: Start?
     private let stage = Border()
+    private lazy var still = StillPlace([stage], in: dialog)
     private let directory = StackPanel()
     private var page: (any ConnectorServicePage)?
     private var generation = 0
@@ -160,6 +161,7 @@ final class ConnectorAddDialog {
 
     private func showDirectory() {
         leavePage()
+        still.appear()
         draw()
         stage.child = directory
     }
@@ -205,6 +207,7 @@ final class ConnectorAddDialog {
 
     private func show(_ page: any ConnectorServicePage, title words: String, subtitle: FrameworkElement, icon: Border) {
         leavePage()
+        still.appear()
         ConnectorLateWords.shared.clear()
         self.page = page
         let title = SettingsGroup.groupTitle(words, isFirst: true)
