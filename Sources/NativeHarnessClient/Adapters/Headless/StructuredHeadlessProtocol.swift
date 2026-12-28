@@ -203,11 +203,15 @@ struct StructuredHeadlessEventProjector: Sendable {
         }
         guard let object = result.objectValue else { return false }
         if hasFailureIndicators(in: object) { return true }
-        if let success = object["success"] {
-            if let successObject = success.objectValue {
-                return hasFailureIndicators(in: successObject)
-            }
-            return false
+        switch object["success"] {
+        case let .object(successObject)?:
+            return hasFailureIndicators(in: successObject)
+        case .bool(false)?:
+            return true
+        case .bool(true)?:
+            return hasFailureValue(object["error"])
+        default:
+            break
         }
         return object.contains { key, entry in
             Self.failureResultKeys.contains(key) && hasFailureValue(entry)
@@ -223,7 +227,7 @@ struct StructuredHeadlessEventProjector: Sendable {
         if let exitCode = (object["exitCode"] ?? object["exit_code"])?.integerValue, exitCode != 0 {
             return true
         }
-        return false
+        return hasFailureValue(object["error"])
     }
 
     private func hasFailureValue(_ value: JSONValue?) -> Bool {

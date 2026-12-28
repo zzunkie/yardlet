@@ -189,6 +189,80 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
                         ])
                     ])
                 ])
+            ])),
+            ("boolean success false", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-false"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "result": .object(["success": .bool(false)])
+                    ])
+                ])
+            ])),
+            ("boolean success false with error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-false-err"),
+                "tool_call": .object([
+                    "editToolCall": .object([
+                        "result": .object([
+                            "success": .bool(false),
+                            "error": .string("Permission denied")
+                        ])
+                    ])
+                ])
+            ])),
+            ("null success with error object", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-null-err"),
+                "tool_call": .object([
+                    "readToolCall": .object([
+                        "result": .object([
+                            "success": .null,
+                            "error": .object(["errorMessage": .string("ENOENT")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("null success with failure object", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-null-failure"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "result": .object([
+                            "success": .null,
+                            "failure": .object(["exitCode": .integer(1)])
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success error string", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-nested-err"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .object(["error": .string("something")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("boolean success true with sibling error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-true-err"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .bool(true),
+                            "error": .string("something")
+                        ])
+                    ])
+                ])
             ]))
         ]
 
@@ -260,6 +334,53 @@ final class StructuredHeadlessProtocolTests: XCTestCase {
                                 "exitCode": .integer(0),
                                 "stdout": .string("error: failed match")
                             ]),
+                            "timeout": .integer(30_000)
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success empty error string", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-empty-err"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .object(["error": .string("")])
+                        ])
+                    ])
+                ])
+            ])),
+            ("nested success false error", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-false-error-flag"),
+                "tool_call": .object([
+                    "mcpToolCall": .object([
+                        "result": .object([
+                            "success": .object(["error": .bool(false)])
+                        ])
+                    ])
+                ])
+            ])),
+            ("empty success object", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-empty-obj"),
+                "tool_call": .object([
+                    "editToolCall": .object([
+                        "result": .object(["success": .object([:])])
+                    ])
+                ])
+            ])),
+            ("boolean success true with sibling timeout metadata", .object([
+                "type": .string("tool_call"),
+                "subtype": .string("completed"),
+                "call_id": .string("call-success-true-timeout"),
+                "tool_call": .object([
+                    "shellToolCall": .object([
+                        "result": .object([
+                            "success": .bool(true),
                             "timeout": .integer(30_000)
                         ])
                     ])
