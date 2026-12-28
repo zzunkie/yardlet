@@ -24,6 +24,7 @@ final class PersonalAgentsWindowState {
         self.providers = providers
         self.defaults = defaults
         isExpanded = Self.isInitiallyExpanded(defaults: defaults)
+        center.onReconnect = { [weak self] in self?.reconnect() }
     }
 
     static func isInitiallyExpanded(defaults: UserDefaults = .yardlet) -> Bool {
@@ -71,7 +72,10 @@ final class PersonalAgentsWindowState {
     }
 
     func show(_ identity: PersonalAgentIdentity) async {
-        guard center.selectedID != identity else { return }
+        if center.selectedID == identity {
+            center.refreshOnReveal()
+            return
+        }
         await center.reveal(identity)
     }
 

@@ -22,6 +22,8 @@ final class PersonalAgentConversation {
     let replies = PersonalAgentReplies()
     @ObservationIgnored var hasCompleteTail = false
     @ObservationIgnored var loadID: UUID?
+    @ObservationIgnored var lastReadAt: Date?
+    @ObservationIgnored var lastReadAttemptAt: Date?
     var failure: PersonalAgentFailure?
     var olderFailure: PersonalAgentFailure?
 
@@ -135,6 +137,10 @@ final class PersonalAgentCenter {
     @ObservationIgnored private var uploadQueues: [ObjectIdentifier: Task<Void, Never>] = [:]
     @ObservationIgnored let responses: any DotsResponseJournal
     @ObservationIgnored var now: @MainActor () -> Date = { Date() }
+    @ObservationIgnored var revealRefreshCooldown: TimeInterval = 5
+    @ObservationIgnored var onReconnect: (@MainActor () -> Void)?
+    @ObservationIgnored private var revealRefresh: Task<Void, Never>?
+    @ObservationIgnored private var lastConnectAttemptAt: Date?
     private var conversations: [PersonalAgentIdentity: PersonalAgentConversation] = [:]
     private var detailsByAgent: [PersonalAgentIdentity: PersonalAgentDetails] = [:]
     private(set) var activityReading: PersonalAgentActivityReading?
@@ -202,14 +208,56 @@ final class PersonalAgentCenter {
         guard isVisible != was else { return }
         if !isVisible { conversation?.forgetSecureInput() } else { lapseInputRequests() }
         reportShown()
-        if isVisible { observeSelected() } else { stopObserving() }
+        if isVisible {
+            observeSelected()
+            refreshOnReveal()
+        } else {
+            stopObserving()
+        }
     }
 
     private func reportShown() {
         watch?.setShown(isVisible ? selectedID : nil, by: ObjectIdentifier(self))
     }
 
-    func windowCameForward() { watch?.windowCameForward(of: ObjectIdentifier(self)) }
+    func windowCameForward() {
+        watch?.windowCameForward(of: ObjectIdentifier(self))
+        guard isVisible else { return }
+        lapseInputRequests()
+        refreshOnReveal()
+    }
+
+    func refreshOnReveal() {
+        guard isVisible, hasLoaded, !isLoading, activityReading == nil, let agent = selected else { return }
+        let currentTime = now()
+        if let providerFailure = providerFailures[agent.provider] ?? failure {
+            guard Self.isRetryableOnReveal(providerFailure), let onReconnect else { return }
+            if let last = lastConnectAttemptAt, currentTime.timeIntervalSince(last) < revealRefreshCooldown { return }
+            lastConnectAttemptAt = currentTime
+            onReconnect()
+            return
+        }
+        guard client != nil, let state = conversations[agent.id], !state.isLoading else { return }
+        if let stateFailure = state.failure, !Self.isRetryableOnReveal(stateFailure) { return }
+        let recent = [state.lastReadAt, state.lastReadAttemptAt].compactMap { $0 }.max()
+        if let recent, currentTime.timeIntervalSince(recent) < revealRefreshCooldown { return }
+        state.lastReadAttemptAt = currentTime
+        let current = generation
+        revealRefresh?.cancel()
+        revealRefresh = Task { [weak self] in
+            guard let self else { return }
+            await self.refreshConversation(rereads: true)
+            guard !Task.isCancelled, self.generation == current, self.selectedID == agent.id else { return }
+            if self.conversation?.replies.focus != nil { await self.refreshFocusedReplies() }
+        }
+    }
+
+    private static func isRetryableOnReveal(_ failure: PersonalAgentFailure) -> Bool {
+        switch failure {
+        case .network, .unavailable, .gatewayUnavailable: true
+        default: false
+        }
+    }
 
     func reveal(_ id: PersonalAgentIdentity) async {
         if agents.contains(where: { $0.id == id }) {
@@ -323,6 +371,7 @@ final class PersonalAgentCenter {
             if ids.allSatisfy({ failures[$0] != nil }) { failure = ids.first.flatMap { failures[$0] } }
             hasLoaded = true
             isLoading = false
+            lastConnectAttemptAt = now()
             if let preferredID, shown.contains(where: { $0.id == preferredID }) {
                 closeActivity()
                 selectedID = preferredID
@@ -340,6 +389,7 @@ final class PersonalAgentCenter {
             let failures = ids.count > 1 ? await reader.providerFailures() : [:]
             guard current == generation, !Task.isCancelled else { return }
             isLoading = false
+            lastConnectAttemptAt = now()
             guard ids.count > 1 else { return acceptAll(error) }
             if providerFailures != failures { providerFailures = failures }
             endLogins(failures, of: ids)
@@ -398,6 +448,8 @@ final class PersonalAgentCenter {
             closeActivity()
             cancelOutputs()
             events?.cancel()
+            revealRefresh?.cancel()
+            revealRefresh = nil
         }
         dropKept(provider)
         keptAccounts[provider] = nil
@@ -421,6 +473,8 @@ final class PersonalAgentCenter {
         closeActivity()
         cancelOutputs()
         events?.cancel()
+        revealRefresh?.cancel()
+        revealRefresh = nil
         selectedID = id
         reportShown()
         stopObserving()
@@ -512,6 +566,9 @@ final class PersonalAgentCenter {
             outputs?.noteConversation(before: state.before, loaded: true)
             if !older {
                 state.hasCompleteTail = true
+                let readAt = now()
+                state.lastReadAt = readAt
+                state.lastReadAttemptAt = readAt
                 readings?.noteRoom(state.messages, lifecycle: state.roomLifecycle, of: agent, source: readingSource(agent.provider))
             }
             succeeded = true
@@ -520,7 +577,7 @@ final class PersonalAgentCenter {
         } catch {
             guard current == generation, !Task.isCancelled else { return false }
             let failure = error as? PersonalAgentFailure ?? .network
-            if older { state.olderFailure = failure } else { state.failure = failure }
+            if older { state.olderFailure = failure } else { state.failure = failure; state.lastReadAttemptAt = now() }
             if !older, state.hasCompleteTail { state.hasCompleteTail = false; reconcileReplies(state) }
             if failure == .accountChanged || failure == .signInRequired { accept(failure, provider: agent.provider) }
         }
@@ -1068,6 +1125,8 @@ final class PersonalAgentCenter {
         cancelOutputs()
         events?.cancel()
         events = nil
+        revealRefresh?.cancel()
+        revealRefresh = nil
         stopObserving()
         avatarTask?.cancel()
         avatarTask = nil
@@ -1117,6 +1176,7 @@ final class PersonalAgentCenter {
         unavailableSprites = []
         thumbnailStore = nil
         keptAccounts = [:]
+        lastConnectAttemptAt = nil
         hasLoaded = false
         failure = nil
         providerFailures = [:]

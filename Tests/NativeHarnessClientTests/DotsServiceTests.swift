@@ -461,6 +461,29 @@ final class DotsServiceTests: XCTestCase {
         await service.stop()
     }
 
+    func testMessagingWebSocketUsesLongLivedStreamSession() async throws {
+        let fixture = DotsHTTPRecorder()
+        DotsHTTPProtocol.current = fixture
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DotsHTTPProtocol.self]
+        let sockets = DotsSocketFactory()
+        let captured = DotsCapturedSession()
+        let service = DotsService(executable: URL(filePath: "/usr/bin/false"), environmentManager: nil, connection: nil,
+                                  transport: DotsTestBroker(), configuration: configuration,
+                                  socket: { _, session in
+                                      captured.set(session)
+                                      return sockets.make()
+                                  })
+        let updates = DotsCollected(await service.updates(for: agent))
+        try await waitUntil { updates.values.contains { if case .connected = $0 { true } else { false } } }
+        let used = try XCTUnwrap(captured.value)
+        let expected = await service.streamSession
+        XCTAssertTrue(used === expected)
+        XCTAssertEqual(used.configuration.timeoutIntervalForResource, 7 * 24 * 60 * 60)
+        XCTAssertEqual(used.configuration.timeoutIntervalForRequest, 60)
+        await service.stop()
+    }
+
     func testRoomLiveRegistersAgainOnlyWhereTheProvidersClientDoes() async throws {
         let hub = DotsLiveHub(replies: [(503, "application/json"), (200, "text/event-stream"), (200, "text/event-stream"),
                                         (429, "application/json")])
@@ -1222,4 +1245,11 @@ private actor DotsTestBroker: CodexTransport {
         }
         return .init(id: request.id, method: nil, params: nil, result: result, error: nil, emittedAtMs: nil)
     }
+}
+
+private final class DotsCapturedSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: URLSession?
+    var value: URLSession? { lock.withLock { session } }
+    func set(_ value: URLSession) { lock.withLock { session = value } }
 }

@@ -529,6 +529,54 @@ final class HermesPersonalAgentTests: XCTestCase {
         XCTAssertEqual(center.agents.map(\.connection), [.online, .offline])
         await center.disconnect()
     }
+
+    @MainActor
+    func testReturningToHermesRoomRereadsHistoryWhenIdleWithoutInterruptingActiveTurn() async throws {
+        let alpha = FakeHermesGateway([
+            "session.resume": .object([
+                "session_id": .string("s-alpha"),
+                "execution_generation": .integer(1),
+                "running": .bool(false),
+                "messages": .array([
+                    .object(["role": .string("assistant"), "text": .string("First"), "row_id": .integer(1)])
+                ])
+            ])
+        ])
+        let host = FakeHermesHost(["default": rootGateway(), "alpha": alpha])
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let center = PersonalAgentCenter()
+        center.now = { clock }
+        center.revealRefreshCooldown = 5
+        await center.connect(sourceKey: "hermes", providers: [.hermes { self.service(host) }])
+        XCTAssertEqual(center.conversation?.messages.map(\.text), ["First"])
+
+        center.setVisible(true)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(alpha.calls("session.history").isEmpty, "Initial visibility within cooldown skips session.history")
+
+        alpha.answer("session.history", .object(["messages": .array([
+            .object(["role": .string("assistant"), "text": .string("First"), "row_id": .integer(1)]),
+            .object(["role": .string("assistant"), "text": .string("Updated elsewhere"), "row_id": .integer(2)])
+        ])]))
+        center.setVisible(false)
+        clock.addTimeInterval(6)
+        center.setVisible(true)
+        try await waitUntil { center.conversation?.messages.map(\.text) == ["First", "Updated elsewhere"] }
+        XCTAssertEqual(alpha.calls("session.history").count, 1)
+
+        alpha.push(event: "message.start", session: "s-alpha", payload: .object([:]))
+        alpha.push(event: "message.delta", session: "s-alpha", payload: .object(["text": .string("Working on it")]))
+        try await waitUntil { center.conversation?.messages.last?.text == "Working on it" }
+        let historyCallsBefore = alpha.calls("session.history").count
+        center.setVisible(false)
+        clock.addTimeInterval(10)
+        center.setVisible(true)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(alpha.calls("session.history").count, historyCallsBefore,
+                       "Returning during an active turn does not call session.history or interrupt it")
+        XCTAssertEqual(center.conversation?.messages.last?.text, "Working on it")
+        await center.disconnect()
+    }
 }
 
 extension HermesPersonalAgentTests {
