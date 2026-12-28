@@ -43,6 +43,7 @@ final class AgentComposer {
     private var textInDraft = ""
     private let typing = DraftTyping()
     private var follows = 0
+    private var keyboardPlace = NewPlace()
 
     private var draft: PersonalAgentDraft? { conversation?.draft }
 
@@ -68,11 +69,11 @@ final class AgentComposer {
         plus.click.addHandler { [weak self] _, _ in self?.chooseFiles() }
         card.leading.children.append(plus)
         ring.verticalAlignment = .center
-        stopButton.click.addHandler { [weak self] _, _ in self?.stopTurn() }
-        sendButton.click.addHandler { [weak self] _, _ in self?.send() }
+        stopButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.stopTurn() } }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.send() } }
         for control in [stopButton, ring, sendButton] as [FrameworkElement] { card.trailing.children.append(control) }
 
-        ComposerKeys.prepare(card.field, send: { [weak self] in self?.send() })
+        ComposerKeys.prepare(card.field, send: { [weak self] in self?.enter() })
         card.field.loaded.addHandler { [weak self] _, _ in
             if let self, self.card.emphasis == .focused, !SidebarRowSteps.holdsKeyboard { self.focus() }
         }
@@ -98,7 +99,10 @@ final class AgentComposer {
         follow()
     }
 
-    func focus() { _ = try? card.field.focus(.programmatic) }
+    func focus() {
+        if card.field.focusState == .unfocused { keyboardPlace.appear() }
+        _ = try? card.field.focus(.programmatic)
+    }
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
 
@@ -246,8 +250,13 @@ final class AgentComposer {
         if let draft, text != textInDraft {
             textInDraft = text
             draft.editor.text = text
+            keyboardPlace.wasUsed()
         }
         showSendable()
+    }
+
+    private func enter() {
+        if keyboardPlace.takesPress { send() }
     }
 
     private func send() {

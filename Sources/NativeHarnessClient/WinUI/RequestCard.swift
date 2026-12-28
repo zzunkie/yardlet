@@ -554,7 +554,10 @@ final class RequestCard {
 
     private func answerField(_ step: ConversationQuestionStep, placeholder: String, steps: [ConversationQuestionStep],
                              isAnswerable: Bool) -> Control {
-        let goOn = { [weak self] in self?.goOnByKeys(from: step, steps: steps) }
+        let goOn = { [weak self] in
+            guard let self, self.keys.takesEnter else { return }
+            self.goOnByKeys(from: step, steps: steps)
+        }
         if step.isSecret {
             let field = PasswordBox()
             Self.suppressFocusVisual(field)
@@ -1108,7 +1111,8 @@ final class CodexQuestionCard {
         field.keyDown.addHandler { [weak self] _, args in
             guard let args, args.key == .enter else { return }
             args.handled = true
-            self?.goOnByKeys(from: step, steps: steps)
+            guard let self, self.keys.takesEnter else { return }
+            self.goOnByKeys(from: step, steps: steps)
         }
         fields.append(field)
         return field

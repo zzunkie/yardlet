@@ -166,6 +166,7 @@ final class BrowserDialogCard {
     private var accept: Button?
     private var shadow: CardShadow?
     private var kind = BrowserJavaScriptDialog.Kind.alert
+    private var place = NewPlace()
 
     init() {
         view.background = SolidColorBrush(UWP.Color(a: 20, r: 0, g: 0, b: 0))
@@ -191,6 +192,7 @@ final class BrowserDialogCard {
         hasKeyboard = false
         view.visibility = dialog == nil ? .collapsed : .visible
         guard let dialog else { return }
+        place.appear()
         kind = dialog.kind
         let card = StackPanel()
         card.spacing = 10
@@ -249,6 +251,7 @@ final class BrowserDialogCard {
     }
 
     private func finish(_ accept: Bool) {
+        guard place.takesPress else { return }
         answer(accept, field?.text)
     }
 }

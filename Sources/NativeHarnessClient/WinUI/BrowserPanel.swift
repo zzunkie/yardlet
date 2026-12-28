@@ -24,6 +24,12 @@ final class BrowserPanel {
         var chooser: BrowserFileDialog?
         var handoff: BrowserHandoff?
         var notice: String?
+
+        var questions: Bars {
+            var questions = self
+            questions.notice = nil
+            return questions
+        }
     }
 
     enum Place { case panel, window }
@@ -90,6 +96,7 @@ final class BrowserPanel {
         didSet { if findResult != oldValue { findRow.show(findResult) } }
     }
     private var drawnBars = Bars()
+    private var barPlace = NewPlace()
     private var drawnCover: Cover?
     private var drawnDialog: BrowserJavaScriptDialog?
     private var drawnSignIn: WebPageSignIn?
@@ -424,7 +431,7 @@ final class BrowserPanel {
     }
 
     private func answerHandoff(_ answer: BrowserHandoff.Answer) {
-        guard let tab, let handoff = tab.handoff else { return }
+        guard barPlace.takesPress, let tab, let handoff = tab.handoff, handoff.id == drawnBars.handoff?.id else { return }
         tab.answerHandoff(answer)
         WindowsAgentToolService.shared.broker.handoffs?.handoffEnded(notice: BrowserAgentTools.handoffNotice(handoff.id))
     }
@@ -1239,22 +1246,24 @@ extension BrowserPanel {
                         app: tab?.externalAppQuestion, chooser: tab?.fileDialogByAgent == true ? tab?.fileDialog : nil,
                         handoff: tab?.handoff.flatMap { $0.answer == nil ? $0 : nil }, notice: notice)
         guard next != drawnBars else { return }
+        if next.questions != drawnBars.questions { barPlace.appear() }
         drawnBars = next
         barStack.children.clear()
         if next.isUnresponsive {
             barStack.children.append(BrowserPanelParts.bar("\u{E823}", title: L10n.string("Page Unresponsive"), actions: [
                 ConversationStyle.grayButton(L10n.string("Wait")) { [weak self] in
-                    if let tab = self?.tab { self?.client.waitForPage(tab) }
+                    if let self, self.barPlace.takesPress, let tab = self.tab { self.client.waitForPage(tab) }
                 },
                 ConversationStyle.grayButton(L10n.string("Reload")) { [weak self] in
-                    if let tab = self?.tab { self?.reopen(tab) }
+                    if let self, self.barPlace.takesPress, let tab = self.tab { self.reopen(tab) }
                 }
             ]))
         }
         if let prompt = next.permission {
             barStack.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt)) { [weak self] result in
-                self?.tab?.answerPermission(result)
-                self?.draw()
+                guard let self, self.barPlace.takesPress else { return }
+                self.tab?.answerPermission(result, to: prompt.id)
+                self.draw()
             })
         }
         if let question = next.app { barStack.children.append(appBar(question)) }
@@ -1262,8 +1271,12 @@ extension BrowserPanel {
             barStack.children.append(BrowserPanelParts.bar(
                 "\u{E8A5}", title: L10n.string("The page asks for a file"),
                 L10n.string("The agent's action opened it. The agent can answer it, or you can choose."), tone: .secondary, actions: [
-                    ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.answerFileChooser(nil) },
-                    ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in self?.chooseFile() }
+                    ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in
+                        if self?.barPlace.takesPress == true { self?.answerFileChooser(nil) }
+                    },
+                    ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in
+                        if self?.barPlace.takesPress == true { self?.chooseFile() }
+                    }
                 ]))
         }
         if let handoff = next.handoff {
@@ -1332,7 +1345,7 @@ extension BrowserPanel {
             box = check
         }
         let answer: @MainActor (Bool) -> Void = { [weak self] open in
-            guard let self else { return }
+            guard let self, self.barPlace.takesPress, self.tab?.externalAppQuestion == question else { return }
             self.tab?.answerExternalApp(open: open, alwaysAllow: open && self.alwaysAllowsApp)
             self.alwaysAllowsApp = false
             self.draw()

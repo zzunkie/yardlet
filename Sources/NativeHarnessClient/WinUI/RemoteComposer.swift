@@ -46,6 +46,7 @@ final class RemoteComposer {
         didSet { if isSending != oldValue { redrawControls() } }
     }
     private var autosave: Task<Void, Never>?
+    private var keyboardPlace = NewPlace()
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -206,6 +207,7 @@ final class RemoteComposer {
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
 
     func focus() {
+        if card.field.focusState == .unfocused { keyboardPlace.appear() }
         _ = try? card.field.focus(.programmatic)
     }
 
@@ -504,6 +506,7 @@ final class RemoteComposer {
         guard let taskID, textInDraft != nil, text != textInDraft else { return false }
         textInDraft = text
         drafts.draft(for: taskID).text = text
+        keyboardPlace.wasUsed()
         return true
     }
 
@@ -533,10 +536,12 @@ final class RemoteComposer {
     }
 
     private func enter() {
+        guard keyboardPlace.takesPress else { return }
         send(shown?.isRunning == true ? shown?.returnMode : nil)
     }
 
     private func alternate() -> Bool {
+        guard keyboardPlace.takesPress else { return true }
         guard let shown, shown.isRunning, shown.policy.steers else { return false }
         send(shown.preferred.other)
         return true

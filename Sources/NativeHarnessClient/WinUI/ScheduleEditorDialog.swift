@@ -313,9 +313,10 @@ final class ScheduleEditorDialog {
         remove.width = ComposerParts.controlHeight
         remove.height = ComposerParts.controlHeight
         remove.click.addHandler { [weak self] _, _ in
-            self?.draft.removeTime(timeRow.id)
-            self?.fillTimes(returnsKeyboard: true)
-            self?.check()
+            guard let self, PressOnce.takes() else { return }
+            self.draft.removeTime(timeRow.id)
+            self.fillTimes(returnsKeyboard: true)
+            self.check()
         }
         line.children.append(remove)
         return line

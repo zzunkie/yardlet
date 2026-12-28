@@ -1875,8 +1875,8 @@ final class BrowserTab {
         observers[token] = nil
     }
 
-    func answerPermission(_ result: BrowserPermissionResult) {
-        guard let prompt = permissionPrompt else { return }
+    func answerPermission(_ result: BrowserPermissionResult, to asked: Int? = nil) {
+        guard let prompt = permissionPrompt, asked == nil || asked == prompt.id else { return }
         send(.permissionResult(tab: id, prompt: prompt.id, result: result))
     }
 

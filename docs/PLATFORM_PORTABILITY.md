@@ -311,7 +311,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   gives it to the message box instead, trying again for a few seconds while that isn't shown yet.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
   the question before and after, and in the open model picker Left and Right step the reasoning effort, and 1 to 9
-  choose a model in its list (`WinUI/QuestionKeys.swift`). Below the conversation is the task's composer as the Mac's
+  choose a model in its list (`WinUI/QuestionKeys.swift`). A press that comes within a double click of a new question, page
+  permission, page dialog or confirmation appearing isn't taken, as it was meant for what stood there before, and neither
+  is an Enter that comes as soon after the keyboard moved to the message box, unless something was typed there first
+  (`NewPlace` in `WinUI/PressOnce.swift`).
+  Below the conversation is the task's composer as the Mac's
   (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
   (the mode or Codex's Plan indicator, the permissions, Codex's skills and the model menu, from `ComposerSessionOptionsProjection`,

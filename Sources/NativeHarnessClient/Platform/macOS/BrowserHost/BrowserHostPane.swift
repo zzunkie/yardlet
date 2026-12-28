@@ -1021,8 +1021,8 @@ final class BrowserHostPaneController: BrowserVaultPanel {
         MacBrowserHost.shared.downloadFinished(download)
     }
 
-    func answerPermission(_ result: BrowserPermissionResult) {
-        tab?.answerPermission(result)
+    func answerPermission(_ result: BrowserPermissionResult, to asked: Int? = nil) {
+        tab?.answerPermission(result, to: asked)
         permissionPrompt = nil
     }
 
@@ -1182,7 +1182,9 @@ struct BrowserHostPane: View {
                         if let handoff = controller.handoff { handoffBar(handoff) }
                         if controller.isUnresponsive { unresponsiveBar }
                         if let prompt = controller.permissionPrompt {
-                            BrowserPermissionBar(text: BrowserPanelText.question(prompt)) { controller.answerPermission($0) }
+                            BrowserPermissionBar(text: BrowserPanelText.question(prompt)) {
+                                controller.answerPermission($0, to: prompt.id)
+                            }
                         }
                         if let question = controller.externalAppQuestion { externalAppBar(question) }
                         if let chooser = controller.fileDialog, controller.fileDialogByAgent { fileChooserBar(chooser) }

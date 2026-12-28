@@ -12,9 +12,25 @@ struct SecondPress {
     }
 }
 
+struct NewPlace {
+    private var appeared: ContinuousClock.Instant?
+
+    mutating func appear(at time: ContinuousClock.Instant = .now) { appeared = time }
+
+    mutating func wasUsed() { appeared = nil }
+
+    func takes(at time: ContinuousClock.Instant = .now, within pause: Duration) -> Bool {
+        appeared.map { time - $0 >= pause } ?? true
+    }
+
+    @MainActor var takesPress: Bool { takes(within: PressOnce.pause) }
+}
+
 @MainActor
 enum PressOnce {
     private static var second = SecondPress()
+
+    static var pause: Duration { .milliseconds(Int(GetDoubleClickTime())) }
 
     static func act(_ action: @MainActor () -> Void) {
         if takes() { action() }
@@ -24,6 +40,6 @@ enum PressOnce {
     static func takes() -> Bool {
         var place = POINT()
         GetCursorPos(&place)
-        return second.takes(x: Int32(place.x), y: Int32(place.y), within: .milliseconds(Int(GetDoubleClickTime())))
+        return second.takes(x: Int32(place.x), y: Int32(place.y), within: pause)
     }
 }

@@ -60,6 +60,7 @@ final class TaskComposer {
     }
 
     private var gitFolder: (url: URL, isRepository: Bool)?
+    private var keyboardPlace = NewPlace()
 
     private struct Shown: Equatable {
         var id: SessionRecord.ID
@@ -226,6 +227,7 @@ final class TaskComposer {
     }
 
     func focus() {
+        if card.field.focusState == .unfocused { keyboardPlace.appear() }
         _ = try? card.field.focus(.programmatic)
     }
 
@@ -597,6 +599,7 @@ final class TaskComposer {
         let draft = model.composerDrafts.tasks.draft(for: sessionID)
         textInDraft = text
         draft.text = text
+        keyboardPlace.wasUsed()
         return draft
     }
 
@@ -765,12 +768,14 @@ final class TaskComposer {
     }
 
     private func enter() {
+        guard keyboardPlace.takesPress else { return }
         if allowsWaitingApproval() { return }
         submit(.automatic)
         PressOnce.takes()
     }
 
     private func alternate() -> Bool {
+        guard keyboardPlace.takesPress else { return true }
         if allowsWaitingApproval() { return true }
         guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }

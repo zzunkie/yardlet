@@ -23,6 +23,7 @@ final class FileRestoreDialog {
     private var isBusy = true
     private var choices = 0
     private var isAsking = false
+    private var questionPlace = NewPlace()
 
     struct Files {
         var host: (@MainActor () -> String)?
@@ -136,14 +137,18 @@ final class FileRestoreDialog {
     }
 
     private func askToRestore() {
-        if files.host == nil || isAsking { restore() } else { ask(true) }
+        guard files.host != nil else { return restore() }
+        guard isAsking else { return ask(true) }
+        if questionPlace.takesPress { restore() }
     }
 
     private func ask(_ asks: Bool) {
         isAsking = asks
         WholeWords.show(files.host.map { L10n.format("This changes files on %@.", $0()) } ?? "", in: question)
         draw()
-        if asks { _ = try? cancel.focus(.programmatic) }
+        guard asks else { return }
+        questionPlace.appear()
+        _ = try? cancel.focus(.programmatic)
     }
 
     private func restore() {

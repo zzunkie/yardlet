@@ -65,7 +65,7 @@ final class ProjectFolderList {
                                                   foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
             remove.width = 24
             remove.height = 24
-            remove.click.addHandler { [weak self] _, _ in self?.onChange(.remove(folder)) }
+            remove.click.addHandler { [weak self] _, _ in PressOnce.act { self?.onChange(.remove(folder)) } }
             controls.append(remove)
         }
         let path = MiddleLabel(folder.nativePath, size: 12, color: WindowsTheme.text, weight: 400).view

@@ -295,7 +295,8 @@ final class PasswordItemDialog {
         }
         let line: Grid
         controls.append(MailParts.iconButton("\u{E738}", name: "\(title), \(L10n.string("Remove"))") { [weak self] in
-            guard let self, let index = self.draft.secretFields.firstIndex(where: { $0.id == id }) else { return }
+            guard let self, PressOnce.takes(),
+                  let index = self.draft.secretFields.firstIndex(where: { $0.id == id }) else { return }
             self.draft.secretFields.remove(at: index)
             self.entries[id] = nil
             self.secretRows.children.removeAt(UInt32(index))

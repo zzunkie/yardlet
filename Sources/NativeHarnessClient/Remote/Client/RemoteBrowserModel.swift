@@ -403,8 +403,8 @@ final class RemoteBrowserModel {
         openAddress(page.absoluteString, inNewTab: true)
     }
 
-    func answerPermission(_ answer: RemoteTabPermissionAnswer) {
-        guard let taskID, let tabID, let permission = shownPermission else { return }
+    func answerPermission(_ answer: RemoteTabPermissionAnswer, to asked: Int? = nil) {
+        guard let taskID, let tabID, let permission = shownPermission, asked == nil || asked == permission.prompt else { return }
         answeredPrompt = permission.prompt
         send(.answerTabPermission(taskID: taskID, tabID: tabID, prompt: permission.prompt, answer: answer)) { [weak self] response in
             guard let self, !response.ok else { return }
