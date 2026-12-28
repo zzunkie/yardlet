@@ -894,8 +894,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   with the actions it offers for each message (`RemoteQueuedRow`), queue or steer and Stop while a turn runs, and a
   slash command the host runs from elsewhere when typed. The commands are read again each time their list opens, by "/"
   or from "+", one read at a time, and the list keeps its rows and its chosen row until the answer comes
-  (`RemoteTaskCommands`); each task's words are kept in the host's cache folder (`RemoteComposerDrafts`). A handoff's
-  card offers Show Tab, which shows the
+  (`RemoteTaskCommands`); each task's words are kept in the host's cache folder (`RemoteComposerDrafts`). A message
+  stays in the box until the host has it. The box is emptied in the same step as the draft, before another Enter can be
+  read, and Enter takes the box's words over the draft's only when the person typed them since (`ComposerCard.settle`);
+  a second Enter then finds nothing to send. Both New task pages, whose words also stay until the task is there, follow
+  the same rule. A handoff's card offers Show Tab, which shows the
   tab in the side panel (`RemoteBrowserPane`). The client is the
   engine's `RemoteHostDirectory` and `RemoteHostModel`; `Platform/Windows/WindowsRemoteClientKeys.swift` keeps each
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. A host is found on the

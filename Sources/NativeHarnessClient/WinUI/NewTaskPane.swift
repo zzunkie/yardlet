@@ -944,8 +944,9 @@ final class NewTaskPane {
     }
 
     private func startTask(allowing approval: PlanLimit? = nil) {
-        textInDraft = card.text
-        draft.text = card.text
+        let text = card.settle(draft.text, after: textInDraft)
+        textInDraft = text
+        if draft.text != text { draft.text = text }
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {
             card.showNotice(L10n.format("%@ is not available in Yardlet.", harness.displayName))

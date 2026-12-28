@@ -553,10 +553,7 @@ final class RemoteComposer {
     private func send(_ mode: FollowUpMode?) {
         guard let taskID, let shown else { return }
         let draft = drafts.draft(for: taskID)
-        if draft.text != card.text {
-            draft.text = card.text
-            textInDraft = draft.text
-        }
+        settle(draft)
         guard canSend else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let queuedEdit {
@@ -567,7 +564,7 @@ final class RemoteComposer {
             drafts.queuedEdits[taskID]?.isSending = true
             Task { [weak self, model, drafts] in
                 let state = await model.actOnComposer(taskID, action: "edit", itemID: queuedEdit.itemID, value: value)
-                self?.isSending = false
+                defer { self?.isSending = false }
                 drafts.queuedEdits[taskID]?.isSending = false
                 guard let state else {
                     draft.notice = model.commandError
@@ -577,6 +574,7 @@ final class RemoteComposer {
                 guard drafts.queuedEdits[taskID]?.itemID == queuedEdit.itemID else { return }
                 drafts.queuedEdits[taskID] = nil
                 queuedEdit.finish(sent: text, mentions: mentions, in: draft)
+                if self?.taskID == taskID { self?.settle(draft) }
             }
             return
         }
@@ -586,13 +584,14 @@ final class RemoteComposer {
             isSending = true
             Task { [weak self, model] in
                 let ran = await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments)
-                self?.isSending = false
+                defer { self?.isSending = false }
                 guard ran else {
                     draft.notice = model.commandError
                     return
                 }
                 if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
                 draft.notice = nil
+                if self?.taskID == taskID { self?.settle(draft) }
             }
             return
         }
@@ -612,17 +611,24 @@ final class RemoteComposer {
             }
             let sent = await model.perform(.sendMessage(taskID: taskID, text: message, images: parts.images,
                                                         followUp: followUp, files: parts.files, clientMessageID: messageID))
-            self?.isSending = false
+            defer { self?.isSending = false }
             guard sent else {
                 draft.notice = model.commandError
                 return
             }
             if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
+            if self?.taskID == taskID { self?.settle(draft) }
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { hostMentions.contains($0) }
             draft.notice = nil
             RemoteAttachments.discard(attachments)
         }
+    }
+
+    private func settle(_ draft: TaskComposerDraft) {
+        let text = card.settle(draft.text, after: textInDraft)
+        textInDraft = text
+        if draft.text != text { draft.text = text }
     }
 
     private func sendEdit(_ edit: RemoteMessageEdit, text: String, taskID: String) {
@@ -634,7 +640,7 @@ final class RemoteComposer {
         isSending = true
         Task { [weak self, model, drafts] in
             let taken = await model.editMessage(taskID, turnID: edit.turnID, text: message)
-            self?.isSending = false
+            defer { self?.isSending = false }
             guard taken else {
                 draft.notice = model.commandError
                 return
@@ -642,6 +648,7 @@ final class RemoteComposer {
             guard drafts.edits[taskID] == edit else { return }
             drafts.edits[taskID] = nil
             edit.finish(sent: text, mentions: mentions, in: draft)
+            if self?.taskID == taskID { self?.settle(draft) }
         }
     }
 

@@ -49,6 +49,15 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertFalse(ComposerCard.adds("다른 말", to: "가나"))
     }
 
+    func testAnEnterRightAfterAMessageWentDoesNotBringItBackIntoTheDraft() {
+        let sent = "내일 일정은 어떻게 되지"
+        XCTAssertEqual(ComposerCard.settled(box: sent, shared: sent, draft: ""), "")
+        XCTAssertEqual(ComposerCard.settled(box: sent + "요", shared: sent, draft: ""), sent + "요")
+        XCTAssertEqual(ComposerCard.settled(box: sent, shared: "내일 일정은 어떻게 되", draft: "내일 일정은 어떻게 되"), sent)
+        XCTAssertEqual(ComposerCard.settled(box: "", shared: sent, draft: sent), "")
+        XCTAssertEqual(ComposerCard.settled(box: "다른 작업의 말", shared: nil, draft: sent), sent)
+    }
+
     func testAChosenCommandChangesOnlyItsOwnPlaceInTheDraft() {
         let review = ProviderComposerCommand(name: "review", description: "", argumentHint: "")
         func change(_ draft: String) -> (range: NSRange, replacement: String, result: String) {

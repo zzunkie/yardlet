@@ -413,6 +413,17 @@ final class ComposerCard {
         draft.rememberSelection(NSRange(location: Int(field.selectionStart), length: Int(field.selectionLength)), in: text)
     }
 
+    func settle(_ draft: String, after shared: String?) -> String {
+        let text = Self.settled(box: self.text, shared: shared, draft: draft)
+        if self.text != text { put(text, isSameDraft: true) }
+        return text
+    }
+
+    nonisolated static func settled(box: String, shared: String?, draft: String) -> String {
+        guard let shared, box != shared else { return draft }
+        return box
+    }
+
     nonisolated static func adds(_ text: String, to typed: String) -> Bool {
         text != typed && text.hasPrefix(typed)
     }

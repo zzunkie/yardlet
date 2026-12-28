@@ -585,10 +585,9 @@ final class RemoteNewTaskPane {
 
     private func start() {
         guard let form else { return }
-        if form.draft.text != card.text {
-            form.draft.text = card.text
-            textInDraft = form.draft.text
-        }
+        let text = card.settle(form.draft.text, after: textInDraft)
+        textInDraft = text
+        if form.draft.text != text { form.draft.text = text }
         guard form.canStart else { return }
         log.write("remote new task start: \(QAEventLog.masked(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines)))")
         form.start()
