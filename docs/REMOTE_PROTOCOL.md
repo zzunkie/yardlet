@@ -3243,7 +3243,9 @@ connect on their own at launch and after sleep unless the person turns that off 
   handling, edge fill, crossfade and pill; from a host advertising `tabFramesInFlight` the window asks for two frames in flight. From a host advertising `tabLists`, the window follows the list of the
   task it shows (`listOnly`) whenever its panel shows none of the task's tabs, so the host's tabs are the panel's tabs
   from the start, as the local task's engine tabs are its panel's: the title bar's side-panel button and ⌘4 reopen
-  them as they reopen the local task's tabs, the host's front tab first. A file page the task's conversation names
+  them as they reopen the local task's tabs, the host's front tab first. A connection follows one list, so with several
+  windows the one whose side panel opened last has it; a page another window watches meanwhile is watched again once the
+  list is in. A New tab screen that opened before the first tabs were known gives way to them. A file page the task's conversation names
   shows there as any page does. A tab listed as `file://`
   (a file outside the task's files, which the host does not picture) says that it shows only on the host rather than
   waiting for a picture. A handoff's card has Show Tab, which opens it there. With `tabControls`,

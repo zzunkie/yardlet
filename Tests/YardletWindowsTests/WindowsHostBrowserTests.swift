@@ -149,6 +149,54 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(browser.watchedSurface(in: task))
     }
 
+    func testTheNewTabScreenGivesWayToTheTabsOfItsHost() {
+        let task = UUID().uuidString, first = UUID().uuidString, second = UUID().uuidString
+        let launcher = TaskSurfaceNavigationProjection.launcherID
+        let unfolded = TaskSurfaceNavigationProjection.PanelState(trailingSurfaceID: launcher)
+        XCTAssertEqual(RemoteBrowserModel().panels(unfolded, holdingTabsOf: task).trailingSurfaceID, launcher)
+        let browser = browser([.init(tabId: first), .init(tabId: second, active: true)], task: task)
+        let listed = browser.panels(unfolded, holdingTabsOf: task)
+        XCTAssertEqual(listed.trailingSurfaceID, "browser:" + second)
+        let asked = TaskSurfaceNavigationProjection.showing(launcher, in: listed)
+        XCTAssertEqual(browser.panels(asked, holdingTabsOf: task).trailingSurfaceID, launcher, "a new tab the person asked for stays")
+    }
+
+    func testAPanelListsItsTasksTabsWhileAnotherWindowShowsAnotherTask() {
+        let browser = RemoteBrowserModel()
+        browser.listsTabs = true
+        var asked: [(request: RemoteRequest, answer: ((RemoteResponse) -> Void)?)] = []
+        browser.send = { asked.append(($0, $1)) }
+        func listed(_ tab: String, watching: String? = nil) -> RemoteResponse {
+            var response = RemoteResponse(re: "list")
+            response.tabs = [RemoteBrowserTab(tabId: tab)]
+            response.tabId = watching
+            return response
+        }
+        func lists(_ task: String) -> Bool {
+            if case .watchTab(task, nil, nil, nil, _, true, _)? = asked.last?.request { true } else { false }
+        }
+        browser.follow("first")
+        XCTAssertTrue(lists("first"))
+        browser.listTabs(of: "second")
+        XCTAssertTrue(lists("second"))
+        asked.last?.answer?(listed("page"))
+        XCTAssertEqual(browser.tabs(for: "second").map(\.tabId), ["page"])
+        let known = asked.count
+        browser.listTabs(of: "second")
+        XCTAssertEqual(asked.count, known, "a list that is followed is not asked for again")
+
+        browser.show(taskID: "first", tabID: "watched")
+        asked.last?.answer?(listed("watched", watching: "watched"))
+        browser.listTabs(of: "third")
+        XCTAssertTrue(lists("third"))
+        asked.last?.answer?(listed("other"))
+        XCTAssertEqual(browser.tabs(for: "third").map(\.tabId), ["other"])
+        XCTAssertEqual(browser.taskID, "first")
+        guard case .watchTab("first", "watched", _, _, _, false, _)? = asked.last?.request else {
+            return XCTFail("the other window's page is watched again")
+        }
+    }
+
     func testATabIsAskedForInItsOwnTask() {
         let task = UUID().uuidString, tab = UUID().uuidString
         let browser = browser([.init(tabId: tab, title: "One")], task: task)

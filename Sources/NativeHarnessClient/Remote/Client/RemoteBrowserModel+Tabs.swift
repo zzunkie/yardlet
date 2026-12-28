@@ -44,6 +44,10 @@ extension RemoteBrowserModel {
             guard let key = TaskSurfaceNavigationProjection.browserKey(inTab: id) else { continue }
             next = TaskSurfaceNavigationProjection.addingBrowserTab(key, after: nil, in: next)
         }
+        if next.trailingSurfaceID == TaskSurfaceNavigationProjection.launcherID, !panels.trailingTabs.contains(where: Self.isSurface),
+           let page = TaskSurfaceNavigationProjection.latestBrowserTab(in: next) {
+            next = TaskSurfaceNavigationProjection.showing(page, in: next)
+        }
         return next
     }
 

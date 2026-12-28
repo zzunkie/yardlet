@@ -1195,6 +1195,7 @@ struct RemoteTaskView: View {
         .onChange(of: browserTabIDs, initial: true) { followHostTabs() }
         .onChange(of: panels.trailingSurfaceID) { old, new in
             if let old, Self.isBrowserTab(old), new.map(Self.isBrowserTab) != true, showsBrowser { model.browser.hide() }
+            if old == nil, let new, !Self.isBrowserTab(new) { model.browser.listTabs(of: conversation.taskID) }
         }
         .confirmationDialog(L10n.string("Stop task"), isPresented: Binding(
             get: { stopSubtask != nil }, set: { if !$0 { stopSubtask = nil } })) {

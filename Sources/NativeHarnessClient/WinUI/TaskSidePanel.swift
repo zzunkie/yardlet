@@ -260,6 +260,7 @@ final class TaskSidePanel {
         followHostPages()
         followWorkspace()
         apply()
+        listHostPages()
     }
 
     private var panels: Navigation.PanelState {
@@ -343,6 +344,7 @@ final class TaskSidePanel {
         guard state.mode == nil else { return closeAll() }
         select(Self.reopenedTab(in: panels) { mode(of: $0) != nil })
         if case let .launcher(pane) = content { pane.focus() }
+        listHostPages()
     }
 
     nonisolated static func reopenedTab(in panels: Navigation.PanelState, canShow: (String) -> Bool) -> String {
@@ -450,6 +452,11 @@ final class TaskSidePanel {
         typesInNewPage = true
         host.browser.refusal = nil
         host.browser.newSurfaceTab(taskID: taskID)
+    }
+
+    private func listHostPages() {
+        guard let taskID = hostTaskID, let shown = panels.trailingSurfaceID, Navigation.browserKey(inTab: shown) == nil else { return }
+        host?.browser.listTabs(of: taskID)
     }
 
     private func followHostPages() {

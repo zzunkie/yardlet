@@ -173,6 +173,20 @@ final class RemoteBrowserModel {
         if self.taskID == nil, listsTabs { followList(ending: previous) }
     }
 
+    func listTabs(of taskID: String) {
+        guard taskID != followedTaskID || tabs(for: taskID).isEmpty else { return }
+        let previous = followedTaskID
+        followedTaskID = taskID
+        guard listsTabs, self.taskID != taskID else { return }
+        guard self.taskID != nil else { return followList(ending: previous == taskID ? nil : previous) }
+        let revision = selectionRevision
+        send(.watchTab(taskID: taskID, tabID: nil, maxWidth: nil, maxHeight: nil, listOnly: true)) { [weak self] response in
+            guard let self else { return }
+            if response.ok { self.remember(response.tabs ?? [], for: taskID) }
+            if self.taskID != nil, self.selectionRevision == revision { self.watch(self.tabID) }
+        }
+    }
+
     private func followList(ending: String?) {
         watchRevision += 1
         guard listsTabs, let task = followedTaskID else {
