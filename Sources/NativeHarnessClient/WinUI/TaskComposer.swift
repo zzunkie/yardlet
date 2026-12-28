@@ -764,7 +764,7 @@ final class TaskComposer {
 
     private func alternate() -> Bool {
         guard keyboardPlace.takesPress else { return true }
-        if allowsWaitingApproval() { return true }
+        if ComposerSendKeys.shared.choice.keys == .return, allowsWaitingApproval() { return true }
         guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }
         submit(action)
