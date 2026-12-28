@@ -4,6 +4,7 @@ struct ShellLaunchEnvironment: Equatable, Sendable {
     var executable: String
     var arguments: [String]
     var overrides: [String: String] = [:]
+    var isWhole = false
 
     static let terminalVariables: [String: String] = [
         "TERM": "xterm-256color",

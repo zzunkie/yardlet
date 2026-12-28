@@ -9,18 +9,33 @@ final class HarnessSignIn {
     enum Phase: Equatable {
         case browser
         case console
+        case inside(SignInProgress)
         case signedIn
-        case notSignedIn(String?)
-        case notSignedOut
+        case notSignedIn(String?, hasDetails: Bool = false)
+        case notSignedOut(hasDetails: Bool = false)
 
-        var isRunning: Bool { self == .browser || self == .console }
+        var isRunning: Bool {
+            switch self {
+            case .browser, .console, .inside: true
+            case .signedIn, .notSignedIn, .notSignedOut: false
+            }
+        }
+
+        var canCancel: Bool {
+            switch self {
+            case .browser: true
+            case let .inside(progress): progress.phase != .cancelled
+            default: false
+            }
+        }
 
         func note(for harness: HarnessKind) -> String? {
             let name = harness.displayName
             return switch self {
             case .browser: L10n.format("Finish signing in to %@ in your browser.", name)
             case .console: L10n.format("Finish signing in to %@ in the window that opened.", name)
-            case let .notSignedIn(reason): reason ?? L10n.format("%@ is still not signed in.", name)
+            case let .inside(progress): progress.title
+            case let .notSignedIn(reason, _): reason ?? L10n.format("%@ is still not signed in.", name)
             case .notSignedOut: L10n.string("Sign-out could not be completed")
             case .signedIn: nil
             }
@@ -31,6 +46,11 @@ final class HarnessSignIn {
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var running: Set<String> = []
     @ObservationIgnored private var browsers: [String: CodexBrowserSignIn] = [:]
+    @ObservationIgnored private var sessions: [String: WindowsSignInSession] = [:]
+    @ObservationIgnored private var cancelled: Set<String> = []
+    @ObservationIgnored private var asked: Set<String> = []
+    @ObservationIgnored private var roots: [String: XamlRoot] = [:]
+    @ObservationIgnored private var details: SignInDetailsDialog?
     @ObservationIgnored private let log = QAEventLog.shared
 
     init(model: AppModel) {
@@ -83,37 +103,165 @@ final class HarnessSignIn {
         await model.connections.check(choice, runtimeSelections: model.runtimeSelections)
     }
 
-    func start(_ harness: HarnessKind) { start(target(harness)) }
-
-    func start(_ choice: AccountChoice, email: String? = nil, provider: String? = nil) {
+    func start(_ choice: AccountChoice, email: String? = nil, provider: String? = nil, in root: XamlRoot?) {
         let connection = AccountAddition.connection(signingInTo: provider, for: choice.harness, choice.connection)
         PressOnce.takes()
-        perform(for: choice) { await $0.run(choice, as: connection, email: email) }
+        perform(for: choice, in: root) { await $0.run(choice, as: connection, email: email) }
     }
 
-    func signOut(_ choice: AccountChoice, signsInAfter: Bool = false) {
-        perform(for: choice) {
-            guard await $0.runSignOut(choice) else {
-                if ![.openCode, .pi].contains(choice.harness) { $0.phases[choice.id] = .notSignedOut }
-                return
-            }
-            guard signsInAfter else { return }
+    func signOut(_ choice: AccountChoice, signsInAfter: Bool = false, in root: XamlRoot?) {
+        perform(for: choice, in: root) {
+            guard await $0.runSignOut(choice), signsInAfter else { return }
             await $0.run(choice, as: choice.connection, email: nil)
         }
     }
 
     func cancel(_ choice: AccountChoice) {
-        guard PressOnce.takes(), let browser = browsers[choice.id] else { return }
-        Task { await browser.cancel() }
+        if PressOnce.takes() { stop(choice) }
     }
 
-    private func perform(for choice: AccountChoice, _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
+    func stop(_ choice: AccountChoice) {
+        let id = choice.id
+        if let browser = browsers[id] {
+            Task { await browser.cancel() }
+            return
+        }
+        guard case var .inside(progress)? = phases[id], progress.phase != .cancelled else { return }
+        cancelled.insert(id)
+        progress.phase = .cancelled
+        phases[id] = .inside(progress)
+        log.write("sign-in cancelled: \(choice.harness.rawValue)")
+        if let session = sessions[id] { Task { await session.close() } }
+    }
+
+    func perform(_ step: SignInStep, for choice: AccountChoice, in root: XamlRoot?) {
+        switch step {
+        case .copyCode:
+            guard case let .inside(progress)? = phases[choice.id], let code = progress.code else { return }
+            _ = ConversationStyle.copy(code)
+        case .openPage:
+            guard PressOnce.takes(), case let .inside(progress)? = phases[choice.id], let page = progress.page else { return }
+            WindowsBrowser.open(page)
+        case .showDetails:
+            showDetails(choice, in: root ?? roots[choice.id])
+        }
+    }
+
+    private func showDetails(_ choice: AccountChoice, in root: XamlRoot?) {
+        guard details == nil, let root, let session = sessions[choice.id] else { return }
+        let dialog = SignInDetailsDialog(signIn: self, choice: choice, session: session, root: root)
+        details = dialog
+        log.write("sign-in details: shown")
+        Task {
+            await dialog.show()
+            details = nil
+            if case let .inside(progress)? = phases[choice.id] { show(progress, of: choice) }
+        }
+    }
+
+    func holds(_ session: WindowsSignInSession, for choice: AccountChoice) -> Bool { sessions[choice.id] === session }
+
+    private func show(_ progress: SignInProgress, of choice: AccountChoice) {
+        let id = choice.id
+        guard !cancelled.contains(id) else { return }
+        if phases[id] != .inside(progress) { phases[id] = .inside(progress) }
+        guard progress.asksForTyping, details == nil, asked.insert(id).inserted else { return }
+        showDetails(choice, in: roots[id])
+    }
+
+    private func perform(for choice: AccountChoice, in root: XamlRoot?,
+                         _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
         guard running.insert(choice.id).inserted else { return }
+        roots[choice.id] = root
         Task {
             await work(self)
             running.remove(choice.id)
+            roots[choice.id] = nil
         }
     }
+
+    private enum Place {
+        case inside(WindowsSignInSession)
+        case window(WindowsSignInConsole)
+
+        @MainActor var hasEnded: Bool {
+            switch self {
+            case let .inside(session): session.hasEnded
+            case let .window(console): console.hasEnded
+            }
+        }
+
+        @MainActor var exitCode: UInt32? {
+            switch self {
+            case let .inside(session): session.exitCode
+            case let .window(console): console.exitCode
+            }
+        }
+
+        @MainActor func close() async {
+            switch self {
+            case let .inside(session): await session.close()
+            case let .window(console): console.close()
+            }
+        }
+    }
+
+    private enum Ending { case ended, done, cancelled }
+
+    private func begin(_ choice: AccountChoice, _ operation: AccountConnectionOperation) {
+        let id = choice.id
+        sessions[id] = nil
+        cancelled.remove(id)
+        asked.remove(id)
+        phases[id] = .inside(SignInProgress(operation: operation))
+    }
+
+    private func open(_ command: AccountInteractiveCommand, for choice: AccountChoice) async throws -> Place {
+        let id = choice.id
+        do {
+            let session = try await WindowsSignInSession.open(command)
+            sessions[id] = session
+            session.onChange = { [weak self] in self?.show($0, of: choice) }
+            show(session.progress, of: choice)
+            return .inside(session)
+        } catch {
+            guard !cancelled.contains(id) else { throw error }
+            log.write("sign-in inside Yardlet failed: \(QAEventLog.masked(error))")
+            let console = try WindowsSignInConsole.open(command)
+            phases[id] = command.operation == .connect ? .console : nil
+            return .window(console)
+        }
+    }
+
+    private func follow(_ place: Place, of choice: AccountChoice, every pause: Duration,
+                        until isDone: (@MainActor () async -> Bool)?) async -> Ending {
+        var next = ContinuousClock.now + pause
+        while true {
+            if cancelled.contains(choice.id) {
+                await place.close()
+                return .cancelled
+            }
+            if place.hasEnded { return .ended }
+            if let isDone, ContinuousClock.now >= next {
+                if await isDone(), !cancelled.contains(choice.id) {
+                    await place.close()
+                    return .done
+                }
+                next = .now + pause
+            } else {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func endCancelled(_ choice: AccountChoice) {
+        sessions[choice.id] = nil
+        cancelled.remove(choice.id)
+        phases[choice.id] = nil
+        Task { await recheck(choice) }
+    }
+
+    private func hasDetails(_ choice: AccountChoice) -> Bool { sessions[choice.id]?.hasWords == true }
 
     private func broker(for connection: ProviderConnection?) -> HarnessAccountBroker {
         connection.map { HarnessAccountBroker(connection: $0) }
@@ -130,30 +278,49 @@ final class HarnessSignIn {
     }
 
     private func runSignOut(_ choice: AccountChoice) async -> Bool {
-        let harness = choice.harness
+        let harness = choice.harness, id = choice.id
+        begin(choice, .disconnect)
         guard let executable = model.runtimeSelections.selectedURL(for: harness),
               let command = await broker(for: choice.connection).logoutCommand(for: harness, executableURL: executable)
         else {
-            phases[choice.id] = .notSignedOut
+            phases[id] = .notSignedOut()
+            return false
+        }
+        guard !cancelled.contains(id) else {
+            endCancelled(choice)
             return false
         }
         log.write("sign-out: \(harness.rawValue)")
-        guard let console = try? WindowsSignInConsole.open(command) else {
+        let place: Place
+        do {
+            place = try await open(command, for: choice)
+        } catch {
+            guard !cancelled.contains(id) else {
+                endCancelled(choice)
+                return false
+            }
             log.write("sign-out window failed")
-            phases[choice.id] = .notSignedOut
+            phases[id] = .notSignedOut()
             return false
         }
-        while !console.hasEnded {
-            try? await Task.sleep(for: .seconds(1))
-            guard command.initialInput != nil, !console.hasEnded,
-                  await authState(harness, as: choice.connection) == .signedOut else { continue }
-            console.close()
-            break
+        var isSignedOut: (@MainActor () async -> Bool)?
+        if command.initialInput != nil {
+            isSignedOut = { [weak self] in await self?.authState(harness, as: choice.connection) == .signedOut }
         }
-        phases[choice.id] = nil
+        guard await follow(place, of: choice, every: .seconds(1), until: isSignedOut) != .cancelled else {
+            endCancelled(choice)
+            return false
+        }
         await recheck(choice)
         log.write("sign-out ended: \(harness.rawValue)")
-        return !isSignedIn(choice)
+        guard !cancelled.contains(id) else {
+            endCancelled(choice)
+            return false
+        }
+        let isDone = !isSignedIn(choice)
+        phases[id] = isDone || [.openCode, .pi].contains(harness) ? nil : .notSignedOut(hasDetails: hasDetails(choice))
+        if phases[id] == nil { sessions[id] = nil }
+        return isDone
     }
 
     private func hasSignedIn(_ choice: AccountChoice, as connection: ProviderConnection?) async -> Bool {
@@ -185,6 +352,7 @@ final class HarnessSignIn {
             return
         }
         log.write("sign-in: \(harness.rawValue)")
+        begin(choice, .connect)
         if harness == .codex {
             let manager = choice.connection.map { $0.codexEnvironmentManager() } ?? model.codexEnvironmentManager
             let signIn = CodexBrowserSignIn(executableURL: executable, environmentManager: manager)
@@ -206,6 +374,7 @@ final class HarnessSignIn {
                 return
             case let .unavailable(reason):
                 log.write("browser sign-in unavailable: \(QAEventLog.masked(reason ?? ""))")
+                begin(choice, .connect)
             }
         }
         guard let command = await broker(for: connection).loginCommand(for: harness, executableURL: executable,
@@ -213,34 +382,42 @@ final class HarnessSignIn {
             phases[id] = .notSignedIn(nil)
             return
         }
-        let console: WindowsSignInConsole
+        guard !cancelled.contains(id) else { return endCancelled(choice) }
+        let place: Place
         do {
-            console = try WindowsSignInConsole.open(command)
+            place = try await open(command, for: choice)
         } catch {
+            guard !cancelled.contains(id) else { return endCancelled(choice) }
             log.write("sign-in window failed: \(QAEventLog.masked(error))")
             phases[id] = .notSignedIn(L10n.format("The sign-in window could not open: %@", error.localizedDescription))
             return
         }
-        phases[id] = .console
-        log.write("sign-in window opened")
-        let staysOpen = [HarnessKind.pi, .antigravityCLI].contains(harness)
-        while true {
-            try? await Task.sleep(for: .seconds(2))
-            let ended = console.hasEnded
-            guard ended || staysOpen else { continue }
-            if await hasSignedIn(choice, as: connection) { return await finish(choice) }
-            if ended {
-                let state = model.connections.snapshot(for: harness, connection: choice.connection)?.state
-                phases[id] = Self.phase(afterConsole: console.exitCode, wasTyped: command.initialInput != nil, state: state)
-                let code = console.exitCode.map(String.init) ?? "none"
-                log.write("sign-in window ended: code \(code), account \(state?.rawValue ?? "not read")")
-                return
-            }
+        log.write("sign-in opened")
+        var isDone: (@MainActor () async -> Bool)?
+        if await waitsForAccount(choice, as: connection) {
+            isDone = { [weak self] in await self?.hasSignedIn(choice, as: connection) == true }
         }
+        let ending = await follow(place, of: choice, every: .seconds(2), until: isDone)
+        guard ending != .cancelled else { return endCancelled(choice) }
+        if ending == .done { return await finish(choice) }
+        if await hasSignedIn(choice, as: connection) { return await finish(choice) }
+        let state = model.connections.snapshot(for: harness, connection: choice.connection)?.state
+        let ended = Self.phase(afterConsole: place.exitCode, wasTyped: command.initialInput != nil, state: state)
+        phases[id] = ended.map { _ in .notSignedIn(nil, hasDetails: hasDetails(choice)) }
+        if ended == nil { sessions[id] = nil }
+        let code = place.exitCode.map(String.init) ?? "none"
+        log.write("sign-in ended: code \(code), account \(state?.rawValue ?? "not read")")
+    }
+
+    private func waitsForAccount(_ choice: AccountChoice, as connection: ProviderConnection?) async -> Bool {
+        guard [HarnessKind.pi, .antigravityCLI].contains(choice.harness) else { return false }
+        if connection?.providerID == choice.connection?.providerID, choice.snapshot?.state == .signedOut { return true }
+        return await !hasSignedIn(choice, as: connection)
     }
 
     private func finish(_ choice: AccountChoice) async {
         if !isSignedIn(choice) { await recheck(choice) }
+        sessions[choice.id] = nil
         phases[choice.id] = .signedIn
         log.write("signed in: \(choice.harness.rawValue)")
     }
@@ -277,6 +454,7 @@ final class SignInRow {
     private let start: Button
     private let cancel: Button
     private let other = ConversationStyle.grayButton("") {}
+    private let steps: [(step: SignInStep, button: Button)]
     private let signIn: HarnessSignIn
     private let taskID: UUID?
     private var harness: HarnessKind?
@@ -285,11 +463,19 @@ final class SignInRow {
     private var otherAccount: AccountChoice?
     private var isShown = false
     private var alternative: UIElement?
+    private var offers: SignInOffers?
 
     init(signIn: HarnessSignIn, taskID: UUID? = nil) {
         self.signIn = signIn
         self.taskID = taskID
         let titles = (start: L10n.string("Sign in"), cancel: L10n.string("Cancel"))
+        let offered: [(step: SignInStep, title: String)] = [
+            (.copyCode, L10n.string("Copy sign-in code")), (.openPage, L10n.string("Continue in browser")),
+            (.showDetails, L10n.string("Show CLI details"))
+        ]
+        steps = offered.map { offer in
+            (offer.step, taskID == nil ? Self.button(offer.title) : ConversationStyle.grayButton(offer.title) {})
+        }
         words = ConversationStyle.prose("", size: taskID == nil ? ConversationStyle.captionSize : ConversationStyle.calloutSize,
                                         tone: .secondary, selectable: false)
         if taskID == nil {
@@ -297,17 +483,26 @@ final class SignInRow {
             cancel = Self.button(titles.cancel)
             words.verticalAlignment = .center
             words.maxWidth = 560
-            view = ConversationStyle.row([words, start, cancel], shortening: 0, spacing: 10)
+            let content = StackPanel()
+            content.spacing = 8
+            content.children.append(ConversationStyle.row([words, start, cancel], shortening: 0, spacing: 10))
+            content.children.append(ConversationStyle.row(steps.map(\.button), spacing: 8))
+            view = content
         } else {
             start = ConversationStyle.prominentButton(titles.start) {}
             cancel = ConversationStyle.grayButton(titles.cancel) {}
             view = words
         }
         start.click.addHandler { [weak self] _, _ in
-            if let self, let account = self.account { self.signIn.start(account) }
+            if let self, let account = self.account { self.signIn.start(account, in: self.view.xamlRoot) }
         }
         cancel.click.addHandler { [weak self] _, _ in
             if let self, let account = self.account { self.signIn.cancel(account) }
+        }
+        for (step, button) in steps {
+            button.click.addHandler { [weak self] _, _ in
+                if let self, let account = self.account { self.signIn.perform(step, for: account, in: self.view.xamlRoot) }
+            }
         }
         other.click.addHandler { [weak self] _, _ in
             if let self, let taskID, let choice = self.otherAccount { self.signIn.move(task: taskID, to: choice) }
@@ -329,7 +524,7 @@ final class SignInRow {
 
     @discardableResult
     func place(in panel: StackPanel, insteadOf alternative: UIElement? = nil) -> [FrameworkElement] {
-        let buttons: [FrameworkElement] = taskID == nil ? [] : [start, cancel, other]
+        let buttons: [FrameworkElement] = taskID == nil ? [] : [start] + steps.map(\.button) + [cancel, other]
         for part in [view] + buttons { Self.free(part) }
         for button in buttons { button.maxWidth = .infinity }
         panel.children.append(view)
@@ -385,6 +580,7 @@ final class SignInRow {
         account = reading.account
         offer(reading.phase == .signedIn ? nil : reading.other)
         let name = harness.displayName
+        offers = reading.phase?.offers
         switch reading.phase {
         case nil, .notSignedOut?:
             guard reading.isNeeded else { return draw(isShown: false) }
@@ -393,9 +589,12 @@ final class SignInRow {
             draw(L10n.format("Finish signing in to %@ in your browser.", name), .cancel)
         case .console?:
             draw(L10n.format("Finish signing in to %@ in the window that opened.", name))
+        case let .inside(progress)?:
+            let code = progress.code.map { L10n.string("Verification code") + ": " + $0 }
+            draw([progress.title, code].compactMap(\.self).joined(separator: " · "), progress.phase == .cancelled ? nil : .cancel)
         case .signedIn?:
             draw(L10n.format("Signed in to %@.", name))
-        case let .notSignedIn(reason)?:
+        case let .notSignedIn(reason, _)?:
             draw(reason ?? L10n.format("%@ is still not signed in.", name), .start)
         }
     }
@@ -409,13 +608,22 @@ final class SignInRow {
 
     private func draw(_ text: String = "", _ step: Step? = nil, isShown: Bool = true) {
         let hadKeyboard = [start, cancel].contains { $0.focusState != .unfocused }
+        let pressed = steps.first { $0.button.focusState != .unfocused }?.button
         self.isShown = isShown
         WholeWords.show(text, in: words)
         view.visibility = text.isEmpty ? .collapsed : .visible
         start.visibility = step == .start ? .visible : .collapsed
         cancel.visibility = step == .cancel ? .visible : .collapsed
+        for (step, button) in steps {
+            let isOffered = switch step {
+            case .copyCode: offers?.code != nil
+            case .openPage: offers?.opensPage == true
+            case .showDetails: offers?.details != nil
+            }
+            button.visibility = isShown && isOffered ? .visible : .collapsed
+        }
         other.visibility = isShown && otherAccount != nil ? .visible : .collapsed
         alternative?.visibility = isShown ? .collapsed : .visible
-        if hadKeyboard, let step { _ = try? (step == .start ? start : cancel).focus(.programmatic) }
+        if hadKeyboard || pressed?.visibility == .collapsed, let step { _ = try? (step == .start ? start : cancel).focus(.programmatic) }
     }
 }

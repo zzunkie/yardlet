@@ -14,6 +14,8 @@ final class WindowsHarnessPageTests: XCTestCase {
         XCTAssertEqual(Button.offered(for: signedIn, phase: .signedIn), .signOut)
         XCTAssertEqual(Button.offered(for: out, phase: .browser), .cancel)
         XCTAssertNil(Button.offered(for: out, phase: .console))
+        XCTAssertEqual(Button.offered(for: out, phase: .inside(SignInProgress())), .cancel)
+        XCTAssertNil(Button.offered(for: out, phase: .inside(SignInProgress(phase: .cancelled))))
     }
 
     func testAnInstalledHarnessOffersToSignInUntilItIsSignedIn() {
@@ -35,8 +37,12 @@ final class WindowsHarnessPageTests: XCTestCase {
                        L10n.format("Finish signing in to %@ in the window that opened.", name))
         XCTAssertEqual(HarnessSignIn.Phase.notSignedIn("Reason").note(for: .codex), "Reason")
         XCTAssertNil(HarnessSignIn.Phase.signedIn.note(for: .codex))
-        XCTAssertEqual(HarnessSignIn.Phase.notSignedOut.note(for: .codex), L10n.string("Sign-out could not be completed"))
-        XCTAssertFalse(HarnessSignIn.Phase.notSignedOut.isRunning)
+        XCTAssertEqual(HarnessSignIn.Phase.inside(SignInProgress(phase: .browserHandoff)).note(for: .codex),
+                       L10n.string("Continue in your browser"))
+        XCTAssertEqual(HarnessSignIn.Phase.inside(SignInProgress(operation: .disconnect)).note(for: .codex),
+                       L10n.string("Signing out…"))
+        XCTAssertEqual(HarnessSignIn.Phase.notSignedOut().note(for: .codex), L10n.string("Sign-out could not be completed"))
+        XCTAssertFalse(HarnessSignIn.Phase.notSignedOut().isRunning)
     }
 
     func testASignInThatWentWellIsNotCalledFailedWhenTheAccountCannotBeRead() {

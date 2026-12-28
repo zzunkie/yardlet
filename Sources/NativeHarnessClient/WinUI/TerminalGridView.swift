@@ -29,6 +29,7 @@ final class TerminalGridView {
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var openLink: @MainActor (URL) -> Void = { _ in }
     var canOpenLink: @MainActor (URL) -> Bool = { _ in true }
+    var wayOut: String?
     var attachSelection: (@MainActor (String) -> Void)?
     var confirmPaste: (@MainActor (TerminalPaste, @escaping @MainActor () -> Void) -> Void)?
     private let screen = Grid()
@@ -286,6 +287,10 @@ final class TerminalGridView {
     }
 
     private func tellTheWayOut() {
+        if let wayOut {
+            try? AutomationProperties.setHelpText(input, wayOut)
+            return
+        }
         let way = WindowsShortcut.toggleTerminal.keys.map {
             L10n.format("Press %@ to hide the terminal and return to the message.", $0)
         }

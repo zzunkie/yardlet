@@ -60,6 +60,8 @@ struct AccountRowState: Equatable {
     var help: String { choice.snapshot?.detail ?? choice.status }
 
     var signInNote: String? { phase?.note(for: choice.harness) }
+
+    var signInOffers: SignInOffers? { phase?.offers.flatMap { $0.hasSteps ? $0 : nil } }
 }
 
 struct AccountHeaderState: Equatable {
@@ -163,6 +165,7 @@ enum AccountRowAction: Equatable {
     case connect(provider: String? = nil)
     case renew
     case cancelSignIn
+    case signIn(SignInStep)
     case assign(Bool)
     case login(DefaultLoginAction)
     case share
@@ -183,6 +186,7 @@ final class AccountEntryView {
     private var trailingColumn: StackPanel?
     private var trailingLeading = 0.0
     private var isTrailingBelow = false
+    private var steps: FrameworkElement?
     private var summaries: [UIElement] = []
     private var ideal: (account: Double, trailing: Double, least: Double, rest: Double)?
 
@@ -229,7 +233,7 @@ final class AccountEntryView {
         }
         if ideal == nil {
             var rest = 0.0
-            for index in 2..<max(2, view.children.size) {
+            for index in 2..<max(2, view.children.size - (steps == nil ? 0 : 1)) {
                 guard let element = view.children.getAt(index) else { continue }
                 rest += width(element) + view.columnSpacing
             }
@@ -249,7 +253,7 @@ final class AccountEntryView {
         guard below != isTrailingBelow else { return }
         isTrailingBelow = below
         view.rowDefinitions.clear()
-        if below { addRows() }
+        if below || steps != nil { addRows() }
         view.columnDefinitions.getAt(1)?.width = SidebarStyle.auto
         trailing.margin = Thickness(left: below ? trailingLeading : 0, top: below ? 4 : 0, right: 0, bottom: 0)
         try? Grid.setRow(trailing, below ? 1 : 0)
@@ -258,7 +262,7 @@ final class AccountEntryView {
     }
 
     private func addRows() {
-        for _ in 0..<2 {
+        for _ in 0..<(steps == nil ? 2 : 3) {
             let height = RowDefinition()
             height.height = SidebarStyle.auto
             view.rowDefinitions.append(height)
@@ -315,7 +319,7 @@ final class AccountEntryView {
         }
         placeUsage(end, leading: AccountListStyle.markWidth + AccountListStyle.columnSpacing)
 
-        if state.phase == .browser {
+        if state.phase?.canCancel == true {
             place(button(L10n.string("Cancel")) { perform(.cancelSignIn, choice) }, column: 2)
         } else if state.connects, !state.isSigningIn {
             let title = choice.needsProvider ? "Choose provider"
@@ -333,6 +337,7 @@ final class AccountEntryView {
             place(connect, column: 2)
         }
 
+        defer { placeSteps(of: state, perform: perform) }
         guard let menu = menu(state, perform: perform) else { return }
         let more = ComposerParts.iconButton("\u{E712}", name: L10n.format("More for %@", state.title), size: 14,
                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
@@ -340,6 +345,19 @@ final class AccountEntryView {
         controls.append(more)
         place(more, column: 3)
         view.contextFlyout = self.menu(state, perform: perform)
+    }
+
+    private func placeSteps(of state: AccountRowState, perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
+        guard let offers = state.signInOffers else { return }
+        let shown = SignInOffersView(offers) { perform(.signIn($0), state.choice) }
+        shown.view.margin = Thickness(left: titleLine?.leading ?? 0, top: 4, right: 0, bottom: 6)
+        steps = shown.view
+        controls += shown.buttons
+        view.rowDefinitions.clear()
+        addRows()
+        try? Grid.setRow(shown.view, 2)
+        try? Grid.setColumnSpan(shown.view, 4)
+        view.children.append(shown.view)
     }
 
     private func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
@@ -440,12 +458,13 @@ final class AccountEntryView {
             }
         }
         let signsOut = state.loginActions.contains(.signOut) && !state.isSigningIn
-        if menu.items.size > 0, signsOut || state.removes { menu.items.append(MenuFlyoutSeparator()) }
+        let removes = state.removes && !state.isSigningIn
+        if menu.items.size > 0, signsOut || removes { menu.items.append(MenuFlyoutSeparator()) }
         if signsOut {
             add(L10n.string(AccountConnectionPresentation.usesProviderLanguage(choice.harness)
                 ? "Disconnect Provider…" : "Sign Out…"), .login(.signOut))
         }
-        if state.removes { add(L10n.string("Remove from List…"), .remove(.fromList)) }
+        if removes { add(L10n.string("Remove from List…"), .remove(.fromList)) }
         if state.deletes, !state.isSigningIn { add(L10n.string("Sign Out and Delete…"), .remove(.signOutAndDelete)) }
         guard menu.items.size > 0 else { return nil }
         follow(menu)

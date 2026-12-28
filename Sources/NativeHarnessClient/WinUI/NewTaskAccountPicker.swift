@@ -20,7 +20,7 @@ final class NewTaskAccountPicker {
         var read: @MainActor (_ isRefreshing: Bool) -> State
         var check: @MainActor (AccountCheckPolicy) async -> Void
         var chooseAutomatic: @MainActor () -> Void
-        var perform: @MainActor (AccountRowAction, AccountChoice) -> Void
+        var perform: @MainActor (AccountRowAction, AccountChoice, XamlRoot?) -> Void
         var add: (@MainActor () -> Void)?
         var manage: (@MainActor () -> Void)?
     }
@@ -190,8 +190,10 @@ final class NewTaskAccountPicker {
             log.write("new task account: chosen")
             chosenAt = Date()
             try? flyout.hide()
+        } else if action == .signIn(.showDetails) {
+            try? flyout.hide()
         }
-        source.perform(action, choice)
+        source.perform(action, choice, button.xamlRoot)
     }
 
     private func showAutomatic(_ isSelected: Bool?) {
@@ -266,13 +268,14 @@ extension NewTaskAccountPicker.Source {
                 store.chooseAutomaticNewTaskAccount(for: harness)
                 chosen()
             },
-            perform: { action, choice in
+            perform: { action, choice, root in
                 switch action {
                 case .choose:
                     store.choose(choice)
                     chosen()
-                case let .connect(provider): signIn.start(choice, email: choice.signInEmail, provider: provider)
+                case let .connect(provider): signIn.start(choice, email: choice.signInEmail, provider: provider, in: root)
                 case .cancelSignIn: signIn.cancel(choice)
+                case let .signIn(step): signIn.perform(step, for: choice, in: root)
                 default: break
                 }
             },
@@ -293,7 +296,7 @@ extension NewTaskAccountPicker.Source {
                 await form.readOptions()
             },
             chooseAutomatic: { form.chooseAccount(AppModelRemoteBridge.automaticAccountID) },
-            perform: { action, choice in
+            perform: { action, choice, _ in
                 guard action == .choose, let id = choice.snapshot?.id else { return }
                 form.chooseAccount(id)
             },

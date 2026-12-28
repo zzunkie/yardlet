@@ -335,9 +335,10 @@ final class HarnessAccountSettings {
     private func perform(_ action: AccountRowAction, on choice: AccountChoice) {
         switch action {
         case .choose: connections.choose(choice)
-        case let .connect(provider): computer?.signIn.start(choice, email: choice.signInEmail, provider: provider)
-        case .renew: computer?.signIn.start(choice, email: choice.snapshot?.accountLabel)
+        case let .connect(provider): computer?.signIn.start(choice, email: choice.signInEmail, provider: provider, in: view.xamlRoot)
+        case .renew: computer?.signIn.start(choice, email: choice.snapshot?.accountLabel, in: view.xamlRoot)
         case .cancelSignIn: computer?.signIn.cancel(choice)
+        case let .signIn(step): computer?.signIn.perform(step, for: choice, in: view.xamlRoot)
         case let .assign(included): connections.setInAutomaticAssignment(included, for: choice)
         case let .login(action): confirmSignOut(choice, signsInAfter: action == .signInWithAnotherAccount)
         case .share:
@@ -358,7 +359,8 @@ final class HarnessAccountSettings {
         AddAccountDialog(model: computer.model, harness: filter.harness, log: log,
                          windowHandle: computer.windowHandle).show(in: view) { [weak self] connection in
             guard let self else { return }
-            computer.signIn.start(self.connections.choice(for: connection.harness, connection: connection))
+            computer.signIn.start(self.connections.choice(for: connection.harness, connection: connection),
+                                  in: self.view.xamlRoot)
         } onAdded: { [weak self] connection in
             guard let self else { return }
             Task {
@@ -401,7 +403,8 @@ final class HarnessAccountSettings {
 
     private func confirmSignOut(_ choice: AccountChoice, signsInAfter: Bool) {
         AccountDialogs.confirm(.signOut(of: choice.harness, signsInAfter: signsInAfter), in: view) { [weak self] in
-            self?.computer?.signIn.signOut(choice, signsInAfter: signsInAfter)
+            guard let self else { return }
+            self.computer?.signIn.signOut(choice, signsInAfter: signsInAfter, in: self.view.xamlRoot)
         }
     }
 

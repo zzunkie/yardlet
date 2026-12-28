@@ -251,6 +251,18 @@ enum WindowsProcessAncestry {
         return false
     }
 
+    static func members(_ processes: [Int32]) -> [Int32: WindowsConsoleTree.Member] {
+        let table = snapshot()
+        return processes.reduce(into: [:]) { members, process in
+            let id = DWORD(bitPattern: process)
+            guard let created = creationTime(of: id) else { return }
+            let parent = table[id].flatMap { parent in
+                creationTime(of: parent).map { $0 <= created } == true ? Int32(bitPattern: parent) : nil
+            }
+            members[process] = .init(parent: parent, hasOwnWindows: hasOwnWindows(id))
+        }
+    }
+
     static func hasConsoleChild(_ process: Int32) -> Bool {
         let parent = DWORD(bitPattern: process)
         guard let parentCreated = creationTime(of: parent) else { return false }

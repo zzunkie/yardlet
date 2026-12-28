@@ -51,6 +51,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var typedEarly: [UInt8] = []
     @ObservationIgnored private var startWaits: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private let isQuick: (URL) -> Bool
+    @ObservationIgnored private let endsTree: Bool
 
     private static let firstPromptLimit = Duration.seconds(45)
 
@@ -61,9 +62,10 @@ final class NativeTerminalSession: NativeSurfaceResource {
     }
 
     init(workspaceURL: URL, launch: ShellLaunchEnvironment = .userLoginShell(), taskID: UUID? = nil,
-         hosting: (any TerminalHosting)? = nil, isQuick: @escaping (URL) -> Bool = { DiskLook.isQuick($0) }) {
+         hosting: (any TerminalHosting)? = nil, endsTree: Bool = false, isQuick: @escaping (URL) -> Bool = { DiskLook.isQuick($0) }) {
         folder = workspaceURL
         self.isQuick = isQuick
+        self.endsTree = endsTree
         self.launch = launch
         self.taskID = taskID
         self.hosting = hosting
@@ -191,12 +193,13 @@ final class NativeTerminalSession: NativeSurfaceResource {
             isRunning = hosting.isReady
             return
         }
-        let launch = launch, environment = launch.windowsEnvironment(), size = size, place = workspaceURL
+        let launch = launch, environment = launch.windowsEnvironment(), size = size, place = workspaceURL, endsTree = endsTree
         let open: @Sendable () -> Result<WindowsPseudoConsole, any Error> = {
             Result {
                 do {
                     return try WindowsPseudoConsole(program: launch.executable, arguments: launch.arguments, environment: environment,
-                                                    folder: ExecutableLookup.current.nativePath(place), size: size)
+                                                    folder: ExecutableLookup.current.nativePath(place), size: size,
+                                                    endsTree: endsTree)
                 } catch {
                     guard DiskLook.holdsFolder(place) else { throw UnreachableFolder(folder: place) }
                     throw error
@@ -413,8 +416,16 @@ final class NativeTerminalSession: NativeSurfaceResource {
         isRunning = false
     }
 
+    func stopAndWait(atMost patience: Duration) async {
+        let console = console
+        stop()
+        let limit = ContinuousClock.now + patience
+        while let console, !console.hasEnded, ContinuousClock.now < limit { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
     func terminateForApplicationShutdown() {
         (hosting as? RemoteTerminalHosting)?.stream.leave()
+        if endsTree { console?.endNow() }
         stop()
     }
 

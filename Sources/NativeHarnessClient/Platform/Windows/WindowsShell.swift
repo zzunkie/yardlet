@@ -11,7 +11,7 @@ extension ShellLaunchEnvironment {
 
     func windowsEnvironment(base: [String: String] = RuntimeProcessEnvironment.app) -> [String: String] {
         let lookup = ExecutableLookup.current
-        var values = lookup.normalized(base)
+        var values = isWhole ? [:] : lookup.normalized(base)
         for (name, value) in Self.terminalVariables where name != "PAGER" { lookup.set(name, to: value, in: &values) }
         for (name, value) in overrides { lookup.set(name, to: value, in: &values) }
         return values

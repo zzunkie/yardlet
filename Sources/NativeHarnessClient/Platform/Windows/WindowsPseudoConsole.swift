@@ -22,10 +22,12 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     private let process: HANDLE
     private let lock = NSLock()
     private var console: HPCON?
+    private let tree: WindowsConsoleTree?
     private let writes = DispatchQueue(label: "Yardlet terminal input")
     private let readerEnded = DispatchSemaphore(value: 0)
 
-    init(program: String, arguments: [String], environment: [String: String], folder: String, size: TerminalGrid) throws {
+    init(program: String, arguments: [String], environment: [String: String], folder: String, size: TerminalGrid,
+         endsTree: Bool = false) throws {
         var inputEnds: (read: HANDLE?, write: HANDLE?) = (nil, nil)
         var outputEnds: (read: HANDLE?, write: HANDLE?) = (nil, nil)
         guard CreatePipe(&inputEnds.read, &inputEnds.write, nil, 0) else { throw Failure(code: GetLastError()) }
@@ -42,12 +44,13 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         do {
             guard status >= 0, let console else { throw Failure(code: DWORD(bitPattern: status)) }
             let started = try Self.start(program: program, arguments: arguments, environment: environment, folder: folder,
-                                         console: console)
+                                         console: console, holdsTree: endsTree)
             guard let input = inputEnds.write, let output = outputEnds.read else { throw Failure(code: DWORD(ERROR_INVALID_HANDLE)) }
             self.input = input
             self.output = output
             process = started.handle
             processID = started.id
+            tree = started.tree
             self.console = console
         } catch {
             if let console { ClosePseudoConsole(console) }
@@ -106,8 +109,17 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             close()
             if WaitForSingleObject(process, 3_000) != WAIT_OBJECT_0 { TerminateProcess(process, Self.endedByYardlet) }
+            tree?.end(Self.endedByYardlet)
         }
     }
+
+    func endNow() {
+        tree?.end(Self.endedByYardlet)
+        TerminateProcess(process, Self.endedByYardlet)
+        stop()
+    }
+
+    var hasEnded: Bool { WaitForSingleObject(process, 0) == WAIT_OBJECT_0 }
 
     func discard() {
         follow(output: { _ in }, exit: { _ in })
@@ -128,7 +140,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     }
 
     private static func start(program: String, arguments: [String], environment: [String: String], folder: String,
-                              console: HPCON) throws -> (handle: HANDLE, id: Int32) {
+                              console: HPCON, holdsTree: Bool) throws -> (handle: HANDLE, id: Int32, tree: WindowsConsoleTree?) {
         var length: SIZE_T = 0
         _ = InitializeProcThreadAttributeList(nil, 1, 0, &length)
         let memory = UnsafeMutableRawPointer.allocate(byteCount: Int(length), alignment: 16)
@@ -146,13 +158,15 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         var line = Array(WindowsCommandLine.joined([program] + arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
         var information = PROCESS_INFORMATION()
+        let flags = DWORD(EXTENDED_STARTUPINFO_PRESENT) | DWORD(CREATE_UNICODE_ENVIRONMENT)
+            | (holdsTree ? DWORD(CREATE_SUSPENDED) : 0)
         _ = SetConsoleCtrlHandler(nil, false)
         let started = program.withCString(encodedAs: UTF16.self) { application in
             folder.withCString(encodedAs: UTF16.self) { folder in
                 block.withUnsafeMutableBufferPointer { values in
                     withUnsafeMutablePointer(to: &startup) { startup in
                         CreateProcessW(application, &line, nil, nil, false,
-                                       DWORD(EXTENDED_STARTUPINFO_PRESENT) | DWORD(CREATE_UNICODE_ENVIRONMENT), values.baseAddress,
+                                       flags, values.baseAddress,
                                        folder, UnsafeMutableRawPointer(startup).assumingMemoryBound(to: STARTUPINFOW.self),
                                        &information)
                     }
@@ -162,8 +176,12 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         guard started, let process = information.hProcess else {
             throw Failure(code: GetLastError(), program: PathRules.windows.names(program).last)
         }
-        if let thread = information.hThread { CloseHandle(thread) }
-        return (process, Int32(bitPattern: information.dwProcessId))
+        let tree = holdsTree ? WindowsConsoleTree(holding: process) : nil
+        if let thread = information.hThread {
+            if holdsTree { ResumeThread(thread) }
+            CloseHandle(thread)
+        }
+        return (process, Int32(bitPattern: information.dwProcessId), tree)
     }
 }
 

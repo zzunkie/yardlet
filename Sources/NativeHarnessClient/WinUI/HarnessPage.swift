@@ -13,6 +13,7 @@ final class HarnessPage {
         case chooseHostRuntime(String)
         case signIn(provider: String? = nil)
         case cancelSignIn
+        case signInStep(SignInStep)
         case signOut
     }
 
@@ -34,6 +35,7 @@ final class HarnessPage {
         var isChecking = false
         var button: SignInButton?
         var note: String?
+        var offers: SignInOffers?
     }
 
     enum SignInButton: Equatable { case signIn, signOut, cancel }
@@ -44,6 +46,8 @@ final class HarnessPage {
         var choices: [AccountAddition.Provider] = []
         var chosen: String?
         var note: String?
+        var offers: SignInOffers?
+        var canCancel = false
     }
 
     struct Runtime: Equatable {
@@ -134,6 +138,8 @@ final class HarnessPage {
             words.children.append(ConversationStyle.row([line] + [action].compactMap { $0 }, shortening: 0, spacing: 8))
         }
         if let note = state.note { words.children.append(SettingsGroup.text(note)) }
+        let steps = offers(state.offers)
+        if let steps { words.children.append(steps.view) }
         let main = Grid()
         main.columnSpacing = 12
         SidebarStyle.columns(main, [SidebarStyle.star, SidebarStyle.auto])
@@ -156,7 +162,12 @@ final class HarnessPage {
         SettingsGroup.wrapControl(of: main)
         try? Grid.setColumn(main, 1)
         grid.children.append(main)
-        heading.show([grid], controls: [action, accounts].compactMap { $0 })
+        heading.show([grid], controls: [action, accounts].compactMap { $0 } + (steps?.buttons ?? []))
+    }
+
+    private func offers(_ offers: SignInOffers?) -> SignInOffersView? {
+        guard let offers, offers.hasSteps else { return nil }
+        return SignInOffersView(offers) { [weak self] in self?.perform(.signInStep($0)) }
     }
 
     private func signInButton(_ kind: SignInButton, of harness: HarnessKind) -> Button {
@@ -204,9 +215,12 @@ final class HarnessPage {
         var buttons: [Button] = []
         if state.connects { buttons.append(connectButton(state, of: harness)) }
         if state.disconnects { buttons.append(signInButton(.signOut, of: harness)) }
+        if state.canCancel { buttons.append(signInButton(.cancel, of: harness)) }
         if !buttons.isEmpty { content.children.append(ConversationStyle.row(buttons, spacing: 8)) }
         if let note = state.note { content.children.append(SettingsGroup.text(note)) }
-        provider.show([content], controls: buttons)
+        let steps = offers(state.offers)
+        if let steps { content.children.append(steps.view) }
+        provider.show([content], controls: buttons + (steps?.buttons ?? []))
     }
 
     private func connectButton(_ state: Provider, of harness: HarnessKind) -> Button {
@@ -352,11 +366,7 @@ final class HarnessPage {
 
 extension HarnessPage.SignInButton {
     static func offered(for snapshot: HarnessAccountSnapshot?, phase: HarnessSignIn.Phase?) -> Self? {
-        switch phase {
-        case .browser?: return .cancel
-        case .console?: return nil
-        default: break
-        }
+        if let phase, phase.isRunning { return phase.canCancel ? .cancel : nil }
         guard let snapshot else { return nil }
         return snapshot.canLogin ? .signIn : snapshot.canLogout ? .signOut : nil
     }

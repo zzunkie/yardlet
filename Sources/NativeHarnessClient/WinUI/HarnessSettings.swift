@@ -244,6 +244,7 @@ final class HarnessSettings {
         let phase = signInPhase(harness)
         heading.button = HarnessPage.SignInButton.offered(for: snapshot, phase: phase)
         heading.note = phase?.note(for: harness)
+        heading.offers = phase?.offers
         return heading
     }
 
@@ -255,7 +256,8 @@ final class HarnessSettings {
                                     disconnects: snapshot?.canLogout == true && phase?.isRunning != true,
                                     choices: AccountAddition.providers(toConnect: defaultLogin(harness)),
                                     chosen: snapshot?.providerID,
-                                    note: phase?.note(for: harness))
+                                    note: phase?.note(for: harness), offers: phase?.offers,
+                                    canCancel: phase?.canCancel == true)
     }
 
     private func usage(_ harness: HarnessKind, _ snapshot: HarnessAccountSnapshot) -> HarnessPage.Usage {
@@ -481,6 +483,7 @@ final class HarnessSettings {
             log.write("settings harness runtime chosen: \(harness.rawValue)")
         case let .signIn(provider): signIn(harness, provider: provider)
         case .cancelSignIn: computer?.signIn.cancel(defaultLogin(harness))
+        case let .signInStep(step): computer?.signIn.perform(step, for: defaultLogin(harness), in: view.xamlRoot)
         case .signOut: confirmSignOut(harness)
         }
     }
@@ -491,13 +494,13 @@ final class HarnessSettings {
 
     private func signIn(_ harness: HarnessKind, provider: String? = nil) {
         let choice = defaultLogin(harness)
-        computer?.signIn.start(choice, email: choice.signInEmail, provider: provider)
+        computer?.signIn.start(choice, email: choice.signInEmail, provider: provider, in: view.xamlRoot)
     }
 
     private func confirmSignOut(_ harness: HarnessKind) {
         AccountDialogs.confirm(.signOut(of: harness, signsInAfter: false), in: view) { [weak self] in
             guard let self else { return }
-            self.computer?.signIn.signOut(self.defaultLogin(harness))
+            self.computer?.signIn.signOut(self.defaultLogin(harness), in: self.view.xamlRoot)
         }
     }
 

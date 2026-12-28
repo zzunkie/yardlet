@@ -416,6 +416,7 @@
 "Interactive CLI terminal" = "交互式 CLI 终端";
 "Click the terminal, then type or paste the response requested by the CLI." = "点击终端，然后输入或粘贴 CLI 请求的回复。";
 "Type directly in the terminal. Paste with Command-V." = "直接在终端中输入。使用 Command-V 粘贴。";
+"Type directly in the terminal. Paste with Ctrl+V." = "直接在终端中输入。使用 Ctrl+V 粘贴。";
 "Back" = "返回";
 "Enter" = "Enter";
 "Use arrow keys and Enter for CLI-owned choices." = "使用方向键和 Enter 选择 CLI 提供的选项。";
