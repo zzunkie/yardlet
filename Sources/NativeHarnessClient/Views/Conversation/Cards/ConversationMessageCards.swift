@@ -41,7 +41,7 @@ struct ConversationSentMessage: View {
             Image(systemName: symbol)
         }
         .font(.yardlet(.callout, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(ConversationMessageFrame(label: label, phase: phase, isHistoryMatch: isHistoryMatch))
     }
@@ -70,7 +70,7 @@ struct ConversationSentMessage: View {
                     .truncationMode(.middle)
             }
             .font(.system(size: 12 * interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ConversationDesign.secondary)
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
             if !text.isEmpty {
@@ -90,7 +90,7 @@ struct ConversationSentMessage: View {
                         in: RoundedRectangle(cornerRadius: ConversationLayout.sentBubbleCornerRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: ConversationLayout.sentBubbleCornerRadius)
-                    .strokeBorder(ParityTheme.separator, lineWidth: 1)
+                    .strokeBorder(ConversationDesign.sentBubbleBorder, lineWidth: 1)
             }
             .contextMenu {
                 Button(L10n.string("Copy message")) {
@@ -110,7 +110,7 @@ struct ConversationSentMessage: View {
                     .textSelection(.enabled)
                 Text(quote.label)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -140,7 +140,7 @@ struct ConversationSentMessage: View {
                                     in: RoundedRectangle(cornerRadius: ConversationLayout.sentBubbleCornerRadius, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: ConversationLayout.sentBubbleCornerRadius, style: .continuous)
-                                .strokeBorder(ParityTheme.separator, lineWidth: 1)
+                                .strokeBorder(ConversationDesign.sentBubbleBorder, lineWidth: 1)
                                 .allowsHitTesting(false)
                         }
                         .frame(maxWidth: ConversationLayout.sentBubbleMaximumWidth, alignment: .trailing)
@@ -168,7 +168,7 @@ struct ConversationSentMessage: View {
                 .truncationMode(.middle)
         }
         .font(.system(size: 12 * interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
         if let id = UUID(uuidString: message.senderID), let taskActions, let open = taskActions.openTask,
@@ -191,7 +191,7 @@ struct ConversationSentMessage: View {
             Text(L10n.string("Sent by scheduled task"))
         }
         .font(.system(size: 12 * interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
     }
@@ -302,7 +302,7 @@ private struct ConversationClippedSentText: View {
         }
         .buttonStyle(.plain)
         .font(ParityTheme.conversationFont(scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .parityPointer()
     }
 }
@@ -343,7 +343,7 @@ struct ConversationAgentMessage: View {
                 } else if let providerPhase {
                     Text(providerPhase)
                         .font(.yardlet(.caption2, scale: interfaceScale).monospaced()).fontDesign(nil)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                 }
                 TranscriptMarkdownText(text: shownText, characterLimit: ConversationLayout.messageCharacterLimit,
                                        dialect: dialect)
@@ -390,13 +390,13 @@ struct ConversationAgentMessage: View {
             if isCommentary {
                 Text(L10n.string("Commentary"))
                     .font(.yardlet(.caption2, scale: interfaceScale).weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
             }
             if isSummary {
-                if isCommentary { Text(verbatim: "·").font(.yardlet(.caption2, scale: interfaceScale)).foregroundStyle(.tertiary) }
+                if isCommentary { Text(verbatim: "·").font(.yardlet(.caption2, scale: interfaceScale)).foregroundStyle(ConversationDesign.tertiary) }
                 Text(L10n.string("Summarized"))
                     .font(.yardlet(.caption2, scale: interfaceScale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ConversationDesign.tertiary)
                     .help(L10n.string("A summary that came as thinking. Claude's own wording did not come through."))
             }
         }

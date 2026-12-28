@@ -45,6 +45,30 @@ final class ACPProtocolTests: XCTestCase {
         XCTAssertFalse(ACPProtocol.advertisesSessionFork(agentCapabilities: nil))
     }
 
+    func testKeepsToolImagesAndNamesARepliesCutOff() throws {
+        let picture = Data("png".utf8).base64EncodedString()
+        let update: JSONValue = .object([
+            "sessionUpdate": .string("tool_call_update"), "toolCallId": .string("shot"), "status": .string("completed"),
+            "content": .array([
+                .object(["type": .string("content"), "content": .object(["type": .string("text"), "text": .string("Saved")])]),
+                .object(["type": .string("content"), "content": .object([
+                    "type": .string("image"), "mimeType": .string("image/png"), "data": .string(picture)
+                ])])
+            ])
+        ])
+        let activity = try XCTUnwrap(ACPEventProjector().activity(from: update))
+        XCTAssertEqual(activity.output, "Saved")
+        XCTAssertEqual(activity.images?.count, 1, "An image a tool returned stays with its row")
+        let later = try XCTUnwrap(ACPEventProjector().activity(from: .object(["toolCallId": .string("shot")]),
+                                                                fallback: activity))
+        XCTAssertEqual(later.images, activity.images)
+
+        XCTAssertNotNil(ACPStopReason.cutOffNotice("max_tokens"))
+        XCTAssertNotNil(ACPStopReason.cutOffNotice("refusal"))
+        XCTAssertNil(ACPStopReason.cutOffNotice("end_turn"))
+        XCTAssertNil(ACPStopReason.cutOffNotice("cancelled"))
+    }
+
     func testProjectsMessageToolAndPlanUpdates() {
         let projector = ACPEventProjector()
         XCTAssertEqual(

@@ -311,6 +311,7 @@ final class CodexAccountSwitchTests: XCTestCase {
         try await f.model.store.updateSession(id: f.session.id, status: .failed)
         let notices = try XCTUnwrap(f.model.providerNotices(for: try XCTUnwrap(f.model.store.sessions.first)))
         XCTAssertEqual(notices.accounts()?.others, [f.target])
+        XCTAssertNil(notices.setAutoContinue, "Codex does not continue on its own once the limit resets")
         notices.continueWithAccount(f.target)
         try await waitUntil { await f.transport.requestMethods.contains("turn/start") }
         let turns = await f.transport.requests.filter { $0.method == "turn/start" }

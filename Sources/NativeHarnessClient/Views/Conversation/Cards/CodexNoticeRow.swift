@@ -11,12 +11,12 @@ struct CodexNoticeRow: View {
                 .foregroundStyle(tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(message)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let details {
                     Text(details)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -48,7 +48,7 @@ struct CodexNoticeRow: View {
 
     private var tint: Color {
         switch notice.kind {
-        case .modelRerouted: Color.secondary
+        case .modelRerouted: ParityTheme.text2
         case .warning, .configWarning, .deprecationNotice: Color.orange
         }
     }

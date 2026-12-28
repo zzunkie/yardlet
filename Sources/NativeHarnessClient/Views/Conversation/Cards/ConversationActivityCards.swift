@@ -18,7 +18,7 @@ struct ConversationSubagentCard: View {
             if let detail = subagent.detail, !detail.isEmpty {
                 Text(detail)
                     .font(.system(size: 11 * interfaceScale, design: .monospaced)).fontDesign(nil)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .textSelection(.enabled)
             }
             if let input = subagent.input, !input.isEmpty {
@@ -114,6 +114,11 @@ enum ConversationActivityStatus {
         case .stopped: L10n.string("Stopped")
         }
     }
+
+    static func shownLabel(_ phase: ConversationItemPhase) -> String? {
+        guard NewDesign.isOn else { return label(phase) }
+        return phase == .failed || phase == .stopped ? label(phase) : nil
+    }
 }
 
 private struct ConversationActivityDisclosure<Details: View, Controls: View>: View {
@@ -192,7 +197,7 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
                     .fill(phase == .running ? ParityTheme.accent.opacity(0.08) : ParityTheme.subtleFill)
                 Image(systemName: statusSymbol)
                     .font(.system(size: 11 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(phase == .failed ? Color.red : phase == .running ? ParityTheme.accent : .secondary)
+                    .foregroundStyle(phase == .failed ? ConversationDesign.failureInk : phase == .running ? ParityTheme.accent : ParityTheme.text2)
             }
             .frame(width: 26, height: 26)
 
@@ -203,7 +208,7 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
                 if kindLabel != title {
                     Text(kindLabel)
                         .font(.yardlet(.caption2, scale: interfaceScale).weight(.medium))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                         .padding(.horizontal, 6)
                         .frame(height: 18)
                         .background(ParityTheme.subtleFill, in: Capsule())
@@ -214,7 +219,7 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
                 if let harnessLabel {
                     Text(harnessLabel)
                         .font(.system(size: 11 * interfaceScale))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                         .lineLimit(1)
                         .fixedSize()
                 } else if case let .some(model) = harnessModel {
@@ -223,12 +228,13 @@ private struct ConversationActivityDisclosure<Details: View, Controls: View>: Vi
             }
             Spacer()
             if phase == .running {
-                ProgressView()
-                    .controlSize(.small)
+                ConversationDesign.Spinner(controlSize: .small, isSpoken: true)
             }
-            Text(ConversationActivityStatus.label(phase))
-                .font(.yardlet(.caption, scale: interfaceScale))
-                .foregroundStyle(phase == .failed ? Color.red : Color.secondary)
+            if let status = ConversationActivityStatus.shownLabel(phase) {
+                Text(status)
+                    .font(.yardlet(.caption, scale: interfaceScale))
+                    .foregroundStyle(phase == .failed ? ParityTheme.statusBad : ParityTheme.text2)
+            }
             ConversationCopyDetailsButton(details: copyDetails)
         }
     }
@@ -253,7 +259,7 @@ struct ConversationActivitySection: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.yardlet(.caption2, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
             ConversationActivityText(text: text, accessibilityLabel: accessibilityLabel)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -277,7 +283,7 @@ struct ConversationActivityText: View {
         } else {
             Text(text)
                 .font(codeFont.font(ofSize: codeFont.size(11, scale: interfaceScale))).fontDesign(nil)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -289,11 +295,11 @@ struct ConversationAllowedMark: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "checkmark.shield.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(ConversationDesign.additionInk)
             Text(L10n.string("Allowed"))
         }
         .font(.yardlet(.caption2, scale: interfaceScale).weight(.medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .accessibilityElement(children: .combine)
     }
 }
@@ -311,7 +317,7 @@ struct ConversationCopyDetailsButton: View {
             } label: {
                 Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 10 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ConversationDesign.tertiary)
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.borderless)
@@ -336,7 +342,7 @@ struct ConversationRunInTerminalButton: View {
         Button(action: action) {
             Image(systemName: "apple.terminal")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
                 .frame(width: 22, height: 22)
         }
         .buttonStyle(.borderless)

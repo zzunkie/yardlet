@@ -34,18 +34,18 @@ struct ScheduledTaskCreatedRow: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: "clock")
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                     .font(.system(size: 13 * interfaceScale, weight: .medium))
-                    .foregroundStyle(schedule == nil && actions != nil ? .secondary : .primary)
+                    .foregroundStyle(schedule == nil && actions != nil ? ConversationDesign.secondary : ConversationDesign.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(detail)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

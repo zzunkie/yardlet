@@ -292,8 +292,8 @@ struct CodexLineCountsText: View {
 
     var body: some View {
         HStack(spacing: ParitySpace.s4) {
-            Text(verbatim: "+\(counts.additions)").foregroundStyle(.green)
-            Text(verbatim: "−\(counts.deletions)").foregroundStyle(.red)
+            Text(verbatim: "+\(counts.additions)").foregroundStyle(ConversationDesign.additionInk)
+            Text(verbatim: "−\(counts.deletions)").foregroundStyle(ConversationDesign.failureInk)
         }
         .font(.system(size: 11 * interfaceScale).monospacedDigit())
         .fixedSize()

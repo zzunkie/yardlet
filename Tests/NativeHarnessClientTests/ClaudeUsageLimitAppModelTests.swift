@@ -27,6 +27,7 @@ import XCTest
         read(fixture.first, used: 0, in: model)
         XCTAssertTrue(blocked(), "A signed-in usage reading cannot clear the turn's refusal")
         let notices = try XCTUnwrap(model.providerNotices(for: try XCTUnwrap(model.store.sessions.first)))
+        XCTAssertNotNil(notices.setAutoContinue)
         XCTAssertNil(notices.paymentRecovery(for: "Timed out while checking subscription at https://claude.ai/settings/billing",
                                             harness: .claudeCode))
         XCTAssertFalse(ProviderSignIn.needsSubscriptionPayment(message, harness: .codex))

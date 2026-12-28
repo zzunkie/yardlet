@@ -31,7 +31,7 @@ struct TranscriptRunInTerminalButton: View {
         .buttonStyle(.borderless)
         .parityPointer()
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .accessibilityLabel(L10n.string("Run in terminal"))
         .accessibilityValue(detail ?? "")
         .help(L10n.string("Run in terminal"))

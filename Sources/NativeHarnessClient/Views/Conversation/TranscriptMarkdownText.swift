@@ -123,6 +123,7 @@ private struct TranscriptProseRun: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletColorTheme) private var theme
     @Environment(\.yardletCodeFont) private var codeFont
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.transcriptWorkspaceURL) private var workspaceURL
     @Environment(\.conversationFindSlot) private var findSlot
@@ -137,7 +138,9 @@ private struct TranscriptProseRun: View {
         TranscriptProseText(
             blocks: blocks, fullSource: fullSource, dialect: dialect,
             style: TranscriptProseStyle(scale: interfaceScale, isDark: colorScheme == .dark, workspaceURL: workspaceURL,
-                                        codeFont: codeFont, uiFont: theme.font, text: theme[ThemeMode(colorScheme)].text),
+                                        codeFont: codeFont, uiFont: theme.font, text: theme[ThemeMode(colorScheme)].text,
+                                        codeCard: ConversationCodeCard(theme: theme, colorScheme: colorScheme,
+                                                                       contrast: contrast)),
             find: TranscriptProseFind(query: findSlot?.query, active: active,
                                       scrollToken: active == nil ? nil : conversationFind?.scrollRequest?.token,
                                       model: conversationFind),
@@ -219,7 +222,7 @@ struct TranscriptMarkdownBlockView: View {
                         .fill(ParityTheme.strongSeparator)
                         .frame(width: 3)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
 
         case let .code(language, text):
             TranscriptCodeBlock(language: language, text: text, findKey: .block(path)) {
@@ -282,7 +285,7 @@ struct TranscriptMarkdownBlockView: View {
                         }
                     }
                     .font(ParityTheme.conversationFont(scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .monospacedDigit()
                     .gridColumnAlignment(.trailing)
                     children(item.blocks, path: path + [listItemOffset + offset])
@@ -566,7 +569,7 @@ struct TranscriptBlockButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .parityPointer()
         .accessibilityLabel(title)
         .help(title)

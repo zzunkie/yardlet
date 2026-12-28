@@ -915,7 +915,9 @@ final class TranscriptProseFragment: NSTextLayoutFragment {
     }
 
     private func drawDecoration(in context: CGContext) {
-        if let box = codeBox, let code = decoration.code {
+        if let box = codeBox, let code = decoration.code, let card = code.card {
+            card.draw(in: context, box: box, language: code.language, isTruncated: code.isTruncated)
+        } else if let box = codeBox, let code = decoration.code {
             let fill = NSColor.labelColor.withAlphaComponent(0.035).cgColor
             let line = NSColor.labelColor.withAlphaComponent(0.10).cgColor
             let path = CGPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerWidth: TranscriptProseMetrics.codeCornerRadius,

@@ -21,7 +21,7 @@ struct HarnessModelLabel: View {
         if let names {
             Text(names.label(model: model))
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityLabel(names.label(model: model))

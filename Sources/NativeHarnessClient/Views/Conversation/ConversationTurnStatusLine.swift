@@ -9,11 +9,11 @@ struct ConversationTurnStatusLine: View {
         case let .reconnecting(status):
             Label(status, systemImage: "arrow.clockwise")
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
         case .thinking:
             Text(L10n.string("Thinking"))
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
         case .none:
             EmptyView()
         }

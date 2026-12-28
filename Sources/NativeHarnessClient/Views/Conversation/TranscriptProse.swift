@@ -25,6 +25,7 @@ struct TranscriptProseStyle: Equatable {
     var codeFont = YardletCodeFont.standard
     var uiFont = InterfaceFont.system
     var text: ThemeRGB?
+    var codeCard: ConversationCodeCard?
 }
 
 extension NSAttributedString.Key {
@@ -52,6 +53,7 @@ final class TranscriptProseDecoration: NSObject {
     struct Code: Equatable {
         let language: String
         let isTruncated: Bool
+        var card: ConversationCodeCard?
     }
 
     let indent: CGFloat
@@ -458,7 +460,8 @@ struct TranscriptProseBuilder {
         paragraph.headIndent = inset
         paragraph.tailIndent = -TranscriptProseMetrics.codePadding
         let decoration = TranscriptProseDecoration(indent: context.indent)
-        decoration.code = .init(language: language ?? L10n.string("Code"), isTruncated: window.isTruncated)
+        decoration.code = .init(language: language ?? L10n.string("Code"), isTruncated: window.isTruncated,
+                                card: style.codeCard)
         let index = output.paragraphs.count
         output.paragraphs.append(Paragraph(text: code, style: paragraph, decoration: decoration))
         output.segments.append((.block(path), index, NSRange(location: 0, length: window.text.utf16.count), window.text))

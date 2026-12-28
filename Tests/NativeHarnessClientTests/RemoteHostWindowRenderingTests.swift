@@ -955,7 +955,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             XCTAssertTrue(elements.contains { $0.label == toggle }, elements.description)
         }
         var limitActions = ConversationActions()
-        limitActions.providerNotices = TaskProviderNotices(canContinue: true)
+        limitActions.providerNotices = TaskProviderNotices(canContinue: true, setAutoContinue: { _, _ in })
         try await render("local-full-limit", size: column, titled: false) {
             localTimeline(limitEntries, folder: folder, status: .completed, actions: limitActions)
         } check: { elements in

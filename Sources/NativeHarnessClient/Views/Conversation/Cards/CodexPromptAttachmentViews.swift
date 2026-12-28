@@ -54,7 +54,7 @@ struct CodexPromptChip: View {
         HStack(spacing: 4) {
             Image(systemName: symbol)
                 .font(.system(size: 10 * interfaceScale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
                 .accessibilityHidden(true)
             Text(verbatim: title)
                 .font(.system(size: 12 * interfaceScale, weight: .medium))
@@ -63,7 +63,7 @@ struct CodexPromptChip: View {
             if let detail {
                 Text(verbatim: detail)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ConversationDesign.tertiary)
                     .fixedSize()
             }
         }
@@ -89,7 +89,7 @@ struct CodexPromptModes: View {
             }
         }
         .font(.system(size: 11 * interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .padding(.horizontal, 4)
     }
 }

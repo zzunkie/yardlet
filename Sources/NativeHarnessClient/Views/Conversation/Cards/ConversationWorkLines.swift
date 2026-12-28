@@ -21,7 +21,7 @@ extension EnvironmentValues {
 }
 
 enum ConversationStatusLineFont {
-    static let size: CGFloat = 14
+    static var size: CGFloat { ConversationDesign.workLineFontSize }
 }
 
 private struct ConversationStatusLineLabel<Trailing: View>: View {
@@ -41,7 +41,7 @@ private struct ConversationStatusLineLabel<Trailing: View>: View {
                 if !words.leading.isEmpty { subject(words.leading) }
                 if !words.verb.isEmpty {
                     Text(words.verb)
-                        .foregroundStyle(phase == .running ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(phase == .running ? ConversationDesign.secondary : ConversationDesign.tertiary)
                         .layoutPriority(1)
                 }
                 if !words.trailing.isEmpty { subject(words.trailing) }
@@ -51,7 +51,7 @@ private struct ConversationStatusLineLabel<Trailing: View>: View {
             trailing
             if canOpen {
                 DisclosureCaret(isOpen: isOpen, size: 8 * interfaceScale)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ConversationDesign.tertiary)
                     .centeredOnCapHeight(ofTextSize: Self.fontSize * interfaceScale)
             }
             Spacer(minLength: 0)
@@ -64,7 +64,7 @@ private struct ConversationStatusLineLabel<Trailing: View>: View {
 
     private func subject(_ text: String) -> some View {
         Text(text)
-            .foregroundStyle(isOpen ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .foregroundStyle(isOpen ? ConversationDesign.primary : ConversationDesign.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
     }
@@ -206,20 +206,16 @@ struct ConversationWorkGroup<Cell: View>: View {
                 }
             }
             if isOpen {
-                VStack(alignment: .leading, spacing: 0) {
+                ConversationDesign.WorkList {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
+                        if index > 0, !ConversationDesign.opensWorkOnRule {
                             Rectangle().fill(ParityTheme.separator).frame(height: 1)
                         }
                         cell(item)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, ConversationDesign.opensWorkOnRule ? 0 : 8)
                             .padding(.vertical, 2)
                     }
                 }
-                .padding(.vertical, 4)
-                .background(ParityTheme.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .parityElevatedSurface(cornerRadius: 10)
-                .padding(.bottom, 4)
             }
         }
         .onChange(of: ConversationWorkDisclosure.groupHasFailure(items)) { _, failed in
@@ -236,9 +232,7 @@ struct ConversationRunningMark: View {
 
     var body: some View {
         if isShown {
-            ProgressView()
-                .controlSize(.mini)
-                .accessibilityHidden(true)
+            ConversationDesign.Spinner()
         }
     }
 }
@@ -313,10 +307,10 @@ struct ConversationWorkLine: View, Equatable {
         case let .reasoning(summary, detail, isStreaming) where ConversationWorkGrouping.showsThought(item):
             let texts = [summary, detail].compactMap { $0 }.filter { !$0.isEmpty }
             ConversationStatusLine(
-                words: [ConversationLineWords(verb: isStreaming ? L10n.string("Thinking") : L10n.string("Thought process"))],
+                words: [ConversationLineWords(verb: ConversationDesign.thoughtTitle(isStreaming: isStreaming))],
                 phase: isStreaming ? .running : .completed, hasDetail: !texts.isEmpty,
                 startsOpen: startsOpen,
-                accessibilityLabel: L10n.string("Thought process"), opensForReview: true,
+                accessibilityLabel: ConversationDesign.thoughtTitle(isStreaming: false), opensForReview: true,
                 isHistoryMatch: item.isHistoryMatch, onToggle: record
             ) {
                 EmptyView()
@@ -334,7 +328,7 @@ struct ConversationWorkLine: View, Equatable {
                         ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
                             Text(text)
                                 .font(.system(size: 12 * interfaceScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ConversationDesign.secondary)
                                 .lineSpacing(ParityTheme.proseLineSpacing * interfaceScale)
                                 .textSelection(.enabled)
                         }
@@ -364,7 +358,7 @@ struct ConversationWorkLine: View, Equatable {
             if let error {
                 Text(error)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ConversationDesign.failureInk)
                     .textSelection(.enabled)
             }
         }
@@ -381,7 +375,7 @@ struct ConversationWorkLine: View, Equatable {
             accessibilityLabel: L10n.string("Command"), isHistoryMatch: item.isHistoryMatch,
             marksFailure: marksFailure, onToggle: record
         ) {
-            if marksFailure { Text(L10n.string("Failed")).foregroundStyle(Color.red) }
+            if marksFailure { Text(L10n.string("Failed")).foregroundStyle(ConversationDesign.failureInk) }
             ConversationRunningMark(isShown: item.phase == .running)
                 .centeredOnCapHeight(ofTextSize: ConversationStatusLineFont.size * interfaceScale)
             if command.isApproved { ConversationAllowedMark() }
@@ -410,7 +404,7 @@ struct ConversationWorkLine: View, Equatable {
                 if let exitCode = command.exitCode, exitCode != 0 {
                     Text(L10n.format("Exit code %lld", exitCode))
                         .font(.yardlet(.caption2, scale: interfaceScale).monospacedDigit())
-                        .foregroundStyle(Color.red)
+                        .foregroundStyle(ConversationDesign.failureInk)
                 }
             }
         }
@@ -453,7 +447,7 @@ struct ConversationWorkLine: View, Equatable {
                 CodexLineCountsText(counts: counts)
                     .font(.system(size: 13 * interfaceScale).monospacedDigit())
             }
-            if marksFailure { Text(L10n.string("Failed")).foregroundStyle(Color.red) }
+            if marksFailure { Text(L10n.string("Failed")).foregroundStyle(ConversationDesign.failureInk) }
             if change.isApproved { ConversationAllowedMark() }
         } actions: {
             ConversationCopyDetailsButton(details: item.copyDetails)
@@ -468,7 +462,7 @@ struct ConversationWorkLine: View, Equatable {
                 if let error {
                     Text(error)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(ConversationDesign.failureInk)
                         .lineLimit(4)
                         .textSelection(.enabled)
                 }
@@ -502,7 +496,7 @@ struct ConversationWorkLine: View, Equatable {
                 ProgressView().controlSize(.mini)
                     .centeredOnCapHeight(ofTextSize: ConversationStatusLineFont.size * interfaceScale)
             } else if marksFailure {
-                Text(L10n.string("Failed")).foregroundStyle(Color.red)
+                Text(L10n.string("Failed")).foregroundStyle(ConversationDesign.failureInk)
             }
             if tool.isApproved { ConversationAllowedMark() }
         } actions: {
@@ -537,7 +531,7 @@ struct ConversationWorkLine: View, Equatable {
                 if let error = tool.errorMessage, !error.isEmpty {
                     Text(error)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(ConversationDesign.failureInk)
                         .textSelection(.enabled)
                 }
                 ConversationToolImageDetails(images: Array(images.prefix(tool.images.count)))
@@ -599,7 +593,7 @@ private struct StreamingThoughtDetail: View {
             ForEach(Array(shownTexts.enumerated()), id: \.offset) { _, text in
                 Text(text)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .lineSpacing(ParityTheme.proseLineSpacing * interfaceScale)
                     .textSelection(.enabled)
             }
@@ -618,7 +612,7 @@ struct ConversationBackgroundTaskButton: View {
         Button(action: action) {
             Image(systemName: "arrow.down.right.circle")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
                 .frame(width: 22, height: 22)
         }
         .buttonStyle(.borderless)
@@ -640,7 +634,7 @@ struct ConversationStopTaskButton: View {
         Button(action: action) {
             Image(systemName: "stop.circle")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(ConversationDesign.tertiary)
                 .frame(width: 22, height: 22)
         }
         .buttonStyle(.borderless)
