@@ -299,6 +299,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the same keys, except those of the model menu, a new window and split panes, with its own tasks while one is shown,
   and Ctrl+, opens the host's settings there; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing.
+  When what has the focus is hidden, WinUI passes the focus on, often to the line that resizes the sidebar; the window
+  gives it to the message box instead, trying again for a few seconds while that isn't shown yet.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
   the question before and after, and in the open model
   menu 1 to 9 choose a model (`WinUI/QuestionKeys.swift`). Below the conversation is the task's

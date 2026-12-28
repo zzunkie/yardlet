@@ -254,6 +254,8 @@ final class TaskKeys {
         }
     }
 
+    private static let strayPauses: [Swift.Duration] = [.milliseconds(50), .milliseconds(150), .milliseconds(400), .seconds(1), .seconds(2)]
+
     private func followStrayKeyboard(in root: UIElement) {
         root.gettingFocus.addHandler { [weak self] sender, args in
             guard let self, let args, let root = sender as? UIElement, args.direction == .none,
@@ -263,6 +265,11 @@ final class TaskKeys {
             Task { @MainActor in
                 guard next.focusState != .unfocused, !Self.isShown(before, in: root) else { return }
                 self.focusMessage?()
+                for pause in Self.strayPauses {
+                    try? await Task.sleep(for: pause)
+                    guard next.focusState != .unfocused else { return }
+                    self.focusMessage?()
+                }
             }
         }
     }
