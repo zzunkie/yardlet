@@ -29,7 +29,8 @@ final class MainWindows {
     private let shownPullRequests: ShownPullRequests
     private var isFollowing = false
     private var hasSavedForQuit = false
-    var shownArchiveRequest = 0
+    var askedArchive = AskedOnce(after: 0)
+    var askedReview = AskedOnce<UUID>()
     var onRestored: @MainActor () -> Void = {}
     var onOpen: @MainActor (MainWindow) -> Void = { _ in }
     var onChange: @MainActor () -> Void = {}
@@ -323,6 +324,7 @@ extension MainWindows {
         hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
         hostWindow.onTaskbarChange = { [weak self] in self?.onHostTaskbar() }
         hostWindow.onOpenLocalSettings = { [weak self] in self?.showSettings() }
+        hostWindow.onNewWindow = { [weak self] in self?.openWindow() }
         hostWindow.onConnectAnother = { [weak self] in self?.showSettings(connecting: true) }
         hostWindow.onRemove = { [weak self] in
             self?.hostWindows[hostID] = nil

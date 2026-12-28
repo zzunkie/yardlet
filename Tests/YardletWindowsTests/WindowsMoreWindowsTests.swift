@@ -133,6 +133,38 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertNil(first.focusedSessionID)
     }
 
+    func testOnePictureIsOpenInEachWindow() throws {
+        var places = DialogPlaces()
+        let first = try XCTUnwrap(places.take(.picture, in: 1))
+        XCTAssertNil(places.take(.picture, in: 1))
+        XCTAssertNotNil(places.take(.markup, in: 1))
+        XCTAssertNotNil(places.take(.picture, in: 2), "Another window opens its own")
+        places.leave(first)
+        XCTAssertNotNil(places.take(.picture, in: 1))
+    }
+
+    func testAClosedWindowKeepsNoPictureFromOpening() throws {
+        var places = DialogPlaces()
+        let old = try XCTUnwrap(places.take(.picture, in: 1))
+        XCTAssertNotNil(places.take(.picture, in: 2))
+        places.forget(1)
+        XCTAssertNotNil(places.take(.picture, in: 1), "A new window may get the closed one's number")
+        places.leave(old)
+        XCTAssertNil(places.take(.picture, in: 1), "The closed window's picture ends late and leaves the new one alone")
+        XCTAssertNil(places.take(.picture, in: 2))
+    }
+
+    func testARequestIsAskedOnceInAllWindows() {
+        var review = AskedOnce<UUID>(), archive = AskedOnce(after: 0)
+        let request = UUID()
+        XCTAssertTrue(review.takes(request))
+        XCTAssertFalse(review.takes(request), "A window opened later doesn't ask again")
+        XCTAssertTrue(review.takes(UUID()))
+        XCTAssertFalse(archive.takes(0))
+        XCTAssertTrue(archive.takes(1))
+        XCTAssertFalse(archive.takes(1))
+    }
+
     func testFoldsOfAllWindowsAreKeptTogether() throws {
         let name = "more-windows-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }

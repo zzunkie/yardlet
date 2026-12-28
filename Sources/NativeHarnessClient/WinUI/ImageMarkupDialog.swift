@@ -10,7 +10,6 @@ final class ImageMarkupDialog {
     private static let largest = CGSize(width: 880, height: 620)
     private static let around = CGSize(width: 120, height: 270)
     private static let narrowest = 380.0
-    private static var isOpen = false
 
     private let model: ImageMarkupModel
     private let data: Data
@@ -31,10 +30,9 @@ final class ImageMarkupDialog {
     private var isSaving = false
 
     static func open(_ file: URL, over root: XamlRoot, done: @escaping @MainActor (URL?) -> Void) {
-        guard !isOpen else { return }
-        isOpen = true
+        guard let place = WindowDialogs.take(.markup, over: root) else { return }
         Task {
-            defer { isOpen = false }
+            defer { WindowDialogs.leave(place) }
             guard let data = await read(file), let size = await PersonalAgentImagePreparation.uprightSize(data) else { return done(nil) }
             let shown = BitmapImage()
             guard let picture = await PersonalAgentImagePreparation.redraw(data, as: .png, side: shownSide),

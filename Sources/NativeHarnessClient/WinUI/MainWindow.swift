@@ -50,7 +50,6 @@ final class MainWindow {
     private var hostDetails: [String: RemoteHostDetail] = [:]
     private var hostActions: [String: TaskActions] = [:]
     private var shownHost: String?
-    private var shownReviewID: UUID?
     private let hostPicker = NewTaskHostPicker()
     private var newTaskHost = NewTaskHostChoice()
     private var pickerGeneration = 0
@@ -338,7 +337,9 @@ final class MainWindow {
             if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
             if args?.windowActivationState != .deactivated {
-                if WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState) { self.giveKeyboard() }
+                if WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState), !self.showsDialog {
+                    self.giveKeyboard()
+                }
                 self.settings?.windowBecameActive()
                 self.notices.windowCameForward()
                 self.agents?.center.windowCameForward()
@@ -1681,10 +1682,7 @@ final class MainWindow {
         Task { @MainActor in withExtendedLifetime(self) {} }
     }
 
-    private var openDialogs: [ContentDialog] {
-        guard let root = root.xamlRoot, let popups = try? VisualTreeHelper.getOpenPopupsForXamlRoot(root) else { return [] }
-        return popups.compactMap { $0?.child as? ContentDialog }
-    }
+    private var openDialogs: [ContentDialog] { WindowDialogs.open(over: root.xamlRoot) }
 
     var showsDialog: Bool { !openDialogs.isEmpty }
 
@@ -1712,7 +1710,7 @@ final class MainWindow {
         model.setShowsTasks(false, inWindow: windowID)
         actions.hoverCard?.dismiss()
         WindowsDialogThread.cancel(over: windowHandle)
-        for dialog in openDialogs { try? dialog.hide() }
+        WindowDialogs.end(in: windowHandle, over: root.xamlRoot)
         stopPicker()
         sidebar?.end()
         panes.end()
@@ -1774,8 +1772,7 @@ final class MainWindow {
         let request = withObservationTracking { model.pendingCodexReview } onChange: { [weak self] in
             Task { @MainActor in self?.followReviewRequests() }
         }
-        guard let request, request.id != shownReviewID, isFront else { return }
-        shownReviewID = request.id
+        guard let request, isFront, windows.askedReview.takes(request.id) else { return }
         actions.review(request)
     }
 
@@ -1792,8 +1789,7 @@ final class MainWindow {
         let request = withObservationTracking { model.archivedTasksRevealRequest } onChange: { [weak self] in
             Task { @MainActor in self?.followArchiveRequests() }
         }
-        guard isFront, request != windows.shownArchiveRequest else { return }
-        windows.shownArchiveRequest = request
+        guard isFront, windows.askedArchive.takes(request) else { return }
         showArchived()
     }
 

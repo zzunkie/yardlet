@@ -282,6 +282,14 @@ enum WindowsForeground {
         _ = SetForegroundWindow(window)
     }
 
+    @MainActor
+    static func showAndBring(_ handle: UInt64) {
+        if let window = HWND(bitPattern: UInt(handle)), !IsWindowVisible(window) {
+            _ = ShowWindow(window, QABackground.isOn ? SW_SHOWNA : SW_SHOW)
+        }
+        bring(handle)
+    }
+
     static func returnToScreen(_ window: HWND) {
         guard MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTONULL)) == nil else { return }
         var placement = WINDOWPLACEMENT()

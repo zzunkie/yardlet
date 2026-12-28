@@ -25,12 +25,19 @@ final class FeedbackDialog {
     private lazy var statusRow = ConversationStyle.marked(sending, status, spacing: 0)
     private var reads = 0
     private var discards = false
+    private var window: UInt64 = 0
 
     static func open(_ context: PrivateFeedbackContext, from owner: FrameworkElement) {
-        guard shown == nil else { return }
+        if let shown { return WindowsForeground.showAndBring(shown.window) }
         let feedback = FeedbackDialog(form: PrivateFeedbackForm(context: context, client: .live))
         shown = feedback
         feedback.show(in: owner)
+    }
+
+    static func windowEnds(_ window: UInt64) {
+        guard let shown, shown.window == window else { return }
+        shown.form.cancelSending()
+        Self.shown = nil
     }
 
     static func link(_ open: @escaping @MainActor (HyperlinkButton) -> Void) -> HyperlinkButton {
@@ -56,6 +63,7 @@ final class FeedbackDialog {
     }
 
     private func show(in owner: FrameworkElement) {
+        window = TaskKeys.window(of: owner) ?? 0
         dialog.place(over: owner.xamlRoot)
         editor.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in self?.primaryPressed(args) }
@@ -67,7 +75,7 @@ final class FeedbackDialog {
         Task {
             _ = await DialogLeaving.answer(of: dialog) { [form] in form.hasUnsentNote }
             form.cancelSending()
-            Self.shown = nil
+            if Self.shown === self { Self.shown = nil }
             log.write("feedback: closed")
         }
     }
@@ -172,7 +180,7 @@ final class FeedbackDialog {
         case let .failed(reason):
             showStatus(reason, failed: true)
             guard wasSending else { break }
-            _ = try? note.focus(.programmatic)
+            if WindowKeyboard.mayMove(in: note) { _ = try? note.focus(.programmatic) }
             try? statusRow.startBringIntoView()
         case .editing, .sent: showStatus("", failed: false)
         }
@@ -193,6 +201,7 @@ final class FeedbackDialog {
     private func focusDone() {
         Task { [dialog] in
             try? dialog.updateLayout()
+            guard WindowKeyboard.mayMove(in: dialog) else { return }
             _ = try? (DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button)?.focus(.programmatic)
         }
     }

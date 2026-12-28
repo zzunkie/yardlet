@@ -39,6 +39,7 @@ final class RemoteHostWindow {
     var onRemove: (() -> Void)?
     var onOpenLocalSettings: (() -> Void)?
     var onConnectAnother: (() -> Void)?
+    var onNewWindow: @MainActor () -> Void = {}
     private var activityButton: ActivityButton?
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -153,7 +154,8 @@ final class RemoteHostWindow {
             }
             WindowsSight.shared.cameForward()
             self?.refusalNotice.windowCameForward()
-            if let self, WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState) { self.detail?.focus() }
+            if let self, WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState),
+               WindowDialogs.open(over: self.root.xamlRoot).isEmpty { self.detail?.focus() }
         }
         window.visibilityChanged.addHandler { [weak self, activity, log] _, args in
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
@@ -237,7 +239,10 @@ final class RemoteHostWindow {
     }
 
     private func prepareToClose() {
-        if windowHandle != 0 { WindowsDialogThread.cancel(over: windowHandle) }
+        if windowHandle != 0 {
+            WindowsDialogThread.cancel(over: windowHandle)
+            WindowDialogs.end(in: windowHandle, over: root.xamlRoot)
+        }
         placement.save()
         chrome?.returnTitleBar()
     }
@@ -254,6 +259,7 @@ final class RemoteHostWindow {
         }
         keys.activate = { [weak self] in self?.show($0) }
         keys.newTask = { [weak self] in self?.startNewTask() }
+        keys.newWindow = { [weak self] in self?.onNewWindow() }
         keys.newTab = { [weak self, tabs] in
             tabs.newTab()
             self?.detail?.focus()
@@ -286,6 +292,8 @@ final class RemoteHostWindow {
         commands.panel = detail?.openPanel
         commands.rail = detail?.openRail
         if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
+        commands.newWindow = { [weak self] in self?.onNewWindow() }
+        commands.owner = root
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)

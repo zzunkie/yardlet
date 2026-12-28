@@ -34,8 +34,6 @@ final class ImageViewer {
         SolidColorBrush(UWP.Color(a: UInt8(opacity * 255), r: 255, g: 255, b: 255))
     }
 
-    private static var isOpen = false
-
     private let items: [Item]
     private let root: XamlRoot
     private var index: Int
@@ -69,12 +67,11 @@ final class ImageViewer {
     private var marksUp = false
 
     static func open(_ items: [Item], at index: Int = 0, over root: XamlRoot?, markUp: (@MainActor () -> Void)? = nil) {
-        guard !isOpen, let root, items.indices.contains(index) else { return }
-        isOpen = true
+        guard let root, items.indices.contains(index), let place = WindowDialogs.take(.picture, over: root) else { return }
         let viewer = ImageViewer(items, index: index, root: root, markUp: markUp)
         Task {
             await viewer.show()
-            isOpen = false
+            WindowDialogs.leave(place)
             if viewer.marksUp { markUp?() }
         }
     }
