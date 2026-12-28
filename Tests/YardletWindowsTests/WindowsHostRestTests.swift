@@ -12,6 +12,11 @@ final class WindowsHostRestTests: XCTestCase {
         var turns = 3
         var sent: [String] = []
         var followed: [String] = []
+        var texts: [Int: String] = [:]
+        var have: [[String: String]?] = []
+        var arrived: [[String]] = []
+        var answersLighter = false
+        var misnames = false
 
         init() {
             model.deliver = { [weak self] id, request in await self?.take(id, request) ?? false }
@@ -39,9 +44,15 @@ final class WindowsHostRestTests: XCTestCase {
                     RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: .idle,
                                unread: false, lastActivityAt: 1)
                 }
-            case let .subscribeTask(taskID, _):
+            case let .subscribeTask(taskID, _, marks):
                 sent.append("subscribe \(taskID)")
-                response.items = (max(1, turns - 2)...turns).map { item($0) }
+                have.append(marks)
+                let page = (max(1, turns - 2)...turns).map { item($0, texts[$0] ?? "") }
+                let lighter = answersLighter ? RemoteItemMark.lighter(page, have: marks) : nil
+                response.items = lighter?.items ?? page
+                response.order = lighter?.order
+                if misnames, response.order != nil { response.order?[0] = "unknown" }
+                arrived.append(response.items?.map(\.id) ?? [])
                 response.cursor = "t:t\(max(1, turns - 2))"
                 response.hasOlder = true
             case let .unsubscribeTask(taskID):
@@ -96,6 +107,42 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(host.sent, ["unsubscribe a", "subscribe a"])
         XCTAssertEqual(host.followed, ["let go a", "taken a"])
         XCTAssertEqual(first.presentation.turns.map(\.id), (21...31).map { "t\($0)" }, "older turns stay")
+    }
+
+    func testATaskTakenAgainTellsWhatItHasAndTakesOnlyWhatDiffers() async throws {
+        let pane = UUID()
+        let host = try await shown("a", in: pane, turns: 30), model = host.model
+        XCTAssertTrue(host.have.allSatisfy { $0 == nil }, "nothing is held at first")
+        let conversation = try XCTUnwrap(model.conversations["a"])
+        conversation.prepend((21...27).map { host.item($0) }, cursor: "t:t21", hasOlder: true)
+        host.answersLighter = true
+        func takeAgain() async throws {
+            model.letGo("a")
+            model.takeAgain("a")
+            try await settle { model.currentConversations.contains("a") }
+        }
+        host.turns = 31
+        host.texts = [30: "changed"]
+        try await takeAgain()
+        XCTAssertEqual(host.arrived.last, ["i30", "i31"])
+        XCTAssertEqual(conversation.newestItems.map(\.id), ["i29", "i30", "i31"])
+        XCTAssertEqual(conversation.newestItems.map(\.text), ["", "changed", ""])
+        XCTAssertEqual(conversation.presentation.turns.map(\.id), (21...31).map { "t\($0)" }, "older turns stay")
+        try await takeAgain()
+        XCTAssertEqual(host.arrived.last, [])
+        XCTAssertEqual(conversation.newestItems.map(\.text), ["", "changed", ""])
+
+        host.misnames = true
+        host.texts = [30: "changed again"]
+        try await takeAgain()
+        XCTAssertEqual(host.have.suffix(2).map { $0 == nil }, [false, true], "asked for whole when an item is missing")
+        XCTAssertEqual(conversation.newestItems.map(\.text), ["", "changed again", ""])
+
+        host.answersLighter = false
+        host.texts = [31: "older host"]
+        try await takeAgain()
+        XCTAssertEqual(host.arrived.last, ["i29", "i30", "i31"])
+        XCTAssertEqual(conversation.newestItems.map(\.text), ["", "", "older host"])
     }
 
     func testAWindowNobodyCanSeeLetsItsTaskGoUnlessAnotherShowsIt() async throws {

@@ -29,6 +29,7 @@ public enum RemoteProtocol {
     public static let maxUnsentBytes = 32 * 1024 * 1024
     public static let maxOwnIDBytes = 64
     public static let maxProviderIDBytes = 256
+    public static let maxHeldItems = 512
     public static let pushProviders: Set<String> = ["fcm", "apns", "apns-sandbox"]
 }
 
@@ -923,7 +924,7 @@ public enum RemoteNextStep: String, Codable, Sendable { case implementPlan, answ
 
 public enum RemoteRequest: Equatable, Sendable {
     case snapshot
-    case subscribeTask(taskID: String, detail: RemoteConversationDetail = .basic)
+    case subscribeTask(taskID: String, detail: RemoteConversationDetail = .basic, have: [String: String]? = nil)
     case loadOlder(taskID: String, cursor: String)
     case unsubscribeTask(taskID: String)
     case ping
@@ -1167,7 +1168,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case let .openOriginalConversation(id), let .taskAccounts(id, _): id
         case let .taskAction(id, _): id
         case .scheduledTaskOptions, .saveScheduledTask, .deleteScheduledTasks: nil
-        case let .subscribeTask(id, _), let .loadOlder(id, _), let .unsubscribeTask(id), let .sendMessage(id, _, _, _, _, _),
+        case let .subscribeTask(id, _, _), let .loadOlder(id, _), let .unsubscribeTask(id), let .sendMessage(id, _, _, _, _, _),
              let .answerApproval(id, _, _, _), let .stopTurn(id), let .markRead(id), let .answerQuestion(id, _, _),
              let .reviewPlan(id, _, _, _), let .itemDetail(id, _), let .actOnSuggestion(id, _, _, _),
              let .suggestionOptions(id, _, _, _, _, _, _), let .setPinned(id, _),
@@ -1346,6 +1347,7 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         var arguments: String?
         var turnId: String?
         var detail: String?
+        var have: [String: String]?
         var tabId: String?
         var code: String?
         var maxWidth: Int?
@@ -1428,7 +1430,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         case "subscribeTask", "unsubscribeTask", "stopTurn", "markRead", "loadOlder", "sendMessage", "answerApproval":
             guard let taskID = required(wire.taskId) else { return fail(.badRequest, "Missing taskId") }
             switch type {
-            case "subscribeTask": request = .subscribeTask(taskID: taskID, detail: wire.detail == "full" ? .full : .basic)
+            case "subscribeTask":
+                request = .subscribeTask(taskID: taskID, detail: wire.detail == "full" ? .full : .basic, have: wire.have)
             case "unsubscribeTask": request = .unsubscribeTask(taskID: taskID)
             case "stopTurn": request = .stopTurn(taskID: taskID)
             case "markRead": request = .markRead(taskID: taskID)
@@ -1935,8 +1938,9 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             wire.taskId = taskID; wire.tabId = tabID; wire.prompt = prompt; wire.answer = answer.rawValue
         case .snapshot, .ping:
             break
-        case let .subscribeTask(taskID, detail):
+        case let .subscribeTask(taskID, detail, have):
             wire.taskId = taskID
+            wire.have = have
             wire.detail = detail == .full ? detail.rawValue : nil
         case let .unsubscribeTask(taskID), let .stopTurn(taskID), let .markRead(taskID):
             wire.taskId = taskID
@@ -2266,6 +2270,7 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var tasks: [RemoteTask]?
     public var taskId: String?
     public var items: [RemoteItem]?
+    public var order: [String]?
     public var cursor: String?
     public var hasOlder: Bool?
     public var pong: Bool?

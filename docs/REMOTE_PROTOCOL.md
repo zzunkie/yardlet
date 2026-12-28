@@ -159,6 +159,29 @@ badge read (`TaskAttentionProjection`, `SidebarTaskIndicatorProjection`).
   whose snapshot carries `fullConversation: true` (§15.24). The page, `loadOlder` pages and events of the
   subscription all come in that detail. Absent, or a value the Mac does not know, is the shape of §6.
 
+- `have` (optional): what the client already holds of the task, `{item id: mark}`, at most 512 items. The host then
+  leaves out of `items` what the client holds unchanged, and names the whole page in `order`, the IDs of its items,
+  oldest first:
+
+  ```json
+  {"id": "3", "type": "subscribeTask", "taskId": "4C1F…", "detail": "full",
+   "have": {"i:5D0C…": "RMaVbdOC00pWY34M", "i:91AA…": "q0dX3b1Yw2mJt5Zk"}}
+  {"re": "3", "ok": true, "taskId": "4C1F…", "order": ["i:5D0C…", "i:91AA…", "i:A7F2…"],
+   "items": [{"id": "i:91AA…", "…": "…"}, {"id": "i:A7F2…", "…": "…"}], "cursor": "t:…", "hasOlder": true}
+  ```
+
+  Each ID of `order` is an item of `items` or, when it is not there, the item the client named in `have`, as it was when
+  it asked. The host remembers the whole page as sent, so events go on from it as from any page. `order` is absent when
+  nothing was left out: when no mark fits, when `have` is absent or holds more than 512 items, when an ID stands twice
+  in the page, and from a host that does not know `have`. `items` is then the whole page. A client that cannot find an
+  item of `order` shows nothing of the answer and subscribes again without `have`.
+- A **mark** is the first 12 bytes of the SHA-256 of the item's JSON, in base64url (16 characters). The JSON is written
+  as the host writes it: keys sorted by their UTF-8 bytes at every level, no spaces, absent fields left out, `/` and
+  letters outside ASCII as they are. The client makes it from the item it holds, never from an earlier mark, so a mark
+  that fits says that it holds the same item in the same detail. An item with a field the client does not know, or a
+  number either side writes in another way, never fits and is sent whole. What `itemDetail` loaded is not part of the
+  item. The phone apps do not send `have`.
+
 #### `loadOlder`
 
 ```json
@@ -188,8 +211,8 @@ in line (§4.3), so nothing of the earlier subscription comes after the new page
 depend on a subscription. Unsubscribing also ends `taskRailChanged` and `taskSettingsChanged` for the task, so read
 `taskRail`, `taskSettings` and `composerState` again after subscribing. The desktop client keeps the last six
 conversations it showed, and unsubscribes one that no window has shown, or whose windows could not be seen, for 30
-seconds; after a reconnect it subscribes only to those that are shown and were not let go. The phone apps keep
-their subscriptions.
+seconds; after a reconnect it subscribes only to those that are shown and were not let go. Each time, also with a
+conversation from its saved copy, it sends `have` for the newest page it holds. The phone apps keep their subscriptions.
 
 ### 4.3 `ping`
 

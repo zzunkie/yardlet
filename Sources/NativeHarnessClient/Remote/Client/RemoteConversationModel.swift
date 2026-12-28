@@ -105,6 +105,8 @@ final class RemoteConversationModel {
         items.latest(within: limits)
     }
 
+    var newestItems: [RemoteItem] { items.latest(within: RemoteConversationWindow.Limits()).items }
+
     var openSuggestions: [ConversationTaskSuggestion] {
         suggestionOrder.compactMap { id in
             guard let item = suggestions[id], RemoteSuggestionState.resolution(item) == nil else { return nil }

@@ -999,6 +999,44 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(awaited12, .notFound)
     }
 
+    func testAMarkIsTheSameOnEveryComputer() throws {
+        var item = RemoteItem(id: "i:1", turnId: "t1", kind: .assistant)
+        item.text = "\"ä/ß\"\n🙂"
+        item.startedAt = 1_792_158_000_000
+        item.startedTaskId = "T2"
+        item.optionTitles = ["b": "B", "B": "b", "a10": "x", "a9": "y"]
+        item.streaming = true
+        item.limit = RemoteLimit(status: "allowed", usedFraction: 0.62)
+        item.images = [RemoteImagePreview(data: Data([255, 254, 253, 0]))]
+        XCTAssertEqual(RemoteItemMark.mark(of: item), "RMaVbdOC00pWY34M")
+        let read = try JSONDecoder().decode(RemoteItem.self, from: Data(RemoteJSON.string(item).utf8))
+        XCTAssertEqual(RemoteItemMark.mark(of: read), "RMaVbdOC00pWY34M", "what a client holds has the host's mark")
+    }
+
+    func testASubscriptionThatTellsItsItemsGetsOnlyWhatDiffers() async throws {
+        let harness = try await ServerHarness()
+        let desktop = try await harness.authenticatedPhone()
+        var turns = (1...3).map { RemoteProtocolTests.turn("t\($0)", items: 2) }
+        await harness.bridge.setConversation(RemoteConversation(turns: turns), for: "A")
+        await harness.send(#"{"id":"1","type":"subscribeTask","taskId":"A"}"#, on: desktop)
+        let whole = try await desktop.response("1")
+        XCTAssertNil(whole.order)
+        let held = RemoteHeldItems(whole.items ?? [])
+        turns[2].items[1].text = "changed"
+        turns.append(RemoteProtocolTests.turn("t4", items: 1))
+        await harness.bridge.setConversation(RemoteConversation(turns: turns), for: "A")
+        let request = RemoteRequestEnvelope(id: "2", request: .subscribeTask(taskID: "A", have: held.marks()))
+        await harness.send(String(decoding: request.encoded(), as: UTF8.self), on: desktop)
+        let answer = try await desktop.response("2")
+        XCTAssertEqual(answer.items, [turns[2].items[1], turns[3].items[0]])
+        XCTAssertEqual(answer.order, turns.flatMap(\.items).map(\.id))
+        XCTAssertEqual(held.page(answer.items ?? [], order: answer.order), turns.flatMap(\.items))
+        await harness.send(#"{"id":"3","type":"subscribeTask","taskId":"A","have":{"i:t1-0":"wrong"}}"#, on: desktop)
+        let unmatched = try await desktop.response("3")
+        XCTAssertEqual(unmatched.items, turns.flatMap(\.items))
+        XCTAssertNil(unmatched.order)
+    }
+
     func testABurstOfChangesGoesAtOnceAndWhatFollowsWaitsForTheInterval() async throws {
         let harness = try await ServerHarness { $0.conversationInterval = .seconds(1) }
         let phone = try await harness.authenticatedPhone()

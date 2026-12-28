@@ -77,6 +77,7 @@ final class RemoteProtocolTests: XCTestCase {
             .useUsageReset(taskID: "T1", token: "receipt", confirmed: true),
             .snapshot,
             .subscribeTask(taskID: "T1"),
+            .subscribeTask(taskID: "T1", detail: .full, have: ["i:1": "RMaVbdOC00pWY34M"]),
             .loadOlder(taskID: "T1", cursor: "t:turn-3"),
             .unsubscribeTask(taskID: "T1"),
             .ping,

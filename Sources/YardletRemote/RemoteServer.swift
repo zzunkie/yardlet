@@ -2282,8 +2282,8 @@ public actor RemoteServer {
             response.serverTime = RemoteJSON.milliseconds(now())
             respond(response, to: id)
             connections[id]?.receivesTaskEvents = true
-        case let .subscribeTask(taskID, detail):
-            await subscribe(envelope.id, taskID: taskID, detail: detail, on: id)
+        case let .subscribeTask(taskID, detail, have):
+            await subscribe(envelope.id, taskID: taskID, detail: detail, have: have, on: id)
         case let .loadOlder(taskID, cursor):
             await loadOlder(envelope.id, taskID: taskID, cursor: cursor, on: id)
         case let .unsubscribeTask(taskID):
@@ -2535,7 +2535,8 @@ public actor RemoteServer {
         return name.allSatisfy { $0.isLetter || $0.isNumber || "-_:.".contains($0) }
     }
 
-    private func subscribe(_ requestID: String, taskID: String, detail: RemoteConversationDetail, on id: UUID) async {
+    private func subscribe(_ requestID: String, taskID: String, detail: RemoteConversationDetail, have: [String: String]?,
+                           on id: UUID) async {
         guard let connection = connections[id] else { return }
         guard connection.subscriptions[taskID] != nil
                 || connection.subscriptions.count < configuration.maxSubscriptions else {
@@ -2551,9 +2552,11 @@ public actor RemoteServer {
         var window = RemoteConversationWindow(limits: configuration.windowLimits)
         let page = window.open(conversation)
         connections[id]?.subscriptions[taskID] = Subscription(window: window, generation: generation, detail: detail)
+        let lighter = RemoteItemMark.lighter(page.items, have: have)
         var response = RemoteResponse(re: requestID)
         response.taskId = taskID
-        response.items = page.items
+        response.items = lighter?.items ?? page.items
+        response.order = lighter?.order
         response.cursor = page.cursor
         response.hasOlder = page.hasOlder
         respond(response, to: id)

@@ -703,7 +703,7 @@ final class RemoteHostModel: Identifiable {
         subscribe(taskID, afterRest: true)
     }
 
-    private func subscribe(_ taskID: String, afterRest: Bool = false) {
+    private func subscribe(_ taskID: String, afterRest: Bool = false, whole: Bool = false) {
         subscribed.removeAll { $0 == taskID }
         subscribed.append(taskID)
         while subscribed.count > Self.keptSubscriptions,
@@ -719,10 +719,23 @@ final class RemoteHostModel: Identifiable {
             }
         }
         guard isConnected else { return }
-        requestInOrder(.subscribeTask(taskID: taskID, detail: sendsFullConversation ? .full : .basic)) { [weak self] response in
+        let detail: RemoteConversationDetail = sendsFullConversation ? .full : .basic
+        let held = RemoteHeldItems(whole ? [] : conversations[taskID]?.newestItems ?? [])
+        requestInOrder(making: {
+            await Task.detached(priority: .userInitiated) {
+                .subscribeTask(taskID: taskID, detail: detail, have: held.marks())
+            }.value
+        }) { [weak self] response in
             guard let conversation = self?.conversations[taskID] else { return }
             if response.ok {
-                conversation.load(response.items ?? [], cursor: response.cursor, hasOlder: response.hasOlder == true)
+                let sent = response.items ?? []
+                guard let page = held.page(sent, order: response.order) ?? (whole ? sent : nil) else {
+                    if self?.rest.resting.contains(taskID) == false {
+                        self?.subscribe(taskID, afterRest: afterRest, whole: true)
+                    }
+                    return
+                }
+                conversation.load(page, cursor: response.cursor, hasOlder: response.hasOlder == true)
                 if self?.rest.resting.contains(taskID) == false { self?.currentConversations.insert(taskID) }
                 self?.readShown()
                 for itemID in conversation.takeMissedDetails() { self?.loadDetail(taskID, itemID: itemID) }
@@ -778,13 +791,18 @@ final class RemoteHostModel: Identifiable {
     }
 
     func requestInOrder(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
+        requestInOrder(making: { request }, onResponse: onResponse)
+    }
+
+    private func requestInOrder(making request: @escaping @Sendable () async -> RemoteRequest,
+                                onResponse: ((RemoteResponse) -> Void)?) {
         nextRequest += 1
         let id = "c\(nextRequest)"
         pending[id] = { onResponse?($0) }
         let previous = outbox
         outbox = Task { [deliver] in
             await previous?.value
-            let sent = await deliver(id, request)
+            let sent = await deliver(id, request())
             if !sent { self.fail(id) }
         }
     }
