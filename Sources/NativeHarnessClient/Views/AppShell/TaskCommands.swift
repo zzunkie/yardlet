@@ -144,6 +144,11 @@ struct YardletTaskCommands: Commands {
             .keyboardShortcut(MacShortcut.toggleTerminal.menuBinding)
             .disabled(task?.panels == nil || task?.toggleTerminal == nil)
 
+            if NewDesign.isOn {
+                Divider()
+                SidebarTabMenuItems()
+            }
+
             Divider()
 
             Button(L10n.string("Back")) { task?.goBack?() }

@@ -1005,7 +1005,7 @@ struct SettingsCenterView: View {
                     .toggleStyle(.paritySwitch)
                     .controlSize(.small)
             }
-            if showsMailbox {
+            if NewDesign.isOn ? YardletSetting.newMail.isShown(in: settingsContext) : showsMailbox {
                 Divider()
                 SettingsRow(setting: .newMail) {
                     Toggle(YardletSetting.newMail.title, isOn: $notifiesNewMail)

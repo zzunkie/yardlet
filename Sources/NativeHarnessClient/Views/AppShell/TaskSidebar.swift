@@ -884,7 +884,12 @@ private struct ProjectTaskHeader: View {
                         .opacity(isCollapsed || isHovering ? 1 : 0)
                     Spacer(minLength: 4)
                     if !isHovering {
-                        SidebarRowTrailingItemsView(items: trailingItems)
+                        if NewDesign.isOn {
+                            SidebarRowMarkView(mark: isCollapsed ? SidebarRowMarkProjection.mark(
+                                of: nestedSessions, details: attentionDetails, shellBusy: shellBusyTaskIDs) : nil)
+                        } else {
+                            SidebarRowTrailingItemsView(items: trailingItems)
+                        }
                     }
                 }
                 .padding(.leading, SidebarMetrics.projectHeaderLeading - SidebarMetrics.rowInset)
@@ -1393,21 +1398,8 @@ struct SidebarActionRow<Trailing: View>: View {
         }
         .frame(height: height * interfaceScale)
         .contentShape(Rectangle())
-        .background(backgroundFill, in: SidebarMetrics.rowShape())
-        .overlay {
-            if isSelected {
-                SidebarMetrics.rowShape()
-                    .strokeBorder(ParityTheme.separator, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
+        .modifier(SidebarRowSurface(isSelected: isSelected, fill: isFilled || isHovering ? ParityTheme.hoverFill : .clear))
         .onHover { isHovering = $0 }
-    }
-
-    private var backgroundFill: AnyShapeStyle {
-        if isSelected { return AnyShapeStyle(ParityTheme.selectedFill) }
-        if isFilled || isHovering { return AnyShapeStyle(ParityTheme.hoverFill) }
-        return AnyShapeStyle(.clear)
     }
 }
 
@@ -1696,7 +1688,12 @@ private struct SidebarSplitEntry: View {
                         .lineLimit(1)
                     Spacer(minLength: 3)
                     if !isHovering {
-                        SidebarRowTrailingItemsView(items: trailingItems)
+                        if NewDesign.isOn {
+                            SidebarRowMarkView(mark: SidebarRowMarkProjection.mark(
+                                of: members, details: attentionDetails, shellBusy: shellBusyTaskIDs))
+                        } else {
+                            SidebarRowTrailingItemsView(items: trailingItems)
+                        }
                     }
                 }
                 .padding(.trailing, isHovering ? 53 : SidebarMetrics.rowTrailingPadding)
@@ -1883,7 +1880,13 @@ private struct TaskRow<Options: View>: View {
                             .help(L10n.string("Renaming…"))
                             .accessibilityHidden(true)
                     } else if !isHovering {
-                        SidebarRowTrailingItemsView(items: trailingItems)
+                        if NewDesign.isOn {
+                            SidebarRowMarkView(mark: SidebarRowMarkProjection.mark(
+                                of: session, detail: attentionDetails[session.id],
+                                isShellBusy: shellBusyTaskIDs.contains(session.id), pullRequest: pullRequestMark))
+                        } else {
+                            SidebarRowTrailingItemsView(items: trailingItems)
+                        }
                     }
                 }
                 .padding(.trailing, showsHoverActions ? hoverActionsWidth : SidebarMetrics.rowTrailingPadding)
@@ -1923,17 +1926,7 @@ private struct TaskRow<Options: View>: View {
         }
         .frame(height: rowHeight)
         .contentShape(Rectangle())
-        .background(
-            isSelected ? ParityTheme.selectedFill : (isHovering ? ParityTheme.hoverFill : .clear),
-            in: SidebarMetrics.rowShape()
-        )
-        .overlay {
-            if isSelected {
-                SidebarMetrics.rowShape()
-                    .strokeBorder(ParityTheme.separator, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-        }
+        .modifier(SidebarRowSurface(isSelected: isSelected, fill: isHovering ? ParityTheme.hoverFill : .clear))
         .modifier(SidebarPointedRow(
             takesPointer: { hoverCard != nil && !Self.ignoresHover && listScroll?.isScrolling != true },
             onPoint: { location, frame in

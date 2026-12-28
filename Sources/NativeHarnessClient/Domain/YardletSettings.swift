@@ -232,8 +232,8 @@ struct YardletSetting: Identifiable {
     func isShown(in context: YardletSettingsContext) -> Bool {
         guard !YardletSettingCatalog.withoutEffectHere.contains(id), offered?(context) ?? true else { return false }
         if case let .app(read, _) = storage, read(context) == nil { return false }
-        guard let parent = shownWhileOn else { return true }
-        return YardletSettingCatalog.setting(parent)?.value(in: context) == Self.on
+        guard let parent = shownWhileOn.flatMap(YardletSettingCatalog.setting), parent.offered?(context) ?? true else { return true }
+        return parent.value(in: context) == Self.on
     }
 
     func value(in context: YardletSettingsContext) -> String? {
@@ -320,12 +320,14 @@ extension YardletSetting {
         id: "mailbox", section: .general, generalGroup: .app, symbol: "envelope", title: L10n.string("Mailbox"),
         detail: L10n.string("Shows the inboxes of mail accounts connected in Connectors beside your tasks."),
         values: .onOff, storage: .flag(key: MailboxPreference.key, defaultValue: false),
+        offered: { _ in !NewDesign.isOn },
         keywords: "email, mail, inbox, Gmail, Outlook")
 
     static let calendar = YardletSetting(
         id: "calendar", section: .general, generalGroup: .app, symbol: "calendar", title: L10n.string("Calendar"),
         detail: L10n.string("Shows the calendars of accounts connected in Connectors beside your tasks."),
         values: .onOff, storage: .flag(key: CalendarPreference.key, defaultValue: false),
+        offered: { _ in !NewDesign.isOn },
         keywords: "events, schedule, meetings")
 
     static let simulator = YardletSetting(
@@ -584,6 +586,7 @@ extension YardletSetting {
         detail: L10n.string("Only Gmail's Primary tab and Outlook's Focused inbox notify."),
         values: .onOff, storage: .flag(key: MailboxPreference.notificationsKey, defaultValue: true),
         shownWhileOn: mailbox.id,
+        offered: { !NewDesign.isOn || MailboxPreference.isOn(in: $0.defaults) },
         keywords: "email notification, inbox")
 
     static let turnCompletionNotifications = YardletSetting(

@@ -485,6 +485,47 @@ final class TaskArchiveTests: XCTestCase {
             await model.shutdown()
         }
     }
+
+    func testDeletingKeepsTheProvidersCopyUnlessChosenAndKeepsTheTaskWhenItCannot() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-delete-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        for (copy, fails) in [(TaskProviderCopy.kept, false), (.deleted, false), (.deleted, true)] {
+            let adapter = LifecycleStubAdapter(kind: .openCode, failsDeletes: fails)
+            let detached = SessionRecord(harness: .openCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/opencode"),
+                                         title: "Detached", providerSessionID: "provider-detached")
+            let model = AppModel(
+                store: SessionStore(sessions: [detached], repository: InMemorySessionRepository(sessions: [detached])),
+                runtimeSelections: RuntimeSelectionStore(
+                    defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("Delete"))), discoversRuntimes: false),
+                registry: HarnessRegistry { _, _ in adapter },
+                sessionTitleResolver: { _ in nil },
+                restoresIndexOnLaunch: false
+            )
+            let created = await model.createSession(harness: .openCode, workspaceURL: folder,
+                                                    runtimeExecutableURL: URL(filePath: "/tmp/opencode"), title: "Attached")
+            let attached = try XCTUnwrap(created)
+            XCTAssertFalse(model.isAttached(detached.id))
+
+            await model.delete(attached, providerCopy: copy)
+            await model.delete(detached, providerCopy: copy)
+
+            let calls = await adapter.calls
+            switch (copy, fails) {
+            case (.kept, _):
+                XCTAssertEqual(calls, [])
+                XCTAssertTrue(model.store.sessions.isEmpty)
+            case (_, false):
+                XCTAssertEqual(calls, ["delete \(attached.id)", "delete \(detached.id)"])
+                XCTAssertTrue(model.store.sessions.isEmpty)
+                XCTAssertNil(model.bootstrapError)
+            default:
+                XCTAssertEqual(Set(model.store.sessions.map(\.id)), [attached.id, detached.id])
+                XCTAssertEqual(model.bootstrapError?.hasPrefix("The task stays in Yardlet"), true)
+            }
+            await model.shutdown()
+        }
+    }
 }
 
 private actor RefusingRenameStubAdapter: HarnessAdapter, HarnessRunningSessionRenaming {
@@ -564,8 +605,11 @@ private actor LifecycleStubAdapter: HarnessAdapter, HarnessSessionLifecycleProvi
     private let session: SessionStubAdapter
     private(set) var calls: [String] = []
 
-    init(kind: HarnessKind) {
+    private let failsDeletes: Bool
+
+    init(kind: HarnessKind, failsDeletes: Bool = false) {
         self.kind = kind
+        self.failsDeletes = failsDeletes
         session = SessionStubAdapter(kind: kind)
     }
 
@@ -596,6 +640,7 @@ private actor LifecycleStubAdapter: HarnessAdapter, HarnessSessionLifecycleProvi
     }
 
     func deleteProviderSession(_ handle: HarnessSessionHandle) async throws {
+        if failsDeletes { throw HarnessAdapterError.invalidProviderEvent("The thread is busy") }
         calls.append("delete \(handle.localSessionID)")
     }
 

@@ -3618,18 +3618,26 @@ final class AppModel {
         return projects.project(id: saved.id) ?? saved
     }
 
-    func delete(_ session: SessionRecord) async {
+    func delete(_ session: SessionRecord, providerCopy: TaskProviderCopy = .deletedIfAttached) async {
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
         worktreeNotice = nil
         bootstrapError = nil
         do {
-            if let (provider, handle) = attachedSessionLifecycle(for: session.id) {
+            let deletesCopy = providerCopy == .deleted && !isVisualFixture
+                && (session.providerSessionID != nil || isAttached(session.id))
+            if deletesCopy { try await attach(session, resumesExistingSession: true) }
+            if providerCopy != .kept, let (provider, handle) = attachedSessionLifecycle(for: session.id) {
                 try await provider.deleteProviderSession(handle)
                 guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            } else if deletesCopy {
+                throw TaskProviderCopy.Unsupported(harness: session.harness)
             }
         } catch {
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
-            bootstrapError = error.localizedDescription
+            bootstrapError = providerCopy == .deleted
+                ? L10n.format("The task stays in Yardlet because %@ could not delete it: %@",
+                              session.harness.displayName, error.localizedDescription)
+                : error.localizedDescription
             return
         }
         guard let session = store.sessions.first(where: { $0.id == session.id }) else { return }
