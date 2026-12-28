@@ -1988,7 +1988,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
 - `{"type": "tabFrameAck", "taskId": "4C1F…", "tabId": "9B21…", "frame": 3}`: the phone has the frame (send it once the
   picture is decoded); the next may come. Acknowledge every `tabFrame` the connection receives, also one of a tab or
   task no longer watched: frame numbers are the connection's, and an acknowledgement of another number changes nothing.
-  Not a command.
+  A client whose page nobody can see (a minimized or covered window, a locked screen) keeps the acknowledgement until
+  the page is seen again, so the host draws it no more than once every 10 s meanwhile. Not a command.
 - `{"event": "browserTabsChanged", "seq": 52, "taskId": "4C1F…", "tabs": [ … ]}`: the watched task's list changed (a tab
   opened or closed, a page, title, loading, wait or handoff, the password field's focus, the agent's mark or hold; not
   each of the agent's actions), the whole list, batched like `tasksChanged`. A watched tab that is no longer listed sends no more frames: watch another (the `active` one).

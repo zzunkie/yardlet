@@ -52,6 +52,68 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertEqual(ended, 1)
     }
 
+    private func picture(_ number: Int, of tab: String = "tab", in task: String = "task") -> RemoteEvent {
+        var event = RemoteEvent(.tabFrame)
+        (event.taskId, event.tabId, event.frame, event.image) = (task, tab, number, Data([UInt8(number)]))
+        return event
+    }
+
+    func testPicturesNobodySeesAreAnsweredOnceSomebodyDoes() {
+        let browser = RemoteBrowserModel(), first = UUID(), second = UUID()
+        var answered: [Int] = [], sent: [String] = []
+        browser.send = { request, _ in
+            sent.append(request.type)
+            if case let .tabFrameAck(_, _, number) = request { answered.append(number) }
+        }
+        browser.enter(first, taskID: "task") {}
+        browser.enter(second, taskID: "task") {}
+        browser.show(taskID: "task", tabID: "tab")
+        browser.receive(picture(1))
+        XCTAssertEqual(answered, [1], "a pane that hasn't looked yet counts as seen")
+        browser.setSeen(true, in: first)
+        browser.setSeen(false, in: second)
+        browser.receive(picture(2))
+        XCTAssertEqual(answered, [1, 2], "one of its windows is seen")
+        browser.setSeen(false, in: first)
+        browser.receive(picture(3))
+        browser.receive(picture(4))
+        XCTAssertEqual(answered, [1, 2])
+        XCTAssertEqual(browser.frame?.number, 4, "what came is kept")
+        browser.receive(picture(9, of: "other tab"))
+        XCTAssertEqual(answered, [1, 2, 9])
+        browser.setSeen(true, in: second)
+        XCTAssertEqual(answered, [1, 2, 9, 4], "the last answer covers the ones before it")
+        browser.setSeen(true, in: second)
+        XCTAssertEqual(answered.count, 4)
+
+        browser.setSeen(false, in: second)
+        browser.receive(picture(5))
+        browser.show(taskID: "task", tabID: "next")
+        XCTAssertEqual(answered.last, 5, "another tab doesn't wait for this one's answer")
+        browser.receive(picture(6, of: "next"))
+        XCTAssertEqual(answered.last, 5)
+        sent = []
+        browser.leave(first)
+        browser.leave(second)
+        XCTAssertEqual(sent, ["tabFrameAck", "unwatchTab"])
+        XCTAssertEqual(answered.last, 6)
+
+        browser.show(taskID: "task", tabID: "tab")
+        browser.receive(picture(7))
+        XCTAssertEqual(answered.last, 7, "a closed window's sight is forgotten")
+
+        browser.enter(first, taskID: "task") {}
+        browser.enter(second, taskID: "another task") {}
+        browser.setSeen(true, in: second)
+        browser.setSeen(false, in: first)
+        browser.receive(picture(8))
+        XCTAssertEqual(answered.last, 7, "the window of another task doesn't count")
+        browser.show(taskID: "another task", tabID: "tab")
+        XCTAssertEqual(answered.last, 8)
+        browser.receive(picture(9, in: "another task"))
+        XCTAssertEqual(answered.last, 9)
+    }
+
     func testAPageStaysWhenTheHostsOwnWindowMovesOn() {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)

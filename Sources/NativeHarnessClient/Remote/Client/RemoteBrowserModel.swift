@@ -106,7 +106,26 @@ final class RemoteBrowserModel {
         panes[pane] = Pane(taskID: taskID, fit: fit)
     }
 
+    @ObservationIgnored private var sights: [UUID: Bool] = [:]
+    @ObservationIgnored private var heldAnswer: RemoteRequest?
+    private var isUnseen: Bool {
+        let watching = sights.filter { panes[$0.key]?.taskID ?? taskID == taskID }.values
+        return !watching.isEmpty && !watching.contains(true)
+    }
+
+    func setSeen(_ isSeen: Bool, in pane: UUID) {
+        sights[pane] = isSeen
+        if !isUnseen { answerHeldPicture() }
+    }
+
+    private func answerHeldPicture() {
+        guard let answer = heldAnswer else { return }
+        heldAnswer = nil
+        send(answer, nil)
+    }
+
     func leave(_ pane: UUID) {
+        if sights.removeValue(forKey: pane) != nil, !isUnseen { answerHeldPicture() }
         guard let taskID = panes.removeValue(forKey: pane)?.taskID, self.taskID == taskID else { return }
         if let other = panes.values.first(where: { $0.taskID == taskID }) { other.fit() } else { hide() }
     }
@@ -166,6 +185,7 @@ final class RemoteBrowserModel {
         dropScroll()
         selectionRevision += 1
         watchRevision += 1
+        answerHeldPicture()
         guard let taskID else { return }
         self.taskID = nil
         tabs = []
@@ -306,6 +326,7 @@ final class RemoteBrowserModel {
         watchRevision += 1
         let revision = watchRevision
         panelResize?.cancel()
+        answerHeldPicture()
         if tabID != self.tabID { frame = nil }
         self.tabID = tabID
         isUnlisted = false
@@ -349,7 +370,8 @@ final class RemoteBrowserModel {
 
     func receive(_ event: RemoteEvent, at now: ContinuousClock.Instant = .now) {
         if event.event == .tabFrame, let number = event.frame {
-            send(.tabFrameAck(taskID: event.taskId ?? "", tabID: event.tabId ?? "", frame: number), nil)
+            let answer = RemoteRequest.tabFrameAck(taskID: event.taskId ?? "", tabID: event.tabId ?? "", frame: number)
+            if isUnseen, event.taskId == taskID, event.tabId == tabID { heldAnswer = answer } else { send(answer, nil) }
         }
         if event.event == .browserTabsChanged, let taskID = event.taskId { remember(event.tabs ?? [], for: taskID) }
         if event.event == .tabCopied {

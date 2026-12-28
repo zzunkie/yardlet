@@ -16,7 +16,7 @@ struct RemoteBrowserPanel: View {
             header
             toolbar
             bars
-            page
+            page.background(PersonalAgentWindowVisibility { browser.setSeen($0, in: $1) })
         }
         .background(ParityTheme.canvas)
         .onChange(of: browser.watchedTab?.url, initial: true) { _, url in

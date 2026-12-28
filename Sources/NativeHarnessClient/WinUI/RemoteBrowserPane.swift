@@ -87,6 +87,7 @@ final class RemoteBrowserPane {
 
     func start() {
         browser.enter(id, taskID: taskID) { [weak page = self.page] in page?.fit() }
+        page.onNewPicture = { [weak self] in self?.look() }
         page.start()
         follow()
     }
@@ -98,6 +99,13 @@ final class RemoteBrowserPane {
         page.stop()
         if WebPageKeys.hostPane === self { WebPageKeys.hostPane = nil }
         browser.leave(id)
+    }
+
+    private func look() {
+        guard !isStopped, browser.taskID == taskID else { return }
+        let window = windowHandle(), isSeen = window == 0 || WindowsSight.isSeen(window)
+        browser.setSeen(isSeen, in: id)
+        if !isSeen { WindowsSight.shared.whenSeen(window, .panel, id) { [weak self] in self?.look() } }
     }
 
     func show(_ surface: String) {
