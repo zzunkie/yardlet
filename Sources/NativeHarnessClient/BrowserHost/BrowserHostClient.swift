@@ -163,6 +163,8 @@ final class BrowserHostClient {
         agentTabs(forSession: session).count < Self.maxTabsPerSession
     }
 
+    func holdsLayout(_ tab: BrowserTabID) -> Bool { tabs[tab]?.holdsLayout == true }
+
     func tab(key: UUID, forSession session: UUID) -> BrowserTab? {
         tabs(forSession: session).first { $0.key == key }
     }

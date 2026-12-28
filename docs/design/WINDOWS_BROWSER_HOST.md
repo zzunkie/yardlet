@@ -59,8 +59,17 @@ on the picture in the message box opens it, and "Mark Up" there, or in its menu,
 size of the live page until the picture is taken: on a display at 150 % each screenshot of the agent showed the page at
 two thirds of its size for about four frames. A picture of the whole view changes nothing. So for a page a panel shows,
 `WebPage` asks for the whole view when all that is wanted is in it, and cuts and reduces the picture itself
-(`WinUI/WebPageShot.swift`). A part that isn't in view, a full-page screenshot, a page that is zoomed or shown at another
-screen size, and a page that scrolled while its picture was taken are still left to Chromium.
+(`WinUI/WebPageShot.swift`). On a zoomed page, and at a screen size without a phone's pixel ratio, even a picture of the whole
+view makes Chromium lay the page out at another scale; there the cut is made from WebView2's own preview (`CapturePreviewAsync`),
+unless that would have to be enlarged. A picture asked without a part, as for a paired device, is cut there too. The preview
+promises no new frame, so the page must first draw three, within 150 ms; and while a secret is hidden on the page for the picture,
+the preview isn't used at all. Otherwise the picture is Chromium's own.
+
+A part that isn't in view, a full-page screenshot, a phone's screen size and a page that scrolled meanwhile are left to Chromium.
+While it works, a still of the view lies over the page (`WinUI/WebPageCover.swift`), from before the agent holds the page's layout
+for a full-page screenshot until the page has drawn two frames at its own size. The still takes no clicks and no keys, goes after
+one second at the latest, and goes at once when the panel changes its size or lets the page go. If it isn't there within 150 ms,
+the picture is taken without it. A page nobody sees gets none.
 
 **A page's context menu** is WebView2's. Yardlet adds what the Mac's has and WebView2's lacks, and its own "Open Link in New Tab",
 which opens behind the page, replaces the one for a new window.
