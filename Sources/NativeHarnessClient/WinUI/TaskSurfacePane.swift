@@ -57,7 +57,9 @@ final class TaskSurfacePane {
                                              openTask: window.openTask) { [weak self] in
         self?.view
     }
-    private lazy var railFeed = RailFeed(model: model, controls: agentControls)
+    private lazy var railFeed = RailFeed(model: model, controls: agentControls) { [weak self] in
+        self.map { WindowCover.shared.isBehind($0.conversation.view) } ?? false
+    }
     var drag: TaskDrag? {
         didSet {
             railPane.drag = drag

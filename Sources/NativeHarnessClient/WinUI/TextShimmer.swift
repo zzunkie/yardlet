@@ -25,7 +25,7 @@ final class TextShimmer {
             isSweeping = false
             return
         }
-        guard Self.settings.animationsEnabled, SharedMotion.isWatched, isOnScreen else { return }
+        guard Self.settings.animationsEnabled, WindowCover.shared.isAnyWatched, isOnScreen else { return }
         if band == nil || drawn != WindowsTheme.text.color { draw() }
         guard let band, let compositor = band.compositor else { return }
         isSweeping = true

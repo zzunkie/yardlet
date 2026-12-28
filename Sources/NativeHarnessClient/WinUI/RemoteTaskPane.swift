@@ -25,7 +25,7 @@ final class RemoteTaskPane {
     private let reading = ConversationStyle.prose("", size: 12, tone: .secondary)
     private var taskID: String?
     private var generation = 0
-    private let pace = RedrawPace()
+    private lazy var pace = RedrawPace { [view] in WindowCover.shared.isBehind(view) }
     private var shownNotices: RemoteTaskNotices??
     private var offersRetry: Bool?
     private var offersEdit: Bool?

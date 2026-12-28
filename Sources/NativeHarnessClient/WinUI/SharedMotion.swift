@@ -10,37 +10,11 @@ final class SharedMotion {
     static let rings = SharedMotion("working rings", of: "RotationAngleInDegrees", through: [(0, 0), (1, 360)],
                                     ticks: 10_000_000, isSteady: true)
 
-    private static let lookInterval: Swift.Duration = .seconds(2)
-    private static let returnInterval: Swift.Duration = .seconds(1)
-    private static var windows: [Watched] = []
-    private static var watch: Task<Void, Never>?
-
-    static var isWatched: Bool { windows.contains { $0.window?.isInView == true && $0.window?.isCovered == false } }
-
-    static func follow(_ window: WindowActivity) {
-        windows = windows.filter { $0.window != nil } + [Watched(window: window)]
-        window.follow(UUID()) { refreshAll() }
-        refreshAll()
-    }
-
-    private static func refreshAll() {
-        for motion in [dots, rings] { motion.refresh() }
-    }
-
-    private static var isWanted: Bool {
-        (!dots.shown.isEmpty || !rings.shown.isEmpty) && windows.contains { $0.window?.isInView == true }
-    }
-
-    private static func keepLooking() {
-        guard watch == nil, isWanted else { return }
-        watch = Task {
-            while isWanted {
-                try? await Task.sleep(for: isWatched ? lookInterval : returnInterval)
-                for watched in windows { watched.window?.look() }
-            }
-            watch = nil
-            for watched in windows { watched.window?.stopLooking() }
-        }
+    static func follow(_ window: WindowActivity, handle: @escaping @MainActor () -> UInt64) {
+        let cover = WindowCover.shared
+        cover.movesSomething = { !dots.shown.isEmpty || !rings.shown.isEmpty }
+        cover.changed = { for motion in [dots, rings] { motion.refresh() } }
+        cover.follow(window, handle: handle)
     }
 
     private let name: String
@@ -55,10 +29,6 @@ final class SharedMotion {
     private var isMoving = false
     private var made = 0
     private var shown: Set<Int> = []
-
-    private struct Watched {
-        weak var window: WindowActivity?
-    }
 
     private init(_ name: String, of property: String, through stops: [(place: Float, value: Float)], ticks: Int64,
                  isSteady: Bool = false) {
@@ -87,8 +57,8 @@ final class SharedMotion {
 
     private func refresh() {
         guard let compositor, let clock else { return }
-        Self.keepLooking()
-        let moves = !shown.isEmpty && Self.isWatched && settings.animationsEnabled
+        WindowCover.shared.keepLooking()
+        let moves = !shown.isEmpty && WindowCover.shared.isAnyWatched && settings.animationsEnabled
         guard moves != isMoving else { return }
         isMoving = moves
         QAEventLog.shared.write("\(name) \(moves ? "move" : "hold still")")

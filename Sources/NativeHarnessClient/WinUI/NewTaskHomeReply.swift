@@ -12,7 +12,7 @@ final class NewTaskHomeReplyPane {
     private(set) var sessionID: SessionRecord.ID?
 
     private let model: AppModel
-    private let pace = RedrawPace()
+    private lazy var pace = RedrawPace { [view] in WindowCover.shared.isBehind(view) }
     private let header = Grid()
     private let conversation: TaskConversationPane
     private let log: QAEventLog

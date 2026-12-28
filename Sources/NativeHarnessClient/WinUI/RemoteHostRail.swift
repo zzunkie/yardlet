@@ -25,7 +25,9 @@ final class RemoteHostRail {
     private let preferences = SessionRailPreferenceStore()
     private let workspaces = TaskWorkspaceStore()
     private let chips = ComposerOptionChips()
-    private lazy var feed = RemoteRailFeed(model: model, preferences: preferences)
+    private lazy var feed = RemoteRailFeed(model: model, preferences: preferences) { [conversation] in
+        WindowCover.shared.isBehind(conversation)
+    }
     var drag: TaskDrag? {
         didSet { pane.drag = drag }
     }

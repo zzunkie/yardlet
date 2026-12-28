@@ -51,8 +51,9 @@ final class TerminalGridView {
     private var visibleRows = 24
     private(set) var top = 0
     private var followsEnd = true
-    private var isDrawPending = false
-    private var rest = ContinuousClock.now
+    private lazy var pace = RedrawPace(from: Self.frame, to: Self.longestRest, after: Self.frame) { [view] in
+        WindowCover.shared.isBehind(view)
+    }
     var isPaused = false {
         didSet {
             guard isPaused != oldValue else { return }
@@ -536,21 +537,15 @@ final class TerminalGridView {
     }
 
     private func setNeedsDraw() {
-        guard !isPaused, !isDrawPending else { return }
-        isDrawPending = true
-        let pause = max(Self.frame, ContinuousClock.now.duration(to: rest))
-        Task { [weak self] in
-            try? await Task.sleep(for: pause)
-            guard let self else { return }
-            self.isDrawPending = false
-            if !self.isPaused { self.draw() }
+        guard !isPaused else { return }
+        pace.drawSoon { [weak self] in
+            guard let self, !self.isPaused else { return }
+            self.pace.draw { self.draw() }
         }
     }
 
     private func draw() {
         guard let cell else { return }
-        let began = ContinuousClock.now
-        defer { rest = .now + min(Self.longestRest, began.duration(to: .now) * 3) }
         let terminal = terminal
         if drawnTerminal !== terminal {
             drawnTerminal = terminal

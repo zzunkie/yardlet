@@ -7,20 +7,20 @@ final class RemoteRailFeed: RailSource {
     var onRead: (RailFeed.Reading) -> Void = { _ in }
     var suggestions: @MainActor () -> TaskSuggestionActions? = { nil }
 
-    private var pause = RailFeed.shortestPause
+    private let pace: RedrawPace
     private static let connectorPauses: [Duration] = [.seconds(1), .seconds(2)]
     private let model: RemoteHostModel
     private let preferences: SessionRailPreferenceStore
     private(set) var taskID: String?
     private var generation = 0
-    private var waiting: Task<Void, Never>?
     private var outputsReadFor: String?
     private var connectors: ComposerConnectorList?
     private var connectorReads: Task<Void, Never>?
 
-    init(model: RemoteHostModel, preferences: SessionRailPreferenceStore) {
+    init(model: RemoteHostModel, preferences: SessionRailPreferenceStore, isBehind: @escaping @MainActor () -> Bool) {
         self.model = model
         self.preferences = preferences
+        pace = RedrawPace(from: RailFeed.shortestPause, to: RailFeed.longestPause, isBehind: isBehind)
     }
 
     func follow(_ id: SessionRecord.ID?) {
@@ -31,26 +31,23 @@ final class RemoteRailFeed: RailSource {
         taskID = next
         outputsReadFor = nil
         generation += 1
-        waiting?.cancel()
-        waiting = nil
+        pace.forget()
         follow(connectors: nil)
         read()
     }
 
-    func read() {
+    func read() { pace.draw { readNow() } }
+
+    private func readNow() {
         guard let taskID else { return }
         generation += 1
         let current = generation
-        let began = ContinuousClock.now
-        defer {
-            pause = RedrawPace.pause(after: ContinuousClock.now - began, from: RailFeed.shortestPause, to: RailFeed.longestPause)
-        }
         let (reading, outputsOf) = withObservationTracking {
             (make(taskID), outputsMoment(taskID))
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.readSoon()
+                self.pace.drawSoon { [weak self] in self?.read() }
             }
         }
         if outputsOf != outputsReadFor {
@@ -74,17 +71,6 @@ final class RemoteRailFeed: RailSource {
                 guard !Task.isCancelled, let self else { return }
                 _ = await self.model.readComposerState(taskID)
             }
-        }
-    }
-
-    private func readSoon() {
-        guard waiting == nil else { return }
-        let pause = pause
-        waiting = Task { [weak self] in
-            try? await Task.sleep(for: pause)
-            guard !Task.isCancelled else { return }
-            self?.waiting = nil
-            self?.read()
         }
     }
 

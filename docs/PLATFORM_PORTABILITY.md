@@ -1139,7 +1139,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   notifications, schedules, mail and what paired devices ask for go on, and a terminal's output is still read. Web pages in
   the browser panel and in conversations are hidden for WebView2 (`WebPageRest.swift`), except one that an agent used in the
   last minute, a device watches, plays sound, records, loads, downloads, asks something, fills the screen or has the
-  keyboard: hiding it would take the keyboard from it. A window that is only covered by others doesn't rest.
+  keyboard: hiding it would take the keyboard from it. A window that other windows cover completely goes on, but draws a
+  growing conversation, its rail and its terminals only every five seconds (`RedrawPace`), so that its picture in the
+  taskbar or a call isn't older than that, and draws what is waiting as soon as it is the front window or can be seen again
+  (`WindowCover`, which looks every two seconds while something is drawn or moves, and once a second while covered).
 - **A window that stands still.** `Platform/Windows/WindowsHangWatch.swift` writes a line to `hangs.log` in the folder
   Show Diagnostic Logs opens when the window's thread answered nothing for 2 seconds: the time, the length and
   Yardlet's version, no stack yet. A standstill of 10 seconds is written while it still lasts, since it may end with

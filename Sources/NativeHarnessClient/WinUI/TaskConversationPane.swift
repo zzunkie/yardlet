@@ -24,7 +24,7 @@ final class TaskConversationPane {
     private let errorCard: TaskErrorCard
     private let providerLines = ProviderNoticeLines()
     private var reads = 0
-    private let pace = RedrawPace()
+    private lazy var pace = RedrawPace { [view] in WindowCover.shared.isBehind(view) }
     private var drawnSessionID: SessionRecord.ID?
     private var followed: Followed?
     private var checkedPayment: String?

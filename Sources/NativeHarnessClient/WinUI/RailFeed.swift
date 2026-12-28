@@ -33,9 +33,7 @@ final class RailFeed: RailSource {
     private let controls: TaskAgentControls
     private var id: SessionRecord.ID?
     private var generation = 0
-    private var readAt: ContinuousClock.Instant?
-    private var pause = RailFeed.shortestPause
-    private var waiting: Task<Void, Never>?
+    private let pace: RedrawPace
     private var git: SessionRailGitInfo?
     private var sources = TaskInstructionSources(origin: .detected, paths: [])
     private var gitKey: String?
@@ -70,9 +68,10 @@ final class RailFeed: RailSource {
         weak var feed: RailFeed?
     }
 
-    init(model: AppModel, controls: TaskAgentControls) {
+    init(model: AppModel, controls: TaskAgentControls, isBehind: @escaping @MainActor () -> Bool) {
         self.model = model
         self.controls = controls
+        pace = RedrawPace(from: Self.shortestPause, to: Self.longestPause, isBehind: isBehind)
         Self.shown.removeAll { $0.feed == nil }
         Self.shown.append(Shown(feed: self))
     }
@@ -85,9 +84,10 @@ final class RailFeed: RailSource {
         followedPullRequests = nil
         self.id = id
         generation += 1
-        for task in [waiting, gitRead, work] { task?.cancel() }
-        (waiting, gitRead, work) = (nil, nil, nil)
-        (gitKey, workKey, readAt) = (nil, nil, nil)
+        pace.forget()
+        for task in [gitRead, work] { task?.cancel() }
+        (gitRead, work) = (nil, nil)
+        (gitKey, workKey) = (nil, nil)
         let known = id.flatMap { Self.found[$0] }
         (git, sources) = (known?.git, known?.sources ?? TaskInstructionSources(origin: .detected, paths: []))
         terminals = []
@@ -102,22 +102,16 @@ final class RailFeed: RailSource {
         read()
     }
 
-    func read() {
-        waiting?.cancel()
-        waiting = nil
+    func read() { pace.draw { readNow() } }
+
+    private func readNow() {
         guard let id else { return }
         generation += 1
         let current = generation
-        let began = ContinuousClock.now
-        defer {
-            let ended = ContinuousClock.now
-            pause = RedrawPace.pause(after: ended - began, from: Self.shortestPause, to: Self.longestPause)
-            readAt = ended
-        }
         let reading = withObservationTracking { make(id) } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.readSoon()
+                self.pace.drawSoon { [weak self] in self?.read() }
             }
         }
         guard let reading else { return }
@@ -125,18 +119,6 @@ final class RailFeed: RailSource {
         followWork(of: reading.session)
         followPullRequests(of: reading.session)
         onRead(reading)
-    }
-
-    private func readSoon() {
-        guard waiting == nil else { return }
-        let left = readAt.map { pause - (ContinuousClock.now - $0) } ?? .zero
-        guard left > .zero else { return read() }
-        waiting = Task { [weak self] in
-            try? await Task.sleep(for: left)
-            guard !Task.isCancelled else { return }
-            self?.waiting = nil
-            self?.read()
-        }
     }
 
     private func make(_ id: SessionRecord.ID) -> Reading? {

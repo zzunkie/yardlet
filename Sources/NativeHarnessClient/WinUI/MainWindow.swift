@@ -323,7 +323,7 @@ final class MainWindow {
         }
         self.keys = keys
         activity.isUncovered = { [weak self] in self.map { WindowsSight.isSeen($0.windowHandle) } ?? true }
-        SharedMotion.follow(activity)
+        SharedMotion.follow(activity) { [weak self] in self?.windowHandle ?? 0 }
         WindowsSight.shared.follow(self) { [weak self] in self?.sightChanged() }
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell

@@ -39,4 +39,81 @@ final class WindowsRedrawPaceTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(drawings, 2)
     }
+
+    func testABehindWindowIsDrawnEveryFiveSecondsAndAtOnceWhenItComesBack() async throws {
+        var isBehind = false
+        let pace = RedrawPace { isBehind }
+        var drawings = 0
+        let draw: @MainActor () -> Void = { pace.draw { drawings += 1 } }
+        pace.drawSoon(draw)
+        XCTAssertEqual(drawings, 1)
+        isBehind = true
+        pace.drawSoon(draw)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(drawings, 1, "Nobody sees it")
+        RedrawPace.catchUp()
+        XCTAssertEqual(drawings, 1, "Another window came back")
+        isBehind = false
+        RedrawPace.catchUp()
+        XCTAssertEqual(drawings, 2)
+        RedrawPace.catchUp()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(drawings, 2, "Nothing is left to draw")
+    }
+
+    func testAForgottenChangeIsNotDrawn() async throws {
+        let pace = RedrawPace()
+        var drawings = 0
+        pace.draw { drawings += 1 }
+        pace.drawSoon { drawings += 1 }
+        pace.forget()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(drawings, 1)
+        pace.drawSoon { drawings += 1 }
+        XCTAssertEqual(drawings, 2, "What comes next doesn't wait for what was forgotten")
+    }
+
+    func testATerminalWaitsAMomentForTheRestOfTheOutput() async throws {
+        let pace = RedrawPace(from: .milliseconds(16), to: .milliseconds(200), after: .milliseconds(16))
+        var drawings = 0
+        pace.drawSoon { drawings += 1 }
+        XCTAssertEqual(drawings, 0)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(drawings, 1)
+    }
+
+    func testAWindowIsLookedAtWhileSomethingIsDrawn() async throws {
+        let cover = WindowCover(lookInterval: .milliseconds(20), returnInterval: .milliseconds(20), drawingLasts: .seconds(2))
+        let window = WindowActivity()
+        var isUncovered = false, told = 0
+        window.isUncovered = { isUncovered }
+        cover.changed = { told += 1 }
+        cover.follow(window) { 7 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(cover.isCovered(7), "Nothing is drawn, nobody looks")
+        cover.noteDrawing()
+        try await settle { cover.isCovered(7) }
+        XCTAssertFalse(cover.isCovered(8))
+        XCTAssertFalse(cover.isCovered(nil))
+        XCTAssertFalse(cover.isAnyWatched)
+        cover.noteDrawing()
+        isUncovered = true
+        try await settle { !cover.isCovered(7) }
+        cover.noteDrawing()
+        isUncovered = false
+        try await settle { cover.isCovered(7) }
+        let before = told
+        window.note(isActive: true)
+        XCTAssertFalse(cover.isCovered(7), "A window in front is told at once")
+        XCTAssertEqual(told, before + 1)
+        window.note(isActive: false)
+        cover.noteDrawing()
+        try await settle { cover.isCovered(7) }
+        try await settle { !cover.isCovered(7) }
+    }
+
+    private func settle(_ isDone: @MainActor () -> Bool) async throws {
+        for _ in 0..<250 where !isDone() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(isDone())
+    }
 }
