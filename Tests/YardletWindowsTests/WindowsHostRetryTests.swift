@@ -37,6 +37,32 @@ final class WindowsHostRetryTests: XCTestCase {
         XCTAssertNil(pace.networkMoved(at: 111, nextTry: 130))
     }
 
+    func testANetworkThatComesBackAfterWakingIsUsedAtOnce() {
+        var pace = RemoteRetryPace()
+        pace.woke(at: 100)
+        XCTAssertNil(pace.networkMoved(at: 100, nextTry: 100), "the try that is due is the one")
+        XCTAssertEqual(pace.delayAfterFailure(backoff), 5)
+        XCTAssertEqual(pace.networkMoved(at: 102, nextTry: 105), 0)
+        XCTAssertEqual(pace.delayAfterFailure(backoff), 5)
+        XCTAssertEqual(pace.networkMoved(at: 104, nextTry: 107), 0)
+        XCTAssertEqual(pace.networkMoved(at: 106, nextTry: 111), 0)
+        XCTAssertNil(pace.networkMoved(at: 108, nextTry: 113), "a network that comes and goes gets no more than that")
+
+        pace.woke(at: 1000)
+        XCTAssertEqual(pace.networkMoved(at: 1031, nextTry: 1200), 0)
+        XCTAssertEqual(pace.networkMoved(at: 1032, nextTry: 1200), 29)
+    }
+
+    func testALineTheHostHasLetGoIsReplacedAndAYoungerOneIsAsked() {
+        XCTAssertEqual(RemoteLineDoubt(silentFor: 8 * 3600, unansweredFor: nil), .replace)
+        XCTAssertEqual(RemoteLineDoubt(silentFor: 76, unansweredFor: 0), .replace)
+        XCTAssertEqual(RemoteLineDoubt(silentFor: 40, unansweredFor: nil), .ask)
+        XCTAssertEqual(RemoteLineDoubt(silentFor: 40, unansweredFor: 0.2), .wait)
+        XCTAssertEqual(RemoteLineDoubt(silentFor: 41, unansweredFor: 1.2), .replace, "the network came back and the line still says nothing")
+        XCTAssertEqual(RemoteLineDoubt.hostKeepsQuietLine,
+                       RemoteServer.Configuration(server: RemoteServerInfo(name: "Test PC", appVersion: "test")).idleTimeout)
+    }
+
     func testAMoveToTheDirectWayWaitsForWhatIsUnderWayButNotForEver() {
         var underWay = RemoteUnderWay()
         XCTAssertTrue(underWay.allowsMove(at: 0, waitingSince: 0))

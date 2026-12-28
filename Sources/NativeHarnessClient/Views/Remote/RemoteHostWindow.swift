@@ -999,7 +999,7 @@ struct RemoteConnectionBanner: View {
         case .removed:
             return L10n.format("%@ removed this Mac. To connect again, pair with a new link from its Settings › Remote.", model.name)
         case .connecting, .connected, .stopped:
-            return nil
+            return model.isBehind ? model.behindLine : nil
         }
     }
 }

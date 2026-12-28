@@ -61,6 +61,7 @@ public actor RemoteHostConnection {
         public var pingInterval: TimeInterval = 25
         public var silenceLimit: TimeInterval = 60
         public var answerLimit: TimeInterval = 10
+        public var answerLimitInDoubt: TimeInterval = 5
         public var backoff: [TimeInterval] = [1, 2, 4, 8, 16, 30]
         public var directRetryInterval: TimeInterval = 60
 
@@ -89,6 +90,7 @@ public actor RemoteHostConnection {
     private var underWay = RemoteUnderWay()
     private var pingCounter = 0
     private var questions = 0
+    private var unanswered: (asked: RemoteMoment, generation: Int)?
     private var discovered: [String] = []
     private var racing = false
     private var foundWhileRacing = false
@@ -139,7 +141,7 @@ public actor RemoteHostConnection {
     public func resume() {
         guard paused else { return }
         paused = false
-        pace.startOver(at: began.seconds)
+        pace.woke(at: began.seconds)
         guard running, socket == nil else { return }
         if racing {
             retryAfterRace = true
@@ -158,14 +160,14 @@ public actor RemoteHostConnection {
             pace.startOver()
             connectSoon(after: 0, asked: true)
         } else {
-            askWhetherOpen()
+            doubtLine()
             if path == .relay { tryDirectUpgrade() }
         }
     }
 
     public func networkMoved() {
         guard running else { return }
-        guard socket == nil else { return askWhetherOpen() }
+        guard socket == nil else { return doubtLine() }
         guard !paused else { return }
         guard !racing else {
             networkMovedWhileRacing = true
@@ -176,26 +178,53 @@ public actor RemoteHostConnection {
         connectSoon(after: delay)
     }
 
+    private var openQuestion: RemoteMoment? {
+        guard let unanswered, unanswered.generation == generation, let socket,
+              socket.lastReceived.isBefore(unanswered.asked) else { return nil }
+        return unanswered.asked
+    }
+
+    private func doubtLine() {
+        guard running, let socket else { return }
+        let limit = min(timing.answerLimit, timing.answerLimitInDoubt)
+        let question = socket.isGettingThrough(within: limit) ? nil : openQuestion?.seconds
+        switch RemoteLineDoubt(silentFor: socket.lastReceived.seconds, unansweredFor: question) {
+        case .ask: askWhetherOpen(within: limit)
+        case .wait: break
+        case .replace: replaceLine()
+        }
+    }
+
     public func askWhetherOpen() {
+        askWhetherOpen(within: timing.answerLimit)
+    }
+
+    private func askWhetherOpen(within limit: TimeInterval) {
         guard running, let socket else { return }
         questions += 1
         let asked = RemoteMoment()
+        unanswered = (asked, generation)
         sendPing(on: socket)
-        expectAnswer(to: questions, asked: asked, on: generation)
+        expectAnswer(to: questions, asked: asked, within: limit, on: generation)
     }
 
-    private func expectAnswer(to question: Int, asked: RemoteMoment, on current: Int) {
-        Task { [weak self, limit = timing.answerLimit] in
+    private func expectAnswer(to question: Int, asked: RemoteMoment, within limit: TimeInterval, on current: Int) {
+        Task { [weak self] in
             try? await Task.sleep(for: .seconds(limit), clock: .suspending)
-            await self?.closeUnlessAnswered(question, asked: asked, on: current)
+            await self?.closeUnlessAnswered(question, asked: asked, within: limit, on: current)
         }
     }
 
-    private func closeUnlessAnswered(_ question: Int, asked: RemoteMoment, on current: Int) {
+    private func closeUnlessAnswered(_ question: Int, asked: RemoteMoment, within limit: TimeInterval, on current: Int) {
         guard question == questions, current == generation, let socket, socket.lastReceived.isBefore(asked) else { return }
-        guard !socket.isGettingThrough(within: timing.answerLimit) else {
-            return expectAnswer(to: question, asked: asked, on: current)
+        guard !socket.isGettingThrough(within: limit) else {
+            return expectAnswer(to: question, asked: asked, within: limit, on: current)
         }
+        replaceLine()
+    }
+
+    private func replaceLine() {
+        guard let socket else { return }
         generation += 1
         socket.close()
         closed(generation, RemoteClientSocket.Closing(code: nil, reason: "Closed"), retryingAfter: 0)
@@ -328,6 +357,7 @@ public actor RemoteHostConnection {
 
     private func closed(_ current: Int, _ closing: RemoteClientSocket.Closing, retryingAfter soon: TimeInterval? = nil) {
         guard current == generation else { return }
+        let wasInDoubt = openQuestion != nil
         socket = nil
         path = nil
         keepalive?.cancel()
@@ -344,8 +374,7 @@ public actor RemoteHostConnection {
             continuation.yield(.state(.waiting(retryAt: Date(), reason: closing.reason)))
             return
         }
-        let usual = pace.delayAfterFailure(timing.backoff)
-        waitToConnect(soon ?? usual, reason: closing.reason)
+        waitToConnect(soon ?? (wasInDoubt ? 0 : pace.delayAfterFailure(timing.backoff)), reason: closing.reason)
     }
 
     private func startKeepalive(_ current: Int) {
@@ -364,7 +393,7 @@ public actor RemoteHostConnection {
         if socket.lastReceived.secondsAwake > timing.silenceLimit {
             socket.close()
         } else if socket.lastReceived.seconds > timing.silenceLimit {
-            askWhetherOpen()
+            doubtLine()
         } else {
             sendPing(on: socket)
         }

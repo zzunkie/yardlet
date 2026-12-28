@@ -80,6 +80,28 @@ final class WindowsHostRestTests: XCTestCase {
         return host
     }
 
+    func testALineInDoubtSaysThatWhatStandsHereIsOldUntilSomethingIsHeard() async throws {
+        let host = Host(), model = host.model
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertFalse(model.isBehind)
+        model.networkMoved()
+        XCTAssertTrue(model.isConnected)
+        try await settle { model.isBehind }
+        model.handle(.response(RemoteResponse(re: "ping-1")))
+        XCTAssertFalse(model.isBehind)
+
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        XCTAssertEqual(model.connection, .connecting, "a try that starts now is no host that cannot be reached")
+        try await settle { model.isBehind }
+        model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(60), reason: "Closed")))
+        model.handle(.state(.connecting))
+        XCTAssertTrue(model.isBehind)
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertFalse(model.isBehind)
+    }
+
     func testATaskNoPaneShowsIsLetGoAfterAWhileAndTakenAgainAtOnce() async throws {
         let pane = UUID()
         let host = try await shown("a", in: pane, turns: 30), model = host.model

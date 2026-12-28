@@ -2,9 +2,11 @@ import Foundation
 
 struct RemoteRetryPace: Sendable {
     static let freshInterval: TimeInterval = 30
+    static let movesAfterWaking = 3
 
     private var failures = 0
     private var freshAt: TimeInterval?
+    private var freeMoves = 0
 
     mutating func delayAfterFailure(_ backoff: [TimeInterval]) -> TimeInterval {
         let delay = backoff.isEmpty ? 0 : backoff[min(failures, backoff.count - 1)]
@@ -19,11 +21,42 @@ struct RemoteRetryPace: Sendable {
         freshAt = now
     }
 
+    mutating func woke(at now: TimeInterval) {
+        startOver(at: now)
+        freeMoves = Self.movesAfterWaking
+    }
+
     mutating func networkMoved(at now: TimeInterval, nextTry: TimeInterval?) -> TimeInterval? {
+        if freeMoves > 0, let freshAt, now < freshAt + Self.freshInterval {
+            if let nextTry, nextTry <= now + 1 { return nil }
+            freeMoves -= 1
+            startOver()
+            return 0
+        }
+        freeMoves = 0
         let earliest = max(now, freshAt.map { $0 + Self.freshInterval } ?? now)
         if let nextTry, nextTry <= earliest { return nil }
         startOver(at: earliest)
         return earliest - now
+    }
+}
+
+enum RemoteLineDoubt: Equatable, Sendable {
+    case ask
+    case wait
+    case replace
+
+    static let hostKeepsQuietLine: TimeInterval = 75
+    static let answerIsLate: TimeInterval = 1
+
+    init(silentFor silence: TimeInterval, unansweredFor question: TimeInterval?) {
+        if silence > Self.hostKeepsQuietLine {
+            self = .replace
+        } else if let question {
+            self = question >= Self.answerIsLate ? .replace : .wait
+        } else {
+            self = .ask
+        }
     }
 }
 

@@ -3360,7 +3360,11 @@ connect on their own at launch and after sleep unless the person turns that off 
   been under way for a second (terminal and browser traffic aside), or after five minutes of waiting; an address found while it
   waits to connect again starts the next attempt at once. It pings every 25 s, takes a connection that heard
   nothing for 60 s for gone, and connects again after 5 s, 15 s, 30 s, 1 min and 3 min, then every 5 min; a change of
-  the computer's network or a wake-up starts that over, a network that comes and goes at most once in 30 s; a
+  the computer's network or a wake-up starts that over, a network that comes and goes at most once in 30 s, and in the
+  first 30 s after a wake-up up to three times at once. After either, a connection that heard nothing for 75 s, sleep
+  counted, is replaced without asking, since the host has let go of it (§13.3); a younger one is asked with a `ping` and
+  replaced after 5 s without an answer, or at the next change of the network. Its window says after half a second that it
+  is connecting, as long as what it shows is from before; a
   refused snapshot is asked again after 1 s to 30 s. After every new connection it reads the snapshot and its open
   conversations again. A host can be set not to connect on its own: opening it or Try Again makes one attempt, and
   it is not retried after that. The engine can also connect each other paired host in the background and pause those

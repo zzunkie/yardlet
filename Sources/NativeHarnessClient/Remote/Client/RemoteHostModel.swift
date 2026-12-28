@@ -34,6 +34,10 @@ final class RemoteHostModel: Identifiable {
     private(set) var closingReason: String?
     private(set) var hasSnapshot = false
     private(set) var isListCurrent = false
+    private(set) var isBehind = false
+    @ObservationIgnored private var isLineInDoubt = false
+    @ObservationIgnored private var behindNotice: Task<Void, Never>?
+    @ObservationIgnored private static let behindGrace: Duration = .milliseconds(500)
     @ObservationIgnored private(set) var snapshotRequests = 0
     @ObservationIgnored private(set) var snapshotRefusal: RemoteError?
     @ObservationIgnored private(set) var connectionFailure: String?
@@ -206,9 +210,11 @@ final class RemoteHostModel: Identifiable {
     var awayLine: String {
         switch connection {
         case .unreachable, .removed: L10n.format("Can't reach %@ right now.", name)
-        case .connecting, .connected, .stopped: L10n.format("Connecting to %@…", name)
+        case .connecting, .connected, .stopped: behindLine
         }
     }
+
+    var behindLine: String { L10n.format("Connecting to %@…", name) }
 
     func start() {
         guard reader == nil else { return }
@@ -263,6 +269,7 @@ final class RemoteHostModel: Identifiable {
         failPending()
         clearAttentionTasks()
         connection = .stopped
+        reviewBehind()
         files.savePanels()
         files.removeAll()
         mailCalendarReads += 1
@@ -272,11 +279,33 @@ final class RemoteHostModel: Identifiable {
     }
 
     func reconnectNow() {
+        doubtLine()
         toConnector { await $0.reconnectNow() }
     }
 
     func networkMoved() {
+        doubtLine()
         toConnector { await $0.networkMoved() }
+    }
+
+    private func doubtLine() {
+        isLineInDoubt = isConnected
+        reviewBehind()
+    }
+
+    private func reviewBehind() {
+        let isBack = isConnected && isListCurrent && !isLineInDoubt
+        guard hasSnapshot, !isBack, connection != .removed, connection != .stopped else {
+            behindNotice?.cancel()
+            behindNotice = nil
+            if isBehind { isBehind = false }
+            return
+        }
+        guard behindNotice == nil else { return }
+        behindNotice = Task { [weak self] in
+            try? await Task.sleep(for: Self.behindGrace)
+            if !Task.isCancelled { self?.isBehind = true }
+        }
     }
 
     func pauseReconnecting() {
@@ -293,6 +322,8 @@ final class RemoteHostModel: Identifiable {
     }
 
     func handle(_ inbound: RemoteHostConnection.Inbound) {
+        isLineInDoubt = false
+        defer { reviewBehind() }
         switch inbound {
         case let .state(state):
             handle(state)
@@ -332,7 +363,7 @@ final class RemoteHostModel: Identifiable {
             terminals.disconnected(final: false)
             failPending()
             clearAttentionTasks()
-            connection = .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
+            connection = !isReconnectPaused && retryAt <= Date() ? .connecting : .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
         case .revoked:
             terminals.disconnected(final: true)
             failPending()
