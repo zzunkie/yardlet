@@ -86,6 +86,34 @@ final class WindowNotices {
 }
 
 @MainActor
+final class HostRefusalNotice {
+    var view: UIElement { line.view }
+    private let line: NoticeLine
+    private let refusals: HostRefusals
+    private let log: QAEventLog
+
+    init(refusals: HostRefusals, log: QAEventLog) {
+        self.refusals = refusals
+        self.log = log
+        line = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .close {
+            refusals.clear()
+        })
+        follow()
+    }
+
+    private func follow() {
+        let words = withObservationTracking { refusals.notice } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        if line.show(words), words != nil { log.write("remote window notice, host refusal") }
+    }
+
+    func windowCameForward() {
+        line.say()
+    }
+}
+
+@MainActor
 private final class NoticeLine {
     enum End {
         case none

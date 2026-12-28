@@ -992,7 +992,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   its last tasks dimmed. While a host isn't connected, its tasks' menu shows Pin, Rename…, Choose account…, Mark as
   read or unread, Archive and Delete task off and leaves out moving, their keys do nothing, and so do a project's Pin and
   Archive chats (`TaskSource.reachesTasks`). What a host refuses from its rows is told, with its name, in a line at the
-  window's foot that can be closed (`WinUI/HostRefusals.swift`), and that the host can't be reached only until it is back, or on the host's page when that is shown. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
+  window's foot that can be closed (`WinUI/HostRefusals.swift`), and that the host can't be reached only until it is back, or on the host's page when that is shown. The host's own window
+  has the same line for while its mail or calendar is shown. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
   task opens in the main window (`WinUI/RemoteHostDetail.swift`, the host window's banner, task pane, composer and
   New task, which both windows share with one `RemoteComposerDrafts` per host), its header naming the host with its
   dot beside the harness. Each view keeps its own choice of task: the host's window follows `RemoteHostModel.selection`

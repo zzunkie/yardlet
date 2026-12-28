@@ -28,6 +28,8 @@ final class RemoteHostWindow {
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private let tabs: RemoteHostTabBar
+    private let refusals = HostRefusals()
+    private lazy var refusalNotice = HostRefusalNotice(refusals: refusals, log: log)
     private lazy var drag = TaskDrag(root: root, log: log)
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.remoteWindowKey,
                                                  keepsPosition: false)
@@ -76,6 +78,13 @@ final class RemoteHostWindow {
             self?.detail?.returnToConversation()
         }
         actions.drag = drag
+        actions.willAskHost = { [weak self] in self?.refusals.clear() }
+        actions.tellRefusal = { [weak self] error in
+            guard let self else { return true }
+            guard self.detail?.tellsRefusals != true else { return false }
+            self.refusals.tell(error, host: self.model.name) { [weak model = self.model] in model?.isConnected == true }
+            return true
+        }
         footer.onRemove = { [weak self] in
             guard let self else { return }
             let remove = onRemove
@@ -121,6 +130,7 @@ final class RemoteHostWindow {
 
         WindowChrome.styleContent(content)
         chrome.body.child = detail.view
+        chrome.footer.child = refusalNotice.view
         content.child = chrome.surface
         let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome)
         self.splitter = splitter
@@ -135,7 +145,12 @@ final class RemoteHostWindow {
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in
             activity.note(isActive: args?.windowActivationState != .deactivated)
-            if args?.windowActivationState == .deactivated { self?.drag.stop() } else { WindowsSight.shared.cameForward() }
+            guard args?.windowActivationState != .deactivated else {
+                self?.drag.stop()
+                return
+            }
+            WindowsSight.shared.cameForward()
+            self?.refusalNotice.windowCameForward()
         }
         window.visibilityChanged.addHandler { [weak self, activity, log] _, args in
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
