@@ -590,7 +590,9 @@ threads the same way, in the workspace sandbox asking on request; `readOnly` and
   stopped." in that task's conversation.
 - **Shape of a sent message (`TaskMessage`):** Whatever the receiving harness, `<yardlet-task-message from=… name=…>…</yardlet-task-message>` is followed by a blank line and one
   sentence. A closing tag inside the body is defused as `<\/…`. The conversation draws the envelope as a bubble of the
-  body alone and puts "Sent from ○○" (a link to the sending task) above it. The first message of `create_task` is
+  body alone and puts "Sent from ○○" (a link to the sending task) above it. When delivered into a running turn, it stays
+  in view and parts the fold when the surrounding work folds, while background command notices and scheduled prompts
+  fold after an answer. The first message of `create_task` is
   Yardlet's envelope and the parent sentence, whatever the receiving harness (`initialPromptSender` of `createSession`).
   For Claude tasks at a level that asks, the first message is not the CLI envelope either: the CLI peer frame tells the
   model to answer with a host tool, and the auto mode classifier does not treat the work inside it as the user's intent

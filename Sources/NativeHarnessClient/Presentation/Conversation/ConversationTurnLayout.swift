@@ -180,7 +180,7 @@ extension ConversationTurn {
         switch item.kind {
         case .answer:
             return ConversationTurnLayout.isAnswer(item)
-        case .userMessage where item.isPersonMessage:
+        case .userMessage where item.isPersonMessage || item.taskMessage != nil:
             return true
         case .userMessage, .scheduledTaskMessage:
             return index >= answered
