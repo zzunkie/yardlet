@@ -198,6 +198,7 @@ final class BackgroundTasksTray {
     private func row(_ line: Line) -> UIElement {
         let state = RailCards.words(line.isStopping ? L10n.string("Stopping…") : "", color: WindowsTheme.secondaryText)
         if !line.isStopping {
+            ConversationStyle.steadyDigits(state)
             state.text = BackgroundTasksProjection.elapsedText(since: line.startedAt, now: Date())
             clocks.append((state, line.startedAt))
         }
@@ -229,7 +230,7 @@ final class BackgroundTasksTray {
             placed.children.append(button)
         }
         guard let error = line.error else { return placed }
-        let words = ConversationStyle.text(error, size: 11)
+        let words = ConversationStyle.prose(error, size: 11)
         words.foreground = SidebarStyle.red.brush
         words.maxLines = 2
         return RailCards.stack([placed, words])

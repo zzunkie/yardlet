@@ -26,6 +26,7 @@ final class TaskHarnessSettingsDialog {
     private var content = HarnessSettingsSheetContent()
     private var drawn: Page?
     private var drawnSections: Sections?
+    private var sectionButtons: [(section: HarnessSettingsSection, button: Button)] = []
     private var drawnMessages: [String] = []
     private var selectors: [String: (button: Button, title: TextBlock)] = [:]
     private var switches: [HarnessSwitchRow] = []
@@ -70,6 +71,11 @@ final class TaskHarnessSettingsDialog {
         sections.orientation = .horizontal
         sections.spacing = 4
         try? AutomationProperties.setName(sections, L10n.string("Harness settings sections"))
+        sections.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .left || args.key == .right else { return }
+            args.handled = true
+            self.moveSection(by: args.key == .left ? -1 : 1)
+        }
         frame.children.append(sections)
         question.visibility = .collapsed
         frame.children.append(question)
@@ -157,13 +163,30 @@ final class TaskHarnessSettingsDialog {
         drawnSections = shown
         sections.visibility = shown.all.count > 1 ? .visible : .collapsed
         sections.children.clear()
+        sectionButtons = []
         for option in shown.all {
             let button = SidePanelParts.segment(option.title, isOn: option == shown.shown) { [weak self] in
                 self?.open(option)
             }
+            try? AutomationProperties.setHelpText(button, L10n.string("Use the left and right arrow keys to switch sections."))
             sections.children.append(button)
-            if takesFocus, option == shown.shown { _ = try? button.focus(.programmatic) }
+            sectionButtons.append((option, button))
         }
+        if takesFocus { focus(shown.shown) }
+    }
+
+    private func focus(_ option: HarnessSettingsSection) {
+        try? sections.updateLayout()
+        _ = try? sectionButtons.first { $0.section == option }?.button.focus(.programmatic)
+    }
+
+    private func moveSection(by offset: Int) {
+        guard let shown = drawnSections else { return }
+        let focused = sectionButtons.first { $0.button.focusState != .unfocused }?.section ?? shown.shown
+        guard let id = CodexCapabilitySectionNavigationProjection.targetSectionID(
+            in: shown.all.map(\.rawValue), focusedID: focused.rawValue, offset: offset
+        ), let target = HarnessSettingsSection(rawValue: id) else { return }
+        if target == section { focus(target) } else { open(target) }
     }
 
     private func open(_ option: HarnessSettingsSection) {
@@ -378,9 +401,8 @@ final class TaskHarnessSettingsDialog {
         mark.verticalAlignment = .top
         mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
         line.children.append(mark)
-        let block = SettingsGroup.text(words)
+        let block = isWarning ? SettingsGroup.prose(words) : SettingsGroup.text(words)
         block.foreground = color.brush
-        block.isTextSelectionEnabled = isWarning
         try? Grid.setColumn(block, 1)
         line.children.append(block)
         return line

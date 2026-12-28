@@ -39,8 +39,8 @@ enum SentAttachmentChips {
     }
 
     private static func face(of content: CodexPromptChipContent) -> Border {
-        let title = ConversationStyle.text(content.title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        title.fontWeight = UWP.FontWeight(weight: 500)
+        let title = MiddleLabel(content.title, size: ConversationStyle.captionSize, color: WindowsTheme.text,
+                                offersWhole: false).view
         let mark = ConversationStyle.icon(glyph(of: content.kind), size: 10, brush: WindowsTheme.tertiaryText.brush)
         var pieces: [UIElement] = [mark, title]
         if let detail = content.detail {

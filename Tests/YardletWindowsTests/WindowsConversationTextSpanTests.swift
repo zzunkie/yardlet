@@ -1,4 +1,5 @@
 import Foundation
+import WindowsFoundation
 import XCTest
 @testable import NativeHarnessClient
 
@@ -9,6 +10,13 @@ final class WindowsConversationTextSpanTests: XCTestCase {
         ConversationTextSpan.ranges(from: .init(piece: from.0, index: from.1), to: .init(piece: to.0, index: to.1)) {
             Self.lengths[$0]
         }.map { [$0.piece, $0.range.location, $0.range.length] }
+    }
+
+    func testAPressBesideTheWordsBecomesADragAfterFourPoints() {
+        let start = Point(x: 100, y: 50)
+        for (x, y, isDrag) in [(100, 50, false), (104, 50, false), (103, 53, true), (100, 45, true), (95, 50, true)] {
+            XCTAssertEqual(ConversationTextSelection.isDrag(from: start, to: Point(x: Float(x), y: Float(y))), isDrag, "\(x), \(y)")
+        }
     }
 
     func testADragTakesTheRestOfTheFirstTextAndTheStartOfTheLast() {

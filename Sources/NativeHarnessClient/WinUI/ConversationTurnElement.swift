@@ -314,7 +314,7 @@ final class ConversationTurnElement {
     private func planPrompt(_ plan: String) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 8
-        let question = ConversationStyle.text(L10n.string("Implement this plan?"), size: 13)
+        let question = ConversationStyle.prose(L10n.string("Implement this plan?"), size: 13)
         question.fontWeight = UWP.FontWeight(weight: 500)
         stack.children.append(question)
         let button = ConversationStyle.prominentButton(L10n.string("Yes, implement this plan")) { [weak self] in
@@ -714,10 +714,10 @@ final class ConversationTurnElement {
         case let .reconnecting(status):
             return ConversationStyle.line(
                 ConversationStyle.icon(ConversationStyle.Glyph.sync, size: 11),
-                ConversationStyle.text(status, size: ConversationStyle.captionSize, tone: .secondary), spacing: 5
+                ConversationStyle.prose(status, size: ConversationStyle.captionSize, tone: .secondary), spacing: 5
             )
         case .thinking:
-            return ConversationStyle.text(L10n.string("Thinking"), size: ConversationStyle.captionSize, tone: .tertiary)
+            return ConversationStyle.prose(L10n.string("Thinking"), size: ConversationStyle.captionSize, tone: .tertiary)
         case .none:
             return nil
         }
@@ -829,7 +829,7 @@ final class ConversationTurnElement {
                                    selectable: false, wraps: false)
         ]))
         if let explanation = plan.explanation, !explanation.isEmpty {
-            stack.children.append(ConversationStyle.text(explanation, size: ConversationStyle.calloutSize, tone: .secondary))
+            stack.children.append(ConversationStyle.prose(explanation, size: ConversationStyle.calloutSize, tone: .secondary))
         }
         for step in plan.steps { stack.children.append(Self.planStep(step)) }
         let frame = Border()
@@ -852,7 +852,7 @@ final class ConversationTurnElement {
         let icon = ConversationStyle.icon(glyph, size: 11, brush: color.brush)
         icon.width = 14
         icon.opacity = opacity
-        let words = ConversationStyle.text(step.text, size: ConversationStyle.calloutSize)
+        let words = ConversationStyle.prose(step.text, size: ConversationStyle.calloutSize)
         try? AutomationProperties.setItemStatus(words, L10n.string(state))
         return ConversationStyle.line(icon, words, spacing: 7)
     }

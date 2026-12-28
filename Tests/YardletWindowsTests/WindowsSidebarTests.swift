@@ -170,6 +170,51 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual([both.attentionCount, both.unreadCount], [1, 2])
     }
 
+    private func host(_ tasks: [(id: UUID, project: String?, at: Int64)], projects: [String] = [],
+                      connection: DesktopHostConnectionState = .connected) -> MultiHostSidebarProjection.RemoteHost {
+        MultiHostSidebarProjection.RemoteHost(
+            id: "studio", name: "Studio", connection: connection, capabilities: DesktopHostCapabilities(canStartTasks: true),
+            sidebar: RemoteSidebarMirror(
+                hostID: "studio", projects: projects.map { RemoteProject(id: $0, name: $0, kind: .project) },
+                tasks: tasks.map { task in
+                    RemoteTask(id: task.id.uuidString, title: "Task", harness: "codex", harnessName: "Codex",
+                               projectId: task.project, attention: .idle, unread: false, pinned: false,
+                               lastActivityAt: 1_800_000_000_000 + task.at * 1_000)
+                }))
+    }
+
+    private func rows(_ host: MultiHostSidebarProjection.RemoteHost) -> [WindowItem] {
+        MultiHostSidebarProjection.section(for: host, collapsed: [:]).layout.rows.map(\.id)
+    }
+
+    func testTheTasksOfAnotherComputerStayUnderThePointer() {
+        let holds = SidebarHostHolds(), a = UUID(), b = UUID(), new = UUID()
+        let before = host([(a, "app", 2), (b, "web", 1)], projects: ["app", "web"])
+        holds.hold([before], all: false, showing: nil)
+        XCTAssertEqual(rows(holds.listing(before)), [.session(a), .session(b)])
+        holds.hold([before], all: true, showing: nil)
+        let after = host([(b, "web", 5), (new, "web", 6), (a, "app", 2)], projects: ["web", "app"])
+        holds.hold([after], all: true, showing: nil)
+        XCTAssertEqual(rows(holds.listing(after)), [.session(a), .session(b)])
+        holds.hold([after], all: true, showing: RemoteTaskRef(hostID: "studio", taskID: new))
+        XCTAssertEqual(Set(rows(holds.listing(after))), [.session(a), .session(b), .session(new)], "The open task is always listed")
+        holds.hold([after], all: false, showing: nil)
+        XCTAssertEqual(rows(holds.listing(after)), [.session(new), .session(b), .session(a)])
+    }
+
+    func testAComputerThatConnectsUnderThePointerShowsItsTasks() {
+        let holds = SidebarHostHolds(), a = UUID(), b = UUID(), new = UUID()
+        let empty = host([], connection: .offline)
+        holds.hold([empty], all: true, showing: nil)
+        XCTAssertEqual(rows(holds.listing(empty)), [])
+        let saved = host([(a, nil, 2), (b, nil, 1)], connection: .offline)
+        holds.hold([saved], all: true, showing: nil)
+        XCTAssertEqual(rows(holds.listing(saved)), [.session(a), .session(b)])
+        let live = host([(b, nil, 5), (a, nil, 2), (new, nil, 9)])
+        holds.hold([live], all: true, showing: nil)
+        XCTAssertEqual(rows(holds.listing(live)), [.session(new), .session(a), .session(b)])
+    }
+
     func testTheOpenTaskOfAnotherComputerIsShownPastTheFirstRows() {
         let ids = (0..<8).map { _ in UUID() }
         let tasks = ids.enumerated().map { index, id in
@@ -331,6 +376,11 @@ final class WindowsSidebarTests: XCTestCase {
         ].joined(separator: ", "))
         state = SidebarTaskRow.State(title: "Badges", mark: .harness(.codex), isUnread: true, status: .unread)
         XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SidebarTaskStatus.unread.accessibilityName)
+        state.idleStatus = SessionStatus.completed.displayName
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SidebarTaskStatus.unread.accessibilityName)
+        state.status = nil
+        state.isUnread = false
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SessionStatus.completed.displayName)
         state = SidebarTaskRow.State(title: "Two", mark: .split(isVertical: false), isUnread: false,
                                      members: [.init(id: UUID(), title: "One", help: ""), .init(id: UUID(), title: "Two", help: "")])
         XCTAssertEqual(state.spokenName, L10n.format("Split view: %@", "One, Two"))

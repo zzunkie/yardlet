@@ -31,14 +31,16 @@ final class ConversationPieces {
                  harness: HarnessKind, links: ConversationLinks,
                  answers: ConversationDisclosureChoices) -> ConversationAgentMessage {
         let id = unused("message:" + item.id)
-        let label = ConversationAgentMessage.label(item, isCommentary: isCommentary)
+        let own = ConversationAgentMessage.label(item, isCommentary: isCommentary)
+        let label = own.isEmpty ? item.unknownPhase ?? "" : own
         let message: ConversationAgentMessage
         if let piece = kept[id], piece.source as? String == label, let kept = piece.message {
             message = kept
             message.show(text, isStreaming: isStreaming)
         } else {
-            message = ConversationAgentMessage(text, id: item.id, label: label, isSummary: item.isSummary,
-                                               isStreaming: isStreaming, harness: harness, links: links, answers: answers)
+            message = ConversationAgentMessage(text, id: item.id, label: label, isPhase: own.isEmpty,
+                                               isSummary: item.isSummary, isStreaming: isStreaming, harness: harness, links: links,
+                                               answers: answers)
         }
         used[id] = Piece(source: label, element: message.view, texts: message.texts, message: message)
         return message
@@ -96,7 +98,7 @@ final class ConversationAgentMessage {
         return words.joined(separator: " · ")
     }
 
-    init(_ text: String, id: String, label: String, isSummary: Bool, isStreaming: Bool, harness: HarnessKind,
+    init(_ text: String, id: String, label: String, isPhase: Bool, isSummary: Bool, isStreaming: Bool, harness: HarnessKind,
          links: ConversationLinks, answers: ConversationDisclosureChoices) {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
         let shown = Shown(text)
@@ -113,7 +115,9 @@ final class ConversationAgentMessage {
         let body = StackPanel()
         body.spacing = 4
         if !label.isEmpty {
-            let words = ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .secondary)
+            let words = isPhase ? ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .tertiary)
+                : ConversationStyle.prose(label, size: ConversationStyle.captionSize, tone: .secondary)
+            if isPhase { words.fontFamily = ConversationStyle.codeFont() }
             if isSummary {
                 try? ToolTipService.setToolTip(words, L10n.string(
                     "A summary that came as thinking. Claude's own wording did not come through."))

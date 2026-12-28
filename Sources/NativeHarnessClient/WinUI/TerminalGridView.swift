@@ -221,8 +221,7 @@ final class TerminalGridView {
     }
 
     private func makeFailure() {
-        failure.textWrapping = .wrap
-        failure.maxLines = 0
+        WholeWords.wrap(failure)
         failure.textAlignment = .center
         failure.horizontalAlignment = .center
         failure.maxWidth = 460
@@ -234,8 +233,8 @@ final class TerminalGridView {
 
     private func showFailure() {
         let words = session.startFailure.map { L10n.string("The terminal couldn't start.") + "\n" + $0 } ?? ""
-        guard failure.text != words else { return }
-        failure.text = words
+        guard WholeWords.plain(failure.text) != words else { return }
+        WholeWords.show(words, in: failure)
         failure.visibility = words.isEmpty ? .collapsed : .visible
     }
 

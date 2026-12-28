@@ -245,6 +245,17 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertFalse(first.shows(a) || second.shows(a))
     }
 
+    func testThePlaceOfARemovedTaskIsNewOnlyWhenItWasShown() {
+        let windows = ready(InMemorySplitRepository()), front = windows.front, a = UUID(), b = UUID(), c = UUID()
+        for id in [a, b, c] { front.openInNewTab(.session(id)) }
+        front.activate(.session(b))
+        windows.removeSession(a)
+        XCTAssertNil(front.shownTaskRemovedAt)
+        windows.removeSession(b)
+        XCTAssertEqual(front.focusedSessionID, c)
+        XCTAssertFalse(NewPlace(appeared: front.shownTaskRemovedAt).takes(within: .seconds(60)))
+    }
+
     func testOnlyWindowsThatShowTasksCountAsSeen() {
         let windows = ready(InMemorySplitRepository()), first = windows.front, second = windows.open()
         XCTAssertTrue(windows.shown(in: []).isEmpty)

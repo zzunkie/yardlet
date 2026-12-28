@@ -113,7 +113,7 @@ final class QuestionPreview {
     }
 
     private static func none() -> TextBlock {
-        let none = ConversationStyle.text(L10n.string("No preview"), size: ConversationStyle.captionSize, tone: .tertiary)
+        let none = ConversationStyle.prose(L10n.string("No preview"), size: ConversationStyle.captionSize, tone: .tertiary)
         none.minHeight = 48
         none.horizontalAlignment = .center
         none.textAlignment = .center

@@ -53,7 +53,7 @@ final class RemoteHostDetail {
     private var calendar: CalendarPane?
     private var schedules: SchedulesPane?
     private var settings: RemoteHostSettingsPane?
-    private var over: (place: Place, selection: RemoteHostModel.Selection)?
+    private var over: (place: Place, selection: RemoteHostModel.Selection, reveals: Int)?
     private let refusal = Border()
     private let doors: Doors
 
@@ -173,6 +173,9 @@ final class RemoteHostDetail {
         panel.onCover = { [weak self] in self?.pane.setCover($0) }
         rail.doors = .init(
             openWeb: { [weak self] in self?.openWeb($0) },
+            openFile: { [weak self] in
+                if RemoteFileReference.pagePath($0) == nil { self?.openFile($0) } else { self?.openHostPage($0) }
+            },
             openChanges: { [weak self] in
                 if let panel = self?.panel, panel.state.mode != .review { panel.toggle(.review) }
             },
@@ -254,7 +257,7 @@ final class RemoteHostDetail {
 
     func show(_ place: Place) {
         guard offers(place) else { return }
-        over = (place, selection)
+        over = (place, selection, model.reveals)
         if isShown { follow() }
         if showing == .place(.schedules), let schedules { column?.show(schedules.list) }
     }
@@ -426,7 +429,9 @@ final class RemoteHostDetail {
         generation += 1
         let current = generation
         let (taskID, isNewTask, isPaired, waiting, startsTasks, problem, shown, isAllowed, terminals) = withObservationTracking {
-            let place = over.flatMap { $0.selection == selection && offers($0.place) ? $0.place : nil }
+            let place = over.flatMap {
+                $0.selection == selection && (!followsModel || $0.reveals == model.reveals) && offers($0.place) ? $0.place : nil
+            }
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask && model.newTask != nil, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
                     model.hasSnapshot && model.newTask != nil && selection != .newTask, model.commandError,
@@ -441,6 +446,7 @@ final class RemoteHostDetail {
         }
         terminal.isOffered = terminals
         onUpdate(shown)
+        model.setCovered(shown.place != nil, for: viewer)
         guard isPaired else {
             if showing != .unpaired {
                 drafts.stopSaving()
@@ -490,7 +496,7 @@ final class RemoteHostDetail {
             placeholderText.text = waiting
             placeholderComputer.view.visibility = selection == .newTask ? .visible : .collapsed
             placeholderNewTask.visibility = startsTasks ? .visible : .collapsed
-            placeholderRefusal.text = problem ?? ""
+            WholeWords.show(problem ?? "", in: placeholderRefusal)
             placeholderRefusal.visibility = (problem ?? "").isEmpty ? .collapsed : .visible
         }
     }
@@ -649,12 +655,12 @@ final class RemoteHostDetail {
         let warning = ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 22, brush: WindowsTheme.tertiaryText.brush)
         warning.horizontalAlignment = .center
         unpaired.children.append(warning)
-        let title = ConversationStyle.text(L10n.string("This computer is no longer paired."), size: ConversationStyle.calloutSize,
-                                           semibold: true)
+        let title = ConversationStyle.prose(L10n.string("This computer is no longer paired."), size: ConversationStyle.calloutSize,
+                                            semibold: true)
         title.textAlignment = .center
         unpaired.children.append(title)
-        let hint = ConversationStyle.text(L10n.string("Pair it again from Settings › Connect to another computer."),
-                                          size: ConversationStyle.captionSize, tone: .secondary)
+        let hint = ConversationStyle.prose(L10n.string("Pair it again from Settings › Connect to another computer."),
+                                           size: ConversationStyle.captionSize, tone: .secondary)
         hint.textAlignment = .center
         unpaired.children.append(hint)
     }

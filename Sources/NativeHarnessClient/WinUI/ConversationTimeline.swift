@@ -120,6 +120,7 @@ final class ConversationTimeline {
     init(answersFromComposer: Bool = false, fadesTop: Bool = false) {
         self.answersFromComposer = answersFromComposer
         selection = ConversationTextSelection(in: stack, scrolledBy: history)
+        history.background = ConversationStyle.clear.brush
         history.content = stack
         historyArea = fadesTop ? EdgeFade.area(history, [.top], length: 16) : history
         let transcriptRow = RowDefinition()
@@ -328,7 +329,7 @@ final class ConversationTimeline {
             self.placeholder = placeholder
             if let placeholder {
                 let label: FrameworkElement = isLoading ? ConversationStyle.spinner(size: 16)
-                    : ConversationStyle.text(placeholder, size: 13, tone: .secondary)
+                    : ConversationStyle.prose(placeholder, size: 13, tone: .secondary)
                 if isLoading { try? AutomationProperties.setName(label, placeholder) }
                 label.horizontalAlignment = .center
                 label.margin = Thickness(left: 0, top: 96 - ConversationStyle.topPadding, right: 0, bottom: 0)

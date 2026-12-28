@@ -22,10 +22,17 @@ final class RemoteSettingsPane {
     private let linkPanel = StackPanel()
     private var linkCard = Border()
     private var shownLinkRequest: RemoteLinkRequest?
+    private var linkPlace = NewPlace()
     private let pairingPanel = StackPanel()
     private var pairingCard = Border()
     private let devicesPanel = StackPanel()
+    private struct PairOffer: Equatable {
+        var canPair: Bool
+        var pairedName: String?
+    }
+
     private var shownPairing: RemoteControlService.Pairing?
+    private var shownOffer: PairOffer?
     private var countdown: TextBlock?
     private var countdownTask: Task<Void, Never>?
     private var copiedNote: TextBlock?
@@ -36,6 +43,7 @@ final class RemoteSettingsPane {
     private var restrictedDevices: Set<String> = []
     private var pairedChoiceIsFull = true
     private var confirmingDeviceID: String?
+    private var confirmingPlace = NewPlace()
     private var loggedReach: String?
 
     init(service: RemoteControlService) {
@@ -74,6 +82,7 @@ final class RemoteSettingsPane {
         keepAwakeRow = connections.append(keepAwake)
         let (reach, reachLine) = SettingsGroup.row(title: L10n.string("Connections"))
         self.reachLine = reachLine
+        SettingsGroup.offerSelection(on: reachLine)
         reachRow = connections.append(reach)
         view.children.append(connections.view)
         linkCard = SettingsGroup([linkPanel]).view
@@ -109,6 +118,7 @@ final class RemoteSettingsPane {
     }
 
     func show() {
+        service.retryIfKeysUnread()
         Task { await service.reloadDevices() }
     }
 
@@ -123,16 +133,16 @@ final class RemoteSettingsPane {
         showLinkRequest(isEnabled ? linkRequest : nil)
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
-        let canPair = reach.direct || reach.relay == .connected
+        let isReached = reach.direct || reach.relay == .connected
         WholeWords.show(reachText, in: reachLine)
-        reachLine.foreground = (canPair ? WindowsTheme.secondaryText : ComposerParts.orange).brush
+        reachLine.foreground = (isReached ? WindowsTheme.secondaryText : ComposerParts.orange).brush
         reachLine.visibility = .visible
         reachRow.visibility = isEnabled ? .visible : .collapsed
         if isEnabled, reachText != loggedReach {
             loggedReach = reachText
             log.write("remote host reach: \(reachText)")
         }
-        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: canPair, pairedName: pairedName,
+        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: isReached || reach.isKeyUnavailable, pairedName: pairedName,
                     confirming: confirming)
         showDevices(devices)
     }
@@ -140,6 +150,7 @@ final class RemoteSettingsPane {
     private func showLinkRequest(_ request: RemoteLinkRequest?) {
         guard request != shownLinkRequest else { return }
         shownLinkRequest = request
+        linkPlace.appear()
         linkPanel.children.clear()
         guard let request else {
             linkCard.visibility = .collapsed
@@ -166,20 +177,20 @@ final class RemoteSettingsPane {
         buttons.orientation = .horizontal
         buttons.spacing = 8
         buttons.verticalAlignment = .center
-        buttons.children.append(SettingsGroup.button(L10n.string("Decline")) { [weak self] in
-            self?.log.write("remote host link declined")
-            Task { await self?.service.answerLink(approve: false) }
-        })
-        buttons.children.append(SettingsGroup.button(L10n.string("Allow")) { [weak self] in
-            self?.log.write("remote host link allowed")
-            Task { await self?.service.answerLink(approve: true) }
-        })
+        buttons.children.append(SettingsGroup.button(L10n.string("Decline")) { [weak self] in self?.answer(request, approve: false) })
+        buttons.children.append(SettingsGroup.button(L10n.string("Allow")) { [weak self] in self?.answer(request, approve: true) })
         try? Grid.setColumn(buttons, 1)
         row.children.append(buttons)
         SettingsGroup.wrapControl(of: row)
         linkPanel.children.append(RemoteDeviceMark.beside(row, RemoteDeviceMark.phone))
         linkCard.visibility = .visible
         log.write("remote host link request shown")
+    }
+
+    private func answer(_ request: RemoteLinkRequest, approve: Bool) {
+        guard linkPlace.takesPress else { return }
+        log.write("remote host link \(approve ? "allowed" : "declined")")
+        Task { await service.answerLink(request, approve: approve) }
     }
 
     private func confirmation() -> RemoteDevice? {
@@ -200,7 +211,10 @@ final class RemoteSettingsPane {
         }
         confirmingDeviceID = nil
         if let pairing, pairing == shownPairing { return }
+        let offer = pairing == nil ? PairOffer(canPair: canPair, pairedName: pairedName) : nil
+        if let offer, offer == shownOffer { return }
         shownPairing = pairing
+        shownOffer = offer
         countdown = nil
         runCountdown()
         copiedNote = nil
@@ -233,7 +247,7 @@ final class RemoteSettingsPane {
             words.children.append(SettingsGroup.text(L10n.string(
                 "If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”.")))
         }
-        let countdown = SettingsGroup.text("")
+        let countdown = ConversationStyle.steady(SettingsGroup.text(""))
         words.children.append(countdown)
         self.countdown = countdown
         let buttons = StackPanel()
@@ -280,9 +294,9 @@ final class RemoteSettingsPane {
         guard !isPaused, view.isLoaded, countdown != nil, let pairing = shownPairing else { return }
         countdownTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                self.countdown?.text = L10n.format("Works once for 5 minutes · %@ left",
-                                                   Self.remaining(until: pairing.expiresAt, now: Date()))
+                guard let countdown = self?.countdown else { return }
+                WholeWords.show(L10n.format("Works once for 5 minutes · %@ left",
+                                            Self.remaining(until: pairing.expiresAt, now: Date())), in: countdown)
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -296,10 +310,10 @@ final class RemoteSettingsPane {
         options.isRoamable = false
         guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
         log.write("remote host link copied")
-        copiedNote?.text = L10n.string("Copied")
+        if let copiedNote { WholeWords.show(L10n.string("Copied"), in: copiedNote) }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            self?.copiedNote?.text = ""
+            if let copiedNote = self?.copiedNote { WholeWords.show("", in: copiedNote) }
         }
     }
 
@@ -368,7 +382,9 @@ final class RemoteSettingsPane {
         if confirmingDeviceID == device.id, shownPairing == nil, pairingPanel.children.size > 0 { return }
         if confirmingDeviceID != device.id { pairedChoiceIsFull = true }
         confirmingDeviceID = device.id
+        confirmingPlace.appear()
         shownPairing = nil
+        shownOffer = nil
         countdown = nil
         runCountdown()
         copiedNote = nil
@@ -394,8 +410,8 @@ final class RemoteSettingsPane {
         choice.children.append(access.view)
         choice.children.append(detail)
         let done = SettingsGroup.button(L10n.string("Done")) { [weak self] in
-            guard let self else { return }
-            Task { await self.service.confirmPairedAccess(full: self.pairedChoiceIsFull) }
+            guard let self, self.confirmingPlace.takesPress else { return }
+            Task { await self.service.confirmPairedAccess(device.id, full: self.pairedChoiceIsFull) }
         }
         done.isEnabled = !service.removingDeviceIDs.contains(device.id)
         done.verticalAlignment = .bottom
@@ -623,7 +639,8 @@ final class RemoteSettingsPane {
         return parts.joined(separator: " · ")
     }
 
-    private static func reachText(_ reach: RemoteControlService.Reach) -> String {
+    static func reachText(_ reach: RemoteControlService.Reach) -> String {
+        guard !reach.isKeyUnavailable else { return HostWords.pairingKeyUnavailable }
         var parts: [String] = []
         if reach.direct {
             parts.append(L10n.string("Same Wi-Fi"))

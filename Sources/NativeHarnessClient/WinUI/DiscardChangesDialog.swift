@@ -19,7 +19,7 @@ enum DiscardChangesDialog {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = files
         content.children.append(scroller)
-        content.children.append(ConversationStyle.text(
+        content.children.append(ConversationStyle.prose(
             L10n.string("Unstaged changes and new files in this list will be discarded."),
             size: ConversationStyle.calloutSize, tone: .secondary))
 

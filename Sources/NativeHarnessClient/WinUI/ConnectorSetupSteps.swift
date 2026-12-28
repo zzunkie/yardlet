@@ -50,8 +50,9 @@ final class ConnectorSetupSteps {
         guard let assistant = make() else { return }
         let shown = assistant.steps.enumerated().filter { !hides($0.element.id) }
         if rows.map(\.id) != shown.map(\.element.id) { rebuild(shown.map(\.element.id)) }
-        progress.text = assistant.isComplete ? L10n.string("All set")
+        let done = assistant.isComplete ? L10n.string("All set")
             : L10n.format("%lld of %lld done", Int64(assistant.doneCount), Int64(assistant.steps.count))
+        WholeWords.show(done, in: progress)
         progress.foreground = (assistant.isComplete ? SidebarStyle.green : WindowsTheme.secondaryText).brush
         for (row, (index, step)) in zip(rows, shown) {
             row.show(step, number: index + 1, isCurrent: assistant.current == step.id, canMark: canMark(step.id))
@@ -124,6 +125,7 @@ final class ConnectorSetupSteps {
             circle.cornerRadius = ConversationStyle.corners(Self.circleSize / 2)
             circle.borderBrush = WindowsTheme.separator.brush
             number.fontSize = 10
+            ConversationStyle.steadyDigits(number)
             number.fontWeight = UWP.FontWeight(weight: 700)
             number.horizontalAlignment = .center
             number.verticalAlignment = .center
@@ -183,18 +185,25 @@ final class ConnectorSetupSteps {
             number.foreground = ink.brush
             marker.isHitTestVisible = canMark
             marker.isTabStop = canMark
-            try? AutomationProperties.setName(marker, (step.isDone ? L10n.string("Mark as not done") : L10n.string("Mark as done"))
-                + ", " + step.title)
-            title.text = step.title
+            let marking = step.isDone ? L10n.string("Mark as not done") : L10n.string("Mark as done")
+            try? AutomationProperties.setName(marker, marking + ", " + step.title)
+            if earlier?.isDone != step.isDone { try? ToolTipService.setToolTip(marker, marking) }
+            WholeWords.show(step.title, in: title)
             title.fontWeight = UWP.FontWeight(weight: isCurrent ? 600 : 500)
             title.foreground = (step.isDone && !isCurrent ? WindowsTheme.secondaryText : WindowsTheme.text).brush
-            detail.text = step.detail ?? ""
+            WholeWords.show(step.detail ?? "", in: detail)
             detail.visibility = step.detail != nil && isOpen ? .visible : .collapsed
             if earlier?.link != step.link { showLink(step) }
             copies.visibility = step.copies.isEmpty || !isOpen ? .collapsed : .visible
             if earlier?.copies.map(\.label) != step.copies.map(\.label) {
                 copies.children.clear()
                 for label in step.copies.map(\.label) { copies.children.append(copyButton(label)) }
+            }
+            if earlier?.copies != step.copies {
+                for (index, copy) in step.copies.enumerated() {
+                    guard let button = copies.children.getAt(UInt32(index)) as? Button else { continue }
+                    try? ToolTipService.setToolTip(button, copy.value.count > 120 ? copy.value.prefix(120) + "…" : copy.value)
+                }
             }
             try? AutomationProperties.setName(view, "\(step.title), \(step.isDone ? L10n.string("Done") : L10n.string("Not done"))")
         }

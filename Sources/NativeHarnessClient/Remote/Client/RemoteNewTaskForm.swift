@@ -194,6 +194,12 @@ final class RemoteNewTaskForm {
         }
     }
 
+    nonisolated static func choices(projectID: String, harness: String?, picks: [String: String], accountID: String?,
+                                    worktree: Bool?) -> [String] {
+        [projectID, harness ?? "", accountID ?? "", worktree.map { "\($0)" } ?? ""]
+            + picks.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
+    }
+
     func start() {
         guard canStart else { return }
         let projectID = projectID ?? RemoteTaskProjection.chatsProjectID
@@ -222,6 +228,8 @@ final class RemoteNewTaskForm {
             setting.choices.first { $0.value == settings[setting.id] }?.confirm != nil
         }
         let confirmed = !asking.isEmpty && asking.allSatisfy { confirmedChoices[$0.id] == settings[$0.id] }
+        let messageID = draft.messageID(with: Self.choices(projectID: projectID, harness: harness, picks: picks,
+                                                           accountID: accountID, worktree: worktree))
         isStarting = true
         Task {
             defer { isStarting = false }
@@ -229,7 +237,8 @@ final class RemoteNewTaskForm {
                                                              acceptsFiles: acceptsFiles) else { return }
             let response = await model.response(to: .createTask(RemoteTaskStart(
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
-                images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed)))
+                images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed,
+                clientMessageID: messageID)))
             guard response.ok, let taskID = response.taskId else {
                 model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
                 return
@@ -257,7 +266,7 @@ extension RemoteHostModel {
         activity.latestTurn = { mirror.latestTurns[$0] }
         activity.pullRequest = { mirror.pullRequests[$0] }
         activity.placeName = { names[$0.id] ?? L10n.string("Chats") }
-        activity.onMarkRead = { [weak self] ids in for id in ids { self?.send(.markRead(taskID: id.uuidString)) } }
+        activity.onMarkRead = { [weak self] ids in self?.markRead(ids.map(\.uuidString)) }
         activity.notices = { [weak self] in
             NewTaskHomeListsProjection.usageNotices(
                 choices: self?.remoteConnections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)) ?? [])

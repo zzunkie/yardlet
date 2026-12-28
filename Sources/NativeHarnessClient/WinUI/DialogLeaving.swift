@@ -12,13 +12,23 @@ final class DialogLeaving {
         var standard: ContentDialogButton
     }
 
+    private struct Open {
+        weak var leaving: DialogLeaving?
+    }
+
+    private static var open: [Open] = []
+    static var holdsTyping: Bool { open.contains { $0.leaving?.hasTyped() == true } }
+
     var hasTyped: @MainActor () -> Bool = { false }
     var goBack: @MainActor () -> Void = {}
     private let dialog: ContentDialog
     private var face: Face?
     private var leaves = false
 
-    init(_ dialog: ContentDialog) { self.dialog = dialog }
+    init(_ dialog: ContentDialog) {
+        self.dialog = dialog
+        Self.open.append(Open(leaving: self))
+    }
 
     var isAsking: Bool { face != nil }
 
@@ -34,6 +44,12 @@ final class DialogLeaving {
     }
 
     func mayClose() -> Bool {
+        let closes = closes()
+        if closes { Self.open.removeAll { $0.leaving == nil || $0.leaving === self } }
+        return closes
+    }
+
+    private func closes() -> Bool {
         if leaves { return true }
         if let face {
             self.face = nil
@@ -45,7 +61,7 @@ final class DialogLeaving {
         face = Face(title: dialog.title, content: dialog.content, primary: dialog.primaryButtonText,
                     secondary: dialog.secondaryButtonText, close: dialog.closeButtonText, standard: dialog.defaultButton)
         show(Face(title: L10n.string("Discard unsaved changes?"),
-                  content: ConversationStyle.text(L10n.string("What you typed here is not saved yet.")),
+                  content: ConversationStyle.prose(L10n.string("What you typed here is not saved yet.")),
                   primary: L10n.string("Discard"), secondary: "", close: L10n.string("Keep Editing"), standard: .close))
         dialog.isPrimaryButtonEnabled = true
         return false
@@ -54,6 +70,7 @@ final class DialogLeaving {
     private func show(_ face: Face) {
         dialog.title = face.title
         dialog.content = face.content
+        dialog.keepWordsWhole()
         dialog.primaryButtonText = face.primary
         dialog.secondaryButtonText = face.secondary
         dialog.closeButtonText = face.close

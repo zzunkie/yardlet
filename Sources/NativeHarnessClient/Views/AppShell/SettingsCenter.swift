@@ -612,7 +612,8 @@ struct SettingsCenterView: View {
                         isEvaluationEnabled: remoteHost.hostSettingValue(.dailyEvaluation) == YardletSetting.on,
                         onSetEnabled: { requestRemoteSettingChange(.yardletInstructions, to: $0 ? YardletSetting.on : YardletSetting.off) },
                         onChangeText: { remoteHost.scheduleHostInstructionsSave($0) },
-                        onSetEvaluationEnabled: { requestRemoteSettingChange(.dailyEvaluation, to: $0 ? YardletSetting.on : YardletSetting.off) }
+                        onSetEvaluationEnabled: { requestRemoteSettingChange(.dailyEvaluation, to: $0 ? YardletSetting.on : YardletSetting.off) },
+                        awayNote: remoteHost.awayInstructionsNote
                     ))
                     .disabled(!isRemoteWritable)
                 }

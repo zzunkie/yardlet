@@ -34,6 +34,7 @@ final class ImportConversationPane {
     private var chosenFolder: URL?
     private var accounts: [AccountChoice] = []
     private var accountID = ""
+    private var proposedAccountID = ""
     private var page = ImportableConversationPage(conversations: [])
     private var isLoading = false
     private var isLoadingMore = false
@@ -41,6 +42,7 @@ final class ImportConversationPane {
     private var listGeneration = 0
     private var lookedForRuntimes = false
     private var search = ""
+    private var place = NewPlace()
 
     private struct Folder {
         let name: String
@@ -202,6 +204,7 @@ final class ImportConversationPane {
                                                     weight: chosen ? 600 : 400))
             button.content = row
             try? AutomationProperties.setName(button, kind.displayName)
+            if chosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
             button.click.addHandler { [weak self] _, _ in self?.choose(kind) }
             return button
         }
@@ -251,6 +254,7 @@ final class ImportConversationPane {
         accounts = model.connections.importChoices(for: harness)
         let selected = model.connections.selection[harness]
         accountID = accounts.first { $0.connection?.id == selected }?.id ?? accounts.first?.id ?? ""
+        proposedAccountID = accountID
     }
 
     private func showPickers() {
@@ -335,7 +339,8 @@ final class ImportConversationPane {
             guard harness == self.harness else { return }
             let before = accountID, shown = accounts
             let choices = model.connections.importChoices(for: harness)
-            if !choices.contains(where: { $0.id == accountID }) || accountID == AccountChoice.nativeID(for: harness) {
+            let isOwn = accountID == proposedAccountID && accountID == AccountChoice.nativeID(for: harness)
+            if isOwn || !choices.contains(where: { $0.id == accountID }) {
                 selectAccount()
             }
             let isShown = choices.map(\.id) == shown.map(\.id) && choices.map(\.title) == shown.map(\.title)
@@ -387,6 +392,7 @@ final class ImportConversationPane {
         guard let cursor = page.nextCursor, let folder, !isLoadingMore else { return }
         let generation = listGeneration
         isLoadingMore = true
+        showProblem(nil)
         arrival.startInPlace()
         loadMoreButton.isEnabled = false
         let harness = self.harness
@@ -405,6 +411,7 @@ final class ImportConversationPane {
                 guard generation == listGeneration else { return }
                 page = page.appending(next)
                 showRows()
+                place.appear()
             } catch {
                 guard generation == listGeneration else { return }
                 showProblem(error.localizedDescription)
@@ -457,6 +464,7 @@ final class ImportConversationPane {
         button.isEnabled = importingID == nil
         try? AutomationProperties.setName(button, CodexHistorySearchProjection.accessibleSummary(
             title: conversation.title, snippet: conversation.snippet, updatedLabel: updated))
+        try? ToolTipService.setToolTip(button, conversation.title)
         button.click.addHandler { [weak self] _, _ in self?.importConversation(conversation) }
         return button
     }
@@ -472,20 +480,20 @@ final class ImportConversationPane {
         let block = ImportListParts.detail("")
         block.maxLines = 2
         block.textTrimming = .characterEllipsis
-        for segment in CodexHistorySearchProjection.segments(snippet, query: search) {
+        WholeWords.fill(block, with: CodexHistorySearchProjection.segments(snippet, query: search).map { segment in
             let run = Run()
             run.text = segment.text
             if segment.isMatch {
                 run.foreground = WindowsTheme.accentText.brush
                 run.fontWeight = UWP.FontWeight(weight: 700)
             }
-            block.inlines.append(run)
-        }
+            return run
+        })
         return block
     }
 
     private func importConversation(_ conversation: ImportableConversation) {
-        guard importingID == nil else { return }
+        guard importingID == nil, place.takesPress else { return }
         importingID = conversation.id
         arrival.startInPlace()
         showProblem(nil)

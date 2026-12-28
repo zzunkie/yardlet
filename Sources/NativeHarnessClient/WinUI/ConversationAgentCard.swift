@@ -196,7 +196,7 @@ final class ConversationAgentCard {
         headRoom.sizeChanged.addHandler { [weak self] _, _ in self?.fitHead() }
         let state = small(status, .secondary)
         if item.phase == .failed { state.foreground = ConversationStyle.red.solid.brush }
-        let end = ConversationStyle.row((isRunning ? [ConversationStyle.spinner(size: 16)] : []) + [state], spacing: 10)
+        let end = ConversationStyle.row((isRunning ? [WorkingRing.view(size: 16)] : []) + [state], spacing: 10)
         let line = Grid()
         line.minHeight = 28
         line.columnSpacing = 10

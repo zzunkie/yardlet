@@ -4,18 +4,9 @@ import WinUI
 
 @MainActor
 enum ComposerFollowUps {
-    struct RowActions {
-        var moveUp: (@MainActor () -> Void)?
-        var moveDown: (@MainActor () -> Void)?
-        var retry: (@MainActor () -> Void)?
-        var sendNow: (@MainActor () -> Void)?
-        var stopAndSend: (@MainActor () -> Void)?
-        var edit: (@MainActor () -> Void)?
-        var remove: (@MainActor () -> Void)?
-    }
-
-    static func queueRow(title: String, failed: Bool, fromTask: Bool, chip: ComposerQueueChip,
-                         actions: RowActions) -> UIElement {
+    static func queueRow(_ message: ComposerQueueRows.Message, act: @escaping @MainActor (ComposerQueueRows.Action) -> Void)
+        -> (view: FrameworkElement, buttons: [ComposerQueueRows.Action: Button]) {
+        let title = message.title, failed = message.hasFailed, chip = message.chip, shown = message.buttons
         let tint = failed ? ComposerParts.red : WindowsTheme.secondaryText
         let row = Grid()
         row.minHeight = 28
@@ -29,7 +20,7 @@ enum ComposerFollowUps {
             column.width = width
             row.columnDefinitions.append(column)
         }
-        let icon = ComposerParts.glyph(fromTask && !failed ? ComposerParts.Glyph.fromTask : glyph(chip), size: 11,
+        let icon = ComposerParts.glyph(message.isFromTask && !failed ? ComposerParts.Glyph.fromTask : glyph(chip), size: 11,
                                        color: tint)
         row.children.append(icon)
         let words = ComposerParts.label(title, size: 12, color: failed ? ComposerParts.red : WindowsTheme.text, weight: 400)
@@ -40,59 +31,62 @@ enum ComposerFollowUps {
         row.children.append(status)
 
         let buttons = StackPanel()
+        var made: [ComposerQueueRows.Action: Button] = [:]
         buttons.orientation = .horizontal
         buttons.spacing = 2
-        func button(_ code: String, _ name: String, _ action: @escaping @MainActor () -> Void) {
+        func place(_ button: Button, _ action: ComposerQueueRows.Action, once: Bool) {
+            button.click.addHandler { _, _ in if once { PressOnce.act { act(action) } } else { act(action) } }
+            buttons.children.append(button)
+            made[action] = button
+        }
+        func button(_ code: String, _ name: String, _ action: ComposerQueueRows.Action, once: Bool = false) {
             let button = ComposerParts.iconButton(code, name: name, size: 10, foreground: tint, fill: nil, radius: 6)
             button.width = 24
             button.height = 24
-            button.click.addHandler { _, _ in action() }
-            buttons.children.append(button)
+            place(button, action, once: once)
         }
         let menu = MenuFlyout()
-        func menuItem(_ title: String, _ action: @escaping @MainActor () -> Void) {
-            menu.items.append(ComposerParts.menuItem(title, action: action))
+        func menuItem(_ title: String, _ action: ComposerQueueRows.Action) {
+            menu.items.append(ComposerParts.menuItem(title) { act(action) })
         }
-        if chip.canMoveUp, let moveUp = actions.moveUp {
-            button(ComposerParts.Glyph.arrowUp, L10n.string("Move up"), moveUp)
-            menuItem(L10n.string("Move up"), moveUp)
+        if shown.contains(.moveUp) {
+            button(ComposerParts.Glyph.arrowUp, L10n.string("Move up"), .moveUp)
+            menuItem(L10n.string("Move up"), .moveUp)
         }
-        if chip.canMoveDown, let moveDown = actions.moveDown {
-            button(ComposerParts.Glyph.arrowDown, L10n.string("Move down"), moveDown)
-            menuItem(L10n.string("Move down"), moveDown)
+        if shown.contains(.moveDown) {
+            button(ComposerParts.Glyph.arrowDown, L10n.string("Move down"), .moveDown)
+            menuItem(L10n.string("Move down"), .moveDown)
         }
-        if failed, let retry = actions.retry {
-            button(ComposerParts.Glyph.retry, L10n.string("Retry"), retry)
-            menuItem(L10n.string("Retry"), retry)
-        } else if let send = chip.send, let sendNow = actions.sendNow {
+        if shown.contains(.retry) {
+            button(ComposerParts.Glyph.retry, L10n.string("Retry"), .retry)
+            menuItem(L10n.string("Retry"), .retry)
+        } else if shown.contains(.sendNow), let send = chip.send {
             let control = rowChip(send.label, glyph: ComposerParts.Glyph.steer)
             try? ToolTipService.setToolTip(control, send.help)
-            control.click.addHandler { _, _ in PressOnce.act(sendNow) }
-            buttons.children.append(control)
-            menuItem(send.label, sendNow)
-        } else if chip.showsStopAndSendInline, let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
+            place(control, .sendNow, once: true)
+            menuItem(send.label, .sendNow)
+        } else if shown.contains(.stopAndSend), let stop = chip.stopAndSend {
             let control = rowChip(stop, glyph: ComposerParts.Glyph.stop)
             try? ToolTipService.setToolTip(control, stop)
-            control.click.addHandler { _, _ in PressOnce.act(stopAndSend) }
-            buttons.children.append(control)
+            place(control, .stopAndSend, once: true)
         }
-        if let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
-            menuItem(stop, stopAndSend)
+        if let stop = chip.stopAndSend, message.offers.contains(.stopAndSend) {
+            menuItem(stop, .stopAndSend)
         }
-        if !fromTask, let edit = actions.edit {
-            button(ComposerParts.Glyph.edit, L10n.string("Edit message"), edit)
-            menuItem(L10n.string("Edit message"), edit)
+        if shown.contains(.edit) {
+            button(ComposerParts.Glyph.edit, L10n.string("Edit message"), .edit)
+            menuItem(L10n.string("Edit message"), .edit)
         }
-        if let remove = actions.remove {
-            button(ComposerParts.Glyph.remove, chip.removeLabel) { PressOnce.act(remove) }
-            menuItem(chip.removeLabel, remove)
+        if shown.contains(.remove) {
+            button(ComposerParts.Glyph.remove, chip.removeLabel, .remove, once: true)
+            menuItem(chip.removeLabel, .remove)
         }
         try? Grid.setColumn(buttons, 3)
         row.children.append(buttons)
         row.contextFlyout = menu
         if let help = chip.help { try? ToolTipService.setToolTip(words, help) }
         try? AutomationProperties.setName(row, "\(L10n.string("Queue")), \(chip.status): \(title)")
-        return row
+        return (row, made)
     }
 
     private static func rowChip(_ title: String, glyph: String, weight: UInt16 = 500) -> Button {
@@ -110,7 +104,19 @@ enum ComposerFollowUps {
         }
     }
 
-    static func pausedRow(resume: @escaping @MainActor () -> Void) -> UIElement {
+    static func editingRow(cancel: @escaping @MainActor () -> Void) -> (view: FrameworkElement, button: Button) {
+        let row = Grid()
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        row.children.append(ComposerParts.label(L10n.string("Edit message"), size: 12, weight: 400))
+        let button = ComposerParts.control(title: L10n.string("Cancel"))
+        button.click.addHandler { _, _ in cancel() }
+        try? Grid.setColumn(button, 1)
+        row.children.append(button)
+        row.margin = Thickness(left: 5, top: 0, right: 0, bottom: 0)
+        return (row, button)
+    }
+
+    static func pausedRow(resume: @escaping @MainActor () -> Void) -> (view: FrameworkElement, button: Button) {
         let row = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
             let column = ColumnDefinition()
@@ -127,7 +133,7 @@ enum ComposerFollowUps {
         try? Grid.setColumn(button, 1)
         row.children.append(button)
         row.margin = Thickness(left: 5, top: 0, right: 0, bottom: 0)
-        return row
+        return (row, button)
     }
 
     static func menu(policy: FollowUpPolicy, returnMode: FollowUpMode, canSteer: Bool, keys: SendShortcut,
@@ -169,6 +175,7 @@ final class ComposerFollowUpButton {
         content.horizontalAlignment = .center
         content.children.append(ComposerParts.glyph(ComposerParts.Glyph.queue, size: 12))
         count.fontSize = 10
+        ConversationStyle.steadyDigits(count)
         count.foreground = WindowsTheme.secondaryText.brush
         count.verticalAlignment = .center
         count.visibility = .collapsed

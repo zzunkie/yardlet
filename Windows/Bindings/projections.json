@@ -45,6 +45,7 @@
     "Microsoft.UI.Xaml.Controls.Border",
     "Microsoft.UI.Xaml.Documents.Run",
     "Microsoft.UI.Xaml.Documents.Hyperlink",
+    "Microsoft.UI.Xaml.Documents.Typography",
     "Microsoft.UI.Xaml.Media.SolidColorBrush",
     "Microsoft.UI.Xaml.Media.LinearGradientBrush",
     "Microsoft.UI.Xaml.Media.GradientStop",

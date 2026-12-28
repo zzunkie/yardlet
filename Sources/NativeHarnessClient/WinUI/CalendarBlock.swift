@@ -99,7 +99,7 @@ final class CalendarBlock {
     func show(_ state: State) {
         guard state != drawn else { return }
         drawn = state
-        title.text = state.title
+        WholeWords.show(state.title, in: title)
         title.maxLines = state.lines ?? (state.time == nil ? 1 : 2)
         view.opacity = state.isPast ? 0.62 : 1
         time.text = state.time ?? ""

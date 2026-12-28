@@ -8,6 +8,7 @@ import YardletRemote
 final class RemoteHostRail {
     struct Doors {
         var openWeb: @MainActor (URL) -> Void = { _ in }
+        var openFile: @MainActor (URL) -> Void = { _ in }
         var openChanges: (@MainActor () -> Void)?
         var openTask: @MainActor (UUID) -> Void = { _ in }
         var openDetail: @MainActor (TaskSideDetail) -> Void = { _ in }
@@ -64,7 +65,8 @@ final class RemoteHostRail {
         guard let taskID = feed.taskID else { return actions }
         actions.isOnHost = true
         actions.openURL = doors.openWeb
-        actions.openFile = { [weak self] in self?.openCopy(of: $0, taskID: taskID, reveals: false) }
+        actions.openFile = doors.openFile
+        actions.openInItsApp = { [weak self] in self?.openCopy(of: $0, taskID: taskID, reveals: false) }
         actions.reveal = { [weak self] in self?.openCopy(of: $0, taskID: taskID, reveals: true) }
         actions.openChanges = model.offersReview ? doors.openChanges : nil
         actions.chooseOption = { [chips] id, value, apply in chips.choose(id, value, apply) }
@@ -161,7 +163,7 @@ final class RemoteHostRail {
                      otherwise: @escaping @MainActor () -> Void = {}, then: @escaping @MainActor () -> Void) {
         let dialog = ContentDialog()
         dialog.title = title
-        if let detail { dialog.content = ConversationStyle.text(detail, size: ConversationStyle.bodySize) }
+        if let detail { dialog.content = ConversationStyle.prose(detail, size: ConversationStyle.bodySize) }
         dialog.primaryButtonText = confirm
         dialog.closeButtonText = cancel
         dialog.defaultButton = .close

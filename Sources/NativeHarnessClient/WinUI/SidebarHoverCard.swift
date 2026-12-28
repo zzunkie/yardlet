@@ -122,8 +122,8 @@ final class SidebarHoverCard {
         lines.children.append(line(icon(ComposerParts.Glyph.folder), place(content)))
         if let worktree = content.worktree {
             lines.children.append(line(icon(ConversationStyle.Glyph.branch), stack([
-                words(L10n.format("Worktree %@", worktree))
-            ] + (content.folder.map { [words($0, tone: WindowsTheme.secondaryText)] } ?? []))))
+                MiddleLabel(L10n.format("Worktree %@", worktree), color: WindowsTheme.text, weight: 400).view
+            ] + (content.folder.map { [MiddleLabel($0, weight: 400).view] } ?? []))))
         }
         let harness = HarnessIcon.element(for: content.harness, size: 12) ?? icon(ConversationStyle.Glyph.message)
         lines.children.append(line(harness, account(content)))
@@ -148,7 +148,7 @@ final class SidebarHoverCard {
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         name.maxWidth = Double(SidebarHoverCardMetrics.width) * 0.6
         row.children.append(name)
-        let folder = words(shown, tone: WindowsTheme.secondaryText)
+        let folder = MiddleLabel(shown, weight: 400).view
         try? Grid.setColumn(folder, 1)
         row.children.append(folder)
         return row
@@ -156,7 +156,7 @@ final class SidebarHoverCard {
 
     private func account(_ content: SidebarHoverCardContent) -> FrameworkElement {
         guard let name = content.accountName else { return words(content.harness.displayName) }
-        let first = words("\(content.harness.displayName) · \(name)")
+        let first = MiddleLabel("\(content.harness.displayName) · \(name)", color: WindowsTheme.text, weight: 400).view
         guard let reason = content.accountReason else { return first }
         return stack([first, words(reason, tone: WindowsTheme.secondaryText, wraps: 0)])
     }
@@ -165,7 +165,7 @@ final class SidebarHoverCard {
         let button = Button()
         let mark = ComposerParts.glyph(PullRequestTones.glyph(pullRequest.glyph), size: 11,
                                        color: PullRequestTones.colors(pullRequest.tone).text)
-        button.content = line(mark, words(pullRequest.help))
+        button.content = line(mark, words(pullRequest.help, wraps: 0))
         ComposerParts.styleFlat(button, radius: 5)
         button.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         button.margin = Thickness(left: -4, top: 0, right: -4, bottom: 0)
@@ -186,12 +186,11 @@ final class SidebarHoverCard {
 
     private func words(_ text: String, tone: ThemeColor = WindowsTheme.text, wraps lineLimit: Int32 = 1) -> TextBlock {
         let block = ComposerParts.label(text, size: 13, color: tone, weight: 400)
-        block.maxLines = lineLimit
-        block.textWrapping = lineLimit == 1 ? .noWrap : .wrap
+        if lineLimit != 1 { WholeWords.wrap(block, lines: lineLimit) }
         return block
     }
 
-    private func stack(_ parts: [TextBlock]) -> StackPanel {
+    private func stack(_ parts: [FrameworkElement]) -> StackPanel {
         let stack = StackPanel()
         for part in parts { stack.children.append(part) }
         return stack

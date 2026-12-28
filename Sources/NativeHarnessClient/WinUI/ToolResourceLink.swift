@@ -24,7 +24,7 @@ enum ToolResourceLink {
         words.spacing = 2
         words.children.append(ConversationWorkLines.wordsRow(title))
         if let description = link.description {
-            let text = ConversationStyle.text(description, size: 12, tone: .secondary)
+            let text = ConversationStyle.prose(description, size: 12, tone: .secondary)
             text.maxLines = 4
             text.textTrimming = .characterEllipsis
             words.children.append(text)

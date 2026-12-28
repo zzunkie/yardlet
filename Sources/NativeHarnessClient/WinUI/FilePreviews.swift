@@ -154,9 +154,9 @@ enum FilePreviews {
             case let .text(text): text
             case let .list(items): items.joined(separator: ", ")
             }
-            let key = ConversationStyle.text(field.key, size: 12, tone: .secondary)
+            let key = ConversationStyle.prose(field.key, size: 12, tone: .secondary)
             key.maxWidth = 150
-            for (column, block) in [key, ConversationStyle.text(words, size: 13)].enumerated() {
+            for (column, block) in [key, ConversationStyle.prose(words, size: 13)].enumerated() {
                 block.margin = Thickness(left: 0, top: 6, right: 0, bottom: 6)
                 try? Grid.setRow(block, Int32(index))
                 try? Grid.setColumn(block, Int32(column))

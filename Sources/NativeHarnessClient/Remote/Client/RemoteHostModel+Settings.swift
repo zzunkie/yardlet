@@ -142,6 +142,12 @@ extension RemoteHostModel {
         if hostSettings != page { hostSettings = page }
     }
 
+    var awayInstructionsNote: String? {
+        guard !isConnected, hostSettings?.writable == true else { return nil }
+        return L10n.format("%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that.",
+                           name)
+    }
+
     private var changedInstructionsNotice: String {
         L10n.format(
             "The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others.",

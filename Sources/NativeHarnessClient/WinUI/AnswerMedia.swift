@@ -166,6 +166,7 @@ enum AnswerMedia {
         if let seconds = film.seconds {
             let words = ConversationStyle.text(TranscriptMediaDuration.text(seconds), size: 11, selectable: false, wraps: false)
             words.foreground = onBadge.brush
+            ConversationStyle.steadyDigits(words)
             let length = card(words, corner: 9)
             length.padding = Thickness(left: 6, top: 2, right: 6, bottom: 2)
             length.margin = Thickness(left: 0, top: 0, right: 8, bottom: 8)
@@ -191,12 +192,12 @@ enum AnswerMedia {
         circle.cornerRadius = ConversationStyle.corners(12)
         circle.background = WindowsTheme.selectedFill.brush
         circle.child = ConversationStyle.icon(playGlyph, size: 11)
-        let words = ConversationStyle.text(name, size: 13, selectable: false, wraps: false)
+        let words = MiddleLabel(name, color: WindowsTheme.text, weight: 400).view
         words.maxWidth = seconds == nil ? 310 : 250
         var pieces: [UIElement] = [circle, words]
         if let seconds {
-            pieces.append(ConversationStyle.text(TranscriptMediaDuration.text(seconds), size: 13, tone: .secondary,
-                                                 selectable: false, wraps: false))
+            pieces.append(ConversationStyle.steady(ConversationStyle.text(
+                TranscriptMediaDuration.text(seconds), size: 13, tone: .secondary, selectable: false, wraps: false)))
         }
         for piece in pieces { (piece as? FrameworkElement)?.verticalAlignment = .center }
         let frame = Border()

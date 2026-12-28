@@ -105,10 +105,17 @@ enum ComposerParts {
         field.foreground = WindowsTheme.text.brush
     }
 
+    @MainActor
     struct ControlLabel {
         let title: TextBlock
-        let detail: TextBlock?
-        var titleLimit: Double { detail == nil ? 138 : 196 }
+        let detail: TextBlock
+        var hasDetail: Bool { !detail.text.isEmpty }
+        var titleLimit: Double { hasDetail ? 196 : 138 }
+
+        func showDetail(_ words: String?) {
+            detail.text = words.map { "· \($0)" } ?? ""
+            detail.visibility = hasDetail ? .visible : .collapsed
+        }
     }
 
     static func control(title: String, detail: String? = nil, glyph code: String? = nil, chevron: Bool = false,
@@ -124,14 +131,12 @@ enum ComposerParts {
         row.spacing = 5
         if let code { row.children.append(glyph(code, size: 11.5, color: tint)) }
         let words = label(title, color: tint)
-        let dim = detail.map { label("· \($0)", color: WindowsTheme.tertiaryText) }
-        let controlLabel = ControlLabel(title: words, detail: dim)
+        let controlLabel = ControlLabel(title: words, detail: label("", color: WindowsTheme.tertiaryText))
+        controlLabel.showDetail(detail)
+        controlLabel.detail.maxWidth = 120
         words.maxWidth = controlLabel.titleLimit
         row.children.append(words)
-        if let dim {
-            dim.maxWidth = 120
-            row.children.append(dim)
-        }
+        row.children.append(controlLabel.detail)
         onLabel?(controlLabel)
         if chevron { row.children.append(glyph(Glyph.chevronDown, size: 8, color: tint)) }
         button.content = row
@@ -179,6 +184,14 @@ enum ComposerParts {
             = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
     }
 
+    static func name(_ button: Button, _ title: String, sending keys: SendShortcut) {
+        try? ToolTipService.setToolTip(button, help(title, sending: keys))
+    }
+
+    nonisolated static func help(_ title: String, sending keys: SendShortcut) -> String {
+        keys.sendSymbol.isEmpty ? title : "\(title) (\(keys.sendSymbol))"
+    }
+
     static func contextRing(_ details: ContextUsageDetails) -> Button {
         let summary = details.summary
         let button = Button()
@@ -200,6 +213,8 @@ enum ComposerParts {
         ring.foreground = severityColor(summary.severity).brush
         button.content = ring
         try? AutomationProperties.setName(button, L10n.string("Context window"))
+        try? AutomationProperties.setItemStatus(button, summary.summaryText ?? L10n.string("Unavailable"))
+        try? AutomationProperties.setHelpText(button, L10n.string("Show usage details"))
         try? ToolTipService.setToolTip(button, summary.help)
 
         let flyout = Flyout()
@@ -255,7 +270,7 @@ final class ComposerCard {
     private var report: PrivateFeedbackContext?
     private var reportPublicly: (@MainActor () -> Void)?
     private let limitPanel = StackPanel()
-    private let limitWords = ConversationStyle.text("", size: ConversationStyle.captionSize)
+    private let limitWords = ConversationStyle.prose("", size: ConversationStyle.captionSize)
     private let limitButtons = WrappingRow(spacing: 14)
     private var limitLine: LimitLine?
     private var limitEnd: Task<Void, Never>?
@@ -271,7 +286,6 @@ final class ComposerCard {
     private let shellBadge = Border()
     private(set) var isShellMode = false
     var prompt: ComposerPrompt?
-    private var topHasKeyboard = false
     private static let shellFontSize: Double = 13
     var emphasis = Emphasis.alone {
         didSet { if emphasis != oldValue { showFocus(field.focusState != .unfocused) } }
@@ -299,8 +313,6 @@ final class ComposerCard {
     init(metrics: Metrics) {
         self.metrics = metrics
         drop = ComposerDrop(on: view)
-        top.gotFocus.addHandler { [weak self] _, _ in self?.topHasKeyboard = true }
-        top.lostFocus.addHandler { [weak self] _, _ in self?.topHasKeyboard = false }
         view.children.append(shadow.view)
         halo.isHitTestVisible = false
         halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
@@ -349,6 +361,7 @@ final class ComposerCard {
 
         notice.textWrapping = .wrap
         notice.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: notice, changes: true)
         notice.fontSize = 12
         notice.foreground = ComposerParts.orange.brush
         noticePanel.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 8)
@@ -468,11 +481,6 @@ final class ComposerCard {
         String(((try? AutomationProperties.getName(control)) ?? "").prefix { $0 != "," })
     }
 
-    func clearTop() {
-        if topHasKeyboard { _ = try? field.focus(.programmatic) }
-        top.children.clear()
-    }
-
     var heldControl: String? { controls.first { $0.focusState != .unfocused }.map(Self.key) }
 
     func giveKeyboard(to held: String?) {
@@ -489,7 +497,7 @@ final class ComposerCard {
         fitFooter()
     }
 
-    private func fitFooter() {
+    func fitFooter() {
         footer.fit(width: view.actualWidth - frame.borderThickness.left - frame.borderThickness.right
             - footer.view.margin.left - footer.view.margin.right, model: modelLabel)
     }
@@ -517,7 +525,7 @@ final class ComposerCard {
         limitEnd = nil
         guard let next else { return }
         limitEnd = limit?.resetsAt.map(hideLimit)
-        limitWords.text = next.words
+        WholeWords.show(next.words, in: limitWords)
         say(next.words)
         let sendAnyway = ConversationStyle.grayButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
         guard next.offersAccount else { return limitButtons.fill([sendAnyway]) }
@@ -535,8 +543,8 @@ final class ComposerCard {
     }
 
     func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil, reportPublicly: (@MainActor () -> Void)? = nil) {
-        let text = text ?? "", isNew = text != notice.text
-        notice.text = text
+        let text = text ?? "", isNew = text != WholeWords.plain(notice.text)
+        WholeWords.show(text, in: notice)
         self.report = report
         self.reportPublicly = reportPublicly
         reportButton.visibility = report == nil ? .collapsed : .visible

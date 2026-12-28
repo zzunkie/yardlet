@@ -280,8 +280,9 @@ metadata only, never conversations or keys.
 reached is retried after 5, 15, 30, 60 and 180 seconds, then every 5 minutes (`RemoteHostConnection.Timing.desktop`);
 a refused snapshot on an open connection is asked again on the shorter 1 to 30 second schedule.
 `pauseAutoConnect()` stops retries and connection attempts found through Bonjour while the computer sleeps or the app
-is in the background, and `wakeAutoConnect()` checks each automatic host once and then continues the schedule where it
-stopped. A host with `autoConnect` off never connects on its own: it is skipped at startup and on wake, makes one
+is in the background, and `wakeAutoConnect()` checks each automatic host once and then starts the schedule over. So does
+a change of the network while a host is away (`networkChanged()`), at most once in 30 seconds: a change sooner after the
+last one waits for the rest of that time unless a try comes earlier anyway (`RemoteRetryPace`). A host with `autoConnect` off never connects on its own: it is skipped at startup and on wake, makes one
 attempt when opened or when `reconnectNow(hostID:)` asks, and is not retried after that attempt fails or a connection
 drops. Each `RemoteHostModel` passes start, stop, pause, resume and reconnect to its connection in the order they were
 called.

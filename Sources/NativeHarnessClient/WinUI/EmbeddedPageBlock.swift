@@ -239,13 +239,13 @@ final class EmbeddedPageBlock {
         let words = StackPanel()
         words.spacing = 2
         words.verticalAlignment = .center
-        let heading = ConversationStyle.text(title, semibold: true)
+        let heading = ConversationStyle.prose(title, semibold: true)
         heading.maxLines = 2
         heading.textTrimming = .characterEllipsis
         words.children.append(heading)
-        words.children.append(ConversationStyle.text(lacksRuntime ? WebPageHostError.noRuntime.localizedDescription
-                                                         : L10n.string("Visualization unavailable on this device."),
-                                                     size: ConversationStyle.captionSize, tone: .secondary))
+        words.children.append(ConversationStyle.prose(lacksRuntime ? WebPageHostError.noRuntime.localizedDescription
+                                                          : L10n.string("Visualization unavailable on this device."),
+                                                      size: ConversationStyle.captionSize, tone: .secondary))
         let row = Grid()
         row.columnSpacing = 10
         var columns: [UIElement] = [mark, words, link(L10n.string("Show view again"), action: retry)]

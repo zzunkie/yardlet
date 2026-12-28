@@ -288,6 +288,10 @@ means the Mac accepted the command; what happens next arrives as events.
 
 Clears the task's unread result (idempotent). Errors: `notFound`.
 
+A Mac whose snapshot carries `quickReadMarks: true` counts it as an ordinary request, not as a command (§7), so many
+tasks can be marked at once. An older Mac counts each as a command: a client sends it a few and then one every few
+seconds, leaving room for what the person sends.
+
 ## 5. Events
 
 ### 5.1 `tasksChanged`
@@ -535,7 +539,7 @@ The provider's notices beside the turn (a model reroute, a warning) and context 
 
 - Client frame ≤ 65,536 bytes (1009 close). `sendMessage.text` ≤ 32,000 characters.
 - Requests: a burst of 30, then 10 per second per connection. Commands (`sendMessage`,
-  `answerApproval`, `stopTurn`, `markRead`): a burst of 10, then one per 3 s. Over the limit a request
+  `answerApproval`, `stopTurn`; `markRead` only on a Mac without `quickReadMarks`): a burst of 10, then one per 3 s. Over the limit a request
   gets `rateLimited` and is dropped; 20 in a row closes the connection (4429). File reads have a byte budget per
   device besides (§15.22). A browser tab's requests (`watchTab`, `unwatchTab`, `tabFrameAck`, `tabInput`, §15.25) have a
   bucket of their own instead: a burst of 60, then 30 per second. A matching `tabFrameAck` for a frame the
@@ -1116,6 +1120,12 @@ characters). Errors as §15.3.
 - `text` may start with a Claude Code user command that the new-task composer's slash list offers for the project
   (`newTaskOptions` with `readCommands`, §15.33), which the task sends as its first message, as the Mac's home composer
   does. Any other leading slash command is `unsupportedCommand`.
+- `clientMessageId` (optional, at most 64 bytes): an ID the client makes for the task it starts, the same when the same
+  start is sent again because its answer was lost, and another once the words, attachments, project or a choice change.
+  The same ID from the same device, while the first start is still under way or within 24 hours after it, is answered
+  with the `taskId` the first one made, as long as the Mac still lists that task; no second task is made. The Mac keeps
+  it as `sendMessage`'s (§4.4), with the task it made. A start the Mac refused is not remembered. An older Mac ignores
+  the field and makes a task each time; the snapshot's `clientMessageIds` speaks for `sendMessage` only.
 - A command (§7). Errors: `notFound` (no such project, or it cannot take tasks), `emptyMessage`,
   `tooLarge`, `unsupportedCommand`, `unavailable` (no harness, reason `harness`, or the project's folder is gone,
   `folderMissing`), `busy`, `internal` (the task did not start; with reason `failed`, `message` says why).
@@ -1804,6 +1814,8 @@ message's Edit message, and Fork from here. Each acts through the path the Mac's
 
   A command: Fork from here on the turn that offers `fork` (`turnId` absent: the latest turn). The fork is a task of
   its own, nested under the task in the sidebar and listed before the answer; the Mac's window does not switch to it.
+  `clientMessageId` (optional) works as `createTask`'s (§15.5): the same ID for the same task answers with the fork it
+  already made.
   Errors: `notFound`, `notAllowed` (the turn offers no fork now), `internal` (the fork did not start).
 - The audit log (§4.4) names each command's type and task, never a setting's value, a command's arguments or a
   message's text.
@@ -3285,9 +3297,11 @@ connect on their own at launch and after sleep unless the person turns that off 
   discovery id of the host key it saved, and resolves it to the host's name and port (`Name.local:47616`; the
   system resolves the name when connecting). Those addresses go first, never saved, then the direct addresses the
   host named last (kept across networks, at most 8), all at once, and the relay 0.7 s later. While on the relay it
-  tries the direct addresses again every minute and as soon as Bonjour finds the host; an address found while it
+  tries the direct addresses again every minute and as soon as Bonjour finds the host, and moves once no request has
+  been under way for a second (terminal and browser traffic aside), or after five minutes of waiting; an address found while it
   waits to connect again starts the next attempt at once. It pings every 25 s, takes a connection that heard
-  nothing for 60 s for gone, and connects again after 5 s, 15 s, 30 s, 1 min and 3 min, then every 5 min; a
+  nothing for 60 s for gone, and connects again after 5 s, 15 s, 30 s, 1 min and 3 min, then every 5 min; a change of
+  the computer's network or a wake-up starts that over, a network that comes and goes at most once in 30 s; a
   refused snapshot is asked again after 1 s to 30 s. After every new connection it reads the snapshot and its open
   conversations again. A host can be set not to connect on its own: opening it or Try Again makes one attempt, and
   it is not retried after that. The engine can also connect each other paired host in the background and pause those
@@ -3330,6 +3344,12 @@ connect on their own at launch and after sleep unless the person turns that off 
   moved the pointer in the last two minutes, and `false` once not, telling only a change and again after each new
   connection. Meanwhile the Mac holds the phones' attention pushes (§16), as Claude Code's remote control does not push
   to a phone while the person watches the terminal. Not a command; a connection's presence ends with it.
+- **Read marks:** a task that turns unread is marked read (`markRead`, §4.4) once its conversation is shown in a window
+  in front with no Mail, Calendar or other page over it; a task marked unread by hand stays so. Marks go one after the
+  other, a refused or lost one again, and one is dropped when a newer result came.
+- **After a reconnect:** the new subscription's page takes the place of the turns it holds, and the turns loaded before
+  it stay when the page begins at one of them; otherwise the page stands alone. `loadOlder` goes on from the new
+  page's `cursor`, and the client asks on until a page brings turns it did not hold.
 - **On Windows:** Yardlet on Windows follows a host the same way (docs/PLATFORM_PORTABILITY.md, "The Windows app"):
   Connect to another computer in its settings pairs with the same link, message 1 names the `platform` `windows`, and each
   host opens in a window of its own with the host's tasks, a task's conversation and a composer. It has no Bonjour, so

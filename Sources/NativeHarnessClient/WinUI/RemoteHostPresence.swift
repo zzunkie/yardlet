@@ -4,17 +4,33 @@ import Foundation
 final class WindowActivity {
     private(set) var isActive = false
     private(set) var isSeen = true
+    private(set) var isCovered = false
+    var isUncovered: @MainActor () -> Bool = { true }
     private var followers: [UUID: @MainActor () -> Void] = [:]
 
     func note(isActive: Bool) {
         guard isActive != self.isActive else { return }
         self.isActive = isActive
+        if isActive { isCovered = false }
         tell()
     }
 
     func note(isSeen: Bool) {
         guard isSeen != self.isSeen else { return }
         self.isSeen = isSeen
+        tell()
+    }
+
+    func look() {
+        let covered = isSeen && !isUncovered()
+        guard covered != isCovered else { return }
+        isCovered = covered
+        tell()
+    }
+
+    func stopLooking() {
+        guard isCovered else { return }
+        isCovered = false
         tell()
     }
 
@@ -40,6 +56,7 @@ final class RemoteHostPresence {
     private let window: WindowActivity
     private let interval: Duration
     private let idleSeconds: @MainActor () -> Double
+    private let isAway: @MainActor () -> Bool
     private let tell: @MainActor (State) -> Void
     private let id = UUID()
     private var told = State()
@@ -48,10 +65,12 @@ final class RemoteHostPresence {
 
     init(window: WindowActivity, interval: Duration = checkInterval,
          idleSeconds: @escaping @MainActor () -> Double = { WindowsIdleTime.seconds },
+         isAway: @escaping @MainActor () -> Bool = { WindowsSight.shared.isAway },
          tell: @escaping @MainActor (State) -> Void) {
         self.window = window
         self.interval = interval
         self.idleSeconds = idleSeconds
+        self.isAway = isAway
         self.tell = tell
     }
 
@@ -81,7 +100,7 @@ final class RemoteHostPresence {
     }
 
     private func read() {
-        let isInFront = isShown && window.isActive
+        let isInFront = isShown && window.isActive && !isAway()
         let state = State(isPresent: isInFront && idleSeconds() < Self.idleLimit, isInFront: isInFront)
         guard state != told else { return }
         told = state

@@ -20,7 +20,7 @@ enum PanelBand {
             row.height = SidebarStyle.auto
             band.rowDefinitions.append(row)
         }
-        let words = ConversationStyle.text(text, size: size, tone: .secondary)
+        let words = ConversationStyle.prose(text, size: size, tone: .secondary)
         words.verticalAlignment = .center
         if let glyph {
             let mark = ConversationStyle.icon(glyph, size: size + 1)

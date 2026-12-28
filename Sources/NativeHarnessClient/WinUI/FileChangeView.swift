@@ -36,9 +36,15 @@ enum FileChangeView {
 
     static func box(title: String, link: URL? = nil, links: ConversationLinks = ConversationLinks(), summary: [UIElement],
                     content: [UIElement]) -> UIElement {
-        let name = links.text(title, to: link, size: ConversationStyle.captionSize)
+        let label = MiddleLabel(title, size: ConversationStyle.captionSize, color: WindowsTheme.text, weight: 400).view
+        var name: FrameworkElement = label
+        if let link = link.flatMap(links.target) {
+            let open = ConversationStyle.plainButton(label, name: title) { links.open(link) }
+            open.margin = Thickness(left: -2, top: 0, right: -2, bottom: 0)
+            open.contextFlyout = links.menu(for: link, text: title)
+            name = open
+        }
         name.verticalAlignment = .center
-        try? ToolTipService.setToolTip(name, title)
         let header = ConversationWorkLines.wordsRow([(name, true)] + summary.map { ($0, false) })
         header.margin = Thickness(left: 10, top: 5, right: 10, bottom: 5)
         let stack = StackPanel()
@@ -60,6 +66,7 @@ enum FileChangeView {
         added.foreground = ConversationStyle.green.solid.brush
         let removed = ConversationStyle.text("−\(counts.deletions)", size: size, selectable: false, wraps: false)
         removed.foreground = ConversationStyle.red.solid.brush
+        ConversationStyle.steadyDigits(added, removed)
         let row = ConversationStyle.row([added, removed], spacing: 4)
         row.verticalAlignment = .center
         try? AutomationProperties.setName(row, "+\(counts.additions) −\(counts.deletions)")
@@ -143,7 +150,7 @@ enum FileChangeView {
     }
 
     private static func notice(_ text: String, openChanges: (@MainActor () -> Void)? = nil) -> UIElement {
-        let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+        let block = ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
         let margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
         guard let openChanges else {
             block.margin = margin

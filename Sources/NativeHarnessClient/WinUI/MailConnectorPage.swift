@@ -82,6 +82,8 @@ final class MailConnectorPage: ConnectorServicePage {
         for server in [imap, smtp] { server.onSubmit = { [weak self] in self?.addAccount() } }
     }
 
+    func leave() { work.leave() }
+
     func refresh() {
         listAccounts()
         let chosen = Self.services.firstIndex { $0.id == draft.presetID } ?? -1
@@ -91,7 +93,9 @@ final class MailConnectorPage: ConnectorServicePage {
         let isGmail = preset?.id == "gmail"
         ConnectorSetupParts.show(gmail, when: isGmail)
         ConnectorSetupParts.show(create, when: preset?.appPasswordURL(for: draft.trimmedAddress) != nil)
-        ConnectorSetupParts.show(isGmail ? preset.map(MailAccountWords.servers) : nil, in: servers)
+        let places = isGmail ? preset.map(MailAccountWords.servers) : nil
+        servers.text = places ?? ""
+        ConnectorSetupParts.show(servers, when: places != nil)
         ConnectorSetupParts.show(other, when: draft.isOther)
         steps?.title = lines.isEmpty ? L10n.string("Set up a mail account") : L10n.string("Add another mail account")
         steps?.refresh()
@@ -152,12 +156,13 @@ final class MailConnectorPage: ConnectorServicePage {
         typed()
         guard draft.isComplete else { return }
         let entered = draft
-        work.run { [weak self] in
+        work.run(for: entered.trimmedAddress) { [weak self] in
             guard let self else { return }
             try await entered.connect(in: self.center)
-            self.draft.clear()
-            self.address.text = ""
-            self.password.text = ""
+            self.typed()
+            self.draft.clear(entered)
+            if self.address.text != self.draft.address { self.address.text = self.draft.address }
+            if self.password.text != self.draft.password { self.password.text = self.draft.password }
             self.changed()
         }
     }

@@ -21,9 +21,9 @@ final class GoogleClientEntry {
 
     var draft: GoogleClientDraft { GoogleClientDraft(id: id.text, secret: secret.text) }
 
-    func clear() {
-        id.text = ""
-        secret.text = ""
+    func clear(_ sent: GoogleClientDraft) {
+        id.clear(sent.id)
+        secret.clear(sent.secret)
     }
 
     func confirm(with button: Button, _ action: @escaping @MainActor () -> Void) {
@@ -86,7 +86,7 @@ final class ConnectorAccountList {
     }
 
     func leave() {
-        for row in rows { row.leave() }
+        for row in rows { row.leavePage() }
     }
 
     private enum Mail { case none, shown, missing }
@@ -105,6 +105,8 @@ final class ConnectorAccountList {
         private var appPassword: ConnectorField?
         private var work: ConnectorWork?
         private var calendarWork: ConnectorWork?
+        private var signInPlace = NewPlace()
+        private var chipPlaces: [LocalConnectorService: NewPlace] = [:]
 
         init(id: UUID, center: ConnectorCenter) {
             self.id = id
@@ -120,8 +122,7 @@ final class ConnectorAccountList {
             drawn = row
             self.mail = mail
             content.children.clear()
-            let title = ConnectorSetupParts.short(row.title, isTitle: true)
-            title.verticalAlignment = .center
+            let title = MiddleLabel(row.title, color: WindowsTheme.text).view
             content.children.append(ConnectorSetupParts.ending(title, controls(row)))
             if row.account.services.contains(where: \.hasGoogleUISignIn) {
                 content.children.append(ConnectorSetupParts.line(spacing: 5, [
@@ -146,8 +147,9 @@ final class ConnectorAccountList {
             if let busyWord = row.busyWord {
                 controls = [ConnectorSetupParts.ring(12), SettingsGroup.text(busyWord),
                             SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
-                                guard let first = self?.drawn?.enabled.first else { return }
-                                self?.center.cancelConnect(first.id)
+                                guard let self, self.signInPlace.takesPress, let first = self.drawn?.enabled.first else { return }
+                                self.signInPlace.appear()
+                                self.center.cancelConnect(first.id)
                             }]
             } else if let action = row.action {
                 let button = SettingsGroup.button(action.title) { [weak self] in self?.act() }
@@ -166,7 +168,8 @@ final class ConnectorAccountList {
             guard let row = drawn else { return }
             if row.needsClient {
                 editClient()
-            } else if let first = row.enabled.first {
+            } else if signInPlace.takesPress, let first = row.enabled.first {
+                signInPlace.appear()
                 if row.account.address == nil { center.connect(first.id) } else { center.reconnect(first.id) }
             }
         }
@@ -220,7 +223,8 @@ final class ConnectorAccountList {
             button.padding = Thickness(left: 9, top: 3, right: 9, bottom: 3)
             ConnectorSetupParts.enable(button, chip.canPress)
             button.click.addHandler { [weak self] _, _ in
-                guard let self else { return }
+                guard let self, self.chipPlaces[chip.service, default: NewPlace()].takesPress else { return }
+                self.chipPlaces[chip.service, default: NewPlace()].appear()
                 Task { await self.center.setService(chip.service, on: !chip.isOn, account: self.id) }
             }
             try? AutomationProperties.setName(button, chip.service.name + ", " + chip.value)
@@ -230,8 +234,14 @@ final class ConnectorAccountList {
 
         func leave() { calendarWork?.cancel() }
 
+        func leavePage() {
+            leave()
+            work?.leave()
+        }
+
         private func close() {
             leave()
+            work?.cancel()
             entry = nil
             appPassword = nil
             work = nil
@@ -268,12 +278,13 @@ final class ConnectorAccountList {
             close()
             let work = ConnectorWork()
             self.work = work
-            let password = ConnectorField(L10n.string("App password"), isSecret: true)
+            let password = ConnectorField(L10n.string("App password"), isSecret: true, placeholder: "xxxx xxxx xxxx xxxx",
+                                          label: .above)
             appPassword = password
             let send: @MainActor () -> Void = { [weak self, weak work, center] in
                 let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
                 guard !entered.isEmpty else { return }
-                work?.run { [weak self, weak work] in
+                work?.run(for: address) { [weak self, weak work] in
                     do {
                         _ = try await center.addMailAccount(address: address, password: entered, settings: gmail.settings(for: address),
                                                             name: L10n.string(gmail.name))
@@ -298,7 +309,7 @@ final class ConnectorAccountList {
             var contents: [UIElement] = [
                 SettingsGroup.text(L10n.string("Show in Mail"), isTitle: true),
                 SettingsGroup.text(L10n.string("Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords.")),
-                SettingsGroup.text(address), password.view
+                SettingsGroup.text(address, selectable: true), password.view
             ]
             if let url = gmail.appPasswordURL(for: address) {
                 contents.append(ConnectorSetupParts.link(L10n.string("Create app password"), url: url))
@@ -340,9 +351,10 @@ final class ConnectorAccountList {
             self.work = work
             let send: @MainActor () -> Void = { [weak self, weak work] in
                 guard let draft = self?.entry?.draft, draft.valid else { return }
-                work?.run { [weak self, weak work] in
+                work?.run(for: row.name) { [weak self, weak work] in
                     guard let self else { return }
                     try await self.center.saveGoogleClient(account: self.id, clientID: draft.id, secret: draft.secret)
+                    try Task.checkCancellation()
                     if let first = self.drawn?.enabled.first { self.center.reconnect(first.id) }
                     if self.isShowing(work) { self.close() }
                 }

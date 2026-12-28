@@ -10,7 +10,7 @@ extension RailCards {
     private func suggestion(_ suggestion: ConversationTaskSuggestion) -> UIElement {
         let title = TaskSuggestionCard.title(suggestion)
         let progress = reading.suggestionProgress[suggestion.id]
-        let open = Self.button(Self.row("\u{E8F2}", title), name: title, help: title) {}
+        let open = Self.button(Self.row("\u{E8F2}", title, offersWhole: false), name: title, help: title) {}
         open.flyout = TaskSuggestionCard.prompt(suggestion)
         let line = Grid()
         line.columnSpacing = 6
@@ -38,9 +38,9 @@ extension RailCards {
         let stack = Self.stack([line], spacing: 4)
         func add(_ words: String, color: ThemeColor, lines: Int32, selectable: Bool = false) {
             let block = Self.words(words, color: color)
-            block.textWrapping = .wrap
-            block.maxLines = lines
+            WholeWords.wrap(block, lines: lines)
             block.isTextSelectionEnabled = selectable
+            WholeWords.offerCopy(on: block)
             block.margin = Thickness(left: Self.iconWidth + 8, top: 0, right: 0, bottom: 0)
             stack.children.append(block)
         }
@@ -135,7 +135,7 @@ extension RailCards {
     }
 
     private func elapsed(since start: Date) -> TextBlock {
-        let label = Self.words("", color: WindowsTheme.secondaryText)
+        let label = ConversationStyle.steady(Self.words("", color: WindowsTheme.secondaryText))
         let update = { label.text = BackgroundTasksProjection.elapsedText(since: start, now: Date()) }
         update()
         ticks.add(eachSecond: true, update)
@@ -168,9 +168,8 @@ extension RailCards {
     private func twoLines(_ glyph: String, _ title: String, color: ThemeColor = WindowsTheme.text, mark: FrameworkElement? = nil,
                           detail: @escaping () -> String) -> Grid {
         let below = Self.words(detail(), color: WindowsTheme.secondaryText)
-        below.textWrapping = .wrap
-        below.maxLines = 2
-        ticks.add(eachSecond: false) { below.text = detail() }
+        WholeWords.wrap(below, lines: 2)
+        ticks.add(eachSecond: false) { WholeWords.show(detail(), in: below) }
         let line: FrameworkElement = mark.map { ConversationStyle.line($0, below, spacing: 4) } ?? below
         let row = Self.row(glyph, Self.stack([Self.words(title, color: color), line], spacing: 1))
         if let icon = row.children.first as? FontIcon {
@@ -255,8 +254,10 @@ extension RailCards {
     }
 
     private func terminal(_ terminal: CodexBackgroundTerminal) -> UIElement {
-        let title = Self.words(terminal.command.isEmpty ? L10n.string("Background terminal") : terminal.command)
-        title.fontFamily = ConversationStyle.codeFont()
+        let name = terminal.command.isEmpty ? L10n.string("Background terminal") : terminal.command
+        let title = MiddleLabel(name, size: Self.textSize, color: WindowsTheme.text, weight: 400, ending: .words,
+                                offersWhole: false)
+        title.useCodeFont()
         var trailing: [FrameworkElement] = []
         let isStopping = reading.stopping.contains(terminal.id)
         if isStopping { trailing.append(Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText)) }
@@ -271,7 +272,7 @@ extension RailCards {
         }
         let open = actions.opening(.panel(.codexTerminal(processID: terminal.processID, itemID: terminal.itemID,
                                                          title: terminal.command)))
-        return Self.opening(Self.row("\u{E756}", title, trailing: trailing), name: title.text, hint: "View output",
+        return Self.opening(Self.row("\u{E756}", title.view, trailing: trailing), name: name, hint: "View output",
                             stop: stopButton, action: open)
     }
 

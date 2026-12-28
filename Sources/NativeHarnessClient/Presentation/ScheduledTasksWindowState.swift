@@ -8,6 +8,7 @@ final class ScheduledTasksWindowState {
         let id = UUID()
         let draft: ScheduleDraft
         let existing: ScheduledTask?
+        var error: String?
     }
 
     var isShowing = false

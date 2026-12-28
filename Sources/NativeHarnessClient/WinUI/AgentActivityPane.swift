@@ -154,7 +154,7 @@ final class AgentActivityPane {
     }
 
     private static func words(_ words: String) -> TextBlock {
-        let block = ConversationStyle.text(words, size: ConversationStyle.calloutSize, tone: .secondary)
+        let block = ConversationStyle.prose(words, size: ConversationStyle.calloutSize, tone: .secondary)
         block.textAlignment = .center
         block.maxWidth = 360
         return block

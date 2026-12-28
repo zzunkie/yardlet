@@ -200,7 +200,10 @@ final class WorkspaceFilesPane {
             row.height = height
             view.rowDefinitions.append(row)
         }
-        refresh.click.addHandler { [weak self] _, _ in self?.load(force: true) }
+        refresh.click.addHandler { [weak self] _, _ in
+            guard let self, !self.isReading else { return }
+            self.load(force: true)
+        }
         makeFileBar()
         try? Grid.setRow(problem, 2)
         view.children.append(problem)
@@ -243,7 +246,7 @@ final class WorkspaceFilesPane {
         }
         fileBar.list.click.addHandler { [weak self] _, _ in self?.showList() }
         fileBar.refresh.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
+            guard let self, !self.isReading else { return }
             if self.edits?.isDirty == true { self.askToDiscard() } else { self.load(force: true) }
         }
         SidePanelParts.offerMenu(on: fileBar.view) { [weak self] in
@@ -294,7 +297,7 @@ final class WorkspaceFilesPane {
         fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving)
         editor?.box.isReadOnly = next.isSaving
         problem.child = (next.error ?? next.reading).map {
-            let words = ConversationStyle.text($0, size: ConversationStyle.calloutSize, tone: .secondary)
+            let words = ConversationStyle.prose($0, size: ConversationStyle.calloutSize, tone: .secondary)
             if next.error != nil { words.foreground = ComposerParts.red.brush }
             words.margin = Thickness(left: 10, top: 10, right: 10, bottom: 10)
             return words
@@ -326,16 +329,26 @@ final class WorkspaceFilesPane {
         }
     }
 
+    private typealias Reading = (Drawn.Place, Bool, Edits, Foundation.UUID, Bool)
+
+    private var isReading: Bool { state.isLoading || state.isIndexing }
+
+    private func hold(_ button: Button, _ isHeld: Bool) {
+        if button.focusState == .unfocused { button.isEnabled = !isHeld }
+        button.opacity = isHeld ? 0.5 : 1
+    }
+
     private func follow() {
         generation += 1
         let current = generation
-        let (place, isConnected, edits, asked): (Drawn.Place, Bool, Edits, Foundation.UUID) = withObservationTracking {
+        let (place, isConnected, edits, asked, isReading) = withObservationTracking { () -> Reading in
+            let isReading = isReading
             if case let .remote(model, _) = source, !model.isConnected {
-                return (.unavailable(L10n.string("Available when reconnected")), false, Edits(), state.navigationID)
+                return (.unavailable(L10n.string("Available when reconnected")), false, Edits(), state.navigationID, isReading)
             }
             var edits = currentEdits()
             edits.reading = readingWords()
-            return (currentPlace(), true, edits, state.navigationID)
+            return (currentPlace(), true, edits, state.navigationID, isReading)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -346,6 +359,7 @@ final class WorkspaceFilesPane {
         connected = isConnected
         if reconnected { load(force: true) }
         draw(Drawn(place: place))
+        for button in [refresh, fileBar.refresh] { hold(button, isReading) }
         if asked != navigated { showRequestedLine() }
         show(edits)
         if let document = state.document, editor?.color(document) == false { fileSlot.child = source(document) }

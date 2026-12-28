@@ -59,6 +59,8 @@
 "Use the left and right arrow keys to switch task surfaces." = "Use the left and right arrow keys to switch task surfaces.";
 "Expanded" = "Expanded";
 "Collapsed" = "Collapsed";
+"Sorted ascending" = "Sorted ascending";
+"Sorted descending" = "Sorted descending";
 "Quit and stop active work" = "Quit and stop active work";
 "Quitting will stop these local tasks:\n%@" = "Quitting will stop these local tasks:\n%@";
 "Quitting ends what these tasks still run in the background:\n%@" = "Quitting ends what these tasks still run in the background:\n%@";
@@ -402,6 +404,7 @@
 "The harness asks you to choose a provider or a sign-in method." = "The harness asks you to choose a provider or a sign-in method.";
 "Open CLI details to see the error." = "Open CLI details to see the error.";
 "Nothing was changed." = "Nothing was changed.";
+"This item changed elsewhere while it was open. Close it and open it again." = "This item changed elsewhere while it was open. Close it and open it again.";
 "Verification code" = "Verification code";
 "Copy code" = "Copy code";
 "Copy sign-in code" = "Copy code";
@@ -1133,6 +1136,7 @@
 "No files found" = "No files found";
 "File is too large to preview" = "File is too large to preview";
 "This file doesn't exist." = "This file doesn't exist.";
+"Your unsaved edits are kept." = "Your unsaved edits are kept.";
 "The operation couldn't be completed (%@ %lld)." = "The operation couldn't be completed (%@ %lld).";
 "Windows can't read or change “%@” now." = "Windows can't read or change “%@” now.";
 "Windows can't use the name “%@”." = "Windows can't use the name “%@”.";
@@ -2241,6 +2245,7 @@
 "Allow it if the phone shows the same number." = "Allow it if the phone shows the same number.";
 "Sign in with %@" = "Sign in with %@";
 "The sign-in did not finish." = "The sign-in did not finish.";
+"The sign-in took too long. Sign in again." = "The sign-in took too long. Sign in again.";
 "Finish signing in in your browser." = "Finish signing in in your browser.";
 "Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "Another sign-in is still waiting for the browser. Finish or cancel it, then try again.";
 "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.";
@@ -2290,6 +2295,7 @@
 "Allow and save this rule?" = "Allow and save this rule?";
 "Answer this on %@." = "Answer this on %@.";
 "Can't reach %@ right now." = "Can't reach %@ right now.";
+"%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that." = "%@ isn't connected now. What you write here is saved there once it is back, but is lost if Yardlet quits before that.";
 "Can't reach %@. Check that it's awake and that remote connections are on." = "Can't reach %@. Check that it's awake and that remote connections are on.";
 "Can't reach %@. It may be off or asleep." = "Can't reach %@. It may be off or asleep.";
 "Choose a project" = "Choose a project";
@@ -2380,6 +2386,8 @@
 "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@." = "%1$@ %2$@ did not pass Yardlet's check, so Yardlet went back to %3$@.";
 "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to." = "%1$@ %2$@ did not pass Yardlet's check, and no earlier version is available to go back to.";
 "Yardlet could not keep the current version" = "Yardlet could not keep the current version";
+"The update ended, but version %@ is still installed" = "The update ended, but version %@ is still installed";
+"This scheduled task was deleted." = "This scheduled task was deleted.";
 "unknown" = "unknown";
 "Installed %@" = "Installed %@";
 "Installed %1$@ · Latest %2$@" = "Installed %1$@ · Latest %2$@";
@@ -3247,6 +3255,7 @@
 "Update the saved password of %@ for %@?" = "Update the saved password of %@ for %@?";
 "Not for This Site" = "Not for This Site";
 "This page has no sign-in field to fill." = "This page has no sign-in field to fill.";
+"The page changed or didn't answer, so nothing was filled." = "The page changed or didn't answer, so nothing was filled.";
 "Add to Password Manager…" = "Add to Password Manager…";
 "Make a Yardlet Passkey" = "Make a Yardlet Passkey";
 "The next passkey this site makes is saved in the password manager." = "The next passkey this site makes is saved in the password manager.";
@@ -3592,6 +3601,7 @@
 "Waiting for you in the browser" = "Waiting for you in the browser";
 "%@ asks for a passkey" = "%@ asks for a passkey";
 "%@ asks you to sign in" = "%@ asks you to sign in";
+"The user name or password was not accepted." = "The user name or password was not accepted.";
 "%@ asks for a permission" = "%@ asks for a permission";
 "%@ asks to open another app" = "%@ asks to open another app";
 "%@ is waiting for an answer to its dialog" = "%@ is waiting for an answer to its dialog";

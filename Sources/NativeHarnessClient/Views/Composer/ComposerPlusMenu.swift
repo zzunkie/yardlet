@@ -354,9 +354,7 @@ struct ComposerConnectorsMenu: View {
             entries.append(ComposerMenuEntry(id: "add", title: L10n.string("Add connectors"),
                                              icon: .symbol("plus"), action: onAdd))
         }
-        let yardlet = list.rows.filter { $0.source == .yardlet }
-        let ordered = yardlet.filter { !$0.canReconnect } + yardlet.filter(\.canReconnect)
-        for (index, row) in ordered.enumerated() {
+        for (index, row) in list.yardletRows.enumerated() {
             var entry = Self.entry(for: row, onSwitch: onSwitch, onReconnect: onReconnect)
             entry.startsGroup = index == 0 && !entries.isEmpty
             entries.append(entry)

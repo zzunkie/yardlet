@@ -100,7 +100,7 @@ struct VaultItemDraft {
             }
             original.lastUsedAt = current.lastUsedAt
             guard current == original, Self.names(of: saved.fields ?? []) == originalFieldNames else {
-                throw VaultRefusal(message: L10n.string("Nothing was changed."))
+                throw VaultRefusal(message: L10n.string("This item changed elsewhere while it was open. Close it and open it again."))
             }
             item = current
             secret = saved

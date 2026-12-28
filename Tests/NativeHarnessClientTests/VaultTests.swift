@@ -249,7 +249,7 @@ final class VaultTests: XCTestCase {
         let linked = try XCTUnwrap(center.items.first { $0.id == vercel.id })
         XCTAssertEqual(linked.sites, ["vercel.com"])
         XCTAssertEqual(center.unlinkedCodeItems(for: "https://vercel.com"), [])
-        let linkedValues = await center.valuesForPerson(linked, origin: "https://vercel.com")
+        let linkedValues = try await center.valuesForPerson(linked, origin: "https://vercel.com")
         XCTAssertEqual(linkedValues?.code?.count, 6)
         let agent = await center.authorize(VaultFillRequest(sessionID: task, itemName: nil, kind: .oneTimeCode,
                                                             origin: "https://vercel.com"))
@@ -387,23 +387,23 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .code).here.map(\.id), [northwindCode.id])
 
         let now = center.code(for: key)
-        let own = await center.valuesForPerson(northwind, origin: page)
+        let own = try await center.valuesForPerson(northwind, origin: page)
         XCTAssertEqual(own?.password, "correct horse")
         XCTAssertEqual(own?.code, now, "a sign-in did not take its account's code")
         XCTAssertEqual(reasons, [])
-        let code = await center.valuesForPerson(fabrikam, origin: page, codeOnly: true)
+        let code = try await center.valuesForPerson(fabrikam, origin: page, codeOnly: true)
         XCTAssertEqual(code?.code, now)
         XCTAssertNil(code?.password)
         XCTAssertEqual(reasons, [], "a code asked for Touch ID")
 
-        let declined = await center.valuesForPerson(stripe, origin: page)
+        let declined = try await center.valuesForPerson(stripe, origin: page)
         XCTAssertNil(declined)
         XCTAssertEqual(reasons.count, 1)
         XCTAssertTrue(reasons[0].contains("app.northwind.test") && reasons[0].contains("dashboard.stripe.com"), reasons[0])
         let declinedCopy = await center.passwordForCopy(of: northwind.id)
         XCTAssertNil(declinedCopy)
         answer = true
-        let confirmed = await center.valuesForPerson(stripe, origin: page)
+        let confirmed = try await center.valuesForPerson(stripe, origin: page)
         XCTAssertEqual(confirmed?.password, "correct horse")
         XCTAssertEqual(confirmed?.confirmedBy, .touchID)
 
@@ -413,14 +413,14 @@ final class VaultTests: XCTestCase {
         var notices = 0
         center.notify = { _, _, _ in notices += 1 }
         await center.link(fabrikam.id, to: "fabrikam.test")
-        let linked = await center.valuesForPerson(fabrikam, origin: "https://www.fabrikam.test", codeOnly: true)
+        let linked = try await center.valuesForPerson(fabrikam, origin: "https://www.fabrikam.test", codeOnly: true)
         XCTAssertEqual(linked?.code, now)
         XCTAssertEqual(linked?.item.sites, ["fabrikam.test"])
         XCTAssertEqual(notices, 0, "a saved site read as a change made outside Yardlet")
 
         let second = VaultItem(name: "Northwind (2)", sites: ["northwind.test"], username: "ada@example.test")
         try await center.save(second, secret: VaultSecret(oneTimeCode: key))
-        let two = await center.valuesForPerson(northwind, origin: page)
+        let two = try await center.valuesForPerson(northwind, origin: page)
         XCTAssertNil(two?.code)
         center.noteUsed(second.id)
         XCTAssertEqual(center.pickerItems(for: page, matching: "", kind: .code).here.map(\.id), [second.id, northwindCode.id])
@@ -455,7 +455,7 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(found.relyingPartyID, "northwind.test")
 
         center.isEnabled = false
-        let off = await center.valuesForPerson(northwind, origin: page)
+        let off = try await center.valuesForPerson(northwind, origin: page)
         XCTAssertNil(off)
         XCTAssertEqual(center.pickerItems(for: page, matching: "ada").elsewhere, [])
     }
@@ -639,10 +639,10 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(filled.password, "user-pw-7712")
         XCTAssertEqual(filled.secretFields?.map(\.value), ["org-id-4821", "org-pw-9035"])
         XCTAssertEqual(reasons.count, 1, "the fill asked once for each field")
-        let elsewhere = await several.valuesForPerson(business, origin: "https://other.test")
+        let elsewhere = try await several.valuesForPerson(business, origin: "https://other.test")
         XCTAssertEqual(elsewhere?.secretFields?.count, 2)
         XCTAssertEqual(reasons.count, 2, "another site's page took the secrets without Touch ID")
-        let code = await several.valuesForPerson(business, origin: "https://erp.example.test", codeOnly: true)
+        let code = try await several.valuesForPerson(business, origin: "https://erp.example.test", codeOnly: true)
         XCTAssertNil(code?.secretFields)
     }
 

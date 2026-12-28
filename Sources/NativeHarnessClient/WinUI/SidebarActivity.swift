@@ -33,7 +33,7 @@ final class SidebarActivityList {
                     mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                     status: SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
                                                                   isShellBusy: shellBusy.contains(session.id)),
-                    worktree: SidebarWorktreeProjection.detail(for: session)))
+                    idleStatus: session.status.displayName, worktree: SidebarWorktreeProjection.detail(for: session)))
             }
         }
     }

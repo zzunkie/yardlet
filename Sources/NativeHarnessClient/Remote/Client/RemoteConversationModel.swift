@@ -19,6 +19,7 @@ final class RemoteConversationModel {
 
     @ObservationIgnored private(set) var cursor: String?
     @ObservationIgnored private var items = RemoteConversationItems()
+    @ObservationIgnored private var kept = RemoteKeptRuns()
     @ObservationIgnored private var projected: [ObjectIdentifier: Projected] = [:]
     @ObservationIgnored private var loadingDetails: Set<String> = []
     @ObservationIgnored private var missedDetails: Set<String> = []
@@ -34,8 +35,10 @@ final class RemoteConversationModel {
     }
 
     func load(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) {
+        kept.resume(items.runs, before: page, hasOlder: hasOlder)
+        let keptKeys = Set(kept.runs.map(ObjectIdentifier.init))
+        projected = projected.filter { keptKeys.contains($0.key) }
         items.replace(with: page)
-        projected = [:]
         self.cursor = cursor
         self.hasOlder = hasOlder
         isLoaded = true
@@ -43,12 +46,15 @@ final class RemoteConversationModel {
         publish()
     }
 
-    func prepend(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) {
+    @discardableResult
+    func prepend(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) -> Bool {
         items.prepend(page)
+        let wasHeld = kept.giveWay(to: page, hasOlder: hasOlder)
         self.cursor = cursor
         self.hasOlder = hasOlder
         isLoadingOlder = false
         publish()
+        return wasHeld
     }
 
     func apply(_ changes: [RemoteChange]) -> Bool {
@@ -80,7 +86,7 @@ final class RemoteConversationModel {
     func setDetail(_ detail: RemoteItemDetail?, for itemID: String) {
         loadingDetails.remove(itemID)
         details[itemID] = detail ?? RemoteItemDetail()
-        if let run = items.run(containing: itemID) { run.version += 1 }
+        if let run = items.run(containing: itemID) ?? kept.run(containing: itemID) { run.version += 1 }
         publish()
     }
 
@@ -89,7 +95,7 @@ final class RemoteConversationModel {
     }
 
     func pendingRequest(_ requestID: String) -> RemoteItem? {
-        for run in items.runs.reversed() {
+        for run in (kept.runs + items.runs).reversed() {
             if let item = run.items.last(where: { $0.requestId == requestID && $0.kind == .approval }) { return item }
         }
         return nil
@@ -115,14 +121,15 @@ final class RemoteConversationModel {
 
     private func publish() {
         revision += 1
+        let runs = kept.runs + items.runs
         var turns: [ConversationTurn] = []
-        turns.reserveCapacity(items.runs.count)
+        turns.reserveCapacity(runs.count)
         var kept: [ObjectIdentifier: Projected] = [:]
         var seen: Set<String> = []
         var pending: Set<String> = []
         var suggestions: [String: RemoteItem] = [:]
         var suggestionOrder: [String] = []
-        for run in items.runs {
+        for run in runs {
             let key = ObjectIdentifier(run)
             let entry: Projected
             if let cached = projected[key], cached.version == run.version {
@@ -148,7 +155,7 @@ final class RemoteConversationModel {
         projected = kept
         var limit: RemoteItem?
         if let index = turns.lastIndex(where: { if case .usageLimit? = $0.outcome { true } else { false } }) {
-            limit = items.runs[index].items.last { $0.kind == .error && $0.errorKind == "usageLimit" && $0.inWork != true }
+            limit = runs[index].items.last { $0.kind == .error && $0.errorKind == "usageLimit" && $0.inWork != true }
         }
         if limit != usageLimit { usageLimit = limit }
         var next = ConversationPresentation(harness: harness, turns: turns)

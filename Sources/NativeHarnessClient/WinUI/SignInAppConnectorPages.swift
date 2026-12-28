@@ -68,6 +68,8 @@ final class SlackConnectorPage: ConnectorServicePage {
                connected: center.slackConnector?.status == .connected)
     }
 
+    func leave() { work.leave() }
+
     func refresh() {
         steps?.refresh()
         let slack = center.slackConnector
@@ -108,12 +110,12 @@ final class SlackConnectorPage: ConnectorServicePage {
     private func signIn() {
         let id = isChanging || center.slackConnector?.usesRegisteredClient != true ? clientID.text : ""
         let secret = secret.text
-        work.run { [weak self] in
+        work.run(for: "Slack") { [weak self] in
             guard let self else { return }
             try await self.center.signInToSlack(clientID: id, secret: secret)
             self.isChanging = false
-            self.clientID.text = ""
-            self.secret.text = ""
+            self.clientID.clear(id)
+            self.secret.clear(secret)
         }
     }
 }
@@ -178,6 +180,8 @@ final class ZoomConnectorPage: ConnectorServicePage {
               connected: center.zoomConnectors.contains { $0.status == .connected })
     }
 
+    func leave() { work.leave() }
+
     func refresh() {
         steps?.refresh()
         let added = center.zoomConnectors
@@ -197,11 +201,11 @@ final class ZoomConnectorPage: ConnectorServicePage {
         let products = picked
         let id = clientID.text
         let secret = secret.text
-        work.run { [weak self] in
+        work.run(for: "Zoom") { [weak self] in
             guard let self else { return }
             try await self.center.connectZoom(products, clientID: id, secret: secret)
-            self.clientID.text = ""
-            self.secret.text = ""
+            self.clientID.clear(id)
+            self.secret.clear(secret)
         }
     }
 }

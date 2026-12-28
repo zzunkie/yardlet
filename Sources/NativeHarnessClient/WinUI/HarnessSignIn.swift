@@ -286,8 +286,8 @@ final class SignInRow {
         self.signIn = signIn
         self.taskID = taskID
         let titles = (start: L10n.string("Sign in"), cancel: L10n.string("Cancel"))
-        words = ConversationStyle.text("", size: taskID == nil ? ConversationStyle.captionSize : ConversationStyle.calloutSize,
-                                       tone: .secondary, selectable: false)
+        words = ConversationStyle.prose("", size: taskID == nil ? ConversationStyle.captionSize : ConversationStyle.calloutSize,
+                                        tone: .secondary, selectable: false)
         if taskID == nil {
             start = Self.button(titles.start)
             cancel = Self.button(titles.cancel)
@@ -406,7 +406,7 @@ final class SignInRow {
     private func draw(_ text: String = "", _ step: Step? = nil, isShown: Bool = true) {
         let hadKeyboard = [start, cancel].contains { $0.focusState != .unfocused }
         self.isShown = isShown
-        words.text = text
+        WholeWords.show(text, in: words)
         view.visibility = text.isEmpty ? .collapsed : .visible
         start.visibility = step == .start ? .visible : .collapsed
         cancel.visibility = step == .cancel ? .visible : .collapsed

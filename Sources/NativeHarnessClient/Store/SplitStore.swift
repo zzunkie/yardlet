@@ -238,6 +238,7 @@ final class SplitStore {
     @ObservationIgnored private var isStepping = false
     @ObservationIgnored private var endedSplits: [UUID: WindowItem] = [:]
     @ObservationIgnored private var removedSessionIDs: Set<UUID> = []
+    @ObservationIgnored private(set) var shownTaskRemovedAt: ContinuousClock.Instant?
     @ObservationIgnored private var removedRemoteHostIDs: Set<String> = []
     @ObservationIgnored private var removedRemoteTasks: Set<RemoteTaskRef> = []
     @ObservationIgnored private var closedTabs: [ClosedWindowTab] = []
@@ -767,6 +768,7 @@ final class SplitStore {
 
     func removeRemoteTask(_ remote: RemoteTaskRef) {
         removedRemoteTasks.insert(remote)
+        if shownRemoteTask == remote { shownTaskRemovedAt = .now }
         if selection == .remoteTask(remote) { leaveActiveSlot() }
         for split in splits where split.pane(hostingRemote: remote) != nil {
             mutateSplit(split.id) { $0.removeRemote { $0 == remote } }
@@ -901,6 +903,7 @@ final class SplitStore {
 
     func removeSession(_ id: UUID) {
         removedSessionIDs.insert(id)
+        if focusedSessionID == id { shownTaskRemovedAt = .now }
         if selection == .session(id) { leaveActiveSlot() }
         for split in splits where split.pane(hosting: id) != nil {
             mutateSplit(split.id) { $0.removeSession(id) }

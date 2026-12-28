@@ -241,6 +241,12 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertTrue(WindowsShortcutPreferences(defaults: defaults).table.overrides.isEmpty)
     }
 
+    func testASendButtonNamesTheKeyThatSends() {
+        for keys in [SendShortcut.return, .commandReturn] where !keys.sendSymbol.isEmpty {
+            XCTAssertEqual(ComposerParts.help("Send", sending: keys), "Send (\(keys.sendSymbol))")
+        }
+    }
+
     @MainActor
     func testRecordingLeavesTheKeysThatMoveAndPress() {
         func isRecorded(_ key: Int32, control: Bool = false) -> Bool {

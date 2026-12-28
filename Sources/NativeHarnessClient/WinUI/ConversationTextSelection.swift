@@ -29,6 +29,8 @@ final class ConversationTextSelection {
     private static let step = Swift.Duration.milliseconds(16)
     private static let fastest = 36.0
     private static let slack = 16.0
+    private static let scrollBar = 16.0
+    private nonisolated static let dragLength = 4.0
 
     private let area: UIElement
     private let scroller: ScrollViewer
@@ -40,6 +42,7 @@ final class ConversationTextSelection {
     private var parts: [(piece: Piece, range: NSRange)] = []
     private var isDrawn = false
     private var settled = Native(nil)
+    private var isClearing = false
     private var follow: Task<Void, Never>?
     private var known: [Piece]?
     private var lengths: [Int: Int] = [:]
@@ -50,10 +53,7 @@ final class ConversationTextSelection {
         self.scroller = scroller
         area.gotFocus.addHandler { [weak self] _, args in self?.gotFocus(args?.originalSource as? TextBlock) }
         area.lostFocus.addHandler { [weak self] _, _ in self?.lostFocus() }
-        area.pointerPressed.addHandler { [weak self] _, args in
-            guard let self, (try? args?.getCurrentPoint(self.area))?.properties?.isRightButtonPressed != true else { return }
-            self.clear()
-        }
+        scroller.pointerPressed.addHandler { [weak self] _, args in self?.pressed(args) }
         WholeWords.followClicks(on: area)
         area.previewKeyDown.addHandler { [weak self] _, args in
             guard let args, !args.handled, self?.take(args.key) == true else { return }
@@ -105,6 +105,73 @@ final class ConversationTextSelection {
         note()
     }
 
+    private func pressed(_ args: PointerRoutedEventArgs?) {
+        let point = try? args?.getCurrentPoint(scroller)
+        guard point?.properties?.isRightButtonPressed != true else { return }
+        clear()
+        if args?.pointer?.pointerDeviceType != .touch { clearNative() }
+        guard follow == nil, let args, args.pointer?.pointerDeviceType == .mouse, let start = point?.position,
+              point?.properties?.isLeftButtonPressed == true, let place = (try? args.getCurrentPoint(area))?.position,
+              !ComposerKeys.isShiftDown, !ComposerKeys.isControlDown, !ComposerKeys.isAltDown,
+              Double(start.x) < scroller.actualWidth - Self.scrollBar,
+              isBesideWords(args.originalSource as? DependencyObject) else { return }
+        follow(from: start, at: place)
+    }
+
+    private func clearNative() {
+        guard let focused, !focused.selectedText.isEmpty else { return }
+        isClearing = true
+        try? focused.select(focused.contentStart, focused.contentStart)
+        isClearing = false
+        settled = Native(focused)
+    }
+
+    private func isBesideWords(_ pressed: DependencyObject?) -> Bool {
+        var above = pressed
+        while let part = above {
+            if part == scroller { return true }
+            if part is WinUI.Control || part is TextBlock || part is Image || part is WebView2 { return false }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return false
+    }
+
+    private func follow(from start: Point, at place: Point) {
+        follow = Task { [weak self] in
+            var held: (piece: Piece, index: Int)?
+            while Self.isPressed, !Task.isCancelled {
+                try? await Task.sleep(for: Self.step)
+                guard let self, !Task.isCancelled else { return }
+                if held == nil { held = self.beginDrag(from: start, at: place) }
+                if let held { self.extend(from: held) }
+            }
+            if held != nil { try? await Task.sleep(for: Self.step * 4) }
+            if !Task.isCancelled { self?.settleDrag() }
+        }
+    }
+
+    private func beginDrag(from start: Point, at place: Point) -> (piece: Piece, index: Int)? {
+        guard let now = PointerPlace.over(scroller), Self.isDrag(from: start, to: now), let point = point(at: place)
+        else { return nil }
+        anchor = (pieces()[point.piece], point.index)
+        return anchor
+    }
+
+    nonisolated static func isDrag(from start: Point, to now: Point) -> Bool {
+        hypot(Double(now.x - start.x), Double(now.y - start.y)) > dragLength
+    }
+
+    private func settleDrag() {
+        defer { follow = nil }
+        guard let block = parts.first?.piece.block else { return }
+        if !block.selectedText.isEmpty { try? block.select(block.contentStart, block.contentStart) }
+        settled = Native(block)
+        follow = nil
+        block.focusInPlace(.programmatic)
+        draw(true)
+        note()
+    }
+
     private func take(_ key: UWP.VirtualKey) -> Bool {
         guard let focused, ComposerKeys.isControlDown, !ComposerKeys.isAltDown else { return false }
         switch key {
@@ -144,10 +211,10 @@ final class ConversationTextSelection {
     }
 
     private func nativeChanged() {
-        guard follow == nil else { return }
+        guard follow == nil, !isClearing, Native(focused) != settled else { return }
         if Self.isPressed {
             begin()
-        } else if !parts.isEmpty, Native(focused) != settled {
+        } else if !parts.isEmpty {
             clear()
         }
     }
@@ -169,22 +236,27 @@ final class ConversationTextSelection {
 
     private func extend(from origin: ShownText, or held: (piece: Piece, index: Int)?) {
         guard let block = focused, let point = PointerPlace.over(block) else { return }
+        if let held { return extend(from: held) }
         scrollAlong()
         let isInside = point.x >= 0 && Double(point.x) <= block.actualWidth
             && point.y >= 0 && Double(point.y) <= block.actualHeight
-        guard held != nil || !isInside || !parts.isEmpty else { return }
+        guard !isInside || !parts.isEmpty else { return }
         let pieces = pieces()
         guard let place = PointerPlace.over(area), let target = self.point(at: place, in: pieces) else { return }
-        if let held {
-            guard let index = pieces.firstIndex(where: { $0.isSame(as: held.piece) }) else { return }
-            return show(from: .init(piece: index, index: held.index), to: target, in: pieces)
-        }
         guard let index = pieces.firstIndex(where: { $0.isSame(as: origin) }) else { return }
         guard target.piece != index else { return clear() }
         let end = target.piece > index ? block.selectionStart : block.selectionEnd
         guard let pressed = positions(of: index, in: pieces)?.index(of: end) else { return }
         anchor = (pieces[index], pressed)
         show(from: .init(piece: index, index: pressed), to: target, in: pieces)
+    }
+
+    private func extend(from held: (piece: Piece, index: Int)) {
+        scrollAlong()
+        let pieces = pieces()
+        guard let place = PointerPlace.over(area), let target = point(at: place, in: pieces),
+              let index = pieces.firstIndex(where: { $0.isSame(as: held.piece) }) else { return }
+        show(from: .init(piece: index, index: held.index), to: target, in: pieces)
     }
 
     private func settle(at origin: ShownText) {

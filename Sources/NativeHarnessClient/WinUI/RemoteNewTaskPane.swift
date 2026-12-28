@@ -30,7 +30,7 @@ final class RemoteNewTaskPane {
     private let home: NewTaskHomeFrame
     private let today: HomeToday
     let heroTitle = NewTaskTitle()
-    private let accountLine = TextBlock()
+    private let accountLine = MiddleLabel(size: 12, weight: 400)
     private let refusal = TextBlock()
     private let worktree = CheckBox()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
@@ -133,6 +133,7 @@ final class RemoteNewTaskPane {
         bottom.children.append(composer)
         refusal.textWrapping = .wrap
         refusal.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: refusal, changes: true)
         refusal.fontSize = 12
         refusal.foreground = ComposerParts.orange.brush
         refusal.margin = Thickness(left: 0, top: 10, right: 0, bottom: 0)
@@ -193,12 +194,9 @@ final class RemoteNewTaskPane {
             guard let self, let controls = self.shownControls, controls.acceptsAttachments else { return nil }
             return (self.drafts.newTask, controls.inputPolicy)
         }
-        accountLine.fontSize = 12
-        accountLine.foreground = WindowsTheme.secondaryText.brush
-        accountLine.textTrimming = .characterEllipsis
-        accountLine.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
-        accountLine.visibility = .collapsed
-        card.extras.children.append(accountLine)
+        accountLine.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        accountLine.view.visibility = .collapsed
+        card.extras.children.append(accountLine.view)
         card.leading.spacing = NewTaskParts.chipSpacing
 
         worktree.content = ComposerParts.label(L10n.string("New worktree"), size: 12, color: WindowsTheme.text, weight: 400)
@@ -217,11 +215,11 @@ final class RemoteNewTaskPane {
         starting.height = 14
         starting.verticalAlignment = .center
         starting.visibility = .collapsed
-        try? ToolTipService.setToolTip(sendButton, L10n.string("Start task"))
         sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.start() } }
 
         chips.redraw = { [weak self] in self?.showControls() }
         chips.host = { [weak self] in self?.card.view }
+        chips.relabeled = { [weak self] in self?.card.fitFooter() }
         chips.choose = { [weak self] id, value, _ in self?.form?.choose(.providerOption(id: id, value: value)) }
         chips.prepare = { [weak self] in await self?.form?.readOptions() }
     }
@@ -253,6 +251,7 @@ final class RemoteNewTaskPane {
     func hide() {
         keepTyped()
         attachments.leaveCommands()
+        if chips.leaveTask() { showControls() }
         generation += 1
         ticking?.cancel()
         ticking = nil
@@ -317,7 +316,7 @@ final class RemoteNewTaskPane {
         ComposerParts.enableSend(sendButton, reading.canStart, beside: card.field)
         if reading.refusal != shownRefusal {
             shownRefusal = reading.refusal
-            refusal.text = reading.refusal ?? ""
+            WholeWords.show(reading.refusal ?? "", in: refusal)
             refusal.visibility = (reading.refusal ?? "").isEmpty ? .collapsed : .visible
             if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(QAEventLog.masked(refused))") }
         }
@@ -437,11 +436,12 @@ final class RemoteNewTaskPane {
     }
 
     private func showControls() {
-        guard let controls = shownControls, !chips.holdsForMenu() else { return }
+        guard let controls = shownControls, !chips.holdsForMenu(controls.extended ? controls.options : nil) else { return }
         let keepsFocus = accountPicker?.keepsFocus == true
         let held = card.heldControl
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: controls.send.keys)
+        ComposerParts.name(sendButton, L10n.string("Start task"), sending: controls.send.keys)
         card.leading.children.clear()
         attachments.show(policy: controls.inputPolicy)
         attachments.plusButton.visibility = controls.acceptsAttachments ? .visible : .collapsed
@@ -483,9 +483,8 @@ final class RemoteNewTaskPane {
         card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)
         card.giveKeyboard(to: held)
         if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
-        accountLine.text = controls.accountLine ?? ""
-        accountLine.visibility = (controls.accountLine ?? "").isEmpty ? .collapsed : .visible
-        if let line = controls.accountLine { try? ToolTipService.setToolTip(accountLine, line) }
+        accountLine.show(controls.accountLine ?? "")
+        accountLine.view.visibility = (controls.accountLine ?? "").isEmpty ? .collapsed : .visible
         if !loggedReady, !controls.harnesses.isEmpty {
             loggedReady = true
             log.write("remote new task ready: \(controls.harnessName ?? "")")

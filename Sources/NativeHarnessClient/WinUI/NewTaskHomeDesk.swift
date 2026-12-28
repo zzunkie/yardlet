@@ -190,7 +190,9 @@ final class NewTaskHomeDesk {
         }
     }
 
-    private static func time(_ words: String) -> TextBlock { ComposerParts.label(words, size: 12, weight: 400) }
+    private static func time(_ words: String) -> TextBlock {
+        ConversationStyle.steady(ComposerParts.label(words, size: 12, weight: 400))
+    }
 
     private static func icon(_ harness: HarnessKind) -> [FrameworkElement] {
         HarnessIcon.element(for: harness, size: 14).map { [$0] } ?? []
@@ -225,15 +227,15 @@ final class NewTaskHomeDesk {
         content.children.append(chevron)
         button.content = content
         try? AutomationProperties.setName(button, "\(row.label) \(row.title), \(row.place)")
-        return answered(button, id: row.id, isAnswering: row.isAnswering, title: row.title, chevron: chevron,
+        return answered(button, id: row.id, isAnswering: row.isAnswering, title: row.title,
+                        facts: [row.harness.displayName, row.detail?.text, row.time], chevron: chevron,
                         canMarkRead: row.canMarkRead)
     }
 
     private static func detail(_ detail: DeskWaitingDetail, lines: Int) -> FrameworkElement {
         let text = ComposerParts.label(detail.text, size: 12, weight: 400)
         guard detail.isCommand else {
-            text.maxLines = Int32(lines)
-            text.textWrapping = .wrap
+            WholeWords.wrap(text, lines: Int32(lines))
             text.margin = Thickness(left: HomeRows.detailInset, top: 0, right: 0, bottom: 0)
             return text
         }
@@ -251,9 +253,9 @@ final class NewTaskHomeDesk {
         return chip
     }
 
-    private func answered(_ button: Button, id: UUID, isAnswering: Bool, title: String, chevron: FrameworkElement,
-                          canMarkRead: Bool) -> FrameworkElement {
-        if isAnswering { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
+    private func answered(_ button: Button, id: UUID, isAnswering: Bool, title: String, facts: [String?],
+                          chevron: FrameworkElement, canMarkRead: Bool) -> FrameworkElement {
+        HomeRows.tell([isAnswering ? L10n.string("Selected") : nil] + facts, of: button)
         try? ToolTipService.setToolTip(button, title)
         button.click.addHandler { [weak self] _, _ in self?.onAction(isAnswering ? .openTask(id) : .reply(id)) }
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
@@ -289,6 +291,7 @@ final class NewTaskHomeDesk {
         content.children.append(chevron)
         button.content = content
         try? AutomationProperties.setName(button, "\(row.title), \(row.facts)")
+        HomeRows.tell([row.harness.displayName, row.elapsed], of: button)
         try? ToolTipService.setToolTip(button, row.title)
         let id = row.id
         button.click.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
@@ -321,6 +324,7 @@ final class NewTaskHomeDesk {
             leading: [HomeRows.mark(SidebarStatusMark.view(member.status))],
             title: ComposerParts.label(member.title, size: 12, color: WindowsTheme.text, weight: 400), place: nil, trailing: note)
         try? AutomationProperties.setName(button, "\(member.title), \(member.status.accessibilityName)")
+        HomeRows.tell([member.note], of: button)
         try? ToolTipService.setToolTip(button, member.title)
         let id = member.id
         button.click.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
@@ -363,8 +367,8 @@ final class NewTaskHomeDesk {
         content.children.append(chevron)
         button.content = content
         try? AutomationProperties.setName(button, "\(row.title), \(row.facts)")
-        return answered(button, id: row.id, isAnswering: row.isAnswering, title: row.title, chevron: chevron,
-                        canMarkRead: true)
+        return answered(button, id: row.id, isAnswering: row.isAnswering, title: row.title,
+                        facts: [row.harness.displayName, row.time], chevron: chevron, canMarkRead: true)
     }
 
     private func runRow(_ row: DeskReading.RunRow) -> FrameworkElement {
@@ -404,7 +408,7 @@ final class NewTaskHomeDesk {
     }
 
     private static func clockTime(_ words: String) -> TextBlock {
-        let time = ComposerParts.label(words, size: 12, weight: 400)
+        let time = ConversationStyle.steady(ComposerParts.label(words, size: 12, weight: 400))
         time.width = SidebarStyle.words(44, size: 12).value
         return time
     }
@@ -413,7 +417,7 @@ final class NewTaskHomeDesk {
         let title = L10n.string("Unread mail")
         let row = ConversationStyle.row([
             HomeRows.mark(HomeRows.smallGlyph(MailParts.Glyph.mail)), ComposerParts.label(title, size: 13, color: WindowsTheme.text),
-            ComposerParts.label("\(count)", size: 13, weight: 400)
+            ConversationStyle.steady(ComposerParts.label("\(count)", size: 13, weight: 400))
         ], spacing: 6)
         SidebarStyle.least(28, of: row)
         row.margin = Thickness(left: HomeRows.padding, top: isFirst ? 0 : 8, right: HomeRows.padding, bottom: 0)
@@ -503,27 +507,15 @@ private final class DeskSection {
         shown = section
         view.visibility = section == nil ? .collapsed : .visible
         if section?.title != old?.title || section?.count != old?.count || section?.dot != old?.dot { showTitle(section) }
-        var listed = Set<String>()
+        var drawn = Set<String>(), listed = Set<String>()
+        let before = (old?.rows ?? []).filter { drawn.insert($0.id).inserted }.compactMap { views[$0.id]?.view }
         let wanted = (section?.rows ?? []).filter { listed.insert($0.id).inserted }
         var kept: [String: Drawn] = [:]
-        var changed: [Int] = []
-        for (index, row) in wanted.enumerated() {
-            if let view = views[row.id], view.row == row {
-                kept[row.id] = view
-            } else {
-                kept[row.id] = make(row)
-                changed.append(index)
-            }
+        for row in wanted {
+            if let view = views[row.id], view.row == row { kept[row.id] = view } else { kept[row.id] = make(row) }
         }
         views = kept
-        if wanted.map(\.id) == old?.rows.map(\.id) {
-            for index in changed {
-                if let view = kept[wanted[index].id]?.view { rows.children.setAt(UInt32(index), view) }
-            }
-        } else {
-            rows.children.clear()
-            for row in wanted { if let view = kept[row.id]?.view { rows.children.append(view) } }
-        }
+        rows.keepChildren(wanted.compactMap { kept[$0.id]?.view }, shown: before)
     }
 
     private func showTitle(_ section: DeskReading.Section?) {
@@ -542,6 +534,6 @@ private final class DeskSection {
         let words = ComposerParts.label(section.title, size: 14, color: WindowsTheme.text, weight: 600)
         try? AutomationProperties.setHeadingLevel(words, .level2)
         title.children.append(words)
-        if let count = section.count { title.children.append(ComposerParts.label(count, size: 12)) }
+        if let count = section.count { title.children.append(ConversationStyle.steady(ComposerParts.label(count, size: 12))) }
     }
 }

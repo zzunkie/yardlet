@@ -16,7 +16,7 @@ public actor RemoteFixtureBridge: RemoteBridge {
         public static let handoff = "0F1E000B-0000-4000-8000-00000000000B"
         public static let form = "0F1E000C-0000-4000-8000-00000000000C"
         public static let secret = "0F1E000D-0000-4000-8000-00000000000D"
-        static let yardlet = "0F1E00A1-0000-4000-8000-0000000000A1"
+        public static let yardlet = "0F1E00A1-0000-4000-8000-0000000000A1"
         static let website = "0F1E00A2-0000-4000-8000-0000000000A2"
         public static let morningSchedule = "0F1E5001-0000-4000-8000-000000005001"
         public static let footerSchedule = "0F1E5002-0000-4000-8000-000000005002"

@@ -16,8 +16,12 @@ final class TaskSuggestionOptionsFlyout {
     private var modelsRead: AnyHashable?
     private var accountsChecked: AnyHashable?
     private var isAsking = false
+    private var isWithdrawn = false
+    private var question: ContentDialog?
     private var rowMenus: [MenuFlyout] = []
     private var drawsAfterMenu = false
+    private var startButton: Button?
+    private var waitsForStart = false
 
     init(source: any TaskSuggestionOptionsSource, card: FrameworkElement, place: Point) {
         self.source = source
@@ -27,6 +31,11 @@ final class TaskSuggestionOptionsFlyout {
         content.width = 368
         flyout.placement = .bottomEdgeAlignedLeft
         InterfaceFonts.shared.fill(flyout, with: content)
+        content.previewKeyDown.addHandler { [weak self] _, _ in self?.waitsForStart = false }
+        flyout.opened.addHandler { [weak self] _, _ in
+            self?.waitsForStart = true
+            self?.focusStart()
+        }
         flyout.closed.addHandler { [weak self] _, _ in
             guard let self, !self.isAsking, !self.flyout.isOpen else { return }
             self.generation += 1
@@ -42,6 +51,22 @@ final class TaskSuggestionOptionsFlyout {
         try? flyout.showAt(card, options)
     }
 
+    func withdraw() {
+        guard !isWithdrawn else { return }
+        isWithdrawn = true
+        generation += 1
+        for menu in rowMenus where menu.isOpen { try? menu.hide() }
+        try? flyout.hide()
+        try? question?.hide()
+    }
+
+    private func focusStart() {
+        guard waitsForStart, flyout.isOpen, let startButton, startButton.isEnabled else { return }
+        waitsForStart = false
+        try? content.updateLayout()
+        _ = try? startButton.focus(.programmatic)
+    }
+
     private func follow() {
         generation += 1
         let current = generation
@@ -51,7 +76,12 @@ final class TaskSuggestionOptionsFlyout {
                 self.follow()
             }
         }
-        if rowMenus.contains(where: \.isOpen) { drawsAfterMenu = true } else { draw(menus) }
+        if rowMenus.contains(where: \.isOpen) {
+            drawsAfterMenu = true
+        } else {
+            draw(menus)
+            focusStart()
+        }
         prepare(menus)
     }
 
@@ -72,11 +102,13 @@ final class TaskSuggestionOptionsFlyout {
     }
 
     private func draw(_ menus: TaskSuggestionOptionsMenus) {
+        let held = KeptKeyboard(in: content)
+        defer { held?.restore(in: content) }
         content.children.clear()
         rowMenus = []
         drawsAfterMenu = false
         if let parent = menus.parentLabel {
-            content.children.append(ConversationStyle.text(parent, size: 12, tone: .secondary, selectable: false))
+            content.children.append(ConversationStyle.prose(parent, size: 12, tone: .secondary, selectable: false))
         }
         row(L10n.string("Harness"), value: menus.harness.displayName, logo: HarnessIcon.element(for: menus.harness, size: 14),
             menu: menus.harnesses.map { harness in
@@ -109,6 +141,8 @@ final class TaskSuggestionOptionsFlyout {
         start.isEnabled = menus.canStart
         start.fontSize = 12
         start.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
+        KeptKeyboard.name(start, "start")
+        startButton = start
         content.children.append(start)
     }
 
@@ -133,8 +167,8 @@ final class TaskSuggestionOptionsFlyout {
 
     private func row(_ name: String, value: String, glyph: String? = nil, logo: FrameworkElement? = nil,
                      tint: ThemeColor = WindowsTheme.secondaryText, isEnabled: Bool = true, menu choices: [Choice]) {
-        let menu = MenuFlyout()
-        append(choices, to: menu)
+        let menu = choices.isEmpty ? nil : MenuFlyout()
+        if let menu { append(choices, to: menu) }
         row(name, value: value, glyph: glyph, logo: logo, tint: tint, isEnabled: isEnabled, flyout: menu)
     }
 
@@ -157,18 +191,20 @@ final class TaskSuggestionOptionsFlyout {
         line.minHeight = 28
         let names = min(100 * TextScale.shared.value.ratio(ConversationStyle.calloutSize), 160).rounded(.up)
         SidebarStyle.columns(line, [SidebarStyle.pixels(names), SidebarStyle.star])
-        let label = ConversationStyle.text(name, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
+        let label = ConversationStyle.prose(name, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false)
         label.verticalAlignment = .center
         line.children.append(label)
         let control = ComposerParts.control(title: value, glyph: glyph, chevron: menu != nil, tint: tint,
                                             name: L10n.format("%@: %@", name, value)) { $0.title.maxWidth = 310 - names }
         if let logo { (control.content as? StackPanel)?.children.insertAt(0, logo) }
+        KeptKeyboard.name(control, "row \(name)")
         control.horizontalAlignment = .left
         control.isEnabled = isEnabled && menu != nil
         if let menu {
             menu.placement = .bottomEdgeAlignedLeft
             control.flyout = menu
             rowMenus.append(menu)
+            menu.opening.addHandler { [weak self] _, _ in self?.waitsForStart = false }
             menu.closed.addHandler { [weak self] _, _ in
                 Task { @MainActor in self?.rowMenuClosed() }
             }
@@ -213,7 +249,7 @@ final class TaskSuggestionOptionsFlyout {
             ])
         case .localOnly?:
             row(name, value: L10n.string("Local"), glyph: RailCards.Glyph.computer, flyout: nil)
-            content.children.append(ConversationStyle.text(
+            content.children.append(ConversationStyle.prose(
                 L10n.string("The folder isn't in a Git repository, so it can't have a worktree."), size: 12,
                 tone: .tertiary, selectable: false))
         case nil:
@@ -269,7 +305,7 @@ final class TaskSuggestionOptionsFlyout {
 
     private func reopen() {
         isAsking = false
-        guard card.isLoaded, card.xamlRoot != nil else { return finish() }
+        guard !isWithdrawn, card.isLoaded, card.xamlRoot != nil else { return finish() }
         show()
     }
 
@@ -291,8 +327,11 @@ final class TaskSuggestionOptionsFlyout {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.place(over: root)
+        question = dialog
         Task {
-            if let result = try? await dialog.showAsync()?.get(), result == .primary { confirmed() } else { cancelled() }
+            let result = try? await dialog.showAsync()?.get()
+            question = nil
+            if result == .primary, !isWithdrawn { confirmed() } else { cancelled() }
         }
     }
 }

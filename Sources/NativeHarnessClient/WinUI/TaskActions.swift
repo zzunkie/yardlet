@@ -12,6 +12,7 @@ final class TaskActions {
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
     private var editedFolders: ProjectFolderList?
+    private var editedInstructions: ProjectInstructions?
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
@@ -82,6 +83,14 @@ final class TaskActions {
         facts.isRenaming = model.renamingFromConversationIDs.contains(id)
         facts.pullRequest = model.pullRequests.pullRequest(for: id).flatMap(TaskPullRequestRowMark.init)
         return facts
+    }
+
+    func place(of session: SessionRecord) -> String? {
+        let place = switch source {
+        case let .local(model): model.projects.displayName(for: session)
+        case let .remote(model): model.sidebar.place(of: session)
+        }
+        return place.isEmpty ? nil : place
     }
 
     func hoverContent(of id: UUID, status: SidebarTaskStatus?, facts: SidebarRowFacts) -> SidebarHoverCardContent? {
@@ -339,7 +348,7 @@ final class TaskActions {
         log.write("stop: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.interrupt(session) }
-        case let .remote(model): model.send(.stopTurn(taskID: session.id.uuidString))
+        case let .remote(model): model.stopTurn(session.id.uuidString)
         }
     }
 
@@ -409,7 +418,7 @@ final class TaskActions {
         log.write("marked read: \(QAEventLog.masked(session(id)?.title ?? ""))")
         switch source {
         case let .local(model): Task { await model.store.markRead(id: id) }
-        case let .remote(model): model.send(.markRead(taskID: id.uuidString))
+        case let .remote(model): model.markRead([id.uuidString])
         }
     }
 
@@ -483,11 +492,7 @@ final class TaskActions {
         field.text = session.title
         field.placeholderText = L10n.string("Task title")
         try? AutomationProperties.setName(field, L10n.string("Task title"))
-        field.loaded.addHandler { sender, _ in
-            guard let field = sender as? TextBox else { return }
-            try? field.selectAll()
-            _ = try? field.focus(.programmatic)
-        }
+        Self.takeKeyboard(field)
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
             isDefault: true) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -497,6 +502,14 @@ final class TaskActions {
             case let .local(model): await model.rename(session, to: title)
             case let .remote(model): model.taskAction(session, .init(.rename, value: title))
             }
+        }
+    }
+
+    private static func takeKeyboard(_ field: TextBox) {
+        field.loaded.addHandler { sender, _ in
+            guard let field = sender as? TextBox else { return }
+            try? field.selectAll()
+            _ = try? field.focus(.programmatic)
         }
     }
 
@@ -560,6 +573,7 @@ final class TaskActions {
         field.header = Self.text(L10n.string("Leave the name empty to show the tasks' titles."))
         field.placeholderText = L10n.string("Split view name")
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
+        Self.takeKeyboard(field)
         ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true) {
             splits.rename(split.id, to: field.text)
         }
@@ -698,16 +712,19 @@ final class TaskActions {
 
     func edit(_ group: WorkspaceGroup) {
         guard let model, let id = group.project?.id, let project = model.projects.project(id: id) else { return }
+        let opened = project.name
         let name = TextBox()
         name.header = SettingsGroup.text(L10n.string("Project name"))
-        name.text = project.name
+        name.text = opened
         try? AutomationProperties.setName(name, L10n.string("Project name"))
         let folders = ProjectFolderList()
         editedFolders = folders
         let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
         content.width = ContentDialog.width(ProjectFolderList.width, over: host()?.xamlRoot)
         if let instructions = model.yardletInstructions {
-            content.children.append(ProjectInstructions.section(instructions, for: id))
+            let section = ProjectInstructions(instructions, for: id)
+            editedInstructions = section
+            content.children.append(section.view)
         }
         folders.onChange = { [weak self] change in
             switch change {
@@ -725,7 +742,7 @@ final class TaskActions {
         ask(title: L10n.string("Edit project"), content: ConnectorSetupParts.scrolling(content), confirm: L10n.string("Done"),
             isDefault: true, cancels: false) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !words.isEmpty else { return }
+            guard !words.isEmpty, words != opened else { return }
             model.projects.rename(id, to: words)
         }
     }
@@ -761,7 +778,7 @@ final class TaskActions {
         dialog.defaultButton = isDefault ? .primary : .close
         dialog.place(over: root)
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary || !cancels else { return }
             await action()
         }
     }

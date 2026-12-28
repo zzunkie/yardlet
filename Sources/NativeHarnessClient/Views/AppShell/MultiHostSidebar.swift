@@ -540,7 +540,7 @@ private struct RemoteSidebarRowActions {
                     model?.renameTitle = session.title
                     model?.renameTask = session
                 } : nil,
-                onMarkRead: model.map { model in { model.send(.markRead(taskID: $0.id.uuidString)) } },
+                onMarkRead: model.map { model in { model.markRead([$0.id.uuidString]) } },
                 onMarkUnread: model?.taskActions == true ? { model?.taskAction($0, .init(.markUnread)) } : nil,
                 projectMove: model?.projectMoveOptions(session) ?? .none,
                 onMoveToProject: model?.taskActions == true ? { [model] project in

@@ -147,7 +147,7 @@ final class ConnectorRegistryList {
     private func draw(_ shown: Shown) {
         total = shown.entries.count
         ConnectorSetupParts.show(ring, when: shown.phase == .loading)
-        caption.text = query.isEmpty ? ConnectorProgramWords.browseCaption : ConnectorProgramWords.searchCaption
+        WholeWords.show(query.isEmpty ? ConnectorProgramWords.browseCaption : ConnectorProgramWords.searchCaption, in: caption)
         let wanted = shown.entries.prefix(limit).map { entry in
             Row(entry: entry, isAdded: entry.isAdded(at: shown.added), isBusy: busy == entry.id, isOpen: expanded == entry.id,
                 problem: failure.flatMap { $0.row == entry.id ? $0.message : nil })
@@ -217,6 +217,7 @@ final class ConnectorRegistryList {
         place.fontWeight = UWP.FontWeight(weight: 400)
         place.foreground = WindowsTheme.secondaryText.brush
         title.inlines.append(place)
+        WholeWords.name(title, as: "\(entry.title) · \(domain)", isJoined: WholeWords.isJoined(title.text))
         try? ToolTipService.setToolTip(title, "\(entry.title) · \(domain)")
         return title
     }

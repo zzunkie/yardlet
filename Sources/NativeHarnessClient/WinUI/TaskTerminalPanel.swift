@@ -305,8 +305,10 @@ final class TaskTerminalPanel {
         placeScreens(next.hasStarted ? [next.shown, next.split].compactMap { $0 } : [])
         notice.visibility = next.outsideFolder == nil ? .collapsed : .visible
         if let folder = next.outsideFolder, let target {
-            noticeText.text = L10n.format("This terminal opened in %@, outside the task's folder.", folder.lastPathComponent)
+            let words = L10n.format("This terminal opened in %@, outside the task's folder.", folder.lastPathComponent)
+            WholeWords.show(words, in: noticeText)
             noticeButton.content = L10n.format("Restart in %@", target.folder.lastPathComponent)
+            try? ToolTipService.setToolTip(noticeButton, target.folder.nativePath)
         }
         if next.note != before.note {
             note.text = next.note ?? ""
@@ -516,8 +518,7 @@ extension TaskTerminalPanel {
         notice.columnSpacing = 8
         notice.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
         notice.background = WindowsTheme.subtleFill.brush
-        noticeText.textWrapping = .wrap
-        noticeText.maxLines = 2
+        WholeWords.wrap(noticeText, lines: 2)
         try? Grid.setColumn(noticeText, 1)
         for part in [ComposerParts.glyph(ComposerParts.Glyph.folder, size: 13), noticeText] as [FrameworkElement] {
             notice.children.append(part)
@@ -650,7 +651,7 @@ extension TaskTerminalPanel {
                      _ action: @escaping @MainActor () -> Void) {
         let dialog = ContentDialog()
         dialog.title = title
-        dialog.content = (content as? String).map { ConversationStyle.text($0) } ?? content
+        dialog.content = (content as? String).map { ConversationStyle.prose($0) } ?? content
         dialog.primaryButtonText = confirm
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = isDefault ? .primary : .close

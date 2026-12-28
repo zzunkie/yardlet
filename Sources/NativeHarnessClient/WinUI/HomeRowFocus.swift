@@ -20,9 +20,11 @@ struct HomeRowFocus {
 
     func restore(in rows: [Row]) {
         guard !rows.isEmpty else { return }
-        let next = (rows.first { $0.key == row.key } ?? rows[min(index, rows.count - 1)]).button
+        let same = rows.first { $0.key == row.key }
+        let next = (same ?? rows[min(index, rows.count - 1)]).button
         guard next !== row.button || next.focusState == .unfocused else { return }
         try? next.updateLayout()
-        _ = try? next.focus(state)
+        next.focusInPlace(state)
+        if same == nil { next.leaveOutQuickPress() }
     }
 }

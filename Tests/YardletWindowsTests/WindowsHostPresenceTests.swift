@@ -11,10 +11,12 @@ final class WindowsHostPresenceTests: XCTestCase {
     private final class Desk {
         let window = WindowActivity()
         var idle = 0.0
+        var isAway = false
         var told: [State] = []
 
         func presence(interval: Duration = .seconds(60)) -> RemoteHostPresence {
             RemoteHostPresence(window: window, interval: interval, idleSeconds: { [unowned self] in idle },
+                               isAway: { [unowned self] in isAway },
                                tell: { [unowned self] in told.append($0) })
         }
     }
@@ -50,6 +52,18 @@ final class WindowsHostPresenceTests: XCTestCase {
         XCTAssertEqual(desk.told.last, State())
     }
 
+    func testALockedComputerShowsNothing() async throws {
+        let desk = Desk()
+        desk.window.note(isActive: true)
+        let presence = desk.presence(interval: .milliseconds(20))
+        presence.show(true)
+        desk.isAway = true
+        try await settle { desk.told.last == State() }
+        desk.isAway = false
+        try await settle { desk.told.last == State(isPresent: true, isInFront: true) }
+        presence.show(false)
+    }
+
     func testAWindowTellsOnceThatItCannotBeSeen() {
         let window = WindowActivity(), id = UUID()
         var told: [Bool] = []
@@ -63,6 +77,19 @@ final class WindowsHostPresenceTests: XCTestCase {
         window.unfollow(id)
         window.note(isSeen: false)
         XCTAssertEqual(told, [false, true])
+    }
+
+    func testAWindowNobodyLooksAtAnyMoreIsNotKeptAsCovered() {
+        let window = WindowActivity(), id = UUID()
+        var told: [Bool] = []
+        window.follow(id) { told.append(window.isCovered) }
+        window.isUncovered = { false }
+        window.look()
+        window.look()
+        XCTAssertEqual(told, [true])
+        window.stopLooking()
+        window.stopLooking()
+        XCTAssertEqual(told, [true, false])
     }
 
     func testATaskCountsAsShownOnlyInTheWindowInFrontThatShowsIt() {

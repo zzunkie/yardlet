@@ -83,7 +83,7 @@ final class MailBodyPage {
         live = nil
         slot.children.clear()
         slot.height = .nan
-        let words = ConversationStyle.text(text, size: 13.5)
+        let words = ConversationStyle.prose(text, size: 13.5)
         words.foreground = Self.ink.brush
         slot.children.append(words)
     }

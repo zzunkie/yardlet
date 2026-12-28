@@ -97,6 +97,11 @@ struct ComposerConnectorList: Equatable, Sendable {
         }
     }
 
+    var yardletRows: [Row] {
+        let own = rows.filter { $0.source == .yardlet }
+        return own.filter { !$0.canReconnect } + own.filter(\.canReconnect)
+    }
+
     func footnotes(switches: Bool) -> [String] {
         var notes: [String] = []
         if switches, rows.contains(where: { $0.state == .offInTask }) {

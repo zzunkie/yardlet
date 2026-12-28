@@ -49,11 +49,13 @@ final class WindowsLateAnswerTests: XCTestCase {
         let isLocal = false
         let gate = Gate()
         var refuses = false
+        var isGone = false
         var saved: [String: String] = [:]
 
         func index(in workspace: URL) async throws -> WorkspaceFileIndex { WorkspaceFileIndex(paths: [], isLimited: false) }
 
         func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+            if isGone { throw CocoaError(.fileReadNoSuchFile) }
             let path = location.relativePath, text = saved[path] ?? "one"
             return .document(WorkspaceFileDocument(path: path, text: text, sourceDigest: text, encoding: .utf8))
         }
@@ -61,7 +63,7 @@ final class WindowsLateAnswerTests: XCTestCase {
         func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
                   in workspace: URL) async throws -> WorkspaceFileDocument {
             await gate.pass()
-            if refuses { throw Refusal() }
+            if refuses || isGone { throw Refusal() }
             saved[path] = text
             return WorkspaceFileDocument(path: path, text: text, sourceDigest: text, encoding: encoding)
         }
@@ -160,6 +162,35 @@ final class WindowsLateAnswerTests: XCTestCase {
         XCTAssertEqual(state.saveError, "refused")
         XCTAssertEqual(state.document?.text, "two")
         XCTAssertTrue(state.isDirty)
+    }
+
+    func testUnsavedWordsStayReachableWhenTheirFileIsGone() async {
+        let files = SlowFiles()
+        files.gate.open()
+        files.isGone = true
+        let draft = WorkspaceFileDraft(text: "two", originalText: "one", digest: "one", encoding: .utf8)
+        let state = WorkspaceFilesState(preferences: .init(selectedPath: "a.txt", drafts: ["a.txt": draft]), provider: files)
+        state.restore(in: folder)
+        await until { !state.isLoading }
+        XCTAssertNil(state.fileError)
+        XCTAssertEqual(state.document?.text, "two")
+        XCTAssertTrue(state.isDirty)
+        XCTAssertTrue(state.saveError?.contains(L10n.string("Your unsaved edits are kept.")) == true)
+        state.edit("three")
+        await state.save(in: folder)
+        XCTAssertEqual(state.saveError, "refused")
+        XCTAssertNil(files.saved["a.txt"], "a deleted file isn't made again")
+        XCTAssertEqual(state.preferences.drafts?["a.txt"]?.text, "three")
+        files.isGone = false
+        state.open(.init(relativePath: "a.txt"), in: folder)
+        await until { !state.isLoading }
+        XCTAssertEqual(state.document?.text, "three")
+        XCTAssertNil(state.saveError, "the file is read again and is the one the words began from")
+        files.isGone = true
+        state.discard(in: folder)
+        await until { !state.isLoading }
+        XCTAssertNil(state.document)
+        XCTAssertNotNil(state.fileError)
     }
 
     func testAFileOpenedAgainWhileItIsSavedKeepsItsPage() async {

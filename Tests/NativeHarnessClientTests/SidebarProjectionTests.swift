@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -28,6 +29,21 @@ final class SidebarProjectionTests: XCTestCase {
                        "Renamed")
         XCTAssertEqual(store.visibleGroups(sessions: sessions), fresh(sessions).0)
         XCTAssertEqual(store.chats(sessions: sessions), fresh(sessions).1)
+    }
+
+    func testTheProjectsOfAnotherComputerKeepTheirPlacesWhileHeld() {
+        func mirror(_ names: [String]) -> RemoteSidebarMirror {
+            RemoteSidebarMirror(hostID: "studio", projects: names.map { RemoteProject(id: $0, name: $0, kind: .project) }, tasks: [])
+        }
+        let hold = SidebarOrderHold()
+        func listed(_ names: [String]) -> [String] { hold.listing(mirror(names)).groups.map(\.displayName) }
+        XCTAssertEqual(listed(["app", "web"]), ["app", "web"])
+        hold.holdAll(showing: [], listing: [])
+        XCTAssertEqual(listed(["web", "new", "app"]), ["app", "web", "new"])
+        let revision = hold.revision
+        hold.hold([], listing: [])
+        XCTAssertGreaterThan(hold.revision, revision)
+        XCTAssertEqual(listed(["web", "new", "app"]), ["web", "new", "app"])
     }
 
     func testAKeptFolderSpellingIsTheFoldersOwn() {

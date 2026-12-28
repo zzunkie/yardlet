@@ -10,6 +10,7 @@ struct YardletInstructionsSettingsView: View {
         var onSetEnabled: (Bool) -> Void
         var onChangeText: (String) -> Void
         var onSetEvaluationEnabled: (Bool) -> Void
+        var awayNote: String?
     }
 
     var store: YardletInstructionsStore?
@@ -87,6 +88,13 @@ struct YardletInstructionsSettingsView: View {
                 .parityCard()
                 .opacity(isEnabled ? 1 : 0.6)
                 .accessibilityLabel(L10n.string("Yardlet Instructions"))
+
+            if let note = remote?.awayNote {
+                Text(note)
+                    .font(SettingsMetrics.detailFont)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let evaluation {
                 RoutingEvaluationSettingsCard(

@@ -113,8 +113,8 @@ private final class BrowserDownloadRow {
         view.children.append(ComposerParts.glyph("\u{E896}", size: 13, color: isDone ? WindowsTheme.text : WindowsTheme.secondaryText))
         let words = StackPanel()
         words.verticalAlignment = .center
-        words.children.append(ComposerParts.label(download.fileName, size: ConversationStyle.calloutSize, color: WindowsTheme.text,
-                                                  weight: 400))
+        words.children.append(MiddleLabel(download.fileName, size: ConversationStyle.calloutSize, color: WindowsTheme.text,
+                                          weight: 400).view)
         words.children.append(progress)
         try? Grid.setColumn(words, 1)
         view.children.append(words)

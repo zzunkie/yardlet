@@ -29,6 +29,7 @@ final class CalendarEventPane {
     private let problem = ConnectorSetupParts.problem()
     private var state: State?
     private var answering: Set<CalendarEventKey> = []
+    private var failures: [CalendarEventKey: String] = [:]
 
     init(doors: Doors) {
         self.doors = doors
@@ -54,7 +55,7 @@ final class CalendarEventPane {
 
     func show(_ state: State) {
         guard state != self.state else { return }
-        if state.event.id != self.state?.event.id { ConnectorSetupParts.show(nil, in: problem) }
+        if state.event.id != self.state?.event.id { ConnectorSetupParts.show(failures[state.event.id], in: problem) }
         self.state = state
         stripe.background = CalendarParts.brush(state.color, 0.9)
         content.children.clear()
@@ -81,7 +82,7 @@ final class CalendarEventPane {
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
-        let title = ConversationStyle.text(CalendarText.title(state.event), size: 18, semibold: true)
+        let title = ConversationStyle.prose(CalendarText.title(state.event), size: 18, semibold: true)
         title.maxLines = 4
         title.textTrimming = .characterEllipsis
         try? AutomationProperties.setHeadingLevel(title, .level2)
@@ -92,7 +93,7 @@ final class CalendarEventPane {
         try? Grid.setColumn(close, 1)
         row.children.append(close)
         let stack = ConnectorSetupParts.column(spacing: 6, [
-            row, ConversationStyle.text(state.when, size: 13, tone: .secondary)
+            row, ConversationStyle.prose(state.when, size: 13, tone: .secondary)
         ])
         if let place = state.place {
             let line = Grid()
@@ -104,7 +105,7 @@ final class CalendarEventPane {
             dot.fill = CalendarParts.brush(state.color, 1)
             dot.verticalAlignment = .center
             line.children.append(dot)
-            let words = ConversationStyle.text(place, size: 13)
+            let words = ConversationStyle.prose(place, size: 13)
             words.maxLines = 2
             words.textTrimming = .characterEllipsis
             try? Grid.setColumn(words, 1)
@@ -128,7 +129,7 @@ final class CalendarEventPane {
         showAnswering()
         (problem.parent as? StackPanel)?.children.clear()
         return ConnectorSetupParts.column(spacing: 8, [
-            ConversationStyle.text(CalendarText.answer(event.response), size: 13), answers, problem
+            ConversationStyle.prose(CalendarText.answer(event.response), size: 13), answers, problem
         ])
     }
 
@@ -146,6 +147,7 @@ final class CalendarEventPane {
 
     private func send(_ response: CalendarResponse) {
         guard let event = state?.event, answering.insert(event.id).inserted else { return }
+        failures[event.id] = nil
         ConnectorSetupParts.show(nil, in: problem)
         showAnswering()
         Task { [weak self, doors] in
@@ -153,6 +155,7 @@ final class CalendarEventPane {
             do { try await doors.respond(event, response) } catch { failure = error.localizedDescription }
             guard let self else { return }
             self.answering.remove(event.id)
+            self.failures[event.id] = failure
             if self.state?.event.id == event.id { ConnectorSetupParts.show(failure, in: self.problem) }
             self.showAnswering()
         }
@@ -170,7 +173,7 @@ final class CalendarEventPane {
         if let url = event.conferenceURL {
             let name = CalendarText.conference(url)
             let open = link(name, name: name, glyph: nil, to: url)
-            open.content = CalendarParts.line(CalendarParts.Glyph.video, name)
+            open.content = CalendarParts.line(CalendarParts.Glyph.video, name, selectable: false)
             open.margin = Thickness(left: -2, top: 0, right: 0, bottom: 0)
             stack.children.append(open)
         }

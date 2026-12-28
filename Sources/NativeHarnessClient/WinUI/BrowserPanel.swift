@@ -24,6 +24,12 @@ final class BrowserPanel {
         var chooser: BrowserFileDialog?
         var handoff: BrowserHandoff?
         var notice: String?
+
+        var questions: Bars {
+            var questions = self
+            questions.notice = nil
+            return questions
+        }
     }
 
     enum Place { case panel, window }
@@ -51,6 +57,7 @@ final class BrowserPanel {
     private let pick = BrowserPanelParts.tool("\u{E8B0}", L10n.string("Select an element"))
     private let pickFill = Border()
     private let zoom = Button()
+    private let zoomText = ConversationStyle.steady(ComposerParts.label("", size: 11, color: WindowsTheme.text, weight: 400))
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
     private let barScroller = ScrollViewer()
@@ -62,7 +69,7 @@ final class BrowserPanel {
     private let hold = BrowserAgentHold()
     private let pointer = BrowserAgentPointer()
     private let bubble = Border()
-    private let bubbleText = ComposerParts.label("", size: 11.5)
+    private let bubbleText = MiddleLabel(size: 11.5, offersWhole: false)
     private let dialogCard = BrowserDialogCard()
     private let signInCard = BrowserSignInCard()
     private let downloads = BrowserDownloadList()
@@ -89,6 +96,7 @@ final class BrowserPanel {
         didSet { if findResult != oldValue { findRow.show(findResult) } }
     }
     private var drawnBars = Bars()
+    private var barPlace = NewPlace()
     private var drawnCover: Cover?
     private var drawnDialog: BrowserJavaScriptDialog?
     private var drawnSignIn: WebPageSignIn?
@@ -423,7 +431,7 @@ final class BrowserPanel {
     }
 
     private func answerHandoff(_ answer: BrowserHandoff.Answer) {
-        guard let tab, let handoff = tab.handoff else { return }
+        guard barPlace.takesPress, let tab, let handoff = tab.handoff, handoff.id == drawnBars.handoff?.id else { return }
         tab.answerHandoff(answer)
         WindowsAgentToolService.shared.broker.handoffs?.handoffEnded(notice: BrowserAgentTools.handoffNotice(handoff.id))
     }
@@ -777,7 +785,8 @@ extension BrowserPanel {
         page.children.append(stage)
         cover.visibility = .collapsed
         page.children.append(cover)
-        bubble.child = bubbleText
+        bubble.child = bubbleText.view
+        bubbleText.hideFromScreenReaders()
         bubble.padding = Thickness(left: 7, top: 3, right: 7, bottom: 3)
         bubble.maxWidth = 480
         bubble.horizontalAlignment = .left
@@ -840,7 +849,7 @@ extension BrowserPanel {
         zoom.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
         zoom.horizontalAlignment = .right
         zoom.verticalAlignment = .center
-        zoom.fontSize = 11
+        zoom.content = zoomText
         zoom.visibility = .collapsed
         box.children.append(zoom)
         try? Grid.setColumn(box, 1)
@@ -912,6 +921,7 @@ extension BrowserPanel {
         signInCard.answer = { [weak self] name, password in
             self?.endSignIn { $0.answerSignIn($1.id, of: $2, name: name, password: password) }
         }
+        signInCard.keep = { AppBrowser.shared.host?.keepSignInWords($0, for: $1) }
         signInCard.cancel = { [weak self] in self?.endSignIn { host, _, tab in host.send(.closeChromiumWindows(tabs: [tab])) } }
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
         passwords?.focusPage = { [weak self] in self?.focusPage() }
@@ -1027,9 +1037,10 @@ extension BrowserPanel {
         }
         if !tab.blockedPopupRequests.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
         let allowed = tab.popupsAllowed
+        let site = WebPageSiteChoices.origin(of: tab.currentURL ?? "")
         let title = allowed ? "Stop allowing pop-ups from this site" : "Always allow pop-ups from this site"
-        menu.items.append(TaskActions.item(L10n.string(title)) { [weak self] in
-            guard let self, let tab = self.tab else { return }
+        menu.items.append(TaskActions.item(L10n.string(title)) { [weak self, weak tab] in
+            guard let self, let tab, self.tab === tab, WebPageSiteChoices.origin(of: tab.currentURL ?? "") == site else { return }
             self.client.setPopupsAllowed(!allowed, for: tab)
         })
         return menu
@@ -1096,7 +1107,7 @@ extension BrowserPanel {
         drawCover()
         let status = drawnCover == nil ? statusText : nil
         bubble.visibility = status == nil ? .collapsed : .visible
-        if let status { bubbleText.text = status }
+        if let status { bubbleText.show(status) }
         drawDialog()
         drawSignIn()
         if pageHere?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
@@ -1109,6 +1120,7 @@ extension BrowserPanel {
     private func drawPick() {
         BrowserPanelParts.enable(pick, tab != nil && tab?.openFailure == nil)
         pickFill.background = picker == nil ? nil : WindowsTheme.selectedFill.brush
+        try? AutomationProperties.setItemStatus(pick, picker == nil ? "" : L10n.string("Selected"))
         try? ToolTipService.setToolTip(pick, L10n.string(picker == nil ? "Select an element to attach to your message"
             : "Stop selecting (Esc)"))
     }
@@ -1225,7 +1237,7 @@ extension BrowserPanel {
         let percent = tab?.zoomPercent ?? 100, isShown = percent != 100 && !isBlankPage
         zoom.visibility = isShown ? .visible : .collapsed
         address.leaveRoom(isShown ? 56 : 10)
-        zoom.content = "\(percent)%"
+        zoomText.text = "\(percent)%"
         try? AutomationProperties.setName(zoom, L10n.string("Reset zoom") + ", \(percent)%")
         try? ToolTipService.setToolTip(zoom, WindowsShortcut.browserReset.named(L10n.string("Reset zoom")))
     }
@@ -1236,22 +1248,24 @@ extension BrowserPanel {
                         app: tab?.externalAppQuestion, chooser: tab?.fileDialogByAgent == true ? tab?.fileDialog : nil,
                         handoff: tab?.handoff.flatMap { $0.answer == nil ? $0 : nil }, notice: notice)
         guard next != drawnBars else { return }
+        if next.questions != drawnBars.questions { barPlace.appear() }
         drawnBars = next
         barStack.children.clear()
         if next.isUnresponsive {
             barStack.children.append(BrowserPanelParts.bar("\u{E823}", title: L10n.string("Page Unresponsive"), actions: [
                 ConversationStyle.grayButton(L10n.string("Wait")) { [weak self] in
-                    if let tab = self?.tab { self?.client.waitForPage(tab) }
+                    if let self, self.barPlace.takesPress, let tab = self.tab { self.client.waitForPage(tab) }
                 },
                 ConversationStyle.grayButton(L10n.string("Reload")) { [weak self] in
-                    if let tab = self?.tab { self?.reopen(tab) }
+                    if let self, self.barPlace.takesPress, let tab = self.tab { self.reopen(tab) }
                 }
             ]))
         }
         if let prompt = next.permission {
             barStack.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt)) { [weak self] result in
-                self?.tab?.answerPermission(result)
-                self?.draw()
+                guard let self, self.barPlace.takesPress else { return }
+                self.tab?.answerPermission(result, to: prompt.id)
+                self.draw()
             })
         }
         if let question = next.app { barStack.children.append(appBar(question)) }
@@ -1259,8 +1273,12 @@ extension BrowserPanel {
             barStack.children.append(BrowserPanelParts.bar(
                 "\u{E8A5}", title: L10n.string("The page asks for a file"),
                 L10n.string("The agent's action opened it. The agent can answer it, or you can choose."), tone: .secondary, actions: [
-                    ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.answerFileChooser(nil) },
-                    ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in self?.chooseFile() }
+                    ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in
+                        if self?.barPlace.takesPress == true { self?.answerFileChooser(nil) }
+                    },
+                    ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in
+                        if self?.barPlace.takesPress == true { self?.chooseFile() }
+                    }
                 ]))
         }
         if let handoff = next.handoff {
@@ -1323,13 +1341,13 @@ extension BrowserPanel {
         var box: CheckBox?
         if question.offersAlwaysAllow {
             let check = CheckBox()
-            check.content = ConversationStyle.text(text.alwaysAllow, size: ConversationStyle.calloutSize)
+            check.content = ConversationStyle.prose(text.alwaysAllow, size: ConversationStyle.calloutSize, selectable: false)
             check.isChecked = alwaysAllowsApp
             check.click.addHandler { [weak self] sender, _ in self?.alwaysAllowsApp = (sender as? CheckBox)?.isChecked == true }
             box = check
         }
         let answer: @MainActor (Bool) -> Void = { [weak self] open in
-            guard let self else { return }
+            guard let self, self.barPlace.takesPress, self.tab?.externalAppQuestion == question else { return }
             self.tab?.answerExternalApp(open: open, alwaysAllow: open && self.alwaysAllowsApp)
             self.alwaysAllowsApp = false
             self.draw()
@@ -1402,7 +1420,8 @@ extension BrowserPanel {
         let next = pageHere.flatMap { AppBrowser.shared.host?.signIn(of: $0.id) }
         guard next != drawnSignIn else { return }
         drawnSignIn = next
-        signInCard.show(next, takesKeyboard: hasPageKeyboard || hasControlKeyboard || signInCard.hasKeyboard)
+        let words = next.flatMap { AppBrowser.shared.host?.signInWords(for: $0.id) } ?? WebPageSignInWords()
+        signInCard.show(next, words: words, takesKeyboard: hasPageKeyboard || hasControlKeyboard || signInCard.hasKeyboard)
     }
 
     private func drawDialog() {

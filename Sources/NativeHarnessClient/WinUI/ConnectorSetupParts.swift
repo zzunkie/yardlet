@@ -70,7 +70,7 @@ enum ConnectorSetupParts {
     }
 
     static func smallHeading(_ words: String) -> TextBlock {
-        let block = SettingsGroup.text(words, selectable: true)
+        let block = SettingsGroup.prose(words)
         block.fontWeight = UWP.FontWeight(weight: 600)
         try? AutomationProperties.setHeadingLevel(block, .level3)
         return block
@@ -96,14 +96,14 @@ enum ConnectorSetupParts {
     }
 
     static func problem(_ words: String = "") -> TextBlock {
-        let block = SettingsGroup.text(words)
+        let block = SettingsGroup.prose(words)
         block.foreground = SidebarStyle.red.brush
         block.visibility = words.isEmpty ? .collapsed : .visible
         return block
     }
 
     static func show(_ words: String?, in block: TextBlock) {
-        if block.isTextSelectionEnabled { block.text = words ?? "" } else { WholeWords.show(words ?? "", in: block) }
+        WholeWords.show(words ?? "", in: block)
         block.visibility = (words ?? "").isEmpty ? .collapsed : .visible
     }
 
@@ -230,7 +230,7 @@ enum ConnectorSetupParts {
     }
 
     static func code(_ words: String) -> TextBlock {
-        let block = SettingsGroup.text(words)
+        let block = SettingsGroup.text(words, selectable: true)
         block.fontFamily = ConversationStyle.codeFont()
         return block
     }
@@ -341,14 +341,17 @@ final class ConnectorWork {
     let ring = ConnectorSetupParts.ring()
     var onChange: @MainActor () -> Void = {}
     private(set) var isBusy = false
+    private(set) var isLeft = false
+    private let late: ConnectorLateWords
     private var task: Task<Void, Never>?
 
-    init() {
+    init(late: ConnectorLateWords = .shared) {
+        self.late = late
         ConnectorSetupParts.show(ring, when: false)
         problem.verticalAlignment = .center
     }
 
-    func run(_ action: @escaping @MainActor () async throws -> Void) {
+    func run(for name: String? = nil, _ action: @escaping @MainActor () async throws -> Void) {
         guard !isBusy else { return }
         isBusy = true
         show(nil)
@@ -359,6 +362,7 @@ final class ConnectorWork {
             } catch is CancellationError {
             } catch {
                 show(error.localizedDescription)
+                if isLeft, let name { late.tell(name, error.localizedDescription) }
             }
             isBusy = false
             task = nil
@@ -372,6 +376,8 @@ final class ConnectorWork {
     func cancel() {
         task?.cancel()
     }
+
+    func leave() { isLeft = true }
 
     func show(_ words: String?) {
         ConnectorSetupParts.show(words, in: problem)
@@ -388,7 +394,7 @@ final class ConnectorStateLine {
     let view = StackPanel()
     private let dot = ConnectorSetupParts.dot(.notConnected)
     private let word = ConnectorSetupParts.word()
-    private let detail = SettingsGroup.text("", selectable: true)
+    private let detail = SettingsGroup.prose()
 
     init(name: String? = nil, service: String? = nil, startsWithName: Bool = false) {
         view.spacing = 2

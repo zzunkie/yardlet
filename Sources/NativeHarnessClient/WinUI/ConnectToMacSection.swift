@@ -123,7 +123,7 @@ final class ConnectToMacSection {
         openLinkForm()
         try? view.updateLayout()
         linkField.text = link.absoluteString
-        show(.none)
+        if !isConnecting { show(.none) }
         focusLink()
     }
 
@@ -170,7 +170,7 @@ final class ConnectToMacSection {
             do {
                 let host = try await directory.pair(link: link)
                 log.write("remote paired: \(QAEventLog.masked(host.name))")
-                linkField.text = ""
+                if linkField.text == link { linkField.text = "" }
                 show(.none)
                 onOpen(host.id)
             } catch let failure as RemoteHostDirectory.PairingFailure {

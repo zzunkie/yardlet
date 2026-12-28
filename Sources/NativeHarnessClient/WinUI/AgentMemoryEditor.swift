@@ -165,8 +165,7 @@ private final class AgentMemoryRow {
         bar.horizontalAlignment = .stretch
         editor.children.append(bar)
         for words in [length, problem] {
-            words.textWrapping = .wrap
-            words.maxLines = 0
+            WholeWords.wrap(words)
             editor.children.append(words)
         }
         let buttons = ConnectorSetupParts.line(spacing: 6, [ring, revert, save])
@@ -208,11 +207,11 @@ private final class AgentMemoryRow {
         if let size {
             bar.child = RailMeter.element(Double(size.count) / Double(max(1, size.limit)),
                                           tint: size.isOver ? SidebarStyle.orange : WindowsTheme.accent)
-            length.text = size.words
+            WholeWords.show(size.words, in: length)
+            ConversationStyle.steadyDigits(length)
             length.foreground = (size.isOver ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         }
-        problem.text = (failure ?? file.failure ?? draft?.problem(beside: file))?.message ?? ""
-        ConnectorSetupParts.show(problem, when: !problem.text.isEmpty)
+        ConnectorSetupParts.show((failure ?? file.failure ?? draft?.problem(beside: file))?.message, in: problem)
         ConnectorSetupParts.show(ring, when: isSaving)
         ConnectorSetupParts.enable(revert, !isSaving)
         let title = L10n.string(isBroken ? "Try again" : "Revert")

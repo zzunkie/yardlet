@@ -74,7 +74,10 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         let confirmLabels = elements(service, size: size).map(\.label)
         XCTAssertTrue(confirmLabels.contains(L10n.format("Access for %@", "Galaxy Tab")), confirmLabels.description)
         XCTAssertTrue(confirmLabels.contains(L10n.string("Done")), confirmLabels.description)
-        await service.confirmPairedAccess(full: true)
+        await service.confirmPairedAccess("another device", full: true)
+        XCTAssertEqual(service.pairedDeviceToConfirm, tabID)
+        XCTAssertEqual(service.devices.first { $0.id == tabID }?.permissions?.tier ?? .basic, .basic)
+        await service.confirmPairedAccess(tabID, full: true)
         XCTAssertNil(service.pairedDeviceToConfirm)
         XCTAssertEqual(service.devices.first { $0.id == tabID }?.permissions?.tier, .full)
 
@@ -82,7 +85,7 @@ final class RemoteSettingsRenderingTests: XCTestCase {
         let (linking, code, _) = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
         try await waitUntil { service.linkRequest?.code == code }
         try render("remote-link", service: service, in: directory, size: size)
-        await service.answerLink(approve: true)
+        await service.answerLink(try XCTUnwrap(service.linkRequest), approve: true)
         _ = try await linking.event(.linked)
         try await waitUntil { service.linkRequest == nil && service.devices.count == 4 }
         XCTAssertEqual(service.devices.map(\.name), ["MacBook Air", "Pixel 9", "Galaxy Tab", "Pixel 10"])

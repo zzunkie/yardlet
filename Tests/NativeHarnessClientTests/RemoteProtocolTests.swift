@@ -151,6 +151,8 @@ final class RemoteProtocolTests: XCTestCase {
             .editMessage(taskID: "T1", turnID: "turn-3", text: "Run only the unit tests"),
             .forkTask(taskID: "T1", turnID: "turn-3"),
             .forkTask(taskID: "T1", turnID: nil),
+            .forkTask(taskID: "T1", turnID: "turn-3", clientMessageID: "m1"),
+            .createTask(RemoteTaskStart(projectID: "P", text: "Run", clientMessageID: "m1")),
             .watchTab(taskID: "T1", tabID: nil, maxWidth: nil, maxHeight: nil),
             .watchTab(taskID: "T1", tabID: "K", maxWidth: 1080, maxHeight: 2000),
             .watchTab(taskID: "T1", tabID: nil, maxWidth: nil, maxHeight: nil, listOnly: true),

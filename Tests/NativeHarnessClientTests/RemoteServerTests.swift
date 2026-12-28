@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import YardletRemote
+import YardletRemoteFixtureSupport
 
 final class RemoteServerTests: XCTestCase {
     func testRailFactsAreAdvertisedAuditedAndWatchedOnlyByTheirReader() async throws {
@@ -1226,8 +1227,13 @@ final class RemoteServerTests: XCTestCase {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone()
         for index in 0..<11 {
-            await harness.send(#"{"id":"\#(index)","type":"markRead","taskId":"A"}"#, on: phone)
+            await harness.send(#"{"id":"\#(index)","type":"stopTurn","taskId":"A"}"#, on: phone)
         }
+        for index in 0..<5 {
+            await harness.send(#"{"id":"read\#(index)","type":"markRead","taskId":"A"}"#, on: phone)
+        }
+        let lastRead = try await phone.response("read4").ok
+        XCTAssertTrue(lastRead, "marks don't use up the commands")
         let awaited19 = try await phone.response("9").ok
         XCTAssertTrue(awaited19)
         let awaited20 = try await phone.response("10").error?.code
@@ -2555,6 +2561,7 @@ extension RemoteServerTests {
         await first.server.receive(RemoteRequestEnvelope(id: "snap", request: .snapshot).encoded(), on: try XCTUnwrap(phone.id))
         let advertised = try await phone.response("snap")
         XCTAssertEqual(advertised.clientMessageIds, true)
+        XCTAssertEqual(advertised.quickReadMarks, true)
         let answer1 = try await send("1", message: "m1", on: first, phone: phone)
         XCTAssertTrue(answer1.ok)
         let answer2 = try await send("2", message: "m1", on: first, phone: phone)
@@ -2586,6 +2593,52 @@ extension RemoteServerTests {
         XCTAssertEqual(afterADay, 1)
         let saved = try String(contentsOf: file, encoding: .utf8)
         XCTAssertFalse(saved.contains("Run the tests"))
+    }
+
+    func testAStartAndAForkSentAgainAnswerWithTheTaskTheyMade() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "remote-made-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "sent-messages.json")
+        let devices = RemoteDeviceStore(fileURL: nil)
+        let key = Data(RemoteRandom.bytes(32))
+        let fixture = RemoteFixtureBridge()
+        func ask(_ id: String, _ request: RemoteRequest, on harness: ServerHarness, _ phone: TestChannel) async throws -> RemoteResponse {
+            await harness.server.receive(RemoteRequestEnvelope(id: id, request: request).encoded(), on: try XCTUnwrap(phone.id))
+            return try await phone.response(id)
+        }
+        func taskCount() async -> Int { await fixture.snapshot().tasks.count }
+        let start = RemoteRequest.createTask(RemoteTaskStart(projectID: RemoteFixtureBridge.ID.yardlet, text: "Add a toggle",
+                                                             clientMessageID: "m1"))
+        let fork = RemoteRequest.forkTask(taskID: RemoteFixtureBridge.ID.history, turnID: nil, clientMessageID: "m1")
+        let before = await taskCount()
+
+        let first = try await ServerHarness(serving: fixture, devices: devices) { $0.sentMessagesFile = file }
+        let phone = try await first.authenticatedPhone(key: key)
+        let started = try await ask("1", start, on: first, phone)
+        let made = try XCTUnwrap(started.taskId)
+        let startedAgain = try await ask("2", start, on: first, phone)
+        XCTAssertEqual(startedAgain.taskId, made)
+        let forked = try await ask("3", fork, on: first, phone)
+        let copy = try XCTUnwrap(forked.taskId)
+        XCTAssertNotEqual(copy, made, "a start and a fork with one ID are two things")
+        let forkedAgain = try await ask("4", fork, on: first, phone)
+        XCTAssertEqual(forkedAgain.taskId, copy)
+        let afterResends = await taskCount()
+        XCTAssertEqual(afterResends, before + 2)
+
+        let restarted = try await ServerHarness(serving: fixture, devices: devices) { $0.sentMessagesFile = file }
+        let again = try await restarted.authenticatedPhone(key: key)
+        let afterRestart = try await ask("5", start, on: restarted, again)
+        XCTAssertEqual(afterRestart.taskId, made)
+        let archived = try await ask("6", .archiveTask(taskID: copy), on: restarted, again)
+        XCTAssertTrue(archived.ok)
+        let anew = try await ask("7", fork, on: restarted, again)
+        XCTAssertNotNil(anew.taskId)
+        XCTAssertNotEqual(anew.taskId, copy, "a task that has gone is made anew")
+        let plain = RemoteRequest.createTask(RemoteTaskStart(projectID: RemoteFixtureBridge.ID.yardlet, text: "Add a toggle"))
+        let one = try await ask("8", plain, on: restarted, again)
+        let two = try await ask("9", plain, on: restarted, again)
+        XCTAssertNotEqual(one.taskId, two.taskId, "an older client that names no ID starts one each time")
     }
 
     func testPingIsAnsweredOnceWhileAnEarlierRequestWaitsAndAResendWaitsForTheFirst() async throws {

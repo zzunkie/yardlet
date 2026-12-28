@@ -92,7 +92,7 @@ enum CalendarParts {
         return button
     }
 
-    static func line(_ glyph: String, _ words: String, limit: Int32 = 0) -> Grid {
+    static func line(_ glyph: String, _ words: String, limit: Int32 = 0, selectable: Bool = true) -> Grid {
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.star])
@@ -101,7 +101,7 @@ enum CalendarParts {
         mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
         try? AutomationProperties.setAccessibilityView(mark, .raw)
         row.children.append(mark)
-        let text = ConversationStyle.text(words, size: 13)
+        let text = ConversationStyle.prose(words, size: 13, selectable: selectable)
         text.maxLines = limit
         if limit > 0 { text.textTrimming = .characterEllipsis }
         try? Grid.setColumn(text, 1)

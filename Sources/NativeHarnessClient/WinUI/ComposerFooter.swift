@@ -71,14 +71,14 @@ final class ComposerFooter {
     private static func showWhole(_ model: ComposerParts.ControlLabel?) {
         guard let model else { return }
         model.title.maxWidth = model.titleLimit
-        model.detail?.visibility = .visible
+        model.detail.visibility = model.hasDetail ? .visible : .collapsed
     }
 
     @discardableResult
     private func shorten(_ model: ComposerParts.ControlLabel?, to room: Double,
                          atLeast shortest: Double = ComposerFooter.shortestTitle) -> Bool {
         guard let model else { return false }
-        model.detail?.visibility = .collapsed
+        model.detail.visibility = .collapsed
         let overflow = Self.width(of: trailing) - room
         guard overflow > 0 else { return true }
         let title = max(0, Self.width(of: model.title) - overflow).rounded(.down)

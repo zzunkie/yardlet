@@ -132,7 +132,7 @@ final class WebPageWallet {
         guard entries.count > 1 else { return ConversationStyle.grayButton(title) { first?.fill() } }
         let button = ConversationStyle.grayButton(title) {}
         button.content = ConnectorSetupParts.line(spacing: 6, [
-            ConversationStyle.text(title, selectable: false), ComposerParts.glyph("\u{E70D}", size: 9)
+            ConversationStyle.prose(title, selectable: false), ComposerParts.glyph("\u{E70D}", size: 9)
         ])
         let menu = MenuFlyout()
         for entry in entries { menu.items.append(ComposerParts.menuItem(entry.label, keys: nil, action: entry.fill)) }

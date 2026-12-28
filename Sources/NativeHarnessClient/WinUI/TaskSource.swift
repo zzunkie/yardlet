@@ -72,11 +72,8 @@ enum TaskSource {
                          projectNames: model.projects.projectNames(for: groups), splits: (splits ?? model.splits).splits,
                          isRestoring: model.isRestoringIndex)
         case let .remote(model):
-            let mirror = model.sidebar
-            let groups = mirror.groups.map {
-                WorkspaceGroup(workspaceURL: $0.workspaceURL, sessions: ordered($0.sessions), project: $0.project)
-            }
-            return Lists(groups: groups, chats: ordered(mirror.chats), details: mirror.details, shellBusy: [],
+            let mirror = order?.listing(model.sidebar) ?? model.sidebar
+            return Lists(groups: mirror.groups, chats: mirror.chats, details: mirror.details, shellBusy: [],
                          archivedParents: [:],
                          projectNames: Dictionary(mirror.groups.map { ($0.workspaceURL, $0.displayName) },
                                                   uniquingKeysWith: { first, _ in first }),

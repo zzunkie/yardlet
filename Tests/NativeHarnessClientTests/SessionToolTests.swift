@@ -428,6 +428,13 @@ final class SessionToolTests: XCTestCase {
         XCTAssertTrue(selfRead.text.contains("\"isSelf\":true"), selfRead.text)
         XCTAssertFalse(selfRead.text.contains("\"servers\""), "A task with no server has none listed")
 
+        let readDef = try XCTUnwrap(SessionToolCatalog.definition(named: SessionToolCatalog.readTask))
+        let compactRead = AntigravityCompactTools.compact(readDef)
+        for key in ["task_id", "turns", "cursor", "query", "limit", "around_position", "window"] {
+            XCTAssertNotNil(readDef.inputSchema["properties"]?[key], "read_task schema includes \(key)")
+            XCTAssertNotNil(compactRead.inputSchema["properties"]?[key], "compact read_task schema includes \(key)")
+        }
+
         var builder = TranscriptBuilder()
         builder.appendUser("Write the long report")
         builder.apply(.assistantMessageCompleted(String(repeating: "word ", count: 5_000)))
@@ -2297,6 +2304,335 @@ final class SessionToolTests: XCTestCase {
         XCTAssertEqual(run.state, .waitingForApproval)
         XCTAssertTrue(model.sessionToolRequests(in: caller.id).contains { $0.id == held })
         await model.shutdown()
+    }
+
+    func testReadTaskArchiveSearchNeighborWindowScopeAndRedaction() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+
+        let base = Date(timeIntervalSince1970: 1_752_000_000)
+        let secret = ["ghp", "_", String(repeating: "c3", count: 20)].joined()
+        let prefixPad = String(repeating: "앞문맥 ", count: 90)
+        let suffixPad = String(repeating: "뒷문맥 ", count: 90)
+        var entries: [TranscriptEntry] = []
+        entries.reserveCapacity(520)
+
+        entries.append(TranscriptEntry(
+            id: UUID(),
+            createdAt: base,
+            content: .user(text: "Position zero context before match.")
+        ))
+        entries.append(TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(1),
+            content: .user(text: "\(prefixPad)최초 외주 금액이 500만원이며 토큰 \(secret) 을 제외하고 확정했습니다.\(suffixPad)")
+        ))
+        entries.append(TranscriptEntry(
+            id: UUID(),
+            createdAt: base.addingTimeInterval(2),
+            content: .assistant(text: "Position two follow-up reply confirming milestone schedule.", isStreaming: false)
+        ))
+        for index in 3..<520 {
+            entries.append(TranscriptEntry(
+                id: UUID(),
+                createdAt: base.addingTimeInterval(Double(index)),
+                content: index.isMultiple(of: 2)
+                    ? .user(text: "Routine user turn #\(index)")
+                    : .assistant(text: "Routine assistant reply #\(index)", isStreaming: false)
+            ))
+        }
+
+        model.noteConversationStarted(fixture.caller)
+        _ = try await model.conversationArchive.store.syncItems(
+            taskID: fixture.caller.id,
+            items: ConversationArchiveProjection.records(from: entries),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(600)
+        )
+        await model.flushConversationArchive()
+
+        let search = await call(model, "read_task", [
+            "task_id": "self",
+            "query": "없는단어 금액을",
+            "limit": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(search.isError, search.text)
+        XCTAssertTrue(search.text.contains("[pos 1 · seq "), search.text)
+        XCTAssertTrue(search.text.contains("· person (userMessage)"), search.text)
+        XCTAssertTrue(search.text.contains("금액이"), search.text)
+        XCTAssertTrue(search.text.contains("Pass around_position"), search.text)
+        XCTAssertFalse(search.text.contains(secret), "Archive search must redact secrets")
+        XCTAssertTrue(search.text.contains(CredentialText.marker), search.text)
+        let snippetBlock = search.text.components(separatedBy: "\n\n").last ?? ""
+        XCTAssertGreaterThanOrEqual(snippetBlock.count, 550)
+
+        let neighbors = await call(model, "read_task", [
+            "task_id": "self",
+            "around_position": 1,
+            "window": 1
+        ], from: fixture.caller)
+        XCTAssertFalse(neighbors.isError, neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("Showing archived items 0–2 of 520 (centered on position 1)."), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("[pos 0 · seq "), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("[pos 1 · seq "), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("(match)"), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("[pos 2 · seq "), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("Position zero context before match."), neighbors.text)
+        XCTAssertTrue(neighbors.text.contains("Position two follow-up reply confirming milestone schedule."), neighbors.text)
+        XCTAssertFalse(neighbors.text.contains(secret), "Neighbor reads must redact secrets")
+
+        let bothArgs = await call(model, "read_task", [
+            "task_id": "self", "query": "금액", "around_position": 1
+        ], from: fixture.caller)
+        XCTAssertTrue(bothArgs.isError)
+        XCTAssertEqual(bothArgs.failure?.kind, .invalidArguments)
+
+        let queryWithCursor = await call(model, "read_task", [
+            "task_id": "self", "query": "금액", "cursor": "before:abc"
+        ], from: fixture.caller)
+        XCTAssertTrue(queryWithCursor.isError)
+        XCTAssertEqual(queryWithCursor.failure?.kind, .invalidArguments)
+
+        let negativePos = await call(model, "read_task", [
+            "task_id": "self", "around_position": -1
+        ], from: fixture.caller)
+        XCTAssertTrue(negativePos.isError)
+        XCTAssertEqual(negativePos.failure?.kind, .invalidArguments)
+
+        let maxPos = await call(model, "read_task", [
+            "task_id": "self", "around_position": Int.max, "window": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(maxPos.isError, maxPos.text)
+        XCTAssertTrue(maxPos.text.contains("No archived items around position \(Int.max)"), maxPos.text)
+
+        let hugeDoublePos = await model.callSessionTool(
+            named: "read_task",
+            arguments: .object([
+                "task_id": .string("self"),
+                "around_position": .number(1e30),
+                "window": .integer(5)
+            ]),
+            callerID: fixture.caller.id
+        )
+        XCTAssertFalse(hugeDoublePos.isError, hugeDoublePos.text)
+        XCTAssertTrue(hugeDoublePos.text.contains("No archived items around position"), hugeDoublePos.text)
+
+        let outOfBoundsPos = await call(model, "read_task", [
+            "task_id": "self", "around_position": 530, "window": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(outOfBoundsPos.isError, outOfBoundsPos.text)
+        XCTAssertTrue(outOfBoundsPos.text.contains("No archived items around position 530"), outOfBoundsPos.text)
+
+        let tailEdgePos = await call(model, "read_task", [
+            "task_id": "self", "around_position": 519, "window": 2
+        ], from: fixture.caller)
+        XCTAssertFalse(tailEdgePos.isError, tailEdgePos.text)
+        XCTAssertTrue(tailEdgePos.text.contains("Showing archived items 517–519 of 520"), tailEdgePos.text)
+
+        let inMemoryMaxPos = await call(model, "read_task", [
+            "task_id": fixture.sibling.id.uuidString, "around_position": Int.max, "window": 5
+        ], from: fixture.caller)
+        XCTAssertFalse(inMemoryMaxPos.isError, inMemoryMaxPos.text)
+        XCTAssertTrue(inMemoryMaxPos.text.contains("No archived items around position \(Int.max)"), inMemoryMaxPos.text)
+
+        let emptyQuery = await call(model, "read_task", [
+            "task_id": "self", "query": "   "
+        ], from: fixture.caller)
+        XCTAssertTrue(emptyQuery.isError)
+        XCTAssertEqual(emptyQuery.failure?.kind, .invalidArguments)
+
+        let otherDeclinedTask = Task {
+            await self.call(model, "read_task", [
+                "task_id": fixture.other.id.uuidString,
+                "query": "billing"
+            ], from: fixture.caller)
+        }
+        let card = try await waitForApproval(in: fixture.caller.id, model: model)
+        XCTAssertEqual(card.request.title, L10n.string("Read another project's task"))
+        await model.respond(to: card.id, decision: .deny, in: fixture.caller)
+        let declined = await otherDeclinedTask.value
+        XCTAssertTrue(declined.isError)
+        XCTAssertEqual(declined.failure?.kind, .refused)
+
+        let narrowedCaller = SessionToolCaller(
+            id: fixture.caller.id,
+            hostTaskID: fixture.caller.id,
+            harness: fixture.caller.harness,
+            workspaceURL: fixture.caller.workspaceURL,
+            roots: [fixture.caller.workspaceURL],
+            projectID: model.project(for: fixture.caller)?.id,
+            title: fixture.caller.title,
+            agentDepth: 0,
+            permission: .elevated,
+            deadline: .now + .seconds(30),
+            externalClient: nil,
+            allowedReadTaskIDs: []
+        )
+        let deniedByScope = await model.readTask(
+            .object(["task_id": .string(fixture.sibling.id.uuidString), "query": .string("retry")]),
+            caller: narrowedCaller
+        )
+        XCTAssertTrue(deniedByScope.isError)
+        XCTAssertEqual(deniedByScope.failure?.kind, .notFound)
+
+        let externalRejectedSchema = ExternalAgentToolCatalog.unexpectedArguments(
+            tool: SessionToolCatalog.readTask,
+            arguments: .object(["task_id": .string(fixture.sibling.id.uuidString), "query": .string("retry")])
+        )
+        XCTAssertNotNil(externalRejectedSchema)
+        XCTAssertEqual(externalRejectedSchema?.failure?.kind, .invalidArguments)
+
+        let externalRefusedDirect = await model.callExternalAgentTool(
+            named: SessionToolCatalog.readTask,
+            arguments: .object(["task_id": .string(fixture.sibling.id.uuidString), "query": .string("retry")]),
+            client: "Claude Desktop",
+            callerID: UUID()
+        )
+        XCTAssertTrue(externalRefusedDirect.isError)
+        XCTAssertEqual(externalRefusedDirect.failure?.kind, .refused)
+
+        await model.shutdown()
+    }
+
+    func testReadTaskArchiveRestartSyncAndSQLiteFailureSurfacing() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-read-archive-r2-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appending(path: "conversation-archive.sqlite3")
+
+        let workspace = dir.appending(path: "repo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+
+        let enrolledTask = SessionRecord(
+            id: UUID(),
+            harness: .claudeCode,
+            workspaceURL: workspace,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
+            title: "Restarted Task"
+        )
+        let unenrolledTask = SessionRecord(
+            id: UUID(),
+            harness: .claudeCode,
+            workspaceURL: workspace,
+            runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
+            title: "Unenrolled Task"
+        )
+
+        let base = Date(timeIntervalSince1970: 1_752_100_000)
+        let oldEntry = TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "Saved before_restart_token"))
+        let freshEntry = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(10), content: .user(text: "Fresh after_restart_fresh_token"))
+        let unenrolledEntry = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(20), content: .user(text: "Only in_memory_unenrolled_token"))
+
+        let priorStore = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        try await priorStore.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: enrolledTask.id,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+        _ = try await priorStore.syncItems(
+            taskID: enrolledTask.id,
+            items: [ConversationArchiveProjection.record(from: oldEntry)],
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base
+        )
+        await priorStore.close()
+
+        let restartedStore = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        let restartedModel = AppModel(
+            store: SessionStore(sessions: [enrolledTask, unenrolledTask]),
+            runtimeSelections: RuntimeSelectionStore(),
+            initialTranscripts: [
+                enrolledTask.id: [oldEntry, freshEntry],
+                unenrolledTask.id: [unenrolledEntry]
+            ],
+            conversationArchiveStore: restartedStore,
+            restoresIndexOnLaunch: false
+        )
+
+        XCTAssertFalse(restartedModel.conversationArchive.isKnownEnrolled(enrolledTask.id))
+        let freshSearch = await call(restartedModel, "read_task", [
+            "task_id": "self",
+            "query": "after_restart_fresh_token"
+        ], from: enrolledTask)
+        XCTAssertFalse(freshSearch.isError, freshSearch.text)
+        XCTAssertTrue(freshSearch.text.contains("after_restart_fresh_token"), freshSearch.text)
+        XCTAssertTrue(freshSearch.text.contains("of 2 archived items"), freshSearch.text)
+
+        let unenrolledSearch = await call(restartedModel, "read_task", [
+            "task_id": unenrolledTask.id.uuidString,
+            "query": "in_memory_unenrolled_token"
+        ], from: enrolledTask)
+        XCTAssertFalse(unenrolledSearch.isError, unenrolledSearch.text)
+        XCTAssertTrue(unenrolledSearch.text.contains("in_memory_unenrolled_token"), unenrolledSearch.text)
+        let unenrolledMeta = try await restartedModel.conversationArchive.taskMetadata(for: unenrolledTask.id)
+        XCTAssertNil(unenrolledMeta, "Reading an unenrolled task must not enroll it in SQLite")
+        await restartedModel.shutdown()
+
+        final class FailingReadArchiveStore: ConversationArchiveStore, @unchecked Sendable {
+            let taskID: UUID
+            init(taskID: UUID) { self.taskID = taskID }
+            func enrollTask(_ identity: ConversationArchiveTaskIdentity) async throws {}
+            func isTaskEnrolled(_ taskID: UUID) async throws -> Bool { taskID == self.taskID }
+            func syncItems(taskID: UUID, items: [ConversationArchiveRecordInput], anchorKey: String?, droppedFromHead: Int,
+                           isFullSnapshot: Bool, timestamp: Date) async throws -> ConversationArchiveSyncResult {
+                ConversationArchiveSyncResult(insertedCount: 0, updatedInFlightCount: 0, revisionCount: 0, skippedUnchangedCount: 0)
+            }
+            func recordRevision(taskID: UUID, revision: ConversationArchiveRevision, timestamp: Date, rewoundToKey: String?) async throws {}
+            func deleteTask(_ taskID: UUID) async throws {}
+            func loadItems(for taskID: UUID, limit: Int?, afterSequence: Int64?) async throws -> [ConversationArchiveItem] {
+                throw ConversationArchiveStoreError.statementFailed("database disk image is malformed")
+            }
+            func loadItems(for taskID: UUID, range: Range<Int>) async throws -> [ConversationArchiveItem] {
+                throw ConversationArchiveStoreError.statementFailed("database disk image is malformed")
+            }
+            func loadLog(for taskID: UUID) async throws -> [ConversationArchiveItem] { [] }
+            func taskMetadata(for taskID: UUID) async throws -> ConversationArchiveTaskMetadata? {
+                ConversationArchiveTaskMetadata(
+                    taskID: taskID,
+                    harness: HarnessKind.claudeCode.rawValue,
+                    providerSessionID: nil,
+                    enrolledReason: .started,
+                    createdAt: Date(),
+                    updatedAt: Date(),
+                    itemCount: 3
+                )
+            }
+            func search(_ query: ConversationArchiveSearchQuery) async throws -> [ConversationArchiveSearchHit] {
+                throw ConversationArchiveStoreError.statementFailed("database disk image is malformed")
+            }
+            func flush() {}
+            func flushed() async {}
+        }
+
+        let failingModel = AppModel(
+            store: SessionStore(sessions: [enrolledTask]),
+            runtimeSelections: RuntimeSelectionStore(),
+            initialTranscripts: [enrolledTask.id: [oldEntry]],
+            conversationArchiveStore: FailingReadArchiveStore(taskID: enrolledTask.id),
+            restoresIndexOnLaunch: false
+        )
+        let failedSearch = await call(failingModel, "read_task", [
+            "task_id": "self",
+            "query": "before_restart_token"
+        ], from: enrolledTask)
+        XCTAssertTrue(failedSearch.isError, failedSearch.text)
+        XCTAssertEqual(failedSearch.failure?.kind, .unreachable)
+        XCTAssertTrue(failedSearch.text.contains("database disk image is malformed"), failedSearch.text)
+
+        let failedNeighbors = await call(failingModel, "read_task", [
+            "task_id": "self",
+            "around_position": 0
+        ], from: enrolledTask)
+        XCTAssertTrue(failedNeighbors.isError, failedNeighbors.text)
+        XCTAssertEqual(failedNeighbors.failure?.kind, .unreachable)
+        XCTAssertTrue(failedNeighbors.text.contains("database disk image is malformed"), failedNeighbors.text)
+        await failingModel.shutdown()
     }
 
     func testReadTaskReadsASubagentsConversation() async throws {

@@ -69,6 +69,7 @@ final class CatalogSettingRows {
                 let index = setting.choices.firstIndex { $0.value == value }
                 if !SettingsGroup.choose(index, in: choice.holder.content as? UIElement) {
                     choice.holder.content = control(for: setting, selected: value)
+                    hints[setting.id] = nil
                 }
             }
             showHint(of: setting)
@@ -92,6 +93,7 @@ final class CatalogSettingRows {
         for case let control? in [toggles[setting.id], choices[setting.id]?.holder] as [Control?] {
             try? ToolTipService.setToolTip(control, hint.isEmpty ? nil : hint)
         }
+        SettingsGroup.explain(hint, named: setting.title, in: choices[setting.id]?.holder.content as? UIElement)
         for case let element? in [toggles[setting.id], details[setting.id]] as [FrameworkElement?] {
             try? AutomationProperties.setHelpText(element, hint)
         }
@@ -99,8 +101,9 @@ final class CatalogSettingRows {
 
     private func describe(_ setting: YardletSetting) {
         let lines = [setting.detail, setting.note, notes[setting.id], refusals[setting.id]].compactMap(\.self).filter { !$0.isEmpty }
-        details[setting.id]?.text = lines.joined(separator: "\n")
-        details[setting.id]?.visibility = lines.isEmpty ? .collapsed : .visible
+        guard let detail = details[setting.id] else { return }
+        WholeWords.show(lines.joined(separator: "\n"), in: detail)
+        detail.visibility = lines.isEmpty ? .collapsed : .visible
     }
 
     private func row(for setting: YardletSetting, below: [YardletSetting]) -> UIElement {

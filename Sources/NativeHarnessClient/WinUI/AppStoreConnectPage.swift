@@ -13,7 +13,7 @@ final class AppStoreConnectPage: ConnectorServicePage {
     private let keys = StackPanel()
     private let question = StackPanel()
     private let choose = SettingsGroup.button("") {}
-    private let fileName = ConnectorSetupParts.code("")
+    private let fileName = MiddleLabel(size: 12, weight: 400)
     private let work = ConnectorWork()
     private let connect = ConversationStyle.prominentButton(L10n.string("Connect")) {}
     private var isTeam = true
@@ -24,7 +24,7 @@ final class AppStoreConnectPage: ConnectorServicePage {
     init(center: ConnectorCenter, windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
         self.windowHandle = windowHandle
-        fileName.verticalAlignment = .center
+        fileName.useCodeFont()
         let kind = SettingsGroup.choice(named: L10n.string("Key type"), options: [
             ("team", L10n.string("Team key")), ("individual", L10n.string("Individual key"))
         ], selected: "team") { [weak self] in self?.setTeam($0 == "team") }
@@ -33,7 +33,8 @@ final class AppStoreConnectPage: ConnectorServicePage {
             title: L10n.string("Set up App Store Connect"),
             contents: [
                 .ascKeyFile: ConnectorSetupParts.column([
-                    kind, ConversationStyle.row([choose, fileName], shortening: 1, spacing: 8), keyID.view, issuerID.view, individualNote
+                    kind, ConversationStyle.row([choose, fileName.view], shortening: 1, spacing: 8),
+                    keyID.view, issuerID.view, individualNote
                 ]),
                 .ascConnect: ConnectorSetupParts.ending(work.problem, [work.ring, connect])
             ],
@@ -55,13 +56,14 @@ final class AppStoreConnectPage: ConnectorServicePage {
         .appStoreConnect(opened: ConnectorSetupSteps.opened, keyChosen: keyFile != nil && keyID.isValid)
     }
 
+    func leave() { work.leave() }
+
     func refresh() {
         listKeys()
         steps?.title = lines.isEmpty ? L10n.string("Set up App Store Connect") : L10n.string("Add another key")
         steps?.refresh()
         choose.content = keyFile == nil ? L10n.string("Choose .p8 File…") : L10n.string("Choose Another…")
-        fileName.text = keyFile?.lastPathComponent ?? ""
-        ConnectorSetupParts.shorten(fileName)
+        fileName.show(keyFile?.lastPathComponent ?? "")
         ConnectorSetupParts.show(issuerID.view, when: isTeam)
         ConnectorSetupParts.show(individualNote, when: !isTeam)
         ConnectorSetupParts.show(connect, when: !work.isBusy)
@@ -102,12 +104,12 @@ final class AppStoreConnectPage: ConnectorServicePage {
         guard let file = keyFile else { return }
         let id = keyID.text
         let issuer = isTeam ? issuerID.text : nil
-        work.run { [weak self] in
+        work.run(for: "App Store Connect") { [weak self] in
             guard let self else { return }
             try await self.center.connectAppStoreConnect(keyFile: file, keyID: id, issuerID: issuer)
-            self.keyFile = nil
-            self.keyID.text = ""
-            self.issuerID.text = ""
+            if self.keyFile == file { self.keyFile = nil }
+            self.keyID.clear(id)
+            if let issuer { self.issuerID.clear(issuer) }
             self.askAboutFile(file)
         }
     }

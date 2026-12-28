@@ -137,15 +137,14 @@ final class MailMessageBlock {
             sharing(ComposerParts.label(MailText.name(message.from, me: me), size: 13.5, color: WindowsTheme.text, weight: 600),
                     address, spacing: 6),
             ComposerParts.label(message.isDraft ? L10n.string("Draft") : "", size: 12, color: ComposerParts.orange, weight: 600),
-            ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400)
+            ConversationStyle.steady(ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400))
         ]
         for (column, part) in parts.enumerated() {
             try? Grid.setColumn(part, Int32(column))
             top.children.append(part)
         }
         let recipients = ComposerParts.label(MailText.recipients(of: message, me: me), size: 12, weight: 400)
-        recipients.textWrapping = .wrap
-        recipients.maxLines = 2
+        WholeWords.wrap(recipients, lines: 2)
         let words = ConnectorSetupParts.column(spacing: 2, [top, recipients])
         return beside(message.from, words)
     }
@@ -157,7 +156,7 @@ final class MailMessageBlock {
         let parts: [FrameworkElement] = [
             sharing(ComposerParts.label(MailText.name(message.from, me: me), size: 13, color: WindowsTheme.text, weight: 600),
                     ComposerParts.label(message.snippet, size: 13, weight: 400), spacing: 10),
-            ComposerParts.label(MailText.listTime(message.date), size: 12, weight: 400)
+            ConversationStyle.steady(ComposerParts.label(MailText.listTime(message.date), size: 12, weight: 400))
         ]
         for (column, part) in parts.enumerated() {
             try? Grid.setColumn(part, Int32(column))
@@ -231,7 +230,7 @@ final class MailMessageBlock {
 
     private func body(of message: MailMessage) -> FrameworkElement {
         guard let html = message.html, !html.isEmpty else {
-            let words = ConversationStyle.text(message.text, size: 13.5)
+            let words = ConversationStyle.prose(message.text, size: 13.5)
             words.lineHeight = ConversationStyle.lineHeight(13.5) + 4
             return words
         }
@@ -245,8 +244,7 @@ final class MailMessageBlock {
             SidebarStyle.columns(strip, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
             let words = ComposerParts.label(
                 L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."), size: 12, weight: 400)
-            words.textWrapping = .wrap
-            words.maxLines = 0
+            WholeWords.wrap(words)
             let show = ConnectorSetupParts.link(L10n.string("Show images")) { [weak self] in
                 self?.page?.showImages()
                 self?.pictureStrip?.visibility = .collapsed

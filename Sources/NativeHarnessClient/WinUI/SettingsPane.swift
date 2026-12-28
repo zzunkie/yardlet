@@ -318,6 +318,8 @@ final class GeneralSettings {
     private let restartButton = ConversationStyle.compactButton()
     private var updateLine = TextBlock()
     private var isChecking = false
+    private var checkPlace = NewPlace()
+    private var checkTitle: String?
     private lazy var language = StoredChoice(
         named: L10n.string("Language"), options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
         stored: { GeneralSettings.storedLanguage.rawValue }) { [weak self] value in
@@ -366,8 +368,9 @@ final class GeneralSettings {
             launchToggle.isOn = launch.isOn == true
             launchToggle.toggled.addHandler { [weak self] _, _ in
                 guard let self, let launch = self.launch, self.launchToggle.isOn != (launch.isOn == true) else { return }
-                refusal.text = launch.set(self.launchToggle.isOn) ?? ""
-                refusal.visibility = refusal.text.isEmpty ? .collapsed : .visible
+                let reason = launch.set(self.launchToggle.isOn) ?? ""
+                WholeWords.show(reason, in: refusal)
+                refusal.visibility = reason.isEmpty ? .collapsed : .visible
                 self.launchToggle.isOn = launch.isOn == true
             }
             add(YardletSetting.launchAtLogin.id, content)
@@ -457,11 +460,14 @@ final class GeneralSettings {
         case let .ready(build): MenuBarMenu.UpdateLine.ready(build: build).title
         case nil: L10n.string("Check for Updates")
         }
+        if let checkTitle, checkTitle != title { checkPlace.appear() }
+        checkTitle = title
         checkButton.content = title
         try? AutomationProperties.setName(checkButton, title)
     }
 
     private func press() {
+        guard checkPlace.takesPress else { return }
         switch updater?.line {
         case .waiting: updater?.stopWaiting()
         case .ready: onOfferUpdate()
@@ -710,6 +716,18 @@ final class SettingsGroup {
         try? Grid.setColumnSpan(control, isBelow ? 2 : 1)
     }
 
+    static func prose(_ value: String = "") -> TextBlock {
+        let block = text(value)
+        block.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: block, changes: value.isEmpty)
+        return block
+    }
+
+    static func offerSelection(on block: TextBlock) {
+        block.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: block, changes: true)
+    }
+
     static func text(_ value: String, isTitle: Bool = false, selectable: Bool = false) -> TextBlock {
         let block = TextBlock()
         if selectable { block.text = value } else { WholeWords.show(value, in: block) }
@@ -777,6 +795,14 @@ final class SettingsGroup {
         }
         control.flyout = menu
         return control
+    }
+
+    static func explain(_ hint: String, named name: String, in choice: UIElement?) {
+        if let track = choice as? Border {
+            ChoiceSegments.explain(hint, named: name, in: track)
+        } else if let control = choice as? Button {
+            try? AutomationProperties.setHelpText(control, hint)
+        }
     }
 
     static func choose(_ index: Int?, in choice: UIElement?) -> Bool {

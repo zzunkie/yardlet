@@ -24,8 +24,7 @@ final class NewTaskGuidance {
     }
 
     init() {
-        words.textWrapping = .wrap
-        words.maxLines = 0
+        WholeWords.wrap(words)
         view.children.append(words)
         for button in [plain, prominent] {
             button.verticalAlignment = .center
@@ -40,7 +39,7 @@ final class NewTaskGuidance {
     func show(_ need: Need?) {
         view.visibility = need == nil ? .collapsed : .visible
         guard let need else { return }
-        words.text = need.words
+        WholeWords.show(need.words, in: words)
         prominent.visibility = need == .connection ? .visible : .collapsed
         plain.visibility = need == .connection ? .collapsed : .visible
     }
@@ -76,6 +75,7 @@ enum NewTaskParts {
         row.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 8, color: WindowsTheme.text))
         button.content = row
         try? AutomationProperties.setName(button, L10n.string("Harness"))
+        ComposerParts.showValue(name ?? L10n.string("No available harnesses"), of: button)
         try? ToolTipService.setToolTip(button, name ?? L10n.string("No available harnesses"))
         let menu = MenuFlyout()
         menu.placement = .top

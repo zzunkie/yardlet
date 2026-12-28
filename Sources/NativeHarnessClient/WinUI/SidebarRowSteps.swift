@@ -35,7 +35,8 @@ enum SidebarRowSteps {
     }
 
     @MainActor
-    static func follow(_ panel: UIElement, lists: @escaping @MainActor () -> [SidebarList]) {
+    static func follow(_ panel: UIElement, takesEnter: @escaping @MainActor () -> Bool = { true },
+                       lists: @escaping @MainActor () -> [SidebarList]) {
         panel.previewKeyDown.addHandler { _, args in
             guard let args, args.key == .up || args.key == .down || args.key == .enter,
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown,
@@ -45,7 +46,7 @@ enum SidebarRowSteps {
                 guard let place = list.index(of: row) else { continue }
                 guard args.key != .enter else {
                     args.handled = true
-                    if !args.keyStatus.wasKeyDown { list.onPick(list.keys[place]) }
+                    if !args.keyStatus.wasKeyDown, takesEnter() { list.onPick(list.keys[place]) }
                     return
                 }
                 guard let target = target(from: Place(list: index, row: place), by: args.key == .down ? 1 : -1,
@@ -72,6 +73,8 @@ struct SidebarHeldRow {
         state = rows[index].view.focusState
     }
 
+    func isGone(from lists: [SidebarList]) -> Bool { !lists.contains { $0.keys.contains(key) } }
+
     func restore(in lists: [SidebarList]) -> ListViewItem? {
         let rows = lists.flatMap(\.listed)
         guard let last = rows.last else { return nil }
@@ -79,6 +82,35 @@ struct SidebarHeldRow {
         guard row.focusState == .unfocused else { return nil }
         try? row.updateLayout()
         return (try? row.focus(state)) == true ? row : nil
+    }
+}
+
+@MainActor
+struct SidebarStop {
+    let key: String
+    let button: Button
+    var next: @MainActor () -> Control? = { nil }
+}
+
+@MainActor
+struct SidebarHeldStop {
+    private let key: String
+    private let state: FocusState
+
+    init?(in stops: [SidebarStop]) {
+        guard let stop = stops.first(where: { $0.button.focusState != .unfocused }) else { return nil }
+        key = stop.key
+        state = stop.button.focusState
+    }
+
+    func restore(in stops: [SidebarStop]) -> Bool {
+        guard let stop = stops.first(where: { $0.key == key }) else { return false }
+        let stays = stop.button.visibility == .visible
+        let control: Control? = stays ? stop.button : stop.next()
+        guard let control, control.focusState == .unfocused else { return false }
+        try? control.updateLayout()
+        control.focusInPlace(state)
+        return !stays
     }
 }
 

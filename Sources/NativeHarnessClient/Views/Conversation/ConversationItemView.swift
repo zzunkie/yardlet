@@ -54,15 +54,9 @@ struct ConversationItemView: View {
     private func agentMessage(text: String, isCommentary: Bool, isStreaming: Bool) -> some View {
         ConversationAgentMessage(
             itemID: item.id, harness: context.harness, text: text, isCommentary: isCommentary,
-            isStreaming: isStreaming, providerPhase: providerPhase, isSummary: item.isSummary, phase: item.phase,
+            isStreaming: isStreaming, providerPhase: item.unknownPhase, isSummary: item.isSummary, phase: item.phase,
             copyDetails: item.copyDetails, isHistoryMatch: item.isHistoryMatch, recordedAt: item.recordedAt
         )
-    }
-
-    private var providerPhase: String? {
-        guard case let .codex(codexItem, _) = item.source, case let .agentMessage(message) = codexItem.content,
-              case let .unknown(phase) = message.phase else { return nil }
-        return phase
     }
 
     @ViewBuilder

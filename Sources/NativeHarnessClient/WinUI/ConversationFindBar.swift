@@ -24,6 +24,7 @@ final class ConversationFindBar {
     init() {
         previous = Self.button("\u{E70E}", name: L10n.string("Previous result"))
         next = Self.button("\u{E70D}", name: L10n.string("Next result"))
+        ConversationStyle.steadyDigits(status)
         let close = Self.button(ComposerParts.Glyph.remove, name: L10n.string("Close find"), keys: "Esc")
         previous.click.addHandler { [weak self] _, _ in self?.find?.previous() }
         next.click.addHandler { [weak self] _, _ in self?.find?.next() }

@@ -58,6 +58,16 @@ final class WindowsConnectorSetupTests: XCTestCase {
         return record
     }
 
+    func testARefusalAfterItsPageWasLeftIsStillTold() {
+        let late = ConnectorLateWords()
+        late.tell("dana@example.org", "refused")
+        late.tell("Zoom", "refused")
+        late.tell("dana@example.org", "refused")
+        XCTAssertEqual(late.words, "Zoom: refused\ndana@example.org: refused")
+        late.clear()
+        XCTAssertNil(late.words)
+    }
+
     func testAnAnalyticsPropertyIsNamedByPlainDigits() async throws {
         let session = OAuthAPISession(id: UUID(), credentials: InMemoryConnectorCredentialStore(), http: Unreachable(),
                                       now: { Date() })
@@ -129,6 +139,19 @@ final class WindowsConnectorSetupTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? ConnectorSetupProblem, .unreadableKeyFile)
         }
+    }
+
+    func testARefusedZoomProductEndsTheRestAndSaysWhy() async throws {
+        let center = center()
+        let products = Array(ConnectorSetupAssistant.zoomPresets.prefix(3))
+        XCTAssertEqual(products.count, 3)
+        do {
+            try await center.connectZoom(products, clientID: "client", secret: "secret")
+            XCTFail("Nothing answers, so nothing connects")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.isEmpty)
+        }
+        XCTAssertEqual(center.zoomConnectors.compactMap(\.presetID), [products[0].id], "The next products aren't tried")
     }
 
     func testTheFormForAHostSendsOnlyWhatItsSignInUses() throws {

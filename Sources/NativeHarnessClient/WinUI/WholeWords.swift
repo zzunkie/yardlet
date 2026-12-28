@@ -8,8 +8,9 @@ enum WholeWords {
         private let places: [Int]
 
         init(in shown: some Sequence<UInt16>) {
+            let units = Array(shown)
             var places: [Int] = []
-            for (index, unit) in shown.enumerated() where unit == WholeWords.joiner { places.append(index - places.count) }
+            for index in units.indices where WholeWords.isJoint(index, in: units) { places.append(index - places.count) }
             self.places = places
         }
 
@@ -43,23 +44,46 @@ enum WholeWords {
     }
 
     private static let joiner: UInt16 = 0x2060
+    private static let syllableJoiner: UInt16 = 0x200D
 
     static func joined(_ text: String, after before: UInt16? = nil) -> String {
         guard text.utf16.contains(where: isHangul) || before.map(isHangul) == true else { return text }
         var units: [UInt16] = [], last = before
         units.reserveCapacity(text.utf16.count * 2)
         for unit in text.utf16 {
-            if let last, holds(last, unit) { units.append(joiner) }
+            if let last, holds(last, unit) { units.append(isHangul(last) && isHangul(unit) ? syllableJoiner : joiner) }
             units.append(unit)
             last = unit
         }
         return String(decoding: units, as: UTF16.self)
     }
 
-    static func isJoined(_ text: String) -> Bool { text.utf16.contains(joiner) }
+    static func joined(runs: [String]) -> [String] {
+        var last: UInt16?
+        return runs.map { text in
+            defer { last = text.utf16.last ?? last }
+            return joined(text, after: last)
+        }
+    }
+
+    static func isJoined(_ text: String) -> Bool {
+        guard text.utf16.contains(where: isMark) else { return false }
+        let units = Array(text.utf16)
+        return units.indices.contains { isJoint($0, in: units) }
+    }
 
     static func plain(_ text: String) -> String {
-        isJoined(text) ? String(decoding: text.utf16.filter { $0 != joiner }, as: UTF16.self) : text
+        guard text.utf16.contains(where: isMark) else { return text }
+        let units = Array(text.utf16)
+        return String(decoding: units.indices.filter { !isJoint($0, in: units) }.map { units[$0] }, as: UTF16.self)
+    }
+
+    private static func isMark(_ unit: UInt16) -> Bool { unit == joiner || unit == syllableJoiner }
+
+    private static func isJoint(_ index: Int, in units: [UInt16]) -> Bool {
+        guard units[index] == syllableJoiner else { return units[index] == joiner }
+        let before = index > 0 ? units[index - 1] : nil, after = index + 1 < units.count ? units[index + 1] : nil
+        return (before != nil || after != nil) && before.map(isHangul) != false && after.map(isHangul) != false
     }
 
     static func word(at index: Int, in text: String) -> NSRange? {
@@ -104,14 +128,32 @@ extension WholeWords {
     }
 
     @MainActor
+    static func wrap(_ block: TextBlock, lines: Int32 = 0) {
+        block.textWrapping = .wrap
+        block.maxLines = lines
+        show(plain(block.text), in: block)
+    }
+
+    @MainActor
+    static func fill(_ block: TextBlock, with runs: [Run]) {
+        let joins = isOn, texts = runs.map { $0.text }
+        let shown = joins ? joined(runs: texts) : texts
+        for (run, words) in zip(runs, shown) {
+            if joins { run.text = words }
+            block.inlines.append(run)
+        }
+        name(block, as: texts.joined(), isJoined: shown != texts)
+    }
+
+    @MainActor
     static func name(_ block: TextBlock, as text: String, isJoined: Bool) {
         guard isJoined || (try? AutomationProperties.getName(block))?.isEmpty == false else { return }
         try? AutomationProperties.setName(block, isJoined ? text : "")
     }
 
     @MainActor
-    static func offerCopy(on block: TextBlock) {
-        guard block.isTextSelectionEnabled, isJoined(block.text) else { return }
+    static func offerCopy(on block: TextBlock, changes: Bool = false) {
+        guard block.isTextSelectionEnabled, changes || isJoined(block.text) else { return }
         if block.contextFlyout == nil { TextMenu.offer(on: block) }
         block.previewKeyDown.addHandler { sender, args in
             guard let args, !args.handled, let block = sender as? TextBlock, copies(args.key, from: block) else { return }

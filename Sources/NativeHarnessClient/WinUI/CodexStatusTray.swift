@@ -20,6 +20,8 @@ final class CodexStatusTray {
     private var sessionID: SessionRecord.ID?
     private var shown: CodexStatusProjection?
     private var expandedRows: Set<Int> = []
+    private var offsets: [Int: Double] = [:]
+    private static let expandedHeight = 160.0
     private var generation = 0
 
     init(model: AppModel, log: QAEventLog) {
@@ -57,6 +59,7 @@ final class CodexStatusTray {
         sessionID = id
         shown = nil
         expandedRows = []
+        offsets = [:]
         follow()
     }
 
@@ -169,17 +172,35 @@ final class CodexStatusTray {
         }
         let hidden = ids.count - Self.visibleIdentifiers
         guard hidden > 0 else { return list }
+        let column = StackPanel()
+        column.spacing = 4
+        column.children.append(isExpanded ? scrolled(list, row: row) : list)
         let name = isExpanded ? L10n.string("Collapse thread list")
             : hidden == 1 ? L10n.string("Show 1 more thread") : L10n.format("Show %lld more threads", Int64(hidden))
         let more = ConversationStyle.plainButton(SettingsGroup.text(name), name: name) { [weak self] in
             guard let self else { return }
+            self.offsets[row] = nil
             if isExpanded { self.expandedRows.remove(row) } else { self.expandedRows.insert(row) }
             self.draw()
         }
         KeptKeyboard.name(more, "threads \(row)")
         more.horizontalAlignment = .left
-        list.children.append(more)
-        return list
+        column.children.append(more)
+        return column
+    }
+
+    private func scrolled(_ list: StackPanel, row: Int) -> ScrollViewer {
+        let scroller = ScrollViewer()
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.maxHeight = Self.expandedHeight
+        list.padding = Thickness(left: 0, top: 0, right: 14, bottom: 0)
+        scroller.content = list
+        let offset = offsets[row] ?? 0
+        scroller.loaded.addHandler { sender, _ in _ = try? (sender as? ScrollViewer)?.changeView(nil, offset, nil, true) }
+        scroller.viewChanged.addHandler { [weak self] sender, _ in
+            if let shown = sender as? ScrollViewer, shown.isLoaded { self?.offsets[row] = shown.verticalOffset }
+        }
+        return scroller
     }
 
     private func place(_ element: FrameworkElement, row: Int, column: Int = 0, span: Int = 1) {
@@ -198,12 +219,8 @@ final class CodexStatusTray {
         block.textTrimming = .characterEllipsis
         block.verticalAlignment = .center
         guard let metadata else { return block }
-        for (words, color) in [(value, WindowsTheme.text), (" " + metadata, WindowsTheme.secondaryText)] {
-            let run = Run()
-            run.text = words
-            run.foreground = color.brush
-            block.inlines.append(run)
-        }
+        WholeWords.fill(block, with: [AccountEntryView.run(value, WindowsTheme.text),
+                                      AccountEntryView.run(" " + metadata, WindowsTheme.secondaryText)])
         return block
     }
 }

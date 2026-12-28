@@ -104,11 +104,25 @@ struct MovedFocus {
 @MainActor
 extension UIElement {
     func focusInPlace(_ state: FocusState) {
+        holdStill { _ = try? focus(state) }
+    }
+
+    func holdStill(during step: () -> Void) {
         let still = bringIntoViewRequested.addHandler { _, args in args?.handled = true }
-        _ = try? focus(state)
+        step()
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(200))
             withExtendedLifetime(self) { still.dispose() }
+        }
+    }
+
+    func leaveOutQuickPress() {
+        let left = previewKeyDown.addHandler { _, args in
+            if let args, args.key == .enter || args.key == .space { args.handled = true }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: PressOnce.pause)
+            withExtendedLifetime(self) { left.dispose() }
         }
     }
 }

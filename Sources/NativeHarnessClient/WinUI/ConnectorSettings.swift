@@ -23,6 +23,7 @@ final class ConnectorSettings {
     private var tiles: ConnectorSetupTiles?
     private let hostNote = SettingsGroup.text("")
     private let warning = Border()
+    private let late = ConnectorSetupParts.problem()
     private let empty = Border()
     private let list = StackPanel()
     private let claudeSwitch = SettingsGroup.toggle(named: YardletSetting.claudeAIConnectors.title)
@@ -35,6 +36,7 @@ final class ConnectorSettings {
     private lazy var rows = KeyedRows<Line>(spacing: 0) { [unowned self] in self.line($0.row) }
     private var separators: [UUID: Border] = [:]
     private var switches: [UUID: ToggleSwitch] = [:]
+    private var cancelPlace = NewPlace()
     private var opened: [UUID: Opened] = [:]
     private var controls: [UUID: [WinUI.Control]] = [:]
     private var order: [UUID] = []
@@ -122,17 +124,19 @@ final class ConnectorSettings {
     private func follow() {
         generation += 1
         let current = generation
-        let (state, offered, services) = withObservationTracking {
+        let (state, offered, services, lateWords) = withObservationTracking {
             (Drawn(rows: ordered().map(row), cannotRead: center.cannotReadSavedSettings,
                    entries: entries, host: host.map(Self.state)),
              imports == nil ? [] : ConnectorImportList.offered(in: center),
-             tiles == nil ? [] : ConnectorSetupTile.all(in: center))
+             tiles == nil ? [] : ConnectorSetupTile.all(in: center),
+             host == nil ? ConnectorLateWords.shared.words : nil)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
+        ConnectorSetupParts.show(lateWords, in: late)
         imports?.show(offered)
         tiles?.show(services)
         guard state != drawn else { return }
@@ -246,7 +250,7 @@ final class ConnectorSettings {
                                                              control: claudeSwitch).row)
         claude.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         if let externalAgents { places[WindowsSettingsSearch.externalAgents] = externalAgents.view }
-        let parts: [UIElement?] = [intro, host == nil ? nil : hostNote, warning, header, empty, list, imports?.view, tiles?.view,
+        let parts: [UIElement?] = [intro, host == nil ? nil : hostNote, warning, header, late, empty, list, imports?.view, tiles?.view,
                                    claude.view, externalAgents?.view]
         for part in parts.compactMap({ $0 }) { view.children.append(part) }
     }
@@ -263,7 +267,7 @@ final class ConnectorSettings {
     }
 
     private func draw(_ state: Drawn) {
-        if let host = state.host { hostNote.text = host.note }
+        if let host = state.host { WholeWords.show(host.note, in: hostNote) }
         ConnectorSetupParts.show(warning, when: state.cannotRead)
         ConnectorSetupParts.show(empty, when: state.rows.isEmpty)
         ConnectorSetupParts.show(list, when: !state.rows.isEmpty)
@@ -355,9 +359,9 @@ final class ConnectorSettings {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(SettingsGroup.text(row.name, isTitle: true))
-        if let detail = row.detail { words.children.append(ConnectorSetupParts.short(detail)) }
+        if let detail = row.detail { words.children.append(MiddleLabel(detail, size: 12, weight: 400).view) }
         if case let .error(reason) = row.state {
-            let line = SettingsGroup.text(reason, selectable: true)
+            let line = SettingsGroup.prose(reason)
             line.foreground = SidebarStyle.red.brush
             words.children.append(line)
         } else if let note = row.note {
@@ -387,11 +391,17 @@ final class ConnectorSettings {
             controls.append(toggle)
         }
         if host == nil, isWorking {
-            let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) }
+            let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
+                guard let self, self.cancelPlace.takesPress else { return }
+                self.cancelPlace.appear()
+                self.center.cancelConnect(row.id)
+            }
             pressed.append(cancel)
             controls.append(cancel)
         } else if let action = row.action, entry == nil {
-            let button = SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }
+            let button = SettingsGroup.button(action) { [weak self] in
+                if self?.cancelPlace.takesPress == true { self?.signIn(row.id) }
+            }
             try? AutomationProperties.setName(button, "\(row.displayName), \(action)")
             button.isEnabled = isEditable && !isWorking
             pressed.append(button)
@@ -620,6 +630,7 @@ final class ConnectorSettings {
     private func signIn(_ id: UUID) {
         guard host == nil else { return setUpOnHost(id) }
         guard let record = center.connectors.first(where: { $0.id == id }) else { return }
+        cancelPlace.appear()
         switch ConnectorSettingsProjection.signIn(record, in: center) {
         case .setUp: setUp(id)
         case let .enter(entry): enter(entry, for: id)

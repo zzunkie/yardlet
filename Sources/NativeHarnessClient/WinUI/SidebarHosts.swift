@@ -101,7 +101,7 @@ final class SidebarHostHeader {
     private(set) var drawn: State?
     private var isHovering = false
     private let row = Grid()
-    private let header = Button()
+    let header = Button()
     private let mark = Border()
     private let name = SidebarStyle.label("", semibold: true)
     private let dot = Border()
@@ -112,7 +112,7 @@ final class SidebarHostHeader {
     private let newTask = Button()
     private let options = Button()
     private let menu = MenuFlyout()
-    private let offline = Button()
+    let offline = Button()
 
     init() {
         let words = Grid()
@@ -142,6 +142,7 @@ final class SidebarHostHeader {
         try? Grid.setColumn(lines, 1)
         words.children.append(lines)
         counts.fontSize = 11
+        ConversationStyle.steadyDigits(counts)
         counts.verticalAlignment = .center
         counts.margin = Thickness(left: 4, top: 0, right: 2, bottom: 0)
         try? Grid.setColumn(counts, 2)
@@ -258,6 +259,7 @@ final class SidebarHostHeader {
         if state.unread > 0 { spoken.append(L10n.format("%lld unread", state.unread)) }
         let label = spoken.joined(separator: ", ")
         try? AutomationProperties.setName(header, label)
+        try? AutomationProperties.setItemStatus(header, L10n.string(state.isCollapsed ? "Collapsed" : "Expanded"))
         try? ToolTipService.setToolTip(header, ([label, L10n.string(state.isCollapsed ? "Show this computer's tasks" : "Hide this computer's tasks")])
             .joined(separator: "\n"))
         let newTaskName = L10n.format("New task on %@", state.title)

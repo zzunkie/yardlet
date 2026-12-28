@@ -89,17 +89,22 @@ enum ConversationWorkLines {
     }
 
     private static func labels(_ lines: [ConversationLineWords], phase: ConversationItemPhase, size: Double,
-                               trailing: [UIElement], caret: FontIcon?) -> (view: StackPanel, subjects: [TextBlock]) {
-        var subjects: [TextBlock] = []
+                               trailing: [UIElement], caret: FontIcon?) -> (view: StackPanel, subjects: [MiddleLabel]) {
+        var subjects: [MiddleLabel] = []
         let labels = StackPanel()
         for (index, line) in lines.enumerated() {
             var pieces: [(element: UIElement, shrinks: Bool)] = []
             for (part, isSubject) in [(line.leading, true), (line.verb, false), (line.trailing, true)] where !part.isEmpty {
-                let tone: ConversationStyle.Tone = isSubject || phase == .running ? .secondary : .tertiary
-                let piece = ConversationStyle.text(part, size: size, tone: tone, selectable: false, wraps: false)
-                piece.verticalAlignment = .center
-                if isSubject { subjects.append(piece) }
-                pieces.append((piece, isSubject))
+                let tone: ConversationStyle.Tone = phase == .running ? .secondary : .tertiary
+                if isSubject {
+                    let piece = MiddleLabel(part, size: size, weight: 400, offersWhole: false)
+                    subjects.append(piece)
+                    pieces.append((piece.view, true))
+                } else {
+                    let piece = ConversationStyle.text(part, size: size, tone: tone, selectable: false, wraps: false)
+                    piece.verticalAlignment = .center
+                    pieces.append((piece, false))
+                }
             }
             if index == 0 {
                 pieces += trailing.map { (element: $0, shrinks: false) }
@@ -145,14 +150,14 @@ enum ConversationWorkLines {
     }
 
     static func groupHead(_ face: GroupFace) -> ConversationWorkFold.Head {
-        let spinner = ConversationStyle.spinner()
+        let spinner = face.phase == .running ? WorkingRing.view() : nil
         let caret = ConversationStyle.caret(isOpen: false)
         let (labels, subjects) = labels([face.title], phase: face.phase, size: ConversationStyle.statusLineSize,
-                                        trailing: [spinner], caret: caret)
+                                        trailing: [spinner].compactMap(\.self), caret: caret)
         let thumbnails = ConversationImages.thumbnails(face.pictures)
         thumbnails?.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
         return .init(label: labels, name: face.title.text, beside: thumbnails) { open in
-            ConnectorSetupParts.show(spinner, when: face.phase == .running && !open)
+            spinner?.visibility = open ? .collapsed : .visible
             caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
             for subject in subjects { subject.foreground = ConversationStyle.brush(open ? .primary : .secondary) }
             thumbnails?.visibility = open ? .collapsed : .visible
@@ -183,6 +188,7 @@ enum ConversationWorkLines {
         detail.foreground = WindowsTheme.tertiaryText.brush
         detail.verticalAlignment = .center
         detail.isTextSelectionEnabled = false
+        ConversationStyle.steadyDigits(detail)
         var pieces: [UIElement] = [liveMark(face.activity.mark), activity, detail]
         let caret = ConversationStyle.caret(isOpen: false)
         if face.opens { pieces.append(caret) }
@@ -202,7 +208,7 @@ enum ConversationWorkLines {
         case .thinking:
             element = ConversationStyle.icon(ConversationStyle.Glyph.lightbulb, size: 12)
         case .working:
-            element = ConversationStyle.spinner()
+            element = WorkingRing.view()
         case .waitingOnPerson:
             let hand = TextBlock()
             hand.text = "\u{270B}"
@@ -250,7 +256,7 @@ enum ConversationWorkLines {
                     let stack = StackPanel()
                     stack.spacing = 6
                     for text in texts {
-                        let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+                        let block = ConversationStyle.prose(text, size: ConversationStyle.captionSize, tone: .secondary)
                         block.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.captionSize)
                         stack.children.append(block)
                     }
@@ -274,7 +280,7 @@ enum ConversationWorkLines {
             && !command.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let failedExit = command.exitCode.map { $0 != 0 } ?? false
         var trailing: [UIElement] = []
-        if item.phase == .running { trailing.append(ConversationStyle.spinner()) }
+        if item.phase == .running { trailing.append(WorkingRing.view()) }
         if command.isApproved { trailing.append(allowedMark()) }
         var detail: (@MainActor () -> UIElement)?
         if !commandOutput.isEmpty || showsCommand || failedExit {
@@ -289,9 +295,10 @@ enum ConversationWorkLines {
                 }
                 if !commandOutput.isEmpty { stack.children.append(output.makeView(copying: showsCommand ? nil : command.command)) }
                 if let exitCode = command.exitCode, exitCode != 0 {
-                    let exit = ConversationStyle.text(L10n.format("Exit code %lld", exitCode),
-                                                      size: ConversationStyle.captionSize)
+                    let exit = ConversationStyle.prose(L10n.format("Exit code %lld", exitCode),
+                                                       size: ConversationStyle.captionSize)
                     exit.foreground = ConversationStyle.red.solid.brush
+                    ConversationStyle.steadyDigits(exit)
                     stack.children.append(exit)
                 }
                 return stack
@@ -344,7 +351,7 @@ enum ConversationWorkLines {
             trailing.append(ConnectorIcon.element(connector.connector, presetID: connector.presetID, sources: connector.icons, size: 16))
         }
         if let counts = tool.lineCounts { trailing.append(FileChangeView.counts(counts, size: 13)) }
-        if item.phase == .running { trailing.append(ConversationStyle.spinner()) }
+        if item.phase == .running { trailing.append(WorkingRing.view()) }
         if tool.isApproved { trailing.append(allowedMark()) }
         let loadDetail = tool.loadsDetailOnOpen ? context.loadDetail : nil
         let isLoading = loadDetail != nil && tool.output == nil && tool.diff == nil && tool.diffs.isEmpty
@@ -450,14 +457,14 @@ enum ConversationWorkLines {
     static func section(_ title: String, _ text: String) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 5
-        stack.children.append(ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .tertiary,
-                                                     semibold: true))
+        stack.children.append(ConversationStyle.prose(title, size: ConversationStyle.captionSize, tone: .tertiary,
+                                                      semibold: true))
         stack.children.append(outputBox(text))
         return stack
     }
 
     static func errorText(_ text: String) -> TextBlock {
-        let block = ConversationStyle.text(TerminalEscapes.stripped(text), size: ConversationStyle.captionSize)
+        let block = ConversationStyle.prose(TerminalEscapes.stripped(text), size: ConversationStyle.captionSize)
         block.foreground = ConversationStyle.red.solid.brush
         return block
     }

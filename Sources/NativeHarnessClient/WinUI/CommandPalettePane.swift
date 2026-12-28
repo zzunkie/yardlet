@@ -67,7 +67,7 @@ final class CommandPalettePane {
 
         let icon = ConversationStyle.icon("\u{E721}", size: 24)
         icon.horizontalAlignment = .center
-        let words = ConversationStyle.text(L10n.string("No matching tasks or commands"), selectable: false)
+        let words = ConversationStyle.prose(L10n.string("No matching tasks or commands"), selectable: false)
         words.horizontalAlignment = .center
         nothing.spacing = 8
         nothing.verticalAlignment = .center
@@ -206,13 +206,12 @@ final class CommandPalettePane {
         title.fontWeight = UWP.FontWeight(weight: 500)
         title.textTrimming = .characterEllipsis
         title.verticalAlignment = .center
+        try? ToolTipService.setToolTip(title, item.title)
         try? Grid.setColumn(title, 1)
         row.children.append(title)
         if let words = item.isTask || item.isSetting ? item.subtitle : item.keys {
-            let detail = ConversationStyle.text(words, size: 13, tone: .secondary, selectable: false, wraps: false)
+            let detail = MiddleLabel(words, weight: 400, ending: item.isTask || item.isSetting ? .automatic : .words).view
             detail.maxWidth = 220
-            detail.textTrimming = .characterEllipsis
-            detail.verticalAlignment = .center
             try? Grid.setColumn(detail, 2)
             row.children.append(detail)
         }

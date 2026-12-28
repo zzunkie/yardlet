@@ -65,7 +65,7 @@ final class NewTaskTitle {
         let parts = kind.parts
         title.children.clear()
         before = parts.before.isEmpty ? nil : Self.text(parts.before)
-        project = parts.project.map { NewTaskProjectName(Self.text($0), menu: menu()) }
+        project = parts.project.map { NewTaskProjectName(Self.text($0), value: $0, menu: menu()) }
         after = parts.after.isEmpty ? nil : Self.text(parts.after)
         if let words = before ?? after { try? AutomationProperties.setHeadingLevel(words, .level1) }
         self.clear = parts.project == nil ? nil : Self.clearButton(clear)
@@ -172,7 +172,7 @@ private final class NewTaskProjectName {
     let words: TextBlock
     private let dots = WinUI.Rectangle()
 
-    init(_ words: TextBlock, menu: MenuFlyout) {
+    init(_ words: TextBlock, value: String, menu: MenuFlyout) {
         self.words = words
         ComposerParts.styleFlat(view, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear, radius: 0)
         view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
@@ -187,6 +187,7 @@ private final class NewTaskProjectName {
         view.content = content
         view.flyout = menu
         try? AutomationProperties.setName(view, L10n.string("Project"))
+        try? AutomationProperties.setItemStatus(view, value)
         try? ToolTipService.setToolTip(view, L10n.string("Project"))
     }
 

@@ -57,6 +57,8 @@ struct AccountRowState: Equatable {
             : L10n.counted(move.waiting, "%lld task moves to %@ when its turn ends", "%lld tasks move to %@ when their turns end", target)
     }
 
+    var help: String { choice.snapshot?.detail ?? choice.status }
+
     var signInNote: String? { phase?.note(for: choice.harness) }
 }
 
@@ -177,7 +179,7 @@ final class AccountEntryView {
     private var resetButtons: [UsageResetButton] = []
     private let resetContext: UsageResetContext?
     private let isStacked: Bool
-    private var titleLine: (block: TextBlock, leading: Double)?
+    private var titleLine: (block: FrameworkElement, leading: Double)?
     private var trailingColumn: StackPanel?
     private var trailingLeading = 0.0
     private var isTrailingBelow = false
@@ -262,6 +264,7 @@ final class AccountEntryView {
     }
 
     private static let usageInset: Double = 6
+    private static let longestOrganization: Double = 160
     private static let leastWords: Double = 120
 
     private func place(_ element: FrameworkElement, column: Int32) {
@@ -302,7 +305,7 @@ final class AccountEntryView {
 
         let end = trailing(usage: state.usage, resets: state.resets, showsBars: state.showsBars,
                            status: state.status == state.title ? "" : state.status, title: state.title,
-                           organization: state.organization)
+                           organization: state.organization, help: state.help)
         if state.showsRenewal, !state.isSigningIn {
             let renew = button(L10n.string("Renew sign-in")) { perform(.renew, choice) }
             renew.horizontalAlignment = .right
@@ -343,7 +346,7 @@ final class AccountEntryView {
         return button
     }
 
-    private func identity(_ state: AccountRowState, choose: @escaping @MainActor () -> Void) -> Button {
+    private func identity(_ state: AccountRowState, choose: @escaping @MainActor () -> Void) -> Border {
         let choice = state.choice
         let grid = Grid()
         grid.columnSpacing = AccountListStyle.columnSpacing
@@ -362,7 +365,7 @@ final class AccountEntryView {
         let words = StackPanel()
         words.spacing = 2
         words.verticalAlignment = .center
-        let title = Self.title(state.title, organization: state.organization, weight: 500)
+        let title = Self.title(state.title, organization: state.organization, weight: 500, offersWhole: false)
         titleLine = (title, state.showsHarness ? AccountListStyle.textLeading
             : AccountListStyle.markWidth + AccountListStyle.columnSpacing)
         words.children.append(title)
@@ -400,9 +403,12 @@ final class AccountEntryView {
         try? AutomationProperties.setName(button, ([state.title, state.organization, state.line].compactMap { $0 } + notes)
             .joined(separator: ", "))
         try? AutomationProperties.setItemStatus(button, state.isSelected ? state.selectedValue : choice.status)
-        try? ToolTipService.setToolTip(button, choice.snapshot?.detail ?? choice.status)
         controls.append(button)
-        return button
+        let holder = Border()
+        holder.background = SidebarStyle.clear
+        holder.child = button
+        try? ToolTipService.setToolTip(holder, state.help)
+        return holder
     }
 
     private func menu(_ state: AccountRowState,
@@ -452,7 +458,7 @@ final class AccountEntryView {
     }
 
     private func trailing(usage: [AccountUsageBlock], resets: [String: AccountChoice], showsBars: Bool, status: String,
-                          title: String, organization: String?) -> StackPanel {
+                          title: String, organization: String?, help: String? = nil) -> StackPanel {
         let column = StackPanel()
         column.spacing = 8
         if !isStacked {
@@ -464,6 +470,7 @@ final class AccountEntryView {
             guard !status.isEmpty else { return column }
             let words = Self.detail(status)
             words.textAlignment = isStacked ? .left : .right
+            if let help { try? ToolTipService.setToolTip(words, help) }
             column.children.append(words)
             return column
         }
@@ -517,7 +524,9 @@ final class AccountEntryView {
         end.spacing = 5
         end.verticalAlignment = .center
         end.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 10))
-        if block.metrics.count > shown.count { end.children.append(Self.note("+\(block.metrics.count - shown.count)")) }
+        if block.metrics.count > shown.count {
+            end.children.append(ConversationStyle.steady(Self.note("+\(block.metrics.count - shown.count)")))
+        }
         let row = Grid()
         row.columnSpacing = 10
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
@@ -533,6 +542,7 @@ final class AccountEntryView {
         let summary = TextBlock()
         summary.fontSize = AccountListStyle.detailSize
         summary.verticalAlignment = .center
+        ConversationStyle.steadyDigits(summary)
         for (index, part) in parts.enumerated() {
             if index > 0 { summary.inlines.append(Self.run(" · ", WindowsTheme.secondaryText)) }
             summary.inlines.append(Self.run(part.text, part.window.isNearlySpent ? ComposerParts.orange
@@ -540,7 +550,7 @@ final class AccountEntryView {
         }
         var pieces: [UIElement] = [summary]
         if block.metrics.count > parts.count {
-            let more = Self.note("+\(block.metrics.count - parts.count)")
+            let more = ConversationStyle.steady(Self.note("+\(block.metrics.count - parts.count)"))
             more.verticalAlignment = .center
             pieces.append(more)
         }
@@ -548,6 +558,7 @@ final class AccountEntryView {
 
         let resets = Self.note("")
         resets.textAlignment = .right
+        ConversationStyle.steadyDigits(resets)
         let lines = StackPanel()
         lines.spacing = 2
         let first = ConversationStyle.row(pieces, spacing: 6)
@@ -557,7 +568,7 @@ final class AccountEntryView {
         lines.children.append(resets)
         ticks.append { now in
             let text = MenuBarMenuProjection.windowResetSummary(block.metrics, now: now)
-            resets.text = text ?? ""
+            WholeWords.show(text ?? "", in: resets)
             resets.visibility = text == nil ? .collapsed : .visible
         }
         return lines
@@ -568,7 +579,7 @@ final class AccountEntryView {
         let line = Self.note("", color: freshness.status == .checkFailed && !freshness.isChecking
             ? ComposerParts.orange : WindowsTheme.secondaryText)
         line.verticalAlignment = .center
-        ticks.append { now in line.text = AccountFreshnessProjection.text(freshness, now: now) ?? "" }
+        ticks.append { now in WholeWords.show(AccountFreshnessProjection.text(freshness, now: now) ?? "", in: line) }
         guard freshness.isChecking else {
             words.children.append(line)
             return
@@ -590,12 +601,20 @@ final class AccountEntryView {
         return mark
     }
 
-    static func title(_ title: String, organization: String?, weight: UInt16) -> TextBlock {
-        let block = SidebarStyle.label("", size: SettingsStyle.controlFontSize, color: WindowsTheme.text)
-        block.fontWeight = UWP.FontWeight(weight: weight)
-        block.inlines.append(run(title, WindowsTheme.text))
-        if let organization { block.inlines.append(run(" (\(organization))", WindowsTheme.secondaryText)) }
-        return block
+    static func title(_ title: String, organization: String?, weight: UInt16, offersWhole: Bool = true) -> FrameworkElement {
+        let size = SettingsStyle.controlFontSize
+        guard let organization else {
+            return ComposerParts.label(title, size: size, color: WindowsTheme.text, weight: weight)
+        }
+        let line = Grid(), place = ComposerParts.label("(\(organization))", size: size, weight: weight)
+        line.columnSpacing = 4
+        line.horizontalAlignment = .left
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        line.children.append(MiddleLabel(title, size: size, color: WindowsTheme.text, weight: weight, offersWhole: offersWhole).view)
+        place.maxWidth = longestOrganization
+        try? Grid.setColumn(place, 1)
+        line.children.append(place)
+        return line
     }
 
     static func detail(_ words: String) -> TextBlock {
@@ -670,6 +689,23 @@ final class AccountListRows {
             if case let .row(state) = $0.entry { state.canChoose } else { false }
         }
         slot?.row.focus(0)
+    }
+
+    func moveByKeys() {
+        view.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .up || args.key == .down else { return }
+            args.handled = self.move(by: args.key == .up ? -1 : 1)
+        }
+    }
+
+    private func move(by offset: Int) -> Bool {
+        let ids = slots.compactMap { slot -> String? in
+            if case let .row(state) = slot.entry, state.canChoose { slot.place.id } else { nil }
+        }
+        let held = slots.first { $0.row.focused != nil }?.place.id
+        guard let id = ListKeyboardNavigation.target(in: ids, from: held, by: offset) else { return false }
+        slots.first { $0.place.id == id }?.row.focus(0)
+        return true
     }
 
     func show(_ sections: [[AccountListEntry]]) {

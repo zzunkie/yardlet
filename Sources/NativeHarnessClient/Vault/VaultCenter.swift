@@ -976,9 +976,17 @@ final class VaultCenter: ObservableObject {
         return items[index]
     }
 
-    func valuesForPerson(_ item: VaultItem, origin: String, codeOnly: Bool = false) async -> VaultFillGrant? {
-        guard environment.isAllowedBuild, isEnabled, let item = items.first(where: { $0.id == item.id }),
-              let secret = try? await checkedSecret(of: item) else { return nil }
+    func valuesForPerson(_ item: VaultItem, origin: String, codeOnly: Bool = false) async throws -> VaultFillGrant? {
+        guard environment.isAllowedBuild, isEnabled, let item = items.first(where: { $0.id == item.id }) else { return nil }
+        let read: VaultSecret?
+        do {
+            read = try await checkedSecret(of: item)
+        } catch is VaultChangedOutside {
+            return nil
+        } catch {
+            read = nil
+        }
+        guard let secret = read else { throw VaultRefusal(message: HostWords.passwordUnreadable) }
         var grant = VaultFillGrant(item: item, confirmedBy: .person)
         grant.username = item.username.isEmpty ? nil : item.username
         grant.password = codeOnly ? nil : secret.password

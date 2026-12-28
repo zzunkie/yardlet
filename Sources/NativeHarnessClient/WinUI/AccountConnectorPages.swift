@@ -88,7 +88,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         personal.confirm(with: signIn) { [weak self] in self?.addAccount() }
         save.click.addHandler { [weak self] _, _ in self?.saveShared() }
         remove.click.addHandler { [weak self] _, _ in
-            self?.work.run { [weak self] in try await self?.center.removeGoogleApp() }
+            self?.work.run(for: "Google") { [weak self] in try await self?.center.removeGoogleApp() }
         }
         sharedSignIn.click.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -97,6 +97,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
     }
 
     func leave() {
+        work.leave()
         calendarWork.cancel()
         accounts.leave()
     }
@@ -120,21 +121,21 @@ final class GoogleConnectorPage: ConnectorServicePage {
     private func addAccount() {
         let draft = personal.draft
         let services = personalServices
-        work.run { [weak self] in
+        work.run(for: "Google") { [weak self] in
             guard let self else { return }
             guard try await self.center.addGoogleAccount(services: services, clientID: draft.id, secret: draft.secret) != nil else {
                 throw GoogleSignInError.needsOwnApp(Array(services))
             }
-            self.personal.clear()
+            self.personal.clear(draft)
         }
     }
 
     private func saveShared() {
         let draft = shared.draft
-        work.run { [weak self] in
+        work.run(for: "Google") { [weak self] in
             guard let self else { return }
             try await self.center.saveGoogleApp(clientID: draft.id, secret: draft.secret)
-            self.shared.clear()
+            self.shared.clear(draft)
         }
     }
 }

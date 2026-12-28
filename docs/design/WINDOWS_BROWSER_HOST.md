@@ -55,6 +55,13 @@ shortcuts are carried out, then the window's, and the rest goes to the page.
 element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page. A click
 on the picture in the message box opens it, and "Mark Up" there, or in its menu, draws on a copy that takes its place.
 
+**Screenshots of a page that is on screen.** For a picture of a part of the page, or at another scale, Chromium changes the
+size of the live page until the picture is taken: on a display at 150 % each screenshot of the agent showed the page at
+two thirds of its size for about four frames. A picture of the whole view changes nothing. So for a page a panel shows,
+`WebPage` asks for the whole view when all that is wanted is in it, and cuts and reduces the picture itself
+(`WinUI/WebPageShot.swift`). A part that isn't in view, a full-page screenshot, a page that is zoomed or shown at another
+screen size, and a page that scrolled while its picture was taken are still left to Chromium.
+
 **A page's context menu** is WebView2's. Yardlet adds what the Mac's has and WebView2's lacks, and its own "Open Link in New Tab",
 which opens behind the page, replaces the one for a new window.
 

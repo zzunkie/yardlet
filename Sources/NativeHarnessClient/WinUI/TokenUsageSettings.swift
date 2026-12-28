@@ -111,7 +111,7 @@ final class TokenUsageSettings {
                 self.follow()
             }
         }
-        counting.text = countingWords
+        WholeWords.show(countingWords, in: counting)
         guard state != shown else { return }
         let before = shown
         shown = state
@@ -181,7 +181,7 @@ final class TokenUsageSettings {
             let stat = StackPanel()
             stat.spacing = 2
             stat.children.append(SettingsGroup.text(label))
-            let number = SettingsGroup.text(value)
+            let number = ConversationStyle.steady(SettingsGroup.text(value))
             number.fontSize = 17
             number.fontWeight = UWP.FontWeight(weight: 600)
             number.foreground = WindowsTheme.text.brush
@@ -197,7 +197,7 @@ final class TokenUsageSettings {
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
         days.children.append(title)
         let scale = TokenUsageDayScale(list)
-        days.children.append(SettingsGroup.text(scale.peakText))
+        days.children.append(ConversationStyle.steady(SettingsGroup.text(scale.peakText)))
         let bars = Grid()
         bars.height = Self.dayBarHeight
         bars.borderBrush = WindowsTheme.separator.brush
@@ -271,10 +271,11 @@ final class TokenUsageSettings {
                        row: row, column: 0, in: table)
             let tokens = kind.tokens(in: amount)
             var values = [Self.value(TokenUsageFormat.tokens(tokens)),
-                          SettingsGroup.text(TokenUsageFormat.percent(Double(tokens) / total))]
+                          ConversationStyle.steady(SettingsGroup.text(TokenUsageFormat.percent(Double(tokens) / total)))]
             if amount.cost != nil {
                 let part = amount.kindCost[kind] ?? 0
-                values += [Self.value(TokenUsageFormat.cost(part)), SettingsGroup.text(TokenUsageFormat.percent(part / cost))]
+                values += [Self.value(TokenUsageFormat.cost(part)),
+                           ConversationStyle.steady(SettingsGroup.text(TokenUsageFormat.percent(part / cost)))]
             }
             for (column, words) in values.enumerated() {
                 words.horizontalAlignment = .right
@@ -332,12 +333,8 @@ final class TokenUsageSettings {
                              weight: UInt16 = 400) -> Grid {
         let logo = harness.flatMap { HarnessIcon.element(for: $0, size: logoSize) }
         logo?.verticalAlignment = .center
-        let title = SettingsGroup.text(words, isTitle: true)
-        title.fontWeight = UWP.FontWeight(weight: weight)
-        title.textWrapping = .noWrap
-        title.textTrimming = .characterEllipsis
+        let title = MiddleLabel(words, color: WindowsTheme.text, weight: weight).view
         title.maxWidth = 280
-        try? ToolTipService.setToolTip(title, words)
         let more = detail.map { SettingsGroup.text($0) }
         more?.textWrapping = .noWrap
         more?.textTrimming = .characterEllipsis
@@ -399,7 +396,7 @@ final class TokenUsageSettings {
         let block = SettingsGroup.text(words)
         block.foreground = WindowsTheme.text.brush
         block.textWrapping = .noWrap
-        return block
+        return ConversationStyle.steady(block)
     }
 
     private static func place(_ element: UIElement, row: Int, column: Int, in grid: Grid) {

@@ -524,6 +524,7 @@ public actor RemoteServer {
     private var auditedReads: [String: Date] = [:]
     private var sentMessages: RemoteSentMessages
     private var sendingMessages: [RemoteSentMessages.Key: Task<RemoteError?, Never>] = [:]
+    private var makingTasks: [RemoteSentMessages.Key: Task<Result<String, RemoteError>, Never>] = [:]
     static let readAuditWindow: TimeInterval = 60
 
     public init(
@@ -1431,30 +1432,12 @@ public actor RemoteServer {
                                                              reason: reason))
             }
         case let .createTask(start):
-            var created: String?
-            await command(envelope.id, request: request, on: id) {
-                if let error = Self.validateMessage(start.text, allowsCommand: true) ?? Self.validateImages(start.images) {
-                    return error
-                }
-                var trimmed = start
-                trimmed.text = start.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let mayElevate = self.mayElevate(on: id)
-                trimmed.confirmed = start.confirmed && mayElevate
-                switch self.uploadedFiles(start.files, on: id) {
-                case let .success(files): trimmed.attachedFiles = files
-                case let .failure(error): return error
-                }
-                switch await self.bridge.createTask(trimmed) {
-                case let .success(taskID):
-                    created = taskID
-                    self.uploads.release(start.files)
-                    return nil
-                case let .failure(error):
-                    self.uploads.unclaim(start.files, now: self.steady())
-                    return Self.elevationRefusal(error, mayElevate: mayElevate)
-                }
-            } answer: { response in
-                response.taskId = created
+            let deviceID = connection.deviceID, mayElevate = mayElevate(on: id)
+            let key = start.clientMessageID.flatMap { message in
+                deviceID.map { RemoteSentMessages.Key.start(message, device: $0) }
+            }
+            await makeTaskOnce(envelope.id, request: request, key: key, on: id) {
+                await self.createTask(start, mayElevate: mayElevate, from: deviceID)
             }
         case let .registerPush(provider, token):
             guard let deviceID = connection.deviceID,
@@ -1935,18 +1918,12 @@ public actor RemoteServer {
                 return await self.bridge.perform(.editMessage(taskID: taskID, turnID: turnID,
                                                               text: text.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
-        case let .forkTask(taskID, turnID):
-            var forked: String?
-            await command(envelope.id, request: request, on: id) {
-                switch await self.bridge.forkTask(taskID: taskID, turnID: turnID) {
-                case let .success(taskID):
-                    forked = taskID
-                    return nil
-                case let .failure(error):
-                    return error
-                }
-            } answer: { response in
-                response.taskId = forked
+        case let .forkTask(taskID, turnID, clientMessageID):
+            let key = clientMessageID.flatMap { message in
+                connection.deviceID.map { RemoteSentMessages.Key.fork(of: taskID, message, device: $0) }
+            }
+            await makeTaskOnce(envelope.id, request: request, key: key, on: id) {
+                await self.bridge.forkTask(taskID: taskID, turnID: turnID)
             }
         case .openTerminal, .terminalInput, .terminalResize, .closeTerminal, .terminalOutputAck, .terminalStatus:
             await handleTerminal(envelope.id, request: request, on: id)
@@ -2242,6 +2219,7 @@ public actor RemoteServer {
             response.workspaceFileWrites = response.workspaceFiles == true && published?.workspaceFileWrites == true ? true : nil
             response.presence = true
             response.clientMessageIds = true
+            response.quickReadMarks = true
             response.composerExtensions = published?.composerExtensions == true ? true : nil
             response.taskControls = published?.taskControls == true ? true : nil
             response.conversationBodies = published?.conversationBodies == true ? true : nil
@@ -2329,8 +2307,73 @@ public actor RemoteServer {
         return error
     }
 
-    private func respondToResent(_ requestID: String, request: RemoteRequest, error: RemoteError?, on id: UUID) {
-        respond(error.map { .failure(requestID, $0) } ?? RemoteResponse(re: requestID), to: id)
+    private func createTask(_ start: RemoteTaskStart, mayElevate: Bool, from deviceID: String?) async -> Result<String, RemoteError> {
+        if let error = Self.validateMessage(start.text, allowsCommand: true) ?? Self.validateImages(start.images) {
+            return .failure(error)
+        }
+        var trimmed = start
+        trimmed.text = start.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        trimmed.confirmed = start.confirmed && mayElevate
+        switch uploadedFiles(start.files, from: deviceID) {
+        case let .success(files): trimmed.attachedFiles = files
+        case let .failure(error): return .failure(error)
+        }
+        switch await bridge.createTask(trimmed) {
+        case let .success(taskID):
+            uploads.release(start.files)
+            return .success(taskID)
+        case let .failure(error):
+            uploads.unclaim(start.files, now: steady())
+            return .failure(Self.elevationRefusal(error, mayElevate: mayElevate) ?? error)
+        }
+    }
+
+    private func makeTaskOnce(_ requestID: String, request: RemoteRequest, key: RemoteSentMessages.Key?, on id: UUID,
+                              make: @escaping @Sendable () async -> Result<String, RemoteError>) async {
+        if let key, let known = sentMessages.made(by: key, now: now()) {
+            await refreshTasks(force: true)
+            if published?.tasks.contains(where: { $0.id == known }) == true {
+                return respondToResent(requestID, request: request, error: nil, taskID: known, on: id)
+            }
+        }
+        if let key, let making = makingTasks[key] {
+            switch await making.value {
+            case let .success(taskID):
+                await refreshTasks(force: true)
+                respondToResent(requestID, request: request, error: nil, taskID: taskID, on: id)
+            case let .failure(error):
+                respondToResent(requestID, request: request, error: error, on: id)
+            }
+            return
+        }
+        let making = Task {
+            let result = await make()
+            if let key {
+                makingTasks[key] = nil
+                if case let .success(taskID) = result { sentMessages.record(key, made: taskID, now: now()) }
+            }
+            return result
+        }
+        if let key { makingTasks[key] = making }
+        var made: String?
+        await command(requestID, request: request, on: id) {
+            switch await making.value {
+            case let .success(taskID):
+                made = taskID
+                return nil
+            case let .failure(error):
+                return error
+            }
+        } answer: { response in
+            response.taskId = made
+        }
+    }
+
+    private func respondToResent(_ requestID: String, request: RemoteRequest, error: RemoteError?, taskID: String? = nil,
+                                 on id: UUID) {
+        var response = error.map { RemoteResponse.failure(requestID, $0) } ?? RemoteResponse(re: requestID)
+        response.taskId = taskID
+        respond(response, to: id)
         audit?.record(device: connections[id]?.deviceID, type: request.type, task: request.taskID,
                       result: error?.code.rawValue ?? "resent", reason: error?.reason?.rawValue, at: now())
     }

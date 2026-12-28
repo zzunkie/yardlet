@@ -126,7 +126,7 @@ enum RequestParts {
     }
 
     static func optionLabel(_ option: PermissionQuestionOption) -> (view: StackPanel, title: TextBlock) {
-        let title = ConversationStyle.text(option.label, size: ConversationStyle.calloutSize, selectable: false)
+        let title = ConversationStyle.prose(option.label, size: ConversationStyle.calloutSize, selectable: false)
         let label = StackPanel()
         label.spacing = 3
         label.margin = Thickness(left: 0, top: 0, right: 0, bottom: 7)
@@ -145,8 +145,8 @@ enum RequestParts {
         for step in steps {
             let block = StackPanel()
             block.spacing = 4
-            block.children.append(ConversationStyle.text(step.text ?? step.header ?? L10n.string("Question"),
-                                                         size: ConversationStyle.captionSize, tone: .secondary))
+            block.children.append(ConversationStyle.prose(step.text ?? step.header ?? L10n.string("Question"),
+                                                          size: ConversationStyle.captionSize, tone: .secondary))
             if let answers { block.children.append(answerLine(answers[step.id], isSecret: step.isSecret)) }
             if let preview = step.preview(for: answers?[step.id]) {
                 list.children.append(QuestionPreview.answered(block, preview: box(MarkdownView.element(preview, links: links))))

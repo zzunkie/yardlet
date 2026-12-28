@@ -133,6 +133,18 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.signInSite("http://127.0.0.1:8080/a"), "http://127.0.0.1:8080")
     }
 
+    @MainActor
+    func testASignInAskedAgainAtTheSamePlaceWasRefused() {
+        let page = "https://example.com/files", place = "https://example.com Files"
+        let answer = WebPageSignInAnswer(place: place, addresses: [page], name: "dana")
+        XCTAssertEqual(answer.refusedName(at: page, in: place), "dana")
+        XCTAssertNil(answer.refusedName(at: "https://example.com/other", in: place))
+        XCTAssertNil(answer.refusedName(at: page, in: "https://example.com Staff"))
+        XCTAssertTrue(answer.mayBeRefused(at: "https://example.com/files"))
+        XCTAssertFalse(answer.mayBeRefused(at: "https://example.org/files"))
+        XCTAssertFalse(answer.mayBeRefused(at: "about:blank"))
+    }
+
     func testAPageWithABadCertificateSaysWhy() {
         for status in [CoreWebView2WebErrorStatus.certificateCommonNameIsIncorrect, .certificateExpired, .certificateRevoked,
                        .certificateIsInvalid] {

@@ -9,8 +9,8 @@ final class ConversationLiveNotes {
     let thought: Button
     private let summaryWords = ConversationStyle.text("", size: ConversationStyle.statusLineSize, tone: .tertiary,
                                                       selectable: false, wraps: false)
-    private let thoughtWords = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary,
-                                                      selectable: false)
+    private let thoughtWords = ConversationStyle.prose("", size: ConversationStyle.captionSize, tone: .secondary,
+                                                       selectable: false)
     private var live: ConversationLiveWork?
 
     init(open: @escaping @MainActor () -> Void) {
@@ -54,8 +54,8 @@ final class ConversationLiveNotes {
 
     private func put(_ text: String?, in words: TextBlock, of button: Button) {
         button.visibility = text == nil ? .collapsed : .visible
-        guard let text, words.text != text else { return }
-        words.text = text
+        guard let text, WholeWords.plain(words.text) != text else { return }
+        WholeWords.show(text, in: words)
         try? AutomationProperties.setName(button, text)
     }
 }

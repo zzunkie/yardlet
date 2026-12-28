@@ -34,7 +34,7 @@ final class NewTaskAccountPicker {
     private let content = StackPanel()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
-    private let problem = SettingsGroup.text("", selectable: true)
+    private let problem = SettingsGroup.prose()
     private let empty = SettingsGroup.text("")
     private let automatic = Border()
     private var automaticButton: Button?
@@ -166,7 +166,7 @@ final class NewTaskAccountPicker {
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
-        block.text = words ?? ""
+        WholeWords.show(words ?? "", in: block)
         block.visibility = words == nil ? .collapsed : .visible
     }
 

@@ -68,7 +68,7 @@ enum AgentParts {
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.cornerRadius = ConversationStyle.corners(10)
         frame.padding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
-        frame.child = line(ConversationStyle.text(words, size: ConversationStyle.captionSize), mark: place, buttons: buttons)
+        frame.child = line(ConversationStyle.prose(words, size: ConversationStyle.captionSize), mark: place, buttons: buttons)
         return frame
     }
 
@@ -107,7 +107,7 @@ enum AgentParts {
         guard let root = view.xamlRoot else { return }
         let dialog = ContentDialog()
         dialog.title = title
-        dialog.content = ConversationStyle.text(words, size: ConversationStyle.calloutSize)
+        dialog.content = ConversationStyle.prose(words, size: ConversationStyle.calloutSize)
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
@@ -162,8 +162,9 @@ enum AgentParts {
 
     static func chip(_ title: String, glyph: String, help: String? = nil, isFile: Bool = true,
                      action: (@MainActor () -> Void)? = nil) -> FrameworkElement {
-        let words = ComposerParts.label(title, size: ConversationStyle.captionSize,
-                                        color: action == nil ? WindowsTheme.secondaryText : WindowsTheme.text, weight: 400)
+        let words = MiddleLabel(title, size: ConversationStyle.captionSize,
+                                color: action == nil ? WindowsTheme.secondaryText : WindowsTheme.text, weight: 400,
+                                offersWhole: false).view
         words.maxWidth = 320
         let mark = ComposerParts.glyph(glyph, size: 11), content = ConversationStyle.marked(mark, words, spacing: 6)
         mark.verticalAlignment = .center
@@ -186,7 +187,7 @@ enum AgentParts {
             frame.padding = padding
             content.verticalAlignment = .center
             frame.child = content
-            if let help { try? AutomationProperties.setHelpText(words, help) }
+            if let help { try? AutomationProperties.setHelpText(frame, help) }
             chip = frame
         }
         SidebarStyle.least(isFile ? 28 : 24, of: chip)

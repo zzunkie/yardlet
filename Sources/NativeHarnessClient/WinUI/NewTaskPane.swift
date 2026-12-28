@@ -49,7 +49,7 @@ final class NewTaskPane {
     private let starting = ProgressRing()
     private let failure = NewTaskFailure()
     private let guidance = NewTaskGuidance()
-    private let accountLine = ComposerParts.label("", size: 12, weight: 400)
+    private let accountLine = MiddleLabel(size: 12, weight: 400)
     private var startingAccount: AccountAssignment?
     private let signInRow: SignInRow
     private var harnesses: [HarnessKind] = []
@@ -220,9 +220,9 @@ final class NewTaskPane {
         }
         signInRow.place(in: card.extras)
         signInRow.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
-        accountLine.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
-        accountLine.visibility = .collapsed
-        card.extras.children.append(accountLine)
+        accountLine.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        accountLine.view.visibility = .collapsed
+        card.extras.children.append(accountLine.view)
 
         starting.minWidth = 0
         starting.minHeight = 0
@@ -230,11 +230,12 @@ final class NewTaskPane {
         starting.height = 14
         starting.verticalAlignment = .center
         starting.visibility = .collapsed
-        try? ToolTipService.setToolTip(sendButton, L10n.string("Start task"))
         sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.startTask() } }
 
         chips.redraw = { [weak self] in self?.showControls() }
         chips.host = { [weak self] in self?.card.view }
+        chips.relabeled = { [weak self] in self?.card.fitFooter() }
+        chips.namesModelKey = true
         chips.choose = { [weak self] id, value, _ in self?.apply(value, to: id) }
         chips.prepare = { [weak self] in await self?.readModels() }
     }
@@ -288,6 +289,7 @@ final class NewTaskPane {
     func hide() {
         keepTyped()
         attachments.leaveCommands()
+        if chips.leaveTask() { showControls() }
         followGeneration += 1
         textReads += 1
         missedChange = false
@@ -426,6 +428,7 @@ final class NewTaskPane {
             showTitle()
         }
         noteUsable(controls)
+        chips.showInPicker(controls.options)
         if controls != shownControls { showControls() }
         attachments.redraw(carried)
         showSendable()
@@ -705,14 +708,16 @@ final class NewTaskPane {
     }
 
     private func showControls() {
-        guard !chips.holdsForMenu() else { return }
+        guard !chips.holdsForMenu(optionsNow()) else { return }
         let controls = controlsShown()
         shownControls = controls
         let keepsFocus = accountPicker?.keepsFocus == true
         let held = card.heldControl
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
-        ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: ComposerSendKeys.shared.choice.keys)
+        let keys = ComposerSendKeys.shared.choice.keys
+        ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: keys)
+        ComposerParts.name(sendButton, L10n.string("Start task"), sending: keys)
         let options = optionsNow()
         card.leading.children.clear()
         attachments.show(policy: options?.input)
@@ -780,10 +785,8 @@ final class NewTaskPane {
 
     private func showAccountLine() {
         let line = automaticAccountLine
-        accountLine.visibility = line == nil ? .collapsed : .visible
-        guard let line, line != accountLine.text else { return }
-        accountLine.text = line
-        try? ToolTipService.setToolTip(accountLine, line)
+        accountLine.view.visibility = line == nil ? .collapsed : .visible
+        if let line { accountLine.show(line) }
     }
 
     private func harnessControl() -> Button {

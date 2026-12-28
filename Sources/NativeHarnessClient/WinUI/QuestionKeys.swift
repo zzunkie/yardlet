@@ -14,6 +14,9 @@ enum NumberKeys {
 @MainActor
 final class QuestionKeys {
     private var choices: [(control: Control, pick: @MainActor () -> Void)] = []
+    private var place = NewPlace()
+
+    var takesEnter: Bool { place.takesPress }
 
     func reset() {
         choices = []
@@ -54,6 +57,7 @@ final class QuestionKeys {
         form.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             let isHeld = args.keyStatus.wasKeyDown
+            if !isHeld, args.key != .enter { self.place.wasUsed() }
             if isStepped, let offset = self.offset(args) {
                 args.handled = true
                 if !isHeld { move(offset) }
@@ -69,7 +73,7 @@ final class QuestionKeys {
             guard args.key == .enter, args.originalSource is RadioButton || args.originalSource is CheckBox,
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown else { return }
             args.handled = true
-            if !isHeld { goOn() }
+            if !isHeld, self.takesEnter { goOn() }
         }
     }
 
@@ -83,6 +87,7 @@ final class QuestionKeys {
     }
 
     func focusFirst(or field: Control?) {
+        place.appear()
         let chosen = choices.first { ($0.control as? ToggleButton)?.isChecked == true } ?? choices.first
         _ = try? (chosen?.control ?? field)?.focus(.programmatic)
     }

@@ -122,7 +122,7 @@ final class MissingPaneGuest: PaneGuest {
     let view: UIElement
 
     init(_ words: String) {
-        let text = ConversationStyle.text(words, size: ConversationStyle.calloutSize, tone: .secondary)
+        let text = ConversationStyle.prose(words, size: ConversationStyle.calloutSize, tone: .secondary)
         text.textAlignment = .center
         text.horizontalAlignment = .center
         text.verticalAlignment = .center

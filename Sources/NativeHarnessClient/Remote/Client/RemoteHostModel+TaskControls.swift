@@ -46,13 +46,32 @@ extension RemoteHostModel {
         return true
     }
 
+    var refusalForDraft: String? {
+        commandError == Self.message(for: Self.notConnected, host: name) ? nil : commandError
+    }
+
+    func stopTurn(_ taskID: String) {
+        guard stoppingTasks.insert(taskID).inserted else { return }
+        request(.stopTurn(taskID: taskID)) { [weak self] response in
+            guard let self else { return }
+            stoppingTasks.remove(taskID)
+            if !response.ok, response.error?.code != .notRunning {
+                commandError = Self.message(for: response.error, host: name)
+            }
+        }
+    }
+
     func editMessage(_ taskID: String, turnID: String, text: String) async -> Bool {
         await perform(.editMessage(taskID: taskID, turnID: turnID, text: text))
     }
 
     func fork(_ taskID: String, turnID: String?) {
-        request(.forkTask(taskID: taskID, turnID: turnID)) { [weak self] response in
+        let place = RemoteForkAsks.Place(taskID: taskID, turnID: turnID,
+                                         activity: turnID == nil ? task(taskID)?.lastActivityAt : nil)
+        guard let messageID = forkAsks.begin(place) else { return }
+        request(.forkTask(taskID: taskID, turnID: turnID, clientMessageID: messageID)) { [weak self] response in
             guard let self else { return }
+            forkAsks.end(place, isAnswered: response.error != Self.notConnected)
             if response.ok, let forked = response.taskId {
                 select(.task(forked))
             } else if !response.ok {

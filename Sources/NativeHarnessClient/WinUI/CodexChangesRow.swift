@@ -32,6 +32,7 @@ final class CodexChangesRow {
         self.read = read
         self.log = log
         self.open = open
+        ConversationStyle.steadyDigits(count)
         view.visibility = .collapsed
         guard read != nil else { return }
         make()

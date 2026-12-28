@@ -279,11 +279,11 @@ final class OtherAppImportPane {
             done.cornerRadius = ConversationStyle.corners(2)
             done.background = WindowsTheme.accent.brush
             bar.child = done
-            status.text = L10n.format("Importing %lld of %lld", Int64(progress.done), Int64(progress.total))
+            WholeWords.show(L10n.format("Importing %lld of %lld", Int64(progress.done), Int64(progress.total)), in: status)
         } else if !failures.isEmpty {
-            status.text = L10n.format("%lld could not be imported", Int64(failures.count))
+            WholeWords.show(L10n.format("%lld could not be imported", Int64(failures.count)), in: status)
         } else {
-            status.text = L10n.format("%lld selected", Int64(selection.count))
+            WholeWords.show(L10n.format("%lld selected", Int64(selection.count)), in: status)
         }
     }
 

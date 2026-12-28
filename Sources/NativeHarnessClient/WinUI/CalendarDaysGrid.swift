@@ -209,7 +209,7 @@ final class CalendarDaysGrid {
             try? Grid.setColumn(line, 1)
             try? Grid.setColumnSpan(line, Int32(count))
             hours.children.append(line)
-            let words = SidebarStyle.label("", size: 11)
+            let words = ConversationStyle.steady(SidebarStyle.label("", size: 11))
             words.horizontalAlignment = .right
             words.verticalAlignment = .top
             words.margin = Thickness(left: 0, top: top - 7 * scale, right: 8, bottom: 0)
@@ -237,7 +237,7 @@ final class CalendarDayColumn {
     private let scale: Double
     private let choose: @MainActor (CalendarDaysGrid.Choice) -> Void
     private let weekday = SidebarStyle.label("", size: 12)
-    private let number = SidebarStyle.label("", size: 15)
+    private let number = ConversationStyle.steady(SidebarStyle.label("", size: 15))
     private let circle = Border()
     private let allDayList = StackPanel()
     private let more = SidebarStyle.label("", size: 11)

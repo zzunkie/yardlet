@@ -214,9 +214,15 @@ read nothing in it, whatever mode the files inside have.
   version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new
   archive is begun.
   Deleting a task removes its archive records, while removal of a provider's native transcript leaves Yardlet's archive
-  intact. Local keyword search uses a portable SQLite B-tree bigram index with exact verification and surrounding
-  snippets, scoped to a single task or a caller-specified set of allowed task IDs, supporting 1-2 character and longer
-  Korean, CJK, and Latin queries identically across macOS, Linux, and Windows.
+  intact. Local keyword search (`Store/ConversationArchiveSearch.swift`, `Store/ConversationArchiveStore+Search.swift`)
+  uses a portable SQLite B-tree bigram index across macOS, Linux, and Windows without FTS5, scoped to a single task or
+  a caller-specified set of allowed task IDs. It supports partial matching across multi-term queries, Korean particle
+  stem tolerance for 3+ character Hangul terms without a dictionary (while preserving 1-2 character Korean, CJK, and
+  Latin matching), and rarity-weighted IDF ranking: exact phrase matches rank first, followed by higher rarity-weighted
+  term match scores, with direct person messages (excluding delegated task messages, scheduled prompts, and notices)
+  breaking ties ahead of agent or tool items, and newer items breaking remaining ties. Each hit returns its 0-based
+  position, sequence, timestamp, speaker, and a ~600-character scrubbed context snippet centered on the rarest matched
+  term, and `loadItems(for:range:)` reads neighboring items around any returned position.
 - **Deterministic context bundle:** When handing off a conversation or opening a non-native side chat or continuation,
   `ContextBundleBuilder` (`Domain/ContextBundle.swift`) builds a deterministic, local-only `ContextBundle` from
   `ConversationArchiveItem` records (or the archive store), live `TranscriptEntry` lists, `CodexTaskState`, or legacy

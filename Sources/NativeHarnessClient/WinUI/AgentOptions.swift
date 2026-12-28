@@ -126,7 +126,7 @@ final class AgentOptionQuestion {
     }
 
     private static func note(_ words: String) -> TextBlock {
-        ConversationStyle.text(words, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
+        ConversationStyle.prose(words, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
     }
 
     private func row(_ option: String, index: Int, isChosen: Bool, isEnabled: Bool) -> Button {
@@ -137,7 +137,7 @@ final class AgentOptionQuestion {
                                        color: isChosen ? WindowsTheme.accent : WindowsTheme.secondaryText)
         mark.verticalAlignment = .center
         content.children.append(mark)
-        let words = ConversationStyle.text(option, size: ConversationStyle.calloutSize, semibold: isChosen, selectable: false)
+        let words = ConversationStyle.prose(option, size: ConversationStyle.calloutSize, semibold: isChosen, selectable: false)
         try? Grid.setColumn(words, 1)
         content.children.append(words)
         let button = Button()
@@ -172,7 +172,7 @@ enum AgentOptionStatus {
             })
         }
         for button in buttons { (button as? Control)?.isEnabled = !reply.isSending }
-        return AgentParts.line(ConversationStyle.text(reply.waitingWords, size: ConversationStyle.captionSize, tone: .secondary),
+        return AgentParts.line(ConversationStyle.prose(reply.waitingWords, size: ConversationStyle.captionSize, tone: .secondary),
                                buttons: buttons)
     }
 }

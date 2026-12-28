@@ -560,6 +560,8 @@ final class SidebarOrderHold {
     @ObservationIgnored private var listedStates: [UUID: TaskAttentionState] = [:]
     @ObservationIgnored private var listedIDs: Set<UUID>?
     @ObservationIgnored private var lastListing: (sessions: [SessionRecord], listed: [SessionRecord])?
+    @ObservationIgnored private var listedProjects: [String] = []
+    @ObservationIgnored private var holdsProjects = false
 
     init() {}
 
@@ -591,9 +593,11 @@ final class SidebarOrderHold {
             || (listedIDs != self.listedIDs && sessions.contains { session in
                 (self.listedIDs?.contains(session.id) ?? true) != (listedIDs?.contains(session.id) ?? true)
             })
+            || (holdsProjects && listedIDs == nil)
         self.listedAt = listedAt
         listedStates = states
         self.listedIDs = listedIDs
+        if listedIDs == nil { holdsProjects = false }
         lastListing = nil
         if relists { revision += 1 }
     }
@@ -636,6 +640,27 @@ final class SidebarOrderHold {
             listed = Self.listing(sessions, at: listedAt)
         }
         lastListing = (sessions, listed)
+        return listed
+    }
+
+    func listing(_ mirror: RemoteSidebarMirror) -> RemoteSidebarMirror {
+        var listed = mirror
+        listed.groups = mirror.groups.map {
+            WorkspaceGroup(workspaceURL: $0.workspaceURL, sessions: listing($0.sessions), project: $0.project)
+        }
+        listed.chats = listing(mirror.chats)
+        func key(_ group: WorkspaceGroup) -> String {
+            mirror.projectIDs[group.workspaceURL.standardizedFileURL] ?? group.workspaceURL.path
+        }
+        let live = mirror.groups.map(key)
+        if listedIDs != nil {
+            let places = Dictionary(zip(listedProjects, listedProjects.indices), uniquingKeysWith: { first, _ in first })
+            listed.groups = zip(live, listed.groups).enumerated().sorted { lhs, rhs in
+                (places[lhs.element.0] ?? places.count, lhs.offset) < (places[rhs.element.0] ?? places.count, rhs.offset)
+            }.map(\.element.1)
+        }
+        listedProjects = listed.groups.map(key)
+        holdsProjects = listedProjects != live
         return listed
     }
 

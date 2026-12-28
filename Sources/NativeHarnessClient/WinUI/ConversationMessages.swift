@@ -33,8 +33,8 @@ enum ConversationMessages {
             stack.spacing = 4
             let label = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.message, size: 11),
-                ConversationStyle.text(message.senderLabel, size: ConversationStyle.captionSize, tone: .secondary,
-                                       selectable: sender == nil, wraps: false)
+                MiddleLabel(message.senderLabel, size: ConversationStyle.captionSize, weight: 400,
+                            offersWhole: sender == nil).view
             ], shortening: 1, spacing: 4)
             if let sender {
                 stack.children.append(senderButton(label, of: message, to: sender))
@@ -152,7 +152,7 @@ enum ConversationMessages {
         let words = StackPanel()
         words.spacing = 2
         words.children.append(ConversationStyle.prose(quote.text))
-        words.children.append(ConversationStyle.text(quote.label, size: ConversationStyle.captionSize, tone: .secondary))
+        words.children.append(ConversationStyle.prose(quote.label, size: ConversationStyle.captionSize, tone: .secondary))
         let bar = Border()
         bar.borderBrush = WindowsTheme.separator.brush
         bar.borderThickness = Thickness(left: 2, top: 0, right: 0, bottom: 0)
@@ -165,7 +165,7 @@ enum ConversationMessages {
     private static func scheduleLabel(_ text: String) -> UIElement {
         let label = ConversationStyle.row([
             ConversationStyle.icon(ConversationStyle.Glyph.clock, size: 11),
-            ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary, wraps: false)
+            MiddleLabel(text, size: ConversationStyle.captionSize, weight: 400).view
         ], shortening: 1, spacing: 4)
         label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
         return label
@@ -238,10 +238,8 @@ enum ConversationMessages {
                           unarchive: (@MainActor () async -> Void)? = nil,
                           links: ConversationLinks = ConversationLinks(),
                           surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
-        let heading = ConversationStyle.text(
-            TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
-            size: ConversationStyle.calloutSize, semibold: true
-        )
+        let title = TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness)
+        let heading = ConversationStyle.prose(title, size: ConversationStyle.calloutSize, semibold: true)
         let summary = ConversationStyle.prose(TranscriptRecoveryProjection.errorCardSummary(error.message, harness: harness),
                                               size: ConversationStyle.calloutSize, tone: .secondary)
         let words = StackPanel()
@@ -307,7 +305,7 @@ enum ConversationMessages {
         frame.borderBrush = ConversationStyle.red.opacity(0.18).brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = card
-        try? AutomationProperties.setName(frame, heading.text)
+        try? AutomationProperties.setName(frame, title)
         return frame
     }
 
@@ -322,7 +320,7 @@ enum ConversationMessages {
                 let stack = StackPanel()
                 stack.spacing = 10
                 stack.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-                stack.children.append(ConversationStyle.text(
+                stack.children.append(ConversationStyle.prose(
                     L10n.string(recoverable ? "Action failed" : "Session failed"),
                     size: ConversationStyle.captionSize, tone: .secondary, semibold: true
                 ))

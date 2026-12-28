@@ -351,7 +351,8 @@ final class TaskSurfacePane {
         var actions = RailActions(chips: railChips)
         actions.openURL = { WindowsBrowser.openLink($0) }
         actions.reveal = { WindowsFileExplorer.reveal($0) }
-        actions.openFile = { WindowsFileExplorer.openOrReveal($0) }
+        actions.openFile = { [weak self] in self?.sidePanel.openFile($0) }
+        actions.openInItsApp = { WindowsFileExplorer.openOrReveal($0) }
         actions.openChanges = { [weak self] in self?.openChanges() }
         actions.openBrowserTab = { [weak self] in self?.model.showBrowserTab($0, under: session.id) }
         if TaskAccountSwitch.supports(session.harness) {

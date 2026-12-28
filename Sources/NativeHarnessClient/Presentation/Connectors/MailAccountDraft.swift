@@ -40,9 +40,10 @@ struct MailAccountDraft: Equatable {
 
     var name: String { preset.map { L10n.string($0.name) } ?? trimmedAddress }
 
-    mutating func clear() {
+    mutating func clear(_ connected: Self) {
+        if password == connected.password { password = "" }
+        guard address == connected.address else { return }
         address = ""
-        password = ""
         chosenPreset = nil
     }
 

@@ -9,6 +9,7 @@ final class MessageTimeLabel {
 
     init(_ date: Date? = nil) {
         view.verticalAlignment = .center
+        ConversationStyle.steadyDigits(view)
         view.visibility = .collapsed
         show(date)
     }

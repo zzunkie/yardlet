@@ -151,10 +151,7 @@ final class ComposerMentionList {
         try? Grid.setColumn(name, 1)
         line.children.append(name)
         let root = showsRoot ? match.root.lastPathComponent : ""
-        let place = SettingsGroup.text([root, match.folder].filter { !$0.isEmpty }.joined(separator: "/"))
-        place.textWrapping = .noWrap
-        place.textTrimming = .characterEllipsis
-        place.verticalAlignment = .center
+        let place = MiddleLabel([root, match.folder].filter { !$0.isEmpty }.joined(separator: "/"), size: 12, weight: 400).view
         try? Grid.setColumn(place, 2)
         line.children.append(place)
         return line

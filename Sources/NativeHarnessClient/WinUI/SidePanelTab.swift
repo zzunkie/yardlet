@@ -6,6 +6,9 @@ import WinUI
 final class SidePanelTabView {
     private static let height: Double = 28
 
+    enum Part: CaseIterable { case title, mute, close }
+
+    let id: String
     let view = Grid()
     var perform: @MainActor (SidePanelStrip.Action) -> Void = { _ in }
     var fill: @MainActor (MenuFlyout) -> Void = { _ in }
@@ -15,7 +18,7 @@ final class SidePanelTabView {
     private let mute: Button
     private let close: Button
     private let icon = Border()
-    private let title = ComposerParts.label("", size: 13, weight: 400)
+    private let title = MiddleLabel(weight: 400, offersWhole: false)
     private let waits = SidePanelTabMark.dot()
     private let agent = SidePanelTabMark.sparkles()
     private let menu = MenuFlyout()
@@ -31,7 +34,8 @@ final class SidePanelTabView {
     private static let end: Double = 3
     private static let pixelRounding: Double = 2
 
-    init(kind: SidePanelStrip.Kind) {
+    init(_ id: String, kind: SidePanelStrip.Kind) {
+        self.id = id
         self.kind = kind
         close = Self.button("\u{E711}", L10n.string("Close tab"), size: 9)
         mute = Self.button("\u{E767}", L10n.string("Mute Tab"), size: 11)
@@ -48,7 +52,7 @@ final class SidePanelTabView {
         marked.height = Self.iconSize + 8
         marked.margin = Thickness(left: -4, top: -4, right: -4, bottom: -4)
         for part in [icon, waits, agent] as [FrameworkElement] { marked.children.append(part) }
-        for (column, part) in ([marked, title] as [FrameworkElement]).enumerated() {
+        for (column, part) in ([marked, title.view] as [FrameworkElement]).enumerated() {
             part.verticalAlignment = .center
             try? Grid.setColumn(part, Int32(column))
             words.children.append(part)
@@ -83,13 +87,39 @@ final class SidePanelTabView {
         _ = try? button.focus(.programmatic)
     }
 
+    private func button(_ part: Part) -> Button {
+        switch part {
+        case .title: button
+        case .mute: mute
+        case .close: close
+        }
+    }
+
+    var held: (part: Part, state: FocusState)? {
+        Part.allCases.lazy.map { ($0, self.button($0).focusState) }.first { $0.1 != .unfocused }
+    }
+
+    func focus(_ part: Part, _ state: FocusState) {
+        let wanted = button(part), takes = wanted.isEnabled && wanted.visibility == .visible
+        let next = takes ? wanted : button
+        guard next.focusState == .unfocused else { return }
+        try? next.updateLayout()
+        next.focusInPlace(state)
+        if !takes { next.leaveOutQuickPress() }
+    }
+
+    func takeOver(_ state: FocusState) {
+        focus(.title, state)
+        button.leaveOutQuickPress()
+    }
+
     func show(_ item: SidePanelStrip.Item) {
         guard item != drawn else { return }
         let before = drawn
         drawn = item
         let tab = item.tab
-        title.text = tab.title
-        title.fontWeight = UWP.FontWeight(weight: item.isShown ? 500 : 400)
+        title.show(tab.title)
+        title.weight = item.isShown ? 500 : 400
         title.foreground = (item.isShown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         close.isEnabled = tab.isClosable
         if before.map({ Self.looks($0.tab) != Self.looks(tab) }) ?? true { icon.child = Self.mark(tab) }
@@ -101,9 +131,8 @@ final class SidePanelTabView {
         try? AutomationProperties.setItemStatus(button, Self.lines([item.isShown ? L10n.string("Selected") : ""] + states, ", "))
         try? AutomationProperties.setName(close, kind.closeName(tab.title))
         try? ToolTipService.setToolTip(button, Self.lines([tab.title, tab.detail ?? item.page?.address ?? ""] + states, "\n"))
-        title.visibility = .visible
-        try? title.measure(.init(width: .infinity, height: .infinity))
-        naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + Double(title.desiredSize.width).rounded(.up)
+        title.view.visibility = .visible
+        naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + HomeRows.width(title.view).rounded(.up)
             + trailing(offersClose: item.isShown) + Self.pixelRounding
         layOut()
     }
@@ -152,8 +181,7 @@ final class SidePanelTabView {
         view.background = item.isShown ? WindowsTheme.raisedTab.brush
             : isUnderPointer ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
         view.borderBrush = item.isShown ? WindowsTheme.separator.brush : SidebarStyle.clear
-        title.visibility = isTitled ? .visible : .collapsed
-        title.textTrimming = offersClose && !item.isShown ? .clip : .characterEllipsis
+        title.view.visibility = isTitled ? .visible : .collapsed
         close.visibility = isTitled ? .visible : .collapsed
         close.opacity = offersClose ? 1 : 0
         close.isHitTestVisible = offersClose

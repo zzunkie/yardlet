@@ -214,6 +214,11 @@ final class TaskSidePanel {
         }
         backRow.button.click.addHandler { [weak self] _, _ in self?.closeAll() }
         strip.closePanel = { [weak self] in self?.closeAll() }
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard let self else { return false }
+            self.strip.describeEnd(WindowsShortcut.toggleSidePanel.named(L10n.string("Hide side panel")))
+            return true
+        }
         strip.toggleExpansion = { [weak self] in self?.toggleExpansion() }
         strip.perform = { [weak self] action, id in self?.perform(action, on: id) }
         addMenu.opening.addHandler { [weak self] _, _ in self?.fillAddMenu() }

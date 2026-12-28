@@ -84,6 +84,40 @@ final class WindowsHeldKeysTests: XCTestCase {
         XCTAssertFalse(recorded.ignores(0x4B, isHeld: true))
     }
 
+    func testWhatJustAppearedTakesNoPressMeantForWhatWasThere() {
+        var place = NewPlace()
+        let start = ContinuousClock.now, pause = Duration.milliseconds(500)
+        XCTAssertTrue(place.takes(at: start, within: pause), "What was always there takes the first press")
+        place.appear(at: start)
+        XCTAssertFalse(place.takes(at: start, within: pause))
+        XCTAssertFalse(place.takes(at: start + .milliseconds(499), within: pause))
+        XCTAssertTrue(place.takes(at: start + .milliseconds(500), within: pause), "A press not taken doesn't lengthen the pause")
+        XCTAssertTrue(place.takes(at: start + .seconds(60), within: pause))
+        XCTAssertTrue(place.takes(at: start + .seconds(60), within: pause), "What has long been there takes every press")
+        place.appear(at: start)
+        place.wasUsed()
+        XCTAssertTrue(place.takes(at: start + .milliseconds(200), within: pause), "Words typed there are meant for it, and so is the Enter after them")
+    }
+
+    func testTypingInWhatJustAppearedEndsThePause() {
+        var place = NewPlace()
+        let start = ContinuousClock.now, pause = Duration.milliseconds(500)
+        place.appear(at: start)
+        place.wasUsed()
+        XCTAssertTrue(place.takes(at: start, within: pause))
+    }
+
+    func testQuestionsAnsweredAtACalmPaceAreAllTaken() {
+        var place = NewPlace()
+        let start = ContinuousClock.now, pause = Duration.milliseconds(500)
+        for step in 1...4 {
+            let press = start + .milliseconds(600 * step)
+            XCTAssertTrue(place.takes(at: press, within: pause))
+            place.appear(at: press + .milliseconds(20))
+            XCTAssertFalse(place.takes(at: press + .milliseconds(150), within: pause))
+        }
+    }
+
     func testTheSecondPressOfADoubleClickIsNotTaken() {
         var second = SecondPress()
         let start = ContinuousClock.now, pause = Duration.milliseconds(500)
@@ -92,5 +126,8 @@ final class WindowsHeldKeysTests: XCTestCase {
         XCTAssertFalse(second.takes(x: 100, y: 100, at: start + .milliseconds(300), within: pause))
         XCTAssertTrue(second.takes(x: 100, y: 130, at: start + .milliseconds(320), within: pause))
         XCTAssertTrue(second.takes(x: 100, y: 130, at: start + .milliseconds(820), within: pause))
+        XCTAssertTrue(second.repeats(x: 100, y: 130, at: start + .milliseconds(900), within: pause))
+        XCTAssertFalse(second.repeats(x: 100, y: 160, at: start + .milliseconds(900), within: pause))
+        XCTAssertFalse(second.repeats(x: 100, y: 130, at: start + .milliseconds(1_320), within: pause))
     }
 }

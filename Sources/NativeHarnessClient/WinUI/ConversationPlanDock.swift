@@ -27,6 +27,7 @@ final class ConversationPlanDock {
         line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         headline.textTrimming = .characterEllipsis
+        ConversationStyle.steadyDigits(count)
         for (column, part) in ([ComposerParts.glyph(ConversationStyle.Glyph.list, size: 13), headline, count, chevron]
             as [FrameworkElement]).enumerated() {
             part.verticalAlignment = .center
@@ -82,7 +83,7 @@ final class ConversationPlanDock {
         count.text = "\(plan.completedCount)/\(plan.steps.count)"
         list.children.clear()
         if let explanation = plan.explanation, !explanation.isEmpty {
-            list.children.append(ConversationStyle.text(explanation, size: 13, tone: .secondary))
+            list.children.append(ConversationStyle.prose(explanation, size: 13, tone: .secondary))
         }
         for step in plan.steps { list.children.append(Self.row(step)) }
         describe()
@@ -106,7 +107,7 @@ final class ConversationPlanDock {
         let icon = ComposerParts.glyph(glyph, size: 11, color: color)
         icon.verticalAlignment = .top
         icon.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        let words = ConversationStyle.text(step.text, size: 13, tone: isDone ? .secondary : .primary, semibold: isCurrent)
+        let words = ConversationStyle.prose(step.text, size: 13, tone: isDone ? .secondary : .primary, semibold: isCurrent)
         if isDone { words.textDecorations = .strikethrough }
         let state = L10n.string(isCurrent ? "In progress" : isDone ? "Completed" : "Pending")
         try? AutomationProperties.setItemStatus(words, state)

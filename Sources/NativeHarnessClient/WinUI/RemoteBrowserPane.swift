@@ -33,6 +33,8 @@ final class RemoteBrowserPane {
         var permission: RemoteTabPermission?
         var wait: String?
         var refusal: String?
+
+        var questions: Bars { Bars(handoff: handoff, reason: reason, permission: permission) }
     }
 
     let view = Grid()
@@ -40,6 +42,7 @@ final class RemoteBrowserPane {
     var performOnTabs: @MainActor (BrowserPanelCommand) -> Void = { _ in }
     var onLeave: @MainActor () -> Void = {}
     private(set) var hasKeyboard = false
+    private var barPlace = NewPlace()
     private let id = Foundation.UUID()
     private let model: RemoteHostModel
     private let taskID: String
@@ -54,7 +57,7 @@ final class RemoteBrowserPane {
     private let bars = StackPanel()
     private let cover = Border()
     private let note = Border()
-    private let noteText = ConversationStyle.text("", size: ConversationStyle.calloutSize, semibold: true)
+    private let noteText = ConversationStyle.prose("", size: ConversationStyle.calloutSize, semibold: true)
     private let agent = BrowserAgentSign()
     private var surface: String?
     private var shown: Shown?
@@ -179,8 +182,9 @@ final class RemoteBrowserPane {
         hold.show(next.isHolding)
         if before?.isConnected != next.isConnected { hold.allowTaking(next.isConnected) }
         if next.isHolding, let before, before.heldPresses != next.heldPresses { hold.answer() }
-        if let words = next.note?.words { noteText.text = words }
+        if let words = next.note?.words { WholeWords.show(words, in: noteText) }
         note.visibility = next.note == nil ? .collapsed : .visible
+        if before?.bars.questions != next.bars.questions { barPlace.appear() }
         if before?.bars != next.bars || before?.host != next.host { drawBars(next.bars, host: next.host) }
         drawCover(next)
     }
@@ -250,7 +254,7 @@ final class RemoteBrowserPane {
         bars.children.clear()
         if let request = next.handoff {
             let answer: @MainActor (RemoteHandoffAnswer) -> Void = { [weak self] answer in
-                guard let self else { return }
+                guard let self, self.barPlace.takesPress else { return }
                 self.model.send(.answerHandoff(taskID: self.taskID, requestID: request, answer: answer))
             }
             bars.children.append(BrowserPanelParts.handoff(next.reason, decline: { answer(.decline) }, done: { answer(.done) }))
@@ -259,7 +263,8 @@ final class RemoteBrowserPane {
             let prompt = BrowserPermissionPrompt(id: permission.prompt, origin: permission.origin,
                                                  permissions: permission.permissions)
             bars.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt, host: host)) { [weak self] in
-                self?.browser.answerPermission(RemoteTabPermissionAnswer($0))
+                guard let self, self.barPlace.takesPress else { return }
+                self.browser.answerPermission(RemoteTabPermissionAnswer($0), to: permission.prompt)
             })
         }
         if let wait = next.wait { bars.children.append(BrowserPanelParts.bar("\u{E7C9}", wait, actions: [])) }

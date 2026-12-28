@@ -38,6 +38,7 @@ final class RemoteConnectionBanner {
         words.foreground = WindowsTheme.text.brush
         words.textWrapping = .wrap
         words.isTextSelectionEnabled = true
+        WholeWords.offerCopy(on: words, changes: true)
         words.verticalAlignment = .center
         try? Grid.setColumn(words, 1)
         row.children.append(words)
@@ -80,7 +81,7 @@ final class RemoteConnectionBanner {
         view.visibility = text == nil ? .collapsed : .visible
         guard let text else { return }
         removes = connection == .removed
-        words.text = text
+        WholeWords.show(text, in: words)
         mark.glyph = removes ? ConversationStyle.Glyph.error : ConversationStyle.Glyph.warning
         action.content = removes ? L10n.string("Remove") : L10n.string("Try Again")
         try? AutomationProperties.setName(action, removes ? L10n.format("Remove %@", model.name) : L10n.string("Try Again"))

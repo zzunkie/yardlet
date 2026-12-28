@@ -24,7 +24,7 @@ final class ComposerWaitFlyout {
     }
 
     func sayUnavailable(retry: @escaping @MainActor () -> Void) {
-        let words = ConversationStyle.text(L10n.string("Models unavailable"), size: 12, tone: .secondary, selectable: false)
+        let words = ConversationStyle.prose(L10n.string("Models unavailable"), size: 12, tone: .secondary, selectable: false)
         words.horizontalAlignment = .center
         let button = ConversationStyle.grayButton(L10n.string("Retry"), action: retry)
         button.horizontalAlignment = .center

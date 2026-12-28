@@ -4,7 +4,7 @@ import WinUI
 @MainActor
 final class FolderMissingLine {
     let view = Border()
-    private let detail = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary)
+    private let detail = ConversationStyle.prose("", size: ConversationStyle.captionSize, tone: .secondary)
     private let buttons = WrappingRow(spacing: 6)
 
     init(_ notice: TaskFolderMissingNotice? = nil) {
@@ -17,8 +17,8 @@ final class FolderMissingLine {
         row.children.append(mark)
         let words = StackPanel()
         words.spacing = 4
-        words.children.append(ConversationStyle.text(L10n.string("Task folder not found"), size: ConversationStyle.calloutSize,
-                                                     semibold: true))
+        words.children.append(ConversationStyle.prose(L10n.string("Task folder not found"), size: ConversationStyle.calloutSize,
+                                                      semibold: true))
         words.children.append(detail)
         words.children.append(buttons.view)
         try? Grid.setColumn(words, 1)
@@ -35,7 +35,7 @@ final class FolderMissingLine {
     func show(_ notice: TaskFolderMissingNotice?) {
         view.visibility = notice == nil ? .collapsed : .visible
         guard let notice else { return }
-        detail.text = notice.detail
+        WholeWords.show(notice.detail, in: detail)
         buttons.fill(notice.actions.map { action in
             let button = SettingsGroup.button(action.title, action: action.run)
             button.isEnabled = !notice.isRecreating

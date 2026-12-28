@@ -42,7 +42,7 @@ final class DialogScale {
         face.scale = Vector3(x: Float(scale), y: Float(scale), z: 1)
     }
 
-    private static func part(_ name: String, of element: DependencyObject, depth: Int = 3) -> FrameworkElement? {
+    static func part(_ name: String, of element: DependencyObject, depth: Int = 3) -> FrameworkElement? {
         guard depth > 0, let count = try? VisualTreeHelper.getChildrenCount(element) else { return nil }
         for index in 0..<count {
             guard let child = try? VisualTreeHelper.getChild(element, index) else { continue }

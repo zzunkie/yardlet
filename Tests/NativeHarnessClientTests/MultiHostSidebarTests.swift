@@ -215,7 +215,7 @@ final class MultiHostSidebarTests: XCTestCase {
         directory.pauseAutoConnect()
         directory.wakeAutoConnect()
         try await waitUntil { (retryAt(auto.id) ?? .distantPast) > first }
-        XCTAssertEqual(try XCTUnwrap(retryAt(auto.id)).timeIntervalSinceNow, 15, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(retryAt(auto.id)).timeIntervalSinceNow, 5, accuracy: 2)
 
         directory.pauseAutoConnect()
         XCTAssertEqual(connection(auto.id), .unreachable(retryAt: nil))

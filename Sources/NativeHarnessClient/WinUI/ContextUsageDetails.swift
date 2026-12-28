@@ -69,7 +69,8 @@ struct ContextUsageDetails {
     private var heading: UIElement {
         let words = ComposerParts.label(L10n.string("Context window"), size: 13, color: WindowsTheme.text, weight: 600)
         let numbers = summary.summaryText.map {
-            ComposerParts.label($0, size: Self.captionSize, color: ComposerParts.severityColor(summary.severity))
+            ConversationStyle.steady(ComposerParts.label(
+                $0, size: Self.captionSize, color: ComposerParts.severityColor(summary.severity)))
         }
         return Self.ends(words, numbers)
     }
@@ -132,9 +133,10 @@ struct ContextUsageDetails {
         let share = ComposerParts.label(row.shareText, size: captionSize, color: WindowsTheme.tertiaryText, weight: 400)
         share.minWidth = 44
         share.textAlignment = .right
+        ConversationStyle.steadyDigits(share)
         let words: [FrameworkElement] = [
             mark, ComposerParts.label(row.name, size: captionSize, color: tone, weight: 400),
-            ComposerParts.label(row.tokensText, size: captionSize, color: tone, weight: 400), share
+            ConversationStyle.steady(ComposerParts.label(row.tokensText, size: captionSize, color: tone, weight: 400)), share
         ]
         for (index, element) in words.enumerated() {
             try? Grid.setColumn(element, Int32(index))
@@ -205,11 +207,11 @@ struct ContextUsageDetails {
     static func line(_ label: String, _ value: String?, tone: ThemeColor = WindowsTheme.secondaryText,
                      weight: UInt16 = 400) -> Grid {
         ends(ComposerParts.label(label, size: captionSize, color: tone, weight: weight),
-             value.map { ComposerParts.label($0, size: captionSize, color: tone, weight: weight) })
+             value.map { ConversationStyle.steady(ComposerParts.label($0, size: captionSize, color: tone, weight: weight)) })
     }
 
     static func note(_ words: String) -> TextBlock {
-        ConversationStyle.text(words, size: captionSize, tone: .secondary, selectable: false)
+        ConversationStyle.prose(words, size: captionSize, tone: .secondary, selectable: false)
     }
 
     static func divider() -> Border {

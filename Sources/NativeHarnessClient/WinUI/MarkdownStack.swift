@@ -94,6 +94,7 @@ final class MarkdownList {
         row.height = GridLength(value: 0, gridUnitType: .auto)
         view.rowDefinitions.append(row)
         let mark = ConversationStyle.text(entry.mark, tone: .secondary, selectable: false, wraps: false)
+        ConversationStyle.steadyDigits(mark)
         mark.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         mark.margin = Thickness(left: 0, top: 0, right: 9, bottom: 0)
         mark.horizontalAlignment = .right

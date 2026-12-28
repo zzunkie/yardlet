@@ -313,6 +313,28 @@ extension ContentDialog {
         language = InterfaceFonts.shared.language
         requestedTheme = WindowsTheme.requested
         WindowsTheme.follow(dialog: self)
+        keepWordsWhole()
+    }
+
+    @MainActor
+    func keepWordsWhole() {
+        if let words = title as? String {
+            let block = Self.whole(words, lines: 2)
+            if let block { title = block }
+            try? AutomationProperties.setName(self, block == nil ? "" : words)
+        } else if let block = title as? TextBlock {
+            try? AutomationProperties.setName(self, WholeWords.plain(block.text))
+        }
+        if let words = content as? String, let block = Self.whole(words) { content = block }
+    }
+
+    @MainActor
+    private static func whole(_ words: String, lines: Int32 = 0) -> TextBlock? {
+        guard WholeWords.isOn, WholeWords.isJoined(WholeWords.joined(words)) else { return nil }
+        let block = TextBlock()
+        block.text = words
+        WholeWords.wrap(block, lines: lines)
+        return block
     }
 
     static func width(_ width: Double, over root: XamlRoot?) -> Double {

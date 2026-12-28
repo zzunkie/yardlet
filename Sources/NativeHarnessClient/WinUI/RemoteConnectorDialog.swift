@@ -13,6 +13,7 @@ final class RemoteConnectorDialog {
     private let log = QAEventLog.shared
     private let dialog = ContentDialog()
     private let search = TextBox()
+    private lazy var searchRow = SearchRow.style(search, words: L10n.string("Search services"))
     private let services = ConnectorSetupParts.column(spacing: 2)
     private let page = Border()
     private let heading = SettingsGroup.text("")
@@ -28,6 +29,7 @@ final class RemoteConnectorDialog {
     private let question = StackPanel()
     private var form: RemoteConnectorForm
     private var drawn: Shape?
+    private var shownTitle: String?
     private var fields: [ConnectorField] = []
     private var choice: Button?
     private var answer: (id: UUID, reply: CheckedContinuation<Bool, Never>)?
@@ -59,10 +61,9 @@ final class RemoteConnectorDialog {
     }
 
     func show(in owner: FrameworkElement, onClose: @escaping @MainActor () -> Void) {
-        search.placeholderText = L10n.string("Search services")
-        try? AutomationProperties.setName(search, L10n.string("Search services"))
         search.textChanged.addHandler { [weak self] _, _ in self?.drawServices() }
         search.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
+        ListKeys.move(in: services, from: search)
         makeProgress()
         page.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
         let scroller = ScrollViewer()
@@ -124,9 +125,13 @@ final class RemoteConnectorDialog {
     private func refresh() {
         let isRunning = client.isRunning, isFinished = isFinished
         draw(Shape(service: form.selectedID, auth: form.auth, isKept: existingID != nil))
-        dialog.title = form.title
-        heading.text = L10n.format("Connect a service on %@.", model.name)
-        limits?.text = limitsText
+        if shownTitle != form.title {
+            shownTitle = form.title
+            dialog.title = form.title
+            dialog.keepWordsWhole()
+        }
+        WholeWords.show(L10n.format("Connect a service on %@.", model.name), in: heading)
+        if let limits { WholeWords.show(limitsText, in: limits) }
         let choosesService = form.reconnecting == nil
         ConnectorSetupParts.show(back, when: choosesService && form.selectedID != nil && !isRunning)
         for field in fields { field.isEnabled = !isRunning && !isFinished }
@@ -137,7 +142,8 @@ final class RemoteConnectorDialog {
         ConnectorSetupParts.show(progress, when: isRunning || client.error != nil || isFinished)
         ConnectorSetupParts.show(ring, when: isRunning)
         ConnectorSetupParts.show(step, when: isRunning)
-        step.text = L10n.string(client.state?.step?.kind == .callback ? "Finish signing in in your browser…" : "Connecting…")
+        WholeWords.show(L10n.string(client.state?.step?.kind == .callback ? "Finish signing in in your browser…"
+                                    : "Connecting…"), in: step)
         ConnectorSetupParts.show(code, when: client.deviceCode != nil)
         codeWords.text = client.deviceCode ?? ""
         ConnectorSetupParts.show(client.error, in: problem)
@@ -212,7 +218,7 @@ extension RemoteConnectorDialog {
             drawServices()
             let limits = SettingsGroup.text(limitsText)
             self.limits = limits
-            page.child = ConnectorSetupParts.column(spacing: 10, [search, services, limits])
+            page.child = ConnectorSetupParts.column(spacing: 10, [searchRow, services, limits])
             return
         }
         limits = nil

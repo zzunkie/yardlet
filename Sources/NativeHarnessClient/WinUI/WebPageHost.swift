@@ -63,6 +63,14 @@ final class WebPageHost: BrowserHostConnection {
 
     func signIn(of tab: BrowserTabID) -> WebPageSignIn? { pages[tab]?.signIn }
 
+    func signInWords(for id: Int) -> WebPageSignInWords {
+        pages.values.first { $0.signIn?.id == id }?.signInWords ?? WebPageSignInWords()
+    }
+
+    func keepSignInWords(_ words: WebPageSignInWords, for id: Int) {
+        pages.values.first { $0.signIn?.id == id }?.keepSignInWords(words, for: id)
+    }
+
     func answerSignIn(_ id: Int, of tab: BrowserTabID, name: String, password: String) {
         pages[tab]?.answerSignIn(id, name: name, password: password)
     }

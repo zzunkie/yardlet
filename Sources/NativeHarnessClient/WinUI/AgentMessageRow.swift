@@ -88,7 +88,9 @@ struct AgentMessageRow {
         if let words { parts.append(words.line) }
         let column = column(parts)
         column.view.margin = Thickness(left: ConversationStyle.sentMessageLeadingSpace, top: 0, right: 0, bottom: 0)
-        return area(around: column.view, time: words?.time, revealing: [column.actions])
+        let area = area(around: column.view, time: words?.time, revealing: [column.actions])
+        try? AutomationProperties.setName(area, L10n.string("You"))
+        return area
     }
 
     private func other() -> FrameworkElement {
@@ -203,7 +205,7 @@ struct AgentMessageRow {
             bubble.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         }
         if message.isDeleted {
-            let words = ConversationStyle.text(L10n.string("Message deleted"), tone: .secondary, selectable: false)
+            let words = ConversationStyle.prose(L10n.string("Message deleted"), tone: .secondary, selectable: false)
             words.fontStyle = .italic
             if isPerson {
                 words.foreground = WindowsTheme.onAccent.brush
@@ -211,7 +213,7 @@ struct AgentMessageRow {
             }
             bubble.child = words
         } else if isPerson {
-            let words = ConversationStyle.text(message.text)
+            let words = ConversationStyle.prose(message.text)
             words.foreground = WindowsTheme.onAccent.brush
             bubble.child = words
         } else {

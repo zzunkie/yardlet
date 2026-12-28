@@ -11,8 +11,9 @@ final class FileListView {
 
         let button = Button()
         var index: Int?
-        private let name = Row.name()
-        private let folder = Row.folder()
+        private let name = MiddleLabel(size: ConversationStyle.calloutSize, color: WindowsTheme.text, weight: 400,
+                                       offersWhole: false)
+        private let folder = MiddleLabel(size: ConversationStyle.captionSize, weight: 400, offersWhole: false)
 
         init() {
             SidePanelParts.styleRow(button, isSelected: false)
@@ -20,8 +21,8 @@ final class FileListView {
             button.verticalAlignment = .top
             let words = StackPanel()
             words.verticalAlignment = .center
-            words.children.append(name)
-            words.children.append(folder)
+            words.children.append(name.view)
+            words.children.append(folder.view)
             try? Grid.setColumn(words, 1)
             let content = Grid()
             content.columnSpacing = 10
@@ -33,24 +34,16 @@ final class FileListView {
 
         func show(_ path: String) {
             let slash = path.lastIndex(of: "/")
-            name.text = slash.map { String(path[path.index(after: $0)...]) } ?? path
-            folder.text = slash.map { String(path[..<$0]) } ?? ""
-            folder.visibility = folder.text.isEmpty ? .collapsed : .visible
+            name.show(slash.map { String(path[path.index(after: $0)...]) } ?? path)
+            folder.show(slash.map { String(path[..<$0]) } ?? "")
+            folder.view.visibility = folder.words.isEmpty ? .collapsed : .visible
             try? AutomationProperties.setName(button, path)
             try? ToolTipService.setToolTip(button, path)
         }
 
-        private static func name() -> TextBlock {
-            ComposerParts.label("", size: ConversationStyle.calloutSize, color: WindowsTheme.text, weight: 400)
-        }
-
-        private static func folder() -> TextBlock {
-            ComposerParts.label("", size: ConversationStyle.captionSize, weight: 400)
-        }
-
         static func heights() -> (name: Double, withFolder: Double) {
-            let lines = [name(), folder()].map { line in
-                line.text = "Ag"
+            let lines = [ConversationStyle.calloutSize, ConversationStyle.captionSize].map { size in
+                let line = ComposerParts.label("Ag", size: size, weight: 400)
                 try? line.measure(.init(width: .infinity, height: .infinity))
                 return Double(line.desiredSize.height).rounded(.up)
             }

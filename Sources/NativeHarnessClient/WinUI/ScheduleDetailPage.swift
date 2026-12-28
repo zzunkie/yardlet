@@ -63,7 +63,7 @@ final class ScheduleDetailPage {
     let view = ScrollViewer()
     private let doors: Doors
     private let page = StackPanel()
-    private let problem = ConversationStyle.text("", size: 12, selectable: false)
+    private let problem = ConversationStyle.prose("", size: 12, selectable: false)
     private let header: ScheduleDetailHeader
     private let empty: ScheduleEmptyPage
     private var runButtons: [UUID: Button] = [:]
@@ -108,7 +108,7 @@ final class ScheduleDetailPage {
     }
 
     func show(_ state: State) {
-        problem.text = state.problem ?? ""
+        WholeWords.show(state.problem ?? "", in: problem)
         problem.visibility = state.problem == nil ? .collapsed : .visible
         header.view.visibility = state.schedule == nil ? .collapsed : .visible
         parts.view.visibility = header.view.visibility
@@ -130,7 +130,7 @@ final class ScheduleDetailPage {
         case let .details(rows): Self.card(of: rows)
         case let .prompt(words): Self.card(of: words)
         case let .runs(days): history(days)
-        case let .words(words): ConversationStyle.text(words, size: 12, tone: .secondary)
+        case let .words(words): ConversationStyle.prose(words, size: 12, tone: .secondary)
         }
     }
 
@@ -142,7 +142,7 @@ final class ScheduleDetailPage {
         let mark = notice.kind == .stopped
             ? SidebarStyle.glyph("\u{E7BA}", size: 13, color: SidebarStyle.orange)
             : SidebarStyle.glyph("\u{E896}", size: 13, color: WindowsTheme.secondaryText)
-        box.child = ConversationStyle.marked(mark, ConversationStyle.text(notice.text, size: 13, tone: .secondary), spacing: 8)
+        box.child = ConversationStyle.marked(mark, ConversationStyle.prose(notice.text, size: 13, tone: .secondary), spacing: 8)
         return box
     }
 
@@ -177,8 +177,8 @@ final class ScheduleDetailPage {
             line.columnSpacing = 12
             line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
             SidebarStyle.columns(line, [SidebarStyle.pixels(120), SidebarStyle.star])
-            line.children.append(ConversationStyle.text(row.title, size: 13, tone: .secondary, selectable: false))
-            let value = ConversationStyle.text(row.value, size: 13)
+            line.children.append(ConversationStyle.prose(row.title, size: 13, tone: .secondary, selectable: false))
+            let value = ConversationStyle.prose(row.value, size: 13)
             try? Grid.setColumn(value, 1)
             line.children.append(value)
             return line
@@ -186,7 +186,7 @@ final class ScheduleDetailPage {
     }
 
     private static func caption(_ title: String) -> TextBlock {
-        let words = ConversationStyle.text(title, size: 12, tone: .secondary, semibold: true, selectable: false)
+        let words = ConversationStyle.prose(title, size: 12, tone: .secondary, semibold: true, selectable: false)
         try? AutomationProperties.setHeadingLevel(words, .level2)
         return words
     }
@@ -197,7 +197,7 @@ final class ScheduleDetailPage {
         stack.children.append(caption(L10n.string("Instructions")))
         let card = Self.card()
         card.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
-        let words = ConversationStyle.text(prompt, size: 13)
+        let words = ConversationStyle.prose(prompt, size: 13)
         words.maxLines = 12
         words.textTrimming = .characterEllipsis
         card.child = words
@@ -211,10 +211,10 @@ final class ScheduleDetailPage {
         stack.spacing = 8
         stack.children.append(Self.caption(L10n.string("Runs")))
         if days.isEmpty {
-            stack.children.append(ConversationStyle.text(L10n.string("No runs yet."), size: 13, tone: .secondary, selectable: false))
+            stack.children.append(ConversationStyle.prose(L10n.string("No runs yet."), size: 13, tone: .secondary, selectable: false))
         }
         for day in days {
-            let title = ConversationStyle.text(day.title, size: 12, tone: .tertiary, selectable: false)
+            let title = ConversationStyle.prose(day.title, size: 12, tone: .tertiary, selectable: false)
             title.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
             try? AutomationProperties.setHeadingLevel(title, .level3)
             stack.children.append(title)
@@ -237,14 +237,14 @@ final class ScheduleDetailPage {
             dot.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
             line.children.append(dot)
         }
-        let time = ConversationStyle.text(run.time, size: 13, selectable: false)
+        let time = ConversationStyle.steady(ConversationStyle.prose(run.time, size: 13, selectable: false))
         try? Grid.setColumn(time, 1)
         line.children.append(time)
         let words = StackPanel()
         words.spacing = 2
         words.children.append(ConversationStyle.text(run.title, size: 13, selectable: false, wraps: false))
         if !run.detail.isEmpty {
-            let detail = ConversationStyle.text(run.detail, size: 12, selectable: false)
+            let detail = ConversationStyle.prose(run.detail, size: 12, selectable: false)
             detail.foreground = Self.tint(run.state).brush
             detail.maxLines = 2
             detail.textTrimming = .characterEllipsis
@@ -264,6 +264,7 @@ final class ScheduleDetailPage {
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.content = line
         try? AutomationProperties.setName(button, run.spokenName)
+        try? ToolTipService.setToolTip(button, L10n.string("Open task"))
         button.click.addHandler { [doors] _, _ in doors.openTask(taskID) }
         runButtons[run.id] = button
         return button
@@ -281,14 +282,15 @@ final class ScheduleDetailPage {
 @MainActor
 final class ScheduleDetailHeader {
     let view = Grid()
-    private let name = ConversationStyle.text("", size: 17, semibold: true)
-    private let subtitle = ConversationStyle.text("", size: 13, tone: .secondary)
+    private let name = ConversationStyle.prose("", size: 17, semibold: true)
+    private let subtitle = ConversationStyle.prose("", size: 13, tone: .secondary)
     private let buttons = StackPanel()
     private let run = ConversationStyle.compactButton()
     private let pause = ConversationStyle.compactButton()
     private let edit = ConversationStyle.compactButton(L10n.string("Edit…"))
     private let more: Button
     private var shown: (id: UUID, isEnabled: Bool)?
+    private var place = NewPlace()
     private var isBelow = false
 
     init(doors: ScheduleDetailPage.Doors) {
@@ -318,10 +320,10 @@ final class ScheduleDetailHeader {
         more.height = 26
         more.flyout = menu
         run.click.addHandler { [weak self] _, _ in
-            if let id = self?.shown?.id { doors.run(id) }
+            if let id = self?.pressed?.id { doors.run(id) }
         }
         pause.click.addHandler { [weak self] _, _ in
-            if let shown = self?.shown { doors.setEnabled(shown.id, !shown.isEnabled) }
+            if let shown = self?.pressed { doors.setEnabled(shown.id, !shown.isEnabled) }
         }
         edit.click.addHandler { [weak self] _, _ in
             if let id = self?.shown?.id { doors.edit(id) }
@@ -338,7 +340,10 @@ final class ScheduleDetailHeader {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
+    private var pressed: (id: UUID, isEnabled: Bool)? { place.takesPress ? shown : nil }
+
     func show(_ schedule: ScheduledTask, _ state: ScheduleDetailPage.State) {
+        if let shown, shown != (schedule.id, schedule.isEnabled) { place.appear() }
         shown = (schedule.id, schedule.isEnabled)
         set(name, schedule.name)
         set(subtitle, state.older.map(OlderHostSchedule.subtitle) ?? ScheduledTaskDetailProjection.subtitle(
@@ -352,7 +357,7 @@ final class ScheduleDetailHeader {
     }
 
     private func set(_ block: TextBlock, _ words: String) {
-        if block.text != words { block.text = words }
+        if WholeWords.plain(block.text) != words { WholeWords.show(words, in: block) }
     }
 
     private func fit() {
@@ -371,7 +376,7 @@ final class ScheduleDetailHeader {
 @MainActor
 private final class ScheduleEmptyPage {
     let view = StackPanel()
-    private let title = ConversationStyle.text("", size: 15, semibold: true, selectable: false)
+    private let title = ConversationStyle.prose("", size: 15, semibold: true, selectable: false)
     private let buttons = StackPanel()
     private let create: Button
     private let bring: Button
@@ -382,7 +387,7 @@ private final class ScheduleEmptyPage {
         view.spacing = 14
         view.margin = Thickness(left: 32, top: 32, right: 32, bottom: 32)
         view.verticalAlignment = .center
-        let note = ConversationStyle.text(L10n.string(
+        let note = ConversationStyle.prose(L10n.string(
             "Yardlet starts a scheduled task while it is open. A run missed while it was closed runs once when it opens again."),
             size: 12, tone: .secondary, selectable: false)
         note.maxWidth = 420
@@ -402,7 +407,7 @@ private final class ScheduleEmptyPage {
     }
 
     func show(hasSchedules: Bool, canCreate: Bool, canImport: Bool) {
-        title.text = L10n.string(hasSchedules ? "Choose a scheduled task." : "No scheduled tasks.")
+        WholeWords.show(L10n.string(hasSchedules ? "Choose a scheduled task." : "No scheduled tasks."), in: title)
         create.visibility = canCreate ? .visible : .collapsed
         bring.visibility = canImport ? .visible : .collapsed
         buttons.visibility = canCreate || canImport ? .visible : .collapsed

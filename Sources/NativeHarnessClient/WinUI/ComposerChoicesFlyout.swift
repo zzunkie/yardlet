@@ -142,6 +142,6 @@ struct ComposerChoicesFlyout {
     }
 
     private static func gray(_ words: String) -> TextBlock {
-        ConversationStyle.text(words, size: 12, tone: .secondary, selectable: false)
+        ConversationStyle.prose(words, size: 12, tone: .secondary, selectable: false)
     }
 }

@@ -10,6 +10,7 @@ final class SidebarUpdateStrip {
     private let read: () -> MenuBarMenu.UpdateLine?
     private let onRestart: () -> Void
     private var shown: MenuBarMenu.UpdateLine?
+    private var place = NewPlace()
 
     init(read: @escaping () -> MenuBarMenu.UpdateLine?, onRestart: @escaping () -> Void) {
         self.read = read
@@ -28,6 +29,7 @@ final class SidebarUpdateStrip {
         }
         guard line != shown else { return }
         shown = line
+        place.appear()
         view.child = line.map { $0 == .waiting ? waiting($0) : ready($0) }
         view.visibility = line == nil ? .collapsed : .visible
     }
@@ -66,7 +68,9 @@ final class SidebarUpdateStrip {
         button.pointerExited.addHandler { _, _ in arrow.foreground = WindowsTheme.tertiaryText.brush }
         try? ToolTipService.setToolTip(view, line.help)
         try? AutomationProperties.setName(button, line.title)
-        button.click.addHandler { [weak self] _, _ in self?.onRestart() }
+        button.click.addHandler { [weak self] _, _ in
+            if self?.place.takesPress == true { self?.onRestart() }
+        }
         return button
     }
 }

@@ -33,6 +33,10 @@ final class SidebarGroupingButton {
         }
     }
 
+    func showValue() {
+        try? AutomationProperties.setItemStatus(button, SidebarGroupingStore.shared.grouping.title)
+    }
+
     init() {
         view.background = SidebarStyle.clear
         view.child = button
@@ -78,10 +82,10 @@ final class SidebarStateGroup {
     let list = SidebarList()
     var onToggle: () -> Void = {}
     var onShowMore: () -> Void = {}
-    private let header = Button()
+    let header = Button()
     private let name = SidebarStyle.label("")
     private let caret = SidebarStyle.glyph("\u{E76C}", size: 8, color: WindowsTheme.secondaryText)
-    private let more = Button()
+    let more = Button()
     private var isCollapsed = false
     private var isHovering = false
 

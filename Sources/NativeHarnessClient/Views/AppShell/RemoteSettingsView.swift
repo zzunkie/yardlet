@@ -54,7 +54,10 @@ struct RemoteSettingsView: View {
             }
             devicesCard
         }
-        .task { await service.reloadDevices() }
+        .task {
+            service.retryIfKeysUnread()
+            await service.reloadDevices()
+        }
     }
 
     private var divider: some View { Divider() }
@@ -91,6 +94,7 @@ struct RemoteSettingsView: View {
 
     private var reachText: String {
         let reach = service.reach
+        guard !reach.isKeyUnavailable else { return HostWords.pairingKeyUnavailable }
         var parts: [String] = []
         if reach.direct {
             parts.append(L10n.string("Same Wi-Fi"))
@@ -191,7 +195,7 @@ struct RemoteSettingsView: View {
                 Spacer(minLength: 0)
                 Button(L10n.string("Done")) {
                     let full = pairedChoice == .full
-                    Task { await service.confirmPairedAccess(full: full) }
+                    Task { await service.confirmPairedAccess(device.id, full: full) }
                 }
                 .controlSize(.small)
                 .disabled(service.removingDeviceIDs.contains(device.id))
@@ -267,9 +271,9 @@ struct RemoteSettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button(L10n.string("Decline")) { Task { await service.answerLink(approve: false) } }
+            Button(L10n.string("Decline")) { Task { await service.answerLink(request, approve: false) } }
                 .controlSize(.small)
-            Button(L10n.string("Allow")) { Task { await service.answerLink(approve: true) } }
+            Button(L10n.string("Allow")) { Task { await service.answerLink(request, approve: true) } }
                 .controlSize(.small)
         }
         .padding(.vertical, SettingsMetrics.rowVerticalPadding)

@@ -53,7 +53,7 @@ enum BrowserStartPageView {
         stack.verticalAlignment = .center
         stack.horizontalAlignment = .center
         stack.children.append(ComposerParts.glyph("\u{E774}", size: 22))
-        let words = ConversationStyle.text(L10n.string("Enter an address to open a page"), size: ConversationStyle.calloutSize, semibold: true)
+        let words = ConversationStyle.prose(L10n.string("Enter an address to open a page"), size: ConversationStyle.calloutSize, semibold: true)
         words.textAlignment = .center
         stack.children.append(words)
         return stack

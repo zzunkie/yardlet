@@ -58,11 +58,8 @@ final class ConnectorProgramPage: ConnectorServicePage {
     }
 
     static func subtitle(_ draft: ConnectorProgramDraft) -> FrameworkElement {
-        let origin = SettingsGroup.text(L10n.format("From %@", draft.origin))
+        let origin = MiddleLabel(L10n.format("From %@", draft.origin), size: 12, weight: 400).view
         origin.maxWidth = 400
-        origin.textWrapping = .noWrap
-        origin.textTrimming = .characterEllipsis
-        try? ToolTipService.setToolTip(origin, draft.origin)
         guard let repository = draft.repository else { return origin }
         return ConnectorSetupParts.line(spacing: 8, [origin, ConnectorSetupParts.link(L10n.string("Source"), url: repository)])
     }
@@ -97,6 +94,8 @@ final class ConnectorProgramPage: ConnectorServicePage {
         return field.view
     }
 
+    func leave() { work.leave() }
+
     private func update() {
         command.text = draft.commandLine(values)
         if let runs { ConnectorSetupParts.enable(runs, draft.isReady(values) && !work.isBusy) }
@@ -107,10 +106,10 @@ final class ConnectorProgramPage: ConnectorServicePage {
         guard draft.isReady(values) else { return }
         let (program, spec) = draft.plan(values)
         QAEventLog.shared.write("connector program: \(program.runtime.rawValue)")
-        work.run { [weak self] in
+        work.run(for: draft.name) { [weak self] in
             guard let self else { return }
             _ = try await self.center.addProgram(name: self.draft.name, program: program, spec: spec)
-            self.onAdded()
+            if !self.work.isLeft { self.onAdded() }
         }
     }
 }

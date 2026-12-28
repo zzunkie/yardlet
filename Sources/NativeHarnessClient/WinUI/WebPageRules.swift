@@ -19,6 +19,28 @@ final class InstalledRuntime: @unchecked Sendable {
 struct WebPageSignIn: Equatable, Sendable {
     let id: Int
     let address: String
+    var refusedName: String?
+}
+
+struct WebPageSignInWords: Equatable, Sendable {
+    var name = ""
+    var password = ""
+}
+
+struct WebPageSignInAnswer: Equatable, Sendable {
+    let place: String
+    let addresses: Set<String>
+    let name: String
+
+    func refusedName(at address: String, in place: String) -> String? {
+        place == self.place && addresses.contains(address) ? name : nil
+    }
+
+    @MainActor
+    func mayBeRefused(at address: String) -> Bool {
+        guard let origin = WebPageSiteChoices.origin(of: address) else { return false }
+        return addresses.contains { WebPageSiteChoices.origin(of: $0) == origin }
+    }
 }
 
 enum WebPageRules {
@@ -232,7 +254,9 @@ enum WebPageRules {
         }
     }
 
-    static func devToolsRequest(_ message: String) -> (id: Int64, method: String, params: String, session: String?)? {
+    typealias DevToolsRequest = (id: Int64, method: String, params: String, session: String?)
+
+    static func devToolsRequest(_ message: String) -> DevToolsRequest? {
         guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)),
               let id = value["id"]?.integerValue, let method = value["method"]?.stringValue else { return nil }
         let params = value["params"].flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }

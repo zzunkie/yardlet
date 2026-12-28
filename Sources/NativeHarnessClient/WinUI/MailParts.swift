@@ -140,9 +140,9 @@ enum MailParts {
 
     static func emptyPage(glyph: String, title: String, detail: String, action: Button? = nil, isLoading: Bool = false,
                           markSize: Double = 34, titleSize: Double = 15, spacing: Double = 12) -> StackPanel {
-        let heading = ConversationStyle.text(title, size: titleSize)
+        let heading = ConversationStyle.prose(title, size: titleSize)
         heading.fontWeight = UWP.FontWeight(weight: 500)
-        let words = ConversationStyle.text(detail, size: 13, tone: .secondary)
+        let words = ConversationStyle.prose(detail, size: 13, tone: .secondary)
         words.maxWidth = 380
         var parts: [FrameworkElement] = [ConversationStyle.icon(glyph, size: markSize), heading]
         if isLoading { parts.append(ConversationStyle.spinner(size: 16)) }

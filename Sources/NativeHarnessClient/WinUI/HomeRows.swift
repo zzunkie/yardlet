@@ -44,6 +44,11 @@ enum HomeRows {
         return button
     }
 
+    static func tell(_ facts: [String?], of row: Button) {
+        let words = facts.compactMap(\.self).filter { !$0.isEmpty }
+        try? AutomationProperties.setItemStatus(row, words.joined(separator: ", "))
+    }
+
     static func mark(_ content: FrameworkElement?) -> Grid {
         let mark = Grid()
         mark.width = markWidth
@@ -120,7 +125,7 @@ enum HomeRows {
         columns.getAt(UInt32(column + 1))?.width = SidebarStyle.star
     }
 
-    static func line(leading: [FrameworkElement], title: TextBlock, place: TextBlock?, trailing: FrameworkElement? = nil,
+    static func line(leading: [FrameworkElement], title: FrameworkElement, place: TextBlock?, trailing: FrameworkElement? = nil,
                      spacing: Double = markSpacing) -> Grid {
         let line = Grid()
         line.columnSpacing = spacing

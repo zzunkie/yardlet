@@ -2000,6 +2000,9 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(signIn.permissionPrompt?.id, camera + 1)
         XCTAssertFalse(connection.sent.contains(.permissionResult(tab: signIn.id, prompt: camera, result: .block)))
         XCTAssertFalse(connection.sent.contains(.permissionResult(tab: signIn.id, prompt: camera + 1, result: .block)))
+        signIn.answerPermission(.allow, to: camera)
+        XCTAssertEqual(signIn.permissionPrompt?.id, camera + 1, "a bar still drawn for the last prompt answers nothing")
+        XCTAssertFalse(connection.sent.contains(.permissionResult(tab: signIn.id, prompt: camera + 1, result: .allow)))
 
         let back = await bridge.tabInput(taskID: taskID, tabID: tabID, input: RemoteTabInput(kind: .navigate, action: "back"), permit: RemoteTabPermit())
         XCTAssertNil(back)

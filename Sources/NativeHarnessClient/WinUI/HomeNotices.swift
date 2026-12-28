@@ -75,7 +75,7 @@ final class HomeNotices {
         SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
         content.children.append(HomeRows.line(
             leading: [HomeRows.mark(HomeRows.smallGlyph(mark.glyph, color: mark.color))],
-            title: ComposerParts.label(row.title, size: 13, color: WindowsTheme.text, weight: 400),
+            title: MiddleLabel(row.title, color: WindowsTheme.text, weight: 400, offersWhole: false).view,
             place: row.detail.map { ComposerParts.label($0, size: 12, weight: 400) }, trailing: Grid()))
         let chevron = HomeRows.chevron()
         HomeRows.reveal(chevron, in: button)
@@ -94,7 +94,7 @@ final class HomeNotices {
 @MainActor
 final class HomeUsageBand {
     let view = StackPanel()
-    private let summary = ComposerParts.label("", size: 12, weight: 400)
+    private let summary = ConversationStyle.steady(ComposerParts.label("", size: 12, weight: 400))
     private let details = Grid()
     private var onOpen: () -> Void = {}
     private var shown: Shown?

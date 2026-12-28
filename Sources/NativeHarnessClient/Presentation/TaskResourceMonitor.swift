@@ -36,6 +36,7 @@ final class TaskResourceMonitor {
     @ObservationIgnored var backgroundInterval: Duration = .seconds(10)
     @ObservationIgnored var restingInterval: Duration = .seconds(60)
     @ObservationIgnored var mayRest: @MainActor () -> Bool = { false }
+    @ObservationIgnored var isQuiet: @MainActor () -> Bool = { false }
     @ObservationIgnored var request: @MainActor () -> TaskResourceRequest = { TaskResourceRequest() }
     @ObservationIgnored var describe: @MainActor (TaskResourceOwner) -> (harness: HarnessKind, title: String)? = { _ in nil }
 
@@ -66,12 +67,13 @@ final class TaskResourceMonitor {
 
     private func pause() async {
         var waited = Duration.zero
-        repeat {
+        while waited < restingInterval {
             let interval = isApplicationActive ? activeInterval : backgroundInterval
             try? await Task.sleep(for: interval)
             guard !Task.isCancelled else { return }
             waited += interval
-        } while waited < restingInterval && mayRest()
+            if !mayRest(), waited >= backgroundInterval || !isApplicationActive || !isQuiet() { return }
+        }
     }
 
     func stop() {

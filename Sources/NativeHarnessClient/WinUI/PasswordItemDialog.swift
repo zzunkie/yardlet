@@ -295,7 +295,8 @@ final class PasswordItemDialog {
         }
         let line: Grid
         controls.append(MailParts.iconButton("\u{E738}", name: "\(title), \(L10n.string("Remove"))") { [weak self] in
-            guard let self, let index = self.draft.secretFields.firstIndex(where: { $0.id == id }) else { return }
+            guard let self, PressOnce.takes(),
+                  let index = self.draft.secretFields.firstIndex(where: { $0.id == id }) else { return }
             self.draft.secretFields.remove(at: index)
             self.entries[id] = nil
             self.secretRows.children.removeAt(UInt32(index))
@@ -428,15 +429,16 @@ final class PasswordItemDialog {
             let isFilled = use.outcome == .filled
             let when = PasswordParts.small(use.at.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
             when.width = 120
-            let place = PasswordParts.small([use.taskTitle ?? "—", VaultSite.host(of: use.origin)].joined(separator: " · "))
-            place.foreground = WindowsTheme.text.brush
+            ConversationStyle.steadyDigits(when)
+            let place = MiddleLabel([use.taskTitle ?? "—", VaultSite.host(of: use.origin)].joined(separator: " · "),
+                                    size: SettingsStyle.detailFontSize, color: WindowsTheme.text, weight: 400).view
             let outcome = PasswordParts.small(L10n.string(isFilled ? "Filled" : "Refused"))
             outcome.fontWeight = UWP.FontWeight(weight: 500)
             if !isFilled { outcome.foreground = ComposerParts.orange.brush }
             let row = Grid()
             row.columnSpacing = 10
             SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-            for (column, words) in [when, place, outcome].enumerated() {
+            for (column, words) in ([when, place, outcome] as [FrameworkElement]).enumerated() {
                 try? Grid.setColumn(words, Int32(column))
                 row.children.append(words)
             }

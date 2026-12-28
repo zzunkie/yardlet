@@ -67,7 +67,7 @@ final class MailFolderList {
                                           color: role?.isSetAside == true ? SidebarStyle.red : WindowsTheme.secondaryText)
             mark.horizontalAlignment = .center
             let words = SidebarStyle.label(title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text)
-            let number = SidebarStyle.label(count > 0 ? "\(count)" : "", size: 11.5)
+            let number = ConversationStyle.steady(SidebarStyle.label(count > 0 ? "\(count)" : "", size: 11.5))
             for (column, element) in ([mark, words, number] as [FrameworkElement]).enumerated() {
                 try? Grid.setColumn(element, Int32(column))
                 row.children.append(element)
@@ -86,7 +86,7 @@ final class MailFolderList {
             row.columnSpacing = 5
             SidebarStyle.columns(row, [SidebarStyle.pixels(12), SidebarStyle.star])
             row.children.append(SidebarStyle.glyph(isFolded ? "\u{E76C}" : "\u{E70D}", size: 8, color: WindowsTheme.secondaryText))
-            let words = SidebarStyle.label(title, semibold: true)
+            let words = MiddleLabel(title, size: SidebarStyle.labelFontSize, weight: 600, offersWhole: false).view
             try? Grid.setColumn(words, 1)
             row.children.append(words)
             button.content = row
@@ -97,8 +97,7 @@ final class MailFolderList {
             return button
         case let .failure(message, asksSignIn):
             let words = SidebarStyle.label(message, size: 11)
-            words.textWrapping = .wrap
-            words.maxLines = 0
+            WholeWords.wrap(words)
             if asksSignIn, let openConnectors {
                 words.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
                 let button = Self.button(leading: 30, height: 0)

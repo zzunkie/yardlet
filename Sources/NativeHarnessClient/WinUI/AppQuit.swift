@@ -146,7 +146,9 @@ final class AppQuit {
     }
 
     private func waitForTasks() {
-        updater?.waitForTasks(activeTasks: { [weak model] in model?.activeLocalSessions.count ?? 0 },
+        updater?.waitForTasks(activeTasks: { [weak model] in
+            (model?.activeLocalSessions.count ?? 0) + (DialogLeaving.holdsTyping ? 1 : 0)
+        },
                               restart: { [weak self] in self?.leave(.unattended) })
     }
 
@@ -172,7 +174,7 @@ final class AppQuit {
         scroller.maxHeight = tallest
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.verticalScrollBarVisibility = .auto
-        scroller.content = ConversationStyle.text(message, size: ConversationStyle.calloutSize)
+        scroller.content = ConversationStyle.prose(message, size: ConversationStyle.calloutSize)
         let dialog = ContentDialog()
         dialog.title = title
         dialog.content = scroller

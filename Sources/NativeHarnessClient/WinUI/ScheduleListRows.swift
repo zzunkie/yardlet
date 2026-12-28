@@ -160,8 +160,7 @@ final class ScheduleListRows {
 
     private static func words(_ words: String) -> TextBlock {
         let line = SidebarStyle.label(words, size: 12)
-        line.textWrapping = .wrap
-        line.maxLines = 0
+        WholeWords.wrap(line)
         line.margin = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: 0, right: 9, bottom: 0)
         return line
     }
@@ -243,7 +242,7 @@ final class ScheduleListRows {
         return line
     }
 
-    private static func time(_ time: String) -> TextBlock { SidebarStyle.label(time, size: 11) }
+    private static func time(_ time: String) -> TextBlock { ConversationStyle.steady(SidebarStyle.label(time, size: 11)) }
 
     private static func secondLine(_ words: String, mark: FrameworkElement?, continued: String?, continuesTask: Bool) -> Grid {
         let line = Grid(), label = SidebarStyle.label(words, size: 11)

@@ -25,7 +25,6 @@ final class RemoteComposer {
     private var textInDraft: String?
     private let typing = DraftTyping()
     private var shownDraftNotice: String?
-    private var hostNotice: String?
     private var hostSuggestion: String??
     private var generation = 0
     private var missedChange = false
@@ -42,10 +41,13 @@ final class RemoteComposer {
     private let mentionIndex = RemoteComposerMentionIndex()
     private var readFor: (task: String, state: String)?
     private var queuedEdit: RemoteQueuedEdit? { taskID.flatMap { drafts.queuedEdits[$0] } }
-    private var isSending = false {
-        didSet { if isSending != oldValue { redrawControls() } }
+    private var tasks = RemoteComposerTasks() {
+        didSet { if tasks.isSending(taskID) != oldValue.isSending(taskID) { redrawControls() } }
     }
+    private var isSending: Bool { tasks.isSending(taskID) }
     private var autosave: Task<Void, Never>?
+    private var keyboardPlace = NewPlace()
+    private let queueRows = ComposerQueueRows()
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -167,6 +169,8 @@ final class RemoteComposer {
         sending.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         chips.redraw = { [weak self] in self?.redrawControls() }
         chips.host = { [weak self] in self?.card.view }
+        chips.relabeled = { [weak self] in self?.card.fitFooter() }
+        queueRows.act = { [weak self] action, message in self?.queued(action, message) }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] hasChoices in
             guard let self, let taskID = self.taskID else { return }
@@ -185,7 +189,6 @@ final class RemoteComposer {
         self.taskID = taskID
         shown = nil
         shownDraftNotice = nil
-        hostNotice = nil
         hostSuggestion = .none
         commands.show(taskID)
         readFor = nil
@@ -205,6 +208,12 @@ final class RemoteComposer {
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
 
     func focus() {
+        if card.field.focusState == .unfocused { keyboardPlace.appear() }
+        _ = try? card.field.focus(.programmatic)
+    }
+
+    private func takeKeyboard() {
+        keyboardPlace.appear()
         _ = try? card.field.focus(.programmatic)
     }
 
@@ -241,11 +250,8 @@ final class RemoteComposer {
             textInDraft = text
             if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil, isSameDraft: !returns) }
         }
-        if fromHost != hostNotice {
-            let previous = hostNotice
-            hostNotice = fromHost
-            if let fromHost { draft.notice = fromHost } else if draft.notice == previous { draft.notice = nil }
-        }
+        let standing = tasks.notice(fromHost: fromHost, for: taskID, over: notice)
+        if standing != notice { draft.notice = standing }
         if notice != shownDraftNotice {
             shownDraftNotice = notice
             card.showNotice(notice)
@@ -321,7 +327,7 @@ final class RemoteComposer {
     }
 
     private func redrawControls() {
-        guard !chips.holdsForMenu() else { return }
+        guard !chips.holdsForMenu(shown?.isConnected == true ? shown?.options : nil) else { return }
         let held = card.heldControl
         showPrompt()
         card.leading.children.clear()
@@ -373,6 +379,8 @@ final class RemoteComposer {
             chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.send.keys))
+            try? AutomationProperties.setHelpText(followUpButton.button, shown.policy.returnHint(preferred: shown.preferred,
+                                                                                                keys: shown.send.keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
@@ -380,6 +388,7 @@ final class RemoteComposer {
         stopButton.visibility = shown.isRunning ? .visible : .collapsed
         stopButton.isEnabled = shown.isConnected
         sendButton.visibility = shown.isRunning ? .collapsed : .visible
+        ComposerParts.name(sendButton, L10n.string("Send"), sending: shown.send.keys)
         card.trailing.children.append(stopButton)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: options?.model == nil ? nil : chips.modelLabel)
@@ -413,50 +422,37 @@ final class RemoteComposer {
     }
 
     private func redrawQueue() {
-        card.clearTop()
-        guard let shown else {
-            card.top.visibility = .collapsed
-            return
+        var rows: [ComposerQueueRows.Row] = []
+        if let shown {
+            if queuedEdit != nil { rows.append(.editing) }
+            if shown.isQueuePaused { rows.append(.paused) }
+            for (index, item) in shown.queued.enumerated() {
+                let row = RemoteQueuedRow(item, at: index, of: shown.queued.count, policy: shown.policy, extended: shown.extended)
+                var offers: Set<ComposerQueueRows.Action> = [.moveUp, .moveDown]
+                if row.retries { offers.insert(.retry) }
+                if row.sendsNow { offers.insert(.sendNow) }
+                if row.stopsAndSends { offers.insert(.stopAndSend) }
+                if row.edits { offers.insert(.edit) }
+                if row.removes { offers.insert(.remove) }
+                rows.append(.message(.init(id: item.id, title: item.text ?? "", hasFailed: row.failed, chip: row.chip,
+                                           offers: offers, isConnected: shown.isConnected)))
+            }
         }
-        if queuedEdit != nil { card.top.children.append(queueEditRow()) }
-        if shown.isQueuePaused {
-            card.top.children.append(ComposerFollowUps.pausedRow { [weak self] in self?.act("resume") })
-        }
-        for (index, item) in shown.queued.enumerated() {
-            let row = RemoteQueuedRow(item, at: index, of: shown.queued.count, policy: shown.policy, extended: shown.extended)
-            let itemID = item.id
-            var actions = ComposerFollowUps.RowActions()
-            actions.moveUp = { [weak self] in self?.act("moveUp", itemID: itemID) }
-            actions.moveDown = { [weak self] in self?.act("moveDown", itemID: itemID) }
-            if row.retries { actions.retry = { [weak self] in self?.act("retry", itemID: itemID) } }
-            if row.sendsNow { actions.sendNow = { [weak self] in self?.queued(itemID, .sendNow) } }
-            if row.stopsAndSends { actions.stopAndSend = { [weak self] in self?.queued(itemID, .stopAndSend) } }
-            if row.edits { actions.edit = { [weak self] in self?.beginQueueEdit(itemID) } }
-            if row.removes { actions.remove = { [weak self] in self?.queued(itemID, .remove) } }
-            let element = ComposerFollowUps.queueRow(title: item.text ?? "", failed: row.failed, fromTask: false,
-                                                     chip: row.chip, actions: actions)
-            element.isHitTestVisible = shown.isConnected
-            element.opacity = shown.isConnected ? 1 : 0.5
-            card.top.children.append(element)
-        }
-        card.top.visibility = card.top.children.size == 0 ? .collapsed : .visible
+        queueRows.show(rows, of: taskID, in: card.top) { [weak self] in self?.takeKeyboard() }
     }
 
-    private func queueEditRow() -> UIElement {
-        let row = Grid()
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            row.columnDefinitions.append(column)
+    private func queued(_ action: ComposerQueueRows.Action, _ itemID: String) {
+        switch action {
+        case .moveUp: act("moveUp", itemID: itemID)
+        case .moveDown: act("moveDown", itemID: itemID)
+        case .retry: act("retry", itemID: itemID)
+        case .sendNow: queued(itemID, .sendNow)
+        case .stopAndSend: queued(itemID, .stopAndSend)
+        case .edit: beginQueueEdit(itemID)
+        case .remove: queued(itemID, .remove)
+        case .resume: act("resume")
+        case .cancelEdit: cancelQueueEdit()
         }
-        let words = ComposerParts.label(L10n.string("Edit message"), size: 12, weight: 400)
-        row.children.append(words)
-        let cancel = ComposerParts.control(title: L10n.string("Cancel"))
-        cancel.click.addHandler { [weak self] _, _ in self?.cancelQueueEdit() }
-        try? Grid.setColumn(cancel, 1)
-        row.children.append(cancel)
-        row.margin = Thickness(left: 5, top: 0, right: 0, bottom: 0)
-        return row
     }
 
     private func queued(_ itemID: String, _ action: RemoteQueuedAction) {
@@ -500,6 +496,7 @@ final class RemoteComposer {
         guard let taskID, textInDraft != nil, text != textInDraft else { return false }
         textInDraft = text
         drafts.draft(for: taskID).text = text
+        keyboardPlace.wasUsed()
         return true
     }
 
@@ -529,10 +526,12 @@ final class RemoteComposer {
     }
 
     private func enter() {
+        guard keyboardPlace.takesPress else { return }
         send(shown?.isRunning == true ? shown?.returnMode : nil)
     }
 
     private func alternate() -> Bool {
+        guard keyboardPlace.takesPress else { return true }
         guard let shown, shown.isRunning, shown.policy.steers else { return false }
         send(shown.preferred.other)
         return true
@@ -547,7 +546,7 @@ final class RemoteComposer {
     private func stop() {
         guard let taskID else { return }
         log.write("remote stop")
-        model.send(.stopTurn(taskID: taskID))
+        model.stopTurn(taskID)
     }
 
     private func send(_ mode: FollowUpMode?) {
@@ -560,14 +559,14 @@ final class RemoteComposer {
             let mentions = draft.hostMentions
             let value = RemoteComposerMentionIndex.message(text, mentions: mentions)
             log.write("remote queued edit: \(QAEventLog.masked(text))")
-            isSending = true
+            tasks.begin(taskID)
             drafts.queuedEdits[taskID]?.isSending = true
             Task { [weak self, model, drafts] in
                 let state = await model.actOnComposer(taskID, action: "edit", itemID: queuedEdit.itemID, value: value)
-                defer { self?.isSending = false }
+                defer { self?.tasks.end(taskID) }
                 drafts.queuedEdits[taskID]?.isSending = false
                 guard let state else {
-                    draft.notice = model.commandError
+                    Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                     return
                 }
                 model.composerStates[taskID] = state
@@ -581,12 +580,12 @@ final class RemoteComposer {
         if let editing = drafts.edits[taskID] { return sendEdit(editing, text: text, taskID: taskID) }
         if draft.attachments.isEmpty, draft.hostMentions.isEmpty, let command = typedCommand(text) {
             log.write("remote command: \(QAEventLog.masked(command.name))")
-            isSending = true
+            tasks.begin(taskID)
             Task { [weak self, model] in
                 let ran = await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments)
-                defer { self?.isSending = false }
+                defer { self?.tasks.end(taskID) }
                 guard ran else {
-                    draft.notice = model.commandError
+                    Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                     return
                 }
                 if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
@@ -602,18 +601,19 @@ final class RemoteComposer {
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
         let acceptsImages = shown.acceptsImages, acceptsFiles = shown.acceptsFiles
         log.write("remote sent" + (followUp.map { " (\($0.rawValue))" } ?? "") + ": \(QAEventLog.masked(text))")
-        isSending = true
+        tasks.begin(taskID)
         Task { [weak self, model] in
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
                                                               acceptsFiles: acceptsFiles) else {
-                self?.isSending = false
+                self?.tasks.end(taskID)
+                if self?.taskID != taskID { Self.keepRefusal(of: model, in: draft, isShown: false) }
                 return
             }
             let sent = await model.perform(.sendMessage(taskID: taskID, text: message, images: parts.images,
                                                         followUp: followUp, files: parts.files, clientMessageID: messageID))
-            defer { self?.isSending = false }
+            defer { self?.tasks.end(taskID) }
             guard sent else {
-                draft.notice = model.commandError
+                Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                 return
             }
             if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
@@ -623,6 +623,11 @@ final class RemoteComposer {
             draft.notice = nil
             RemoteAttachments.discard(attachments)
         }
+    }
+
+    private static func keepRefusal(of model: RemoteHostModel, in draft: TaskComposerDraft, isShown: Bool) {
+        draft.notice = model.refusalForDraft
+        if !isShown, draft.notice != nil { model.commandError = nil }
     }
 
     private func settle(_ draft: TaskComposerDraft) {
@@ -637,12 +642,12 @@ final class RemoteComposer {
         let message = RemoteComposerMentionIndex.message(text, mentions: mentions)
         guard !message.isEmpty else { return }
         log.write("remote edited: \(QAEventLog.masked(text))")
-        isSending = true
+        tasks.begin(taskID)
         Task { [weak self, model, drafts] in
             let taken = await model.editMessage(taskID, turnID: edit.turnID, text: message)
-            defer { self?.isSending = false }
+            defer { self?.tasks.end(taskID) }
             guard taken else {
-                draft.notice = model.commandError
+                Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                 return
             }
             guard drafts.edits[taskID] == edit else { return }
@@ -689,6 +694,7 @@ final class RemoteComposer {
             focus()
             return
         }
+        guard !isSending else { return }
         if ComposerCommands.query(in: card.field.text) != nil { write("") }
         focus()
         run(remote.name)
@@ -704,12 +710,12 @@ final class RemoteComposer {
     }
 
     private func run(_ name: String) {
-        guard let taskID else { return }
+        guard let taskID, !isSending else { return }
         log.write("remote command: \(QAEventLog.masked(name))")
-        isSending = true
+        tasks.begin(taskID)
         Task { [weak self, model] in
             _ = await model.runComposerCommand(taskID, name: name, arguments: nil)
-            self?.isSending = false
+            self?.tasks.end(taskID)
         }
     }
 

@@ -217,7 +217,7 @@ final class BrowserAddressField {
             remove.isTabStop = false
             remove.allowFocusOnInteraction = false
             remove.opacity = isSelected ? 1 : 0
-            remove.click.addHandler { [weak self] _, _ in self?.remove(at: index) }
+            remove.click.addHandler { [weak self] _, _ in PressOnce.act { self?.remove(at: index) } }
             try? Grid.setColumn(remove, 2)
             line.children.append(remove)
             line.pointerEntered.addHandler { _, _ in remove.opacity = 1 }

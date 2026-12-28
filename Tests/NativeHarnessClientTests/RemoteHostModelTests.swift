@@ -782,7 +782,9 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(BrowserPanelText.question(prompt, host: model.name),
                        L10n.format("On %1$@, %2$@ wants to: %3$@", "Mac Studio", "docs.github.com",
                                    [L10n.string("Use your camera"), L10n.string("Use your microphone")].joined(separator: ", ")))
-        browser.answerPermission(.allow)
+        browser.answerPermission(.block, to: asked.prompt + 1)
+        XCTAssertEqual(browser.shownPermission, asked, "an answer to another prompt is dropped")
+        browser.answerPermission(.allow, to: asked.prompt)
         XCTAssertNil(browser.shownPermission, "the bar goes at once")
         try await waitUntil { browser.watchedTab?.permission == nil }
         XCTAssertNil(browser.refusal)

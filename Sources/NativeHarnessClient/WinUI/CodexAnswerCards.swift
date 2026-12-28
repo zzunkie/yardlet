@@ -14,10 +14,10 @@ enum CodexAnswerCards {
         let words = StackPanel()
         words.spacing = 2
         words.verticalAlignment = .center
-        words.children.append(ConversationStyle.text(L10n.string("Suggested task"), size: ConversationStyle.calloutSize,
-                                                     tone: .tertiary))
+        words.children.append(ConversationStyle.prose(L10n.string("Suggested task"), size: ConversationStyle.calloutSize,
+                                                      tone: .tertiary))
         if !task.title.isEmpty {
-            let title = ConversationStyle.text(task.title, size: ConversationStyle.calloutSize)
+            let title = ConversationStyle.prose(task.title, size: ConversationStyle.calloutSize)
             title.fontWeight = UWP.FontWeight(weight: 500)
             words.children.append(title)
         }
@@ -105,7 +105,7 @@ enum CodexAnswerCards {
         icon.horizontalAlignment = .center
         mark.child = icon
         heading.children.append(mark)
-        let words = ConversationStyle.text(count)
+        let words = ConversationStyle.prose(count)
         words.fontWeight = UWP.FontWeight(weight: 500)
         words.verticalAlignment = .center
         try? Grid.setColumn(words, 1)
@@ -157,15 +157,15 @@ enum CodexAnswerCards {
         title.fontWeight = UWP.FontWeight(weight: 500)
         try? Grid.setColumn(title, 1)
         row.children.append(title)
-        let place = line(location, size: ConversationStyle.bodySize, tone: .secondary)
-        try? Grid.setColumn(place, 2)
-        row.children.append(place)
+        let place = MiddleLabel(location, size: ConversationStyle.bodySize, weight: 400, offersWhole: false)
+        try? Grid.setColumn(place.view, 2)
+        row.children.append(place.view)
         try? title.measure(.init(width: .infinity, height: .infinity))
         let titleWidth = Double(title.desiredSize.width) + 1
         row.sizeChanged.addHandler { _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
             let room = Double(change.newSize.width) - markWidth - 2 * gap - titleWidth
-            place.maxWidth = max(shortestPlace, room)
+            place.view.maxWidth = max(shortestPlace, room)
         }
         let button = ConversationStyle.plainButton(row, name: L10n.format("View %@ in %@", comment.title, location)) {
             if let url = link(to: comment, links: links).flatMap(links.target) { links.open(url) }

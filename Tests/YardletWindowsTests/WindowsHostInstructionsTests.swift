@@ -16,6 +16,14 @@ final class WindowsHostInstructionsTests: XCTestCase {
         XCTAssertEqual(model.unsavedInstructions, "Typed while away", "they are sent once the host is back")
     }
 
+    func testAnAwayHostsInstructionsSayTheyAreNotSavedYet() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        XCTAssertNil(model.awayInstructionsNote)
+        model.hostSettings = RemoteHostSettings(writable: true, values: [:])
+        XCTAssertTrue(model.awayInstructionsNote?.contains("Host") == true)
+    }
+
     func testTypingAgainAfterAChangeOnTheHostSavesOverWhatItHoldsNow() {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)

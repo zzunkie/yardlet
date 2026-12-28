@@ -8,6 +8,7 @@ final class PasswordRecoveryKeyDialog {
     static let width: Double = 432
     private let export: VaultCenter.BackupExport
     private let copied = SettingsGroup.text("")
+    private var place = NewPlace()
 
     init(_ export: VaultCenter.BackupExport) {
         self.export = export
@@ -31,6 +32,10 @@ final class PasswordRecoveryKeyDialog {
         dialog.primaryButtonClick.addHandler { [weak self] _, args in
             args?.cancel = true
             self?.copy()
+        }
+        dialog.opened.addHandler { [weak self] _, _ in self?.place.appear() }
+        dialog.closing.addHandler { [weak self] _, args in
+            if self?.place.takesPress == false { args?.cancel = true }
         }
         WindowsVaultFiles.hidesFromCapture(window, true)
         _ = await PasswordParts.answer(to: dialog)

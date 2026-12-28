@@ -77,16 +77,23 @@ public actor RemoteHostConnection {
     private var path: RemoteClientPath?
     private var generation = 0
     private var running = false
-    private var attempt = 0
+    private var pace = RemoteRetryPace()
+    private var nextTry: TimeInterval?
+    private var lastFailure = ""
+    private let began = RemoteMoment()
     private var loop: Task<Void, Never>?
     private var keepalive: Task<Void, Never>?
     private var upgrade: Task<Void, Never>?
+    private var moving: Task<Void, Never>?
+    private var movesAgain = false
+    private var underWay = RemoteUnderWay()
     private var pingCounter = 0
     private var questions = 0
     private var discovered: [String] = []
     private var racing = false
     private var foundWhileRacing = false
     private var retryAfterRace = false
+    private var networkMovedWhileRacing = false
     private var paused = false
     public private(set) var hasScheduledAttempt = false
 
@@ -110,6 +117,7 @@ public actor RemoteHostConnection {
         loop?.cancel()
         keepalive?.cancel()
         upgrade?.cancel()
+        moving?.cancel()
         hasScheduledAttempt = false
         generation += 1
         socket?.close()
@@ -131,6 +139,7 @@ public actor RemoteHostConnection {
     public func resume() {
         guard paused else { return }
         paused = false
+        pace.startOver(at: began.seconds)
         guard running, socket == nil else { return }
         if racing {
             retryAfterRace = true
@@ -146,12 +155,25 @@ public actor RemoteHostConnection {
                 retryAfterRace = true
                 return
             }
-            attempt = 0
+            pace.startOver()
             connectSoon(after: 0, asked: true)
         } else {
             askWhetherOpen()
             if path == .relay { tryDirectUpgrade() }
         }
+    }
+
+    public func networkMoved() {
+        guard running else { return }
+        guard socket == nil else { return askWhetherOpen() }
+        guard !paused else { return }
+        guard !racing else {
+            networkMovedWhileRacing = true
+            return
+        }
+        guard let delay = pace.networkMoved(at: began.seconds, nextTry: nextTry) else { return }
+        if delay > 0 { continuation.yield(.state(.waiting(retryAt: Date().addingTimeInterval(delay), reason: lastFailure))) }
+        connectSoon(after: delay)
     }
 
     public func askWhetherOpen() {
@@ -193,7 +215,7 @@ public actor RemoteHostConnection {
             if racing {
                 foundWhileRacing = true
             } else {
-                attempt = 0
+                pace.startOver()
                 connectSoon(after: 0)
             }
         }
@@ -205,6 +227,7 @@ public actor RemoteHostConnection {
 
     public func send(id: String, _ request: RemoteRequest, onSocket expected: Int?) -> Int? {
         guard let socket, expected == nil || expected == generation else { return nil }
+        underWay.sent(id, request)
         socket.send(RemoteRequestEnvelope(id: id, request: request).encoded())
         return generation
     }
@@ -212,6 +235,7 @@ public actor RemoteHostConnection {
     private func connectSoon(after delay: TimeInterval, asked: Bool = false) {
         loop?.cancel()
         hasScheduledAttempt = true
+        nextTry = began.seconds + delay
         loop = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled else { return }
@@ -221,11 +245,13 @@ public actor RemoteHostConnection {
 
     private func connect(asked: Bool) async {
         hasScheduledAttempt = false
+        nextTry = nil
         guard running, asked || !paused, socket == nil, !Task.isCancelled else { return }
         continuation.yield(.state(.connecting))
         racing = true
         foundWhileRacing = false
         retryAfterRace = false
+        networkMovedWhileRacing = false
         let result = await Self.race(Self.candidates(target, discovered: discovered, includeRelay: true, timing: timing),
                                      clientKey: clientKey, hostKey: target.hostKey, hello: hello)
         racing = false
@@ -247,10 +273,12 @@ public actor RemoteHostConnection {
                 continuation.yield(.state(.waiting(retryAt: Date(), reason: failure.reason)))
                 return
             }
-            let delay = foundWhileRacing || retryAfterRace ? 0 : timing.backoff[min(attempt, timing.backoff.count - 1)]
-            attempt += 1
-            continuation.yield(.state(.waiting(retryAt: Date().addingTimeInterval(delay), reason: failure.reason)))
-            connectSoon(after: delay)
+            let usual = pace.delayAfterFailure(timing.backoff)
+            var delay = foundWhileRacing || retryAfterRace ? 0 : usual
+            if networkMovedWhileRacing, let sooner = pace.networkMoved(at: began.seconds, nextTry: began.seconds + delay) {
+                delay = sooner
+            }
+            waitToConnect(delay, reason: failure.reason)
         }
     }
 
@@ -260,11 +288,17 @@ public actor RemoteHostConnection {
         socket?.close()
         socket = won.socket
         path = won.path
-        attempt = 0
+        pace.startOver()
+        underWay = RemoteUnderWay()
+        moving = nil
         continuation.yield(.state(.connected(won.path, won.reply)))
         let continuation = continuation
-        won.socket.start(onMessage: { data in
-            if let inbound = Self.decode(data) { continuation.yield(inbound) }
+        won.socket.start(onMessage: { [weak self] data in
+            guard let inbound = Self.decode(data) else { return }
+            continuation.yield(inbound)
+            if won.path == .relay, case let .response(response) = inbound {
+                Task { await self?.answered(response.re, on: current) }
+            }
         }, onClose: { [weak self] closing in
             Task { await self?.closed(current, closing) }
         })
@@ -282,12 +316,24 @@ public actor RemoteHostConnection {
         }
     }
 
+    private func answered(_ id: String, on current: Int) {
+        if current == generation { underWay.answered(id, at: began.seconds) }
+    }
+
+    private func waitToConnect(_ delay: TimeInterval, reason: String) {
+        lastFailure = reason
+        continuation.yield(.state(.waiting(retryAt: Date().addingTimeInterval(delay), reason: reason)))
+        connectSoon(after: delay)
+    }
+
     private func closed(_ current: Int, _ closing: RemoteClientSocket.Closing, retryingAfter soon: TimeInterval? = nil) {
         guard current == generation else { return }
         socket = nil
         path = nil
         keepalive?.cancel()
         upgrade?.cancel()
+        moving?.cancel()
+        moving = nil
         guard running else { return }
         if closing.isRevoked {
             running = false
@@ -298,10 +344,8 @@ public actor RemoteHostConnection {
             continuation.yield(.state(.waiting(retryAt: Date(), reason: closing.reason)))
             return
         }
-        let delay = soon ?? timing.backoff[min(attempt, timing.backoff.count - 1)]
-        attempt += 1
-        continuation.yield(.state(.waiting(retryAt: Date().addingTimeInterval(delay), reason: closing.reason)))
-        connectSoon(after: delay)
+        let usual = pace.delayAfterFailure(timing.backoff)
+        waitToConnect(soon ?? usual, reason: closing.reason)
     }
 
     private func startKeepalive(_ current: Int) {
@@ -332,22 +376,29 @@ public actor RemoteHostConnection {
     }
 
     private func tryDirectUpgrade() {
-        let candidates = Self.candidates(target, discovered: discovered, includeRelay: false, timing: timing)
-        guard path == .relay, !candidates.isEmpty else { return }
-        let hostKey = target.hostKey, clientKey = clientKey, hello = hello
-        Task { [weak self] in
-            let result = await Self.race(candidates, clientKey: clientKey, hostKey: hostKey, hello: hello)
-            guard case let .success(won) = result else { return }
-            await self?.upgradeTo(won)
-        }
+        guard path == .relay else { return }
+        movesAgain = true
+        guard moving == nil else { return }
+        moving = Task { [weak self, current = generation] in await self?.moveToDirect(from: current) }
     }
 
-    private func upgradeTo(_ won: RaceWinner) {
-        guard running, path == .relay else {
+    private func moveToDirect(from current: Int) async {
+        let since = began.seconds
+        while movesAgain, running, path == .relay, current == generation, !Task.isCancelled {
+            guard underWay.allowsMove(at: began.seconds, waitingSince: since) else {
+                try? await Task.sleep(for: .milliseconds(500))
+                continue
+            }
+            movesAgain = false
+            let candidates = Self.candidates(target, discovered: discovered, includeRelay: false, timing: timing)
+            let result = await Self.race(candidates, clientKey: clientKey, hostKey: target.hostKey, hello: hello)
+            guard case let .success(won) = result else { continue }
+            guard running, path == .relay, current == generation, !Task.isCancelled else { return won.socket.close() }
+            if underWay.allowsMove(at: began.seconds, waitingSince: since) { return adopt(won) }
             won.socket.close()
-            return
+            movesAgain = true
         }
-        adopt(won)
+        if current == generation { moving = nil }
     }
 
     struct Candidate: Sendable {

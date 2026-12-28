@@ -82,7 +82,7 @@ final class ComposerListRows {
     }
 
     func say(_ value: String, isError: Bool = false) {
-        let words = SettingsGroup.text(value, selectable: isError)
+        let words = isError ? SettingsGroup.prose(value) : SettingsGroup.text(value)
         words.margin = Self.wordsMargin
         if isError {
             words.foreground = ComposerParts.red.brush

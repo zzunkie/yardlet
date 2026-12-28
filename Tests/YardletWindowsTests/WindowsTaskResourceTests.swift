@@ -22,7 +22,9 @@ final class WindowsTaskResourceTests: XCTestCase {
         var order = TaskResourceOrder()
         order.choose(.memory)
         XCTAssertEqual(order.sorted(rows).map(\.title), ["alpha", "Beta", "Gamma", "Delta"])
+        XCTAssertEqual(order.spokenDirection, L10n.string("Sorted descending"))
         order.choose(.memory)
+        XCTAssertEqual(order.spokenDirection, L10n.string("Sorted ascending"))
         XCTAssertEqual(order.sorted(rows).map(\.title), ["Delta", "Beta", "Gamma", "alpha"])
         order.choose(.processes)
         XCTAssertEqual(order.sorted(rows).map(\.title), ["alpha", "Beta", "Gamma", "Delta"])
@@ -34,6 +36,21 @@ final class WindowsTaskResourceTests: XCTestCase {
         XCTAssertEqual(order.sorted(rows).map(\.title), ["alpha", "Beta", "Delta", "Gamma"])
         order.choose(.place)
         XCTAssertEqual(order.sorted(rows).map(\.title), ["Gamma", "Beta", "alpha", "Delta"])
+    }
+
+    private func usage(_ id: UUID, cpu: Double) -> TaskResourceMonitor.Row {
+        TaskResourceMonitor.Row(id: .task(id), harness: .claudeCode, title: "\(cpu)", location: "Yardlet", cpuPercent: cpu,
+                                memoryBytes: 1 << 20, processCount: 1)
+    }
+
+    func testTheOrderStaysWhileTheListIsInUseAndANewTaskComesLast() {
+        let first = UUID(), second = UUID(), gone = UUID(), new = UUID()
+        let shown = [first, gone, second].map(TaskResourceOwner.task)
+        let rows = [usage(first, cpu: 1), usage(second, cpu: 50), usage(new, cpu: 99)]
+        let order = TaskResourceOrder()
+        XCTAssertEqual(order.sorted(rows, keeping: shown).map(\.id.taskID), [first, second, new])
+        XCTAssertEqual(order.sorted(rows, keeping: []).map(\.id.taskID), [new, second, first])
+        XCTAssertEqual(order.sorted(rows).map(\.id.taskID), [new, second, first])
     }
 
     func testARowSaysEveryColumn() {
@@ -86,6 +103,24 @@ final class WindowsTaskResourceTests: XCTestCase {
         monitor.lookNow()
         for _ in 0..<500 where table.looks < 2 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(table.looks, 2)
+    }
+
+    func testTheMonitorLooksLessOftenWhileNothingRuns() async throws {
+        let table = CountedTable(mayHoldLeftBehind: true)
+        let monitor = TaskResourceMonitor(table: table, registry: TaskProcessRegistry())
+        monitor.activeInterval = .milliseconds(20)
+        monitor.backgroundInterval = .seconds(600)
+        monitor.request = { TaskResourceRequest(findsServers: true) }
+        var isQuiet = true
+        monitor.isQuiet = { isQuiet }
+        monitor.start()
+        defer { monitor.stop() }
+        for _ in 0..<500 where table.looks < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(table.looks, 1)
+        isQuiet = false
+        for _ in 0..<500 where table.looks < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThanOrEqual(table.looks, 4)
     }
 
     func testALongLookCountsNoMoreThanTheWindow() {

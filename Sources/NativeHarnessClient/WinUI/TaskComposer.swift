@@ -60,6 +60,8 @@ final class TaskComposer {
     }
 
     private var gitFolder: (url: URL, isRepository: Bool)?
+    private var keyboardPlace = NewPlace()
+    private let queueRows = ComposerQueueRows()
 
     private struct Shown: Equatable {
         var id: SessionRecord.ID
@@ -199,6 +201,9 @@ final class TaskComposer {
 
         chips.redraw = { [weak self] in self?.redrawControls() }
         chips.host = { [weak self] in self?.card.view }
+        chips.relabeled = { [weak self] in self?.card.fitFooter() }
+        chips.namesModelKey = place == .task
+        queueRows.act = { [weak self] action, message in self?.queued(action, message) }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
         chips.prepare = { [weak self] in await self?.prepareSettings() }
@@ -224,6 +229,12 @@ final class TaskComposer {
     }
 
     func focus() {
+        if card.field.focusState == .unfocused { keyboardPlace.appear() }
+        _ = try? card.field.focus(.programmatic)
+    }
+
+    private func takeKeyboard() {
+        keyboardPlace.appear()
         _ = try? card.field.focus(.programmatic)
     }
 
@@ -434,7 +445,7 @@ final class TaskComposer {
     }
 
     private func redrawControls() {
-        guard !chips.holdsForMenu() else { return }
+        guard !chips.holdsForMenu(shown?.options) else { return }
         let held = card.heldControl
         guard let shown, let session else {
             card.leading.children.clear()
@@ -471,6 +482,7 @@ final class TaskComposer {
             chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + running.runningPlaceholder(preferred: followUpMode, keys: keys))
+            try? AutomationProperties.setHelpText(followUpButton.button, running.returnHint(preferred: followUpMode, keys: keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
@@ -480,6 +492,7 @@ final class TaskComposer {
         try? ToolTipService.setToolTip(stopButton, "\(stop) (Esc)")
         stopButton.visibility = stops ? .visible : .collapsed
         sendButton.visibility = stops ? .collapsed : .visible
+        ComposerParts.name(sendButton, L10n.string("Send"), sending: keys)
         card.trailing.children.append(stopButton)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
@@ -532,58 +545,39 @@ final class TaskComposer {
     }
 
     private func redrawQueue() {
-        card.clearTop()
-        guard let shown, let followUp = shown.options.followUp else {
-            card.top.visibility = .collapsed
-            return
+        var rows: [ComposerQueueRows.Row] = []
+        if let shown, let followUp = shown.options.followUp {
+            if shown.isQueuePaused, !shown.queue.isEmpty { rows.append(.paused) }
+            for (index, item) in shown.queue.enumerated() where item.isListedInComposer {
+                rows.append(.message(.init(
+                    id: item.id.uuidString, title: ComposerQueueChip.title(of: item.draft), hasFailed: item.state == .failed,
+                    isFromTask: item.isNotFromPerson,
+                    chip: ComposerQueueChip.make(policy: followUp.policy, queue: shown.queue, at: index, canSend: true),
+                    offers: [.moveUp, .moveDown, .retry, .sendNow, .stopAndSend, .edit, .remove])))
+            }
         }
-        var rows = 0
-        if shown.isQueuePaused, !shown.queue.isEmpty {
-            card.top.children.append(ComposerFollowUps.pausedRow { [weak self] in
-                guard let self, let session = self.session else { return }
-                self.model.resumeQueue(for: session)
-            })
-            rows += 1
-        }
-        for (index, item) in shown.queue.enumerated() where item.isListedInComposer {
-            let chip = ComposerQueueChip.make(policy: followUp.policy, queue: shown.queue, at: index, canSend: true)
-            card.top.children.append(queueRow(item, chip: chip, at: index))
-            rows += 1
-        }
-        card.top.visibility = rows == 0 ? .collapsed : .visible
+        queueRows.show(rows, of: sessionID?.uuidString, in: card.top) { [weak self] in self?.takeKeyboard() }
     }
 
-    private func queueRow(_ item: QueuedFollowUp, chip: ComposerQueueChip, at index: Int) -> UIElement {
-        let id = item.id
-        var actions = ComposerFollowUps.RowActions()
-        actions.moveUp = { [weak self] in self?.move(id, to: index - 1) }
-        actions.moveDown = { [weak self] in self?.move(id, to: index + 1) }
-        actions.retry = { [weak self] in self?.queued(id, .retry) }
-        actions.sendNow = { [weak self] in self?.queued(id, .sendNow) }
-        actions.stopAndSend = { [weak self] in self?.queued(id, .stopAndSend) }
-        actions.edit = { [weak self] in self?.queued(id, .edit) }
-        actions.remove = { [weak self] in self?.queued(id, .remove) }
-        return ComposerFollowUps.queueRow(title: ComposerQueueChip.title(of: item.draft), failed: item.state == .failed,
-                                          fromTask: item.isNotFromPerson, chip: chip,
-                                          actions: actions)
-    }
-
-    private enum QueuedAction { case sendNow, stopAndSend, retry, edit, remove }
-
-    private func queued(_ id: UUID, _ action: QueuedAction) {
+    private func queued(_ action: ComposerQueueRows.Action, _ message: String) {
         guard let session else { return }
+        if action == .resume { return model.resumeQueue(for: session) }
+        guard let id = UUID(uuidString: message) else { return }
         switch action {
+        case .moveUp: move(id, by: -1)
+        case .moveDown: move(id, by: 1)
         case .sendNow: Task { await model.sendQueuedNow(id, for: session) }
         case .stopAndSend: Task { await model.stopAndSendQueued(id, for: session) }
         case .retry: model.retryQueued(id, for: session)
         case .edit: _ = model.editQueued(id, for: session)
         case .remove: Task { await model.removeQueued(id, for: session) }
+        case .resume, .cancelEdit: break
         }
     }
 
-    private func move(_ id: UUID, to index: Int) {
-        guard let session else { return }
-        model.moveQueued(id, in: session, to: index)
+    private func move(_ id: UUID, by step: Int) {
+        guard let session, let index = shown?.queue.firstIndex(where: { $0.id == id }) else { return }
+        model.moveQueued(id, in: session, to: index + step)
     }
 
     @discardableResult
@@ -593,6 +587,7 @@ final class TaskComposer {
         let draft = model.composerDrafts.tasks.draft(for: sessionID)
         textInDraft = text
         draft.text = text
+        keyboardPlace.wasUsed()
         return draft
     }
 
@@ -725,7 +720,7 @@ final class TaskComposer {
     private func run(_ command: CodexComposerCommand, in session: SessionRecord) {
         switch command {
         case .model, .reasoning:
-            chips.openModelMenu(atEffort: command == .reasoning)
+            chips.openModelMenu(atModels: command == .model)
         case let .skill(name, path):
             model.composerDrafts.tasks.draft(for: session.id).attachments.append(.skill(name: name, path: URL(filePath: path)))
             focus()
@@ -761,12 +756,14 @@ final class TaskComposer {
     }
 
     private func enter() {
+        guard keyboardPlace.takesPress else { return }
         if allowsWaitingApproval() { return }
         submit(.automatic)
         PressOnce.takes()
     }
 
     private func alternate() -> Bool {
+        guard keyboardPlace.takesPress else { return true }
         if allowsWaitingApproval() { return true }
         guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }

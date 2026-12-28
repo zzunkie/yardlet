@@ -35,6 +35,7 @@ enum ConversationImages {
             let more = ConversationStyle.text("+\(shown.count - kept.count)", size: ConversationStyle.captionSize,
                                               tone: .tertiary, selectable: false, wraps: false)
             more.verticalAlignment = .center
+            ConversationStyle.steadyDigits(more)
             more.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
             pieces.append(more)
         }
@@ -139,23 +140,24 @@ enum ConversationImages {
         return chip
     }
 
-    static func bitmap(for picture: ConversationPicture, width: Int32, height: Int32) -> BitmapImage? {
+    static func bitmap(for picture: ConversationPicture, width: Int32, height: Int32,
+                       failed: @escaping @MainActor () -> Void = {}) -> BitmapImage? {
         if let file = picture.file {
-            return picture.canShow ? PackagedImage.thumbnail(of: file, width: width, height: height) : nil
+            return picture.canShow ? PackagedImage.thumbnail(of: file, width: width, height: height, failed: failed) : nil
         }
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
         bitmap.autoPlay = false
         guard !DrawingPictures.isDrawing(data) else {
             Task {
-                guard let drawn = await DrawingPictures.picture(of: data)?.png else { return }
+                guard let drawn = await DrawingPictures.picture(of: data)?.png else { return failed() }
                 PackagedImage.decode(bitmap, ImagePixelSize(head: drawn), toCover: width, by: height)
-                await PackagedImage.read(drawn, into: bitmap)
+                if await !PackagedImage.read(drawn, into: bitmap) { failed() }
             }
             return bitmap
         }
         PackagedImage.decode(bitmap, ImagePixelSize(head: data), toCover: width, by: height)
-        Task { await PackagedImage.read(data, into: bitmap) }
+        Task { if await !PackagedImage.read(data, into: bitmap) { failed() } }
         return bitmap
     }
 

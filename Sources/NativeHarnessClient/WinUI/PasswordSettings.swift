@@ -283,6 +283,7 @@ private final class PasswordCodeLinks {
     private var codes: [VaultItem] = []
     private var drawn: (codes: [VaultItem], isAllowed: Bool)?
     private var isAllowed = false
+    private var place = NewPlace()
 
     init(vault: VaultCenter) {
         self.vault = vault
@@ -307,7 +308,15 @@ private final class PasswordCodeLinks {
         ConnectorSetupParts.show(view, when: !codes.isEmpty)
         guard drawn?.codes != codes || drawn?.isAllowed != isAllowed else { return }
         drawn = (codes, isAllowed)
+        place.appear()
+        let held = KeptKeyboard(in: list)
+        let typed = fields.first { $0.value.focusState != .unfocused }.map { ($0.key, $0.value.selectionStart, $0.value.selectionLength) }
         draw()
+        held?.restore(in: list)
+        if let (id, start, length) = typed, let field = fields[id] {
+            field.selectionStart = start
+            field.selectionLength = length
+        }
     }
 
     private func draw() {
@@ -331,7 +340,11 @@ private final class PasswordCodeLinks {
                 args?.handled = true
                 self?.link([item])
             }
-            let button = SettingsGroup.button(L10n.string("Link")) { [weak self] in self?.link([item]) }
+            let button = SettingsGroup.button(L10n.string("Link")) { [weak self] in
+                if self?.place.takesPress == true { self?.link([item]) }
+            }
+            KeptKeyboard.name(field, "site \(id)")
+            KeptKeyboard.name(button, "link \(id)")
             links[id] = button
             fields[id] = field
             group.append(PasswordParts.line(PasswordParts.code, PasswordParts.words(item.name, detail: item.username),
