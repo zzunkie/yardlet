@@ -39,7 +39,13 @@ struct LongAnswer {
         return first.isEmpty || first == whole ? nil : first + [.paragraph("…")]
     }
 
-    private static func window(_ text: String) -> TranscriptRenderWindow {
+    nonisolated static func readAhead(_ text: String, dialect: TranscriptMarkdownDialect) {
+        _ = TranscriptMarkdownDocument(text, dialect: dialect, readings: .shared)
+        let window = window(text)
+        if window.hasMore { _ = TranscriptMarkdownDocument(String(window.first), dialect: dialect, readings: .shared) }
+    }
+
+    private nonisolated static func window(_ text: String) -> TranscriptRenderWindow {
         TranscriptRenderWindow(text: text, characterLimit: TranscriptRenderWindow.messageCharacterLimit)
     }
 

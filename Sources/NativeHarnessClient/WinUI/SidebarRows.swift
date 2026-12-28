@@ -576,7 +576,7 @@ final class SidebarTaskRow {
         readingAhead = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self else { return }
-            self.actions?.readAhead(self.id)
+            await self.actions?.readAhead(self.id)
         }
     }
 

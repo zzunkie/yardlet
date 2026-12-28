@@ -164,6 +164,7 @@ final class MainWindow {
             self?.comeToFront()
             self?.show(place)
         }
+        actions.conversations = conversations
         actions.onNewNestedTask = { [weak self] session in
             guard let self else { return }
             self.model.startNestedDraft(under: session)

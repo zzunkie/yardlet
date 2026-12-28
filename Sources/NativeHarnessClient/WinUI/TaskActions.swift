@@ -120,7 +120,12 @@ final class TaskActions {
     var hoverCard: SidebarHoverCard?
     var drag: TaskDrag?
 
-    func readAhead(_ id: UUID) { model?.prefetchSavedConversation(of: id) }
+    var conversations: TaskConversations?
+
+    func readAhead(_ id: UUID) async {
+        model?.prefetchSavedConversation(of: id)
+        await conversations?.readAnswersAhead(of: id)
+    }
 
     private var model: AppModel? {
         if case let .local(model) = source { model } else { nil }

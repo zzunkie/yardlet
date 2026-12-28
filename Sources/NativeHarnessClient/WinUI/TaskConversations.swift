@@ -49,6 +49,20 @@ final class TaskConversations {
         return presentation
     }
 
+    func readAnswersAhead(of id: SessionRecord.ID) async {
+        guard !WindowsPower.savesBattery else { return }
+        while model.isReadingSavedConversation(id) {
+            try? await Task.sleep(for: .milliseconds(30))
+            guard !Task.isCancelled else { return }
+        }
+        guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+        let texts = presentation(of: session).latestAnswers, dialect = TranscriptMarkdownDialect(messagesOf: session.harness)
+        let reading = Task.detached(priority: .utility) {
+            for text in texts where !Task.isCancelled { LongAnswer.readAhead(text, dialect: dialect) }
+        }
+        await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+    }
+
     private func cache(of id: SessionRecord.ID) -> ConversationProjectionCache {
         if let last = caches.last, last.id == id { return last.cache }
         let kept = caches.firstIndex { $0.id == id }.map { caches.remove(at: $0).cache } ?? ConversationProjectionCache()
@@ -93,6 +107,16 @@ final class TaskConversations {
         Task {
             await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]),
                                     action: whileWorking ? .steer : .automatic, to: session, returning: .queue)
+        }
+    }
+}
+
+extension ConversationPresentation {
+    var latestAnswers: [String] {
+        turns.suffix(ConversationTurnWindow.initialTurnCount).reversed().flatMap { turn in
+            turn.answers.compactMap { item in
+                if case let .answer(text, isStreaming) = item.kind, !isStreaming { text } else { nil }
+            }
         }
     }
 }

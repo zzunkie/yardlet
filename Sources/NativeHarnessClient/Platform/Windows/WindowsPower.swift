@@ -33,6 +33,11 @@ enum WindowsPower {
         return isOnPower(lineStatus: status.ACLineStatus, batteryFlag: status.BatteryFlag)
     }
 
+    static var savesBattery: Bool {
+        var status = SYSTEM_POWER_STATUS()
+        return GetSystemPowerStatus(&status) && status.SystemStatusFlag == 1
+    }
+
     static func isOnPower(lineStatus: UInt8, batteryFlag: UInt8) -> Bool {
         let online: UInt8 = 1, unknown: UInt8 = 255, noBattery: UInt8 = 128
         return lineStatus == online || (lineStatus == unknown && batteryFlag & noBattery != 0)
