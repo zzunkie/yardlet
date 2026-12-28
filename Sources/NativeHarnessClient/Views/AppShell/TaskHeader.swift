@@ -35,7 +35,12 @@ struct TaskHeaderIdentity: View {
     var showsHarnessName = true
     var dragsByHarness = false
 
+    @ViewBuilder
     var body: some View {
+        if NewDesign.isOn, !compact { NewTaskHeaderIdentity(identity: self) } else { legacy }
+    }
+
+    private var legacy: some View {
         HStack(spacing: ParitySpace.s8) {
             TaskTitleMenu(session: session, actions: actions, type: compact ? .caption : .control)
                 .layoutPriority(1)
@@ -53,6 +58,7 @@ struct TaskTitleMenu: View {
     let session: SessionRecord
     let actions: TaskHeaderActions
     var type: ParityType = .control
+    var weight: Font.Weight = .medium
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.taskTitleFaded) private var isFaded
     @Environment(\.colorScheme) private var colorScheme
@@ -63,7 +69,7 @@ struct TaskTitleMenu: View {
     var body: some View {
         Menu { menuContents } label: {
             Text(session.title)
-                .font(.parity(type, weight: .medium, scale: interfaceScale))
+                .font(.parity(type, weight: weight, scale: interfaceScale))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .contentShape(Rectangle())
@@ -354,7 +360,10 @@ struct SplitViewTitleMenu: View {
 
 struct SplitPaneHeader<Identity: View, Controls: View>: View {
     static var height: CGFloat { SplitLayoutMetrics.paneHeaderHeight }
-    static var historyWidth: CGFloat { TitleBarHistoryNavigation.width + ParitySpace.s8 + 1 }
+    static func historyWidth(scale: CGFloat = 1) -> CGFloat {
+        TitleBarHistoryNavigation.width(scale: scale) + ParitySpace.s8 + divider
+    }
+    static var divider: CGFloat { NewDesign.isOn ? 0 : 1 }
 
     let isFocused: Bool
     let onFocus: () -> Void
@@ -385,14 +394,14 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
         HStack(spacing: 0) {
             if let windowLead {
                 windowLead
-                Rectangle().fill(ParityTheme.separator).frame(width: 1)
+                Rectangle().fill(ParityTheme.separator).frame(width: Self.divider)
             }
             if let history {
                 TitleBarHistoryNavigation(history: history)
                     .padding(.trailing, ParitySpace.s8)
                     .frame(maxHeight: .infinity)
                     .background(ParityTheme.canvas)
-                Rectangle().fill(ParityTheme.separator).frame(width: 1, height: isFocused ? 16 : nil)
+                Rectangle().fill(ParityTheme.separator).frame(width: Self.divider, height: isFocused ? 16 : nil)
             }
         }
         .overlay(alignment: .bottom) {
@@ -413,7 +422,7 @@ struct SplitPaneHeader<Identity: View, Controls: View>: View {
             }
             controls(isFolded)
             if let onToggleMaximized {
-                ParityHeaderButton(
+                TitleBarIconButton(
                     systemName: isMaximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                     help: SplitCommandTitle.maximize(isMaximized: isMaximized),
                     shortcut: isFocused ? MacShortcut.maximizePane.binding : nil,

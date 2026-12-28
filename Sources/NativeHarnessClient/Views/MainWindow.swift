@@ -826,8 +826,8 @@ struct MainWindow: View {
         let isWindowTopLeft = isAtWindowTop && (isMaximized || frame?.x == 0)
         let leadsWindow = isWindowTopLeft && !isSidebarVisible
         let history = isWindowTopLeft ? titleBarHistory : nil
-        let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth + 1 : 0)
-            + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth : 0)
+        let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth(scale: interfaceScale) + SplitPaneHeader<EmptyView, EmptyView>.divider : 0)
+            + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: interfaceScale) : 0)
         let chrome = CGSize(width: chromeWidth, height: chromeWidth > 0 ? ParityTheme.titleBarHeight : 0)
         return Group {
             if let session {
@@ -1391,7 +1391,10 @@ struct MainWindow: View {
                 closeTab: { closeTab() },
                 selectNextTab: { selectTab(offset: 1) },
                 selectPreviousTab: { selectTab(offset: -1) },
-                reopenClosedTab: reopenClosedTab
+                reopenClosedTab: reopenClosedTab,
+                canPinTab: isShowingWindowTab,
+                isTabPinned: isShowingWindowTab && model.splits.isPinned(model.splits.selection),
+                togglePinTab: { model.splits.togglePinTab(model.splits.selection) }
             )
         )
     }
@@ -1530,6 +1533,9 @@ struct MainWindow: View {
             commands.stop = stopShownTask
             commands.goBack = goBack
             commands.goForward = goForward
+            commands.renameTask = commandTaskID.flatMap { id in
+                sessionRecord(id) == nil ? nil : { if let session = sessionRecord(id) { presentTaskRename(session) } }
+            }
             commands.openModelMenu = sidebarSection == .tasks ? {
                 let focus = model.store.selectedSessionID.map {
                     model.taskWorkspaces.state(for: $0, initialSurface: model.initialTaskSurface).keyboardFocus

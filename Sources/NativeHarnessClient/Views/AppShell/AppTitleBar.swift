@@ -9,9 +9,18 @@ struct TitleBarSidebarPart: View {
     var activityToggle: ActivityViewToggle? = nil
     var height: CGFloat = ParityTheme.titleBarHeight
 
-    static let collapsedWidth: CGFloat = 154
+    static var collapsedWidth: CGFloat { collapsedWidth(scale: 1) }
 
+    static func collapsedWidth(scale: CGFloat) -> CGFloat {
+        NewDesign.isOn ? NewTitleBarMetrics.sidebarCollapsedWidth(scale: scale) : 154
+    }
+
+    @ViewBuilder
     var body: some View {
+        if NewDesign.isOn { NewTitleBarSidebarPart(part: self) } else { legacy }
+    }
+
+    private var legacy: some View {
         HStack(spacing: 6) {
             Color.clear.frame(width: 66)
             ParityIconButton(
@@ -47,10 +56,18 @@ struct TitleBarHistory {
 struct TitleBarHistoryNavigation: View {
     let history: TitleBarHistory
 
-    static let width: CGFloat = ParitySpace.s8 + ParityHeader.controlSize * 2 + spacing
+    static func width(scale: CGFloat = 1) -> CGFloat {
+        NewDesign.isOn ? NewTitleBarMetrics.historyLead + NewTitleBarMetrics.historyWidth(scale: scale)
+            : ParitySpace.s8 + ParityHeader.controlSize * 2 + spacing
+    }
     private static let spacing: CGFloat = 2
 
+    @ViewBuilder
     var body: some View {
+        if NewDesign.isOn { NewTitleBarHistory(history: history) } else { legacy }
+    }
+
+    private var legacy: some View {
         HStack(spacing: Self.spacing) {
             ParityHeaderButton(systemName: "chevron.left", help: L10n.string("Back"),
                                shortcut: MacShortcut.back.binding) { history.goBack?() }
@@ -145,7 +162,7 @@ struct IntegratedTitleBar: View {
             if !isSidebarVisible, !isBelowTabBar {
                 TitleBarSidebarPart(isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                                     onToggleSidebar: onToggleSidebar, onNewTask: onNewTask)
-                Rectangle().fill(ParityTheme.separator).frame(width: 1)
+                if !NewDesign.isOn { Rectangle().fill(ParityTheme.separator).frame(width: 1) }
             }
             if let history, !isBelowTabBar {
                 TitleBarHistoryNavigation(history: history)

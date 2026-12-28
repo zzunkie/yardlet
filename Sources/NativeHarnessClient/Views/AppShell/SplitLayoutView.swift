@@ -18,7 +18,7 @@ enum SplitLayoutMetrics {
     static let minimumPaneWidth = CGFloat(SplitPaneSizes.minimumWidth)
     static let minimumPaneHeight = CGFloat(SplitPaneSizes.minimumHeight)
     static let handleThickness = CGFloat(SplitPaneSizes.handle)
-    static let paneHeaderHeight: CGFloat = ParityTheme.areaHeaderHeight
+    static var paneHeaderHeight: CGFloat { ParityTheme.areaHeaderHeight }
 
     static func canSplit(_ size: CGSize?, _ direction: SplitDirection) -> Bool {
         guard let size else { return true }

@@ -891,7 +891,7 @@ struct RemoteTitleBar<Content: View>: View {
             if !context.isSidebarVisible, context.tabs == nil {
                 TitleBarSidebarPart(isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                                     onToggleSidebar: context.toggleSidebar, onNewTask: context.newTask)
-                Rectangle().fill(ParityTheme.separator).frame(width: 1)
+                if !NewDesign.isOn { Rectangle().fill(ParityTheme.separator).frame(width: 1) }
             }
             if let history = context.history, context.tabs == nil {
                 TitleBarHistoryNavigation(history: history)

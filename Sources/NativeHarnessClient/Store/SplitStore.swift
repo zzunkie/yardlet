@@ -243,14 +243,18 @@ final class SplitStore {
     @ObservationIgnored private var closedTabs: [ClosedWindowTab] = []
     @ObservationIgnored private var visitedSelection: WindowItem
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let crossesTabs: Bool
+    private var visits = WindowVisitHistory(limit: SplitStore.historyLimit)
 
     nonisolated static let historyLimit = 50
 
     static let relaunchWindow: TimeInterval = 5 * 60
 
-    init(repository: any SplitRepository = InMemorySplitRepository(), now: @escaping () -> Date = Date.init) {
+    init(repository: any SplitRepository = InMemorySplitRepository(), now: @escaping () -> Date = Date.init,
+         crossesTabs: Bool = NewDesign.isOn) {
         self.repository = repository
         self.now = now
+        self.crossesTabs = crossesTabs
         let read = Result { try repository.load() ?? SplitSnapshot() }
         if case .failure = read { isUnread = true }
         let snapshot = (try? read.get()) ?? SplitSnapshot()
@@ -347,8 +351,15 @@ final class SplitStore {
         isShowingTab && activeSlotID != nil && showsTabStrip(isShowingTab: true)
     }
     var canReopenClosedTab: Bool { closedTabs.contains { resolved($0.slot.item) != nil } }
-    var canGoBack: Bool { activeSlot?.history.backItems.contains(where: isVisitable) ?? false }
-    var canGoForward: Bool { activeSlot?.history.forwardItems.contains(where: isVisitable) ?? false }
+    var canGoBack: Bool {
+        if crossesTabs { return visits.canStep(forward: false, from: shownVisit) { place(of: $0) != nil } }
+        return activeSlot?.history.backItems.contains(where: isVisitable) ?? false
+    }
+
+    var canGoForward: Bool {
+        if crossesTabs { return visits.canStep(forward: true, from: shownVisit) { place(of: $0) != nil } }
+        return activeSlot?.history.forwardItems.contains(where: isVisitable) ?? false
+    }
 
     func isPinned(_ item: WindowItem) -> Bool {
         slots.contains { $0.item == item && $0.isPinned }
@@ -592,6 +603,7 @@ final class SplitStore {
     func goForward() { step(forward: true) }
 
     private func step(forward: Bool) {
+        if crossesTabs { return stepAcrossTabs(forward: forward) }
         guard let index = activeSlotIndex else { return }
         var history = slots[index].history
         let target = history.step(forward: forward, from: selection, isVisitable: isVisitable).flatMap(resolved)
@@ -606,11 +618,40 @@ final class SplitStore {
         return !slots.contains { $0.id != activeSlotID && $0.item == target }
     }
 
+    private var shownVisit: WindowVisit { WindowVisit(tab: activeSlotID, item: selection) }
+
+    private func stepAcrossTabs(forward: Bool) {
+        guard let visit = visits.step(forward: forward, from: shownVisit, isVisitable: { place(of: $0) != nil }),
+              let target = place(of: visit) else { return }
+        isStepping = true
+        activeSlotID = target.tab
+        activate(target.item, fillsEmptyPane: false)
+    }
+
+    private func place(of visit: WindowVisit) -> WindowVisit? {
+        guard let item = resolved(visit.item) else { return nil }
+        let target: WindowVisit
+        if item == .home {
+            target = WindowVisit(tab: nil, item: .home)
+        } else if let showing = slotID(of: item) {
+            target = WindowVisit(tab: showing, item: item)
+        } else if let tab = visit.tab, slots.contains(where: { $0.id == tab }) {
+            target = WindowVisit(tab: tab, item: item)
+        } else {
+            return nil
+        }
+        return target == shownVisit ? nil : target
+    }
+
     private func recordVisit() {
         defer {
             visitedSelection = selection
             visitedSlotID = activeSlotID
             isStepping = false
+        }
+        if crossesTabs {
+            guard isReady, !isStepping, visitedSlotID.map({ id in slots.contains { $0.id == id } }) ?? true else { return }
+            return visits.noteVisit(from: WindowVisit(tab: visitedSlotID, item: visitedSelection), to: shownVisit)
         }
         guard isReady, !isStepping, selection != visitedSelection, activeSlotID == visitedSlotID,
               let index = activeSlotIndex else { return }

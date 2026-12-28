@@ -25,6 +25,7 @@ struct YardletTaskCommandSet: Equatable {
     @OfferedCommandAction var openModelMenu: (() -> Void)? = nil
     @OfferedCommandAction var goBack: (() -> Void)? = nil
     @OfferedCommandAction var goForward: (() -> Void)? = nil
+    @OfferedCommandAction var renameTask: (() -> Void)? = nil
 }
 
 private struct YardletTaskCommandsKey: FocusedValueKey {
@@ -185,6 +186,8 @@ struct YardletTaskCommands: Commands {
 
             Divider()
 
+            Button(L10n.string("Rename task")) { task?.renameTask?() }
+                .disabled(task?.renameTask == nil)
             Button(TaskCommandTitle.pin(task?.targets.pin)) {
                 if let target = task?.targets.pin { task?.togglePinned(target) }
             }

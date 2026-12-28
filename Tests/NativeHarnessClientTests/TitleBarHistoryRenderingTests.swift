@@ -6,6 +6,16 @@ import XCTest
 @MainActor
 final class TitleBarHistoryRenderingTests: XCTestCase {
     private let now = Date()
+    private var designWasOn = false
+
+    override func setUp() async throws {
+        designWasOn = NewDesign.isOn
+        NewDesign.isOn = false
+    }
+
+    override func tearDown() async throws {
+        NewDesign.isOn = designWasOn
+    }
 
     func testBackAndForwardLeadTheWindowsTopRowOnceForOneTaskTabsAndASplitView() async throws {
         let directory = try WindowlessRender.directory("title-bar-history-qa")
@@ -61,6 +71,32 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         await host.settle(until: { model.splits.selection == .session(sessions[1].id) })
         await host.settle(until: { isEnabled(L10n.string("Forward"), in: host.hosting) == false })
         XCTAssertEqual(isEnabled(L10n.string("Back"), in: host.hosting), true)
+    }
+
+    func testTheHistoryChromeWidthFollowsTheInterfaceSize() {
+        XCTAssertEqual(SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: 1.25), 75, "the switch off keeps fixed buttons")
+        NewDesign.isOn = true
+        for (scale, width) in [(0.85, 79.0), (1.0, 88.0), (1.25, 103.0)] {
+            XCTAssertEqual(SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: scale), width, accuracy: 0.001, "\(scale)")
+        }
+    }
+
+    func testInTheNextDesignBackFromANewTabGoesToTheTabBefore() async throws {
+        NewDesign.isOn = true
+        let (model, sessions) = try makeModel()
+        model.splits.activate(.session(sessions[0].id))
+        model.splits.openInNewTab(.session(sessions[1].id))
+        let host = makeHost(model, size: NSSize(width: 1180, height: 640))
+        defer { host.close() }
+        host.settle(passes: 12)
+        try assertButtons(in: host, backEnabled: true, forwardEnabled: false)
+
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Back")))
+        await host.settle(until: { model.splits.selection == .session(sessions[0].id) })
+        XCTAssertEqual(model.splits.tabs, [.session(sessions[0].id), .session(sessions[1].id)])
+        await host.settle(until: { isEnabled(L10n.string("Forward"), in: host.hosting) == true })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Forward")))
+        await host.settle(until: { model.splits.selection == .session(sessions[1].id) })
     }
 
     func testPressingBackOrForwardInAnUnfocusedPaneLeavesTheFocusWhereItWas() async throws {

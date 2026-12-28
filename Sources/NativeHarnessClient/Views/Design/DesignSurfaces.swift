@@ -28,21 +28,29 @@ extension View {
     func designFocusRing<S: InsettableShape>(in shape: S) -> some View {
         modifier(DesignFocusRing(shape: shape))
     }
+
+    func designFocusRing<S: InsettableShape>(in shape: S, isFocused: Bool) -> some View {
+        focusEffectDisabled().overlay { if isFocused { DesignFocusOutline(shape: shape) } }
+    }
 }
 
 private struct DesignFocusRing<S: InsettableShape>: ViewModifier {
     let shape: S
     @FocusState private var isFocused: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        content.focusEffectDisabled().focused($isFocused).overlay {
-            if isFocused {
-                shape.inset(by: -3).strokeBorder(ParityTheme.text.opacity(contrast == .increased ? 0.9 : 0.6), lineWidth: 1.5)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
+        content.focused($isFocused).designFocusRing(in: shape, isFocused: isFocused)
+    }
+}
+
+private struct DesignFocusOutline<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        shape.inset(by: -3).strokeBorder(ParityTheme.text.opacity(contrast == .increased ? 0.9 : 0.6), lineWidth: 1.5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

@@ -207,9 +207,9 @@ enum ParityTheme {
     static let proseBlockSpacing: CGFloat = 15
 
     static var sidebarWidth: CGFloat { NewDesign.isOn ? DesignMetrics.sidebar : 240 }
-    static let titleBarHeight: CGFloat = 50
-    static let windowTabBarHeight: CGFloat = 36
-    static let areaHeaderHeight: CGFloat = 36
+    static var titleBarHeight: CGFloat { NewDesign.isOn ? 54 : 50 }
+    static var windowTabBarHeight: CGFloat { NewDesign.isOn ? NewWindowTabMetrics.barHeight : 36 }
+    static var areaHeaderHeight: CGFloat { NewDesign.isOn ? DesignMetrics.twoLine : 36 }
     static let toolbarHeight: CGFloat = 46
     static let paneToolbarHeight: CGFloat = 40
     static let contentWidth: CGFloat = 768

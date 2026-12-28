@@ -77,7 +77,8 @@ struct TaskSurfaceControls: View {
     @AppStorage(TerminalLocation.key) private var terminalLocation = TerminalLocation.bottom.rawValue
 
     private var toolbarSurfaces: [TaskSurface] {
-        offersSessionRail ? [.diff, .terminal, .browser] : [.terminal, .browser]
+        guard offersSessionRail else { return [.terminal, .browser] }
+        return NewDesign.isOn ? [.terminal, .browser, .diff] : [.diff, .terminal, .browser]
     }
 
     private var shortcutSurfaces: [TaskSurface] {
@@ -88,6 +89,8 @@ struct TaskSurfaceControls: View {
         Group {
             if isFolded {
                 foldedMenu
+            } else if NewDesign.isOn {
+                glassBars
             } else {
                 HStack(spacing: 4) {
                     if let find {
@@ -112,14 +115,26 @@ struct TaskSurfaceControls: View {
         .accessibilitySortPriority(ParityAccessibility.surfacePicker)
     }
 
+    private var glassBars: some View {
+        HStack(spacing: ParitySpace.s8) {
+            DesignGlassBar {
+                if let find { findButton(find) }
+                ForEach(toolbarSurfaces.filter { $0 != .diff }) { button($0) }
+            }
+            if toolbarSurfaces.contains(.diff) {
+                DesignGlassBar(standsAlone: true) { button(.diff) }
+            }
+        }
+    }
+
     private func button(_ surface: TaskSurface) -> some View {
         Button {
             press(surface)
         } label: {
             label(symbol(surface), isActive: isActive(surface))
         }
-        .buttonStyle(.borderless)
-        .parityPointer()
+        .modifier(TaskSurfaceButtonLook(isActive: isActive(surface),
+                                        isFocused: focusedSurface.map { $0.wrappedValue == surface }))
         .disabled(unavailableSurfaces.contains(surface))
         .modifier(OptionalSurfaceFocus(binding: focusedSurface, surface: surface))
         .accessibilityLabel(controlTitle(surface))
@@ -136,19 +151,23 @@ struct TaskSurfaceControls: View {
         } label: {
             label(Self.findSymbol, isActive: find.isPresented)
         }
-        .buttonStyle(.borderless)
-        .parityPointer()
+        .modifier(TaskSurfaceButtonLook(isActive: find.isPresented))
         .accessibilityLabel(findTitle(find))
         .accessibilityAddTraits(find.isPresented ? .isSelected : [])
         .help(ShortcutHelp.text(findTitle(find), find.isPresented ? nil : MacShortcut.conversationFind.binding))
     }
 
+    @ViewBuilder
     private func label(_ symbol: String, isActive: Bool) -> some View {
-        TaskSurfaceButtonLabel(symbol: symbol, isActive: isActive)
+        if NewDesign.isOn {
+            Image(systemName: symbol)
+        } else {
+            TaskSurfaceButtonLabel(symbol: symbol, isActive: isActive)
+        }
     }
 
     private var foldedMenu: some View {
-        ParityHeaderMenu(systemName: "ellipsis", help: L10n.string("More")) {
+        TitleBarMenuButton(systemName: "ellipsis", help: L10n.string("More")) {
             if let find {
                 Button {
                     pressFind(find)
@@ -170,7 +189,7 @@ struct TaskSurfaceControls: View {
         switch surface {
         case .browser: TaskPanelSymbol.sidePanel
         case .terminal: TaskPanelSymbol.terminal
-        case .diff, .chat: TaskPanelSymbol.sessionRail
+        case .diff, .chat: NewDesign.isOn ? "info.circle" : TaskPanelSymbol.sessionRail
         }
     }
 
@@ -254,6 +273,21 @@ struct TaskSurfaceControls: View {
         case .diff: showsSessionRail
         case .browser: panelState.trailingSurfaceID != nil
         case .terminal: panelState.showsTerminal
+        }
+    }
+}
+
+private struct TaskSurfaceButtonLook: ViewModifier {
+    let isActive: Bool
+    var isFocused: Bool? = nil
+
+    func body(content: Content) -> some View {
+        if NewDesign.isOn, let isFocused {
+            content.buttonStyle(DesignGlassToolStyle(isOn: isActive)).designFocusRing(in: Capsule(), isFocused: isFocused)
+        } else if NewDesign.isOn {
+            content.buttonStyle(DesignGlassToolStyle(isOn: isActive)).designFocusRing(in: Capsule())
+        } else {
+            content.buttonStyle(.borderless).parityPointer()
         }
     }
 }

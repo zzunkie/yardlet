@@ -36,6 +36,9 @@ struct YardletTabCommandSet: Equatable {
     @CommandAction var selectNextTab: () -> Void = {}
     @CommandAction var selectPreviousTab: () -> Void = {}
     @CommandAction var reopenClosedTab: () -> Void = {}
+    var canPinTab = false
+    var isTabPinned = false
+    @CommandAction var togglePinTab: () -> Void = {}
 
     func closeAction(focusedFile: (() -> Void)?) -> (() -> Void)? {
         focusedFile ?? (canCloseTab ? closeTab : nil)
@@ -75,6 +78,8 @@ struct YardletTabCommands: Commands {
                     .keyboardShortcut(MacShortcut.previousTab.menuBinding)
                 Button(L10n.string("Show Next Tab")) { tabs?.selectNextTab() }
                     .keyboardShortcut(MacShortcut.nextTab.menuBinding)
+                Button(L10n.string(tabs?.isTabPinned == true ? "Unpin Tab" : "Pin Tab")) { tabs?.togglePinTab() }
+                    .disabled(!(tabs?.canPinTab ?? false))
             } else {
                 Button(L10n.string("Previous task")) {
                     if let row = task?.targets.previousRow { task?.activate(row) }
