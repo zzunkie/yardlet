@@ -55,7 +55,7 @@ final class RemoteTaskPane {
     }
 
     private struct SuggestionPlace: Equatable {
-        let taskID: String
+        let conversation: ObjectIdentifier
         let options: Bool
     }
 
@@ -263,7 +263,7 @@ final class RemoteTaskPane {
                 timeline.answerQuestionWhileWorking = nil
             }
         }
-        let suggestions = SuggestionPlace(taskID: conversation.taskID, options: shown.suggestionOptions)
+        let suggestions = SuggestionPlace(conversation: ObjectIdentifier(conversation), options: shown.suggestionOptions)
         if suggestions != offersSuggestions {
             offersSuggestions = suggestions
             timeline.suggestions = model.suggestionActions(in: conversation) { [weak self] id in
