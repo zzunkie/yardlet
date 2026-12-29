@@ -7,6 +7,7 @@ import WinUI
 @MainActor
 final class FeedbackDialog {
     private static var shown: FeedbackDialog?
+    private static var left: PrivateFeedbackForm?
     private static let width: Double = 420
 
     private let form: PrivateFeedbackForm
@@ -29,7 +30,10 @@ final class FeedbackDialog {
 
     static func open(_ context: PrivateFeedbackContext, from owner: FrameworkElement) {
         if let shown { return WindowsForeground.showAndBring(shown.window) }
-        let feedback = FeedbackDialog(form: PrivateFeedbackForm(context: context, client: .live))
+        let form = PrivateFeedbackForm(context: context, client: .live)
+        if let left { form.takeUp(left) }
+        left = nil
+        let feedback = FeedbackDialog(form: form)
         shown = feedback
         feedback.show(in: owner)
     }
@@ -37,6 +41,7 @@ final class FeedbackDialog {
     static func windowEnds(_ window: UInt64) {
         guard let shown, shown.window == window else { return }
         shown.form.cancelSending()
+        if shown.form.hasUnsentNote { left = shown.form }
         Self.shown = nil
     }
 
@@ -88,12 +93,14 @@ final class FeedbackDialog {
         HeldKeys.repeats(in: note)
         note.textWrapping = .wrap
         note.height = 130
+        note.text = form.message
         try? AutomationProperties.setName(note, question)
         note.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         note.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
         let address = L10n.string("Email for a reply (optional)")
         email.placeholderText = address
         email.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
+        email.text = form.email
         try? AutomationProperties.setName(email, address)
         email.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         for element in [note, tooLong, email, Self.caption("Leave blank to send anonymously without a reply."),
@@ -102,7 +109,7 @@ final class FeedbackDialog {
         }
         if let words = form.context.errorSummary {
             summarySwitch.content = L10n.string("Include error summary")
-            summarySwitch.isChecked = true
+            summarySwitch.isChecked = form.includesErrorSummary
             summarySwitch.checked.addHandler { [weak self] _, _ in self?.form.includesErrorSummary = true }
             summarySwitch.unchecked.addHandler { [weak self] _, _ in self?.form.includesErrorSummary = false }
             WholeWords.show(words, in: summary)

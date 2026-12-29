@@ -250,6 +250,13 @@ final class PrivateFeedbackForm {
         sending = nil
     }
 
+    func takeUp(_ left: PrivateFeedbackForm) {
+        message = left.message
+        email = left.email
+        includesErrorSummary = left.includesErrorSummary
+        lastAttempt = left.lastAttempt
+    }
+
     func mayClose() -> Bool {
         if state == .sending { return false }
         if hasUnsentNote {

@@ -5,6 +5,21 @@ import FoundationNetworking
 import XCTest
 @testable import NativeHarnessClient
 
+private final class Posted: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bodies: [Data] = []
+
+    func add(_ request: URLRequest) {
+        lock.withLock { bodies.append(request.httpBody ?? Data()) }
+    }
+
+    func ids() throws -> [String] {
+        try lock.withLock { bodies }.map {
+            try XCTUnwrap((JSONSerialization.jsonObject(with: $0) as? [String: Any])?["id"] as? String)
+        }
+    }
+}
+
 @MainActor
 final class WindowsFeedbackTests: XCTestCase {
     private func client(answering status: Int, _ posted: @escaping @Sendable (URLRequest) -> Void = { _ in }) -> PrivateFeedbackClient {
@@ -45,6 +60,27 @@ final class WindowsFeedbackTests: XCTestCase {
         await accepted.send()
         XCTAssertEqual(accepted.state, .sent)
         XCTAssertTrue(accepted.mayClose())
+    }
+
+    func testANoteTakenUpAgainIsTheSameNote() async throws {
+        let posted = Posted()
+        let context = PrivateFeedbackContext.problem(surface: .localTask, harness: .codex, failure: .init(kind: "actionFailed"),
+                                                     message: "It broke")
+        let left = PrivateFeedbackForm(context: context, client: client(answering: 503) { posted.add($0) })
+        left.message = "One"
+        left.email = "reader@example.test"
+        left.includesErrorSummary = false
+        await left.send()
+        let again = PrivateFeedbackForm(context: context, client: client(answering: 202) { posted.add($0) })
+        again.takeUp(left)
+        XCTAssertEqual(again.state, .editing)
+        XCTAssertEqual([again.message, again.email], ["One", "reader@example.test"])
+        XCTAssertFalse(again.includesErrorSummary)
+        await again.send()
+        XCTAssertEqual(again.state, .sent)
+        let ids = try posted.ids()
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertEqual(Set(ids).count, 1)
     }
 
     func testAWebPageIsNoReceipt() async {
