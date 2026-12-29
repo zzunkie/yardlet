@@ -172,8 +172,29 @@ enum MarkdownView {
         case let .code(language, code):
             let card = MarkdownCode.card(language: language, code: code, at: place)
             return Drawn(element: spaced(card.view), grow: card.block.grow)
-        case .paragraph, .heading, .blockQuote:
-            return Drawn(element: element(block, tone: tone, at: place))
+        case let .paragraph(content):
+            let prose = MarkdownProse(content, size: ConversationStyle.bodySize, tone: tone, links: place.links)
+            place.mark(prose.block, content.plainText, links: prose.links)
+            return Drawn(element: prose.block) { next in
+                guard case let .paragraph(content) = next else { return false }
+                prose.show(content)
+                return true
+            }
+        case let .heading(level, content):
+            let prose = heading(level, content, tone: tone, at: place)
+            return Drawn(element: prose.block) { next in
+                guard case .heading(level, let content) = next else { return false }
+                prose.show(content)
+                return true
+            }
+        case let .blockQuote(blocks):
+            let inner = MarkdownStack(tone: .secondary, at: place)
+            inner.show(blocks)
+            return Drawn(element: quote(inner.view)) { next in
+                guard case let .blockQuote(blocks) = next else { return false }
+                inner.show(blocks)
+                return true
+            }
         default:
             return Drawn(element: spaced(element(block, tone: tone, at: place)))
         }
@@ -189,31 +210,8 @@ enum MarkdownView {
 
     private static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
         switch block {
-        case let .paragraph(content):
-            let (words, placed) = words(content, tone: tone, links: place.links)
-            place.mark(words, content.plainText, links: placed)
-            return words
-        case let .heading(level, content):
-            let (size, weight): (Double, UInt16) = switch level {
-            case 1: (17, 600)
-            case 2: (15, 600)
-            case 3: (13, 700)
-            default: (13, 600)
-            }
-            let (heading, placed) = words(content, size: size, tone: tone, links: place.links)
-            heading.fontWeight = UWP.FontWeight(weight: weight)
-            place.mark(heading, content.plainText, links: placed)
-            if level <= 2 { heading.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0) }
-            return heading
-        case .unorderedList, .orderedList:
+        case .paragraph, .heading, .blockQuote, .unorderedList, .orderedList:
             return drawn(block, tone: tone, at: place).element
-        case let .blockQuote(blocks):
-            let quote = Border()
-            quote.borderThickness = Thickness(left: 3, top: 0, right: 0, bottom: 0)
-            quote.borderBrush = WindowsTheme.strongSeparator.brush
-            quote.padding = Thickness(left: 10, top: 0, right: 0, bottom: 0)
-            quote.child = stack(blocks, tone: .secondary, at: place)
-            return quote
         case let .code(language, code):
             return codeBlock(language: language, code: code, at: place)
         case let .mermaid(code):
@@ -244,6 +242,30 @@ enum MarkdownView {
         }
     }
 
+    private static func heading(_ level: Int, _ content: TranscriptInlineContent, tone: ConversationStyle.Tone,
+                                at place: Place) -> MarkdownProse {
+        let (size, weight): (Double, UInt16) = switch level {
+        case 1: (17, 600)
+        case 2: (15, 600)
+        case 3: (13, 700)
+        default: (13, 600)
+        }
+        let prose = MarkdownProse(content, size: size, tone: tone, links: place.links)
+        prose.block.fontWeight = UWP.FontWeight(weight: weight)
+        place.mark(prose.block, content.plainText, links: prose.links)
+        if level <= 2 { prose.block.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0) }
+        return prose
+    }
+
+    private static func quote(_ words: StackPanel) -> Border {
+        let quote = Border()
+        quote.borderThickness = Thickness(left: 3, top: 0, right: 0, bottom: 0)
+        quote.borderBrush = WindowsTheme.strongSeparator.brush
+        quote.padding = Thickness(left: 10, top: 0, right: 0, bottom: 0)
+        quote.child = words
+        return quote
+    }
+
     private static func details(_ summary: String, isOpen: Bool, _ blocks: [TranscriptMarkdownBlock],
                                 tone: ConversationStyle.Tone, at place: Place) -> UIElement {
         let heading = ConversationStyle.prose(summary, tone: tone, selectable: false)
@@ -271,78 +293,14 @@ enum MarkdownView {
     }
 
     private static func text(_ content: TranscriptInlineContent, size: Double, links: ConversationLinks) -> TextBlock {
-        let (block, placed) = words(content, size: size, tone: .primary, links: links)
-        if !placed.isEmpty { TextMenu.offer(on: block, links: placed) }
+        let prose = MarkdownProse(content, size: size, tone: .primary, links: links), block = prose.block
+        if !prose.links.isEmpty { TextMenu.offer(on: block, links: prose.links) }
         WholeWords.offerCopy(on: block)
         return block
     }
 
-    static func words(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
-                      tone: ConversationStyle.Tone,
-                      links: ConversationLinks) -> (block: TextBlock, links: [ConversationLinks.Placed]) {
-        let block = ConversationStyle.text("", size: size, tone: tone)
-        block.lineHeight = ConversationStyle.proseLineHeight(size)
-        block.textAlignment = .detectFromContent
-        let words = links.words(content), files = RememberedFileLinks.shared
-        guard let (names, folder) = links.waitingFiles(in: words) else { return (block, fill(block, with: words, links: links)) }
-        Task {
-            guard await files.ask(names, in: folder), block.selectedText.isEmpty else { return }
-            block.inlines.clear()
-            let words = links.words(content, found: files.known(names, in: folder))
-            TextMenu.replaceLinks(of: block, with: fill(block, with: words, links: links))
-        }
-        return (block, fill(block, with: links.words(content, found: files.known(names, in: folder)), links: links))
-    }
-
-    private static func fill(_ block: TextBlock, with attributed: AttributedString,
-                             links: ConversationLinks) -> [ConversationLinks.Placed] {
-        if let plain = plainText(attributed, links: links) {
-            let words = WholeWords.isOn ? WholeWords.joined(plain) : plain
-            block.text = words
-            WholeWords.name(block, as: plain, isJoined: words.utf16.count != plain.utf16.count)
-            return []
-        }
-        var placed: [ConversationLinks.Placed] = [], whole = "", isJoined = false
-        let joins = WholeWords.isOn
-        for run in attributed.runs {
-            let words = Run(), text = String(attributed[run.range].characters)
-            words.text = joins ? WholeWords.joined(text, after: whole.utf16.last) : text
-            isJoined = isJoined || words.text.utf16.count != text.utf16.count
-            whole += text
-            if let intent = run.inlinePresentationIntent {
-                if intent.contains(.stronglyEmphasized) { words.fontWeight = UWP.FontWeight(weight: 700) }
-                if intent.contains(.emphasized) { words.fontStyle = .italic }
-                if intent.contains(.code) { words.fontFamily = ConversationStyle.codeFont() }
-                if intent.contains(.strikethrough) { words.textDecorations = .strikethrough }
-            }
-            if let link = run.link.flatMap(links.target) {
-                let place = Self.link(words, to: link, links: links)
-                block.inlines.append(place)
-                placed.append(.init(place: place, url: link, text: text, links: links))
-            } else {
-                block.inlines.append(words)
-            }
-        }
-        WholeWords.name(block, as: whole, isJoined: isJoined)
-        return placed
-    }
-
     static func plainText(_ attributed: AttributedString, links: ConversationLinks) -> String? {
-        let runs = attributed.runs
-        guard let run = runs.first, run.range == attributed.startIndex..<attributed.endIndex,
-              run.inlinePresentationIntent == nil, run.link.flatMap(links.target) == nil else { return nil }
-        let text = String(attributed.characters)
-        return text.contains(where: \.isNewline) ? nil : text
-    }
-
-    private static func link(_ words: Run, to url: URL, links: ConversationLinks) -> Hyperlink {
-        let link = Hyperlink()
-        link.foreground = WindowsTheme.accentText.brush
-        link.inlines.append(words)
-        if WholeWords.isJoined(words.text) { try? AutomationProperties.setName(link, WholeWords.plain(words.text)) }
-        try? ToolTipService.setToolTip(link, links.help(url))
-        link.click.addHandler { _, _ in links.open(url) }
-        return link
+        ProseRuns(attributed, joins: false, target: links.target).plain?.text
     }
 
     static func wide(_ table: AnswerTable, links: ConversationLinks) -> Grid {

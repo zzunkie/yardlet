@@ -115,7 +115,8 @@ final class MarkdownTable {
     }
 
     private func text(_ cell: TranscriptInlineContent, row: Int, column: Int) -> TextBlock {
-        let (text, placed) = MarkdownView.words(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
+        let prose = MarkdownProse(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
+        let text = prose.block, placed = prose.links
         if let texts = place.texts {
             texts.add(text, at: .cell(place.path, row: row == 0 ? nil : row - 1, column: column),
                       showing: cell.plainText, links: placed, actions: actions, part: .init(isShown: place.isShown),

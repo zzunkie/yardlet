@@ -96,6 +96,7 @@ struct MovedFocus {
             box.selectionLength = typed.length
         }
         if let block = element as? TextBlock, let selected, block.selectedText.isEmpty {
+            try? block.updateLayout()
             try? block.select(selected.start, selected.end)
         }
     }

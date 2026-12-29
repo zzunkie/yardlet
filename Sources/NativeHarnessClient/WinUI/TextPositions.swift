@@ -44,6 +44,7 @@ struct TextPositions {
 
     func select(_ range: NSRange, in block: TextBlock) {
         guard let start = place(range.location, .forward), let end = place(range.location + range.length, .backward) else { return }
+        try? block.updateLayout()
         try? block.select(start, end)
     }
 
