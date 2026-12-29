@@ -90,8 +90,9 @@ report in your browser with the versions filled in. Yardlet does not send the lo
 
 ## Keyboard shortcuts
 
-Settings › Keyboard shortcuts lists the keys and changes them, except those marked fixed here. Keys Windows or a text
-box needs are refused. These are the defaults:
+Settings › Keyboard shortcuts lists the keys and changes them. Those that can't be changed, among them the ones marked
+fixed here, stand in a group of their own at the end. Keys Windows, a text box or a fixed key of the same place needs
+are refused. These are the defaults:
 
 | Window | Keys |
 | --- | --- |
@@ -114,6 +115,7 @@ box needs are refused. These are the defaults:
 | Find · next · previous result | Ctrl+F · F3 · Shift+F3 |
 | Zoom in · out · actual size | Ctrl++ · Ctrl+- · Ctrl+0 |
 | Save the open file | Ctrl+S (fixed) |
+| Replace in the open file, with the keyboard in it | Ctrl+H (fixed) |
 
 | Elsewhere | Keys |
 | --- | --- |

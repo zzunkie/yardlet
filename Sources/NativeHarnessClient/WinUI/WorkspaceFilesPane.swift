@@ -229,7 +229,8 @@ final class WorkspaceFilesPane {
             part.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
             part.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
             part.previewKeyDown.addHandler { [weak self] _, args in
-                guard let args, TaskKeys.chord(args.key) == .letter("H"), self?.find?.openReplacing() == true else { return }
+                guard let args, let chord = TaskKeys.chord(args.key), WindowsFixedKey.replaceInFile.chords.contains(chord),
+                      TaskKeys.command(args.key, in: .findBar) == nil, self?.find?.openReplacing() == true else { return }
                 args.handled = true
             }
         }

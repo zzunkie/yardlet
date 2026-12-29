@@ -92,6 +92,79 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertEqual(free.commands(for: second, in: .window), [.toggleSidebar])
     }
 
+    func testFixedKeysAreWhatTheCodeActsOn() {
+        for (key, mark) in [(WindowsFixedKey.bold, ComposerMarkdown.InlineMark.bold), (.italic, .italic), (.code, .code)] {
+            XCTAssertEqual(key.chords.map { ComposerMarkdown.mark(for: $0) }, [mark])
+        }
+        for scope in [WindowsShortcut.Scope.composer, .palette] {
+            XCTAssertEqual(WindowsFixedKey.paletteRun.chords.map { ComposerListKey($0, in: scope) }, [.choose])
+            XCTAssertEqual(WindowsFixedKey.paletteClose.chords.map { ComposerListKey($0, in: scope) }, [.dismiss])
+        }
+        for key in [WindowsFixedKey.selectModel, .selectOption] {
+            XCTAssertEqual(key.chords.map(\.choice), (1...9).map { $0 })
+            XCTAssertEqual(key.keys(), "1–9")
+        }
+    }
+
+    func testEveryKeyTheTerminalKeepsForItselfIsListed() {
+        func key(for action: TerminalKeys.Action?) -> WindowsFixedKey? {
+            switch action {
+            case .copy?: .terminalCopy
+            case .paste?: .terminalPaste
+            case .selectAll?: .terminalSelectAll
+            case .scrollPages?, .scrollLines?, .scrollToEnd?: .terminalScroll
+            case .send?, .attachSelection?, nil: nil
+            }
+        }
+        var found: [WindowsFixedKey: Set<Chord>] = [:]
+        for code in Int32(0x08)...0xDE {
+            for flags in 0..<8 {
+                let press = TerminalKeys.Press(key: code, control: flags & 1 != 0, shift: flags & 2 != 0, alt: flags & 4 != 0)
+                let action = TerminalKeys.action(for: press, hasSelection: true, applicationCursor: false)
+                if let key = key(for: action) { found[key, default: []].insert(Chord(press)) }
+            }
+        }
+        for key in [WindowsFixedKey.terminalCopy, .terminalPaste, .terminalSelectAll, .terminalScroll] {
+            XCTAssertEqual(found[key], Set(key.chords), key.rawValue)
+        }
+    }
+
+    func testAFixedKeyOfTheSamePlaceIsNotFree() {
+        let table = WindowsShortcutTable.standard
+        let taken: [(Chord, WindowsShortcut)] = [
+            (.letter("S"), .palette), (.letter("S"), .composerSend), (.letter("I"), .composerNewline),
+            (.letter("C", shift: true), .attachSelection), (Chord(0x26, control: true, shift: true), .attachSelection)
+        ]
+        for (chord, command) in taken {
+            guard case .refused = table.proposal(chord, for: command, send: .return) else {
+                XCTFail("\(command.id) \(chord.displayText)")
+                continue
+            }
+        }
+        XCTAssertEqual(table.proposal(.letter("E"), for: .palette, send: .return), .ready)
+        XCTAssertEqual(table.proposal(.letter("B"), for: .toggleSidebar, send: .return), .ready)
+        for command in WindowsShortcut.all {
+            for chord in command.defaults() { XCTAssertNil(WindowsFixedKey.holding(chord, in: command.scope), command.id) }
+        }
+    }
+
+    func testAFixedKeyIsListedOnlyWhileItWorks() {
+        let table = WindowsShortcutTable.standard
+        XCTAssertEqual(WindowsFixedKey.bold.keys(in: table), "Ctrl+B")
+        XCTAssertNil(WindowsFixedKey.code.keys(in: table.assigning(.letter("E"), to: .palette, send: .return)))
+        XCTAssertNil(WindowsFixedKey.saveFile.keys(in: WindowsShortcutTable(overrides: ["palette": "C:83"])))
+        for command in [WindowsShortcut.palette, .previousFindMatch] {
+            XCTAssertNil(WindowsFixedKey.replaceInFile.keys(in: table.assigning(.letter("H"), to: command, send: .return)), command.id)
+        }
+        for key in WindowsFixedKey.allCases {
+            XCTAssertNotNil(key.keys(in: table), key.rawValue)
+            XCTAssertFalse(key.keys(in: table)?.contains("?") == true, key.rawValue)
+            XCTAssertTrue(FixedKeyRows.found(key.name, in: table).contains { $0.name == key.name }, key.rawValue)
+        }
+        XCTAssertEqual(FixedKeyRows.found("", in: table).count, WindowsFixedKey.allCases.count)
+        XCTAssertTrue(FixedKeyRows.found("no such key", in: table).isEmpty)
+    }
+
     func testACommandWithoutAKeyTakesOneAndGivesItBack() {
         let table = WindowsShortcutTable.standard, key = Chord.letter("P", shift: true)
         XCTAssertTrue(WindowsShortcut.all.contains(.togglePinTab))

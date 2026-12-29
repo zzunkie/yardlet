@@ -4423,7 +4423,9 @@
 "Ember" = "잿불";
 "Tidepool" = "조수 웅덩이";
 "Select model %lld" = "모델 %lld 선택";
+"Select model 1–9" = "모델 1~9 선택";
 "Select option %lld" = "선택지 %lld 선택";
+"Select option 1–9" = "선택지 1~9 선택";
 "Open pinned item %lld" = "고정 항목 %lld 열기";
 "Last browser tab" = "마지막 브라우저 탭";
 "Browser tab %lld" = "브라우저 탭 %lld";
@@ -4449,6 +4451,13 @@
 "Focus address field" = "주소 입력란으로 이동";
 "Focused control" = "선택한 컨트롤";
 "Focused list" = "선택한 목록";
+"Fixed keys" = "고정된 키";
+"Bold" = "굵게";
+"Italic" = "기울임꼴";
+"Save the open file" = "열린 파일 저장";
+"Scroll the terminal" = "터미널 스크롤";
+"%1$@ is a fixed key: %2$@." = "%1$@ 키는 고정되어 있습니다: %2$@.";
+"These keys can't be changed." = "이 키들은 바꿀 수 없습니다.";
 "Images" = "이미지";
 "Input source switching" = "입력 소스 전환";
 "Insert newline" = "줄 바꾸기";

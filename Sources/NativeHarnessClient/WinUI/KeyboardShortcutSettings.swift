@@ -90,6 +90,7 @@ final class KeyboardShortcutSettings {
     private var rows: [WindowsShortcut: ShortcutSettingRow] = [:]
     private var holders: [Border] = []
     private var listed: [WindowsShortcut] = []
+    private let fixed = FixedKeyRows()
     private var generation = 0
 
     init(log: QAEventLog) {
@@ -124,6 +125,7 @@ final class KeyboardShortcutSettings {
         head.children.append(confirm)
         view.children.append(nothing)
         view.children.append(groups)
+        view.children.append(fixed.view)
         view.unloaded.addHandler { [weak self] _, _ in
             guard let self else { return }
             editor.cancel()
@@ -140,6 +142,10 @@ final class KeyboardShortcutSettings {
                                destination: SettingsDestination(.keyboardShortcuts, shortcutQuery: command.title),
                                title: command.title,
                                words: [command.definition.title, command.scope.rawValue, command.scope.title])
+        } + WindowsFixedKey.allCases.filter { $0.keys(in: WindowsShortcutPreferences.shared.table) != nil }.map { key in
+            SettingsSearchItem(id: "command:\(key.id)", kind: .command,
+                               destination: SettingsDestination(.keyboardShortcuts, shortcutQuery: key.name),
+                               title: key.name, words: key.searchWords)
         }
     }
 
@@ -154,7 +160,8 @@ final class KeyboardShortcutSettings {
             query.isEmpty || [command.title, command.definition.title, command.scope.title, table.allKeys(for: command, send: send) ?? ""]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
-        nothing.visibility = found.isEmpty ? .visible : .collapsed
+        let findsFixed = fixed.show(query, in: table)
+        nothing.visibility = found.isEmpty && !findsFixed ? .visible : .collapsed
         guard found != listed else { return }
         listed = found
         for holder in holders { holder.child = nil }
@@ -185,6 +192,7 @@ final class KeyboardShortcutSettings {
                 self.follow()
             }
         }
+        _ = fixed.show(search.text.trimmingCharacters(in: .whitespacesAndNewlines), in: table)
         restoreAll.isEnabled = !table.overrides.isEmpty
         confirm.visibility = confirms ? .visible : .collapsed
         for (command, row) in rows {
@@ -197,6 +205,62 @@ final class KeyboardShortcutSettings {
         }
         TaskKeys.recorders[ObjectIdentifier(self)] = editor.isRecording
             ? .init(window: TaskKeys.window(of: view), record: record) : nil
+    }
+}
+
+@MainActor
+final class FixedKeyRows {
+    struct Row: Equatable {
+        var name: String
+        var keys: String
+    }
+
+    let view = StackPanel()
+    private var shown: [Row] = []
+
+    init() {
+        view.visibility = .collapsed
+    }
+
+    nonisolated static func found(_ query: String, in table: WindowsShortcutTable) -> [Row] {
+        WindowsFixedKey.allCases.compactMap { key in
+            guard let keys = key.keys(in: table), query.isEmpty || ([key.name, keys] + key.searchWords)
+                .contains(where: { $0.localizedCaseInsensitiveContains(query) }) else { return nil }
+            return Row(name: key.name, keys: keys)
+        }
+    }
+
+    func show(_ query: String, in table: WindowsShortcutTable) -> Bool {
+        let rows = Self.found(query, in: table)
+        guard rows != shown else { return !rows.isEmpty }
+        shown = rows
+        view.children.clear()
+        view.visibility = rows.isEmpty ? .collapsed : .visible
+        guard !rows.isEmpty else { return false }
+        let title = SettingsGroup.groupTitle(L10n.string("Fixed keys"))
+        title.margin = Thickness(left: 0, top: 12, right: 0, bottom: 2)
+        view.children.append(title)
+        let words = SettingsGroup.text(L10n.string("These keys can't be changed."))
+        words.margin = Thickness(left: 0, top: 0, right: 0, bottom: SettingsStyle.groupTitleSpacing)
+        view.children.append(words)
+        let group = SettingsGroup(isCard: false)
+        for row in rows { group.append(Self.line(row), padding: 8) }
+        view.children.append(group.view)
+        return true
+    }
+
+    private static func line(_ row: Row) -> Grid {
+        let line = Grid(), name = ShortcutSettingRow.words(row.name), keys = SettingsGroup.text(row.keys)
+        line.columnSpacing = 16
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.star])
+        try? AutomationProperties.setName(name, row.name + ", " + row.keys)
+        try? AutomationProperties.setAccessibilityView(keys, .raw)
+        keys.horizontalAlignment = .right
+        keys.textAlignment = .right
+        try? Grid.setColumn(keys, 1)
+        line.children.append(name)
+        line.children.append(keys)
+        return line
     }
 }
 

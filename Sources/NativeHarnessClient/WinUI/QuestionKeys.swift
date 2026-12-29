@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 enum NumberKeys {
-    static let last = 9
+    static let last = Int(WindowsFixedKey.numbers.upperBound)
 
     static func number(_ args: KeyRoutedEventArgs) -> Int? {
         TaskKeys.terminalPress(args.key.rawValue).flatMap { WindowsKeyChord($0).choice }

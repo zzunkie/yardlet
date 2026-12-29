@@ -1102,8 +1102,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Keyboard shortcuts.** The keys of the window, the message box, the terminal, the browser panel, the image viewer, mail,
   the find bars and the command palette come from one table (`WindowsShortcut` in
   `Platform/Windows/WindowsShortcut.swift`), and so do the keys shown in tooltips, menus and the command palette. Enter, Esc
-  and the keys that move through a list stay Windows' own. Settings › Keyboard shortcuts changes the keys as on the Mac: it
-  asks before it takes a key from another command, and refuses keys Windows or a text box needs. The image viewer has no text
+  and the keys that move through a list stay Windows' own; `WindowsFixedKey` beside the table names them for the list's last group. Settings › Keyboard shortcuts changes the keys as on the Mac: it
+  asks before it takes a key from another command, and refuses keys Windows, a text box or a fixed key of the same place needs. The image viewer has no text
   box, so it also takes a key without Ctrl or Alt. The changes are kept on the PC under
   `YardletWindowsKeyboardShortcuts`; the Mac keeps its own. Two places may share a key by default, such as Ctrl+T in the
   window and in a page.

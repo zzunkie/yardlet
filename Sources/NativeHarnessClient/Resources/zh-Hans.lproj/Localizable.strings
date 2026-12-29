@@ -4423,7 +4423,9 @@
 "Ember" = "余烬";
 "Tidepool" = "潮池";
 "Select model %lld" = "选择模型 %lld";
+"Select model 1–9" = "选择模型 1–9";
 "Select option %lld" = "选择选项 %lld";
+"Select option 1–9" = "选择选项 1–9";
 "Open pinned item %lld" = "打开置顶项目 %lld";
 "Last browser tab" = "最后一个浏览器标签页";
 "Browser tab %lld" = "浏览器标签页 %lld";
@@ -4449,6 +4451,13 @@
 "Focus address field" = "聚焦地址栏";
 "Focused control" = "当前聚焦控件";
 "Focused list" = "当前聚焦列表";
+"Fixed keys" = "固定按键";
+"Bold" = "粗体";
+"Italic" = "斜体";
+"Save the open file" = "保存打开的文件";
+"Scroll the terminal" = "滚动终端";
+"%1$@ is a fixed key: %2$@." = "%1$@ 是固定按键：%2$@。";
+"These keys can't be changed." = "这些按键无法更改。";
 "Images" = "图片";
 "Input source switching" = "切换输入法";
 "Insert newline" = "插入换行";

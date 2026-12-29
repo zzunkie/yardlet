@@ -143,7 +143,7 @@ final class TaskKeys {
             if typing, press.key == UWP.VirtualKey.f2.rawValue, command == .rename { continue }
             if let action = action(for: command, focused: focused) { return action }
         }
-        return chord == .letter("S") ? panel()?.saveFile : nil
+        return WindowsFixedKey.saveFile.chords.contains(chord) ? panel()?.saveFile : nil
     }
 
     private func action(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {

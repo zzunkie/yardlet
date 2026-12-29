@@ -338,7 +338,8 @@ final class BrowserFindRow {
             self.search(self.field.text, self.matchesCase)
         }
         if offersReplace {
-            let words = "\(L10n.string("Replace")) (Ctrl+H)"
+            let key = WindowsFixedKey.replaceInFile.keys(in: WindowsShortcutPreferences.shared.table)
+            let words = L10n.string("Replace") + (key.map { " (\($0))" } ?? "")
             let button = ComposerParts.iconButton(Self.replaceGlyph, name: words, size: 13, foreground: WindowsTheme.text,
                                                   fill: nil, radius: 7)
             button.click.addHandler { [weak self] _, _ in self?.toggleReplace() }

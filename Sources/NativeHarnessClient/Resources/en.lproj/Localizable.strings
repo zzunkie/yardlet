@@ -4616,7 +4616,9 @@
 "Black Plum" = "Black Plum";
 
 "Select model %lld" = "Select model %lld";
+"Select model 1–9" = "Select model 1–9";
 "Select option %lld" = "Select option %lld";
+"Select option 1–9" = "Select option 1–9";
 "Open pinned item %lld" = "Open pinned item %lld";
 "Last browser tab" = "Last browser tab";
 "Browser tab %lld" = "Browser tab %lld";
@@ -4643,6 +4645,13 @@
 "Focus address field" = "Focus address field";
 "Focused control" = "Focused control";
 "Focused list" = "Focused list";
+"Fixed keys" = "Fixed keys";
+"Bold" = "Bold";
+"Italic" = "Italic";
+"Save the open file" = "Save the open file";
+"Scroll the terminal" = "Scroll the terminal";
+"%1$@ is a fixed key: %2$@." = "%1$@ is a fixed key: %2$@.";
+"These keys can't be changed." = "These keys can't be changed.";
 "Images" = "Images";
 "Input source switching" = "Input source switching";
 "Insert newline" = "Insert newline";

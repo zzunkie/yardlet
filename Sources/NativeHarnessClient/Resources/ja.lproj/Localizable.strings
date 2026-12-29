@@ -4423,7 +4423,9 @@
 "Ember" = "エンバー";
 "Tidepool" = "タイドプール";
 "Select model %lld" = "モデル %lld を選択";
+"Select model 1–9" = "モデル 1〜9 を選択";
 "Select option %lld" = "オプション %lld を選択";
+"Select option 1–9" = "オプション 1〜9 を選択";
 "Open pinned item %lld" = "ピン留め項目 %lld を開く";
 "Last browser tab" = "最後のブラウザタブ";
 "Browser tab %lld" = "ブラウザタブ %lld";
@@ -4449,6 +4451,13 @@
 "Focus address field" = "アドレス欄にフォーカス";
 "Focused control" = "フォーカス中のコントロール";
 "Focused list" = "フォーカス中のリスト";
+"Fixed keys" = "固定のキー";
+"Bold" = "太字";
+"Italic" = "斜体";
+"Save the open file" = "開いているファイルを保存";
+"Scroll the terminal" = "ターミナルをスクロール";
+"%1$@ is a fixed key: %2$@." = "%1$@ は固定のキーです: %2$@。";
+"These keys can't be changed." = "これらのキーは変更できません。";
 "Images" = "画像";
 "Input source switching" = "入力ソースの切り替え";
 "Insert newline" = "改行を挿入";

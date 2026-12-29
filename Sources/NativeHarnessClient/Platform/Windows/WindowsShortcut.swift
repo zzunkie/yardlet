@@ -361,6 +361,9 @@ struct WindowsShortcutTable: Equatable, Sendable {
         guard let chord else { return .ready }
         let isOwnDefault = command.defaults(send: send).contains(chord)
         if !isOwnDefault, let refusal = chord.refusal(in: command.scope) { return .refused(refusal) }
+        if !isOwnDefault, let fixed = WindowsFixedKey.holding(chord, in: command.scope) {
+            return .refused(L10n.format("%1$@ is a fixed key: %2$@.", chord.displayText, fixed.name))
+        }
         let conflicts = WindowsShortcut.all.filter { other in
             other != command && (!isOwnDefault || isCustomized(other)) && chords(for: other, send: send).contains(chord)
         }

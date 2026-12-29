@@ -5,13 +5,8 @@ import WinUI
 
 extension ComposerMarkdown {
     static func mark(for chord: WindowsKeyChord, table: WindowsShortcutTable = .standard) -> InlineMark? {
-        let mark: InlineMark? = switch chord {
-        case WindowsKeyChord.letter("B"): .bold
-        case WindowsKeyChord.letter("I"): .italic
-        case WindowsKeyChord.letter("E"): .code
-        default: nil
-        }
-        guard let mark, ![WindowsShortcut.Scope.window, .composer].contains(where: { scope in
+        let marks: [(key: WindowsFixedKey, mark: InlineMark)] = [(.bold, .bold), (.italic, .italic), (.code, .code)]
+        guard let mark = marks.first(where: { $0.key.chords.contains(chord) })?.mark, ![WindowsShortcut.Scope.window, .composer].contains(where: { scope in
             table.commands(for: chord, in: scope).contains(where: table.isCustomized)
         }) else { return nil }
         return mark
