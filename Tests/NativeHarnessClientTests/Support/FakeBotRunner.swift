@@ -83,6 +83,7 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func stop(_ session: BotRunnerSession) async {
+        await pauseIfAsked("stop")
         lock.withLock {
             stopped.append(session)
             open.remove(session)
@@ -103,7 +104,6 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
 
     func resumePaused() {
         let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
-            pausePoint = nil
             defer { pauseGate = nil }
             return pauseGate
         }
@@ -111,7 +111,12 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     }
 
     private func pauseIfAsked(_ point: String) async {
-        guard lock.withLock({ pausePoint == point }) else { return }
+        let pauses = lock.withLock { () -> Bool in
+            guard pausePoint == point else { return false }
+            pausePoint = nil
+            return true
+        }
+        guard pauses else { return }
         await withCheckedContinuation { continuation in lock.withLock { pauseGate = continuation } }
     }
 

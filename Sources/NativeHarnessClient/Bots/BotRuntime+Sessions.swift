@@ -102,6 +102,11 @@ extension BotRuntime {
         let savedLaunch = launchedRevision
         launchedRevision = profile.capabilities.separateInstructions ? role.revision : nil
         let history = (try? await log.items()) ?? []
+        if stopping {
+            await runner.stop(candidate)
+            launchedRevision = savedLaunch
+            return stopped(work)
+        }
         let handoff = reason == .firstSession && history.isEmpty ? nil : handoffText(role, history: history)
         guard let input = try? deliveryInput(role, profile, link: nil, handoff: handoff) else {
             await runner.stop(candidate)
@@ -140,10 +145,16 @@ extension BotRuntime {
                                   failure: BotTurnResult(outcome: .failed("\(error)"), reply: ""), sent: payload.text)
         }
         if let previous, previous != candidate { await runner.stop(previous) }
+        pendingReplacement = nil
+        let report = BotTurnReport(work: work, sent: payload.text, result: result, session: candidate, replacement: reason)
+        if stopping {
+            await runner.stop(candidate)
+            active = nil
+            return report
+        }
         active = candidate
         activePolicy = opening.policy
-        pendingReplacement = nil
-        return BotTurnReport(work: work, sent: payload.text, result: result, session: candidate, replacement: reason)
+        return report
     }
 
     private func rollBack(_ reason: BotReplacementReason, work: BotWork, role: BotRole, previous: BotRunnerSession?,
@@ -154,6 +165,12 @@ extension BotRuntime {
         }
         pendingReplacement = nil
         var session = previous
+        if let previous, !(runner.profile(for: previous.harnessID).map { BotAgentFit.canRun(role.definition, on: $0) } ?? false) {
+            await runner.stop(previous)
+            if active == previous { active = nil }
+            if stopping { return interrupted(work, sent: sent, result: failure) }
+            return BotTurnReport(work: work, sent: sent, result: failure, replacement: reason)
+        }
         if session == nil, let link = try? store.currentSession(botID: botID), let id = link.sessionID,
            let profile = runner.profile(for: link.harnessID), BotAgentFit.canRun(role.definition, on: profile) {
             let resumed = BotRunnerSession(harnessID: link.harnessID, accountID: link.accountID, sessionID: id)

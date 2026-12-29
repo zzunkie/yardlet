@@ -319,6 +319,54 @@ final class BotRuntimeTests: XCTestCase {
         }
     }
 
+    func testAFailedMoveNeverFallsBackToAnAgentThatCannotFenceOffNewMailAccess() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["open": FakeBotRunner.profile(block: false), "fenced": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: "open"))
+        await say("hello", to: runtime)
+        let open = try XCTUnwrap(runner.sent.last?.session)
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
+                                botID: "bot", summary: "mail")
+        _ = try await runtime.changeAgent(to: BotTarget(harnessID: "fenced"))
+        runner.queue(BotTurnResult(outcome: .failed("bad model"), reply: ""), on: "fenced")
+        await say("check my inbox", to: runtime)
+        let reports = await runtime.reports
+        let report = try XCTUnwrap(reports.last)
+        XCTAssertEqual(report.result.outcome, .failed("bad model"))
+        XCTAssertFalse(report.rolledBack)
+        XCTAssertTrue(runner.stopped.contains(open))
+        XCTAssertEqual(runner.sent.filter { $0.session == open }.count, 1)
+        let target = await runtime.target
+        let active = await runtime.active
+        XCTAssertEqual(target.harnessID, "fenced")
+        XCTAssertNil(active)
+    }
+
+    func testStoppingWhileASwapClosesTheOldSessionLeavesNothingOpen() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile(), "other": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        let original = try XCTUnwrap(runner.sent.last?.session)
+        _ = try await runtime.changeAgent(to: BotTarget(harnessID: "other"))
+        runner.pause(at: "stop")
+        await runtime.enqueue(.person("switch"))
+        try await waitUntil { runner.isPaused() }
+        let stopping = Task { await runtime.stop() }
+        try await waitUntil { await runtime.stopping }
+        runner.resumePaused()
+        await stopping.value
+        let candidate = try XCTUnwrap(runner.sent.last?.session)
+        XCTAssertEqual(candidate.harnessID, "other")
+        XCTAssertTrue(runner.stopped.contains(original))
+        XCTAssertTrue(runner.stopped.contains(candidate))
+        let active = await runtime.active
+        let queued = await runtime.queuedCount
+        XCTAssertNil(active)
+        XCTAssertEqual(queued, 0)
+        XCTAssertEqual(try store.currentSession(botID: "bot")?.sessionID, candidate.sessionID)
+    }
+
     func testAChangedRoleReachesASessionResumedAfterAStop() async throws {
         let store = try makeStore()
         let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])

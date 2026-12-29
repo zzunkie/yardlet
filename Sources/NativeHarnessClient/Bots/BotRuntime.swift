@@ -106,6 +106,7 @@ actor BotRuntime {
     enum Reopening { case opened, unavailable, stopped }
 
     func reopen(_ session: BotRunnerSession, role: BotRole, profile: BotAgentProfile) async -> Reopening {
+        if stopping { return .stopped }
         let launch = launch(role, profile, for: session.target)
         do {
             try await runner.resume(session, launch: launch)
