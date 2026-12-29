@@ -22,12 +22,16 @@ enum ConversationArchiveIndexing {
         switch kind {
         case .reasoning: ""
         case .toolCall: toolCallText(payload)
+        case .userMessage:
+            join([payload.text.map(YardletContextEnvelope.personText)] + attachmentParts(payload.attachments))
+        case .compaction: payload.text ?? "context compaction"
+        case .usageLimit: payload.text ?? "usage limit"
         default: payload.text ?? ""
         }
     }
 
-    static func storedText(_ text: String, kind: ConversationArchiveItemKind, payload: ConversationArchivePayload) -> String {
-        text == derivedText(kind: kind, payload: payload) ? "" : text
+    static func storedText(_ text: String, kind: ConversationArchiveItemKind, payload: ConversationArchivePayload) -> String? {
+        text == derivedText(kind: kind, payload: payload) ? nil : text
     }
 
     static func toolCallText(_ payload: ConversationArchivePayload, keyArguments: String? = nil) -> String {

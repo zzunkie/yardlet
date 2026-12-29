@@ -28,7 +28,7 @@ enum ConversationArchiveSchema {
             is_final INTEGER NOT NULL DEFAULT 1,
             content_hash TEXT NOT NULL,
             payload_json TEXT NOT NULL,
-            searchable_text TEXT NOT NULL,
+            searchable_text TEXT,
             searchable_norm TEXT NOT NULL,
             FOREIGN KEY (task_id) REFERENCES archive_tasks(task_id) ON DELETE CASCADE
         );

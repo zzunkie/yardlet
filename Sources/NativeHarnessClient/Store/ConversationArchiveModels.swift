@@ -218,7 +218,7 @@ struct ConversationArchiveRecordInput: Equatable, Sendable {
         self.contentHash = Self.digest(kind: kind, payload: payload)
     }
 
-    var storedText: String {
+    var storedText: String? {
         ConversationArchiveIndexing.storedText(searchableText, kind: kind, payload: payload)
     }
 
@@ -467,7 +467,7 @@ enum ConversationArchiveProjection {
             let attached = YardletContextEnvelope.parse(scrubbed)
             if let attached { metadata[YardletContextEnvelope.tag] = attached.envelope.source }
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments, metadata: metadata)
-            let searchable = ConversationArchiveIndexing.join([attached?.message ?? scrubbed] + ConversationArchiveIndexing.attachmentParts(attachments))
+            let searchable = ConversationArchiveIndexing.derivedText(kind: .userMessage, payload: payload)
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,
@@ -697,7 +697,7 @@ enum ConversationArchiveProjection {
             let attached = YardletContextEnvelope.parse(scrubbed)
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments,
                                                      metadata: attached.map { [YardletContextEnvelope.tag: $0.envelope.source] })
-            let searchable = ConversationArchiveIndexing.join([attached?.message ?? scrubbed] + ConversationArchiveIndexing.attachmentParts(attachments))
+            let searchable = ConversationArchiveIndexing.derivedText(kind: .userMessage, payload: payload)
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,

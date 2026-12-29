@@ -18,7 +18,7 @@ extension SQLiteConversationArchiveStore {
         let kind: ConversationArchiveItemKind
         let timestamp: Date
         let payloadJSON: String
-        let searchableText: String
+        let searchableText: String?
         let searchableNorm: String
     }
 
@@ -256,8 +256,8 @@ extension SQLiteConversationArchiveStore {
         hits.reserveCapacity(top.count)
         for candidate in top {
             let row = candidate.row
-            var text = row.searchableText
-            if text.isEmpty {
+            var text = row.searchableText ?? ""
+            if row.searchableText == nil {
                 var payloadJSON = row.payloadJSON
                 if payloadJSON.isEmpty {
                     sqlite3_reset(payloadStmt)
@@ -544,7 +544,7 @@ extension SQLiteConversationArchiveStore {
         if let kinds, !kinds.contains(kind) { return nil }
         let timestamp = Date(timeIntervalSince1970: sqlite3_column_double(statement, 6))
         let payloadJSON = kind == .userMessage ? columnText(statement, 7) : ""
-        let searchableText = columnText(statement, 8)
+        let searchableText = optionalColumnText(statement, 8)
         let searchableNorm = columnText(statement, 9)
         return RawSearchRow(
             seq: seq,

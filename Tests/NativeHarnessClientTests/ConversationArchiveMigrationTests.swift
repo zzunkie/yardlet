@@ -53,7 +53,7 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         ]
     }
 
-    private func makeVersionOneArchive(at url: URL) throws {
+    private func makeVersionOneArchive(at url: URL, adding extra: [OldRow] = []) throws {
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(url.path(percentEncoded: false), &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -81,7 +81,7 @@ final class ConversationArchiveMigrationTests: XCTestCase {
             ) WITHOUT ROWID;
             PRAGMA user_version = 1;
             """)
-        let rows = oldRows()
+        let rows = oldRows() + extra
         for task in [firstTask, secondTask] {
             let count = rows.filter { $0.taskID == task }.count
             exec("""
@@ -105,7 +105,7 @@ final class ConversationArchiveMigrationTests: XCTestCase {
             let json = String(decoding: try encoder.encode(row.payload), as: UTF8.self)
             let texts = [row.taskID.uuidString, row.key, "", "", row.kind.rawValue, "", "", "hash\(index)", json, row.searchable, norm]
             sqlite3_reset(insert)
-            for (column, text) in texts.enumerated() where !text.isEmpty {
+            for (column, text) in texts.enumerated() where ![2, 3, 5, 6].contains(column) {
                 sqlite3_bind_text(insert, Int32(column + 1), text, -1, transient)
             }
             sqlite3_bind_int(insert, 3, Int32(row.version))
@@ -310,5 +310,38 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         }
         XCTAssertEqual(query(url, "PRAGMA user_version;"), ["1"])
         XCTAssertEqual(query(url, storedColumns), before)
+    }
+
+    func testMessagesWhoseIndexedTextIsEmptyOrWrappedUpgradeAndSearchAsBefore() async throws {
+        let url = makeDatabaseURL()
+        let envelope = YardletContextEnvelope(source: "handoff", sections: [.init(id: "a", title: "Notes", body: "봉투본문 details")])
+        let wrapped = envelope.attached(to: "사람말씀 hello")
+        try makeVersionOneArchive(at: url, adding: [
+            OldRow(taskID: secondTask, key: "e1", version: 1, order: 2, kind: .userMessage, isFinal: true,
+                   payload: ConversationArchivePayload(text: envelope.text), searchable: ""),
+            OldRow(taskID: secondTask, key: "e2", version: 1, order: 3, kind: .userMessage, isFinal: true,
+                   payload: ConversationArchivePayload(text: wrapped), searchable: "사람말씀 hello"),
+            OldRow(taskID: secondTask, key: "e3", version: 1, order: 4, kind: .userMessage, isFinal: true,
+                   payload: ConversationArchivePayload(text: "  \n "), searchable: ""),
+            OldRow(taskID: secondTask, key: "e4", version: 1, order: 5, kind: .assistantMessage, isFinal: true,
+                   payload: ConversationArchivePayload(text: "숨은답변"), searchable: "")
+        ])
+        let before = query(url, storedColumns)
+        let store = SQLiteConversationArchiveStore(databaseURL: url)
+        let person = try await store.search(ConversationArchiveSearchQuery(query: "사람말씀", scope: .task(secondTask)))
+        XCTAssertEqual(person.map(\.itemKey), ["e2"])
+        XCTAssertEqual(person.first?.snippet, "사람말씀 hello")
+        let body = try await store.search(ConversationArchiveSearchQuery(query: "봉투본문", scope: .task(secondTask)))
+        XCTAssertTrue(body.isEmpty)
+        let unindexed = try await store.search(ConversationArchiveSearchQuery(query: "숨은답변", scope: .task(secondTask)))
+        XCTAssertTrue(unindexed.isEmpty)
+        XCTAssertEqual(query(url, "PRAGMA user_version;"), ["2"])
+        XCTAssertEqual(query(url, storedColumns), before)
+        XCTAssertEqual(query(url, "SELECT item_key, searchable_text FROM archive_items WHERE searchable_text IS NOT NULL;"), ["e4|"])
+
+        let record = ConversationArchiveProjection.record(from: TranscriptEntry(createdAt: Date(), content: .user(text: wrapped)))
+        XCTAssertEqual(record.searchableText, "사람말씀 hello")
+        XCTAssertNil(record.storedText)
+        await store.close()
     }
 }

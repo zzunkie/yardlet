@@ -107,7 +107,7 @@ struct ConversationArchiveMigration {
                     seq, task_id, item_key, version, order_key, kind, timestamp, is_final,
                     content_hash, payload_json, searchable_text, searchable_norm
                 )
-                SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json, '', ''
+                SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json, NULL, ''
                 FROM main.archive_items WHERE kind = 'reasoning' ORDER BY seq;
                 """)
             let reindexed = try copyItems(link)
@@ -176,15 +176,15 @@ struct ConversationArchiveMigration {
                 text = ConversationArchiveIndexing.toolCallText(payload)
                 norm = ConversationArchiveSearchTokenizer.normalize(text)
             }
-            let stored = payload.flatMap { payload in kind.map { ConversationArchiveIndexing.storedText(text, kind: $0, payload: payload) } } ?? text
-            sqlite3_bind_text(insert, 11, stored, -1, Self.transient)
+            let stored = if let payload, let kind { ConversationArchiveIndexing.storedText(text, kind: kind, payload: payload) } else { text }
+            if let stored { sqlite3_bind_text(insert, 11, stored, -1, Self.transient) } else { sqlite3_bind_null(insert, 11) }
             sqlite3_bind_text(insert, 12, norm, -1, Self.transient)
             try link.done(insert)
             guard isTool else { continue }
             count += 1
 
             let seq = sqlite3_column_int64(read, 0)
-            guard sqlite3_column_int(read, 7) != 0, let ref = refs[Link.text(read, 1)] else { continue }
+            guard let ref = refs[Link.text(read, 1)] else { continue }
             for value in ConversationArchiveSearchTokenizer.bigrams(of: norm) {
                 sqlite3_reset(gram)
                 sqlite3_bind_text(gram, 1, value, -1, Self.transient)
@@ -221,8 +221,8 @@ struct ConversationArchiveMigration {
                     OR n.timestamp IS NOT o.timestamp OR n.is_final IS NOT o.is_final
                     OR n.content_hash IS NOT o.content_hash OR n.payload_json IS NOT o.payload_json
                     OR (o.kind NOT IN (\(unindexed)) AND (n.searchable_norm IS NOT o.searchable_norm
-                        OR (n.searchable_text <> '' AND n.searchable_text IS NOT o.searchable_text)))
-                    OR (o.kind = 'reasoning' AND (n.searchable_text <> '' OR n.searchable_norm <> ''));
+                        OR (n.searchable_text IS NOT NULL AND n.searchable_text IS NOT o.searchable_text)))
+                    OR (o.kind = 'reasoning' AND (n.searchable_text IS NOT NULL OR n.searchable_norm <> ''));
                 """),
             ("index", """
                 SELECT (SELECT COUNT(*) FROM main.archive_ngrams g
@@ -244,7 +244,7 @@ struct ConversationArchiveMigration {
         let derived = try link.prepare("""
             SELECT o.kind, o.payload_json, o.searchable_text
             FROM main.archive_items o JOIN next.archive_items n ON n.seq = o.seq
-            WHERE n.searchable_text = '' AND o.kind NOT IN (\(unindexed));
+            WHERE n.searchable_text IS NULL AND o.kind NOT IN (\(unindexed));
             """)
         defer { sqlite3_finalize(derived) }
         let decoder = JSONDecoder()
