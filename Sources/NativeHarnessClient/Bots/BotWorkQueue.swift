@@ -5,6 +5,7 @@ struct BotWork: Equatable, Sendable, Identifiable {
         case person
         case promise
         case completedWork
+        case draftOutcome
     }
 
     var id = UUID().uuidString
@@ -14,6 +15,7 @@ struct BotWork: Equatable, Sendable, Identifiable {
     var senderName: String?
     var readsExternalContent = false
     var promiseFiringID: String?
+    var receivedAt: Date?
 
     static func person(_ text: String) -> BotWork { BotWork(kind: .person, text: text) }
 
@@ -33,11 +35,22 @@ struct BotWork: Equatable, Sendable, Identifiable {
         BotWork(kind: .completedWork, text: report, senderID: taskID, senderName: name)
     }
 
+    static func draftOutcome(_ draft: BotDraft) -> BotWork {
+        BotWork(id: "draft-outcome-\(draft.id)-\(draft.status.rawValue)-\(draft.sendID)", kind: .draftOutcome,
+                text: BotDraftOutcomeText.text(draft), senderID: draft.botID, senderName: "Yardlet")
+    }
+
+    func handedOn(from context: BotTurnContext?) -> BotWork {
+        var work = self
+        work.readsExternalContent = work.readsExternalContent || (context?.readExternalContent ?? true)
+        return work
+    }
+
     var message: String {
         switch kind {
         case .person:
             return text
-        case .promise:
+        case .promise, .draftOutcome:
             return TaskMessage(senderID: senderID ?? "", senderName: senderName, body: text, relation: .itself).text(in: .yardlet)
         case .completedWork:
             return TaskMessage(senderID: senderID ?? "", senderName: senderName, body: text, relation: .task).text(in: .yardlet)

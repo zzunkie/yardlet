@@ -8,6 +8,7 @@ extension BotRuntime {
                 return nil
             }
         }
+        if let answered = await answerSpokenApproval(work) { return answered }
         let source = await log.nextPosition() ?? BotSourceRef(taskID: botID, position: nil)
         turns.begin(work, botID: botID, source: source)
         var report = await run(work)

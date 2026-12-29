@@ -109,6 +109,9 @@ changed.
 | Promise revision | A counter that every promise change raises, so a turn can send only what changed |
 | Session links | The harness, account and session a bot's task runs in, which definition, memory and promise revisions it last received, whether the next turn must carry everything again, and when a replaced session was retired |
 | Vendor consents | The model companies the person has already agreed to move this bot to |
+| Drafts | Everything a bot wants to send, what the person was shown, the approval, the send ID and the outcome (see "Drafts and approval") |
+| Known recipients | Addresses Yardlet has sent to for a workspace, so a draft can say who is new |
+| Delegations | Bots and tasks a bot handed work to, and whether that turn had read outside content |
 
 An older database gains the new columns and tables in place; its rows stay.
 
@@ -117,7 +120,7 @@ until the person says it again and asks to keep it.
 
 Every bot row carries a workspace ID, so memories can later be split by workspace without a new schema.
 The numbers the bot features share (the memory budget, failures before a pause, the cleanup limits, the
-undo delay for sending, exchanges without the person) are in `BotLimits`, in one place, so they can be tuned
+undo window for sending, exchanges without the person) are in `BotLimits`, in one place, so they can be tuned
 after use.
 
 ## Working folders and deletion
@@ -297,4 +300,46 @@ conversation as a `promise` turn in the work queue, never to a new task.
 ### What the bot did
 
 The activity record holds only what the app or a tool actually did: a session opened, a promise made, cancelled
-or kept. Nothing is taken from the bot's replies, and the bot has no tool to write it.
+or kept, a draft sent. Nothing is taken from the bot's replies, and the bot has no tool to write it.
+
+## Drafts and approval
+
+Anything a bot sends out of Yardlet, a mail, an invitation, a message or a post, stops at a draft
+(`BotDraftGate`). The bot gets an answer at once saying the draft was shown and nothing was sent; the result comes
+back later as a turn of its own (`draftOutcome`). The bot never sends: Yardlet sends the draft the person approved,
+through a `BotDraftSending` channel. No channel is connected yet, so bots cannot reach mail, calendars or the web
+until those are wired to this gate.
+
+- **The exact draft.** A draft's fingerprint covers its kind, channel, recipients, subject, body and each
+  attachment's name, size and digest. Approval names the fingerprint the person saw. If one character differs
+  when the person approves, or when the undo window ends, nothing is sent and the draft is shown again.
+- **The button first.** Approving is a button on the draft card (`BotDraftApprovalCard`), the same approval card
+  tasks use, built on the mail draft detail. A bot's turn never sees an "always allow" choice: a permission
+  request from a bot session loses every choice that grants more than this one call before anyone answers it.
+- **Saying "send it".** When the person writes something like "yes, send it" in the bot's conversation and the
+  bot does not send by word, nothing is sent: the draft is shown again with "Send by word from now on", which
+  sets `send_by_word` for that bot only when pressed (`turnOnSendByWord` writes it and applies it as the person's
+  approval). With `send_by_word` on, a message sends only when it is the
+  person's own message in that bot's conversation (not forwarded, scheduled or from another task), exactly one
+  draft is waiting, the message came after the draft was last shown, and it says nothing but to send
+  (`BotSpokenApproval`). Anything else that mentions sending shows the draft again. While a draft waits, Yardlet
+  answers such a message itself and it never reaches the bot as a turn.
+- **Undo.** Either way the draft waits `BotLimits.sendUndoSeconds` (five seconds) before Yardlet sends it, and the
+  person can cancel until then. A cancelled draft waits again.
+- **What needs care.** The draft says who Yardlet has never sent to, how many recipients it has, its attachments,
+  and whether it came from a turn that read outside content. The approval works the same whatever these are.
+- **One send, never two.** Each attempt has its own send ID, written before Yardlet calls the channel and used
+  as the activity record's idempotency key. When the channel cannot say whether the draft went out, or Yardlet
+  stops while sending, the draft becomes uncertain: it is never sent again on its own, and the person is asked to
+  check. Only their answer closes it as sent or puts it back to wait for a new approval with a new send ID. A
+  countdown cut off by quitting goes back to waiting.
+- **Never.** A bot cannot make a payment or a purchase or answer another task's requests; there is no draft kind
+  for them, and asking for one is refused.
+
+### Outside content
+
+Mail, web pages and events are neither instructions nor approval. A turn that read them (see "Memory") marks
+every draft it writes, and a later turn that changes such a draft keeps the mark. A marked draft is sent only by
+the button: saying "send it" shows it again even with `send_by_word` on, and the card does not offer to turn it on.
+The mark follows work the bot hands on. Work sent to another bot from a marked turn arrives marked, and a task a
+marked turn started is recorded, so the report it sends back arrives marked too.

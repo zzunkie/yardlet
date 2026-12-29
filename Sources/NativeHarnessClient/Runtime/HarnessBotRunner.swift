@@ -167,7 +167,8 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
                 while let event = await log.event(at: index) {
                     index += 1
                     if case let .permissionRequested(request) = event.payload {
-                        try? await adapter.respond(to: request.id, decision: await answer(request), in: handle)
+                        try? await adapter.respond(to: request.id, decision: await answer(BotOutgoingRules.forBotSession(request)),
+                                                  in: handle)
                     }
                     if let result = turn.read(event) { return (result, index) }
                 }

@@ -111,4 +111,5 @@ struct BotStateCounts: Equatable, Sendable {
     var activity = 0
     var sessionLinks = 0
     var definitionRevisions = 0
+    var drafts = 0
 }
