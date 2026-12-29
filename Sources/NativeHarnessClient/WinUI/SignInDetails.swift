@@ -18,6 +18,8 @@ struct SignInOffers: Equatable {
 extension HarnessSignIn.Phase {
     var offers: SignInOffers? {
         switch self {
+        case .browser(_?):
+            return SignInOffers(opensPage: true)
         case let .inside(progress):
             guard progress.phase != .cancelled else { return nil }
             let needsDetails = progress.phase == .inputRequired

@@ -216,7 +216,7 @@ final class HarnessSettings {
     }
 
     private func signInPhase(_ harness: HarnessKind) -> HarnessSignIn.Phase? {
-        computer?.signIn.phases[AccountChoice.nativeID(for: harness)]
+        computer?.signIn.shownPhases[AccountChoice.nativeID(for: harness)]
     }
 
     private func heading(_ harness: HarnessKind, _ snapshot: HarnessAccountSnapshot?) -> HarnessPage.Heading {

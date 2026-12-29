@@ -7,17 +7,27 @@ import WinUI
 @Observable
 final class HarnessSignIn {
     enum Phase: Equatable {
-        case browser
+        case browser(URL?)
         case console
         case inside(SignInProgress)
         case signedIn
         case notSignedIn(String?, hasDetails: Bool = false)
         case notSignedOut(hasDetails: Bool = false)
 
+        static var notCompleted: String { L10n.string("Connection could not be completed") }
+
         var isRunning: Bool {
             switch self {
             case .browser, .console, .inside: true
             case .signedIn, .notSignedIn, .notSignedOut: false
+            }
+        }
+
+        var page: URL? {
+            switch self {
+            case let .browser(page): page
+            case let .inside(progress): progress.page
+            default: nil
             }
         }
 
@@ -56,6 +66,7 @@ final class HarnessSignIn {
     private(set) var phases: [String: Phase] = [:] {
         didSet { listen(to: oldValue) }
     }
+    var shownPhases: [String: Phase] { phases.filter { !isOutdated($0.value, of: $0.key) } }
     private(set) var offered: Set<String> = []
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var running: Set<String> = []
@@ -67,7 +78,8 @@ final class HarnessSignIn {
     @ObservationIgnored private var roots: [String: XamlRoot] = [:]
     @ObservationIgnored private var keyboards: [String: KeyboardPromise] = [:]
     @ObservationIgnored private var details: SignInDetailsDialog?
-    @ObservationIgnored private var harnesses: [String: HarnessKind] = [:]
+    @ObservationIgnored private var choices: [String: AccountChoice] = [:]
+    @ObservationIgnored private var leftSignedOut: Set<String> = []
     @ObservationIgnored private var voice = SignInVoice()
     @ObservationIgnored private var places: [String: [FrameworkElement]] = [:]
     @ObservationIgnored private let log = QAEventLog.shared
@@ -85,7 +97,14 @@ final class HarnessSignIn {
         account(harness) ?? model.connections.choice(for: harness, connection: nil)
     }
 
-    func phase(_ choice: AccountChoice) -> Phase? { phases[choice.id] }
+    func phase(_ choice: AccountChoice) -> Phase? {
+        phases[choice.id].flatMap { isOutdated($0, of: choice.id) ? nil : $0 }
+    }
+
+    private func isOutdated(_ phase: Phase, of id: String) -> Bool {
+        guard case .notSignedIn = phase, leftSignedOut.contains(id), let choice = choices[id] else { return false }
+        return hasLogin(choice)
+    }
 
     static let holdsRestartFor: Duration = .seconds(10 * 60)
 
@@ -204,7 +223,7 @@ final class HarnessSignIn {
             guard case let .inside(progress)? = phases[choice.id], let code = progress.code else { return }
             _ = ConversationStyle.copy(code)
         case .openPage:
-            guard PressOnce.takes(), case let .inside(progress)? = phases[choice.id], let page = progress.page else { return }
+            guard PressOnce.takes(), let page = phases[choice.id]?.page else { return }
             WindowsBrowser.open(page)
         case .showDetails:
             showDetails(choice, in: root ?? roots[choice.id])
@@ -227,15 +246,16 @@ final class HarnessSignIn {
     }
 
     private func listen(to old: [String: Phase]) {
-        for (id, harness) in harnesses where old[id] != phases[id] {
-            voice.follow(id, phases[id], after: old[id], of: harness)
+        for (id, choice) in choices where old[id] != phases[id] {
+            if case .notSignedIn? = phases[id], !hasLogin(choice) { leftSignedOut.insert(id) } else { leftSignedOut.remove(id) }
+            voice.follow(id, phases[id], after: old[id], of: choice.harness)
             if !voice.waits(id) { places[id] = nil }
         }
     }
 
     func tell(_ ids: [String], from place: FrameworkElement) {
         let mayTell = !showsDetails || details?.title == place
-        for id in ids where voice.waits(id) {
+        for id in ids where voice.waits(id) && phases[id].map({ !isOutdated($0, of: id) }) != false {
             if mayTell, place.isLoaded, ScreenReader.isInFront(place), let words = voice.take(id) {
                 places[id] = nil
                 ScreenReader.say(words, from: place)
@@ -266,7 +286,7 @@ final class HarnessSignIn {
                          _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
         guard running.insert(choice.id).inserted else { return }
         begun[choice.id] = .now
-        harnesses[choice.id] = choice.harness
+        choices[choice.id] = choice
         roots[choice.id] = root
         keyboards[choice.id] = WindowKeyboard.promise()
         Task {
@@ -366,8 +386,10 @@ final class HarnessSignIn {
             ?? HarnessAccountBroker(codexEnvironmentManager: model.codexEnvironmentManager)
     }
 
-    private func isSignedIn(_ choice: AccountChoice) -> Bool {
-        model.connections.snapshot(for: choice.harness, connection: choice.connection)?.state == .signedIn
+    private func hasLogin(_ choice: AccountChoice) -> Bool { [.signedIn, .paymentRequired].contains(state(of: choice)) }
+
+    private func state(of choice: AccountChoice) -> AccountAuthState? {
+        model.connections.snapshot(for: choice.harness, connection: choice.connection)?.state
     }
 
     private func recheck(_ choice: AccountChoice) async {
@@ -415,7 +437,7 @@ final class HarnessSignIn {
             endCancelled(choice)
             return false
         }
-        let isDone = !isSignedIn(choice)
+        let isDone = !hasLogin(choice)
         phases[id] = isDone || [.openCode, .pi].contains(harness) ? nil : .notSignedOut(hasDetails: hasDetails(choice))
         if phases[id] == nil { sessions[id] = nil }
         return isDone
@@ -424,7 +446,7 @@ final class HarnessSignIn {
     private func hasSignedIn(_ choice: AccountChoice, as connection: ProviderConnection?) async -> Bool {
         guard let connection, connection.providerID != choice.connection?.providerID else {
             await recheck(choice)
-            return isSignedIn(choice)
+            return hasLogin(choice)
         }
         return await authState(choice.harness, as: connection) == .signedIn
     }
@@ -450,14 +472,18 @@ final class HarnessSignIn {
             return
         }
         log.write("sign-in: \(harness.rawValue)")
+        let wasSignedIn = hasLogin(choice)
         begin(choice, .connect)
         if harness == .codex {
             let manager = choice.connection.map { $0.codexEnvironmentManager() } ?? model.codexEnvironmentManager
             let signIn = CodexBrowserSignIn(executableURL: executable, environmentManager: manager)
             browsers[id] = signIn
-            phases[id] = .browser
+            phases[id] = .browser(nil)
             let outcome = await signIn.run { url in
-                await MainActor.run { _ = WindowsBrowser.open(url) }
+                await MainActor.run {
+                    if case .browser? = self.phases[id] { self.phases[id] = .browser(url) }
+                    WindowsBrowser.open(url)
+                }
             }
             browsers[id] = nil
             switch outcome {
@@ -498,6 +524,11 @@ final class HarnessSignIn {
         let ending = await follow(place, of: choice, every: .seconds(2), until: isDone)
         guard ending != .cancelled else { return endCancelled(choice) }
         if ending == .done { return await finish(choice) }
+        if wasSignedIn, !Self.staysOpen(choice.harness), case let .inside(session) = place, let code = session.exitCode, code != 0 {
+            log.write("sign-in ended: code \(code), account signed in before")
+            phases[id] = .notSignedIn(Phase.notCompleted, hasDetails: hasDetails(choice))
+            return
+        }
         if await hasSignedIn(choice, as: connection) { return await finish(choice) }
         let state = model.connections.snapshot(for: harness, connection: choice.connection)?.state
         let ended = Self.phase(afterConsole: place.exitCode, wasTyped: command.initialInput != nil, state: state)
@@ -507,14 +538,16 @@ final class HarnessSignIn {
         log.write("sign-in ended: code \(code), account \(state?.rawValue ?? "not read")")
     }
 
+    static func staysOpen(_ harness: HarnessKind) -> Bool { [.pi, .antigravityCLI].contains(harness) }
+
     private func waitsForAccount(_ choice: AccountChoice, as connection: ProviderConnection?) async -> Bool {
-        guard [HarnessKind.pi, .antigravityCLI].contains(choice.harness) else { return false }
+        guard Self.staysOpen(choice.harness) else { return false }
         if connection?.providerID == choice.connection?.providerID, choice.snapshot?.state == .signedOut { return true }
         return await !hasSignedIn(choice, as: connection)
     }
 
     private func finish(_ choice: AccountChoice) async {
-        if !isSignedIn(choice) { await recheck(choice) }
+        if !hasLogin(choice) { await recheck(choice) }
         sessions[choice.id] = nil
         phases[choice.id] = .signedIn
         log.write("signed in: \(choice.harness.rawValue)")

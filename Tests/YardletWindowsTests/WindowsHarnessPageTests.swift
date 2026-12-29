@@ -12,7 +12,7 @@ final class WindowsHarnessPageTests: XCTestCase {
         XCTAssertEqual(Button.offered(for: out, phase: nil), .signIn)
         XCTAssertEqual(Button.offered(for: out, phase: .notSignedIn(nil)), .signIn)
         XCTAssertEqual(Button.offered(for: signedIn, phase: .signedIn), .signOut)
-        XCTAssertEqual(Button.offered(for: out, phase: .browser), .cancel)
+        XCTAssertEqual(Button.offered(for: out, phase: .browser(nil)), .cancel)
         XCTAssertNil(Button.offered(for: out, phase: .console))
         XCTAssertEqual(Button.offered(for: out, phase: .inside(SignInProgress())), .cancel)
         XCTAssertNil(Button.offered(for: out, phase: .inside(SignInProgress(phase: .cancelled))))
@@ -31,7 +31,7 @@ final class WindowsHarnessPageTests: XCTestCase {
 
     func testASignInSaysWhereToFinishIt() {
         let name = HarnessKind.codex.displayName
-        XCTAssertEqual(HarnessSignIn.Phase.browser.note(for: .codex),
+        XCTAssertEqual(HarnessSignIn.Phase.browser(nil).note(for: .codex),
                        L10n.format("Finish signing in to %@ in your browser.", name))
         XCTAssertEqual(HarnessSignIn.Phase.console.note(for: .codex),
                        L10n.format("Finish signing in to %@ in the window that opened.", name))

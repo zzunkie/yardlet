@@ -240,7 +240,7 @@ final class HarnessAccountSettings {
         let found = host == nil ? store.foundAccounts(harnesses: harnesses, search: search.text) : []
         return State(filters: FilterState(harnesses: available, chosen: filter),
                      sections: AccountListProjection.groups(choices).map {
-                         AccountListEntry.entries($0, mode: .manage, store: store, phases: computer?.signIn.phases ?? [:],
+                         AccountListEntry.entries($0, mode: .manage, store: store, phases: computer?.signIn.shownPhases ?? [:],
                                                   offered: computer?.signIn.offered ?? [], access: access)
                      },
                      found: found,

@@ -268,7 +268,7 @@ extension NewTaskAccountPicker.Source {
                     automatic: store.offersAutomaticNewTaskAccount(for: harness)
                         ? store.startsNewTasksAutomatically(for: harness) : nil,
                     sections: AccountListProjection.groups(choices).map {
-                        AccountListEntry.entries($0, mode: mode, store: store, phases: signIn.phases)
+                        AccountListEntry.entries($0, mode: mode, store: store, phases: signIn.shownPhases)
                     },
                     empty: AccountListProjection.emptyText(mode, choices: choices), problem: store.errorMessage,
                     isChecking: store.isChecking(anyOf: [harness]))

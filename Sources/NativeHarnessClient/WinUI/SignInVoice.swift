@@ -6,8 +6,8 @@ extension HarnessSignIn.Phase {
         switch self {
         case .signedIn:
             return L10n.format("Signed in to %@.", name)
-        case .notSignedIn:
-            return L10n.format("%@ is still not signed in.", name)
+        case let .notSignedIn(reason, _):
+            return reason == Self.notCompleted ? reason : L10n.format("%@ is still not signed in.", name)
         case let .inside(progress) where progress.code != nil && progress.phase != .cancelled:
             return progress.title + " · " + L10n.string("Verification code")
         default:

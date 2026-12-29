@@ -762,7 +762,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   in, by the reading the Mac's new task uses, and a turn that failed for its sign-in offers it too. Codex signs in in
   the browser as a Codex client starts it (`Account/CodexBrowserSignIn.swift`): its App Server's
   `account/login/start` hosts the callback and answers with the address Yardlet opens, and `account/login/completed`
-  says how that login ended. Every other harness, and a Codex whose App Server starts no browser sign-in, runs its
+  says how that login ended; **Continue in browser** opens that address again. Every other harness, and a Codex whose App Server starts no browser sign-in, runs its
   sign-in command (`HarnessAccountBroker.loginCommand`) in a pseudo console with no window
   (`Platform/Windows/WindowsSignInSession.swift`), 240 columns wide so that long addresses keep their line. What it
   prints is read as on the Mac (`Account/AccountLoginOutput.swift`), and also the addresses behind its links: where the

@@ -77,7 +77,8 @@ final class WindowsSignInSessionTests: XCTestCase {
 
     func testWhatIsOfferedFollowsTheStage() {
         typealias Phase = HarnessSignIn.Phase
-        XCTAssertNil(Phase.browser.offers)
+        XCTAssertNil(Phase.browser(nil).offers)
+        XCTAssertEqual(Phase.browser(URL(string: "https://example.test/sign-in")).offers, SignInOffers(opensPage: true))
         XCTAssertNil(Phase.console.offers)
         XCTAssertNil(Phase.inside(SignInProgress(phase: .cancelled)).offers)
         XCTAssertFalse(Phase.inside(SignInProgress(phase: .cancelled)).canCancel)
@@ -94,7 +95,7 @@ final class WindowsSignInSessionTests: XCTestCase {
         for phase in [AccountConnectionPhase.preparing, .browserHandoff, .inputRequired] {
             XCTAssertTrue(Phase.inside(SignInProgress(phase: phase)).takesKeys)
         }
-        for phase in [Phase.browser, .console, .signedIn, .notSignedIn(nil, hasDetails: true), .notSignedOut(hasDetails: true),
+        for phase in [Phase.browser(nil), .console, .signedIn, .notSignedIn(nil, hasDetails: true), .notSignedOut(hasDetails: true),
                       .inside(SignInProgress(phase: .cancelled))] {
             XCTAssertFalse(phase.takesKeys)
         }
@@ -157,14 +158,16 @@ final class WindowsSignInSessionTests: XCTestCase {
         XCTAssertNil(told(withCode))
         XCTAssertEqual(told(.notSignedIn("printed by the program")), L10n.format("%@ is still not signed in.", name))
         XCTAssertEqual(told(handoff), L10n.string("Continue in your browser"))
+        XCTAssertEqual(told(.notSignedIn(HarnessSignIn.Phase.notCompleted)), L10n.string("Connection could not be completed"))
+        XCTAssertEqual(told(handoff), L10n.string("Continue in your browser"))
         XCTAssertNil(told(.signedIn, after: 600))
         XCTAssertNil(told(nil))
     }
 
     func testAStageThatWasNotHeardWaitsForTheNewestOne() {
         var voice = SignInVoice()
-        voice.follow("one", .browser, after: nil, of: .codex)
-        voice.follow("one", .signedIn, after: .browser, of: .codex)
+        voice.follow("one", .browser(nil), after: nil, of: .codex)
+        voice.follow("one", .signedIn, after: .browser(nil), of: .codex)
         XCTAssertTrue(voice.waits("one"))
         XCTAssertFalse(voice.waits("two"))
         XCTAssertEqual(voice.take("one"), L10n.format("Signed in to %@.", HarnessKind.codex.displayName))

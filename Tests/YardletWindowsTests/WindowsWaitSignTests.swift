@@ -109,8 +109,8 @@ final class WindowsWaitSignTests: XCTestCase {
 
     func testASignInHoldsARestartForTenMinutes() {
         let begun = ContinuousClock.now
-        XCTAssertTrue(HarnessSignIn.holdsRestart(.browser, begun: begun, at: begun + .seconds(599)))
-        XCTAssertFalse(HarnessSignIn.holdsRestart(.browser, begun: begun, at: begun + .seconds(600)), "Nobody finishes it")
+        XCTAssertTrue(HarnessSignIn.holdsRestart(.browser(nil), begun: begun, at: begun + .seconds(599)))
+        XCTAssertFalse(HarnessSignIn.holdsRestart(.browser(nil), begun: begun, at: begun + .seconds(600)), "Nobody finishes it")
         XCTAssertFalse(HarnessSignIn.holdsRestart(.signedIn, begun: begun, at: begun))
         XCTAssertFalse(HarnessSignIn.holdsRestart(.console, begun: nil, at: begun))
     }
