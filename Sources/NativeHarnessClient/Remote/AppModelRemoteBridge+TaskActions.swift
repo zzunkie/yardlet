@@ -71,26 +71,22 @@ extension AppModelRemoteBridge {
 extension AppModelRemoteBridge {
     func archivedTasks(cursor: String?) async -> Result<RemoteArchivePage, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
-        await model.loadArchivedTasks()
-        if model.archivedTaskError != nil { return .failure(RemoteError(.unavailable)) }
-        let records = (model.store.archivedSessions ?? []).filter { Self.listsArchived($0, model: model) }
-        let start: Int
-        if let cursor {
-            guard let index = records.firstIndex(where: { $0.id.uuidString == cursor }) else {
-                return .failure(RemoteError(.invalidCursor))
-            }
-            start = index + 1
-        } else { start = 0 }
-        let page = records.dropFirst(start).prefix(100)
-        let tasks = page.map { record in
+        if cursor == nil || model.store.archivedSessions == nil {
+            await model.loadArchivedTasks()
+            if model.archivedTaskError != nil { return .failure(RemoteError(.unavailable)) }
+        }
+        guard let page = ArchivedTaskPage(of: model.store.archivedSessions ?? [], after: cursor,
+                                          lists: { Self.listsArchived($0, model: model) }) else {
+            return .failure(RemoteError(.invalidCursor))
+        }
+        let tasks = page.records.map { record in
             RemoteArchivedTask(task: RemoteTaskProjection.task(record.session,
                 projectID: model.project(for: record.session)?.id.uuidString,
                 detail: nil, isShellBusy: false, isPinned: record.session.isPinned, nestedUnder: nil),
                 archivedAt: RemoteJSON.milliseconds(record.archivedAt ?? record.session.updatedAt),
                 projectName: model.projects.displayName(for: record.session))
         }
-        return .success(RemoteArchivePage(tasks: tasks,
-            cursor: start + page.count < records.count ? page.last?.id.uuidString : nil))
+        return .success(RemoteArchivePage(tasks: tasks, cursor: page.cursor))
     }
 
     static func listsArchived(_ record: ArchivedSessionRecord, model: AppModel) -> Bool {
