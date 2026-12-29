@@ -563,9 +563,9 @@ final class RequestCard {
 
     private func answerField(_ step: ConversationQuestionStep, placeholder: String, steps: [ConversationQuestionStep],
                              isAnswerable: Bool) -> Control {
-        let goOn = { [weak self] in
+        let goOn: @MainActor () -> Void = { [weak self] in
             guard let self, self.keys.takesEnter else { return }
-            self.goOnByKeys(from: step, steps: steps)
+            Task { @MainActor in self.goOnByKeys(from: step, steps: steps) }
         }
         if step.isSecret {
             let field = PasswordBox()
@@ -586,16 +586,10 @@ final class RequestCard {
         let field = TextBox()
         Self.suppressFocusVisual(field)
         field.placeholderText = placeholder
-        field.text = input.text[step.id] ?? ""
-        field.textWrapping = .wrap
         field.isEnabled = isAnswerable
-        typing.follow({ field.text }) { [weak self] in self?.answer(step, with: $0) }
+        RequestParts.takeLines(in: field, showing: input.text[step.id] ?? "", enter: goOn)
+        typing.follow({ FeedbackDialog.lines(field.text) }) { [weak self] in self?.answer(step, with: $0) }
         field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
-        field.keyDown.addHandler { _, args in
-            guard let args, args.key == .enter else { return }
-            args.handled = true
-            goOn()
-        }
         fields.append(field)
         return field
     }
@@ -683,10 +677,9 @@ final class RequestCard {
         Self.suppressFocusVisual(reason)
         RequestParts.styleField(reason)
         reason.placeholderText = L10n.string("Tell Claude what to change")
-        reason.text = input.reason
-        reason.textWrapping = .wrap
+        RequestParts.takeLines(in: reason, showing: input.reason)
         try? AutomationProperties.setName(reason, L10n.string("Tell Claude what to change"))
-        typing.follow({ reason.text }) { [weak self] in self?.input.reason = $0 }
+        typing.follow({ FeedbackDialog.lines(reason.text) }) { [weak self] in self?.input.reason = $0 }
         reason.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
         fields.append(reason)
         panel.children.append(reason)
@@ -1133,17 +1126,13 @@ final class CodexQuestionCard {
         let field = TextBox()
         RequestCard.suppressFocusVisual(field)
         field.placeholderText = placeholder
-        field.text = input.text[step.id] ?? ""
-        field.textWrapping = .wrap
         field.isEnabled = isAnswerable
-        typing.follow({ field.text }) { [weak self] in self?.answer(step, with: $0) }
-        field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
-        field.keyDown.addHandler { [weak self] _, args in
-            guard let args, args.key == .enter else { return }
-            args.handled = true
+        RequestParts.takeLines(in: field, showing: input.text[step.id] ?? "") { [weak self] in
             guard let self, self.keys.takesEnter else { return }
-            self.goOnByKeys(from: step, steps: steps)
+            Task { @MainActor in self.goOnByKeys(from: step, steps: steps) }
         }
+        typing.follow({ FeedbackDialog.lines(field.text) }) { [weak self] in self?.answer(step, with: $0) }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
         fields.append(field)
         return field
     }

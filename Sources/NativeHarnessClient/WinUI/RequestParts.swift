@@ -98,6 +98,21 @@ enum RequestParts {
         return row
     }
 
+    static func takeLines(in field: TextBox, showing text: String, enter: (@MainActor () -> Void)? = nil) {
+        field.acceptsReturn = true
+        field.textWrapping = .wrap
+        field.maxHeight = (90 * TextScale.shared.value.ratio(ConversationStyle.calloutSize)).rounded()
+        try? ScrollViewer.setVerticalScrollBarVisibility(field, .auto)
+        field.text = text
+        HeldKeys.repeats(in: field)
+        guard let enter else { return }
+        field.previewKeyDown.addHandler { _, args in
+            guard let args, args.key == .enter, !TaskKeys.isShiftDown else { return }
+            args.handled = true
+            if !args.keyStatus.wasKeyDown { enter() }
+        }
+    }
+
     static func styleField(_ field: WinUI.Control) {
         let resources = field.resources
         for state in ["", "PointerOver", "Focused", "Disabled"] {

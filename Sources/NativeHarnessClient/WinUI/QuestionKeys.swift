@@ -74,7 +74,7 @@ final class QuestionKeys {
             guard args.key == .enter, args.originalSource is RadioButton || args.originalSource is CheckBox,
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown else { return }
             args.handled = true
-            if !isHeld, self.takesEnter { goOn() }
+            if !isHeld, self.takesEnter { Task { @MainActor in goOn() } }
         }
     }
 

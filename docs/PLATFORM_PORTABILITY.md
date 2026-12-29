@@ -556,7 +556,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   appears above it. Deny comes first, wider allows share a split button when the engine groups them, and the
   primary answer comes last. The local task's oldest approval shows its composer's Enter and Escape keys.
   Questions use the engine's stepper, with a preview where available beside the answers, or under the chosen one in a
-  narrow card (`WinUI/QuestionPreview.swift`), a custom answer, Skip and Next. Only a
+  narrow card (`WinUI/QuestionPreview.swift`), a custom answer, Skip and Next. The fields for an answer and for what to
+  change in a plan take several lines, grow to four and then scroll; Shift+Enter makes a line in an answer. Only a
   hovered or selected option has a fill. Plans take a change request and MCP forms show their fields and validation.
   An answer follows the route the engine makes from the form input. Its result stays in the turn as a muted line,
   with the answers to a question or form underneath. A streaming update preserves the draft in the current card.
