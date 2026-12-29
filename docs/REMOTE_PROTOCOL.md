@@ -1229,6 +1229,8 @@ characters). Errors as §15.3.
   `output`, the last 64,000 characters of a command's or tool's output (`outputTruncated` when cut); `diffs`,
   one unified diff per file (each ≤ 100,000 characters, `truncated` when cut; at most 50 files). Fields are
   absent when the Mac holds nothing for them. Sent only on request, over the encrypted channel, never in pushes.
+- An answer about an item that still runs holds what there is so far. Yardlet's own window drops it once the item has
+  ended and asks again when the line is shown open.
 - Errors: `notFound` (no such task or item), `unavailable` (the Mac holds nothing more for the item).
 
 ### 15.9 Suggested tasks

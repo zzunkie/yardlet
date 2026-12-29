@@ -25,6 +25,7 @@ final class RemoteConversationModel {
     @ObservationIgnored private var projected: [ObjectIdentifier: Projected] = [:]
     @ObservationIgnored private var loadingDetails: Set<String> = []
     @ObservationIgnored private var missedDetails: Set<String> = []
+    @ObservationIgnored private var earlyDetails: Set<String> = []
     @ObservationIgnored var hostName: String
     @ObservationIgnored private(set) var projectedTurnCount = 0
     @ObservationIgnored private(set) var revision = 0
@@ -41,6 +42,7 @@ final class RemoteConversationModel {
         let keptKeys = Set(kept.runs.map(ObjectIdentifier.init))
         projected = projected.filter { keptKeys.contains($0.key) }
         items.replace(with: page)
+        dropEarlyDetails()
         self.cursor = cursor
         self.hasOlder = hasOlder
         isLoaded = true
@@ -60,6 +62,7 @@ final class RemoteConversationModel {
     func prepend(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) -> Bool {
         items.prepend(page)
         let wasHeld = kept.giveWay(to: page, hasOlder: hasOlder)
+        dropEarlyDetails()
         self.cursor = cursor
         self.hasOlder = hasOlder
         isLoadingOlder = false
@@ -69,6 +72,7 @@ final class RemoteConversationModel {
 
     func apply(_ changes: [RemoteChange]) -> Bool {
         guard items.apply(changes) else { return false }
+        dropEarlyDetails()
         publish()
         return true
     }
@@ -80,7 +84,24 @@ final class RemoteConversationModel {
     func beginLoadingDetail(_ itemID: String) -> Bool {
         guard details[itemID] == nil, !loadingDetails.contains(itemID) else { return false }
         loadingDetails.insert(itemID)
+        if isRunning(itemID) { earlyDetails.insert(itemID) } else { earlyDetails.remove(itemID) }
         return true
+    }
+
+    private func isRunning(_ itemID: String) -> Bool {
+        run(containing: itemID)?.items.contains { $0.id == itemID && $0.status == "running" } == true
+    }
+
+    private func dropEarlyDetails() {
+        for id in earlyDetails where details[id] != nil && !isRunning(id) {
+            earlyDetails.remove(id)
+            details[id] = nil
+            run(containing: id)?.version += 1
+        }
+    }
+
+    private func run(containing itemID: String) -> RemoteConversationItems.Run? {
+        items.run(containing: itemID) ?? kept.run(containing: itemID)
     }
 
     func cancelLoadingDetail(_ itemID: String) {
@@ -96,7 +117,7 @@ final class RemoteConversationModel {
     func setDetail(_ detail: RemoteItemDetail?, for itemID: String) {
         loadingDetails.remove(itemID)
         details[itemID] = detail ?? RemoteItemDetail()
-        if let run = items.run(containing: itemID) ?? kept.run(containing: itemID) { run.version += 1 }
+        run(containing: itemID)?.version += 1
         publish()
     }
 
