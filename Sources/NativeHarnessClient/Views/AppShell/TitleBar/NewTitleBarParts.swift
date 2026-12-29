@@ -12,6 +12,11 @@ enum NewTitleBarMetrics {
     static func plateHeaderHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
         max(height - DesignMetrics.sidebarInset, plateRowHeight(height, scale: scale) + ParitySpace.s8)
     }
+    static func plateToolScale(width: CGFloat, tools: Int, scale: CGFloat) -> CGFloat {
+        let count = CGFloat(tools)
+        let fixed = trafficLights - DesignMetrics.sidebarInset + ParitySpace.s8 * (count + 1) + 4 + plateTrailing
+        return min(scale, max(1, (width - fixed) / (DesignMetrics.button * count)))
+    }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
         trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
     }
@@ -41,6 +46,8 @@ struct NewTitleBarSidebarPart: View {
     var body: some View {
         Group {
             if part.isSidebarVisible {
+                let toolScale = NewTitleBarMetrics.plateToolScale(width: part.width, tools: part.activityToggle == nil ? 2 : 3,
+                                                                  scale: interfaceScale)
                 HStack(spacing: ParitySpace.s8) {
                     Color.clear.frame(width: NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset)
                     WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
@@ -48,9 +55,10 @@ struct NewTitleBarSidebarPart: View {
                     newTaskTool
                     sidebarTool
                 }
+                .environment(\.yardletInterfaceScale, toolScale)
                 .padding(.trailing, NewTitleBarMetrics.plateTrailing)
-                .frame(width: part.width, height: NewTitleBarMetrics.plateRowHeight(part.height, scale: interfaceScale))
-                .frame(height: NewTitleBarMetrics.plateHeaderHeight(part.height, scale: interfaceScale), alignment: .top)
+                .frame(width: part.width, height: NewTitleBarMetrics.plateRowHeight(part.height, scale: toolScale))
+                .frame(height: NewTitleBarMetrics.plateHeaderHeight(part.height, scale: toolScale), alignment: .top)
             } else {
                 HStack(spacing: 0) {
                     HStack(spacing: ParitySpace.s8) {
