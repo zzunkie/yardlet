@@ -36,34 +36,42 @@ struct ContextUsageDetails {
     func element(onRun: @escaping @MainActor () -> Void = {}) -> StackPanel {
         let stack = StackPanel()
         stack.spacing = 10
-        stack.children.append(heading)
+        for part in summaryParts { stack.children.append(part) }
+        if let row = compactRow(onRun: onRun) { stack.children.append(row.row) }
+        if let limit { stack.children.append(limitRow(limit).row) }
+        for part in countParts { stack.children.append(part) }
+        return stack
+    }
+
+    fileprivate var summaryParts: [UIElement] {
+        var parts = [heading]
         if let fraction = summary.fraction {
-            stack.children.append(RailMeter.element(fraction, tint: ComposerParts.severityColor(summary.severity)))
+            parts.append(RailMeter.element(fraction, tint: ComposerParts.severityColor(summary.severity)))
         } else {
-            stack.children.append(Self.note(L10n.string("Send a message to see context usage.")))
+            parts.append(Self.note(L10n.string("Send a message to see context usage.")))
         }
-        if !summary.legend.isEmpty { stack.children.append(breakdownCard) }
-        let offersCompact = compact != nil && summary.offersCompact
-        if summary.autoCompactHint != nil || offersCompact {
-            stack.children.append(compactRow(offersCompact ? compact : nil, onRun: onRun))
-        }
-        if let limit { stack.children.append(limitRow(limit)) }
+        if !summary.legend.isEmpty { parts.append(breakdownCard) }
+        return parts
+    }
+
+    fileprivate var countParts: [UIElement] {
+        var parts: [UIElement] = []
         for breakdown in breakdowns {
-            stack.children.append(Self.divider())
-            stack.children.append(Self.line(breakdown.title, breakdown.total.map(ComposerContextSummary.tokenText),
-                                            tone: WindowsTheme.text, weight: 600))
+            parts.append(Self.divider())
+            parts.append(Self.line(breakdown.title, breakdown.total.map(ComposerContextSummary.tokenText),
+                                   tone: WindowsTheme.text, weight: 600))
             for count in breakdown.counts {
-                stack.children.append(Self.line(count.label, ComposerContextSummary.tokenText(count.tokens)))
+                parts.append(Self.line(count.label, ComposerContextSummary.tokenText(count.tokens)))
             }
             if let hit = breakdown.cacheHitFraction {
-                stack.children.append(Self.line(L10n.string("Cache hit"), L10n.format("%.1f%% of input", hit * 100)))
+                parts.append(Self.line(L10n.string("Cache hit"), L10n.format("%.1f%% of input", hit * 100)))
             }
         }
         if let cost = usage?.totalCostUSD {
-            if breakdowns.isEmpty { stack.children.append(Self.divider()) }
-            stack.children.append(Self.line(L10n.string("Cost"), String(format: "$%.4f", cost)))
+            if breakdowns.isEmpty { parts.append(Self.divider()) }
+            parts.append(Self.line(L10n.string("Cost"), String(format: "$%.4f", cost)))
         }
-        return stack
+        return parts
     }
 
     private var heading: UIElement {
@@ -146,21 +154,29 @@ struct ContextUsageDetails {
         return line
     }
 
-    private func compactRow(_ compact: Compact?, onRun: @escaping @MainActor () -> Void) -> UIElement {
+    fileprivate var compactTitle: String? { summary.offersCompact ? compact?.title : nil }
+
+    fileprivate func compactRow(onRun: @escaping @MainActor () -> Void) -> (row: FrameworkElement, button: Button?)? {
+        guard summary.autoCompactHint != nil || compactTitle != nil else { return nil }
         let hint = summary.autoCompactHint.map(Self.note) ?? Self.note("")
         hint.verticalAlignment = .center
-        guard let compact else { return hint }
+        guard compactTitle != nil, let compact else { return (hint, nil) }
         let button = ConversationStyle.grayButton(compact.title) {
             onRun()
             compact.run()
         }
-        button.isEnabled = compact.isAvailable
         let row = Self.ends(hint, button)
-        if !compact.isAvailable { try? ToolTipService.setToolTip(row, compact.reason) }
-        return row
+        offer(compact, button, in: row)
+        return (row, button)
     }
 
-    private func limitRow(_ slot: ComposerContextLimitSlot) -> UIElement {
+    fileprivate func offer(_ compact: Compact, _ button: Button, in row: FrameworkElement) {
+        button.isEnabled = compact.isAvailable
+        try? ToolTipService.setToolTip(row, compact.isAvailable ? nil : compact.reason)
+    }
+
+    fileprivate func limitRow(_ slot: ComposerContextLimitSlot,
+                              onClose: @escaping @MainActor () -> Void = {}) -> (row: UIElement, control: Button) {
         let selector = slot.selector
         let current = selector.choices.first { $0.value == selector.currentValue }?.name ?? selector.currentValue
         let control = ComposerParts.control(title: current, chevron: true, name: selector.name)
@@ -178,6 +194,7 @@ struct ContextUsageDetails {
             item.click.addHandler { _, _ in if value != selector.currentValue { choose(value) } }
             menu.items.append(item)
         }
+        menu.closed.addHandler { _, _ in Task { @MainActor in onClose() } }
         control.flyout = menu
         control.margin = Thickness(left: -control.padding.left, top: 0, right: 0, bottom: 0)
         let name = ComposerParts.label(selector.name, size: Self.captionSize, weight: 400)
@@ -187,7 +204,7 @@ struct ContextUsageDetails {
         stack.spacing = 4
         stack.children.append(row)
         if let note = slot.note { stack.children.append(Self.note(note)) }
-        return stack
+        return (stack, control)
     }
 
     static func ends(_ leading: FrameworkElement, _ trailing: FrameworkElement?) -> Grid {
@@ -236,5 +253,114 @@ struct ContextUsageDetails {
         case .free: nil
         case .deferred: deferred
         }
+    }
+}
+
+@MainActor
+final class ContextUsageRing {
+    let button = Button()
+    private let ring = ProgressRing()
+    private let summary = StackPanel(), compact = Border(), limit = Border(), counts = StackPanel()
+    private var details: ContextUsageDetails
+    private var compactButton: Button?
+    private var limitControl: Button?
+    private var waiting: ContextUsageDetails?
+    private var opened: Flyout?
+
+    init(_ details: ContextUsageDetails) {
+        self.details = details
+        ComposerParts.styleFlat(button, radius: 12)
+        button.width = 24
+        button.height = 24
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.verticalAlignment = .center
+        ring.isIndeterminate = false
+        ring.minimum = 0
+        ring.maximum = 100
+        ring.minWidth = 0
+        ring.minHeight = 0
+        ring.width = 14
+        ring.height = 14
+        ring.background = ComposerParts.ringTrack.brush
+        button.content = ring
+        try? AutomationProperties.setName(button, L10n.string("Context window"))
+        try? AutomationProperties.setHelpText(button, L10n.string("Show usage details"))
+
+        let content = StackPanel()
+        content.width = 292
+        for panel in [content, summary, counts] { panel.spacing = 10 }
+        for part in [summary, compact, limit, counts] as [FrameworkElement] { content.children.append(part) }
+        let flyout = Flyout()
+        flyout.opened.addHandler { [weak self] sender, _ in self?.opened = sender as? Flyout }
+        flyout.closed.addHandler { [weak self] _, _ in self?.opened = nil }
+        InterfaceFonts.shared.fill(flyout, with: content)
+        button.flyout = flyout
+        drawSummary()
+        drawCompact()
+        drawLimit()
+        drawCounts()
+    }
+
+    func show(_ next: ContextUsageDetails) {
+        let last = details
+        details = next
+        waiting = nil
+        if last.summary != next.summary { drawSummary() }
+        if last.summary.autoCompactHint != next.summary.autoCompactHint || last.compactTitle != next.compactTitle {
+            drawCompact()
+        } else if let compactButton, let offer = next.compact, let row = compact.child as? FrameworkElement {
+            next.offer(offer, compactButton, in: row)
+        }
+        if last.breakdowns != next.breakdowns || last.usage?.totalCostUSD != next.usage?.totalCostUSD { drawCounts() }
+        guard last.limit != next.limit else { return }
+        guard limitControl?.flyout?.isOpen == true else { return drawLimit() }
+        details.limit = last.limit
+        waiting = next
+    }
+
+    private func takeWaiting() {
+        guard let waiting else { return }
+        details.limit = waiting.limit
+        self.waiting = nil
+        drawLimit()
+    }
+
+    private func drawSummary() {
+        let words = details.summary
+        ring.value = (words.fraction ?? 0) * 100
+        ring.foreground = ComposerParts.severityColor(words.severity).brush
+        try? AutomationProperties.setItemStatus(button, words.summaryText ?? L10n.string("Unavailable"))
+        try? ToolTipService.setToolTip(button, words.help)
+        summary.children.clear()
+        for part in details.summaryParts { summary.children.append(part) }
+    }
+
+    private func drawCompact() {
+        let state = compactButton?.focusState ?? .unfocused
+        let next = details.compactRow { [weak self] in try? self?.opened?.hide() }
+        compactButton = next?.button
+        compact.child = next?.row
+        compact.visibility = next == nil ? .collapsed : .visible
+        guard state != .unfocused, let compactButton else { return }
+        try? compact.updateLayout()
+        _ = try? compactButton.focus(state)
+    }
+
+    private func drawLimit() {
+        let state = limitControl?.focusState ?? .unfocused
+        let next = details.limit.map { details.limitRow($0) { [weak self] in self?.takeWaiting() } }
+        limitControl = next?.control
+        limit.child = next?.row
+        limit.visibility = next == nil ? .collapsed : .visible
+        guard state != .unfocused, let limitControl else { return }
+        try? limit.updateLayout()
+        _ = try? limitControl.focus(state)
+    }
+
+    private func drawCounts() {
+        let parts = details.countParts
+        counts.children.clear()
+        for part in parts { counts.children.append(part) }
+        counts.visibility = parts.isEmpty ? .collapsed : .visible
     }
 }

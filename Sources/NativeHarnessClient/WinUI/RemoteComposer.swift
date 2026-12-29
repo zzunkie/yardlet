@@ -22,6 +22,7 @@ final class RemoteComposer {
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     private var taskID: String?
     private var shown: Shown?
+    private var usageRing: ContextUsageRing?
     private var textInDraft: String?
     private let typing = DraftTyping()
     private var shownDraftNotice: String?
@@ -341,8 +342,19 @@ final class RemoteComposer {
         card.show(prompt)
     }
 
+    private func usageDetails(_ shown: Shown) -> ContextUsageDetails? {
+        guard let options = shown.options, let taskID else { return nil }
+        return ComposerContextSummary.make(usage: options.contextUsage, reportsContextWindow: options.reportsContextWindow).map {
+            ContextUsageDetails(summary: $0, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
+                                compact: compact(shown, taskID: taskID))
+        }
+    }
+
     private func redrawControls() {
-        guard !chips.holdsForMenu(shown?.isConnected == true ? shown?.options : nil) else { return }
+        guard !chips.holdsForMenu(shown?.isConnected == true ? shown?.options : nil) else {
+            if let shown, let details = usageDetails(shown) { usageRing?.show(details) }
+            return
+        }
         let held = card.heldControl
         showPrompt()
         card.leading.children.clear()
@@ -353,6 +365,7 @@ final class RemoteComposer {
             return
         }
         let options = shown.options
+        usageRing = usageDetails(shown).map(ContextUsageRing.init)
         if options?.mode == .planIndicator {
             chips.turnOffPlanMode = { [weak self] in self?.run("plan-mode") }
         } else {
@@ -367,11 +380,7 @@ final class RemoteComposer {
                 (control as? Control)?.isEnabled = shown.isConnected
                 card.leading.children.append(control)
             }
-            if let summary = ComposerContextSummary.make(usage: options.contextUsage,
-                                                         reportsContextWindow: options.reportsContextWindow) {
-                let ring = ComposerParts.contextRing(ContextUsageDetails(
-                    summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
-                    compact: compact(shown, taskID: taskID)))
+            if let ring = usageRing?.button {
                 chips.hold(for: ring.flyout)
                 card.trailing.children.append(ring)
             }

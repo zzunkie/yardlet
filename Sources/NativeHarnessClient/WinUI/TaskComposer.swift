@@ -40,6 +40,7 @@ final class TaskComposer {
         didSet { if !isPaused, missedChange { follow() } }
     }
     private var shown: Shown?
+    private var usageRing: ContextUsageRing?
     private var shownDraftNotice: String?
 
     var onSent: (() -> Void)?
@@ -477,8 +478,21 @@ final class TaskComposer {
         return shown.options.followUp
     }
 
+    private func usageDetails(_ shown: Shown) -> ContextUsageDetails? {
+        let options = shown.options
+        return ComposerContextSummary.make(usage: options.contextUsage, reportsContextWindow: options.reportsContextWindow).map {
+            ContextUsageDetails(
+                summary: $0, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
+                compact: compact(options, isRunning: shown.isRunning, isAttached: shown.isAttached, isEditing: shown.isEditing),
+                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) })
+        }
+    }
+
     private func redrawControls() {
-        guard !chips.holdsForMenu(shown?.options) else { return }
+        guard !chips.holdsForMenu(shown?.options) else {
+            if let shown, let details = usageDetails(shown) { usageRing?.show(details) }
+            return
+        }
         let held = card.heldControl
         guard let shown, let session else {
             card.leading.children.clear()
@@ -499,12 +513,8 @@ final class TaskComposer {
         for control in chips.leading(options) { card.leading.children.append(control) }
 
         card.trailing.children.clear()
-        if let summary = ComposerContextSummary.make(usage: options.contextUsage,
-                                                     reportsContextWindow: options.reportsContextWindow) {
-            let ring = ComposerParts.contextRing(ContextUsageDetails(
-                summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
-                compact: compact(options, isRunning: shown.isRunning, isAttached: shown.isAttached, isEditing: shown.isEditing),
-                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) }))
+        usageRing = usageDetails(shown).map(ContextUsageRing.init)
+        if let ring = usageRing?.button {
             chips.hold(for: ring.flyout)
             card.trailing.children.append(ring)
         }

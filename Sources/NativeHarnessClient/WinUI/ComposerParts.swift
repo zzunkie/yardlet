@@ -199,42 +199,6 @@ enum ComposerParts {
         keys.sendSymbol.isEmpty ? title : "\(title) (\(keys.sendSymbol))"
     }
 
-    static func contextRing(_ details: ContextUsageDetails) -> Button {
-        let summary = details.summary
-        let button = Button()
-        styleFlat(button, radius: 12)
-        button.width = 24
-        button.height = 24
-        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        button.verticalAlignment = .center
-        let ring = ProgressRing()
-        ring.isIndeterminate = false
-        ring.minimum = 0
-        ring.maximum = 100
-        ring.value = (summary.fraction ?? 0) * 100
-        ring.minWidth = 0
-        ring.minHeight = 0
-        ring.width = 14
-        ring.height = 14
-        ring.background = ringTrack.brush
-        ring.foreground = severityColor(summary.severity).brush
-        button.content = ring
-        try? AutomationProperties.setName(button, L10n.string("Context window"))
-        try? AutomationProperties.setItemStatus(button, summary.summaryText ?? L10n.string("Unavailable"))
-        try? AutomationProperties.setHelpText(button, L10n.string("Show usage details"))
-        try? ToolTipService.setToolTip(button, summary.help)
-
-        let flyout = Flyout()
-        var shown: Flyout?
-        flyout.opened.addHandler { sender, _ in shown = sender as? Flyout }
-        flyout.closed.addHandler { _, _ in shown = nil }
-        let content = details.element { try? shown?.hide() }
-        content.width = 292
-        InterfaceFonts.shared.fill(flyout, with: content)
-        button.flyout = flyout
-        return button
-    }
-
     static func severityColor(_ severity: ComposerContextSummary.Severity) -> ThemeColor {
         switch severity {
         case .normal: WindowsTheme.secondaryText
