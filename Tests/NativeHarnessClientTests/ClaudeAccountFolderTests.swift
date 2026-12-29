@@ -239,6 +239,17 @@ import XCTest
         let afterRefusal = await adapters.resumedIDs()
         XCTAssertEqual(afterRefusal, [providerID], "A refused switch leaves the attached session alone")
 
+        await adapters.emit(.assistantDelta("Done"), in: task.id)
+        try await waitUntil { model.transcriptBySessionID[task.id]?.isEmpty == false }
+        let draft = model.composerDrafts.tasks.draft(for: task.id)
+        XCTAssertNil(draft.notice)
+        await model.chooseAccount(connection(signedOut), for: switched)
+        XCTAssertEqual(model.store.sessions.first?.connection, connection(next))
+        XCTAssertEqual(draft.notice, ProviderConnectionError.signedOut.localizedDescription, "The person is told why")
+        XCTAssertEqual(draft.text, "Keep my draft")
+        await model.chooseAccount(connection(next), for: switched)
+        XCTAssertNil(draft.notice, "The next choice takes the old reason away")
+
         func turn(_ status: SessionStatus) async throws {
             await adapters.emit(.sessionStatusChanged(status), in: task.id)
             try await waitUntil { model.store.sessions.first?.status == status }
@@ -279,6 +290,7 @@ import XCTest
         try await waitUntil { model.errorBySessionID[task.id] == ProviderConnectionError.signedOut.localizedDescription }
         XCTAssertEqual(model.store.sessions.first?.connection, connection(first))
         XCTAssertTrue(model.followUps.isPaused(task.id))
+        XCTAssertEqual(draft.notice, ProviderConnectionError.signedOut.localizedDescription)
         let afterRefusedMove = await adapters.sent()
         XCTAssertEqual(afterRefusedMove, [[], [], ["After the move"]])
     }

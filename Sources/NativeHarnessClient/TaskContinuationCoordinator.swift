@@ -94,10 +94,13 @@ final class TaskContinuationCoordinator {
     func chooseAccount(_ connection: ProviderConnection, for session: SessionRecord) async {
         guard let model, let current = model.store.sessions.first(where: { $0.id == session.id }) else { return }
         automaticAccountMoves.removeValue(forKey: current.id)
+        model.forgetAccountRefusal(in: current.id)
         let working = AppModel.isWorking(current)
         guard working || !model.settlesForAccountMove(current) else {
             cancelAccountSwitchAfterTurn(for: current.id)
-            await model.switchAccount(to: connection, for: current)
+            if let refusal = await model.switchAccount(to: connection, for: current) {
+                model.showAccountRefusal(refusal, in: current.id)
+            }
             return
         }
         guard TaskAccountSwitch.binding(for: connection) != current.connection else {
@@ -194,21 +197,23 @@ final class TaskContinuationCoordinator {
                                        automatic: AutomaticAccountMove? = nil) async {
         guard let model else { return }
         let target = model.connections.connections.first { $0.id == target.id } ?? target
+        var refusal: String?
         if TaskAccountSwitch.allows(target, for: task, defaultHome: model.connections.codexDefaultHome,
                                     environment: model.connections.defaultLoginEnvironment) {
-            await model.switchAccount(to: target, for: task)
-        } else if task.harness == .codex {
-            model.errorBySessionID[task.id] = ProviderConnectionError.invalidBinding.localizedDescription
+            refusal = await model.switchAccount(to: target, for: task)
         } else {
-            model.errorBySessionID[task.id] = L10n.format(
+            let reason = task.harness == .codex ? ProviderConnectionError.invalidBinding.localizedDescription : L10n.format(
                 "%@ no longer shares this task's conversation history, so the task stays on its account.",
                 model.accountChoice(harness: task.harness, connection: TaskAccountSwitch.binding(for: target)).title)
+            model.errorBySessionID[task.id] = reason
+            refusal = reason
         }
         let moved = model.store.sessions.contains { $0.id == task.id && $0.connection == TaskAccountSwitch.binding(for: target) }
         if let automatic, moved {
             await model.finishAutomaticAccountMove(automatic, of: task.id)
         } else if !moved, automatic == nil {
             model.followUps.pause(task.id)
+            if let refusal { model.showAccountRefusal(refusal, in: task.id) }
         } else if !moved, let limit = model.planLimit(for: task) {
             declinedAccountMoves.insert(task.id)
             model.reportTaskError(limit.message, in: task.id)

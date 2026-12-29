@@ -13,6 +13,17 @@ extension AppModel {
         }
     }
 
+    func showAccountRefusal(_ reason: String, in id: UUID) {
+        guard let session = store.sessions.first(where: { $0.id == id }), errorNotice(for: session) != reason else { return }
+        composerDrafts.tasks.draft(for: id).notice = reason
+    }
+
+    func forgetAccountRefusal(in id: UUID) {
+        guard let error = errorBySessionID[id], let draft = composerDrafts.tasks.existingDraft(for: id),
+              draft.notice == error else { return }
+        draft.notice = nil
+    }
+
     func providerNotices(for session: SessionRecord) -> TaskProviderNotices? {
         let resumedAfterRestart = restartResumeNoticeSessionIDs.contains(session.id)
         let reconnecting = connectionResumes[session.id]?.isWaiting == true

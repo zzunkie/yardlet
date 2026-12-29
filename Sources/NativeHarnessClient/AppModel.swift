@@ -6237,16 +6237,22 @@ final class AppModel {
         await conversationArchive.close(within: ConversationArchiveCoordinator.shutdownLimit)
     }
 
-    func switchAccount(to connection: ProviderConnection, for session: SessionRecord) async {
+    @discardableResult
+    func switchAccount(to connection: ProviderConnection, for session: SessionRecord) async -> String? {
         guard let current = store.sessions.first(where: { $0.id == session.id }),
               !isHeld(current, by: TaskBlocker.holdingOffRuntimeUse),
               current.connection == session.connection, current.providerSessionID == session.providerSessionID,
               current.status != .running, current.status != .waitingForApproval,
               TaskAccountSwitch.binding(for: connection) != current.connection,
               TaskAccountSwitch.allows(connection, for: current, defaultHome: connections.codexDefaultHome,
-                                       environment: connections.defaultLoginEnvironment) else { return }
-        do { try await changeAccount(of: current, to: connection, .chosen) }
-        catch { errorBySessionID[current.id] = error.localizedDescription }
+                                       environment: connections.defaultLoginEnvironment) else { return nil }
+        do {
+            try await changeAccount(of: current, to: connection, .chosen)
+            return nil
+        } catch {
+            errorBySessionID[current.id] = error.localizedDescription
+            return error.localizedDescription
+        }
     }
 
     func changeAccount(of task: SessionRecord, to connection: ProviderConnection, _ change: AccountChange) async throws {
