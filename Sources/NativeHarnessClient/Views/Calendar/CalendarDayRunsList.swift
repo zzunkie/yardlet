@@ -15,13 +15,15 @@ struct CalendarDayRunsList: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(L10n.string("Runs this day"))
-                        .font(.system(size: 13 * scale, weight: .semibold))
+                        .font(NewDesign.isOn ? .parity(.control, weight: .semibold, scale: scale)
+                              : .system(size: 13 * scale, weight: .semibold))
                     Text(verbatim: "\(slots.count)")
-                        .font(.system(size: 12 * scale).monospacedDigit())
+                        .font(NewDesign.isOn ? .parity(.caption, scale: scale).monospacedDigit()
+                              : .system(size: 12 * scale).monospacedDigit())
                         .foregroundStyle(.secondaryText)
                 }
                 .padding(.horizontal, 16 * scale)
-                .frame(height: 40 * scale)
+                .frame(height: (NewDesign.isOn ? 44 : 40) * scale)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 ScrollViewReader { proxy in
@@ -113,6 +115,15 @@ private struct CalendarDayRunRow: View {
     @State private var isHovering = false
 
     var body: some View {
+        if NewDesign.isOn {
+            CalendarDesignRunRow(time: time, symbol: symbol, title: title, isPast: isPast, isHighlighted: isHighlighted,
+                                 action: action)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         Button(action: action) {
             HStack(spacing: 6 * scale) {
                 Text(time)

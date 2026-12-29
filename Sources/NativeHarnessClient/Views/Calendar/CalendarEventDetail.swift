@@ -17,6 +17,16 @@ struct CalendarEventDetail: View {
     static let width: CGFloat = 280
 
     var body: some View {
+        if NewDesign.isOn {
+            CalendarDesignEventDetail(event: event, info: info, account: account, color: color, calendar: calendar,
+                                      onRespond: onRespond, onAskAgent: onAskAgent, onClose: onClose)
+                .id(event.id)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         VStack(alignment: .leading, spacing: 14 * scale) {
             heading
             Rectangle().fill(ParityTheme.separator).frame(height: 1)
@@ -145,7 +155,7 @@ struct CalendarEventDetail: View {
 
     @ViewBuilder
     private var openInService: some View {
-        if let account, let (title, open) = serviceLink(account) {
+        if let account, let (title, open) = Self.serviceLink(event, account: account) {
             Button(action: open) {
                 HStack(spacing: 4) {
                     Text(title)
@@ -159,7 +169,7 @@ struct CalendarEventDetail: View {
         }
     }
 
-    private func serviceLink(_ account: CalendarAccount) -> (String, () -> Void)? {
+    static func serviceLink(_ event: CalendarEvent, account: CalendarAccount) -> (String, () -> Void)? {
         if account.provider == .apple {
             return (L10n.string("Open in Calendar"), {
                 NSWorkspace.shared.open(URL(filePath: "/System/Applications/Calendar.app", directoryHint: .isDirectory))

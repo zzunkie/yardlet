@@ -20,6 +20,15 @@ struct CalendarDaysView: View {
     static let hourHeight: CGFloat = 46
 
     var body: some View {
+        if NewDesign.isOn {
+            CalendarDesignDays(days: days, today: today, events: events, slots: slots, colors: colors, selection: selection,
+                               calendar: calendar, onSelect: onSelect, onOpenSchedule: onOpenSchedule, onShowDay: onShowDay)
+        } else {
+            legacy
+        }
+    }
+
+    @ViewBuilder private var legacy: some View {
 #if DEBUG
         let _ = ViewBodyCensus.note(.calendarDays)
 #endif
