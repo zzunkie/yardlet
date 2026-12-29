@@ -574,6 +574,7 @@ final class NewTaskPane {
             onOpenSchedule?(id)
         case .useNewWorktree:
             startInNewWorktree(true)
+            _ = try? card.field.focus(.programmatic)
         case let .openEvent(event):
             onOpenEvent?(event)
         }
