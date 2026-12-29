@@ -1292,9 +1292,10 @@ final class SidebarTaskBody {
                         groups: [WorkspaceGroup] = [], hostGroups: [WorkspaceGroup] = []) -> Drawing {
         var drawing = Drawing(layout: layout)
         if !layout.states.isEmpty {
+            let place = SidebarProjection.listedPlaces(in: groups)
             drawing.groups = layout.states.map { section in
                 let places = Dictionary(uniqueKeysWithValues: section.rows.flatMap(\.rowsWithChildren).compactMap { row in
-                    SidebarProjection.listedPlace(of: row, in: groups).map { (row.id, $0) }
+                    place(row).map { (row.id, $0) }
                 })
                 return Group(
                     key: section.disclosureKey, title: section.title, isCollapsed: section.isCollapsed,
@@ -1314,10 +1315,11 @@ final class SidebarTaskBody {
         drawing.projects = layout.sections.map { section in
             let complete = complete[section.group.workspaceURL]
             let group = complete ?? onHost[section.group.workspaceURL] ?? section.group
+            let names = SidebarProjection.projectNames(for: group)
             return Project(
                 key: section.disclosureKey, group: group, isCollapsed: section.isCollapsed,
                 rows: entries(section.rows, details: details, shellBusy: shellBusy, folds: folds) { row in
-                    SidebarProjection.rowTitle(for: row, under: group)
+                    SidebarProjection.rowTitle(for: row, projectNames: names)
                 },
                 hiddenRowCount: section.hiddenRowCount, showsEmptyState: section.showsEmptyState,
                 status: section.isCollapsed ? SidebarTaskIndicatorProjection.summary(

@@ -26,10 +26,14 @@ final class SidebarActivityList {
         init(_ sessions: [SessionRecord], in groups: [WorkspaceGroup], places: (SessionRecord) -> String,
              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>) {
             layout = .list(sessions.map { SidebarRow(content: .session($0)) })
+            let listed = Set(sessions.map(\.id))
+            let holders = Dictionary(groups.flatMap { group in
+                group.sessions.lazy.map(\.id).filter(listed.contains).map { ($0, [group]) }
+            }, uniquingKeysWith: { first, _ in first })
             rows = sessions.map { session in
                 let place = places(session)
                 return Row(id: session.id, state: SidebarTaskRow.State(
-                    title: SidebarProjection.taskTitle(of: session, in: groups), subtitle: place.isEmpty ? nil : place,
+                    title: SidebarProjection.taskTitle(of: session, in: holders[session.id] ?? []), subtitle: place.isEmpty ? nil : place,
                     mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                     status: SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
                                                                   isShellBusy: shellBusy.contains(session.id)),

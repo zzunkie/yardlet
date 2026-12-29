@@ -41,6 +41,8 @@ final class ArchivedTaskList {
     private(set) var query = ""
     var onSearch: () -> Void = {}
     private var limit = ArchivedTaskList.step
+    private static let searchPause = Swift.Duration.milliseconds(120)
+    private var searching: Task<Void, Never>?
 
     init(onOpen: (@MainActor (ArchivedSessionRecord) -> Void)? = nil) {
         self.onOpen = onOpen
@@ -55,7 +57,7 @@ final class ArchivedTaskList {
         let searchRow = SearchRow.style(search, words: L10n.string("Search archived tasks"),
                                         cornerRadius: SidebarStyle.rowCornerRadius, fill: WindowsTheme.searchFill)
         searchRow.margin = Thickness(left: SidebarStyle.rowInset, top: 8, right: SidebarStyle.rowInset, bottom: 0)
-        search.textChanged.addHandler { [weak self] _, _ in self?.searchChanged() }
+        search.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         page.head.children.append(searchRow)
 
         problem.foreground = SidebarStyle.red.brush
@@ -84,8 +86,20 @@ final class ArchivedTaskList {
         searchChanged()
     }
 
+    private var typedWords: String { search.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func typed() {
+        searching?.cancel()
+        guard !typedWords.isEmpty else { return searchChanged() }
+        searching = Task { [weak self] in
+            try? await Task.sleep(for: Self.searchPause)
+            if !Task.isCancelled { self?.searchChanged() }
+        }
+    }
+
     private func searchChanged() {
-        let words = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        searching?.cancel()
+        let words = typedWords
         guard words != query else { return }
         query = words
         limit = Self.step
@@ -102,10 +116,17 @@ final class ArchivedTaskList {
     static func matches(_ archived: [ArchivedSessionRecord], query: String,
                         projectName: (SessionRecord) -> String) -> [ArchivedSessionRecord] {
         guard !query.isEmpty else { return archived }
+        var shared: [String: Bool] = [:]
+        func isIn(_ name: String) -> Bool {
+            if let known = shared[name] { return known }
+            let found = name.localizedCaseInsensitiveContains(query)
+            shared[name] = found
+            return found
+        }
         return archived.filter { record in
-            ([record.session.title, projectName(record.session), record.session.harness.displayName]
-                + record.session.previousTitles)
-                .contains { $0.localizedCaseInsensitiveContains(query) }
+            isIn(projectName(record.session)) || isIn(record.session.harness.displayName)
+                || record.session.title.localizedCaseInsensitiveContains(query)
+                || record.session.previousTitles.contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 

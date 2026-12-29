@@ -25,6 +25,29 @@ final class WindowsSidebarTests: XCTestCase {
         return SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: groups)
     }
 
+    func testPlacesLookedUpForManyRowsAreThoseOfOneRow() throws {
+        let folders = ["C:/work/yardlet", "C:/work/yardlet/../other", "C:/work/other"].map {
+            URL(filePath: $0, directoryHint: .isDirectory)
+        }
+        let groups = folders.map { folder in
+            var task = SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "C:/bin/codex.exe"),
+                                     title: "yardlet · Check")
+            task.titleOrigin = .automatic
+            return WorkspaceGroup(workspaceURL: folder, sessions: [task])
+        }
+        let place = SidebarProjection.listedPlaces(in: groups)
+        let keys = folders.map(\.standardizedFileURL) + [URL(filePath: "C:/gone", directoryHint: .isDirectory)]
+        for session in groups.flatMap(\.sessions) {
+            let row = SidebarRow(content: .session(session))
+            for listed in keys.map({ row.listed(from: .project($0)) }) + [row.listed(from: .chats), row] {
+                XCTAssertEqual(place(listed), SidebarProjection.listedPlace(of: listed, in: groups))
+            }
+        }
+        let first = try XCTUnwrap(place(SidebarRow(content: .session(groups[0].sessions[0])).listed(from: .project(keys[0]))))
+        XCTAssertEqual(first.title, "Check")
+        XCTAssertEqual(first.subtitle, "yardlet")
+    }
+
     func testTasksGroupedByStateNameTheirProject() throws {
         let unread = session("Read me", minutesAgo: 5, unread: true), idle = session("Old", minutesAgo: 90)
         let chat = session("Question", minutesAgo: 3)

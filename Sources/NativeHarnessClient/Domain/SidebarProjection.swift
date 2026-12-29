@@ -253,7 +253,10 @@ enum SidebarProjection {
             uniquingKeysWith: { first, _ in first }
         )
         let groupKeyBySessionID = Dictionary(
-            allGroups.flatMap { group in group.sessions.map { ($0.id, group.workspaceURL.standardizedFileURL) } },
+            allGroups.flatMap { group in
+                let key = group.workspaceURL.standardizedFileURL
+                return group.sessions.map { ($0.id, key) }
+            },
             uniquingKeysWith: { first, _ in first }
         )
         let chatIDs = Set(allChats.map(\.id))
@@ -460,10 +463,11 @@ enum SidebarProjection {
     }
 
     static func rowTitle(for session: SessionRecord, under group: WorkspaceGroup) -> String {
-        SessionTitleProjection.titleUnderProject(
-            session,
-            projectNames: projectNames(for: group) + [session.workspaceURL.lastPathComponent]
-        )
+        rowTitle(for: session, projectNames: projectNames(for: group))
+    }
+
+    private static func rowTitle(for session: SessionRecord, projectNames: [String]) -> String {
+        SessionTitleProjection.titleUnderProject(session, projectNames: projectNames + [session.workspaceURL.lastPathComponent])
     }
 
     static func chatRowTitle(for row: SidebarRow) -> String {
@@ -476,12 +480,16 @@ enum SidebarProjection {
     }
 
     static func rowTitle(for row: SidebarRow, under group: WorkspaceGroup) -> String {
+        rowTitle(for: row, projectNames: projectNames(for: group))
+    }
+
+    static func rowTitle(for row: SidebarRow, projectNames: [String]) -> String {
         switch row.content {
         case let .session(session):
-            rowTitle(for: session, under: group)
+            rowTitle(for: session, projectNames: projectNames)
         case let .split(split, members):
             split.customName ?? members.map {
-                SessionTitleProjection.titleUnderProject($0, projectNames: projectNames(for: group))
+                SessionTitleProjection.titleUnderProject($0, projectNames: projectNames)
             }.joined(separator: " + ")
         }
     }
@@ -494,14 +502,27 @@ enum SidebarProjection {
     }
 
     static func listedPlace(of row: SidebarRow, in groups: [WorkspaceGroup]) -> SidebarListedPlace? {
+        listedPlace(of: row) { key in
+            groups.first { $0.workspaceURL.standardizedFileURL == key }.map { ($0, projectNames(for: $0)) }
+        }
+    }
+
+    static func listedPlaces(in groups: [WorkspaceGroup]) -> (SidebarRow) -> SidebarListedPlace? {
+        let projects = Dictionary(groups.map { ($0.workspaceURL.standardizedFileURL, ($0, projectNames(for: $0))) },
+                                  uniquingKeysWith: { first, _ in first })
+        return { listedPlace(of: $0) { projects[$0] } }
+    }
+
+    private static func listedPlace(of row: SidebarRow,
+                                    project: (URL) -> (WorkspaceGroup, [String])?) -> SidebarListedPlace? {
         switch row.project {
         case nil:
             return nil
         case .chats:
             return SidebarListedPlace(title: chatRowTitle(for: row), subtitle: L10n.string("Chats"), projectName: nil)
         case let .project(key):
-            guard let group = groups.first(where: { $0.workspaceURL.standardizedFileURL == key }) else { return nil }
-            return SidebarListedPlace(title: rowTitle(for: row, under: group), subtitle: group.displayName,
+            guard let (group, names) = project(key) else { return nil }
+            return SidebarListedPlace(title: rowTitle(for: row, projectNames: names), subtitle: group.displayName,
                                       projectName: group.project?.name)
         }
     }

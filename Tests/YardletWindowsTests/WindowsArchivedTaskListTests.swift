@@ -22,6 +22,20 @@ final class WindowsArchivedTaskListTests: XCTestCase {
         XCTAssertEqual(found("nothing"), [])
     }
 
+    func testAnEarlierTitleFindsItsTaskAmongTasksOfOneProject() {
+        let renamed = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Now",
+                                    previousTitles: ["Before"])
+        let task = ArchivedSessionRecord(session: renamed, archivedAt: .now, isProviderArchived: false)
+        let others = (0..<50).map { record("Task \($0)", harness: .codex) }
+        func found(_ query: String) -> [ArchivedSessionRecord] {
+            ArchivedTaskList.matches(others + [task], query: query) { _ in "Office" }
+        }
+        XCTAssertEqual(found("before"), [task])
+        XCTAssertEqual(found("task 49"), [others[49]])
+        XCTAssertEqual(found("OFFICE").count, 51)
+    }
+
     func testReadingOnForASearchEndsWhenNothingMoreCanBeRead() async {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
