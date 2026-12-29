@@ -21,6 +21,19 @@ final class PiRPCProtocolTests: XCTestCase {
         XCTAssertEqual(confirmation["confirmed"]?.boolValue, false)
     }
 
+    func testKeepsTheImagesAToolReturned() throws {
+        let picture = Data("png".utf8).base64EncodedString()
+        let activity = try XCTUnwrap(PiRPCEventProjector().activity(from: .object([
+            "type": .string("tool_execution_end"), "toolCallId": .string("shot"), "toolName": .string("screenshot"),
+            "result": .object(["content": .array([
+                .object(["type": .string("text"), "text": .string("Captured")]),
+                .object(["type": .string("image"), "mimeType": .string("image/png"), "data": .string(picture)])
+            ])])
+        ])))
+        XCTAssertEqual(activity.output, "Captured")
+        XCTAssertEqual(activity.images?.count, 1)
+    }
+
     func testProjectsTextAndToolLifecycle() {
         let projector = PiRPCEventProjector()
         XCTAssertEqual(

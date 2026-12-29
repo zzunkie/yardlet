@@ -178,7 +178,7 @@ struct SentImageNameChip: View {
                 .truncationMode(.middle)
         }
         .font(.yardlet(.caption2, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .padding(.horizontal, 8)
         .frame(height: 24)
         .frame(maxWidth: 240)

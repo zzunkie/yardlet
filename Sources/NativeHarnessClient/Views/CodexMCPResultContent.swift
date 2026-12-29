@@ -43,7 +43,7 @@ private struct CodexMCPResultLink: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: url?.isFileURL == true ? "doc" : "link")
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .frame(width: 14 * interfaceScale)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -66,7 +66,7 @@ private struct CodexMCPResultLink: View {
                     if let mimeType = link.mimeType {
                         Text(verbatim: mimeType)
                             .font(.system(size: 11 * interfaceScale))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(ConversationDesign.tertiary)
                             .lineLimit(1)
                     }
                 }
@@ -74,14 +74,14 @@ private struct CodexMCPResultLink: View {
                 if let description = link.description {
                     Text(verbatim: description)
                         .font(.system(size: 12 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                         .lineLimit(4)
                         .textSelection(.enabled)
                 }
                 if link.uri != link.label, !link.uri.isEmpty {
                     Text(verbatim: link.uri)
                         .font(.system(size: 11 * interfaceScale, design: .monospaced)).fontDesign(nil)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                         .lineLimit(3)
                         .truncationMode(.middle)
                         .textSelection(.enabled)

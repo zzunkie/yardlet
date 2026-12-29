@@ -27,4 +27,5 @@ struct HarnessPresentationPolicy: Equatable, Sendable {
     var usesCodexTimeline: Bool { capabilitySurface == .codex }
     var showsCodexComposerControls: Bool { capabilitySurface == .codex }
     var loadsLiveProviderControls: Bool { capabilitySurface == .liveProvider }
+    var continuesAfterUsageReset: Bool { harness == .claudeCode }
 }

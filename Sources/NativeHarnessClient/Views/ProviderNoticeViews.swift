@@ -16,14 +16,14 @@ struct UsageLimitCard: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "gauge.with.dots.needle.100percent")
                     .font(.system(size: 15 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(ConversationDesign.noticeInk(.orange))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(ProviderNoticeText.limitHeadline(limit))
                         .font(.yardlet(.callout, scale: interfaceScale).weight(.semibold))
                     if let detail {
                         Text(detail)
                             .font(.yardlet(.callout, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ConversationDesign.secondary)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -69,13 +69,15 @@ struct UsageLimitCard: View {
                         UsageLimitHostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount)
                     }
                     if let resetsAt = limit.resetsAt, resetsAt > now {
-                        Toggle(L10n.string("Auto-continue when limits reset"), isOn: Binding(
-                            get: { isArmed },
-                            set: { notices.setAutoContinue($0, resetsAt) }
-                        ))
-                        .toggleStyle(.paritySwitch)
-                        .controlSize(.mini)
-                        .fixedSize()
+                        if let setAutoContinue = notices.setAutoContinue {
+                            Toggle(L10n.string("Auto-continue when limits reset"), isOn: Binding(
+                                get: { isArmed },
+                                set: { setAutoContinue($0, resetsAt) }
+                            ))
+                            .toggleStyle(.paritySwitch)
+                            .controlSize(.mini)
+                            .fixedSize()
+                        }
                     } else if limit.resetsAt != nil, let resume = notices.continueAfterReset {
                         Button(L10n.string("Resume")) { resume(entryID) }
                             .buttonStyle(.borderless)
@@ -95,8 +97,7 @@ struct UsageLimitCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.04), in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).stroke(.orange.opacity(0.2)) }
+        .modifier(ConversationDesign.NoticeSurface(tint: .orange))
         .task(id: offersActions) {
             guard offersActions, let notices else { return }
             await notices.refreshAccounts()
@@ -164,7 +165,7 @@ struct UsageLimitAutoContinueSettingRow: View {
                 Text(YardletSetting.continueAtUsageLimit.title).font(SettingsMetrics.titleFont)
                 Text(YardletSetting.continueAtUsageLimit.detail ?? "")
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -188,11 +189,11 @@ struct CompactionMarker: View {
                 rule
                 HStack(spacing: 6) {
                     if compaction.phase == .started {
-                        ProgressView().controlSize(.mini)
+                        ConversationDesign.Spinner(isSpoken: true)
                     } else {
                         Image(systemName: compaction.phase == .failed
                             ? "exclamationmark.triangle" : "rectangle.compress.vertical")
-                            .foregroundStyle(compaction.phase == .failed ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(compaction.phase == .failed ? AnyShapeStyle(.orange) : ConversationDesign.secondary)
                     }
                     Text(ProviderNoticeText.compaction(compaction))
                         .monospacedDigit()
@@ -212,7 +213,7 @@ struct CompactionMarker: View {
             }
         }
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(compaction.phase == .failed ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+        .foregroundStyle(compaction.phase == .failed ? ConversationDesign.primary : ConversationDesign.secondary)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: "\(ProviderNoticeText.compaction(compaction)). \(compaction.message ?? "")"),
                             isEnabled: compaction.phase == .failed && compaction.message?.isEmpty == false)
@@ -231,12 +232,12 @@ struct ProviderNoticeLines: View {
         VStack(alignment: .leading, spacing: 4) {
             if notices.reconnecting {
                 Label(L10n.string("Reconnecting"), systemImage: "network.slash")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
             }
             if notices.resumedAfterRestart {
                 Label(L10n.string("Yardlet restarted while this task was working, so it picked up where it left off."),
                     systemImage: "arrow.clockwise")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }

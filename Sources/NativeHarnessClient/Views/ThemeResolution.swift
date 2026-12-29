@@ -19,9 +19,9 @@ struct ThemeResolution {
         let mode = ThemeMode(environment.colorScheme)
         let theme = environment.yardletColorTheme
         if NewDesign.isOn {
-            let palette = theme.designPalette(in: mode, systemAccent: MacSystemAccent.chosen(in: mode))
-            let skin = DesignSkin(palette: palette, strong: environment.colorSchemeContrast == .increased,
-                                  glass: environment.yardletOnGlass)
+            let skin = Self.makeSkin(theme: theme, mode: mode, contrast: environment.colorSchemeContrast,
+                                     glass: environment.yardletOnGlass)
+            let palette = skin.palette
             self.skin = skin
             surfaces = ThemeSurface.allCases.map { skin[$0].resolved }
             accent = skin.accent.resolved
@@ -68,10 +68,35 @@ struct ThemeResolution {
         return made
     }
 
+    static func skin(theme: MacColorTheme, scheme: ColorScheme, contrast: ColorSchemeContrast,
+                     glass: Bool) -> DesignSkin? {
+        guard NewDesign.isOn else { return nil }
+        _ = observing
+        var theme = theme
+        theme.font = .system
+        let key = Key(theme: theme, scheme: scheme, contrast: contrast, design: true, glass: glass)
+        let (generation, kept) = cache.withLock { ($0.generation, $0.entries[key]?.skin ?? $0.skins[key]) }
+        if let kept { return kept }
+        let made = makeSkin(theme: theme, mode: ThemeMode(scheme), contrast: contrast, glass: glass)
+        cache.withLock { cache in
+            guard cache.generation == generation else { return }
+            if cache.skins.count >= capacity { cache.skins.removeAll() }
+            cache.skins[key] = made
+        }
+        return made
+    }
+
+    private static func makeSkin(theme: MacColorTheme, mode: ThemeMode, contrast: ColorSchemeContrast,
+                                 glass: Bool) -> DesignSkin {
+        DesignSkin(palette: theme.designPalette(in: mode, systemAccent: MacSystemAccent.chosen(in: mode)),
+                   strong: contrast == .increased, glass: glass)
+    }
+
     static func invalidate() {
         cache.withLock { cache in
             cache.generation &+= 1
             cache.entries.removeAll()
+            cache.skins.removeAll()
         }
     }
 
@@ -88,6 +113,7 @@ struct ThemeResolution {
     private struct Cache {
         var generation: UInt64 = 0
         var entries: [Key: ThemeResolution] = [:]
+        var skins: [Key: DesignSkin] = [:]
         var made = 0
     }
 

@@ -26,7 +26,7 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 Button(action: open) {
                     Text(completedSummary)
                         .font(.system(size: ConversationStatusLineFont.size * interfaceScale))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, minHeight: 24 * interfaceScale, alignment: .leading)
@@ -69,21 +69,16 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 }
             }
             if isOpen, !live.items.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
+                ConversationDesign.WorkList(isOutlined: true) {
                     ForEach(Array(live.items.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 {
+                        if index > 0, !ConversationDesign.opensWorkOnRule {
                             Rectangle().fill(ParityTheme.separator).frame(height: 1)
                         }
                         cell(item)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, ConversationDesign.opensWorkOnRule ? 0 : 8)
                             .padding(.vertical, 2)
                     }
                 }
-                .padding(.vertical, 4)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(ParityTheme.separator, lineWidth: 1)
-                }
-                .padding(.bottom, 4)
             }
         }
         .onChange(of: ConversationWorkDisclosure.groupHasFailure(live.items)) { _, failed in
@@ -104,19 +99,19 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 mark
                     .frame(width: 14 * interfaceScale, height: 14 * interfaceScale)
                 ShimmeringText(text: live.activity.text, isShimmering: live.activity.isProviderWorking)
-                    .foregroundStyle(live.activity.isWaitingOnPerson ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(live.activity.isWaitingOnPerson ? ConversationDesign.primary : ConversationDesign.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
                 if !detail.isEmpty {
                     Text(verbatim: "· " + detail)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
                 if !live.items.isEmpty {
                     DisclosureCaret(isOpen: isOpen, size: 8 * interfaceScale)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                 }
                 Spacer(minLength: 0)
             }
@@ -134,21 +129,19 @@ struct ConversationLiveWorkLine<Cell: View>: View {
         case .thinking:
             Image(systemName: "brain")
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .accessibilityHidden(true)
         case .working:
-            ProgressView()
-                .controlSize(.mini)
-                .accessibilityHidden(true)
+            ConversationDesign.Spinner()
         case .waitingOnPerson:
             Image(systemName: "hand.raised.fill")
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.orange)
+                .foregroundStyle(ConversationDesign.noticeInk(.orange))
                 .accessibilityHidden(true)
         case .reconnecting:
             Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .accessibilityHidden(true)
         }
     }
@@ -173,7 +166,7 @@ private struct LiveThinkingPreview: View {
                     .frame(width: 2)
                 Text(verbatim: excerpt)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .lineSpacing(ParityTheme.proseLineSpacing * interfaceScale)
                     .lineLimit(3)
                     .truncationMode(.head)

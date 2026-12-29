@@ -183,7 +183,7 @@ private struct TranscriptPictureWeb: View {
                     case .failed?:
                         Text(L10n.string("Couldn't load the image."))
                             .font(.system(size: 12 * interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ConversationDesign.secondary)
                         Button(L10n.string("Try again")) { webImages.load(url) }
                             .parityLinkButton()
                             .font(.system(size: 12 * interfaceScale))
@@ -364,15 +364,15 @@ private struct TranscriptPictureLink: View {
     private var label: some View {
         HStack(spacing: 6 * interfaceScale) {
             Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
             Text(name)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .foregroundStyle(action == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(ParityTheme.accentText))
+                .foregroundStyle(action == nil ? ConversationDesign.secondary : AnyShapeStyle(ParityTheme.accentText))
             if let detail {
                 Text(detail)
                     .lineLimit(1)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
             }
         }
         .font(.system(size: 13 * interfaceScale))
@@ -536,7 +536,7 @@ private struct TranscriptPictureSound: View {
                     if let duration {
                         Text(TranscriptMediaDuration.text(duration))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ConversationDesign.secondary)
                     }
                 }
                 .font(.system(size: 13 * interfaceScale))

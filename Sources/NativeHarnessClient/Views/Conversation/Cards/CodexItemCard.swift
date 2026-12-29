@@ -71,7 +71,7 @@ struct CodexBoundedOutput: View {
                     .font(monospaced ? codeFont.font(ofSize: codeFont.size(11, scale: interfaceScale))
                                      : .system(size: 13.5 * interfaceScale))
                     .fontDesign(monospaced ? nil : theme.font.design)
-                    .foregroundStyle(monospaced && !onRequestPanel ? Color.secondary : Color.primary)
+                    .foregroundStyle(monospaced && !onRequestPanel ? ParityTheme.text2 : ParityTheme.text)
                     .lineSpacing(monospaced ? 0 : 3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +132,7 @@ struct CodexCommandOutput: View {
             } else {
                 Text(window.text)
                     .font(codeFont.font(ofSize: codeFont.size(11, scale: interfaceScale))).fontDesign(nil)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -186,7 +186,7 @@ private struct HoverCopy: ViewModifier {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ConversationDesign.secondary)
                             .parityPointer()
                             .accessibilityLabel(item.title)
                             .help(copied == item.title ? L10n.string("Copied") : item.title)

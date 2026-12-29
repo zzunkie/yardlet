@@ -25,6 +25,8 @@ struct TranscriptProseStyle: Equatable {
     var codeFont = YardletCodeFont.standard
     var uiFont = InterfaceFont.system
     var text: ThemeRGB?
+    var secondaryText: ThemeRGB?
+    var codeCard: ConversationCodeCard?
 }
 
 extension NSAttributedString.Key {
@@ -52,6 +54,7 @@ final class TranscriptProseDecoration: NSObject {
     struct Code: Equatable {
         let language: String
         let isTruncated: Bool
+        var card: ConversationCodeCard?
     }
 
     let indent: CGFloat
@@ -281,7 +284,7 @@ struct TranscriptProseBuilder {
         case let .blockQuote(blocks):
             var inner = context
             inner.indent += TranscriptProseMetrics.quoteIndent
-            inner.color = style.text?.nsColor.withAlphaComponent(0.70) ?? .secondaryLabelColor
+            inner.color = style.secondaryText?.nsColor ?? style.text?.nsColor.withAlphaComponent(0.70) ?? .secondaryLabelColor
             let first = output.paragraphs.count
             if blocks.isEmpty {
                 emptyParagraph(context: inner, spacingAfter: spacingAfter, into: output)
@@ -355,7 +358,7 @@ struct TranscriptProseBuilder {
 
     private func markerText(_ marker: Marker) -> NSAttributedString {
         NSAttributedString(string: marker.text + "\t", attributes: [
-            .font: markerFont(), .foregroundColor: NSColor.secondaryLabelColor,
+            .font: markerFont(), .foregroundColor: style.secondaryText?.nsColor ?? NSColor.secondaryLabelColor,
             .transcriptCopyText: marker.copyText
         ])
     }
@@ -435,7 +438,8 @@ struct TranscriptProseBuilder {
     private func code(language: String?, text: String, path: [Int], context: Context, spacingAfter: CGFloat,
                       into output: Output) {
         let window = TranscriptCodeWindow(text)
-        let code = TranscriptCodeBlock.highlightedText(window.text, language: language, isDark: style.isDark)
+        let code = TranscriptCodeBlock.highlightedText(window.text, language: language, isDark: style.isDark,
+                                                        comment: style.codeCard?.label.nsColor)
         let range = NSRange(location: 0, length: code.length)
         code.addAttribute(.font, value: font(size: codeSize, monospaced: true), range: range)
         code.enumerateAttribute(.foregroundColor, in: range) { value, run, _ in
@@ -458,7 +462,8 @@ struct TranscriptProseBuilder {
         paragraph.headIndent = inset
         paragraph.tailIndent = -TranscriptProseMetrics.codePadding
         let decoration = TranscriptProseDecoration(indent: context.indent)
-        decoration.code = .init(language: language ?? L10n.string("Code"), isTruncated: window.isTruncated)
+        decoration.code = .init(language: language ?? L10n.string("Code"), isTruncated: window.isTruncated,
+                                card: style.codeCard)
         let index = output.paragraphs.count
         output.paragraphs.append(Paragraph(text: code, style: paragraph, decoration: decoration))
         output.segments.append((.block(path), index, NSRange(location: 0, length: window.text.utf16.count), window.text))

@@ -33,7 +33,7 @@ struct CodexWorkSummaryLabel: View {
         self.canExpand = canExpand
     }
 
-    static let fontSize: CGFloat = 11.5
+    static var fontSize: CGFloat { ConversationDesign.summaryFontSize }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -57,7 +57,7 @@ struct CodexWorkSummaryLabel: View {
             }
         }
         .font(.system(size: Self.fontSize * interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ParityTheme.text2)
         .accessibilityElement(children: .combine)
     }
 }

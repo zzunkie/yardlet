@@ -195,7 +195,8 @@ struct PiRPCEventProjector: Sendable {
                 || value["result"]?["isError"]?.boolValue == true ? .failed : nil,
             input: inputText(from: value) ?? fallback?.input,
             output: resultText(from: value) ?? detailOutput(from: details) ?? fallback?.output,
-            diff: diff(from: details) ?? fallback?.diff
+            diff: diff(from: details) ?? fallback?.diff,
+            images: (value["partialResult"] ?? value["result"])?["content"]?.contentImages ?? fallback?.images
         )
     }
 

@@ -29,7 +29,7 @@ struct LimitWindowRow: View {
 
     var body: some View {
         Text(name)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(ConversationDesign.secondary)
             .lineLimit(1)
             .limitWindowCell(.label, row: row)
         LimitWindowBar(percent: remainingPercent, fontSize: fontSize, tint: isNearlySpent ? .orange : nil)
@@ -46,7 +46,7 @@ struct LimitWindowRow: View {
 
     private var valueText: Text {
         var text = Text(value).foregroundStyle(isNearlySpent ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
-        if let reset { text = text + Text(verbatim: " ") + Text(reset).foregroundStyle(.secondary) }
+        if let reset { text = text + Text(verbatim: " ") + Text(reset).foregroundStyle(ConversationDesign.secondary) }
         return text
     }
 }

@@ -221,7 +221,8 @@ enum ConversationWorkSummary {
     static func plainTitle(_ items: [ConversationItem], localize: Localize) -> String {
         var order: [Category] = []
         var counts: [Category: Int] = [:]
-        for category in items.compactMap(category(of:)) {
+        for known in items.compactMap(category(of:)) {
+            let category = NewDesign.isOn && known != .command ? .other : known
             if counts[category] == nil { order.append(category) }
             counts[category, default: 0] += 1
         }

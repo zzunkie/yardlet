@@ -5217,3 +5217,7 @@
 "Deletes it from Yardlet and the %@ app. This can’t be undone." = "Deletes it from Yardlet and the %@ app. This can’t be undone.";
 "The task stays in Yardlet because %@ could not delete it: %@" = "The task stays in Yardlet because %@ could not delete it: %@";
 "%@ cannot delete its saved conversations from Yardlet." = "%@ cannot delete its saved conversations from Yardlet.";
+"The reply was cut off because it reached the model's length limit." = "The reply was cut off because it reached the model's length limit.";
+"The reply was cut off because the turn reached its request limit." = "The reply was cut off because the turn reached its request limit.";
+"The reply was cut off because the model refused to continue." = "The reply was cut off because the model refused to continue.";
+"conversation.thinking" = "Thinking";

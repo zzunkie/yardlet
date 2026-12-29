@@ -22,7 +22,7 @@ struct SettingChangedRow: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: "gearshape")
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -32,7 +32,7 @@ struct SettingChangedRow: View {
                     .truncationMode(.tail)
                 Text(L10n.format("%@ → %@", change.from, change.to))
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ConversationDesign.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
