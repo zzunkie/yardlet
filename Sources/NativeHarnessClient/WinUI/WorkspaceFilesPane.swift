@@ -242,7 +242,7 @@ final class WorkspaceFilesPane {
     }
 
     private func makeFileBar() {
-        fileBar.choose = { [weak self] in self?.state.selectFileView($0) }
+        fileBar.choose = { [weak self] in self?.choose($0) }
         fileBar.save.click.addHandler { [weak self] _, _ in self?.save() }
         fileBar.discard.click.addHandler { [weak self] _, _ in self?.askToDiscard() }
         fileBar.web.click.addHandler { [weak self] _, _ in
@@ -553,7 +553,7 @@ final class WorkspaceFilesPane {
                 self.fileSlot.child = self.fileFrame(page, band: FilePreviews.gaps(in: document).map { PanelBand.make($0) })
                 self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
             case let .table(table):
-                let openSource: @MainActor () -> Void = { [weak self] in self?.state.selectFileView(.source) }
+                let openSource: @MainActor () -> Void = { [weak self] in self?.choose(.source) }
                 let notice = table.notice.map {
                     L10n.string($0 == .limited ? "Table preview is limited" : "Table preview stopped at a malformed row")
                 }
@@ -618,6 +618,11 @@ final class WorkspaceFilesPane {
 
     func takeListKeyboard() {
         if searchRow.visibility != .visible || (try? search.focus(.programmatic)) != true { takeKeyboard() }
+    }
+
+    private func choose(_ view: WorkspaceFileView) {
+        state.selectFileView(view)
+        if view == .source || !showsList { takeKeyboard() }
     }
 
     func takeKeyboard(_ promise: KeyboardPromise? = nil) {
