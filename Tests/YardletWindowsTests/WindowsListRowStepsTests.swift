@@ -67,6 +67,16 @@ final class WindowsListRowStepsTests: XCTestCase {
         XCTAssertFalse(steps.startsAtEnd)
     }
 
+    func testTheRowsAroundTheChosenOneAreMadeFirst() {
+        let rows = ListRowSteps.nearest(to: 50, of: 80)
+        XCTAssertEqual(rows.prefix(5), [50, 49, 51, 48, 52])
+        XCTAssertEqual(Set(ListRowSteps.pass(rows, made: [], atOnce: 20)), Set(40..<60))
+        XCTAssertEqual(rows.sorted(), Array(0..<80))
+        XCTAssertEqual(ListRowSteps.nearest(to: 79, of: 80).prefix(20).min(), 60)
+        XCTAssertEqual(ListRowSteps.nearest(to: nil, of: 30), Array(0..<30))
+        XCTAssertEqual(ListRowSteps.nearest(to: 2, of: 0), [])
+    }
+
     func testAnotherPageOnlyMakesItsOwnRows() {
         var steps = ListRowSteps()
         steps.reach(99)

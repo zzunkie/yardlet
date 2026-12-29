@@ -16,6 +16,7 @@ final class ComposerModelPicker {
     private static let width: Double = 252
     private static let widest: Double = 420
     private static let listHeight: Double = 280
+    private static let rowsAtOnce = 20
     private static let answerTime: Swift.Duration = .seconds(3)
     private var slot: ComposerModelSlot
     private var page: IntelligencePickerPage?
@@ -40,7 +41,9 @@ final class ComposerModelPicker {
     private let modelPage = StackPanel()
     private var back: Button?
     private let modelRows = StackPanel()
-    private var rows: [ComposerPickerRow] = []
+    private var rows: [Int: ComposerPickerRow] = [:]
+    private var places: [Border] = []
+    private var growing: Task<Void, Never>?
     private var drawnModels: [ProviderCapabilityChoice] = []
     private let speed = ComposerSpeedChoices()
     private let notice = Border()
@@ -86,6 +89,8 @@ final class ComposerModelPicker {
     }
 
     private func close() {
+        growing?.cancel()
+        growing = nil
         track.cancelDrag()
         forgetPending()
     }
@@ -202,13 +207,13 @@ final class ComposerModelPicker {
 
     private var heldPart: WinUI.Control? {
         let parts: [WinUI.Control?] = [modelRow, defaultButton?.button, track.slider, back, speed.held]
-        return (parts.compactMap(\.self) + rows.map(\.button)).first(where: ComposerPickerParts.hasFocus)
+        return (parts.compactMap(\.self) + rows.values.map(\.button)).first(where: ComposerPickerParts.hasFocus)
     }
 
     private func isShown(_ part: WinUI.Control) -> Bool {
         guard part.isEnabled, part.visibility == .visible else { return false }
         if part == track.slider { return !showsModels && track.view.visibility == .visible }
-        return (part == back || rows.contains { $0.button == part }) == showsModels
+        return (part == back || rows.values.contains { $0.button == part }) == showsModels
     }
 
     private func showEffort() {
@@ -261,18 +266,55 @@ final class ComposerModelPicker {
         back?.visibility = menu.effort == nil ? .collapsed : .visible
         if choices != drawnModels {
             drawnModels = choices
-            rows = choices.enumerated().map { index, choice in
-                ComposerPickerRow(choice, number: index < NumberKeys.last ? index + 1 : nil) { [weak self] in
-                    self?.pickModel(choice.value)
-                }
-            }
+            rows = [:]
             modelRows.children.clear()
-            for row in rows { modelRows.children.append(row.button) }
+            places = choices.map { _ in
+                let place = Border()
+                SidebarStyle.least(ComposerPickerParts.rowHeight, of: place)
+                modelRows.children.append(place)
+                return place
+            }
         }
-        for (choice, row) in zip(choices, rows) {
-            let isSelected = choice.value == menu.model?.currentValue
-            row.show(isSelected: isSelected, isEnabled: menu.canChoose || isSelected)
+        growRows()
+        for index in rows.keys { showRow(index) }
+    }
+
+    private var chosenModel: Int? { drawnModels.firstIndex { $0.value == menu.model?.currentValue } }
+
+    private func growRows() {
+        growing?.cancel()
+        growing = nil
+        let wanted = ListRowSteps.nearest(to: chosenModel, of: drawnModels.count)
+        for index in ListRowSteps.pass(wanted, made: Set(rows.keys), atOnce: Self.rowsAtOnce) { makeRow(index) }
+        guard rows.count < drawnModels.count else { return }
+        growing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(8))
+            guard !Task.isCancelled, let self else { return }
+            self.growRows()
         }
+    }
+
+    private func makeRow(_ index: Int) {
+        guard drawnModels.indices.contains(index), rows[index] == nil else { return }
+        let choice = drawnModels[index]
+        let row = ComposerPickerRow(choice, number: index < NumberKeys.last ? index + 1 : nil) { [weak self] in
+            self?.pickModel(choice.value)
+        }
+        rows[index] = row
+        places[index].child = row.button
+        showRow(index)
+    }
+
+    private func showRow(_ index: Int) {
+        let isSelected = drawnModels[index].value == menu.model?.currentValue
+        rows[index]?.show(isSelected: isSelected, isEnabled: menu.canChoose || isSelected)
+    }
+
+    private func makeRowsBesideKeyboard() {
+        guard growing != nil, let held = rows.first(where: { ComposerPickerParts.hasFocus($0.value.button) })?.key else { return }
+        makeRow(held - 1)
+        makeRow(held + 1)
+        try? content.updateLayout()
     }
 
     private var shownEffort: String { pending ?? menu.effort?.currentValue ?? "" }
@@ -296,8 +338,7 @@ final class ComposerModelPicker {
 
     private var firstPart: WinUI.Control? {
         if showsModels {
-            let chosen = drawnModels.firstIndex { $0.value == menu.model?.currentValue }
-            return chosen.map { rows[$0].button } ?? rows.first?.button ?? back
+            return (rows[chosenModel ?? 0] ?? rows[0])?.button ?? back
         }
         if menu.canChoose {
             if track.view.visibility == .visible { return track.slider }
@@ -317,6 +358,7 @@ final class ComposerModelPicker {
             let offset = args.key == .left ? -1 : 1
             if let next = ReasoningLevels(selector).value(steppingFrom: shownEffort, by: offset) { pickEffort(next) }
         case .up, .down:
+            makeRowsBesideKeyboard()
             guard ComposerPickerParts.hasFocus(track.slider) else { return }
             args.handled = true
             _ = try? (args.key == .up ? modelRow : speed.first)?.focus(.keyboard)
