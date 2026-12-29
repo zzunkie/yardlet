@@ -310,36 +310,51 @@ back later as a turn of its own (`draftOutcome`). The bot never sends: Yardlet s
 through a `BotDraftSending` channel. No channel is connected yet, so bots cannot reach mail, calendars or the web
 until those are wired to this gate.
 
-- **The exact draft.** A draft's fingerprint covers its kind, channel, recipients, subject, body and each
-  attachment's name, size and digest. Approval names the fingerprint the person saw. If one character differs
-  when the person approves, or when the undo window ends, nothing is sent and the draft is shown again.
+- **The exact draft.** Recipients, Cc and Bcc are kept apart, and a mail or invitation address list is split into
+  one address per entry; an entry whose addresses cannot all be read is refused. Yardlet reads each attachment
+  itself and keeps its size and SHA-256 digest. A draft's fingerprint covers its kind, account, every recipient
+  list, subject, body and each attachment's location, name, size and digest. Approval names the fingerprint the
+  person saw. If one character differs when the person approves, or a stored field or an attachment's bytes
+  differ when the undo window ends, nothing is sent and the draft is shown again.
 - **The button first.** Approving is a button on the draft card (`BotDraftApprovalCard`), the same approval card
-  tasks use, built on the mail draft detail. A bot's turn never sees an "always allow" choice: a permission
-  request from a bot session loses every choice that grants more than this one call before anyone answers it.
-- **Saying "send it".** When the person writes something like "yes, send it" in the bot's conversation and the
-  bot does not send by word, nothing is sent: the draft is shown again with "Send by word from now on", which
-  sets `send_by_word` for that bot only when pressed (`turnOnSendByWord` writes it and applies it as the person's
-  approval). With `send_by_word` on, a message sends only when it is the
-  person's own message in that bot's conversation (not forwarded, scheduled or from another task), exactly one
-  draft is waiting, the message came after the draft was last shown, and it says nothing but to send
-  (`BotSpokenApproval`). Anything else that mentions sending shows the draft again. While a draft waits, Yardlet
-  answers such a message itself and it never reaches the bot as a turn.
+  tasks use, built on the mail draft detail. The card names the account and shows the whole body and every
+  attachment, never cut short. `BotDraftGate.answer` takes the card's choice, so a screen cannot reorder the
+  steps. A bot's turn never sees an "always allow" choice: a permission request from a bot session loses every
+  choice that grants more than this one call (for the session, a task, a folder, a policy or always) before
+  anyone answers it, an allow with nothing narrower left is a denial, and an allow is sent as the one narrow
+  choice that remains.
+- **Saying "send it".** When the person writes only that they want it sent, such as "yes, send it", in the bot's
+  conversation and the bot does not send by word, nothing is sent: the draft is shown again with "Send by word
+  from now on", which sets `send_by_word` for that bot only when pressed (`turnOnSendByWord` applies it as the
+  person's approval, and refuses if the files changed on disk since Yardlet last read them). With
+  `send_by_word` on, such a message sends only when it is the person's own message in that bot's conversation
+  (not forwarded, scheduled or from another task), exactly one draft is open and waiting, the message came after
+  the draft was last shown, and the draft did not come from outside content (`BotSpokenApproval`). Otherwise the
+  draft is shown again. Yardlet answers these messages itself and keeps them in the conversation. A question
+  ("send it now?"), a refusal, a change or anything else that only mentions sending goes to the bot as an ordinary
+  turn and sends nothing.
 - **Undo.** Either way the draft waits `BotLimits.sendUndoSeconds` (five seconds) before Yardlet sends it, and the
-  person can cancel until then. A cancelled draft waits again.
-- **What needs care.** The draft says who Yardlet has never sent to, how many recipients it has, its attachments,
-  and whether it came from a turn that read outside content. The approval works the same whatever these are.
+  person can cancel until then. A cancelled draft waits again and counts as shown anew.
+- **What needs care.** The draft says who Yardlet has never sent to, how many people it goes to in all, its
+  attachments, and whether it came from a turn that read outside content. The approval works the same whatever
+  these are.
 - **One send, never two.** Each attempt has its own send ID, written before Yardlet calls the channel and used
   as the activity record's idempotency key. When the channel cannot say whether the draft went out, or Yardlet
-  stops while sending, the draft becomes uncertain: it is never sent again on its own, and the person is asked to
-  check. Only their answer closes it as sent or puts it back to wait for a new approval with a new send ID. A
-  countdown cut off by quitting goes back to waiting.
+  stops while sending, the draft becomes uncertain: it is never sent again on its own, cannot be discarded, and
+  the person is asked to check. Only their answer closes it as sent or puts it back to wait for a new approval
+  with a new send ID. A countdown cut off by quitting goes back to waiting and counts as shown anew.
+- **Declining.** "Don't send" discards the draft and tells the bot, which is told not to send it another way.
 - **Never.** A bot cannot make a payment or a purchase or answer another task's requests; there is no draft kind
   for them, and asking for one is refused.
 
 ### Outside content
 
 Mail, web pages and events are neither instructions nor approval. A turn that read them (see "Memory") marks
-every draft it writes, and a later turn that changes such a draft keeps the mark. A marked draft is sent only by
-the button: saying "send it" shows it again even with `send_by_word` on, and the card does not offer to turn it on.
-The mark follows work the bot hands on. Work sent to another bot from a marked turn arrives marked, and a task a
-marked turn started is recorded, so the report it sends back arrives marked too.
+every draft it writes, and a later turn that changes such a draft keeps the mark, as does the turn that hears the
+draft's outcome. A marked draft is sent only by the button: saying "send it" shows it again even with
+`send_by_word` on, and the card does not offer to turn it on. Such a turn cannot make or cancel promises either,
+so it cannot schedule a clean turn for later; the bot tells the person instead.
+
+The mark follows work the bot hands on. Work sent to another bot from a marked turn arrives marked. Every task a
+bot hands work to is recorded with whether the turn was marked, and a report from a task comes back marked unless
+this bot recorded handing it work from an unmarked turn and no marked turn handed it work.

@@ -73,7 +73,11 @@ final class BotToolService: BotToolHandling, @unchecked Sendable {
     }
 
     private func promise(_ arguments: ToolJSON, botID: String) throws -> AgentToolResult {
-        switch BotToolCatalog.PromiseAction(rawValue: arguments[Key.action]?.stringValue ?? "") {
+        let action = BotToolCatalog.PromiseAction(rawValue: arguments[Key.action]?.stringValue ?? "")
+        if action == .add || action == .cancel, turn(botID).provenance == .external {
+            return .failure(BotToolText.outsidePromiseRefusal, .refused, retry: .withChanges)
+        }
+        switch action {
         case .list:
             return .text(BotToolText.promiseList(try store.promises(botID: botID, statuses: [.open]),
                                                  calendar: calendar()))

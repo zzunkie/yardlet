@@ -42,10 +42,12 @@ final class BotPromiseTests: XCTestCase {
     func testAPromiseComesOnceAtItsTimeThroughRestartsAndASessionSwap() async throws {
         var app = try launch(registering: true)
         let dentist = "Remind the person to call the dentist"
-        let added = await app.service.callBotTool(named: BotToolCatalog.promise, arguments: .object([
-            "action": .string("add"), "what": .string(dentist),
-            "at": .string(ScheduleToolText.iso(clock.now.addingTimeInterval(3_600), calendar: .current))
-        ]), botID: "bot")
+        let added = await personTurn(app) {
+            await app.service.callBotTool(named: BotToolCatalog.promise, arguments: .object([
+                "action": .string("add"), "what": .string(dentist),
+                "at": .string(ScheduleToolText.iso(clock.now.addingTimeInterval(3_600), calendar: .current))
+            ]), botID: "bot")
+        }
         XCTAssertFalse(added.isError, added.text)
         await say("hello", to: app)
         await app.center.checkDue()
@@ -152,9 +154,11 @@ final class BotPromiseTests: XCTestCase {
         await app.center.checkDue()
         let queued = handed.works.filter { $0.message.contains("Pay the rent") }
         XCTAssertEqual(queued.count, 1)
-        let cancel = await app.service.callBotTool(named: BotToolCatalog.promise, arguments: .object([
-            "action": .string("cancel"), "id": .string(cancelled.id)
-        ]), botID: "bot")
+        let cancel = await personTurn(app) {
+            await app.service.callBotTool(named: BotToolCatalog.promise, arguments: .object([
+                "action": .string("cancel"), "id": .string(cancelled.id)
+            ]), botID: "bot")
+        }
         XCTAssertFalse(cancel.isError, cancel.text)
         try app.store.updatePromise(paused.id) { $0.status = .paused }
         XCTAssertEqual(try app.store.unsettledPromiseFirings(), [])
@@ -228,6 +232,12 @@ final class BotPromiseTests: XCTestCase {
         let second = Task { await center.checkDue() }
         await first.value
         await second.value
+    }
+
+    private func personTurn(_ app: App, _ call: () async -> AgentToolResult) async -> AgentToolResult {
+        app.service.turns.begin(.person("Please"), botID: "bot", source: nil)
+        defer { _ = app.service.turns.end(botID: "bot") }
+        return await call()
     }
 
     private func say(_ text: String, to app: App) async {

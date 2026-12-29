@@ -86,4 +86,7 @@ enum BotToolText {
     private static func oneLine(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
     }
+
+    static let outsidePromiseRefusal = "This turn read mail, the web or an event, so it cannot make or cancel promises. "
+        + "Tell the person what you would schedule; they can ask you for it in their own message."
 }

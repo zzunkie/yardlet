@@ -7,15 +7,20 @@ final class BotDraftGateTests: XCTestCase {
     private let sender = FakeDraftSender()
     private let notices = DraftNotices()
     private let turns = BotTurnContexts()
+    private let files = FakeDraftFiles()
 
     func testOneChangedCharacterAfterApprovalIsNeverSentAndTheDraftIsShownAgain() async throws {
         let tampers: [(String, (inout BotDraftContent) -> Void)] = [
             ("recipient", { $0.recipients[0] = "amy@example.con" }),
+            ("cc", { $0.cc = ["cy@example.com"] }),
+            ("bcc", { $0.bcc = ["dee@example.com"] }),
             ("subject", { $0.subject += "!" }),
             ("body", { $0.body = $0.body.replacingOccurrences(of: "3", with: "4") }),
-            ("attachment", { $0.attachments[0].digest = "abd" })
+            ("attachment record", { $0.attachments[0].digest = "abd" }),
+            ("attachment file", { _ in self.files.put("/files/map.pdf", size: 1_024, digest: "abd") })
         ]
         for (field, tamper) in tampers {
+            files.put("/files/map.pdf", size: 1_024, digest: "abc")
             let (store, gate) = try makeGate()
             let draft = try await gate.propose(Self.mail)
             let shown = draft.content.fingerprint
@@ -28,7 +33,9 @@ final class BotDraftGateTests: XCTestCase {
             XCTAssertEqual(try store.draft(draft.id)?.status, .waiting, field)
             XCTAssertTrue(notices.all.contains { if case .changedSinceShown = $0 { true } else { false } }, field)
 
-            let revised = try await gate.revise(draft.id, to: try XCTUnwrap(try store.draft(draft.id)).content)
+            var changed = try XCTUnwrap(try store.draft(draft.id)).content
+            changed.subject += "?"
+            let revised = try await gate.revise(draft.id, to: changed)
             let stale = try await gate.approve(draft.id, shownFingerprint: shown)
             XCTAssertEqual(stale, .changedSinceShown(try XCTUnwrap(try store.draft(draft.id))), field)
             XCTAssertNotEqual(revised.content.fingerprint, shown, field)
@@ -42,6 +49,8 @@ final class BotDraftGateTests: XCTestCase {
         XCTAssertEqual(draft.firstTimeRecipients, ["Amy <amy@example.com>", "bo@example.com"])
         XCTAssertEqual(draft.risk, BotDraftRisk(recipientCount: 2, firstTimeRecipients: draft.firstTimeRecipients,
                                                 attachmentCount: 1, fromOutsideContent: false))
+        XCTAssertEqual(draft.content.attachments, [BotDraftAttachment(location: "/files/map.pdf", name: "map.pdf",
+                                                                      size: 1_024, digest: "abc")])
 
         _ = try await gate.approve(draft.id, shownFingerprint: draft.content.fingerprint)
         clock.advance(BotLimits.sendUndoSeconds - 0.1)
@@ -59,7 +68,7 @@ final class BotDraftGateTests: XCTestCase {
         await gate.dispatchDue()
         await gate.dispatchDue()
         let sent = try XCTUnwrap(try store.draft(draft.id))
-        XCTAssertEqual(sender.sent, [FakeDraftSender.Call(content: Self.mail, sendID: sent.sendID)])
+        XCTAssertEqual(sender.sent, [FakeDraftSender.Call(content: draft.content, sendID: sent.sendID)])
         XCTAssertEqual(sent.status, .sent)
         let activity = try store.activity(botID: "bot")
         XCTAssertEqual(activity.map(\.idempotencyKey), [sent.sendID])
@@ -67,9 +76,28 @@ final class BotDraftGateTests: XCTestCase {
         let cancelledAfterSending = try await gate.cancel(draft.id)
         XCTAssertFalse(cancelledAfterSending)
         let next = try await gate.propose(BotDraftContent(kind: .mail, channel: "Personal",
-                                                          recipients: ["AMY@example.com", "cy@example.com"],
-                                                          subject: "Again", body: "Hi"))
-        XCTAssertEqual(next.firstTimeRecipients, ["cy@example.com"])
+                                                          recipients: ["AMY@example.com, Cy <cy@example.com>"],
+                                                          bcc: ["dee@example.com"], subject: "Again", body: "Hi"))
+        XCTAssertEqual(next.content.recipients, ["AMY@example.com", "Cy <cy@example.com>"])
+        XCTAssertEqual(next.firstTimeRecipients, ["Cy <cy@example.com>", "dee@example.com"])
+        XCTAssertEqual(next.risk.recipientCount, 3)
+        for bad in ["attacker@evil.com Amy <amy@example.com>", "nobody", "\"a@b\" <c@d.com>"] {
+            do {
+                _ = try await gate.propose(BotDraftContent(kind: .mail, channel: "Personal", recipients: [bad],
+                                                           subject: "x", body: "x"))
+                XCTFail("Accepted \(bad)")
+            } catch {
+                XCTAssertEqual(error as? BotDraftRefusal, .badAddress(bad))
+            }
+        }
+        do {
+            _ = try await gate.propose(BotDraftContent(kind: .mail, channel: "Personal", recipients: ["a@example.com"],
+                                                       subject: "x", body: "x",
+                                                       attachments: [BotDraftAttachment(location: "/files/missing.pdf")]))
+            XCTFail("Accepted an attachment Yardlet cannot read")
+        } catch {
+            XCTAssertEqual(error as? BotDraftRefusal, .attachmentUnreadable("/files/missing.pdf"))
+        }
     }
 
     func testAnUnknownOutcomeIsNeverSentAgainUntilThePersonChecks() async throws {
@@ -92,6 +120,12 @@ final class BotDraftGateTests: XCTestCase {
             XCTAssertEqual(error as? BotDraftRefusal, .needsCheck)
         }
         XCTAssertEqual(outcomes.all.map(\.kind), [.draftOutcome])
+        do {
+            try await gate.discard(draft.id)
+            XCTFail("An uncertain send was discarded")
+        } catch {
+            XCTAssertEqual(error as? BotDraftRefusal, .needsCheck)
+        }
         XCTAssertTrue(outcomes.all[0].text.contains("Do not send it again"))
         XCTAssertTrue(try store.activity(botID: "bot").isEmpty)
 
@@ -111,7 +145,8 @@ final class BotDraftGateTests: XCTestCase {
         try store.changeDraft(sending.id) { $0.status = .sending }
         _ = try await gate.approve(counting.id, shownFingerprint: counting.content.fingerprint)
 
-        let relaunched = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, now: { [clock] in clock.now },
+        let relaunched = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
+                                      now: { [clock] in clock.now },
                                       sleep: { _ in }, notify: { [notices] in notices.add($0) })
         try await relaunched.recoverAfterLaunch()
         clock.advance(60)
@@ -120,6 +155,30 @@ final class BotDraftGateTests: XCTestCase {
         XCTAssertEqual(try store.draft(sending.id)?.status, .uncertain)
         XCTAssertEqual(try store.draft(counting.id)?.status, .waiting)
         XCTAssertNil(try store.draft(counting.id)?.approvedFingerprint)
+    }
+
+    func testDiscardingTellsTheBotAndCannotReachAnotherBotsDraft() async throws {
+        let (store, gate) = try makeGate()
+        try store.registerBot("other", workspaceID: "home")
+        let outcomes = OutcomeBox()
+        await gate.deliverOutcomes { outcomes.add($0) }
+        let draft = try await gate.propose(Self.mail)
+        let foreign = BotDraftGate(botID: "other", store: store, sender: sender, turns: turns, files: files,
+                                   now: { [clock] in clock.now })
+        do {
+            try await foreign.discard(draft.id)
+            XCTFail("Another bot discarded this draft")
+        } catch {
+            XCTAssertEqual(error as? BotDraftRefusal, .notFound(draft.id))
+        }
+        let answer = try await gate.answer(.dontSend, draftID: draft.id, shownFingerprint: draft.content.fingerprint,
+                                           definitions: nil)
+        XCTAssertEqual(answer, .discarded)
+        XCTAssertEqual(try store.draft(draft.id)?.status, .discarded)
+        XCTAssertEqual(outcomes.all.map(\.text), [BotDraftOutcomeText.text(try XCTUnwrap(try store.draft(draft.id)))])
+        XCTAssertTrue(outcomes.all[0].text.contains("declined"))
+        XCTAssertTrue(notices.all.contains { if case .outcome = $0 { true } else { false } })
+        XCTAssertTrue(BotDraftOutcomeText.proposed(draft).contains("Nothing was sent"))
     }
 
     func testBotsCanNeverPayOrAnswerAnotherTasksRequestAndNeverSeeAlwaysAllow() {
@@ -134,41 +193,55 @@ final class BotDraftGateTests: XCTestCase {
             PermissionRequestAction(id: "allow_session", label: "For session", decision: .allow, kind: "allow_session"),
             PermissionRequestAction(id: "allow_always", label: "Always", decision: .allow, kind: "allow_always"),
             PermissionRequestAction(id: "acceptForSession", label: "Accept", decision: .allow, kind: nil),
+            PermissionRequestAction(id: "approvedPolicyAmendment", label: "Policy", decision: .allow, kind: nil),
+            PermissionRequestAction(id: "trust_workspace", label: "Trust", decision: .allow, kind: nil),
             PermissionRequestAction(id: "deny", label: "Deny", decision: .deny, kind: "deny")
         ])
         XCTAssertEqual(BotOutgoingRules.forBotSession(request).actions.map(\.id), ["allow", "deny"])
+        XCTAssertEqual(BotOutgoingRules.choice(for: request, decision: .allow), .allowOnly("allow"))
+        XCTAssertEqual(BotOutgoingRules.choice(for: request, decision: .deny), .deny)
+        let onlyStanding = PermissionRequest(id: "2", title: "Run?", detail: nil, command: nil, actions: [
+            PermissionRequestAction(id: "allow_always", label: "Always", decision: .allow, kind: "allow_always"),
+            PermissionRequestAction(id: "deny", label: "Deny", decision: .deny, kind: "deny")
+        ])
+        XCTAssertEqual(BotOutgoingRules.choice(for: onlyStanding, decision: .allow), .deny)
+        XCTAssertEqual(BotOutgoingRules.choice(for: PermissionRequest(id: "3", title: "Run?", detail: nil, command: nil),
+                                               decision: .allow), .allow)
     }
 
     func testTheDraftCardReusesTheMailDetailAndNamesWhatNeedsCare() async throws {
         let (_, gate) = try makeGate()
-        let draft = try await gate.propose(Self.mail)
+        var long = Self.mail
+        long.body = "Meet at 3\n" + String(repeating: "long ", count: 400) + "end"
+        let draft = try await gate.propose(long)
         let card = BotDraftApprovalCard.request(draft, offerSendByWord: true)
-        XCTAssertEqual(card.actions.map(\.id), [BotDraftApprovalCard.ActionID.send, BotDraftApprovalCard.ActionID.dontSend,
-                                               BotDraftApprovalCard.ActionID.sendByWord])
+        XCTAssertEqual(card.actions.map(\.id), [BotDraftCardAction.send, .dontSend, .sendByWord].map(\.rawValue))
         XCTAssertTrue(card.requiresInAppAnswer)
         let detail = try XCTUnwrap(card.detail)
         for line in [L10n.format("First time sending to: %@", "Amy <amy@example.com>, bo@example.com"),
                      L10n.format("Recipients: %lld", Int64(2)), L10n.format("Attachments to send: %lld", Int64(1)),
-                     L10n.format("Subject: %@", "Plans"), "map.pdf", "Meet at 3"] {
+                     L10n.format("Subject: %@", "Plans"), L10n.format("Account: %@", "Personal"), "map.pdf",
+                     String(repeating: "long ", count: 400) + "end"] {
             XCTAssertTrue(detail.contains(line), line)
         }
+        XCTAssertFalse(detail.contains("…"))
         var tainted = draft
         tainted.tainted = true
         let taintedCard = BotDraftApprovalCard.request(tainted, offerSendByWord: true)
-        XCTAssertFalse(taintedCard.actions.contains { $0.id == BotDraftApprovalCard.ActionID.sendByWord })
+        XCTAssertFalse(taintedCard.actions.contains { $0.id == BotDraftCardAction.sendByWord.rawValue })
         XCTAssertTrue(taintedCard.detail?.hasPrefix(L10n.string("Written after reading mail, the web or an event")) == true)
     }
 
     static let mail = BotDraftContent(kind: .mail, channel: "Personal", recipients: ["Amy <amy@example.com>", "bo@example.com"],
                                       subject: "Plans", body: "Meet at 3",
-                                      attachments: [BotDraftAttachment(name: "map.pdf", size: 1_024, digest: "abc")])
+                                      attachments: [BotDraftAttachment(location: "/files/map.pdf")])
 
     private func makeGate() throws -> (BotStateStore, BotDraftGate) {
         let store = try BotStateStore(url: nil, now: { [clock] in clock.now })
         try store.registerBot("bot", workspaceID: "home")
         turns.begin(.person("draft it"), botID: "bot", source: nil)
-        let gate = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, now: { [clock] in clock.now },
-                                sleep: { _ in }, notify: { [notices] in notices.add($0) })
+        let gate = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
+                                now: { [clock] in clock.now }, sleep: { _ in }, notify: { [notices] in notices.add($0) })
         return (store, gate)
     }
 }

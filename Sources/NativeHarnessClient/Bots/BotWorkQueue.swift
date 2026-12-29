@@ -37,7 +37,8 @@ struct BotWork: Equatable, Sendable, Identifiable {
 
     static func draftOutcome(_ draft: BotDraft) -> BotWork {
         BotWork(id: "draft-outcome-\(draft.id)-\(draft.status.rawValue)-\(draft.sendID)", kind: .draftOutcome,
-                text: BotDraftOutcomeText.text(draft), senderID: draft.botID, senderName: "Yardlet")
+                text: BotDraftOutcomeText.text(draft), senderID: draft.botID, senderName: "Yardlet",
+                readsExternalContent: draft.tainted)
     }
 
     func handedOn(from context: BotTurnContext?) -> BotWork {

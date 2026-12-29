@@ -10,6 +10,7 @@ enum BotDraftNotice: Equatable, Sendable {
 enum BotDraftApproval: Equatable, Sendable {
     case countingDown(until: Date)
     case changedSinceShown(BotDraft)
+    case discarded
 }
 
 actor BotDraftGate {
@@ -20,19 +21,21 @@ actor BotDraftGate {
     let turns: BotTurnContexts
     let sender: (any BotDraftSending)?
     let now: @Sendable () -> Date
+    private let preparation: BotDraftPreparation
     private let sleep: Sleep
     private let notify: @Sendable (BotDraftNotice) -> Void
     private var deliver: (@Sendable (BotWork) async -> Void)?
     private var timers: [String: Task<Void, Never>] = [:]
 
     init(botID: String, store: BotStateStore, sender: (any BotDraftSending)?, turns: BotTurnContexts = .shared,
-         now: @escaping @Sendable () -> Date = Date.init,
+         files: any BotDraftFileReading = BotDraftLocalFiles(), now: @escaping @Sendable () -> Date = Date.init,
          sleep: @escaping Sleep = { try? await Task.sleep(for: .seconds($0)) },
          notify: @escaping @Sendable (BotDraftNotice) -> Void = { _ in }) {
         self.botID = botID
         self.store = store
         self.sender = sender
         self.turns = turns
+        self.preparation = BotDraftPreparation(files: files)
         self.now = now
         self.sleep = sleep
         self.notify = notify
@@ -42,23 +45,23 @@ actor BotDraftGate {
         self.deliver = deliver
     }
 
-    func propose(_ content: BotDraftContent) throws -> BotDraft {
-        let content = try Self.checked(content)
-        let context = turns.current(botID: botID)
+    func propose(_ content: BotDraftContent) async throws -> BotDraft {
+        let tainted = turns.current(botID: botID)?.readExternalContent ?? true
+        let source = turns.current(botID: botID)?.source
+        let content = try await preparation.prepared(content)
         let shown = now()
         let draft = BotDraft(id: UUID().uuidString, botID: botID, content: content, createdAt: shown, updatedAt: shown,
-                             shownAt: shown, sendID: UUID().uuidString, tainted: context?.readExternalContent ?? true,
-                             source: context?.source,
-                             firstTimeRecipients: try store.firstTimeRecipients(botID: botID, among: content.recipients))
+                             shownAt: shown, sendID: UUID().uuidString, tainted: tainted, source: source,
+                             firstTimeRecipients: try store.firstTimeRecipients(botID: botID, among: content.everyone))
         try store.insertDraft(draft)
         notify(.shown(draft, offerSendByWord: false))
         return draft
     }
 
-    func revise(_ id: String, to content: BotDraftContent) throws -> BotDraft {
-        let content = try Self.checked(content)
+    func revise(_ id: String, to content: BotDraftContent) async throws -> BotDraft {
         let tainted = turns.current(botID: botID)?.readExternalContent ?? true
-        let firstTime = try store.firstTimeRecipients(botID: botID, among: content.recipients)
+        let content = try await preparation.prepared(content)
+        let firstTime = try store.firstTimeRecipients(botID: botID, among: content.everyone)
         let shown = now()
         let draft = try store.changeDraft(id) { draft in
             guard draft.botID == botID else { throw BotDraftRefusal.notFound(id) }
@@ -68,17 +71,15 @@ actor BotDraftGate {
             draft.content = content
             draft.tainted = draft.tainted || tainted
             draft.firstTimeRecipients = firstTime
-            draft.status = .waiting
-            draft.shownAt = shown
-            Self.clearApproval(&draft)
+            Self.showAgain(&draft, at: shown)
         }
         stopTimer(id)
         notify(.shown(draft, offerSendByWord: false))
         return draft
     }
 
-    func waiting() throws -> [BotDraft] {
-        try store.drafts(botID: botID, statuses: [.waiting])
+    func open() throws -> [BotDraft] {
+        try store.drafts(botID: botID).filter(\.status.isOpen)
     }
 
     func approve(_ id: String, shownFingerprint: String, by approver: BotDraftApprover = .button) throws -> BotDraftApproval {
@@ -110,6 +111,21 @@ actor BotDraftGate {
         return .countingDown(until: until)
     }
 
+    func answer(_ action: BotDraftCardAction, draftID: String, shownFingerprint: String,
+                definitions: BotDefinitionStore?) async throws -> BotDraftApproval {
+        switch action {
+        case .dontSend:
+            try await discard(draftID)
+            return .discarded
+        case .sendByWord:
+            guard let definitions else { throw BotDefinitionStoreError.noPendingChange }
+            try definitions.turnOnSendByWord(botID: botID)
+            return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+        case .send:
+            return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+        }
+    }
+
     func showAgain(_ drafts: [BotDraft], offerSendByWord: Bool) throws {
         for draft in drafts where draft.botID == botID && draft.status == .waiting {
             notify(.shown(try reshow(draft.id), offerSendByWord: offerSendByWord))
@@ -120,29 +136,35 @@ actor BotDraftGate {
     func cancel(_ id: String) throws -> Bool {
         guard try owned(id).status == .counting else { return false }
         stopTimer(id)
+        let shown = now()
         let draft = try store.changeDraft(id) {
             guard $0.status == .counting else { return }
-            $0.status = .waiting
-            Self.clearApproval(&$0)
+            Self.showAgain(&$0, at: shown)
         }
         guard draft.status == .waiting else { return false }
         notify(.shown(draft, offerSendByWord: false))
         return true
     }
 
-    func discard(_ id: String) throws {
+    func discard(_ id: String) async throws {
+        let current = try owned(id)
+        guard current.status != .uncertain else { throw BotDraftRefusal.needsCheck }
         stopTimer(id)
-        _ = try store.changeDraft(id) { draft in
-            guard draft.status != .sending, draft.status != .sent else { throw BotDraftRefusal.notOpen(draft.status) }
+        let draft = try store.changeDraft(id) { draft in
+            guard draft.status != .sending, draft.status != .sent, draft.status != .uncertain else {
+                throw BotDraftRefusal.notOpen(draft.status)
+            }
             draft.status = .discarded
             Self.clearApproval(&draft)
         }
+        notify(.outcome(draft))
+        await report(draft)
     }
 
     func dispatchDue() async {
         let due = (try? store.drafts(botID: botID, statuses: [.counting]))?
             .filter { Self.isDue($0, at: now()) } ?? []
-        for draft in due { await dispatch(draft.id) }
+        for draft in due { await dispatch(draft) }
     }
 
     func resolveUncertain(_ id: String, wentOut: Bool) async throws {
@@ -150,15 +172,15 @@ actor BotDraftGate {
         guard draft.status == .uncertain else { throw BotDraftRefusal.notOpen(draft.status) }
         if wentOut {
             let sent = try store.recordSent(id, reference: draft.sentReference, summary: Self.summary(draft.content))
+            notify(.outcome(sent))
             await report(sent)
         } else {
-            let shown = try store.changeDraft(id) {
-                $0.status = .waiting
-                $0.shownAt = now()
+            let shown = now()
+            let waiting = try store.changeDraft(id) {
+                Self.showAgain(&$0, at: shown)
                 $0.outcome = nil
-                Self.clearApproval(&$0)
             }
-            notify(.shown(shown, offerSendByWord: false))
+            notify(.shown(waiting, offerSendByWord: false))
         }
     }
 
@@ -173,18 +195,19 @@ actor BotDraftGate {
         }
     }
 
-    private func dispatch(_ id: String) async {
+    private func dispatch(_ due: BotDraft) async {
+        let id = due.id
         timers[id] = nil
+        let filesUnchanged = await preparation.attachmentsUnchanged(due.content)
         let claimed: BotDraft
         do {
             claimed = try store.changeDraft(id) { draft in
                 guard draft.status == .counting, Self.isDue(draft, at: now()) else {
                     throw BotDraftRefusal.notOpen(draft.status)
                 }
-                guard draft.approvedFingerprint == draft.content.fingerprint else {
-                    draft.status = .waiting
-                    draft.shownAt = now()
-                    Self.clearApproval(&draft)
+                guard filesUnchanged, draft.content == due.content,
+                      draft.approvedFingerprint == draft.content.fingerprint else {
+                    Self.showAgain(&draft, at: now())
                     return
                 }
                 draft.status = .sending
@@ -196,26 +219,27 @@ actor BotDraftGate {
             notify(.changedSinceShown(claimed))
             return
         }
-        let result: BotDraftSendResult
-        if let sender {
-            do { result = try await sender.send(claimed.content, sendID: claimed.sendID) } catch {
-                result = .unknown("\(error)")
-            }
-        } else {
-            result = .notSent("Yardlet has no way to send this yet")
-        }
+        await settle(claimed, await send(claimed))
+    }
+
+    private func send(_ draft: BotDraft) async -> BotDraftSendResult {
+        guard let sender else { return .notSent("Yardlet has no way to send this yet") }
+        do { return try await sender.send(draft.content, sendID: draft.sendID) } catch { return .unknown("\(error)") }
+    }
+
+    private func settle(_ draft: BotDraft, _ result: BotDraftSendResult) async {
         let settled: BotDraft?
         switch result {
         case let .sent(reference):
-            settled = try? store.recordSent(id, reference: reference, summary: Self.summary(claimed.content))
+            settled = try? store.recordSent(draft.id, reference: reference, summary: Self.summary(draft.content))
         case let .notSent(reason):
-            settled = try? store.changeDraft(id) {
+            settled = try? store.changeDraft(draft.id) {
                 $0.status = .failed
                 $0.outcome = reason
                 $0.dispatchAt = nil
             }
         case let .unknown(reason):
-            settled = try? store.changeDraft(id) {
+            settled = try? store.changeDraft(draft.id) {
                 $0.status = .uncertain
                 $0.outcome = reason
                 $0.dispatchAt = nil
@@ -236,11 +260,8 @@ actor BotDraftGate {
     }
 
     private func reshow(_ id: String) throws -> BotDraft {
-        try store.changeDraft(id) {
-            $0.status = .waiting
-            $0.shownAt = now()
-            Self.clearApproval(&$0)
-        }
+        let shown = now()
+        return try store.changeDraft(id) { Self.showAgain(&$0, at: shown) }
     }
 
     private func stopTimer(_ id: String) {
@@ -252,25 +273,20 @@ actor BotDraftGate {
         return dispatchAt.timeIntervalSince(time) < 0.001
     }
 
+    static func showAgain(_ draft: inout BotDraft, at time: Date) {
+        draft.status = .waiting
+        draft.shownAt = time
+        clearApproval(&draft)
+    }
+
     private static func clearApproval(_ draft: inout BotDraft) {
         draft.approvedFingerprint = nil
         draft.approvedBy = nil
         draft.dispatchAt = nil
     }
 
-    static func checked(_ content: BotDraftContent) throws -> BotDraftContent {
-        var content = content
-        content.recipients = content.recipients.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if content.kind.needsRecipients, content.recipients.isEmpty { throw BotDraftRefusal.noRecipients }
-        if content.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, content.attachments.isEmpty {
-            throw BotDraftRefusal.empty
-        }
-        return content
-    }
-
     static func summary(_ content: BotDraftContent) -> String {
-        let to = content.recipients.isEmpty ? content.channel : content.recipients.joined(separator: ", ")
+        let to = content.everyone.isEmpty ? content.channel : content.everyone.joined(separator: ", ")
         let what = content.subject.isEmpty ? String(content.body.prefix(80)) : content.subject
         return "Sent \(content.kind.rawValue) to \(to): \(what)"
     }

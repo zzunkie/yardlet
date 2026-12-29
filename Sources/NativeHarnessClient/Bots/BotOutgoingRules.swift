@@ -28,5 +28,22 @@ enum BotOutgoingRules {
         return standingWords.contains { words.contains($0) }
     }
 
-    private static let standingWords = ["always", "session", "persist", "remember", "forever", "rule", "project"]
+    static func choice(for request: PermissionRequest, decision: PermissionDecision) -> BotPermissionChoice {
+        guard decision == .allow else { return .deny }
+        guard !request.actions.isEmpty else { return .allow }
+        let kept = forBotSession(request).actions.filter { $0.decision == .allow }
+        guard let action = PermissionActionPreference.preferred(from: kept, decision: .allow) else { return .deny }
+        return .allowOnly(action.id)
+    }
+
+    private static let standingWords = [
+        "always", "session", "persist", "remember", "forever", "rule", "project", "policy", "amend", "task",
+        "conversation", "trust", "workspace", "folder"
+    ]
+}
+
+enum BotPermissionChoice: Equatable, Sendable {
+    case deny
+    case allow
+    case allowOnly(String)
 }

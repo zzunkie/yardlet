@@ -12,7 +12,9 @@ enum BotDraftOutcomeText {
         case .uncertain:
             return "Yardlet does not know whether the \(what) went out (send \(draft.sendID)). "
                 + "It asked the person to check. Do not send it again or draft it again until they answer."
-        case .waiting, .counting, .sending, .discarded:
+        case .discarded:
+            return "The person declined the \(what); Yardlet did not send it. Do not send it another way."
+        case .waiting, .counting, .sending:
             return "The \(what) is \(draft.status.rawValue)."
         }
     }

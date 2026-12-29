@@ -167,8 +167,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
                 while let event = await log.event(at: index) {
                     index += 1
                     if case let .permissionRequested(request) = event.payload {
-                        try? await adapter.respond(to: request.id, decision: await answer(BotOutgoingRules.forBotSession(request)),
-                                                  in: handle)
+                        await Self.respond(to: request, answer: answer, adapter: adapter, handle: handle)
                     }
                     if let result = turn.read(event) { return (result, index) }
                 }
@@ -188,4 +187,23 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     }
 
     static let timedOut = "the turn timed out"
+
+    static func respond(to request: PermissionRequest, answer: PermissionAnswer, adapter: any HarnessAdapter,
+                        handle: HarnessSessionHandle) async {
+        let offered = BotOutgoingRules.forBotSession(request)
+        let decision = request.actions.isEmpty || offered.actions.contains { $0.decision == .allow }
+            ? await answer(offered) : .deny
+        switch BotOutgoingRules.choice(for: request, decision: decision) {
+        case .deny:
+            try? await adapter.respond(to: request.id, decision: .deny, in: handle)
+        case .allow:
+            try? await adapter.respond(to: request.id, decision: .allow, in: handle)
+        case let .allowOnly(actionID):
+            if let picking = adapter as? any HarnessPermissionActionResponding {
+                try? await picking.respond(to: request.id, selectedActionID: actionID, in: handle)
+            } else {
+                try? await adapter.respond(to: request.id, decision: .deny, in: handle)
+            }
+        }
+    }
 }

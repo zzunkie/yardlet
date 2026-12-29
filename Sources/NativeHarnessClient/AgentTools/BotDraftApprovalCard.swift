@@ -1,21 +1,17 @@
 import Foundation
 
 enum BotDraftApprovalCard {
-    enum ActionID {
-        static let send = "bot_draft_send"
-        static let dontSend = "bot_draft_dont_send"
-        static let sendByWord = "bot_draft_send_by_word"
-    }
-
     static func request(_ draft: BotDraft, offerSendByWord: Bool) -> PermissionRequest {
         var actions = [
-            PermissionRequestAction(id: ActionID.send, text: LocalizedText("Send"), decision: .allow, kind: ActionID.send),
-            PermissionRequestAction(id: ActionID.dontSend, text: LocalizedText("Don't send"), decision: .deny,
-                                    kind: ActionID.dontSend)
+            PermissionRequestAction(id: BotDraftCardAction.send.rawValue, text: LocalizedText("Send"), decision: .allow,
+                                    kind: BotDraftCardAction.send.rawValue),
+            PermissionRequestAction(id: BotDraftCardAction.dontSend.rawValue, text: LocalizedText("Don't send"),
+                                    decision: .deny, kind: BotDraftCardAction.dontSend.rawValue)
         ]
         if offerSendByWord, !draft.tainted {
-            actions.append(PermissionRequestAction(id: ActionID.sendByWord, text: LocalizedText("Send by word from now on"),
-                                                   decision: .allow, kind: ActionID.sendByWord))
+            actions.append(PermissionRequestAction(id: BotDraftCardAction.sendByWord.rawValue,
+                                                   text: LocalizedText("Send by word from now on"), decision: .allow,
+                                                   kind: BotDraftCardAction.sendByWord.rawValue))
         }
         return PermissionRequest(id: "bot-draft-" + draft.id, title: title(draft.content.kind), detail: detail(draft),
                                  command: nil, actions: actions, requiresInAppAnswer: true)
@@ -23,13 +19,14 @@ enum BotDraftApprovalCard {
 
     static func detail(_ draft: BotDraft) -> String {
         let content = draft.content
+        func people(_ list: [String]) -> String? { list.isEmpty ? nil : list.joined(separator: ", ") }
         let preview = MailDraftPreview(
-            to: content.recipients.isEmpty ? nil : content.recipients.joined(separator: ", "),
+            to: people(content.recipients), cc: people(content.cc), bcc: people(content.bcc),
             subject: content.subject.isEmpty ? nil : content.subject, body: content.body,
             attachments: content.attachments.map { GmailAttachmentFiles.File(name: $0.name, size: $0.size) })
-        let lines = riskLines(draft.risk)
-        let body = MailDraftApproval.draftDetail(preview)
-        return lines.isEmpty ? body : lines.joined(separator: "\n") + "\n\n" + body
+        let lines = riskLines(draft.risk) + [L10n.format("Account: %@", content.channel)]
+        return lines.joined(separator: "\n") + "\n\n"
+            + MailDraftApproval.draftDetail(preview, bodyLimit: nil, listing: content.attachments.count)
     }
 
     static func riskLines(_ risk: BotDraftRisk) -> [String] {

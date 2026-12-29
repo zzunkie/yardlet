@@ -44,3 +44,17 @@ final class DraftNotices: @unchecked Sendable {
         all.compactMap { if case let .shown(_, offer) = $0 { offer } else { nil } }
     }
 }
+
+final class FakeDraftFiles: BotDraftFileReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var files: [String: (size: Int, digest: String)] = ["/files/map.pdf": (1_024, "abc")]
+
+    func put(_ location: String, size: Int, digest: String) { lock.withLock { files[location] = (size, digest) } }
+
+    func read(_ location: String) async throws -> (size: Int, digest: String) {
+        try lock.withLock {
+            guard let file = files[location] else { throw BotDraftRefusal.attachmentUnreadable(location) }
+            return file
+        }
+    }
+}

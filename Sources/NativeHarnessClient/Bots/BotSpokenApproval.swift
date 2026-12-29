@@ -21,22 +21,27 @@ enum BotSpokenApproval {
         }.map { String(String.UnicodeScalarView($0)) }
         let mentionsSending = words.contains { word in sendStems.contains { word.hasPrefix($0) } }
         guard mentionsSending else { return .unrelated }
-        let pure = words.allSatisfy { sendWords.contains($0) || agreeWords.contains($0) }
+        let asks = folded.contains("?") || folded.contains("？")
+            || words.contains { word in questionEndings.contains { word.hasSuffix($0) } }
+        let pure = !asks && words.allSatisfy { sendWords.contains($0) || agreeWords.contains($0) }
             && words.contains { sendWords.contains($0) }
         return pure ? .approval : .unclear
     }
 
-    static func decide(_ work: BotWork, receivedAt: Date, waiting: [BotDraft], sendByWord: Bool) -> Decision {
-        let reading = read(work.text)
-        guard reading != .unrelated, !waiting.isEmpty else { return .notApproval }
-        guard work.kind == .person, work.senderID == nil else { return .notApproval }
-        let offer = !sendByWord
-        guard sendByWord, reading == .approval, !work.readsExternalContent, waiting.count == 1,
-              let draft = waiting.first, draft.status == .waiting, !draft.tainted, receivedAt > draft.shownAt else {
+    static func decide(_ work: BotWork, receivedAt: Date, open: [BotDraft], sendByWord: Bool) -> Decision {
+        guard read(work.text) == .approval, !open.isEmpty, work.kind == .person, work.senderID == nil else {
+            return .notApproval
+        }
+        let waiting = open.filter { $0.status == .waiting }
+        guard sendByWord, !work.readsExternalContent, open.count == 1, let draft = waiting.first, !draft.tainted,
+              receivedAt > draft.shownAt else {
+            let offer = !sendByWord && open.count == 1 && waiting.count == 1 && waiting.allSatisfy { !$0.tainted }
             return .showAgain(waiting, offerSendByWord: offer)
         }
         return .send(draft)
     }
+
+    private static let questionEndings = ["까", "까요", "니", "나요", "냐"]
 
     private static let sendStems = ["보내", "전송", "발송", "send"]
 

@@ -24,6 +24,10 @@ enum MailDraftApproval {
     }
 
     static func draftDetail(_ draft: MailDraftPreview) -> String {
+        draftDetail(draft, bodyLimit: 1_200, listing: listedAttachments)
+    }
+
+    static func draftDetail(_ draft: MailDraftPreview, bodyLimit: Int?, listing: Int) -> String {
         var lines: [String] = []
         if let to = draft.to { lines.append(L10n.format("To: %@", to)) }
         if let cc = draft.cc { lines.append(L10n.format("Cc: %@", cc)) }
@@ -32,14 +36,14 @@ enum MailDraftApproval {
         if let saved = draft.saved {
             lines.append(L10n.format("Saved: %@", saved.formatted(date: .abbreviated, time: .shortened)))
         }
-        lines += attachmentLines(draft.attachments)
-        return detail(lines, draft.body)
+        lines += attachmentLines(draft.attachments, listing: listing)
+        return detail(lines, draft.body, limit: bodyLimit)
     }
 
-    private static func detail(_ lines: [String], _ body: String?) -> String {
+    private static func detail(_ lines: [String], _ body: String?, limit: Int?) -> String {
         var detail = lines.joined(separator: "\n")
         if let body = body?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
-            let preview = body.count > 1_200 ? String(body.prefix(1_200)) + "…" : body
+            let preview = limit.map { body.count > $0 ? String(body.prefix($0)) + "…" : body } ?? body
             detail += (detail.isEmpty ? "" : "\n\n") + preview
         }
         return detail

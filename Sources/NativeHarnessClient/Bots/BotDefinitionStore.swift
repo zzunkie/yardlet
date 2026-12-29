@@ -235,13 +235,20 @@ final class BotDefinitionStore: @unchecked Sendable {
 extension BotDefinitionStore {
     @discardableResult
     func turnOnSendByWord(botID: String) throws -> BotActiveDefinition {
-        guard let current = try active(botID: botID) else { throw BotDefinitionStoreError.noPendingChange }
-        guard try state.pending(botID: botID) == nil else { throw BotDefinitionStoreError.changedSinceShown }
-        guard !current.definition.sendByWord else { return current }
-        var document = current.document
-        document.update { $0.sendByWord = true }
-        let status = try save(document, instructions: current.instructions, botID: botID)
-        guard let pending = status.pending else { throw BotDefinitionStoreError.changedSinceShown }
-        return try approvePending(botID: botID, contentHash: pending.snapshot.contentHash)
+        try lock.withLock {
+            guard let revision = try state.activeRevision(botID: botID) else { throw BotDefinitionStoreError.noPendingChange }
+            let current = try active(from: revision)
+            guard try state.pending(botID: botID) == nil,
+                  try read(try folder(for: botID))?.contentHash == revision.snapshot.contentHash else {
+                throw BotDefinitionStoreError.changedSinceShown
+            }
+            guard !current.definition.sendByWord else { return current }
+            var document = current.document
+            document.update { $0.sendByWord = true }
+            let snapshot = BotDefinitionSnapshot(definitionText: document.text, instructions: current.instructions)
+            try write(snapshot, to: try folder(for: botID))
+            let change = try changeLocked(botID: botID, to: snapshot)
+            return try active(from: try state.applyRevision(snapshot, botID: botID, summary: change.summary + " (approved)"))
+        }
     }
 }
