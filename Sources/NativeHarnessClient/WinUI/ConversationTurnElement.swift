@@ -771,6 +771,8 @@ final class ConversationTurnElement {
                 otherAccount: canRetry ? context.notices?.paymentRecovery(for: error.message, harness: harness)?.name : nil,
                 switchError: canRetry && ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness)
                     ? context.notices?.switchError : nil,
+                movingAccount: isTurnOutcome && ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness)
+                    ? context.notices?.movingAccount : nil,
                 isArchived: isTurnOutcome && context.notices?.unarchive != nil && CodexThreadArchived.explains(error.message),
                 opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil)
             put(id, from: source) { errorCard(source, signIn: row) }
@@ -805,7 +807,7 @@ final class ConversationTurnElement {
                                               showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
                                               continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
                                               otherAccount: source.otherAccount,
-                                              switchError: source.switchError,
+                                              switchError: source.switchError, movingAccount: source.movingAccount,
                                               unarchive: source.isArchived ? unarchive : nil, links: context.links,
                                               surface: context.surface)
     }
@@ -900,6 +902,7 @@ final class ConversationTurnElement {
         let draft: CodexComposerDraft?
         let otherAccount: String?
         let switchError: String?
+        let movingAccount: String?
         let isArchived: Bool
         let opensSettings: Bool
         let asksToSignIn: Bool

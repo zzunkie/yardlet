@@ -114,7 +114,7 @@ final class AppModel {
     private(set) var sessionMutations = Set<UUID>()
     private var reviewedFileRewinds: [UUID: FileRewindPreview] = [:]
     var pendingCodexReview: CodexReviewRequest?
-    private(set) var switchingAccounts = Set<UUID>()
+    private(set) var switchingAccounts = AccountSwitchesUnderway()
     @ObservationIgnored var firstReadingWait: Duration = .seconds(3)
     @ObservationIgnored var accountMoveLook: (at: Date, task: Task<Void, Never>)?
     @ObservationIgnored var isLookingForAccountMoves = false
@@ -4116,7 +4116,7 @@ final class AppModel {
             guard let providerID = source.providerSessionID else { throw ClaudeSubagentTranscriptReader.noReply() }
             let reader = claudeSessionReader(for: source)
             let pending = source.inheritedContext?.nativeForkSource
-            let snapshot = try await Task.detached(priority: .utility) {
+            let snapshot = try await Task.detached(priority: .userInitiated) {
                 if let saved = try reader.readSession(sessionID: providerID) { return saved }
                 if let pending, let saved = try reader.readSession(sessionID: pending.providerSessionID,
                     throughMessageID: pending.throughMessageID) { return saved }
@@ -6211,7 +6211,7 @@ final class AppModel {
         var held = false
         defer { if held { endAccountSwitch(of: task.id) } }
         func hold() throws {
-            guard beginAccountSwitch(of: task.id) else { throw ProviderConnectionError.invalidBinding }
+            guard beginAccountSwitch(of: task.id, to: connection) else { throw ProviderConnectionError.invalidBinding }
             held = true
         }
         if task.harness == .codex {
@@ -6554,12 +6554,12 @@ final class AppModel {
         sendWhatAChangeHeld(in: id)
     }
 
-    func beginAccountSwitch(of id: UUID) -> Bool {
-        switchingAccounts.insert(id).inserted
+    func beginAccountSwitch(of id: UUID, to target: ProviderConnection? = nil) -> Bool {
+        switchingAccounts.begin(id, to: target)
     }
 
     func endAccountSwitch(of id: UUID) {
-        switchingAccounts.remove(id)
+        switchingAccounts.end(id)
         taskMayHaveSettled(id)
     }
 
@@ -8554,11 +8554,12 @@ extension AppModel {
               session.status != .running, session.status != .waitingForApproval,
               !isHeld(session, by: TaskBlocker.holdingOffConversationUse), let providerID = session.providerSessionID else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
-        guard draft.editState == nil else { return }
+        guard draft.editState == nil, draft.beginReadingEdit() else { return }
+        defer { draft.endReadingEdit() }
         let initial = draft.snapshot
         do {
             let reader = claudeSessionReader(for: session)
-            let points = try await Task.detached(priority: .utility) { try reader.conversationPoints(sessionID: providerID) }.value
+            let points = try await Task.detached(priority: .userInitiated) { try reader.conversationPoints(sessionID: providerID) }.value
             guard matchingSession(session) != nil, draft.snapshot == initial,
                   let point = points.last, let images = point.imageInputs,
                   point.text == text || (!point.text.isEmpty && text.hasPrefix(point.text + "\n")

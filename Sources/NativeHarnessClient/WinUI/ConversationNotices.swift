@@ -158,6 +158,8 @@ enum ConversationNotices {
                 words.foreground = ConversationStyle.orange.solid.brush
                 stack.children.append(words)
             }
+        } else if isLatest, let moving = notices?.movingAccount {
+            stack.children.append(actionWords(moving, wraps: true))
         }
         let frame = Border()
         frame.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)

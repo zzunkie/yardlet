@@ -8,6 +8,7 @@ final class AccountMoveLine {
     private let words = MiddleLabel(size: ConversationStyle.captionSize, weight: 400)
     private var cancel: Button?
     private var notice: TaskAccountMoveNotice?
+    private lazy var late = LateSign { [weak self] _ in self?.showView() }
 
     init(_ notice: TaskAccountMoveNotice? = nil) {
         view.columnSpacing = 8
@@ -28,14 +29,22 @@ final class AccountMoveLine {
         self.cancel = cancel
         view.sizeChanged.addHandler { [weak self] _, _ in
             guard let self, let cancel = self.cancel else { return }
-            self.words.view.maxWidth = max(60, self.view.actualWidth - cancel.actualWidth - 40)
+            let button = cancel.visibility == .visible ? cancel.actualWidth : 0
+            self.words.view.maxWidth = max(60, self.view.actualWidth - button - 40)
         }
         show(notice)
     }
 
+    private func showView() {
+        let isDue = notice.map { !$0.isUnderway || view.visibility == .visible || late.isShown } ?? false
+        view.visibility = isDue ? .visible : .collapsed
+    }
+
     func show(_ notice: TaskAccountMoveNotice?) {
         self.notice = notice
-        view.visibility = notice == nil ? .collapsed : .visible
         words.show(notice?.text ?? "")
+        cancel?.visibility = notice?.isUnderway == true ? .collapsed : .visible
+        late.show(notice?.isUnderway == true && view.visibility == .collapsed)
+        showView()
     }
 }

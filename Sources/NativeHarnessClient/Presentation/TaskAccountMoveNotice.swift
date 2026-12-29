@@ -3,12 +3,15 @@ import YardletRemote
 
 struct TaskAccountMoveNotice {
     let accountName: String
-    var waitsFor: AccountMoveBlocker = .turn
+    var waitsFor: AccountMoveBlocker? = .turn
     let cancel: @MainActor () -> Void
+
+    var isUnderway: Bool { waitsFor == nil }
 
     var text: String {
         let name = accountName
         return switch waitsFor {
+        case nil: L10n.format("Moving to %@…", name)
         case .turn: L10n.format("Moving to %@ after this turn", name)
         case .request: L10n.format("Moving to %@ once its request is answered", name)
         case .messages: L10n.format("Moving to %@ once the message on its way is delivered", name)
@@ -28,6 +31,20 @@ extension AppModel {
                 accountName: accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: connection)).title,
                 waitsFor: AppModel.isWorking(session) ? .turn : accountMoveHolds[session.id]?.waitsFor ?? .backgroundWork,
                 cancel: { [weak self] in self?.cancelAccountSwitchAfterTurn(for: session.id) })
+        }
+    }
+}
+
+extension AppModel {
+    func shownAccountMove(for session: SessionRecord) -> TaskAccountMoveNotice? {
+        accountMoveNotice(for: session) ?? accountMoveUnderway(for: session)
+    }
+
+    func accountMoveUnderway(for session: SessionRecord) -> TaskAccountMoveNotice? {
+        switchingAccounts.target(of: session.id).map { target in
+            TaskAccountMoveNotice(
+                accountName: accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: target)).title,
+                waitsFor: nil, cancel: {})
         }
     }
 }

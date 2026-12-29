@@ -234,7 +234,7 @@ enum ConversationMessages {
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
                           signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
-                          otherAccount: String? = nil, switchError: String? = nil,
+                          otherAccount: String? = nil, switchError: String? = nil, movingAccount: String? = nil,
                           unarchive: (@MainActor () async -> Void)? = nil,
                           links: ConversationLinks = ConversationLinks(),
                           surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
@@ -288,6 +288,9 @@ enum ConversationMessages {
         }
         try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
         buttons.append(report)
+        if let movingAccount {
+            card.children.append(ConversationStyle.prose(movingAccount, size: ConversationStyle.calloutSize))
+        }
         card.children.append(WrappingRow(spacing: 8, buttons).view)
         if let page = ProviderSignIn.billingPage(in: error.message, harness: harness) {
             card.children.append(links.text("claude.ai/settings/billing", to: page, size: ConversationStyle.calloutSize,

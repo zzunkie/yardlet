@@ -4001,6 +4001,7 @@
 "Undo send" = "取り消す";
 "Folders" = "フォルダ";
 "Mail handoff message %@ %@ %@" = "アカウント: %1$@ · メッセージ %2$@（%3$@ で読み取り）";
+"Moving to %@…" = "%@ に移動中…";
 "Moving to %@ after this turn" = "このターンが終わったら %@ に移動します";
 "Moving to %@ when its background work ends" = "バックグラウンド処理が終わったら %@ に移動します";
 "Moving to %@ once its request is answered" = "リクエストへの応答後に %@ に移動します";

@@ -4144,6 +4144,7 @@
 "Undo send" = "Undo";
 "Folders" = "Folders";
 "Mail handoff message %@ %@ %@" = "Account: %1$@ · message %2$@, read with %3$@";
+"Moving to %@…" = "Moving to %@…";
 "Moving to %@ after this turn" = "Moving to %@ after this turn";
 "Moving to %@ when its background work ends" = "Moving to %@ when its background work ends";
 "Moving to %@ once its request is answered" = "Moving to %@ once its request is answered";

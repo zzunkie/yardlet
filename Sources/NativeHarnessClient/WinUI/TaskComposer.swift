@@ -300,10 +300,12 @@ final class TaskComposer {
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, comments, reviewed, edit, limit, offersAccount) = withObservationTracking {
+        let (state, text, notice, carried, comments, reviewed, edit, limit, offersAccount, isReadingEdit) = withObservationTracking {
             let limit = draft.blockedAction.flatMap { action in session.flatMap { model.planLimit(for: $0, action: action) } }
+            _ = draft.isCheckingFiles
             return (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments,
-                    draft.editState, limit, limit != nil && session.flatMap { model.alternativeAccount(for: $0) } != nil)
+                    draft.editState, limit, limit != nil && session.flatMap { model.alternativeAccount(for: $0) } != nil,
+                    draft.isReadingEdit)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -330,7 +332,7 @@ final class TaskComposer {
             if let notice, !notice.isEmpty { log.write("notice: \(QAEventLog.masked(notice))") }
         }
         attachments.redraw(carried, comments: comments, reviewComments: reviewed)
-        showEdit(edit)
+        showEdit(edit, isReading: isReadingEdit)
         guard let state else { return }
         let previous = shown
         shown = state
@@ -393,7 +395,7 @@ final class TaskComposer {
                          MissingFolder(missing: $0, isRecreating: model.recoveringTaskFolders.contains(id),
                                        isWorking: AppModel.isWorking(session))
                      },
-                     accountMove: model.accountMoveNotice(for: session)?.text,
+                     accountMove: model.shownAccountMove(for: session)?.text,
                      codexCommands: options.commands?.selection != .runCodexCommand ? nil : CodexComposerCommandContext(
                          hasThread: session.providerSessionID != nil, isRunning: isRunning,
                          canOpenSideChat: onOpenSideChat != nil, workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
@@ -404,7 +406,7 @@ final class TaskComposer {
     private var followUpMode: FollowUpMode { shown?.accountMove == nil ? model.followUpMode : .queue }
 
     private func showAccountMove() {
-        accountMove.show(session.flatMap(model.accountMoveNotice))
+        accountMove.show(session.flatMap(model.shownAccountMove))
         log.write("account move: \(shown?.accountMove.map { QAEventLog.masked($0) } ?? "none")")
     }
 
@@ -418,8 +420,8 @@ final class TaskComposer {
         }
     }
 
-    private func showEdit(_ editing: ConversationEditState?) {
-        edit.show(canCancel: editing.map { $0.preparedProviderSessionID == nil })
+    private func showEdit(_ editing: ConversationEditState?, isReading: Bool = false) {
+        edit.show(canCancel: editing.map { $0.preparedProviderSessionID == nil }, isReading: isReading)
     }
 
     private func cancelEdit() {
@@ -560,7 +562,7 @@ final class TaskComposer {
         let held = shown?.isHeld ?? true
         let draft = sessionID.map { model.composerDrafts.tasks.draft(for: $0) }
         let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false
-        ComposerParts.enableSend(sendButton, sessionID != nil && !held
+        ComposerParts.enableSend(sendButton, sessionID != nil && !held && draft?.isCheckingFiles != true
             && (ComposerKeys.canSend(card.field.text) || carries), beside: card.field)
     }
 

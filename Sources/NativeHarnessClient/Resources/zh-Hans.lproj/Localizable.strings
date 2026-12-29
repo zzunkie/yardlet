@@ -4001,6 +4001,7 @@
 "Undo send" = "撤销";
 "Folders" = "文件夹";
 "Mail handoff message %@ %@ %@" = "账户：%1$@ · 邮件 %2$@，通过 %3$@ 读取";
+"Moving to %@…" = "正在移至 %@…";
 "Moving to %@ after this turn" = "本轮次结束后将移至 %@";
 "Moving to %@ when its background work ends" = "后台操作结束后将移至 %@";
 "Moving to %@ once its request is answered" = "请求得到响应后将移至 %@";

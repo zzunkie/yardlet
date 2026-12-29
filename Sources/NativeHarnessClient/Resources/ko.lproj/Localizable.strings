@@ -4001,6 +4001,7 @@
 "Undo send" = "보내기 취소";
 "Folders" = "폴더";
 "Mail handoff message %@ %@ %@" = "계정: %1$@ · 메시지 %2$@ (%3$@ 도구로 읽기)";
+"Moving to %@…" = "%@ 계정으로 옮기는 중…";
 "Moving to %@ after this turn" = "이 턴이 끝나면 %@ 계정으로 옮깁니다";
 "Moving to %@ when its background work ends" = "백그라운드 작업이 끝나면 %@ 계정으로 옮깁니다";
 "Moving to %@ once its request is answered" = "요청에 답하면 %@ 계정으로 옮깁니다";

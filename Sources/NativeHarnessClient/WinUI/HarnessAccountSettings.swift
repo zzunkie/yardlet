@@ -431,14 +431,14 @@ final class HarnessAccountSettings {
     }
 
     private func remove(_ connection: ProviderConnection, _ kind: AccountRemoval) {
+        guard !connections.deletions.contains(connection) else { return }
         Task {
             do {
                 switch kind {
                 case .fromList: try await connections.remove(connection, runtimeSelections: runtimeSelections)
                 case .signOutAndDelete:
-                    await connections.inspectRegistrations(for: connection.harness, runtimeSelections: runtimeSelections)
-                    try await connections.signOutAndDelete(connection,
-                        executableURL: runtimeSelections.selectedURL(for: connection.harness))
+                    guard try await connections.signOutAndDeleteOnce(connection, runtimeSelections: runtimeSelections)
+                    else { return }
                 }
                 log.write("settings accounts: \(kind == .fromList ? "removed" : "deleted") \(connection.harness.rawValue)")
             } catch {

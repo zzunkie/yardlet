@@ -198,6 +198,8 @@ final class ComposerEditBanner {
     let view = Grid()
     private var cancel = Button()
     private let taken = TextBlock()
+    private var canCancel: Bool?
+    private lazy var reading = LateSign { [weak self] _ in self?.draw() }
 
     init(onCancel: @escaping @MainActor () -> Void) {
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
@@ -218,7 +220,6 @@ final class ComposerEditBanner {
             ConversationStyle.text(L10n.string("Cancel edit"), size: ConversationStyle.captionSize, selectable: false,
                                    wraps: false),
             name: L10n.string("Cancel edit"), action: onCancel)
-        taken.text = L10n.string("Conversation changed. Send the edited message to continue.")
         taken.fontSize = ConversationStyle.captionSize
         taken.foreground = WindowsTheme.secondaryText.brush
         taken.verticalAlignment = .center
@@ -228,9 +229,16 @@ final class ComposerEditBanner {
         }
     }
 
-    func show(canCancel: Bool?) {
-        view.visibility = canCancel == nil ? .collapsed : .visible
+    func show(canCancel: Bool?, isReading: Bool = false) {
+        self.canCancel = canCancel
+        reading.show(isReading && canCancel == nil)
+        draw()
+    }
+
+    private func draw() {
+        view.visibility = canCancel == nil && !reading.isShown ? .collapsed : .visible
         cancel.visibility = canCancel == true ? .visible : .collapsed
-        taken.visibility = canCancel == false ? .visible : .collapsed
+        taken.text = L10n.string(canCancel == nil ? "Loading…" : "Conversation changed. Send the edited message to continue.")
+        taken.visibility = canCancel == true ? .collapsed : .visible
     }
 }

@@ -174,7 +174,7 @@ final class TaskAccountDialog {
     private func pendingMove() -> TaskAccountMoveNotice? {
         guard continuing == nil else { return nil }
         let notice = switch source {
-        case let .local(model): model.accountMoveNotice(for: session)
+        case let .local(model): model.shownAccountMove(for: session)
         case let .remote(model): model.task(task.id.uuidString)?.notices?.accountMoveNotice { [id = task.id.uuidString] in
             model.send(.cancelAccountMove(taskID: id))
         }

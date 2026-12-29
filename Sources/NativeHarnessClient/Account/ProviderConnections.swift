@@ -352,6 +352,7 @@ final class ProviderConnectionStore {
     }
     private(set) var discoveredHomes: [DiscoveredAccountHome] = []
     private(set) var taskMoves: [String: AccountTaskMove] = [:]
+    private(set) var deletions = AccountDeletions()
     @ObservationIgnored private var readFailed = false
     @ObservationIgnored private var cache: AccountSnapshotCache
     @ObservationIgnored private var runningChecks: [String: RunningCheck] = [:]
@@ -784,6 +785,14 @@ final class ProviderConnectionStore {
               let path = connection.homePath else { return false }
         let relative = PathRules.current.relativePath(of: Self.folder(URL(filePath: path)), in: Self.folder(accountsRoot))
         return relative?.split(separator: "/").count == 2
+    }
+
+    func signOutAndDeleteOnce(_ connection: ProviderConnection, runtimeSelections: RuntimeSelectionStore) async throws -> Bool {
+        guard connections.contains(connection), deletions.begin(connection) else { return false }
+        defer { deletions.end(connection) }
+        await inspectRegistrations(for: connection.harness, runtimeSelections: runtimeSelections)
+        try await signOutAndDelete(connection, executableURL: runtimeSelections.selectedURL(for: connection.harness))
+        return true
     }
 
     func signOutAndDelete(_ connection: ProviderConnection, executableURL: URL?) async throws {

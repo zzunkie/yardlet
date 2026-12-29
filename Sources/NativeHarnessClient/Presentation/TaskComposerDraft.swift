@@ -24,6 +24,7 @@ final class TaskComposerDraft {
     var notice: String?
     var blockedAction: CodexComposerAction?
     private(set) var isCheckingFiles = false
+    private(set) var isReadingEdit = false
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
@@ -99,6 +100,14 @@ final class TaskComposerDraft {
         text = suggestion
         return suggestion
     }
+
+    func beginReadingEdit() -> Bool {
+        guard !isReadingEdit else { return false }
+        isReadingEdit = true
+        return true
+    }
+
+    func endReadingEdit() { isReadingEdit = false }
 
     func takeWhenReady(for policy: HarnessComposerInputPolicy, _ take: () -> ComposerSend?) async -> ComposerSend? {
         guard !isCheckingFiles else { return nil }

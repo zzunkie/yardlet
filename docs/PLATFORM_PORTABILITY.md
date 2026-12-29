@@ -762,7 +762,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the Mac's do, over the same `AccountAddition` and `AccountHomeSharing`. **Choose account…** in a task's title and row
   menus opens the same rows for that task (`WinUI/TaskAccountDialog.swift`, the switch mode; a paired computer's task
   reads that computer's accounts), and a change that waits shows above the composer and in that dialog with Cancel
-  (`WinUI/AccountMoveLine.swift`). Up and Down move between the accounts that can be chosen there, Enter chooses, and a
+  (`WinUI/AccountMoveLine.swift`). While the change is made both say "Moving to <account>…" without Cancel, and so does
+  a limit card in the place of its buttons. A row whose account is signed out and deleted has a ring in the place of its
+  menu until that ends. Up and Down move between the accounts that can be chosen there, Enter chooses, and a
   row that can't be chosen says why under the pointer. Signing out asks first and runs the harness's sign-out command
   (`HarnessAccountBroker.logoutCommand`) in a console as signing in does. How a Claude folder is linked and
   deleted on Windows is in PROVIDER_CONNECTIONS.md ("Links and deletion on Windows").

@@ -44,8 +44,19 @@ struct AccountRowState: Equatable {
     var shares = false
     var removes = false
     var deletes = false
+    var isDeleting = false
 
     var isExcluded: Bool { assignment == false && choice.snapshot?.state == .signedIn }
+
+    var whileDeleting: AccountRowState {
+        var row = self
+        row.isDeleting = true
+        row.canChoose = false
+        row.canAssign = false
+        row.connects = false
+        row.resets = [:]
+        return row
+    }
 
     var isSigningIn: Bool { phase?.isRunning == true }
 
@@ -126,6 +137,7 @@ extension AccountListEntry {
             row.move = choice.connection.flatMap { store.taskMoves[$0.id] }
             row.moveTarget = row.move.map { store.displayName(of: $0.target) }
             guard access == .manages else { return .row(row) }
+            if choice.connection.map(store.deletions.contains) == true { return .row(row.whileDeleting) }
             row.renews = AccountListProjection.offersRenewal(choice, mode: mode)
             row.showsRenewal = AccountListProjection.offersRenewalOnRow(choice, mode: mode)
             row.loginActions = AccountListProjection.defaultLoginActions(choice, mode: mode)
@@ -187,6 +199,8 @@ final class AccountEntryView {
     private var trailingLeading = 0.0
     private var isTrailingBelow = false
     private var steps: FrameworkElement?
+    private var ring: ProgressRing?
+    private var late: LateSign?
     private var summaries: [UIElement] = []
     private var ideal: (account: Double, trailing: Double, least: Double, rest: Double)?
 
@@ -338,6 +352,7 @@ final class AccountEntryView {
         }
 
         defer { placeSteps(of: state, perform: perform) }
+        if state.isDeleting { return place(deletingRing(state), column: 3) }
         guard let menu = menu(state, perform: perform) else { return }
         let more = ComposerParts.iconButton("\u{E712}", name: L10n.format("More for %@", state.title), size: 14,
                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
@@ -345,6 +360,21 @@ final class AccountEntryView {
         controls.append(more)
         place(more, column: 3)
         view.contextFlyout = self.menu(state, perform: perform)
+    }
+
+    private func deletingRing(_ state: AccountRowState) -> FrameworkElement {
+        let holder = Border()
+        holder.width = ComposerParts.buttonSize
+        holder.height = ComposerParts.buttonSize
+        let ring = ConnectorSetupParts.ring(12)
+        ring.opacity = 0
+        try? AutomationProperties.setName(ring, L10n.string("Signing out…"))
+        holder.child = ring
+        let late = LateSign { [weak self] in self?.ring?.opacity = $0 ? 1 : 0 }
+        self.ring = ring
+        self.late = late
+        late.show(true)
+        return holder
     }
 
     private func placeSteps(of state: AccountRowState, perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
