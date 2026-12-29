@@ -99,6 +99,7 @@ final class ConnectorAccountList {
         private let content = ConnectorSetupParts.column(spacing: 6)
         private let extra = StackPanel()
         private let chips = WrappingRow(spacing: 6)
+        private var moreButton: Button?
         private var drawn: ServiceAccountRow?
         private var mail = Mail.none
         private var entry: GoogleClientEntry?
@@ -121,6 +122,7 @@ final class ConnectorAccountList {
             guard row != drawn || mail != self.mail else { return }
             drawn = row
             self.mail = mail
+            let held = KeptKeyboard(in: content)
             content.children.clear()
             let title = MiddleLabel(row.title, color: WindowsTheme.text).view
             content.children.append(ConnectorSetupParts.ending(title, controls(row)))
@@ -140,6 +142,7 @@ final class ConnectorAccountList {
             for reason in row.reasons { content.children.append(ConnectorSetupParts.problem(reason)) }
             for note in row.notes { content.children.append(ConnectorSetupParts.short(note)) }
             try? AutomationProperties.setName(view, row.name)
+            held?.restore(in: content, or: moreButton)
         }
 
         private func controls(_ row: ServiceAccountRow) -> [FrameworkElement] {
@@ -161,7 +164,10 @@ final class ConnectorAccountList {
                     button, L10n.string("Gmail's agent tools are connected, but Mail signs in separately."))
                 controls = [button]
             }
-            return controls + [more(row)]
+            if let button = controls.last as? Button { KeptKeyboard.name(button, "sign in") }
+            let more = more(row)
+            moreButton = more
+            return controls + [more]
         }
 
         private func act() {
@@ -227,6 +233,7 @@ final class ConnectorAccountList {
                 self.chipPlaces[chip.service, default: NewPlace()].appear()
                 Task { await self.center.setService(chip.service, on: !chip.isOn, account: self.id) }
             }
+            KeptKeyboard.name(button, "service \(chip.service.rawValue)")
             try? AutomationProperties.setName(button, chip.service.name + ", " + chip.value)
             try? ToolTipService.setToolTip(button, chip.help)
             return button
