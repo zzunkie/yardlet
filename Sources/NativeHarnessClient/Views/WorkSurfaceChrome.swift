@@ -203,9 +203,15 @@ struct WorkSurfaceHeader<Trailing: View>: View {
             Spacer(minLength: 0)
                 .overlay { if let row, row.isTitleBar { WindowDragRegion().frame(height: row.height) } }
             if let status {
-                Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(statusTint)
-                    .lineLimit(1).truncationMode(.middle).help(status)
+                if NewDesign.isOn {
+                    ViewThatFits(in: .horizontal) {
+                        statusText(status)
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                     .layoutPriority(-1)
+                } else {
+                    statusText(status).layoutPriority(-1)
+                }
             }
             trailing().fixedSize(horizontal: true, vertical: false)
             if showsPanelControls {
@@ -223,6 +229,11 @@ struct WorkSurfaceHeader<Trailing: View>: View {
         .onDisappear {
             if let owner = navigation?.owner { drag?.removePanelStrip(owner: owner, token: token) }
         }
+    }
+
+    private func statusText(_ status: String) -> some View {
+        Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(statusTint)
+            .lineLimit(1).truncationMode(.middle).help(status)
     }
 
     private func registerStrip() {
@@ -295,7 +306,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
 
     private func activeTab(fillsRoom: Bool) -> some View {
         PanelTabRoom(fills: fillsRoom) {
-            HStack(spacing: 8) {
+            HStack(spacing: WorkSurfaceDesign.tabIconGap) {
                 WorkSurfaceTabIcon(systemName: systemName, harness: harness, favicon: favicon, isLoading: isLoading)
                     .foregroundStyle(.secondaryText)
                     .allowsHitTesting(false)
@@ -312,7 +323,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                                      accessibilityLabel: L10n.format("Close tab %@", title), action: onClose)
                     .disabled(navigation?.tabs.first(where: { $0.id == navigation?.activeID })?.isClosable == false)
             }
-            .padding(.leading, NewDesign.isOn ? 12 : 9).padding(.trailing, 3)
+            .padding(.leading, 9).padding(.trailing, 3)
             .frame(height: WorkSurfaceDesign.tabHeight)
         }
         .background { TabDragHandle().help(workspaceURL.map { $0.isFileURL ? $0.path(percentEncoded: false) : "" } ?? "") }
@@ -453,7 +464,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
     }
 
     private func titled(iconPlaceholder: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: WorkSurfaceDesign.tabIconGap) {
             if iconPlaceholder && tab.isLoading {
                 Color.clear.frame(width: 16, height: 16)
             } else {
@@ -462,7 +473,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
             Text(tab.title).font(.parity(.control, scale: interfaceScale)).lineLimit(1).truncationMode(.middle)
             if onMute != nil { Color.clear.frame(width: 14, height: 16) }
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, WorkSurfaceDesign.tabInset)
     }
 
     private var icon: some View {

@@ -230,7 +230,7 @@ struct IntegratedTitleBar: View {
             TaskSurfaceControls(showsSessionRail: sessionRail?.isOnScreen(session.id) ?? showsSessionRail,
                                 onToggleSessionRail: onToggleSessionRail,
                                 panelState: $panelState, focusedSurface: focusedSurface, isFolded: isFolded,
-                                railCarriesItsToggle: true, find: conversationFind)
+                                railCarriesItsToggle: sessionRail?.isInline(session.id) == true, find: conversationFind)
                 .id(session.id)
         } else if let draftPanels {
             TaskSurfaceControls(showsSessionRail: false, onToggleSessionRail: {},

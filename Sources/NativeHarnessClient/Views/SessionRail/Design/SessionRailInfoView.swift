@@ -26,11 +26,11 @@ struct SessionRailInfoView: View {
                 }
             }
             .padding(.horizontal, ParitySpace.s12)
-            .padding(.top, 2)
+            .padding(.top, isRaised ? ParitySpace.s12 : 2)
             .padding(.bottom, ParitySpace.s16)
         }
         .scrollIndicators(.automatic)
-        .safeAreaInset(edge: .top, spacing: 0) { strip }
+        .safeAreaInset(edge: .top, spacing: 0) { if !isRaised { strip } }
         .frame(width: SessionRailPlacement.width)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(ParityTheme.sidebar)

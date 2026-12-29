@@ -105,13 +105,19 @@ extension SessionRailContent {
 
     var switchesAccountMidTask: Bool { TaskAccountSwitch.supports(environment.harness) }
 
+    var hasInfoSettings: Bool {
+        guard let settings else { return false }
+        if case .selector? = settings.mode { return true }
+        return settings.model != nil || settings.permission != nil || settings.accountName != nil
+    }
+
     var showsConnectorsInfo: Bool { connectors != nil && receivesYardletTools }
 
     var infoUsage: SessionRailInfoUsage { SessionRailInfoUsage.make(self) }
 
     func hasInfo(_ group: SessionRailInfoGroup) -> Bool {
         switch group {
-        case .settings: settings != nil || showsConnectorsInfo
+        case .settings: hasInfoSettings || showsConnectorsInfo
         case .usage: !infoUsage.isEmpty
         default: group.kinds.contains { has($0) }
         }

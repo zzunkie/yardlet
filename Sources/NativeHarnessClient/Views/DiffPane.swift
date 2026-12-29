@@ -324,8 +324,8 @@ struct DiffPane: View {
                             HStack(spacing: ParitySpace.s8) {
                                 Text(file.status).foregroundStyle(.secondaryText)
                                 Spacer(minLength: 0)
-                                Text("+\(file.additionCount)").foregroundStyle(.green)
-                                Text("−\(file.deletionCount)").foregroundStyle(.red)
+                                Text("+\(file.additionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusSuccess : .green)
+                                Text("−\(file.deletionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusBad : .red)
                             }.font(.caption)
                         }
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -376,7 +376,7 @@ struct DiffPane: View {
     }
 
     private var statusTint: Color {
-        errorMessage != nil ? .red : ParityTheme.text2
+        errorMessage != nil ? (NewDesign.isOn ? ParityTheme.statusBad : .red) : ParityTheme.text2
     }
 
     private var mutationIsAvailable: Bool {

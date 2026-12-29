@@ -4,6 +4,8 @@ enum WorkSurfaceDesign {
     static var headerHeight: CGFloat { NewDesign.isOn ? ParityTheme.titleBarHeight : 42 }
     static var tabHeight: CGFloat { NewDesign.isOn ? 26 : ParityHeader.controlSize }
     static var headerInset: CGFloat { NewDesign.isOn ? ParitySpace.s12 : 8 }
+    static var tabInset: CGFloat { NewDesign.isOn ? 7 : 9 }
+    static var tabIconGap: CGFloat { NewDesign.isOn ? 6 : 8 }
 }
 
 private struct WorkSurfaceTabTrack: ViewModifier {

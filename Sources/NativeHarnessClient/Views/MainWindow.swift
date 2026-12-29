@@ -943,7 +943,7 @@ struct MainWindow: View {
                         isFolded: isFolded,
                         registersShortcuts: isFocused,
                         onActivate: { focusPane(pane) },
-                        railCarriesItsToggle: true,
+                        railCarriesItsToggle: sessionRail.isInline(session.id),
                         find: workspace.conversationFind
                     )
                     .environment(\.taskKeyboardFocus, workspace.keyboardFocus)
@@ -1472,16 +1472,16 @@ struct MainWindow: View {
 
     private var narrowWindowRoom: NarrowWindowLayout.Room {
         let width = windowSize.width
+        let sidebar = sidebarWidth.shown(inWindowWidth: knownWindowWidth) + 1
+        guard !hasStandIn else { return NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: sidebar) }
         let info = commandTaskID.flatMap { sessionRail.isShown($0) ? SessionRailPlacement.width : nil }
         let panel = panelOwnerID.flatMap { id -> CGFloat? in
             let workspace = panelWorkspace(id)
             guard workspace.panels.trailingSurfaceID != nil else { return nil }
-            return SidePanelWidth.resolve(workspace.layout, areaWidth: width, windowHeight: windowSize.height,
-                                          keepsRail: info != nil) + SidePanelWidth.divider
+            return NarrowWindowLayout.panelWidth(workspace.layout, windowWidth: width, sidebarWidth: sidebar,
+                                                 windowHeight: windowSize.height, keepsRail: info != nil)
         }
-        return NarrowWindowLayout.Room(windowWidth: width,
-                                       sidebarWidth: sidebarWidth.shown(inWindowWidth: knownWindowWidth) + 1,
-                                       infoWidth: info, panelWidth: panel)
+        return NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: sidebar, infoWidth: info, panelWidth: panel)
     }
 
     private func showArchivedTasks() {

@@ -370,6 +370,20 @@ final class SessionRailTests: XCTestCase {
         XCTAssertTrue(NarrowWindowLayout.resolve(room(1476, info: true, panel: true), wantsSidebar: true).hidesSidebarForRoom)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(1477, info: true, panel: true), wantsSidebar: true).showsSidebar)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(900, info: true), wantsSidebar: true, keepsSidebar: true).showsSidebar)
+        func chosen(ratio: Double? = nil, width: Double = TaskWorkspaceSizes.defaultPanelWidth,
+                    window: CGFloat) -> NarrowWindowLayout.Room {
+            let layout = TaskWorkspacePreferences(panelWidth: width, panelWidthRatio: ratio)
+            let panel = NarrowWindowLayout.panelWidth(layout, windowWidth: window, sidebarWidth: 245, windowHeight: 900,
+                                                      keepsRail: false)
+            return NarrowWindowLayout.Room(windowWidth: window, sidebarWidth: 245, panelWidth: panel)
+        }
+        for window: CGFloat in [1400, 3200] {
+            XCTAssertFalse(NarrowWindowLayout.crowdsConversation(chosen(ratio: 1, window: window)), "\(window)")
+            XCTAssertFalse(NarrowWindowLayout.crowdsConversation(chosen(ratio: 0.75, window: window)), "\(window)")
+            XCTAssertFalse(NarrowWindowLayout.crowdsConversation(chosen(width: 1600, window: window)), "\(window)")
+        }
+        XCTAssertEqual(chosen(window: 1400).panelWidth, DesignMetrics.panel + SidePanelWidth.divider)
+        XCTAssertTrue(NarrowWindowLayout.crowdsConversation(chosen(window: 1182)))
         let closed = NarrowWindowLayout.resolve(room(800), wantsSidebar: false)
         XCTAssertFalse(closed.showsSidebar)
         XCTAssertFalse(closed.hidesSidebarForRoom)
@@ -432,6 +446,9 @@ final class SessionRailTests: XCTestCase {
         XCTAssertEqual(cursor.infoGroups(SessionRailPreferences()), [.place, .settings])
         XCTAssertFalse(cursor.showsConnectorsInfo)
         XCTAssertFalse(cursor.switchesAccountMidTask)
+        var planOnly = cursor
+        planOnly.settings = SessionRailContent.Settings(model: nil, mode: .planIndicator, permission: nil, accountName: nil)
+        XCTAssertEqual(planOnly.infoGroups(SessionRailPreferences()), [.place])
 
         var openCodeOptions = ComposerSessionOptions(harnessName: "OpenCode", input: HarnessComposerInputPolicy(harness: .openCode),
                                                      submission: .providerInput)

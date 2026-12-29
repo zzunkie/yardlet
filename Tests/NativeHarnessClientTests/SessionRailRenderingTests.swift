@@ -258,6 +258,43 @@ final class SessionRailRenderingTests: XCTestCase {
         XCTAssertFalse(try Self.claudeContent(pullRequestState: Self.failingState, autoFix: on).changes?.asksAboutAutoFix == true)
     }
 
+    func testTheNextDesignsRailCarriesItsToggleOnlyWhileInline() throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        let claude = try Self.claudeContent()
+        let task = UUID()
+        var visibility = SessionRailVisibility()
+        var shown = visibility.defaultShown
+        visibility.setFits(true, for: task, shown: shown)
+        for raises in [false, true] {
+            if raises {
+                visibility.setFits(false, for: task, shown: shown)
+                visibility.toggle(for: task, shown: &shown)
+            }
+            XCTAssertEqual(visibility.isRaised(task, shown: shown), raises)
+            let titleBar = WindowlessRender.Host(
+                TaskSurfaceControls(showsSessionRail: visibility.isOnScreen(task, shown: shown), onToggleSessionRail: {},
+                                    panelState: .constant(TaskSurfaceNavigationProjection.PanelState()),
+                                    registersShortcuts: false,
+                                    railCarriesItsToggle: visibility.isInline(task, shown: shown))
+                    .frame(width: 400, height: ParityTheme.titleBarHeight),
+                size: NSSize(width: 400, height: ParityTheme.titleBarHeight))
+            let rail = WindowlessRender.Host(
+                SessionRailInfoView(content: claude, preferences: Self.preferences(), actions: SessionRailActions(toggleInfo: {}),
+                                    isRaised: visibility.isRaised(task, shown: shown))
+                    .frame(height: 600, alignment: .top),
+                size: NSSize(width: SessionRailPlacement.width, height: 600))
+            defer { titleBar.close(); rail.close() }
+            titleBar.settle(passes: 8)
+            rail.settle(passes: 8)
+            func toggles<Content: View>(_ host: WindowlessRender.Host<Content>) -> Int {
+                host.accessibilityElements().filter { $0.label == L10n.string("Hide session rail") }.count
+            }
+            XCTAssertEqual(toggles(titleBar), raises ? 1 : 0, "title bar, raised: \(raises)")
+            XCTAssertEqual(toggles(rail), raises ? 0 : 1, "rail, raised: \(raises)")
+        }
+    }
+
     func testRailCardsStayInsideTheViewportBesideALegacyScroller() throws {
         typealias Rail = SessionRailScrollView<EmptyView>
         XCTAssertEqual(Rail.trailingInset(scroller: 0), ParitySpace.s12)
