@@ -339,15 +339,18 @@ final class ConversationTimeline {
     private func fill(to line: () -> Double?) {
         var added = 0
         while opening.isCut, added < ConversationOpening.mostBelowAtOnce {
+            var count = 1
             try? view.updateLayout()
             if history.viewportHeight < 60 {
                 guard added < ConversationOpening.nearby else { return }
             } else {
-                guard let line = line(), let last = order.last.flatMap({ drawn[$0]?.view }), let top = top(of: last),
-                      top + last.actualHeight < line + history.viewportHeight else { return }
+                guard let line = line(), let last = order.last.flatMap({ drawn[$0]?.view }), let top = top(of: last) else { return }
+                let missing = line + history.viewportHeight - top - last.actualHeight
+                guard missing > 0 else { return }
+                count = ConversationOpening.below(missing: missing, lastRow: last.actualHeight, added: added)
             }
-            guard opening.lower(in: openingRows) else { return }
-            added += 1
+            guard opening.lower(in: openingRows, by: count) else { return }
+            added += count
             showAgain()
         }
     }
