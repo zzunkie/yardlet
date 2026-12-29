@@ -32,6 +32,7 @@ final class ConnectorAddDialog {
     private var showsSignInDetails = false
     private var form: [ConnectorField] = []
     private var entryField: WinUI.Control?
+    private var offerAdding: @MainActor () -> Void = {}
     private var problem: FrameworkElement?
     private var pressedRow: String?
     private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
@@ -64,7 +65,7 @@ final class ConnectorAddDialog {
         directory.children.append(late)
         followLate()
         let registry = ConnectorRegistryList(center: center, onProgram: { [weak self] in self?.open($0) },
-                                             onAdded: { [weak self] in self?.hide() })
+                                             onAdded: { [weak self] in self?.hideUnlessAtWork() })
         self.registry = registry
         let scroller = self.scroller(list)
         registry.isNearEnd = { scroller.verticalOffset > scroller.scrollableHeight - 400 }
@@ -264,6 +265,7 @@ final class ConnectorAddDialog {
 
     private func draw() {
         entryField = nil
+        offerAdding = {}
         problem = nil
         form = []
         list.children.clear()
@@ -490,12 +492,14 @@ final class ConnectorAddDialog {
         try? AutomationProperties.setName(field, field.placeholderText)
         field.password = typed[key] ?? ""
         let connect = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self] in self?.addWithKey(preset) }
-        let isBusy = busy != nil
-        ConnectorSetupParts.enable(connect, !isBusy && ConnectorSettings.trimmed(typed[key]) != nil)
+        offerAdding = { [weak self] in
+            ConnectorSetupParts.enable(connect, self?.busy == nil && ConnectorSettings.trimmed(self?.typed[key]) != nil)
+        }
+        offerAdding()
         field.passwordChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? PasswordBox else { return }
             self?.typed[key] = field.password
-            ConnectorSetupParts.enable(connect, !isBusy && ConnectorSettings.trimmed(field.password) != nil)
+            self?.offerAdding()
         }
         field.keyDown.addHandler { [weak self] sender, args in
             guard let self, let args, args.key == .enter, let field = sender as? PasswordBox else { return }
@@ -556,6 +560,7 @@ final class ConnectorAddDialog {
         let offer: @MainActor () -> Void = { [weak self] in
             ConnectorSetupParts.enable(add, self?.busy == nil && ConnectorSettings.trimmed(self?.typed["url"]) != nil)
         }
+        offerAdding = offer
         url.onChange = { [weak self, weak url] in
             self?.typed["url"] = url?.text ?? ""
             offer()
@@ -606,6 +611,25 @@ final class ConnectorAddDialog {
             client: client, preset: nil)
     }
 
+    private var isTyping: Bool {
+        registry?.isTyping == true || (form.map(\.input) + [entryField].compactMap { $0 }).contains { $0.focusState != .unfocused }
+    }
+
+    private func hideUnlessAtWork() {
+        if page == nil, expanded == nil, registry?.isEntryOpen != true { hide() }
+    }
+
+    private func added(_ row: String) {
+        busy = nil
+        if expanded == row {
+            expanded = nil
+            typed = [:]
+        }
+        hideUnlessAtWork()
+        guard page == nil, expanded != nil || registry?.isEntryOpen == true else { return }
+        if isTyping { offerAdding() } else { draw() }
+    }
+
     private func add(row: String, name: String, serverURL: URL, token: String? = nil,
                      client: (id: String, secret: String?)? = nil, preset: ConnectorPreset?) {
         guard busy == nil else { return }
@@ -618,8 +642,7 @@ final class ConnectorAddDialog {
                 let record = try await center.add(name: name, serverURL: serverURL, token: token, client: client,
                                                   preset: preset)
                 center.connect(record.id)
-                busy = nil
-                hide()
+                added(row)
             } catch {
                 busy = nil
                 guard !isClosed else {

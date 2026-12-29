@@ -265,6 +265,9 @@ final class ConnectorRegistryList {
         ConnectorSetupParts.enable(keyButton, busy == nil && ConnectorSettings.trimmed(key) != nil)
     }
 
+    var isEntryOpen: Bool { expanded != nil }
+    var isTyping: Bool { isEntryOpen && keyField.map { $0.focusState != .unfocused } == true }
+
     private func toggle(_ row: String) {
         expanded = expanded == row ? nil : row
         key = ""
@@ -331,11 +334,16 @@ final class ConnectorRegistryList {
             do {
                 try await center.add(entry, at: url, header: header, key: key)
                 busy = nil
+                if expanded == entry.id {
+                    expanded = nil
+                    key = ""
+                }
+                follow()
                 onAdded()
             } catch {
                 busy = nil
+                guard !isClosed else { return ConnectorLateWords.shared.tell(entry.title, error.localizedDescription) }
                 failure = (entry.id, error.localizedDescription)
-                let isTyping = keyField.map { $0.focusState != .unfocused } ?? false
                 if isTyping, expanded == entry.id { redraw(entry.id) } else { follow() }
             }
         }
