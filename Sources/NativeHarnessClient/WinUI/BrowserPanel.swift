@@ -985,7 +985,7 @@ extension BrowserPanel {
         add("Zoom Out", WindowsShortcut.browserZoomOut.keys, enabled: isOpen) { [weak self] in self?.perform(.zoom(.zoomOut)) }
         add("Actual Size", WindowsShortcut.browserReset.keys, enabled: isOpen) { [weak self] in self?.perform(.zoom(.reset)) }
         menu.items.append(MenuFlyoutSeparator())
-        add("Open Developer Tools", WindowsShortcut.browserDevTools.keys, enabled: isOpen) { [weak self] in self?.perform(.devTools) }
+        add("Open Developer Tools", WindowsShortcut.browserDevTools.keys, enabled: isOpen && tab?.pendingAddress == nil) { [weak self] in self?.perform(.devTools) }
         menu.items.append(viewportMenu(isOpen: isOpen))
         if moveOut != nil {
             add(place == .window ? "Dock Back into Panel" : "Open in Separate Window") { [weak self] in self?.moveOut?() }
@@ -1052,7 +1052,9 @@ extension BrowserPanel {
         for popup in tab.blockedPopupRequests {
             menu.items.append(TaskActions.item(popup.url.isEmpty ? "about:blank" : popup.url) { [weak self] in
                 guard let self, let tab = self.tab else { return }
-                self.client.openBlockedPopup(popup, from: tab)
+                guard self.client.openBlockedPopup(popup, from: tab) else {
+                    return self.showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+                }
                 self.draw()
             })
         }

@@ -531,7 +531,7 @@ final class BrowserSessionTabsTests: XCTestCase {
         connection.eventHandler?(.blockedPopup(tab: opener.id, popupTab: retainedID, url: "https://issuer.test/"))
         let retained = try XCTUnwrap(opener.blockedPopupRequests.first)
         let before = connection.sent.count
-        client.openBlockedPopup(retained, from: opener)
+        XCTAssertFalse(client.openBlockedPopup(retained, from: opener), "the person learns that there is no room")
         XCTAssertEqual(connection.sent.count, before, "a full task keeps the request for later")
         connection.eventHandler?(.popupOpened(tab: retainedID, opener: opener.id, url: retained.url, background: false))
         XCTAssertEqual(Array(connection.sent.dropFirst(before)), [.close(tab: retainedID)],

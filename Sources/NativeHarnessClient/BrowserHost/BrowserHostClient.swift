@@ -637,10 +637,11 @@ final class BrowserHostClient {
         openBlockedPopup(popup, from: tab)
     }
 
-    func openBlockedPopup(_ popup: BrowserBlockedPopup, from tab: BrowserTab) {
+    @discardableResult
+    func openBlockedPopup(_ popup: BrowserBlockedPopup, from tab: BrowserTab) -> Bool {
         guard tabs[tab.id] === tab, tab.blockedPopupRequests.contains(popup),
-              !tab.openingBlockedPopups.contains(popup.id),
-              let session = tab.session, hasRoom(forSession: tab.lentBy ?? session) else { return }
+              !tab.openingBlockedPopups.contains(popup.id), let session = tab.session else { return true }
+        guard hasRoom(forSession: tab.lentBy ?? session) else { return false }
         if popup.id < 0 {
             tab.forgetBlockedPopup(popup.id)
             openWindow(popup.url, from: tab, background: false, userGesture: true, retained: popup)
@@ -648,6 +649,7 @@ final class BrowserHostClient {
             tab.openingBlockedPopups.insert(popup.id)
             connection?.send(.openBlockedPopup(tab: tab.id, popupTab: popup.id))
         }
+        return true
     }
 
     func setPopupsAllowed(_ allowed: Bool, for tab: BrowserTab) {

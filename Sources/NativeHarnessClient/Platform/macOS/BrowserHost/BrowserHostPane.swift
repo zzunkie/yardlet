@@ -1042,7 +1042,9 @@ final class BrowserHostPaneController: BrowserVaultPanel {
 
     func openBlockedPopup(_ popup: BrowserBlockedPopup) {
         guard let tab else { return }
-        client.openBlockedPopup(popup, from: tab)
+        if !client.openBlockedPopup(popup, from: tab) {
+            showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+        }
         blockedPopupRequests = tab.blockedPopupRequests
     }
 
