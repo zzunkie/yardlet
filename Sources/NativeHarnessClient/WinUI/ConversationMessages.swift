@@ -124,8 +124,10 @@ enum ConversationMessages {
         }
         actions += more
         if !actions.isEmpty {
-            let row = ConversationStyle.row(actions, spacing: 12)
+            let row = ConversationStyle.row(actions, spacing: 6)
             row.horizontalAlignment = .right
+            row.margin = Thickness(left: 0, top: 0, right: -4, bottom: 0)
+            time?.view.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
             column.children.append(row)
             ConversationStyle.fitLabels(of: row, in: area, beside: ConversationStyle.sentMessageLeadingSpace)
             ConversationStyle.revealOnHover(row, in: area, time: time)
@@ -175,7 +177,7 @@ enum ConversationMessages {
                                 choice: Fold) -> UIElement {
         let words = ConversationStyle.text(text)
         words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
-        words.margin = Thickness(left: 0, top: 0, right: 0, bottom: -ConversationStyle.proseLineSpacing)
+        words.margin = Thickness(left: 0, top: 0, right: 0, bottom: -ConversationStyle.spaceBelow())
         let prefix = clip.prefix(of: text)
         let stack = StackPanel()
         stack.spacing = 6
@@ -303,7 +305,7 @@ enum ConversationMessages {
         card.children.append(errorDetails(error, harness: [.home, .localTask].contains(surface) ? harness : nil))
 
         let frame = Border()
-        frame.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)
+        frame.padding = Thickness(left: 13, top: 13, right: 13, bottom: 13)
         frame.cornerRadius = ConversationStyle.corners(11)
         frame.background = ConversationStyle.red.opacity(0.035).brush
         frame.borderBrush = ConversationStyle.red.opacity(0.18).brush

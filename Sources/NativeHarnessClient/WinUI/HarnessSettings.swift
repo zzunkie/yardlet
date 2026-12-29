@@ -109,6 +109,8 @@ final class HarnessSettings {
         controls.spacing = 12
         line.height = 1
         line.background = WindowsTheme.separator.brush
+        line.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
+        rows.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         controls.children.append(SearchRow.style(search, words: L10n.string("Search harnesses")))
         controls.children.append(ConversationStyle.row([filters, refresh], spacing: 12))
         search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
@@ -324,6 +326,7 @@ final class HarnessSettings {
     private func draw(_ state: State) {
         WholeWords.show(state.note ?? "", in: note)
         note.visibility = state.note == nil ? .collapsed : .visible
+        note.margin = Thickness(left: 0, top: 0, right: 0, bottom: state.page == nil ? 0 : 12)
         for part in [controls, line, rows] as [FrameworkElement] {
             part.visibility = state.page == nil ? .visible : .collapsed
         }

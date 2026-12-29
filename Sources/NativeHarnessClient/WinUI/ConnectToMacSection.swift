@@ -58,6 +58,7 @@ final class ConnectToMacSection {
         entry.columnSpacing = 8
         SidebarStyle.columns(entry, [SidebarStyle.star, SidebarStyle.auto])
         linkField.placeholderText = "yardlet-remote://pair?…"
+        ConnectorSetupParts.compact(linkField)
         try? AutomationProperties.setName(linkField, L10n.string("Connection link"))
         linkField.textChanged.addHandler { [weak self] _, _ in self?.showButton() }
         linkField.keyDown.addHandler { [weak self] _, args in

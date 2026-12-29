@@ -218,12 +218,14 @@ final class HomeUsageBand {
         return column
     }
 
-    private static func limits(_ limits: [TokenUsageClosestLimit], now: Date) -> Grid {
+    private static func limits(_ limits: [TokenUsageClosestLimit], now: Date) -> FrameworkElement {
         let grid = Grid()
         grid.columnSpacing = 12
         grid.rowSpacing = 8
         grid.verticalAlignment = .top
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let shortestBar: Double = 56
+        var addresses: [TextBlock] = [], labels: [TextBlock] = [], values: [TextBlock] = []
         for (index, limit) in limits.enumerated() {
             let height = RowDefinition()
             height.height = SidebarStyle.auto
@@ -236,13 +238,17 @@ final class HomeUsageBand {
                 try? Grid.setRow(element, Int32(index))
                 grid.children.append(element)
             }
-            let name = ComposerParts.label(limit.name, size: 12, weight: 400)
-            name.maxWidth = 260
+            let address = ComposerParts.label(limit.line.address, size: 12, weight: 400)
+            address.maxWidth = 260
+            let label = ComposerParts.label(" · " + limit.metric.label, size: 12, weight: 400)
+            let name = ConversationStyle.row([address, label], spacing: 0)
             try? ToolTipService.setToolTip(name, limit.name)
             place(ConversationStyle.row([HarnessIcon.element(for: limit.line.harness, size: 12), name].compactMap { $0 }, spacing: 4), 0)
+            addresses.append(address)
+            labels.append(label)
             if let percent = window.remainingPercent {
                 let level = LimitBar.make(percent / 100, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
-                level.minWidth = 56
+                level.minWidth = shortestBar
                 place(level, 1)
             }
             let value = ComposerParts.label("", size: 12, weight: 400)
@@ -255,7 +261,17 @@ final class HomeUsageBand {
             let times = AccountLimits.pace(window, runsOutAt: limit.runsOutAt)
             if !times.isEmpty { try? ToolTipService.setToolTip(value, times) }
             place(value, 2)
+            values.append(value)
         }
-        return grid
+        let holder = StackPanel()
+        holder.verticalAlignment = .top
+        holder.children.append(grid)
+        holder.sizeChanged.addHandler { [addresses, labels, values] _, change in
+            guard let width = change.map({ Double($0.newSize.width) }), width > 0 else { return }
+            func widest(_ words: [TextBlock]) -> Double { words.map(\.actualWidth).max() ?? 0 }
+            let room = max(60, width - 2 * 12 - shortestBar - 16 - widest(labels) - widest(values))
+            for address in addresses where abs(address.maxWidth - room) > 1 { address.maxWidth = room }
+        }
+        return holder
     }
 }

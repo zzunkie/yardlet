@@ -214,11 +214,13 @@ final class ConnectorSettings {
 
         let header = Grid()
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
+        header.minHeight = 22
+        header.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         let title = SettingsGroup.groupTitle(L10n.string("Your connectors"))
-        title.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         title.verticalAlignment = .center
         header.children.append(title)
-        addButton.verticalAlignment = .bottom
+        addButton.verticalAlignment = .center
         try? Grid.setColumn(addButton, 1)
         header.children.append(addButton)
         places[SettingsSearch.Anchor.addConnector] = header

@@ -55,6 +55,7 @@ final class CommandPalettePane {
         }
         field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         field.fontSize = 15
+        field.padding = Thickness(left: 0, top: 5, right: 6, bottom: 6)
         field.placeholderText = L10n.string("Search tasks and commands")
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Search tasks and commands"))

@@ -114,7 +114,9 @@ final class ConversationAgentMessage {
         markdown.show(text, isStreaming: isStreaming)
         actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {
             dialect.copyText(shown.text)
-        }, time.view], spacing: 12)
+        }, time.view], spacing: 6)
+        actions.margin = Thickness(left: -2, top: 0, right: 0, bottom: 0)
+        time.view.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0)
         actions.visibility = isStreaming ? .collapsed : .visible
         let body = StackPanel()
         body.spacing = 4

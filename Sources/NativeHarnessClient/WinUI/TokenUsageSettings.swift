@@ -186,7 +186,7 @@ final class TokenUsageSettings {
             stat.spacing = 2
             stat.children.append(SettingsGroup.text(label))
             let number = ConversationStyle.steady(SettingsGroup.text(value))
-            number.fontSize = 17
+            number.fontSize = 18
             number.fontWeight = UWP.FontWeight(weight: 600)
             number.foreground = WindowsTheme.text.brush
             stat.children.append(number)
@@ -286,6 +286,7 @@ final class TokenUsageSettings {
                 Self.place(words, row: row, column: column + 1, in: table)
             }
         }
+        table.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         kinds.children.append(table)
     }
 
@@ -294,7 +295,6 @@ final class TokenUsageSettings {
         let logo = harness.flatMap { HarnessIcon.element(for: $0, size: logoSize) }
         logo?.verticalAlignment = .center
         let title = MiddleLabel(words, color: WindowsTheme.text, weight: weight).view
-        title.maxWidth = 280
         let more = detail.map { SettingsGroup.text($0) }
         more?.textWrapping = .noWrap
         more?.textTrimming = .characterEllipsis

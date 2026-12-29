@@ -61,6 +61,7 @@ enum ConversationWorkLines {
                 show(open)
                 onToggle?(open)
             }
+            if size < ConversationStyle.statusLineSize { toggle.margin = Thickness(left: 0, top: -4, right: 0, bottom: -4) }
             describe(toggle, as: name, saying: accessibleName)
             header.children.append(toggle)
             made?.toggle = toggle
@@ -296,7 +297,8 @@ enum ConversationWorkLines {
                     let text = ConversationStyle.text(command.command, size: ConversationStyle.smallCodeSize)
                     text.fontFamily = ConversationStyle.codeFont()
                     text.margin = Thickness(left: 0, top: 0, right: 28, bottom: 0)
-                    stack.children.append(HoverCopy.over(text, [HoverCopy(title: L10n.string("Copy command")) { command.command }]))
+                    stack.children.append(HoverCopy.over(text, [HoverCopy(title: L10n.string("Copy command")) { command.command }],
+                                                         top: -4))
                 }
                 if !commandOutput.isEmpty { stack.children.append(output.makeView(copying: showsCommand ? nil : command.command)) }
                 if let exitCode = command.exitCode, exitCode != 0 {
@@ -444,12 +446,14 @@ enum ConversationWorkLines {
 
     static let outputHeight: Double = 280
 
-    static func outputBox(_ text: String) -> UIElement {
+    static func outputBox(_ text: String) -> UIElement { outputFrame(outputScroller(text)) }
+
+    private static func outputScroller(_ text: String) -> ScrollViewer {
         let pieces = OutputPieces()
         pieces.show(TerminalEscapes.stripped(text))
         let scroller = pieces.makeView()
         scroller.maxHeight = outputHeight
-        return outputFrame(scroller)
+        return scroller
     }
 
     static func outputWords(_ text: String) -> TextBlock {
@@ -472,7 +476,7 @@ enum ConversationWorkLines {
         stack.spacing = 5
         stack.children.append(ConversationStyle.prose(title, size: ConversationStyle.captionSize, tone: .tertiary,
                                                       semibold: true))
-        stack.children.append(outputBox(text))
+        stack.children.append(outputScroller(text))
         return stack
     }
 

@@ -27,6 +27,7 @@ final class SettingsPageFrame {
     private let headLine = Border()
     private let column = StackPanel()
     private let body = Border()
+    private let headColumn = StackPanel()
     private let foot = Border()
     private let scrolledFoot = Border()
     private let scroller = ScrollViewer()
@@ -57,9 +58,7 @@ final class SettingsPageFrame {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
 
-        let headColumn = StackPanel()
         headColumn.maxWidth = Self.pageWidth
-        headColumn.padding = Thickness(left: inset, top: inset, right: inset, bottom: 12)
         headColumn.children.append(headTitle)
         headColumn.children.append(headHolder)
         let headParts = StackPanel()
@@ -144,8 +143,9 @@ final class SettingsPageFrame {
         headTitle.text = section.title
         title.visibility = isFixed ? .collapsed : .visible
         head.visibility = isFixed ? .visible : .collapsed
-        column.padding = Thickness(left: inset, top: isFixed ? page.lineBelowHead == nil ? 0 : 8 : inset, right: inset,
+        column.padding = Thickness(left: inset, top: isFixed ? 0 : inset, right: inset,
                                    bottom: page.foot == nil ? 2 * inset : 16)
+        headColumn.padding = Thickness(left: inset, top: inset, right: inset, bottom: page.lineBelowHead == nil ? 12 : 0)
         headHolder.child = page.head
         headLine.child = page.lineBelowHead
         body.child = page.body

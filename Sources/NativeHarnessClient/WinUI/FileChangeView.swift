@@ -161,6 +161,7 @@ enum FileChangeView {
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.cornerRadius = ConversationStyle.corners(8)
+        stack.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
         frame.child = stack
         try? AutomationProperties.setName(frame, title)
         return frame

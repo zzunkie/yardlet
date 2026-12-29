@@ -769,6 +769,7 @@ final class ConversationTurnElement {
         let fold = ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
             self?.showWork(open)
         }
+        fold.margin = Thickness(left: 0, top: -2, right: 0, bottom: -2)
         keepFold(fold, as: "header")
         return fold
     }

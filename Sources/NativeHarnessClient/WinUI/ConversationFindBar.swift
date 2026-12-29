@@ -53,6 +53,7 @@ final class ConversationFindBar {
         }
         field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         field.fontSize = ConversationStyle.calloutSize
+        field.padding = Thickness(left: 3, top: 5, right: 6, bottom: 6)
         field.placeholderText = L10n.string("Search chat…")
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Find in chat"))

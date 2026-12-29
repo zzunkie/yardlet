@@ -296,7 +296,6 @@ final class ScheduleDetailHeader {
     init(doors: ScheduleDetailPage.Doors) {
         more = MailParts.iconButton("\u{E712}", name: L10n.string("More"), size: 12) {}
         view.columnSpacing = 12
-        view.rowSpacing = 12
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto])
         name.maxLines = 2
@@ -329,7 +328,7 @@ final class ScheduleDetailHeader {
             if let id = self?.shown?.id { doors.edit(id) }
         }
         buttons.orientation = .horizontal
-        buttons.spacing = 8
+        buttons.spacing = 12
         buttons.verticalAlignment = .top
         for button in [run, pause, edit, more] {
             button.verticalAlignment = .center
@@ -367,6 +366,7 @@ final class ScheduleDetailHeader {
         let below = width < Double(buttons.desiredSize.width) + 212
         guard below != isBelow else { return }
         isBelow = below
+        view.rowSpacing = below ? 12 : 0
         try? Grid.setRow(buttons, below ? 1 : 0)
         try? Grid.setColumn(buttons, below ? 0 : 1)
         try? Grid.setColumnSpan(buttons, below ? 2 : 1)

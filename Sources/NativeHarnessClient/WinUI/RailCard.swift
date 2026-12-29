@@ -35,6 +35,7 @@ final class RailCard {
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.cornerRadius = ConversationStyle.corners(8)
+        stack.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
         view.child = stack
         try? AutomationProperties.setName(view, kind.title)
 

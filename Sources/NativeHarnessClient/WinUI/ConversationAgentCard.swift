@@ -90,7 +90,7 @@ final class ConversationAgentCard {
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.cornerRadius = ConversationStyle.corners(ConversationStyle.cardCornerRadius)
-        view.padding = Thickness(left: 10, top: 8, right: 10, bottom: 8)
+        view.padding = Thickness(left: 9, top: 7, right: 9, bottom: 7)
         view.child = stack
         stack.spacing = 8
         details.spacing = 10
@@ -207,7 +207,7 @@ final class ConversationAgentCard {
         if item.phase == .failed { state.foreground = ConversationStyle.red.solid.brush }
         let end = ConversationStyle.row((isRunning ? [WorkingRing.view(size: 16)] : []) + [state], spacing: 10)
         let line = Grid()
-        line.minHeight = 28
+        line.minHeight = 26
         line.columnSpacing = 10
         SidebarStyle.columns(line, (caret == nil ? [] : [SidebarStyle.auto])
             + [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -365,6 +365,7 @@ final class ConversationAgentCard {
                                           spacing: 5)
         label.minHeight = 22
         let button = ConversationStyle.plainButton(label, name: control.title) { [weak self] in self?.perform(control) }
+        button.margin = Thickness(left: 0, top: -3, right: 0, bottom: -3)
         try? AutomationProperties.setHelpText(button, subagent.title)
         KeptKeyboard.name(button, "\(control.kind) \(control.route)")
         PressUnderWay.show(!control.isEnabled, on: button)

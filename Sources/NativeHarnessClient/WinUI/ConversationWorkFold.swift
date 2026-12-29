@@ -103,6 +103,7 @@ final class ConversationWorkFold {
         frame.borderBrush = WindowsTheme.separator.brush
         if isRaised { frame.background = WindowsTheme.elevated.brush }
         frame.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
+        steps.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
         frame.child = steps
         view.spacing = 6
         view.children.append(header)

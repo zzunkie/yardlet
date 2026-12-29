@@ -94,7 +94,8 @@ final class ScheduleEditorDialog {
     func show(in root: XamlRoot?) {
         dialog.place(over: root)
         (scroller.content as? StackPanel)?.width = ContentDialog.width(480, over: root)
-        scroller.maxHeight = root.map { min(560, max(220, Double($0.size.height) - 280)) } ?? 560
+        _ = dialog.resources?.insert("ContentDialogMaxHeight", 840.0)
+        scroller.maxHeight = root.map { min(620, max(220, Double($0.size.height) - 216)) } ?? 620
         log.write("schedule editor: shown")
         Task { [weak self] in
             guard let self else { return }
@@ -167,6 +168,7 @@ final class ScheduleEditorDialog {
         stack.padding = Thickness(left: 0, top: 0, right: 12, bottom: 0)
 
         name.text = draft.name
+        ConnectorSetupParts.compact(name)
         try? AutomationProperties.setName(name, L10n.string("Name"))
         name.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -178,6 +180,7 @@ final class ScheduleEditorDialog {
         HeldKeys.repeats(in: prompt)
         prompt.text = draft.prompt
         prompt.textWrapping = .wrap
+        prompt.fontSize = 13
         prompt.minHeight = 96
         prompt.maxHeight = 220
         try? AutomationProperties.setName(prompt, L10n.string("Instructions"))
@@ -305,6 +308,7 @@ final class ScheduleEditorDialog {
         }
         add.height = ComposerParts.controlHeight
         add.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        add.margin = Thickness(left: -6, top: 0, right: 0, bottom: 0)
         add.isEnabled = draft.nextTime != nil
         add.opacity = add.isEnabled ? 1 : 0.4
         times?.fill(draft.timeRows.map(timeLine) + [add])

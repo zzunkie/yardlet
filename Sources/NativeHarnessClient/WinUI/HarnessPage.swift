@@ -209,7 +209,7 @@ final class HarnessPage {
         badge.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
         badge.child = SettingsGroup.text(AccountConnectionPresentation.providerBadge(for: harness))
         let content = StackPanel()
-        content.spacing = 10
+        content.spacing = 12
         content.children.append(Self.titleRow("\u{E71B}", SettingsGroup.text(L10n.string("Model provider"), isTitle: true),
                                               trailing: badge))
         content.children.append(SettingsGroup.text(AccountConnectionPresentation.providerTitle(for: harness)))
@@ -242,7 +242,7 @@ final class HarnessPage {
             controls.insert(HarnessSettings.installButton(state.row.harness) { [weak self] in self?.perform(.install) }, at: 0)
         }
         let content = StackPanel()
-        content.spacing = 6
+        content.spacing = 8
         let title = SettingsGroup.text(L10n.string("Runtime"), isTitle: true)
         title.fontWeight = UWP.FontWeight(weight: 600)
         content.children.append(Self.titleRow("\u{E756}", title, trailing: ConversationStyle.row(controls, spacing: 8)))
@@ -266,8 +266,10 @@ final class HarnessPage {
             content.children.append(guide)
             controls.append(guide)
         }
-        let reading = state.reading.isEmpty ? [] : [SettingsGroup.text(state.reading.joined(separator: "\n"))]
-        runtime.show([content] + reading, controls: controls)
+        let reading = StackPanel()
+        reading.spacing = 16
+        for line in state.reading { reading.children.append(SettingsGroup.text(line)) }
+        runtime.show([content] + (state.reading.isEmpty ? [] : [reading]), controls: controls)
     }
 
     private static func availability(_ row: HarnessSettings.Row) -> StackPanel {
@@ -304,7 +306,10 @@ final class HarnessPage {
         let title = ConversationStyle.row([SettingsGroup.text(L10n.string("Usage"), isTitle: true)]
             + [state.account].compactMap { $0 }.map { SettingsGroup.text($0) }, shortening: 1, spacing: 8)
         content.children.append(Self.titleRow(nil, title, trailing: SettingsGroup.text(state.freshness ?? "")))
-        if !state.quotas.isEmpty { content.children.append(AccountLimits.bars(state.quotas)) }
+        if !state.quotas.isEmpty {
+            let look = LimitLook(size: SettingsStyle.detailFontSize, rowSpacing: 8)
+            content.children.append(AccountLimits.bars(state.quotas, look: look))
+        }
         for metric in state.totals { content.children.append(AccountLimits.total(metric)) }
         usage.show([content])
     }
@@ -357,7 +362,9 @@ final class HarnessPage {
             let focused = self.controls.firstIndex { $0.focusState != .unfocused }
             self.controls = controls
             view.visibility = contents.isEmpty ? .collapsed : .visible
-            view.child = contents.isEmpty ? nil : SettingsGroup(contents).view
+            let card = SettingsGroup()
+            for content in contents { card.append(content, padding: 15) }
+            view.child = contents.isEmpty ? nil : card.view
             guard let focused, !controls.isEmpty else { return }
             try? view.updateLayout()
             WindowKeyboard.give(to: controls[min(focused, controls.count - 1)])

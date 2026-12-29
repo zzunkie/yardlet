@@ -109,6 +109,7 @@ final class SidePanelStrip {
         end.click.addHandler { [weak self] _, _ in self?.closePanel() }
         expand.click.addHandler { [weak self] _, _ in self?.toggleExpansion() }
         expand.visibility = .collapsed
+        end.margin = Thickness(left: -Self.spacing, top: 0, right: 0, bottom: 0)
         for (column, part) in [(1, add), (2, status.view), (3, trailing), (4, expand), (5, end)] as [(Int32, FrameworkElement)] {
             try? Grid.setColumn(part, column)
             bar.children.append(part)
@@ -158,6 +159,7 @@ final class SidePanelStrip {
         try? ToolTipService.setToolTip(expand, name)
         guard expand.visibility != .visible else { return }
         expand.visibility = .visible
+        end.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         fit()
     }
 
@@ -219,7 +221,8 @@ final class SidePanelStrip {
 
     private func fit() {
         let buttons = 1 + (expand.visibility == .visible ? 1.0 : 0) + (offersEnd ? 1.0 : 0)
-        let around = view.padding.left + view.padding.right + buttons * ComposerParts.buttonSize + 5 * Self.spacing
+        let columnGaps = expand.visibility == .visible ? 5.0 : 4.0
+        let around = view.padding.left + view.padding.right + buttons * ComposerParts.buttonSize + columnGaps * Self.spacing
             + trailing.actualWidth
         let room = max(0, view.actualWidth - around)
         scroller.maxWidth = room

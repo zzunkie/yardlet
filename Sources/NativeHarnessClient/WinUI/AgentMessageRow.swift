@@ -58,6 +58,7 @@ struct AgentMessageRow {
     static let avatarSize: Double = 28
     static let runSpacing: Double = 4
     private static let bubblePadding = Thickness(left: 13, top: 8, right: 13, bottom: 8)
+    private static let framedPadding = Thickness(left: 12, top: 7, right: 12, bottom: 7)
     private static let avatarGap: Double = 10
 
     let row: AgentMessage
@@ -203,6 +204,7 @@ struct AgentMessageRow {
             bubble.background = WindowsTheme.elevated.brush
             bubble.borderBrush = WindowsTheme.separator.brush
             bubble.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+            bubble.padding = Self.framedPadding
         }
         if message.isDeleted {
             let words = ConversationStyle.prose(L10n.string("Message deleted"), tone: .secondary, selectable: false)
@@ -217,7 +219,9 @@ struct AgentMessageRow {
             words.foreground = WindowsTheme.onAccent.brush
             bubble.child = words
         } else {
-            bubble.child = MarkdownView.element(message.text)
+            let words = MarkdownView.element(message.text)
+            (words as? FrameworkElement)?.margin = Thickness(left: 0, top: 0, right: 0, bottom: -ConversationStyle.spaceBelow())
+            bubble.child = words
         }
         return bubble
     }
@@ -246,9 +250,16 @@ struct AgentMessageRow {
                 doors.reply(message.id, nil)
             })
         }
-        if !hasBubble, let time = time() { parts.insert(time.view, at: isPerson ? 0 : parts.count) }
+        let hasButtons = !parts.isEmpty
+        if !hasBubble, let time = time() {
+            time.view.margin = Thickness(left: hasButtons && !isPerson ? 2 : 0, top: 0, right: hasButtons && isPerson ? 4 : 0,
+                                         bottom: 0)
+            parts.insert(time.view, at: isPerson ? 0 : parts.count)
+        }
         guard !parts.isEmpty else { return nil }
-        return ConversationStyle.row(parts, spacing: 12)
+        let line = ConversationStyle.row(parts, spacing: 6)
+        if hasButtons { line.margin = Thickness(left: isPerson ? 0 : -2, top: 0, right: isPerson ? -4 : 0, bottom: 0) }
+        return line
     }
 }
 

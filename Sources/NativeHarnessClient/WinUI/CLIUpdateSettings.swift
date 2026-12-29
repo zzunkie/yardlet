@@ -175,12 +175,13 @@ final class CLIUpdateEntry {
         words.children.append(SettingsGroup.text(harness.displayName, isTitle: true))
         for line in [method, versions, status] { words.children.append(line) }
         newer.columnSpacing = 8
+        newer.horizontalAlignment = .left
         SidebarStyle.columns(newer, [SidebarStyle.star, SidebarStyle.auto])
         newerWords.verticalAlignment = .center
         newer.children.append(newerWords)
         try? Grid.setColumn(useButton, 1)
         newer.children.append(useButton)
-        SettingsGroup.wrapControl(of: newer)
+        SettingsGroup.wrapControl(of: newer, leastWords: 80)
         words.children.append(newer)
         progress.verticalAlignment = .top
         progress.margin = Thickness(left: 0, top: 5, right: 0, bottom: 0)

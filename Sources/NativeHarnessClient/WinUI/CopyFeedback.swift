@@ -45,16 +45,18 @@ struct HoverCopy {
     var glyph = ConversationStyle.Glyph.copy
     let payload: @MainActor () -> String?
 
-    static func over(_ content: FrameworkElement, _ copies: [HoverCopy]) -> Grid {
-        over(content, buttons: copies.map { $0.button() })
+    private static let buttonSize: Double = 22
+
+    static func over(_ content: FrameworkElement, _ copies: [HoverCopy], top: Double = 3) -> Grid {
+        over(content, buttons: copies.map { $0.button() }, top: top)
     }
 
-    static func over(_ content: FrameworkElement, buttons: [UIElement]) -> Grid {
+    static func over(_ content: FrameworkElement, buttons: [UIElement], top: Double = 3) -> Grid {
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(content)
         let row = ConversationStyle.row(buttons, spacing: 2)
-        row.margin = Thickness(left: 3, top: 3, right: 3, bottom: 3)
+        row.margin = Thickness(left: 3, top: top, right: 3, bottom: -top - buttonSize)
         row.horizontalAlignment = .right
         row.verticalAlignment = .top
         area.children.append(row)

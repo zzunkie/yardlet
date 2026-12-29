@@ -174,11 +174,11 @@ enum AccountLimits {
         return row
     }
 
-    static func bars(_ metrics: [AccountUsageMetric]) -> Grid {
+    static func bars(_ metrics: [AccountUsageMetric], look: LimitLook = .row) -> Grid {
         bars(metrics.map { metric in
             let window = AccountLimitWindow(metric: metric)
             return (window, metric.detail.isEmpty ? window.accountRemainingText : metric.detail)
-        })
+        }, look: look)
     }
 
     static func bars(_ windows: [(window: AccountLimitWindow, value: String)], look: LimitLook = .row) -> Grid {

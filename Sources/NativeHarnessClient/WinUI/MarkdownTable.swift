@@ -132,6 +132,7 @@ final class MarkdownTable {
         case .trailing: .right
         }
         if row == 0 { text.fontWeight = UWP.FontWeight(weight: 600) }
+        text.margin = Thickness(left: 0, top: 0, right: 0, bottom: -ConversationStyle.spaceBelow(ConversationStyle.calloutSize))
         return text
     }
 

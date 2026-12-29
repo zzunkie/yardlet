@@ -581,6 +581,7 @@ private enum AgentCardFrame {
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.cornerRadius = ConversationStyle.corners(8)
         frame.padding = Thickness(left: padding, top: padding, right: padding, bottom: 12)
+        (content as? FrameworkElement)?.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
         frame.child = content
         return frame
     }

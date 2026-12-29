@@ -38,7 +38,7 @@ enum ConversationStyle {
     static let sentBubbleMaximumWidth: Double = 472
     static let sentBubbleCornerRadius: Double = 10
     static let cardCornerRadius: Double = 10
-    static let sentBubblePadding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
+    static let sentBubblePadding = Thickness(left: 11, top: 7, right: 11, bottom: 7)
     static let proseLineSpacing: Double = 5
     static let statusLineSize: Double = 14
     static let statusLineHeight: Double = 24
@@ -48,10 +48,13 @@ enum ConversationStyle {
     static let bodySize: Double = 14
     static var codeSize: Double { CodeFont.shared.size(12.5) }
     static var smallCodeSize: Double { CodeFont.shared.size(12) }
-    static let codeTitleSize: Double = 10
+    static let codeTitleSize = captionSize
 
     static func lineHeight(_ size: Double) -> Double { (size * 4 / 3).rounded() }
     static func proseLineHeight(_ size: Double) -> Double { lineHeight(size) + proseLineSpacing }
+    static func spaceBelow(_ size: Double = bodySize) -> Double {
+        max(0, proseLineHeight(size) - lineHeight(TextScale.shared.value.size(size)))
+    }
 
     static func codeFont() -> FontFamily { CodeFont.shared.family() }
 
@@ -241,7 +244,7 @@ enum ConversationStyle {
     static func prominentButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = compactButton(title)
         paint(button, prefix: "Button", fill: WindowsTheme.accent, over: WindowsTheme.accent, pressed: WindowsTheme.accent,
-              foreground: prominentForeground)
+              foreground: prominentForeground, fillsBorder: true)
         try? AutomationProperties.setName(button, title)
         button.click.addHandler { _, _ in action() }
         return button
@@ -253,7 +256,8 @@ enum ConversationStyle {
         button.fontWeight = UWP.FontWeight(weight: 500)
         button.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
         paint(button, prefix: "Button", fill: WindowsTheme.primaryActionFill, over: primaryFillOver, pressed: primaryFillPressed,
-              foreground: WindowsTheme.primaryActionForeground, disabled: (WindowsTheme.subtleFill, WindowsTheme.tertiaryText))
+              foreground: WindowsTheme.primaryActionForeground, fillsBorder: true,
+              disabled: (WindowsTheme.subtleFill, WindowsTheme.tertiaryText))
         try? AutomationProperties.setName(button, title)
         button.click.addHandler { _, _ in action() }
         return button
@@ -261,22 +265,23 @@ enum ConversationStyle {
 
     static func paint(_ button: ContentControl, prefix: String, state: String = "", fill: ThemeColor,
                               over: ThemeColor, pressed: ThemeColor, foreground: ThemeColor? = nil,
-                              border: ThemeColor? = nil, disabled: (fill: ThemeColor, foreground: ThemeColor)? = nil) {
+                              border: ThemeColor? = nil, fillsBorder: Bool = false,
+                              disabled: (fill: ThemeColor, foreground: ThemeColor)? = nil) {
         let resources = button.resources!
         let stroke = border ?? clear
         let states: [(String, ThemeColor)] = [("", fill), ("PointerOver", over), ("Pressed", pressed),
                                              ("Disabled", disabled?.fill ?? fill)]
         for (suffix, color) in states {
             _ = resources.insert(prefix + "Background" + state + suffix, color.brush)
-            _ = resources.insert(prefix + "BorderBrush" + state + suffix, stroke.brush)
+            _ = resources.insert(prefix + "BorderBrush" + state + suffix, (fillsBorder ? color : stroke).brush)
             if let foreground {
                 let words = suffix == "Disabled" ? disabled?.foreground ?? foreground : foreground
                 _ = resources.insert(prefix + "Foreground" + state + suffix, words.brush)
             }
         }
         button.background = fill.brush
-        let line: Double = border == nil ? 0 : 1
-        button.borderBrush = stroke.brush
+        let line: Double = border == nil && !fillsBorder ? 0 : 1
+        button.borderBrush = (fillsBorder ? fill : stroke).brush
         button.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
         if let foreground { button.foreground = foreground.brush }
     }

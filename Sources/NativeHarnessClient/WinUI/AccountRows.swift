@@ -9,7 +9,7 @@ enum AccountListStyle {
     static let columnSpacing: Double = 10
     static let textLeading: Double = markWidth + logoSize + 2 * columnSpacing
     static let rowHeight: Double = 54
-    static let rowPadding: Double = 8
+    static let rowPadding: Double = 6
     static let cardRowHeight: Double = 68
     static let cardPadding: Double = 12
     static let detailSize: Double = 11

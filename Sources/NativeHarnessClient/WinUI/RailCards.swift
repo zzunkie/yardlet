@@ -223,7 +223,9 @@ struct RailCards {
         if !environment.instructionSources.isEmpty {
             list.children.append(instructions(environment.instructionSources))
         }
-        let harness = Self.row(nil, Self.words(environment.harness.displayName, color: WindowsTheme.secondaryText))
+        let harness = Self.row(nil, Self.words(environment.harness.displayName, color: WindowsTheme.secondaryText),
+                               minHeight: 15)
+        harness.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         if let icon = HarnessIcon.element(for: environment.harness, size: 14) {
             icon.width = Self.iconWidth
             harness.children.append(icon)
@@ -248,7 +250,7 @@ struct RailCards {
         let list = Self.stack([Self.words(
             L10n.string(sources.origin == .provider ? "Applied instruction files" : "Instruction files present"),
             color: WindowsTheme.secondaryText)])
-        list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+        list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         for path in sources.paths.prefix(Self.instructionSourceLimit) {
             let label = Self.middle(actions.isOnHost ? path : ProjectSidebarPresentation.displayPath(for: URL(filePath: path)),
                                     offersWhole: false)
@@ -309,7 +311,7 @@ struct RailCards {
             }
         }
         guard let title = labels.first else { return }
-        let detail = labels.count > 1 ? labels[1] : nil
+        let detail = labels.count > 1 && !labels[1].text.isEmpty ? labels[1] : nil
         let limits = RailValueLimits(title: HomeRows.width(title), detail: detail.map(HomeRows.width), in: room - others)
         title.maxWidth = limits.title
         detail?.maxWidth = limits.detail ?? 0

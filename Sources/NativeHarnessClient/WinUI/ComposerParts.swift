@@ -279,7 +279,8 @@ final class ComposerCard {
         static let task = Metrics(chipsTop: 9, text: Thickness(left: 15, top: 12, right: 15, bottom: 6),
                                   minTextHeight: 40, lineLimit: 8, fontSize: WindowsTheme.bodyFontSize)
         static let newTask = Metrics(chipsTop: 10, text: Thickness(left: 16, top: 16, right: 16, bottom: 12),
-                                     minTextHeight: 40, lineLimit: 10, fontSize: WindowsTheme.bodyFontSize)
+                                     minTextHeight: 2 * ConversationStyle.lineHeight(WindowsTheme.bodyFontSize),
+                                     lineLimit: 10, fontSize: WindowsTheme.bodyFontSize)
     }
 
     init(metrics: Metrics) {
@@ -363,6 +364,7 @@ final class ComposerCard {
             guard let change, change.newSize.width != change.previousSize.width else { return }
             self?.fitFooter()
         }
+        grid.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
         frame.child = grid
 
         field.loaded.addHandler { [weak self] _, _ in self?.cutSuggestion() }
