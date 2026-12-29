@@ -168,7 +168,7 @@ final class ProposedPlanCard {
         let copied = Copied(text)
         self.copied = copied
         texts = FindableTexts()
-        texts.menu = MessageTextMenu(details: nil) { copied.text }
+        texts.menu = MessageTextMenu { copied.text }
         markdown = GrowingMarkdown(id: id, choices: answers, dialect: dialect, texts: texts, links: links)
         head.columnSpacing = 7
         SidebarStyle.columns(head, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])

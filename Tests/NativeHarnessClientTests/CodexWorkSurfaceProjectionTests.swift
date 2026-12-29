@@ -141,6 +141,8 @@ final class CodexWorkSurfaceProjectionTests: XCTestCase {
             CodexWorkSurfaceProjection.itemHandoff(for: $0, turnID: turn.id)
         }
         XCTAssertEqual(handoffs.map(\.id), ["turn:command", "turn:search", "turn:future"])
+        XCTAssertEqual(turn.items.map { CodexWorkSurfaceProjection.hasItemHandoff(for: $0) },
+                       turn.items.map { CodexWorkSurfaceProjection.itemHandoff(for: $0, turnID: turn.id) != nil })
         XCTAssertTrue(handoffs[0].payload.contains("swift test"))
         XCTAssertTrue(handoffs[0].payload.contains("all green"))
         XCTAssertTrue(handoffs[1].payload.contains("SwiftUI accessibility"))
@@ -193,6 +195,8 @@ final class CodexWorkSurfaceProjectionTests: XCTestCase {
         }
 
         XCTAssertEqual(handoffs.map(\.id), ["turn:mcp", "turn:dynamic"])
+        XCTAssertEqual(turn.items.map { CodexWorkSurfaceProjection.hasItemHandoff(for: $0) },
+                       turn.items.map { CodexWorkSurfaceProjection.itemHandoff(for: $0, turnID: turn.id) != nil })
         XCTAssertTrue(handoffs[0].payload.contains("filesystem · read_file"))
         XCTAssertTrue(handoffs[0].payload.contains("Sources/App.swift"))
         XCTAssertTrue(handoffs[0].payload.contains("hello"))

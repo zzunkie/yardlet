@@ -243,7 +243,7 @@ enum ConversationWorkLines {
         let choices = context.choices
         let record: @MainActor (Bool) -> Void = { open in choices.record(item.id, isOpen: open) }
         let output = context.output ?? CommandOutputBox(item)
-        let actions = item.copyDetails == nil ? [] : copyDetails { output.details }
+        let actions = !item.hasCopyDetails ? [] : copyDetails { output.details }
         switch item.kind {
         case let .command(command):
             let controls = CommandLineControls.make(item, command, context: context)
@@ -511,8 +511,8 @@ enum ConversationWorkLines {
         return [markButton(mark(ConversationStyle.Glyph.terminal), title: L10n.string("Run in terminal"), action: run)]
     }
 
-    static func copyDetails(_ details: String?) -> [UIElement] {
-        details.map { details in copyDetails { TerminalEscapes.stripped(details) } } ?? []
+    static func copyDetails(of item: ConversationItem) -> [UIElement] {
+        item.hasCopyDetails ? copyDetails { item.copyDetails.map(TerminalEscapes.stripped) } : []
     }
 
     private static func copyDetails(_ details: @escaping @MainActor () -> String?) -> [UIElement] {

@@ -373,7 +373,7 @@ enum TranscriptConversationProjection {
                 activity, harness: harness, phase: phase(of: state), isApproved: isApproved
             )
             var activityItem = item(entry, kind, phase(of: state))
-            activityItem.copyDetails = ConversationActivityProjection.copyDetails(activity)
+            activityItem.details = ConversationActivityProjection.hasCopyDetails(activity) ? .ofSource : nil
             return .work(activityItem)
         case let .permission(request, state):
             return .work(item(entry, .request(conversationRequest(request, state: state, entry: entry)),

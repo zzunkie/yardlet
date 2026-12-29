@@ -139,7 +139,7 @@ final class ConversationAgentCard {
         } else {
             line.children.append(label)
         }
-        let copy = ConversationStyle.row(ConversationWorkLines.copyDetails(item.copyDetails), spacing: 0)
+        let copy = ConversationStyle.row(ConversationWorkLines.copyDetails(of: item), spacing: 0)
         copy.verticalAlignment = .center
         try? Grid.setColumn(copy, 1)
         line.children.append(copy)

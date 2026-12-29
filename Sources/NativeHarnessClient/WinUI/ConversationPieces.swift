@@ -84,10 +84,7 @@ final class ConversationAgentMessage {
     let texts: FindableTexts
     var questions: WrittenQuestions { markdown.questions }
     private(set) var labelTexts: FindableTexts?
-    var details: String? {
-        get { texts.menu?.details }
-        set { texts.menu?.details = newValue }
-    }
+    func copies(_ details: @escaping @MainActor () -> String?) { texts.menu?.details = details }
     private let actions: StackPanel
     private let time = MessageTimeLabel()
     private var buttons = ConversationMessageButtons()
@@ -109,7 +106,7 @@ final class ConversationAgentMessage {
         self.shown = shown
         self.isStreaming = isStreaming
         texts = FindableTexts()
-        texts.menu = MessageTextMenu(details: nil) { dialect.copyText(shown.text) }
+        texts.menu = MessageTextMenu { dialect.copyText(shown.text) }
         markdown = GrowingMarkdown(id: id, choices: answers, dialect: dialect, texts: texts, links: links)
         markdown.show(text, isStreaming: isStreaming)
         actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {

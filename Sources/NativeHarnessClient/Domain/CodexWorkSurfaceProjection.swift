@@ -214,6 +214,21 @@ struct CodexWorkSurfaceProjection: Sendable {
         )
     }
 
+    static func hasItemHandoff(for item: CodexItemState) -> Bool {
+        func hasWords(_ text: String?) -> Bool {
+            text?.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) } == true
+        }
+        return switch item.content {
+        case let .agentMessage(message): hasWords(message.text)
+        case let .commandExecution(command):
+            command.exitCode != nil || hasWords(command.command) || hasWords(command.aggregatedOutput)
+        case .mcpToolCall, .dynamicToolCall, .collaboration: true
+        case let .imageGeneration(image):
+            image.revisedPrompt != nil || image.savedPath != nil || image.failure != nil || hasWords(image.result)
+        default: itemHandoff(for: item, turnID: "") != nil
+        }
+    }
+
     static func childResults(_ collaboration: CodexCollaborationItem) -> String? {
         let states = collaboration.agentStates
         let receivers = collaboration.receiverThreadIDs.filter { states[$0] != nil }

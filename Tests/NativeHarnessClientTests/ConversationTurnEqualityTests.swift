@@ -47,6 +47,20 @@ final class ConversationTurnEqualityTests: XCTestCase {
         }
     }
 
+    func testDetailsReadFromTheSourceAreTheSameWordsAsKeptOnes() {
+        let activity = HarnessActivity(id: "a", kind: "Read", title: "Read", input: "a.txt", output: "words")
+        var read = ConversationItem(id: "a", kind: .answer(text: "", isStreaming: false), phase: .completed,
+                                    source: .transcript(TranscriptEntry(content: .activity(activity, state: .completed))))
+        XCTAssertNil(read.copyDetails)
+        var kept = read
+        read.details = .ofSource
+        XCTAssertNotEqual(read, kept)
+        kept.copyDetails = "Read\na.txt\nwords"
+        XCTAssertEqual(read, kept)
+        kept.copyDetails = "Read"
+        XCTAssertNotEqual(read, kept)
+    }
+
     func testAChangeInAnyPartTellsTurnsApart() {
         let item = ConversationItem(id: "a", kind: .answer(text: "One", isStreaming: true), phase: .running,
                                     source: .transcript(TranscriptEntry(content: .assistant(text: "One", isStreaming: true))))

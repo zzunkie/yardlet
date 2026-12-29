@@ -84,10 +84,16 @@ enum ConversationActivityProjection {
     }
 
     static func copyDetails(_ activity: HarnessActivity) -> String? {
-        let parts = [activity.title, activity.input ?? activity.detail, activity.output, activity.diff?.path]
+        let parts = copiedParts(activity)
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    static func hasCopyDetails(_ activity: HarnessActivity) -> Bool { !copiedParts(activity).isEmpty }
+
+    private static func copiedParts(_ activity: HarnessActivity) -> [String] {
+        [activity.title, activity.input ?? activity.detail, activity.output, activity.diff?.path]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
     private static func legacyDetail(_ activity: HarnessActivity) -> String? {

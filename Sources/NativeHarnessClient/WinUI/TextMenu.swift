@@ -20,10 +20,10 @@ final class ShownText {
 @MainActor
 final class MessageTextMenu {
     let flyout = MenuFlyout()
-    var details: String?
+    var details: @MainActor () -> String?
     weak var selection: ConversationTextSelection?
 
-    init(details: String?, message: @escaping @MainActor () -> String) {
+    init(details: @escaping @MainActor () -> String? = { nil }, message: @escaping @MainActor () -> String) {
         self.details = details
         flyout.items.append(MenuFlyoutItem())
         flyout.opening.addHandler { [weak self] sender, _ in
@@ -31,7 +31,7 @@ final class MessageTextMenu {
             let text = block.tag as? ShownText, selection = self.selection
             selection?.isMenuOpen = true
             TextMenu.fill(menu, over: block, links: text?.links ?? [], actions: text?.actions ?? [],
-                          message: message(), selection: selection, details: self.details)
+                          message: message(), selection: selection, details: self.details())
         }
         flyout.closed.addHandler { [weak self] sender, _ in
             self?.selection?.isMenuOpen = false

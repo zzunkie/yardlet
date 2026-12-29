@@ -77,6 +77,7 @@ final class ConversationActivityProjectionTests: XCTestCase {
 
         for item in turn.work {
             XCTAssertNotNil(item.copyDetails, "\(item.kind)")
+            XCTAssertEqual(item.details, .ofSource, "A row keeps no copy of its text")
         }
         XCTAssertEqual(turn.work[0].copyDetails, "Bash\npython3 test_calc.py\n\ndescription: Run the calc tests\nRan 3 tests")
     }

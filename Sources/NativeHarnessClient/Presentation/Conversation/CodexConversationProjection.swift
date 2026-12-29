@@ -654,9 +654,7 @@ enum CodexConversationProjection {
         }
         switch kind {
         case .command, .fileChange, .tool, .subagent, .answer, .commentary, .reasoning:
-            if copiesDetails {
-                result.copyDetails = CodexWorkSurfaceProjection.itemHandoff(for: item, turnID: turnID)?.payload
-            }
+            if copiesDetails, CodexWorkSurfaceProjection.hasItemHandoff(for: item) { result.details = .ofSource }
         default:
             break
         }

@@ -163,7 +163,7 @@ enum RequestParts {
 
     static func texts() -> FindableTexts {
         let texts = FindableTexts()
-        texts.menu = MessageTextMenu(details: nil) { "" }
+        texts.menu = MessageTextMenu { "" }
         return texts
     }
 

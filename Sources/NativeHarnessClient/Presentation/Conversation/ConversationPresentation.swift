@@ -374,7 +374,7 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
         var phase: ConversationItemPhase
         var isHistoryMatch: Bool
         var source: ConversationItemSource
-        var copyDetails: String?
+        var details: ConversationCopyDetails?
         var promptAttachments: CodexPromptAttachments?
         var taskMessage: TaskMessage?
         var backgroundTaskNotice: ClaudeTaskNotification?
@@ -392,7 +392,7 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
             phase: ConversationItemPhase,
             isHistoryMatch: Bool,
             source: ConversationItemSource,
-            copyDetails: String?,
+            details: ConversationCopyDetails?,
             promptAttachments: CodexPromptAttachments?,
             taskMessage: TaskMessage?,
             backgroundTaskNotice: ClaudeTaskNotification?,
@@ -409,7 +409,7 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
             self.phase = phase
             self.isHistoryMatch = isHistoryMatch
             self.source = source
-            self.copyDetails = copyDetails
+            self.details = details
             self.promptAttachments = promptAttachments
             self.taskMessage = taskMessage
             self.backgroundTaskNotice = backgroundTaskNotice
@@ -425,7 +425,7 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
         func copy() -> Storage {
             Storage(
                 id: id, kind: kind, phase: phase, isHistoryMatch: isHistoryMatch, source: source,
-                copyDetails: copyDetails, promptAttachments: promptAttachments, taskMessage: taskMessage,
+                details: details, promptAttachments: promptAttachments, taskMessage: taskMessage,
                 backgroundTaskNotice: backgroundTaskNotice, isSystemNotice: isSystemNotice,
                 isSentWhileWorking: isSentWhileWorking, isUnmarkedAnswer: isUnmarkedAnswer,
                 wasRefusedForApproval: wasRefusedForApproval, isSummary: isSummary, recordedAt: recordedAt,
@@ -455,7 +455,8 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
         isReadByQuestionCard: Bool = false
     ) {
         storage = Storage(
-            id: id, kind: kind, phase: phase, isHistoryMatch: isHistoryMatch, source: source, copyDetails: copyDetails,
+            id: id, kind: kind, phase: phase, isHistoryMatch: isHistoryMatch, source: source,
+            details: copyDetails.map(ConversationCopyDetails.text),
             promptAttachments: promptAttachments, taskMessage: taskMessage, backgroundTaskNotice: backgroundTaskNotice,
             isSystemNotice: isSystemNotice, isSentWhileWorking: isSentWhileWorking, isUnmarkedAnswer: isUnmarkedAnswer,
             wasRefusedForApproval: wasRefusedForApproval, isSummary: isSummary, recordedAt: recordedAt,
@@ -489,9 +490,20 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
         set { ensureUnique(); storage.source = newValue }
     }
     var copyDetails: String? {
-        get { storage.copyDetails }
-        set { ensureUnique(); storage.copyDetails = newValue }
+        get {
+            switch storage.details {
+            case .ofSource: storage.source.copyDetails
+            case let .text(text): text
+            case nil: nil
+            }
+        }
+        set { details = newValue.map(ConversationCopyDetails.text) }
     }
+    var details: ConversationCopyDetails? {
+        get { storage.details }
+        set { ensureUnique(); storage.details = newValue }
+    }
+    var hasCopyDetails: Bool { storage.details != nil }
     var promptAttachments: CodexPromptAttachments? {
         get { storage.promptAttachments }
         set { ensureUnique(); storage.promptAttachments = newValue }
@@ -541,9 +553,17 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
             && left.isUnmarkedAnswer == right.isUnmarkedAnswer
             && left.wasRefusedForApproval == right.wasRefusedForApproval && left.isSummary == right.isSummary
             && left.isReadByQuestionCard == right.isReadByQuestionCard && left.recordedAt == right.recordedAt
-            && left.copyDetails == right.copyDetails && left.kind == right.kind && left.source == right.source
+            && left.kind == right.kind && left.source == right.source && lhs.copiesTheSame(as: rhs)
             && left.promptAttachments == right.promptAttachments && left.taskMessage == right.taskMessage
             && left.backgroundTaskNotice == right.backgroundTaskNotice
+    }
+
+    private func copiesTheSame(as other: ConversationItem) -> Bool {
+        switch (details, other.details) {
+        case (nil, nil), (.ofSource, .ofSource): true
+        case (nil, _), (_, nil): false
+        default: copyDetails == other.copyDetails
+        }
     }
 
     var isPersonMessage: Bool {
@@ -556,12 +576,12 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
     func differsOnlyInOutput(from other: ConversationItem) -> Bool {
         guard case var .command(command) = kind, case let .command(next) = other.kind,
               command.output?.isEmpty == false, next.output?.isEmpty == false,
-              (copyDetails == nil) == (other.copyDetails == nil) else { return false }
+              hasCopyDetails == other.hasCopyDetails else { return false }
         command.output = next.output
         command.liveOutputHeadByteCount = next.liveOutputHeadByteCount
         var item = self
         item.kind = .command(command)
-        item.copyDetails = other.copyDetails
+        item.details = other.details
         item.source = other.source
         return item == other
     }
@@ -577,6 +597,21 @@ enum ConversationItemPhase: Equatable, Sendable {
 enum ConversationItemSource: Equatable, Sendable {
     case codex(CodexItemState, turnID: String)
     case transcript(TranscriptEntry)
+
+    var copyDetails: String? {
+        switch self {
+        case let .codex(item, turnID):
+            return CodexWorkSurfaceProjection.itemHandoff(for: item, turnID: turnID)?.payload
+        case let .transcript(entry):
+            guard case let .activity(activity, _) = entry.content else { return nil }
+            return ConversationActivityProjection.copyDetails(activity)
+        }
+    }
+}
+
+enum ConversationCopyDetails: Equatable, Sendable {
+    case text(String)
+    case ofSource
 }
 
 enum ConversationItemKind: Equatable, Sendable {

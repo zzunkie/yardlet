@@ -415,7 +415,7 @@ final class ConversationTurnElement {
     private func put<Source: Equatable>(_ item: ConversationItem, message: String, from source: Source,
                                         make: (FindableTexts) -> UIElement?) {
         let piece = pieces.element("item:" + item.id, from: source) { texts in
-            texts.menu = MessageTextMenu(details: item.copyDetails) { message }
+            texts.menu = MessageTextMenu(details: { item.copyDetails }) { message }
             return make(texts)
         }
         guard let piece else { return }
@@ -426,7 +426,7 @@ final class ConversationTurnElement {
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
                                      harness: context.harness, links: context.links, answers: context.answers)
-        message.details = item.copyDetails
+        message.copies { item.copyDetails }
         let asking = answersWrittenQuestions && item.id == turn.answers.last?.id ? asking(in: item) : nil
         if asking == nil, message.questions.holdsKeyboard { context.holdKeyboard() }
         message.questions.asking = asking
