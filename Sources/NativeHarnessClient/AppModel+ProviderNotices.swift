@@ -21,12 +21,16 @@ extension AppModel {
         let usageReset: @MainActor () -> (choice: AccountChoice, context: UsageResetContext)? = { [self] in
             (connections.choice(for: session.harness, connection: session.connection), usageResetContext)
         }
+        let account: @MainActor () -> AccountChoice.ID? = { [self] in
+            connections.choice(for: session.harness, connection: session.connection).id
+        }
         if session.harness == .codex {
             let isArchived = errorBySessionID[session.id].map { CodexThreadArchived.explains($0) } == true
             let unarchive: @MainActor () async -> Void = { [self] in await unarchiveInCodex(session.id) }
             return TaskProviderNotices(
                 resumedAfterRestart: resumedAfterRestart, reconnecting: reconnecting, canContinue: canContinue,
                 switchError: usageLimitSwitchErrorBySessionID[session.id],
+                account: account,
                 accounts: { [self] in usageLimitAccountOptions(for: session) },
                 refreshAccounts: { [self] in
                     await refreshUsageLimitAccounts(for: session)
@@ -51,6 +55,7 @@ extension AppModel {
             autoContinueResetsAt: usageLimitAutoContinue[session.id]?.resetsAt,
             canContinue: canContinue,
             switchError: usageLimitSwitchErrorBySessionID[session.id],
+            account: account,
             accounts: { [self] in usageLimitAccountOptions(for: session) },
             refreshAccounts: { [self] in await refreshUsageLimitAccounts(for: session) },
             continueWithAccount: { [self] connection in

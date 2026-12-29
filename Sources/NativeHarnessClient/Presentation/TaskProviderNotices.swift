@@ -9,6 +9,7 @@ struct TaskProviderNotices {
     var autoContinueResetsAt: Date?
     var canContinue = false
     var switchError: String?
+    var account: @MainActor () -> AccountChoice.ID? = { nil }
     var accounts: @MainActor () -> UsageLimitAccounts? = { nil }
     var refreshAccounts: @MainActor () async -> Void = {}
     var continueWithAccount: @MainActor (ProviderConnection) -> Void = { _ in }

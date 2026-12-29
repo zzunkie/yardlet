@@ -55,7 +55,7 @@ final class ConversationTimeline {
     private let earlierRing = ConversationStyle.spinner(size: 14)
     var retry: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var signIn: ConversationSignInDoor?
-    var workspaceURL: URL?
+    var workspaceURL: URL? { didSet { if workspaceURL != oldValue { actionsChanged = true } } }
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)?
     var editMessage: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
     var fork: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
@@ -1113,6 +1113,7 @@ struct LimitState: Equatable {
     let canAutoContinue: Bool
     let switchError: String?
     let isArchived: Bool
+    let account: AccountChoice.ID?
     let refusal: PaymentRefusal?
 
     @MainActor
@@ -1125,6 +1126,7 @@ struct LimitState: Equatable {
         canAutoContinue = notices?.setAutoContinue != nil
         switchError = notices?.switchError
         isArchived = notices?.unarchive != nil
+        account = card == nil && refusal == nil ? nil : notices?.account()
     }
 }
 
