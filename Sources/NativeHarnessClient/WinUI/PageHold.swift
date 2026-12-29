@@ -30,6 +30,7 @@ final class PageHold<Line> {
 
     func begin() { reading.begins() }
     func rest() { reading.rests() }
+    func follow(end: Bool) { reading.follows(end: end) }
     func leaveEnd() { reading.leavesEnd() }
     func readerActs() { reading.readerActs() }
     func readerStands() { reading.readerStands(at: now, of: end) }
@@ -51,7 +52,7 @@ final class PageHold<Line> {
     }
 
     func take() {
-        if !isWaiting(), reading.needsLine { reading.keeps(lineInView()) }
+        if !isWaiting(), reading.needsLine(at: now, of: end) { reading.keeps(lineInView()) }
     }
 
     func columnChanges() {

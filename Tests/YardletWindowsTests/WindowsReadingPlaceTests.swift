@@ -270,6 +270,23 @@ final class WindowsReadingPlaceTests: XCTestCase {
         XCTAssertEqual(reading.line, 3)
     }
 
+    func testRowsThatComeBelowDuringAScrollOfTheAppLetItEnd() {
+        var reading = ReadingPlace<Double>()
+        reading.follows(end: false)
+        _ = reading.stands(at: 200, of: 1_500)
+        XCTAssertEqual(reading.goes(to: 1_200, from: 200, of: 1_500, isAnimated: true), 1_200)
+        XCTAssertFalse(reading.stands(at: 700, of: 1_500, isMoving: true))
+        XCTAssertFalse(reading.needsLine(at: 700, of: 2_400), "a line taken half way would end the scroll there")
+        XCTAssertNil(reading.holds(at: 700, from: 700, of: 2_400))
+        XCTAssertFalse(reading.stands(at: 1_200, of: 2_400, isMoving: false))
+        XCTAssertTrue(reading.needsLine(at: 1_200, of: 2_400))
+        reading.keeps(1_200)
+        XCTAssertNil(reading.holds(at: 1_200, from: 1_200, of: 2_400))
+        XCTAssertNotNil(reading.goes(to: 2_000, from: 1_200, of: 2_400, isAnimated: true))
+        XCTAssertTrue(reading.stands(at: 1_100, of: 2_400, isMoving: true), "the reader's own move ends it")
+        XCTAssertTrue(reading.needsLine(at: 1_100, of: 2_400))
+    }
+
     func testAPageThatBecomesTooShortForItsLineRestsAtItsEnd() {
         var reading = ReadingPlace<Double>()
         _ = reading.stands(at: 0, of: 2_000)
@@ -303,5 +320,20 @@ final class WindowsReadingPlaceTests: XCTestCase {
         XCTAssertEqual(reading.line, 300)
         XCTAssertNil(reading.holds(at: 300, from: 300, of: 900), "Growth below the end moves nothing")
         XCTAssertEqual(reading.holds(at: 420, from: 300, of: 900), 420)
+    }
+
+    func testAPageThatEndsBeforeItsConversationNeverRestsAtItsEnd() {
+        var reading = ReadingPlace<Spot>()
+        reading.follows(end: false)
+        _ = reading.goes(to: 500, from: 0, of: 500)
+        XCTAssertFalse(reading.isResting)
+        XCTAssertTrue(reading.needsLine)
+        reading.keeps(Spot(block: 3, share: 0.5))
+        XCTAssertNil(reading.looks(at: 500, of: 900) { _ in 500 }, "rows below move nothing")
+        reading.follows(end: true)
+        XCTAssertFalse(reading.isResting, "the end came nearer, the reader did not")
+        XCTAssertNotNil(reading.line)
+        _ = reading.goes(to: 900, from: 500, of: 900)
+        XCTAssertTrue(reading.isResting)
     }
 }

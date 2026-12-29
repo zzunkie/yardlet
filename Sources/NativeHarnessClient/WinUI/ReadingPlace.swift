@@ -7,8 +7,16 @@ struct ReadingPlace<Line> {
         let isAnimated: Bool
 
         func explains(_ offset: Double, of height: Double) -> Bool {
-            if abs(offset - target) <= 1 || abs(offset - min(target, height)) <= 1 { return true }
+            if isReached(at: offset, of: height) { return true }
             return isAnimated && offset >= min(from, target) - 1 && offset <= max(from, target) + 1
+        }
+
+        func isReached(at offset: Double, of height: Double) -> Bool {
+            abs(offset - target) <= 1 || abs(offset - min(target, height)) <= 1
+        }
+
+        func stood(at offset: Double, of height: Double) -> Ask {
+            isAnimated && isReached(at: offset, of: height) ? Ask(from: target, target: target, isAnimated: false) : self
         }
     }
 
@@ -23,7 +31,7 @@ struct ReadingPlace<Line> {
     private var lookedAt: Double?
     private var stillLooks = 0
     private var repeats = 0
-    private let followsEnd: Bool
+    private(set) var followsEnd: Bool
     private static var mostRepeats: Int { 4 }
 
     init(followsEnd: Bool = true) {
@@ -33,6 +41,8 @@ struct ReadingPlace<Line> {
     var isResting: Bool { followsEnd && rest.isResting }
     var yieldsEnd: Bool { isMoving && isResting && readersEnd != nil }
     var needsLine: Bool { line == nil && !isResting && !isRefitting }
+
+    func needsLine(at offset: Double, of height: Double) -> Bool { needsLine && !isUnderway(at: offset, of: height) }
 
     mutating func begins() {
         line = nil
@@ -65,6 +75,12 @@ struct ReadingPlace<Line> {
         line = nil
         readersEnd = nil
         rest.scrolls(to: 0, of: 0)
+    }
+
+    mutating func follows(end: Bool) {
+        guard followsEnd != end else { return }
+        followsEnd = end
+        leavesEnd()
     }
 
     mutating func leavesEnd() {
@@ -104,7 +120,10 @@ struct ReadingPlace<Line> {
             return false
         }
         if let beforeShorter, abs(offset - min(beforeShorter, height)) <= 1 { return false }
-        if asks.contains(where: { $0.explains(offset, of: height) }) { return false }
+        if asks.contains(where: { $0.explains(offset, of: height) }) {
+            if isMoving == false { asks = asks.map { $0.stood(at: offset, of: height) } }
+            return false
+        }
         readerStands(at: offset, withEnd: end)
         return true
     }

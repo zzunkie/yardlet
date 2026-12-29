@@ -496,8 +496,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   turns however long the history. A conversation that opens at its end draws its last turns first, until they fill the view and
   half as much again, and the older of the ten one by one a moment later (`ConversationOpening`). Those wait above the page's
   top, under a negative margin, where they move nothing, and are joined to the page in one layout once it stands still.
-  What needs them sooner (Find, a turn's mark, Home, Page Up, a scroll near the top) draws the rest at once. Nothing is
-  drawn ahead while the page is unseen, and a task left at another place is drawn whole, as before. While the pointer
+  What needs them sooner (opening Find, Home, Page Up, a scroll near the top) draws the rest at once. Nothing is
+  drawn ahead while the page is unseen. A jump to a turn that is not drawn (a Find match, a history result, a link to a call,
+  a turn's mark, the place a task was left at) draws that turn first and what fills the view below it, not every turn down to
+  the end: the drawn turns then have a lower edge (`ConversationOpening.last`), two views of turns are kept ready below the
+  reader as they scroll, and up to five turns above join as at an opening. A page with a lower edge never counts as being at
+  its end, so an answer that is being written moves nothing; Latest response and End draw the last turns at once, and Find
+  searches all loaded turns whether they are drawn or not. A jump to one of the three turns beside the drawn ones keeps those. While the pointer
   rests on a task's row, its saved conversation is fetched and the Markdown of its last ten turns' answers is read off the
   window's thread (`TaskConversations.readAnswersAhead`), except with battery saver on. Scrolling to the top draws 10 more (`TranscriptTopLoading`), and Load more history
   above them does the same. Past the turns already read, both read earlier ones from the harness

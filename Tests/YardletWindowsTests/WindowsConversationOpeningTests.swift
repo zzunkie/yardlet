@@ -36,7 +36,7 @@ final class WindowsConversationOpeningTests: XCTestCase {
             switch step {
             case .draw: XCTAssertTrue(opening.widen(in: rows))
             case .join: opening.join(in: rows)
-            case .wait, .stop: XCTFail("nothing to wait for")
+            case .lower, .wait, .stop: XCTFail("nothing to wait for")
             }
             if opening.isUnderway { XCTAssertEqual(opening.hidden(in: rows).last, "three") }
         }
@@ -91,6 +91,109 @@ final class WindowsConversationOpeningTests: XCTestCase {
         opening.follow(["six", "seven"])
         XCTAssertFalse(opening.isUnderway)
         XCTAssertEqual(Array(opening.drawn(of: ["six", "seven"])), ["six", "seven"])
+    }
+
+    private let long = (0..<400).map { "turn-\($0)" }
+
+    func testAJumpMakesTheWantedRowFirstAndOnlyWhatTheViewNeeds() {
+        let leap = ConversationLeap(to: 20, of: long.count, drawn: 390...399)
+        XCTAssertFalse(leap.isNear)
+        let window = Array(long.suffix(leap.turnCount))
+        XCTAssertEqual(window.first, "turn-15")
+        var opening = ConversationOpening()
+        opening.begin(at: "turn-20", in: long)
+        opening.follow(window, from: long)
+        XCTAssertEqual(Array(opening.drawn(of: window)), ["turn-20"])
+        var made = 1
+        while made < 100 {
+            let step = opening.next(in: window, on: .init(needsMoreBelow: made < 8))
+            if step == .lower { XCTAssertTrue(opening.lower(in: window)) }
+            if step == .draw { XCTAssertTrue(opening.widen(in: window)) }
+            if step == .join { opening.join(in: window) }
+            if step == .stop { break }
+            made = opening.drawn(of: window).count
+        }
+        XCTAssertEqual(made, 13)
+        XCTAssertEqual(Array(opening.drawn(of: window)), Array(long[15...27]))
+        XCTAssertTrue(opening.isCut)
+        XCTAssertFalse(opening.isUnderway)
+    }
+
+    func testRowsBelowComeWhileThePageMovesAndTheOnesAboveWait() {
+        var opening = ConversationOpening()
+        opening.begin(at: "three", in: rows)
+        XCTAssertEqual(opening.next(in: rows, on: .init(isStill: false, isPressed: true, needsMoreBelow: true)), .lower)
+        XCTAssertEqual(opening.next(in: rows, on: .init(isStill: false)), .wait)
+        XCTAssertEqual(opening.next(in: rows, on: .init(isSeen: false, needsMoreBelow: true)), .stop)
+        XCTAssertTrue(opening.lower(in: rows))
+        XCTAssertTrue(opening.isCut)
+        XCTAssertTrue(opening.lower(in: rows))
+        XCTAssertFalse(opening.isCut, "the last row is the end again")
+        XCTAssertFalse(opening.lower(in: rows))
+        XCTAssertEqual(Array(opening.drawn(of: rows)), ["three", "four", "five"])
+        opening.finish()
+        XCTAssertEqual(Array(opening.drawn(of: rows)), rows)
+    }
+
+    func testDrawingTheRestAboveLeavesTheLowerEdge() {
+        var opening = ConversationOpening()
+        opening.begin(at: "three", in: rows)
+        opening.finish()
+        XCTAssertEqual(Array(opening.drawn(of: rows)), ["one", "two", "three"])
+        opening.follow(rows + ["six"], from: rows)
+        XCTAssertEqual(Array(opening.drawn(of: rows + ["six"])), ["one", "two", "three"])
+        XCTAssertFalse(opening.isLost(in: rows))
+        XCTAssertTrue(opening.isLost(in: ["six", "seven"]))
+    }
+
+    func testASecondJumpStartsAnew() {
+        var opening = ConversationOpening()
+        opening.begin(at: "two", in: rows)
+        _ = opening.widen(in: rows)
+        opening.begin(at: "four", in: rows)
+        XCTAssertEqual(Array(opening.drawn(of: rows)), ["four"])
+        XCTAssertTrue(opening.hidden(in: rows).isEmpty)
+        opening.begin(at: "five", in: rows)
+        XCTAssertFalse(opening.isCut)
+    }
+
+    func testAJumpBesideTheDrawnRowsKeepsThem() {
+        XCTAssertTrue(ConversationLeap(to: 28, of: 400, drawn: 15...27).isNear)
+        XCTAssertTrue(ConversationLeap(to: 12, of: 400, drawn: 15...27).isNear)
+        XCTAssertEqual(ConversationLeap(to: 12, of: 400, drawn: 15...27).turnCount, 388)
+        XCTAssertFalse(ConversationLeap(to: 31, of: 400, drawn: 15...27).isNear)
+        XCTAssertFalse(ConversationLeap(to: 0, of: 400, drawn: nil).isNear)
+        XCTAssertEqual(ConversationLeap(to: 0, of: 400, drawn: nil).turnCount, 400)
+        var opening = ConversationOpening()
+        opening.begin(at: "three", in: rows)
+        opening.raise(to: "two", in: rows)
+        XCTAssertEqual(Array(opening.drawn(of: rows)), ["two", "three"])
+        XCTAssertTrue(opening.hidden(in: rows).isEmpty)
+    }
+
+    func testTheLowerEdgeFollowsATurnThatIsSplitOrPutTogether() {
+        let whole = ["one", "two", "three"], parts = ["one", "two", "two#part1", "two#part2", "three"]
+        var opening = ConversationOpening()
+        opening.cut(after: "two", in: whole)
+        opening.follow(parts, from: whole)
+        XCTAssertEqual(opening.last, "two#part2")
+        opening.follow(whole, from: parts)
+        XCTAssertEqual(opening.last, "two")
+        opening.cut(after: "two", in: parts)
+        opening.follow(parts, from: parts)
+        XCTAssertEqual(opening.last, "two", "the rest of the turn is not made yet")
+    }
+
+    func testTheMarksReachAStepPastTheLowerEdge() {
+        XCTAssertEqual(ConversationOpening.marked(400, last: nil), 400)
+        XCTAssertEqual(ConversationOpening.marked(385, last: 12), 23)
+        XCTAssertEqual(ConversationOpening.marked(15, last: 12), 15)
+    }
+
+    func testTwoViewsAreKeptReadyBelow() {
+        XCTAssertTrue(ConversationOpening.needsMoreBelow(0, of: 1_599, viewport: 800))
+        XCTAssertFalse(ConversationOpening.needsMoreBelow(0, of: 1_600, viewport: 800))
+        XCTAssertFalse(ConversationOpening.needsMoreBelow(0, of: 0, viewport: 40))
     }
 
     func testAPageAndAHalfIsEnoughToBeginWith() {

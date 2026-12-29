@@ -32,7 +32,10 @@ final class ConversationTimeline {
     private var order: [String] = []
     private var placeholder: String?
     private var opensAtEnd = false
-    private var opening = ConversationOpening()
+    private var opening = ConversationOpening() {
+        didSet { if opening.isCut != oldValue.isCut { hold.follow(end: !opening.isCut) } }
+    }
+    private var hasLeapt = false
     private var openingRows: [String] = []
     private var slices: Task<Void, Never>?
     private var isPlacing = false
@@ -190,6 +193,12 @@ final class ConversationTimeline {
         view.previewKeyDown.addHandler { [weak self] _, args in
             if let key = args?.key, [.home, .pageUp, .up].contains(key) { self?.finishOpening() }
         }
+        history.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .end, self.opening.isCut, !(args.originalSource is TextBox),
+                  !ComposerKeys.isShiftDown, !ComposerKeys.isAltDown else { return }
+            args.handled = true
+            self.showLatest()
+        }
         stack.tapped.addHandler { [weak self] _, _ in self?.lastPress = .now }
         stack.previewKeyDown.addHandler { [weak self] _, args in self?.pressed(args?.key) }
         stack.previewKeyUp.addHandler { [weak self] _, args in self?.pressed(args?.key) }
@@ -282,17 +291,72 @@ final class ConversationTimeline {
     }
 
     private func element(of rowID: String) -> ConversationTurnElement? {
-        finishOpening()
-        guard let shown, let rows else { return nil }
+        guard shown != nil, let rows else { return nil }
         returnsTo = nil
-        while window.hides(rowID, in: rows.presentation) { window = window.widened(in: rows.presentation) }
         if drawn[rowID] == nil {
-            show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+            let ids = rows.presentation.turns.map(\.id)
+            guard let target = ids.firstIndex(of: rowID) else { return nil }
+            leap(to: target, of: ids)
+        } else if opening.hidden(in: openingRows).contains(rowID) {
+            joinOlder()
         }
+        fill { top(of: rowID) }
         return drawn[rowID]
     }
 
+    private func leap(to target: Int, of ids: [String]) {
+        let began = ContinuousClock.now, row = ids[target]
+        let first = order.first.flatMap(ids.firstIndex(of:)), last = order.last.flatMap(ids.firstIndex(of:))
+        let leap = ConversationLeap(to: target, of: ids.count, drawn: first.flatMap { first in
+            last.flatMap { first <= $0 ? first...$0 : nil }
+        })
+        if leap.isNear {
+            window.turnCount = max(window.turnCount, leap.turnCount)
+            opening.raise(to: row, in: ids)
+            if let last, target > last { opening.cut(after: row, in: ids) }
+        } else {
+            leaveRows()
+            window = ConversationTurnWindow(turnCount: leap.turnCount)
+            releasesRows = true
+            opening.begin(at: row, in: ids)
+            openingRows = ids
+            hasLeapt = true
+        }
+        showAgain()
+        fill { top(of: row) }
+        let passed = began.duration(to: .now).components
+        let milliseconds = passed.seconds * 1000 + passed.attoseconds / 1_000_000_000_000_000
+        QAEventLog.shared.write("conversation jumped: \(milliseconds) ms with \(order.count) of \(ids.count) rows")
+    }
+
+    private func leaveRows() {
+        if focused != nil { holdKeyboard() }
+        selection.forget()
+    }
+
+    private func fill(to line: () -> Double?) {
+        var added = 0
+        while opening.isCut, added < ConversationOpening.mostBelowAtOnce {
+            try? view.updateLayout()
+            if history.viewportHeight < 60 {
+                guard added < ConversationOpening.nearby else { return }
+            } else {
+                guard let line = line(), let last = order.last.flatMap({ drawn[$0]?.view }), let top = top(of: last),
+                      top + last.actualHeight < line + history.viewportHeight else { return }
+            }
+            guard opening.lower(in: openingRows) else { return }
+            added += 1
+            showAgain()
+        }
+    }
+
+    private func showAgain() {
+        guard let shown else { return }
+        show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+    }
+
     private func show(_ match: ConversationFindMatch) {
+        hasLeapt = false
         let turnID = Self.turnID(ofRow: match.scrollID)
         guard var element = self.element(of: match.scrollID) ?? self.element(of: turnID) else { return }
         if element.hides(match) {
@@ -306,7 +370,7 @@ final class ConversationTimeline {
         let target: FrameworkElement = place?.block ?? element.view
         let inside = Point(x: 0, y: Float(target.actualHeight * (place?.fraction ?? 0)))
         guard let top = try? target.transformToVisual(stack)?.transformPoint(inside).y else { return }
-        hold.scroll(to: max(0, Double(top) - history.viewportHeight / 2), animated: true)
+        hold.scroll(to: max(0, Double(top) - history.viewportHeight / 2), animated: !hasLeapt)
     }
 
     func show(_ presentation: ConversationPresentation?, conversationID: String?, placeholder: String? = nil,
@@ -392,6 +456,21 @@ final class ConversationTimeline {
             chosenTurn = nil
             returnsTo = nil
         }
+        let startsOver = opening.isCut
+            && (opensAtEnd || opening.isLost(in: rows.presentation.turns.map(\.id)))
+        if startsOver {
+            leaveRows()
+            opening.end()
+            opensAtEnd = true
+            window = ConversationTurnWindow()
+        } else if order.isEmpty, let place = returnsTo?.found(in: rows.presentation, threadID: threadID) {
+            let ids = rows.presentation.turns.map(\.id)
+            if let target = ids.firstIndex(of: place.turnID) {
+                opensAtEnd = false
+                window = ConversationTurnWindow(turnCount: ConversationLeap(to: target, of: ids.count, drawn: nil).turnCount)
+                opening.begin(at: place.turnID, in: ids)
+            }
+        }
         window.earliestTurnID = opensAtEnd || releasesRows || hold.isResting ? nil : firstDrawn(in: rows.presentation)
         releasesRows = false
         let windowed = window.apply(to: rows.presentation)
@@ -399,10 +478,10 @@ final class ConversationTimeline {
         let loadsMore = windowed.earlier != .none && (loadEarlier != nil || hidesRows)
         earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
         if loadsAhead, !isLoadingEarlier { topLoading.loadEnded(at: earlierKey) }
-        marks.show(rows.recentTurns(with: windowed.turns).map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
         var listed = Set<String>()
+        let oldRows = openingRows
         openingRows = windowed.turns.map(\.id).filter { listed.insert($0).inserted }
-        if order.isEmpty, opensAtEnd, returnsTo == nil, historySelection == nil, !find.isPresented {
+        if startsOver || (order.isEmpty && opensAtEnd) {
             opening.begin(with: openingRows)
             draw(windowed, of: rows, requestNote: requestNote)
             while opening.isUnderway, history.viewportHeight < 60
@@ -411,9 +490,12 @@ final class ConversationTimeline {
                 draw(windowed, of: rows, requestNote: requestNote)
             }
         } else {
-            opening.follow(openingRows)
+            opening.follow(openingRows, from: oldRows)
             draw(windowed, of: rows, requestNote: requestNote)
         }
+        let recent = rows.recentTurns(with: windowed.turns), last = opening.last.map(rows.turnID(of:))
+        let marked = ConversationOpening.marked(recent.count, last: last.flatMap { last in recent.firstIndex { $0.id == last } })
+        marks.show(recent.prefix(marked).map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
         if find.isPresented { find.updateSource(.conversation(rows.presentation)) }
         let keepsPlace = returnsTo != nil
         returnToPlace(in: rows.presentation, isLoading: isLoading)
@@ -423,7 +505,7 @@ final class ConversationTimeline {
     }
 
     private func drawSlices() {
-        guard slices == nil, opening.isUnderway, !isPaused else { return }
+        guard slices == nil, opening.isUnderway || needsMoreBelow, !isPaused else { return }
         slices = Task { @MainActor [weak self] in
             var pause = Swift.Duration.milliseconds(8)
             while !Task.isCancelled {
@@ -435,27 +517,34 @@ final class ConversationTimeline {
         }
     }
 
+    private var needsMoreBelow: Bool {
+        opening.isCut && ConversationOpening.needsMoreBelow(history.verticalOffset, of: history.scrollableHeight,
+                                                           viewport: history.viewportHeight)
+    }
+
     private func drawSlice() -> Swift.Duration? {
         let page = ConversationOpening.Page(isSeen: !isPaused, isStill: hold.isStill,
-                                            isPressed: ConversationTextSelection.isPressed)
+                                            isPressed: ConversationTextSelection.isPressed, needsMoreBelow: needsMoreBelow)
         switch opening.next(in: openingRows, on: page) {
         case .stop:
             noteDrawing()
             return nil
         case .wait: return .milliseconds(50)
         case .join: joinOlder()
+        case .lower:
+            _ = opening.lower(in: openingRows)
+            bringOlder()
         case .draw:
             _ = opening.widen(in: openingRows)
             bringOlder()
         }
-        return opening.isUnderway ? .milliseconds(8) : nil
+        return opening.isUnderway || needsMoreBelow ? .milliseconds(8) : nil
     }
 
     private func bringOlder() {
-        guard let shown else { return }
         try? view.updateLayout()
         bringsOlder = true
-        show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+        showAgain()
         bringsOlder = false
     }
 
@@ -470,7 +559,7 @@ final class ConversationTimeline {
     private func finishOpening() {
         guard opening.isUnderway else { return }
         try? view.updateLayout()
-        opening.end()
+        opening.finish()
         bringOlder()
         try? view.updateLayout()
     }
@@ -624,6 +713,7 @@ final class ConversationTimeline {
         if !isWrappedAnew, wasJustPressed { hold.readerStands() } else if !isPlacedAnew { hold.keep() }
         keepEnd()
         hold.lookSoon()
+        drawSlices()
     }
 
     private func viewResized() {
@@ -631,7 +721,8 @@ final class ConversationTimeline {
         hold.keep()
         keepEnd()
         hold.lookSoon()
-        if returnsTo?.share != nil, history.viewportHeight >= 60 {
+        drawSlices()
+        if returnsTo != nil, history.viewportHeight >= 60 {
             Task { @MainActor [weak self] in
                 if let self, let rows = self.rows { self.returnToPlace(in: rows.presentation, isLoading: true) }
             }
@@ -644,7 +735,7 @@ final class ConversationTimeline {
         if hidesRows, leavesRoom { Task { @MainActor [weak self] in self?.fillRoom() } }
     }
 
-    private var leavesRoom: Bool { history.viewportHeight >= 60 && history.scrollableHeight < 1 }
+    private var leavesRoom: Bool { !opening.isCut && history.viewportHeight >= 60 && history.scrollableHeight < 1 }
 
     private func fillRoom() {
         if hidesRows, leavesRoom { finishOpening() }
@@ -706,9 +797,10 @@ final class ConversationTimeline {
             return
         }
         try? view.updateLayout()
-        guard returnsTo.share == nil || history.viewportHeight >= 60 else { return }
+        guard history.viewportHeight >= 60 else { return }
         self.returnsTo = nil
         guard let element = element(of: place.turnID) else { return }
+        fill { top(of: place.turnID).map { $0 + place.distance(rowHeight: element.view.actualHeight) } }
         try? view.updateLayout()
         guard let top = top(of: place.turnID) else { return }
         hold.scroll(to: max(0, top + place.distance(rowHeight: element.view.actualHeight)))
@@ -717,20 +809,24 @@ final class ConversationTimeline {
 
     private func show(turn turnID: String, animated: Bool = true) {
         returnsTo = nil
+        hasLeapt = false
         chosenTurn = turnID
         guard element(of: turnID) != nil else { return }
         try? view.updateLayout()
         guard let top = top(of: turnID) else { return }
-        hold.scroll(to: max(0, top - ConversationStyle.topPadding), animated: animated)
+        hold.scroll(to: max(0, top - ConversationStyle.topPadding), animated: animated && !hasLeapt)
     }
 
     private func showLatest() {
         returnsTo = nil
         chosenTurn = nil
-        if let shown, !find.isPresented, window != ConversationTurnWindow() {
+        if shown != nil, opening.isCut {
+            opensAtEnd = true
+            showAgain()
+        } else if shown != nil, !find.isPresented, window != ConversationTurnWindow() {
             window = ConversationTurnWindow()
             releasesRows = true
-            show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+            showAgain()
         }
         try? view.updateLayout()
         hold.scrollToEnd(animated: true)
@@ -767,8 +863,9 @@ final class ConversationTimeline {
         let byReader = hold.scrolled(isMoving: isMoving)
         followPlace()
         if !isMoving { saveReading() }
+        drawSlices()
         if opening.isUnderway {
-            if ConversationOpening.nearsTop(history.verticalOffset, of: history.viewportHeight) {
+            if byReader, ConversationOpening.nearsTop(history.verticalOffset, of: history.viewportHeight) {
                 Task { @MainActor [weak self] in self?.finishOpening() }
             }
             return
@@ -968,6 +1065,7 @@ final class ConversationTimeline {
         var ends: [ConversationTurn] = []
         for turnID in Set((gone + came).map(Self.turnID(ofRow:))) {
             guard let old = before[turnID], let end = after[turnID] else { continue }
+            if old != end.id, listed.contains(old), let part = drawn[old]?.part, part == Self.part(of: old, in: rows) { continue }
             memory(of: turnID).moving = .init()
             let element = drawn.removeValue(forKey: old)
             for id in gone where Self.turnID(ofRow: id) == turnID { drawn.removeValue(forKey: id)?.leaveRow() }
@@ -1003,7 +1101,7 @@ final class ConversationTimeline {
     }
 
     private var isAtEnd: Bool {
-        ConversationEndRest.isAtEnd(history.verticalOffset, of: history.scrollableHeight)
+        !opening.isCut && ConversationEndRest.isAtEnd(history.verticalOffset, of: history.scrollableHeight)
     }
 
     private static func turnID(ofRow id: String) -> String { ConversationTurnRows.turnID(ofPart: id) ?? id }

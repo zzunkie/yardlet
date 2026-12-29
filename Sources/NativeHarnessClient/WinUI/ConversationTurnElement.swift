@@ -824,8 +824,8 @@ final class ConversationTurnElement {
         let actions = turn.actions
         guard (actions.editsTurnInComposer && actions.canEdit) || actions.editLatest != nil,
               context.editMessage != nil else { return nil }
-        return { [memory] in
-            if let end = memory.end { end.context.editMessage?(end.wholeTurn) }
+        return { [weak self, memory] in
+            if let end = memory.end ?? self { end.context.editMessage?(end.wholeTurn) }
         }
     }
 
@@ -853,8 +853,8 @@ final class ConversationTurnElement {
         }
         if buttons.restoresFiles {
             views.append(ConversationStyle.actionButton(L10n.string("Restore files…"),
-                                                        glyph: ConversationStyle.Glyph.undo) { [memory] in
-                memory.end?.context.restoreFiles?()
+                                                        glyph: ConversationStyle.Glyph.undo) { [weak self, memory] in
+                (memory.end ?? self)?.context.restoreFiles?()
             })
         }
         return views
