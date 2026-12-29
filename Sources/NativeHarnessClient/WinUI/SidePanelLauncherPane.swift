@@ -41,7 +41,7 @@ final class SidePanelLauncherPane {
             stack.children.append(part)
         }
         let searchRow = SearchRow.style(search, words: L10n.string("Search tasks"), fill: WindowsTheme.subtleFill)
-        searchRow.margin = Thickness(left: 0, top: 2, right: 0, bottom: 6)
+        searchRow.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
         search.textChanged.addHandler { [weak self] _, _ in self?.list() }
         search.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .enter else { return }

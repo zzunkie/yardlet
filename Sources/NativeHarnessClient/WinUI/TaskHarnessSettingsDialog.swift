@@ -241,7 +241,12 @@ final class TaskHarnessSettingsDialog {
         if !shown.controls.isEmpty {
             page.children.append(SettingsGroup(content.controls.map(row)).view)
         }
-        for note in shown.notes { page.children.append(Self.note(note, glyph: ConversationStyle.Glyph.info)) }
+        guard !shown.notes.isEmpty else { return }
+        let notes = StackPanel()
+        notes.spacing = 7
+        notes.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
+        for note in shown.notes { notes.children.append(Self.note(note, glyph: ConversationStyle.Glyph.info)) }
+        page.children.append(notes)
     }
 
     private func row(_ control: HarnessSettingsControl) -> UIElement {

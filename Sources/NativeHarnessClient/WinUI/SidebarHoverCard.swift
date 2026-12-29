@@ -167,7 +167,7 @@ final class SidebarHoverCard {
         let row = Grid()
         row.columnSpacing = 6
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
-        name.maxWidth = Double(SidebarHoverCardMetrics.width) * 0.6
+        name.maxWidth = Double(SidebarHoverCardMetrics.width) * 0.8
         row.children.append(name)
         let folder = MiddleLabel(shown, weight: 400).view
         try? Grid.setColumn(folder, 1)
@@ -228,7 +228,6 @@ final class SidebarHoverCard {
         mark.verticalAlignment = .center
         cell.child = mark
         row.children.append(cell)
-        content.minHeight = 20
         content.verticalAlignment = .center
         try? Grid.setColumn(content, 1)
         row.children.append(content)

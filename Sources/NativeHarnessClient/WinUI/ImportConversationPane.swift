@@ -154,7 +154,7 @@ final class ImportConversationPane {
         dialog.title = L10n.string("Import conversation")
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: root)
-        stack.width = ContentDialog.width(612, over: root)
+        stack.width = ContentDialog.width(620, over: root)
         scroller.height = min(300, max(140, Double(root.size.height) - 420))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 700.0)
         dialog.content = stack

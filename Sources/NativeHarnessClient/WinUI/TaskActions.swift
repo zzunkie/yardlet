@@ -210,7 +210,6 @@ final class TaskActions {
                 menu.items.append(Self.item(mark.openTitle) { _ = WindowsBrowser.open(mark.url) })
             }
             if reaches { self.appendProjectMoves(of: session, to: menu) }
-            menu.items.append(MenuFlyoutSeparator())
             let isFree = !self.source.presses.holds(id)
             menu.items.append(Self.item(L10n.string("Archive"), isEnabled: reaches && isFree) { [weak self] in self?.archive(id) })
             if let merged = self.mergedTasks(among: family?.nested ?? []) {

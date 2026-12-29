@@ -3,7 +3,7 @@ import WinUI
 
 @MainActor
 struct ComposerChoicesFlyout {
-    private static let width: Double = 240
+    private static let width: Double = 230
 
     var title: String
     var glyph: String?
@@ -57,6 +57,7 @@ struct ComposerChoicesFlyout {
         } else if !canChoose {
             content.children.append(resumeNotice())
         }
+        if explanation == nil { content.margin = Thickness(left: 0, top: 0, right: 0, bottom: -11) }
         let flyout = Flyout()
         InterfaceFonts.shared.fill(flyout, with: content)
         flyout.opened.addHandler { _, _ in _ = try? chosen?.focus(.programmatic) }
@@ -110,6 +111,7 @@ struct ComposerChoicesFlyout {
         row.content = content
         row.horizontalAlignment = .stretch
         row.horizontalContentAlignment = .stretch
+        SidebarStyle.least(32, of: row)
         row.padding = Thickness(left: 8, top: 6, right: 8, bottom: 6)
         row.margin = Thickness(left: -8, top: 0, right: -8, bottom: 0)
         row.isEnabled = canChoose || isChosen

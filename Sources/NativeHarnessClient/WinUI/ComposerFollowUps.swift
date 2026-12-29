@@ -22,6 +22,7 @@ enum ComposerFollowUps {
         }
         let icon = ComposerParts.glyph(message.isFromTask && !failed ? ComposerParts.Glyph.fromTask : glyph(chip), size: 11,
                                        color: tint)
+        icon.width = 14
         row.children.append(icon)
         let words = ComposerParts.label(title, size: 12, color: failed ? ComposerParts.red : WindowsTheme.text, weight: 400)
         try? Grid.setColumn(words, 1)
@@ -129,6 +130,7 @@ enum ComposerFollowUps {
         try? ToolTipService.setToolTip(words, paused)
         row.children.append(words)
         let button = rowChip(L10n.string("Resume"), glyph: ComposerParts.Glyph.play, weight: 400)
+        button.margin = Thickness(left: 0, top: -4, right: 0, bottom: -4)
         button.click.addHandler { _, _ in resume() }
         try? Grid.setColumn(button, 1)
         row.children.append(button)

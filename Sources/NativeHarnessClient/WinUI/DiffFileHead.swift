@@ -30,29 +30,35 @@ final class DiffFileHead {
         previewFill.child = previewMark
         preview.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         preview.verticalAlignment = .top
+        preview.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
         preview.content = previewFill
         try? AutomationProperties.setName(preview, name)
         try? ToolTipService.setToolTip(preview, name)
         preview.click.addHandler { _, _ in togglePreview() }
         tasks.view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        let grid = Grid()
-        SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        grid.columnSpacing = 8
-        for _ in 0..<3 {
-            let row = RowDefinition()
-            row.height = SidebarStyle.auto
-            grid.rowDefinitions.append(row)
-        }
-        for part in [picker.button, path, summary, preview, tasks.view] as [FrameworkElement] { grid.children.append(part) }
-        try? Grid.setColumn(preview, 2)
-        try? Grid.setRowSpan(preview, 2)
-        try? Grid.setRow(tasks.view, 2)
-        try? Grid.setColumnSpan(tasks.view, 3)
+        let file = Self.grid(), grid = Self.grid()
+        file.columnSpacing = 8
+        for part in [picker.button, path, summary] as [FrameworkElement] { file.children.append(part) }
+        for part in [file, preview, tasks.view] as [FrameworkElement] { grid.children.append(part) }
+        try? Grid.setColumn(preview, 1)
+        try? Grid.setRow(tasks.view, 1)
+        try? Grid.setColumnSpan(tasks.view, 2)
         view.background = SidebarStyle.clear
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         view.child = grid
         arrange(besideList: false)
+    }
+
+    private static func grid() -> Grid {
+        let grid = Grid()
+        SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto])
+        for _ in 0..<2 {
+            let row = RowDefinition()
+            row.height = SidebarStyle.auto
+            grid.rowDefinitions.append(row)
+        }
+        return grid
     }
 
     func arrange(besideList isBeside: Bool) {

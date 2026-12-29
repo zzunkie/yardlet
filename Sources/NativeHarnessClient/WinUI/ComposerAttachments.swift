@@ -69,6 +69,8 @@ final class ComposerAttachments {
                 [weak self] in self?.choose(folders: true)
             })
         }
+        let line = MenuFlyoutSeparator()
+        menu.items.append(line)
         let commandItem = ComposerParts.menuItem(L10n.string("Slash commands"), glyph: "\u{E756}", keys: "/") { [weak self] in
             self?.startCommand()
         }
@@ -85,6 +87,7 @@ final class ComposerAttachments {
             let list = self?.connectorList.source()
             connectorItem.visibility = list == nil ? .collapsed : .visible
             if let list { connectorItem.text = ComposerConnectorsFlyout.title(list) }
+            line.visibility = commandItem.visibility == .visible || list != nil ? .visible : .collapsed
         }
         menu.closed.addHandler { [weak self] _, _ in
             Task { @MainActor in self?.openNext() }

@@ -287,7 +287,8 @@ final class ContextUsageRing {
         try? AutomationProperties.setHelpText(button, L10n.string("Show usage details"))
 
         let content = StackPanel()
-        content.width = 292
+        content.width = 291
+        content.margin = Thickness(left: -3, top: -2, right: -3, bottom: -3)
         for panel in [content, summary, counts] { panel.spacing = 10 }
         for part in [summary, compact, limit, counts] as [FrameworkElement] { content.children.append(part) }
         let flyout = Flyout()

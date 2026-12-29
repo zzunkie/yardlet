@@ -20,6 +20,7 @@ final class YardletAccountSettings {
     private let log: QAEventLog
     private let isPart: Bool
     private let accountRow: Grid
+    private let accountSpacing: Double
     private var detail = TextBlock()
     private let accessory = StackPanel()
     private let notes = StackPanel()
@@ -54,6 +55,7 @@ final class YardletAccountSettings {
         self.detail = detail
         SettingsGroup.offerSelection(on: detail)
         accountRow = row
+        accountSpacing = row.columnSpacing
         let content = StackPanel()
         content.spacing = 8
         content.children.append(row)
@@ -161,6 +163,7 @@ final class YardletAccountSettings {
             ring.height = 16
             accessory.children.append(ring)
         }
+        accountRow.columnSpacing = accessory.children.size == 0 ? 0 : accountSpacing
         if let held, !held.returns(to: accessory) { KeyboardRest.take(in: accessory) }
         (copiedWords.parent as? StackPanel)?.children.clear()
         notes.children.clear()

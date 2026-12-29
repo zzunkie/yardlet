@@ -228,8 +228,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   What it lists, in what order and with what state is the
   Mac's reading (`SidebarProjection`, `SidebarTaskIndicatorProjection`), followed through Observation; a row whose
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
-  menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
-  and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`). A row dragged
+  menus are the Mac's, with Show in File Explorer for Show in Finder, a project's New task in project on top, and the row
+  menu's Hide or Show nested sessions and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`). A row dragged
   onto another goes under it, or beside it when dropped at its edge, also while the sidebar is searched, where the
   families the search hides still count; dropped on a project's name it moves there, and on
   the Projects title it makes a project (`WinUI/SidebarDrops.swift`). New project, in Move to project, names the project and its
@@ -807,7 +807,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   limits, and each row's menu. **Add account** and the accounts found on the PC (`WinUI/AddAccountDialog.swift`) work as
   the Mac's do, over the same `AccountAddition` and `AccountHomeSharing`. **Choose account…** in a task's title and row
   menus opens the same rows for that task (`WinUI/TaskAccountDialog.swift`, the switch mode; a paired computer's task
-  reads that computer's accounts), and a change that waits shows above the composer and in that dialog with Cancel
+  reads that computer's accounts; without another account the dialog offers Manage accounts), and a change that waits shows above the composer and in that dialog with Cancel
   (`WinUI/AccountMoveLine.swift`). While the change is made both say "Moving to <account>…" without Cancel, and so does
   a limit card in the place of its buttons. A row whose account is signed out and deleted has a ring in the place of its
   menu until that ends. Up and Down move between the accounts that can be chosen there, Enter chooses, and a

@@ -61,6 +61,7 @@ final class PasswordSettings {
         ConnectorSetupParts.show(otherBrowser, when: AppBrowser.isAvailable)
         let add = L10n.string("Add sign-in")
         addButton.content = ComposerParts.glyph(ComposerParts.Glyph.plus, size: 11, color: WindowsTheme.text)
+        addButton.minHeight = 26
         try? AutomationProperties.setName(addButton, add)
         try? ToolTipService.setToolTip(addButton, add)
         addButton.click.addHandler { [weak self] _, _ in self?.edit(nil) }

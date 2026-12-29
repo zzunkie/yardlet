@@ -197,7 +197,7 @@ enum TaskSource {
 
     func accountName(of session: SessionRecord) -> String? {
         switch self {
-        case .local: session.connection?.name
+        case let .local(model): session.connection.map { model.connections.displayName(of: $0) }
         case let .remote(model): model.tasks.first { $0.id == session.id.uuidString }?.accountName
         }
     }
