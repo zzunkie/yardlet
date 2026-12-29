@@ -222,7 +222,10 @@ final class TaskSidePanel {
         }
         strip.toggleExpansion = { [weak self] in self?.toggleExpansion() }
         strip.perform = { [weak self] action, id in self?.perform(action, on: id) }
-        addMenu.opening.addHandler { [weak self] _, _ in self?.fillAddMenu() }
+        addMenu.opening.addHandler { [weak self] _, _ in
+            self?.fillAddMenu()
+            self?.findNewRepository()
+        }
         strip.offer(addMenu)
     }
 
@@ -768,12 +771,20 @@ final class TaskSidePanel {
         frame.fit()
     }
 
-    private func findRepository() {
+    private func findNewRepository() {
+        guard localWorkspace?.hasRepository == false else { return }
+        findRepository { [weak self] in
+            guard let self, self.addMenu.isOpen, let review = self.choices.first(where: { $0.id == "diff" }) else { return }
+            self.addMenu.items.append(self.addItem(review))
+        }
+    }
+
+    private func findRepository(found: (@MainActor () -> Void)? = nil) {
         guard !isHome, case let .local(_, folder, roots) = target, let workspace = localWorkspace else { return }
         Task { [weak workspace] in
             let git = GitDiffService()
-            guard let found = try? await git.repositories(containing: [folder] + roots) else { return }
-            var offersReview = !found.isEmpty
+            guard let repositories = try? await git.repositories(containing: [folder] + roots) else { return }
+            var offersReview = !repositories.isEmpty
             if !offersReview {
                 do {
                     _ = try await git.repositoryRoot(workspaceURL: folder)
@@ -782,6 +793,7 @@ final class TaskSidePanel {
                 } catch {}
             }
             workspace?.hasRepository = offersReview
+            if offersReview { found?() }
         }
     }
 
@@ -884,15 +896,17 @@ final class TaskSidePanel {
         }
     }
 
+    private func addItem(_ choice: WorkSurfaceTab) -> MenuFlyoutItem {
+        let item = TaskActions.item(choice.title) { [weak self] in self?.openChoice(choice.id) }
+        let icon = FontIcon()
+        icon.glyph = SidePanelTabGlyphs.glyph(choice.systemName)
+        item.icon = icon
+        return item
+    }
+
     private func fillAddMenu() {
         addMenu.items.clear()
-        for choice in choices {
-            let item = TaskActions.item(choice.title) { [weak self] in self?.openChoice(choice.id) }
-            let icon = FontIcon()
-            icon.glyph = SidePanelTabGlyphs.glyph(choice.systemName)
-            item.icon = icon
-            addMenu.items.append(item)
-        }
+        for choice in choices { addMenu.items.append(addItem(choice)) }
         let tasks = taskChoices(limit: SidePanelLauncherList.menuCount)
         guard !tasks.isEmpty else { return }
         let submenu = MenuFlyoutSubItem()
