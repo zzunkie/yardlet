@@ -311,26 +311,30 @@ through a `BotDraftSending` channel. No channel is connected yet, so bots cannot
 until those are wired to this gate.
 
 - **The exact draft.** Recipients, Cc and Bcc are kept apart, and a mail or invitation address list is split into
-  one address per entry; an entry whose addresses cannot all be read is refused. Yardlet reads each attachment
-  itself and keeps its size and SHA-256 digest. A draft's fingerprint covers its kind, account, every recipient
-  list, subject, body and each attachment's location, name, size and digest. Approval names the fingerprint the
-  person saw. If one character differs when the person approves, or a stored field or an attachment's bytes
-  differ when the undo window ends, nothing is sent and the draft is shown again.
+  one address per entry; an entry whose addresses cannot all be read is refused. An attachment is an absolute
+  path to a plain file with no link and no hidden folder on the way (a link directly under the root, such as
+  `/var` on macOS, is allowed). Yardlet reads it itself and keeps its size and SHA-256 digest. A draft's
+  fingerprint covers its kind, account, every recipient list, subject, body and each attachment's location, name,
+  size and digest. Approval names the fingerprint the person saw. If one character differs when the person
+  approves, or a stored field differs when the undo window ends, nothing is sent and the draft is shown again. An
+  attachment whose bytes changed in the window is read again and the draft is shown with its new size; one that
+  can no longer be read fails the draft.
 - **The button first.** Approving is a button on the draft card (`BotDraftApprovalCard`), the same approval card
   tasks use, built on the mail draft detail. The card names the account and shows the whole body and every
-  attachment, never cut short. `BotDraftGate.answer` takes the card's choice, so a screen cannot reorder the
+  attachment with its path, never cut short. `BotDraftGate.answer` takes the card's choice, so a screen cannot reorder the
   steps. A bot's turn never sees an "always allow" choice: a permission request from a bot session loses every
   choice that grants more than this one call (for the session, a task, a folder, a policy or always) before
   anyone answers it, an allow with nothing narrower left is a denial, and an allow is sent as the one narrow
   choice that remains.
 - **Saying "send it".** When the person writes only that they want it sent, such as "yes, send it", in the bot's
   conversation and the bot does not send by word, nothing is sent: the draft is shown again with "Send by word
-  from now on", which sets `send_by_word` for that bot only when pressed (`turnOnSendByWord` applies it as the
-  person's approval, and refuses if the files changed on disk since Yardlet last read them). With
+  from now on", which sets `send_by_word` for that bot only when pressed, and only after the draft it is pressed
+  on passes every check for sending (`turnOnSendByWord` applies it as the person's approval, and refuses if the
+  files changed on disk since Yardlet last read them). With
   `send_by_word` on, such a message sends only when it is the person's own message in that bot's conversation
   (not forwarded, scheduled or from another task), exactly one draft is open and waiting, the message came after
   the draft was last shown, and the draft did not come from outside content (`BotSpokenApproval`). Otherwise the
-  draft is shown again. Yardlet answers these messages itself and keeps them in the conversation. A question
+  open drafts are shown again, an uncertain one as a request to check. Yardlet answers these messages itself and keeps them in the conversation. A question
   ("send it now?"), a refusal, a change or anything else that only mentions sending goes to the bot as an ordinary
   turn and sends nothing.
 - **Undo.** Either way the draft waits `BotLimits.sendUndoSeconds` (five seconds) before Yardlet sends it, and the

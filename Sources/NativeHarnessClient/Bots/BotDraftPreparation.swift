@@ -1,4 +1,6 @@
+import Crypto
 import Foundation
+import YardletRemote
 
 struct BotDraftPreparation: Sendable {
     let files: any BotDraftFileReading
@@ -18,6 +20,12 @@ struct BotDraftPreparation: Sendable {
             throw BotDraftRefusal.empty
         }
         return content
+    }
+
+    func reread(_ attachments: [BotDraftAttachment]) async throws -> [BotDraftAttachment] {
+        var fresh: [BotDraftAttachment] = []
+        for file in attachments { fresh.append(try await read(file)) }
+        return fresh
     }
 
     func attachmentsUnchanged(_ content: BotDraftContent) async -> Bool {
@@ -46,5 +54,39 @@ struct BotDraftPreparation: Sendable {
             }
             return parsed.map(MailComposition.formatted)
         }
+    }
+}
+
+struct BotDraftLocalFiles: BotDraftFileReading {
+    func read(_ location: String) async throws -> (size: Int, digest: String) {
+        let url = try Self.checked(location)
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        var size = 0
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hash.update(data: chunk)
+            size += chunk.count
+        }
+        return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
+    }
+
+    static func checked(_ location: String) throws -> URL {
+        guard PathRules.current.isAbsolute(location) else { throw BotDraftRefusal.attachmentUnreadable(location) }
+        let components = URL(filePath: location).standardizedFileURL.pathComponents
+        var prefix = URL(filePath: components.first ?? "/", directoryHint: .isDirectory)
+        for (index, component) in components.enumerated().dropFirst() {
+            prefix = prefix.appending(path: component)
+            let link = (try? prefix.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+            guard !component.hasPrefix("."), !link || index == 1 else {
+                throw BotDraftRefusal.attachmentUnreadable(location)
+            }
+        }
+        guard let resolved = CanonicalPath.resolve(location),
+              !URL(filePath: resolved).pathComponents.contains(where: { $0.hasPrefix(".") && $0 != "." }),
+              (try? URL(filePath: resolved).resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+            throw BotDraftRefusal.attachmentUnreadable(location)
+        }
+        return URL(filePath: resolved)
     }
 }

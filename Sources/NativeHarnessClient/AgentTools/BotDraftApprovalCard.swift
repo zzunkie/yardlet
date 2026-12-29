@@ -23,7 +23,9 @@ enum BotDraftApprovalCard {
         let preview = MailDraftPreview(
             to: people(content.recipients), cc: people(content.cc), bcc: people(content.bcc),
             subject: content.subject.isEmpty ? nil : content.subject, body: content.body,
-            attachments: content.attachments.map { GmailAttachmentFiles.File(name: $0.name, size: $0.size) })
+            attachments: content.attachments.map {
+                GmailAttachmentFiles.File(name: $0.name, size: $0.size, place: $0.location)
+            })
         let lines = riskLines(draft.risk) + [L10n.format("Account: %@", content.channel)]
         return lines.joined(separator: "\n") + "\n\n"
             + MailDraftApproval.draftDetail(preview, bodyLimit: nil, listing: content.attachments.count)

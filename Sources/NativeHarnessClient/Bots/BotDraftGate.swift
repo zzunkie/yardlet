@@ -119,6 +119,15 @@ actor BotDraftGate {
             return .discarded
         case .sendByWord:
             guard let definitions else { throw BotDefinitionStoreError.noPendingChange }
+            let current = try owned(draftID)
+            guard !current.tainted else { throw BotDraftRefusal.fromOutsideContent }
+            guard current.status != .uncertain else { throw BotDraftRefusal.needsCheck }
+            guard current.status == .waiting || current.status == .failed else {
+                throw BotDraftRefusal.notOpen(current.status)
+            }
+            guard current.content.fingerprint == shownFingerprint else {
+                return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+            }
             try definitions.turnOnSendByWord(botID: botID)
             return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
         case .send:
@@ -127,8 +136,12 @@ actor BotDraftGate {
     }
 
     func showAgain(_ drafts: [BotDraft], offerSendByWord: Bool) throws {
-        for draft in drafts where draft.botID == botID && draft.status == .waiting {
-            notify(.shown(try reshow(draft.id), offerSendByWord: offerSendByWord))
+        for draft in drafts where draft.botID == botID {
+            switch try owned(draft.id).status {
+            case .waiting, .failed: notify(.shown(try reshow(draft.id), offerSendByWord: offerSendByWord))
+            case .uncertain: notify(.outcome(try owned(draft.id)))
+            case .counting, .sending, .sent, .discarded: break
+            }
         }
     }
 
@@ -151,7 +164,7 @@ actor BotDraftGate {
         guard current.status != .uncertain else { throw BotDraftRefusal.needsCheck }
         stopTimer(id)
         let draft = try store.changeDraft(id) { draft in
-            guard draft.status != .sending, draft.status != .sent, draft.status != .uncertain else {
+            guard draft.status == .waiting || draft.status == .counting || draft.status == .failed else {
                 throw BotDraftRefusal.notOpen(draft.status)
             }
             draft.status = .discarded
@@ -198,28 +211,44 @@ actor BotDraftGate {
     private func dispatch(_ due: BotDraft) async {
         let id = due.id
         timers[id] = nil
-        let filesUnchanged = await preparation.attachmentsUnchanged(due.content)
+        var files: Result<[BotDraftAttachment], Error>?
+        if await !preparation.attachmentsUnchanged(due.content) {
+            do { files = .success(try await preparation.reread(due.content.attachments)) } catch { files = .failure(error) }
+        }
         let claimed: BotDraft
         do {
             claimed = try store.changeDraft(id) { draft in
                 guard draft.status == .counting, Self.isDue(draft, at: now()) else {
                     throw BotDraftRefusal.notOpen(draft.status)
                 }
-                guard filesUnchanged, draft.content == due.content,
-                      draft.approvedFingerprint == draft.content.fingerprint else {
+                switch files {
+                case .failure:
                     Self.showAgain(&draft, at: now())
-                    return
+                    draft.status = .failed
+                    draft.outcome = "An attachment changed and can no longer be read"
+                case let .success(fresh):
+                    draft.content.attachments = fresh
+                    Self.showAgain(&draft, at: now())
+                case nil:
+                    guard draft.content == due.content, draft.approvedFingerprint == draft.content.fingerprint else {
+                        Self.showAgain(&draft, at: now())
+                        return
+                    }
+                    draft.status = .sending
                 }
-                draft.status = .sending
             }
         } catch {
             return
         }
-        guard claimed.status == .sending else {
+        switch claimed.status {
+        case .sending:
+            await settle(claimed, await send(claimed))
+        case .failed:
+            notify(.outcome(claimed))
+            await report(claimed)
+        default:
             notify(.changedSinceShown(claimed))
-            return
         }
-        await settle(claimed, await send(claimed))
     }
 
     private func send(_ draft: BotDraft) async -> BotDraftSendResult {

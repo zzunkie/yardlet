@@ -33,10 +33,10 @@ enum BotSpokenApproval {
             return .notApproval
         }
         let waiting = open.filter { $0.status == .waiting }
-        guard sendByWord, !work.readsExternalContent, open.count == 1, let draft = waiting.first, !draft.tainted,
-              receivedAt > draft.shownAt else {
-            let offer = !sendByWord && open.count == 1 && waiting.count == 1 && waiting.allSatisfy { !$0.tainted }
-            return .showAgain(waiting, offerSendByWord: offer)
+        let single = open.count == 1 && waiting.count == 1 && !waiting[0].tainted && !work.readsExternalContent
+            && receivedAt > waiting[0].shownAt
+        guard sendByWord, single, let draft = waiting.first else {
+            return .showAgain(open.filter { $0.status != .counting }, offerSendByWord: !sendByWord && single)
         }
         return .send(draft)
     }

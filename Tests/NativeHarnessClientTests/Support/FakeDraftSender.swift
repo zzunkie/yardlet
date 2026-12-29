@@ -51,6 +51,8 @@ final class FakeDraftFiles: BotDraftFileReading, @unchecked Sendable {
 
     func put(_ location: String, size: Int, digest: String) { lock.withLock { files[location] = (size, digest) } }
 
+    func remove(_ location: String) { lock.withLock { files[location] = nil } }
+
     func read(_ location: String) async throws -> (size: Int, digest: String) {
         try lock.withLock {
             guard let file = files[location] else { throw BotDraftRefusal.attachmentUnreadable(location) }

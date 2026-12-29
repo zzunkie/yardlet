@@ -77,7 +77,13 @@ final class BotDraftSpokenApprovalTests: XCTestCase {
         XCTAssertEqual(decide(.person("응, 보내"), [tainted]), .showAgain([tainted], offerSendByWord: false))
         XCTAssertEqual(decide(.person("응, 보내"), [tainted], on: false), .showAgain([tainted], offerSendByWord: false))
         XCTAssertEqual(decide(.person("응, 보내"), [counting, draft]), .showAgain([draft], offerSendByWord: false))
-        XCTAssertEqual(decide(.person("응, 보내"), [uncertain, draft], on: false), .showAgain([draft], offerSendByWord: false))
+        XCTAssertEqual(decide(.person("응, 보내"), [uncertain, draft], on: false),
+                       .showAgain([uncertain, draft], offerSendByWord: false))
+        var failed = draft
+        failed.status = .failed
+        XCTAssertEqual(decide(.person("응, 보내"), [failed]), .showAgain([failed], offerSendByWord: false))
+        XCTAssertEqual(decide(.person("응, 보내"), at: shown, on: false), .showAgain([draft], offerSendByWord: false))
+        XCTAssertEqual(decide(outsideWork(), on: false), .showAgain([draft], offerSendByWord: false))
         for text in ["응 보내 그리고 제목은 바꿔", "보내지 마", "send it to Bob instead", "don't send", "그래 보내고 나서 알려 줘",
                      "지금 보내도 돼?", "이거 그대로 보내？", "보내요?", "Send it now?", "Send this?", "보내도 될까",
                      "보내준 파일 먼저 확인해 줘"] {
@@ -223,6 +229,12 @@ final class BotDraftSpokenApprovalTests: XCTestCase {
     }
 
     private static let definition = "version: 1\nname: Day\n"
+
+    private func outsideWork() -> BotWork {
+        var work = BotWork.person("응, 보내")
+        work.readsExternalContent = true
+        return work
+    }
 
     private func makeBot(sendByWord: Bool = false) async throws -> (BotStateStore, BotRuntime, FakeBotRunner, BotDraftGate) {
         let store = try BotStateStore(url: nil, now: { [clock] in clock.now })

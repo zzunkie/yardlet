@@ -157,6 +157,108 @@ final class BotDraftGateTests: XCTestCase {
         XCTAssertNil(try store.draft(counting.id)?.approvedFingerprint)
     }
 
+    func testAnAttachmentChangedDuringTheUndoWindowIsShownAgainWithItsNewBytes() async throws {
+        let (store, gate) = try makeGate()
+        let draft = try await gate.propose(Self.mail)
+        _ = try await gate.approve(draft.id, shownFingerprint: draft.content.fingerprint)
+        files.put("/files/map.pdf", size: 2_048, digest: "new")
+        clock.advance(BotLimits.sendUndoSeconds)
+        await gate.dispatchDue()
+        let shown = try XCTUnwrap(try store.draft(draft.id))
+        XCTAssertEqual(shown.status, .waiting)
+        XCTAssertEqual(shown.content.attachments.first?.size, 2_048)
+        XCTAssertEqual(shown.content.attachments.first?.digest, "new")
+        XCTAssertTrue(BotDraftApprovalCard.detail(shown).contains("/files/map.pdf"))
+        let stale = try await gate.approve(draft.id, shownFingerprint: draft.content.fingerprint)
+        guard case .changedSinceShown = stale else { return XCTFail("Approved the old bytes") }
+        _ = try await gate.approve(draft.id, shownFingerprint: shown.content.fingerprint)
+        clock.advance(BotLimits.sendUndoSeconds)
+        await gate.dispatchDue()
+        XCTAssertEqual(sender.sent.map(\.content.attachments.first?.digest), ["new"])
+
+        let outcomes = OutcomeBox()
+        await gate.deliverOutcomes { outcomes.add($0) }
+        let next = try await gate.propose(Self.mail)
+        _ = try await gate.approve(next.id, shownFingerprint: next.content.fingerprint)
+        files.remove("/files/map.pdf")
+        clock.advance(BotLimits.sendUndoSeconds)
+        await gate.dispatchDue()
+        await gate.dispatchDue()
+        XCTAssertEqual(try store.draft(next.id)?.status, .failed)
+        XCTAssertEqual(sender.sent.count, 1)
+        XCTAssertEqual(outcomes.all.count, 1)
+    }
+
+    func testOnlyPlainVisibleFilesCanBeAttached() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "bot-attach-\(UUID().uuidString)",
+                                                                    directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let secret = root.appending(path: ".ssh", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: secret, withIntermediateDirectories: true)
+        try Data("key".utf8).write(to: secret.appending(path: "id_ed25519"))
+        try Data("plan".utf8).write(to: root.appending(path: "plan.txt"))
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "export"), withDestinationURL: secret)
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "plan-link.txt"),
+                                                   withDestinationURL: root.appending(path: "plan.txt"))
+
+        XCTAssertNoThrow(try BotDraftLocalFiles.checked(root.appending(path: "plan.txt").path(percentEncoded: false)))
+        for bad in [secret.appending(path: "id_ed25519"), root.appending(path: "export/id_ed25519"),
+                    root.appending(path: "plan-link.txt")] {
+            XCTAssertThrowsError(try BotDraftLocalFiles.checked(bad.path(percentEncoded: false)), bad.path)
+        }
+        XCTAssertThrowsError(try BotDraftLocalFiles.checked("plan.txt"))
+    }
+
+    func testSendByWordIsNeverTurnedOnFromADraftThatCannotBeSent() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "bot-word-\(UUID().uuidString)",
+                                                                    directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (store, gate) = try makeGate()
+        try store.registerBot("other", workspaceID: "home")
+        let definitions = BotDefinitionStore(dataRoot: root, state: store)
+        guard case let .success(document) = BotDefinitionDocument.parse("version: 1\nname: Day\n") else { return XCTFail() }
+        try store.deleteBot("bot", includingSharedMemories: true)
+        try definitions.create(document, instructions: "Help.", workspaceID: "home", botID: "bot")
+        func sendByWord() throws -> Bool { try XCTUnwrap(try definitions.active(botID: "bot")).definition.sendByWord }
+
+        let stale = try await gate.propose(Self.mail)
+        var changed = stale.content
+        changed.subject = "Other"
+        _ = try await gate.revise(stale.id, to: changed)
+        let answer = try await gate.answer(.sendByWord, draftID: stale.id, shownFingerprint: stale.content.fingerprint,
+                                           definitions: definitions)
+        guard case .changedSinceShown = answer else { return XCTFail("Approved a stale draft") }
+        XCTAssertFalse(try sendByWord())
+
+        var cases: [(String, BotDraftRefusal)] = []
+        let tainted = try await gate.propose(Self.mail)
+        try store.changeDraft(tainted.id) { $0.tainted = true }
+        cases.append((tainted.id, .fromOutsideContent))
+        let uncertain = try await gate.propose(Self.mail)
+        try store.changeDraft(uncertain.id) { $0.status = .uncertain }
+        cases.append((uncertain.id, .needsCheck))
+        let foreign = BotDraftGate(botID: "other", store: store, sender: sender, turns: turns, files: files,
+                                   now: { [clock] in clock.now })
+        let theirs = try await foreign.propose(Self.mail)
+        cases.append((theirs.id, .notFound(theirs.id)))
+        for (id, refusal) in cases {
+            let shown = try XCTUnwrap(try store.draft(id)).content.fingerprint
+            do {
+                _ = try await gate.answer(.sendByWord, draftID: id, shownFingerprint: shown, definitions: definitions)
+                XCTFail("Answered \(refusal)")
+            } catch {
+                XCTAssertEqual(error as? BotDraftRefusal, refusal)
+            }
+            XCTAssertFalse(try sendByWord(), "\(refusal)")
+        }
+
+        let good = try await gate.propose(Self.mail)
+        let approved = try await gate.answer(.sendByWord, draftID: good.id, shownFingerprint: good.content.fingerprint,
+                                             definitions: definitions)
+        XCTAssertEqual(approved, .countingDown(until: clock.now + BotLimits.sendUndoSeconds))
+        XCTAssertTrue(try sendByWord())
+    }
+
     func testDiscardingTellsTheBotAndCannotReachAnotherBotsDraft() async throws {
         let (store, gate) = try makeGate()
         try store.registerBot("other", workspaceID: "home")
@@ -179,6 +281,13 @@ final class BotDraftGateTests: XCTestCase {
         XCTAssertTrue(outcomes.all[0].text.contains("declined"))
         XCTAssertTrue(notices.all.contains { if case .outcome = $0 { true } else { false } })
         XCTAssertTrue(BotDraftOutcomeText.proposed(draft).contains("Nothing was sent"))
+        do {
+            try await gate.discard(draft.id)
+            XCTFail("Discarded twice")
+        } catch {
+            XCTAssertEqual(error as? BotDraftRefusal, .notOpen(.discarded))
+        }
+        XCTAssertEqual(outcomes.all.count, 1)
     }
 
     func testBotsCanNeverPayOrAnswerAnotherTasksRequestAndNeverSeeAlwaysAllow() {

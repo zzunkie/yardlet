@@ -126,31 +126,13 @@ protocol BotDraftFileReading: Sendable {
     func read(_ location: String) async throws -> (size: Int, digest: String)
 }
 
-struct BotDraftLocalFiles: BotDraftFileReading {
-    func read(_ location: String) async throws -> (size: Int, digest: String) {
-        let url = URL(filePath: location)
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true else {
-            throw BotDraftRefusal.attachmentUnreadable(location)
-        }
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hash = SHA256()
-        var size = 0
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-            hash.update(data: chunk)
-            size += chunk.count
-        }
-        return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
-    }
-}
-
 protocol BotDraftSending: Sendable {
     func send(_ content: BotDraftContent, sendID: String) async throws -> BotDraftSendResult
 }
 
 enum BotDraftRefusal: Error, Equatable, Sendable {
     case notOutgoing(String)
+    case fromOutsideContent
     case noRecipients
     case badAddress(String)
     case attachmentUnreadable(String)
