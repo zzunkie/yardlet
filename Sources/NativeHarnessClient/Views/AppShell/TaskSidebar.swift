@@ -745,6 +745,7 @@ private struct SidebarGroupingMenu: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 12 * interfaceScale, weight: .semibold))
                 .foregroundStyle(isEnabled ? .secondaryText : .tertiaryText)
+                .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
                 .frame(width: 28 * interfaceScale, height: SidebarMetrics.rowHeight * interfaceScale)
                 .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear, in: SidebarMetrics.rowShape())
                 .contentShape(Rectangle())

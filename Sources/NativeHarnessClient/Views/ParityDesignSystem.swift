@@ -420,7 +420,7 @@ struct ParityComposerControl: View {
     var detail: String? = nil
     var systemName: String?
     var showsChevron = false
-    var tint: Color = .secondary
+    var tint: Color = ParityTheme.text2
     var isActive = false
     var isInteractive = true
 
@@ -549,6 +549,7 @@ struct ParityTabCloseButton: View {
             Image(systemName: systemName)
                 .font(.system(size: 9 * interfaceScale, weight: .semibold))
                 .foregroundStyle(isEnabled ? AnyShapeStyle.secondaryText : AnyShapeStyle.tertiaryText)
+                .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(isHovering && isEnabled ? ParityTheme.hoverFill : .clear))
                 .frame(width: 22, height: 22)
@@ -614,6 +615,7 @@ struct ParityHeaderSymbol: View {
         Image(systemName: systemName)
             .font(.system(size: 12 * interfaceScale))
             .foregroundStyle(!isEnabled ? AnyShapeStyle.tertiaryText : isOn ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
+            .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
             .frame(width: ParityHeader.controlSize, height: ParityHeader.controlSize)
             .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear,
                         in: RoundedRectangle(cornerRadius: ParityHeader.controlRadius, style: .continuous))
