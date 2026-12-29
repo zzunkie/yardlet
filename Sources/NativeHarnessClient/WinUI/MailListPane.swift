@@ -171,7 +171,11 @@ final class MailListPane {
         busy.width = Self.headingButton
         busyRing.horizontalAlignment = .center
         busy.child = busyRing
-        let top = ConnectorSetupParts.ending(back, [write, refresh, busy])
+        busy.isHitTestVisible = false
+        let reading = Grid()
+        reading.children.append(refresh)
+        reading.children.append(busy)
+        let top = ConnectorSetupParts.ending(back, [write, reading])
         top.columnSpacing = 0
         let name = Grid()
         name.columnSpacing = 6
@@ -252,6 +256,7 @@ final class MailListPane {
     }
 
     private func reload() {
+        guard drawn?.isBusy != true else { return }
         let center = center, mailbox = window.mailbox
         Task { await center.refresh() }
         Task { await center.load(mailbox) }
@@ -365,7 +370,8 @@ final class MailListPane {
         if let entries = next.folders { folders.show(entries) }
         ConnectorSetupParts.show(busy, when: next.isBusy)
         busyRing.isActive = next.isBusy
-        ConnectorSetupParts.show(refresh, when: !next.isBusy)
+        PressUnderWay.show(next.isBusy, on: refresh, as: L10n.string("Loading mail…"))
+        (refresh.content as? FontIcon)?.opacity = next.isBusy ? 0 : 1
         ConnectorSetupParts.enable(write, next.canWrite)
         mark.glyph = next.glyph
         mark.foreground = (next.isSetAside ? SidebarStyle.red : WindowsTheme.secondaryText).brush
