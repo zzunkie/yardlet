@@ -669,7 +669,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task. While the command palette is open, a
-  mouse's buttons do nothing.
+  mouse's buttons do nothing. The palette keeps the keyboard until it is closed; a task opened from a notification or the
+  notification area closes it.
 - **Task Resource Usage.** The account menu and the command palette open a window (`WinUI/TaskResourceWindow.swift`) with
   the Mac's rows (`TaskResourceMonitor`, which reads every 3 seconds, every 10 on Windows while nothing runs and no shell is
   open, and every minute while besides no window can be seen). A column's head sorts by it, a second press turns the order around, and a new

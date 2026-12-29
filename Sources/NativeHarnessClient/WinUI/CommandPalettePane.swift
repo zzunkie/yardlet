@@ -130,8 +130,12 @@ final class CommandPalettePane {
         log.write("palette: \(offer.commands.count) commands, \(offer.tasks.count) tasks")
     }
 
-    func close() {
+    func close(givesKeyboardBack: Bool = true) {
         guard let root else { return }
+        if !givesKeyboardBack {
+            returnFocus = nil
+            returnToPage = nil
+        }
         self.root = nil
         var index: UInt32 = 0
         if root.children.indexOf(view, &index) { root.children.removeAt(index) }

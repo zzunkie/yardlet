@@ -160,7 +160,7 @@ final class RemoteHostWindow {
             }
             WindowsSight.shared.cameForward()
             self?.refusalNotice.windowCameForward()
-            if let self, WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState),
+            if let self, WindowKeyboard.comesTo(self.windowHandle, by: args?.windowActivationState), !self.palette.isShown,
                WindowDialogs.open(over: self.root.xamlRoot).isEmpty { self.detail?.focus() }
             self?.keys?.windowCameForward(by: args?.windowActivationState)
         }
@@ -241,6 +241,7 @@ final class RemoteHostWindow {
     }
 
     func bringForward() {
+        palette.close(givesKeyboardBack: false)
         QABackground.open(window)
         WindowsForeground.bring(window.appWindow.id.value)
     }

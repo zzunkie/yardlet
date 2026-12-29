@@ -732,20 +732,21 @@ final class MainWindow {
         guard !isByItself else { return }
         WindowKeyboard.takeAgain(windowHandle)
         Task { @MainActor [weak self] in
-            guard let self, !self.isEnded, self.isSplitShown || self.shown == .task || self.shown == .remote,
+            guard let self, !self.isEnded, !self.palette.isShown,
+                  self.isSplitShown || self.shown == .task || self.shown == .remote,
                   !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.root) else { return }
             self.focusShownPane()
         }
     }
 
     private func giveHomeKeyboard() {
-        guard !isEnded, shown == .newTask else { return }
+        guard !isEnded, !palette.isShown, shown == .newTask else { return }
         WindowKeyboard.takeAgain(windowHandle)
         if WindowKeyboard.mayMove(in: root) { newTask?.focusShown() }
     }
 
     private func giveShownKeyboard() {
-        guard !isEnded, isSplitShown || [.task, .agent, .remote].contains(shown) else { return }
+        guard !isEnded, !palette.isShown, isSplitShown || [.task, .agent, .remote].contains(shown) else { return }
         WindowKeyboard.takeAgain(windowHandle)
         if WindowKeyboard.mayMove(in: root) { focusShownPane() }
     }
@@ -1889,7 +1890,9 @@ final class MainWindow {
         followRevealRequests()
         guard isFront else { return }
         shownItem = nil
-        if WindowKeyboard.takesLateReveal() { byItself { showItem(splits.selection) } } else { showItem(splits.selection) }
+        if WindowKeyboard.takesLateReveal() { return byItself { showItem(splits.selection) } }
+        palette.close(givesKeyboardBack: false)
+        showItem(splits.selection)
     }
 
     private func followArchiveRequests() {
