@@ -106,7 +106,8 @@ itself (not after a redirect), is a PDF, or may send notifications (unless the P
 page whether something plays or a field was filled in. The page also looks into the frames it may read, and counts those it
 may not, which are asked themselves (`CoreWebView2Frame`). A page stays if it does not answer within three seconds, or if
 fewer frames answered than it counted. It also stays once its developer tools were
-opened, since WebView2 does not say when they close. Only the page's own
+opened from Yardlet's menu or by its key, since WebView2 does not say when they close. It tells nothing either about its
+own "Inspect" in the page's menu, so a page inspected that way may be let go. Only the page's own
 frames are asked: WebView2 ends the app when a frame is let go that anything had listened to for the frames inside it
 (`frameCreated`), even after that listener was removed. So a page with another site's frame inside another site's frame
 stays. When the last page is closed, the runtime ends its browser process too.
