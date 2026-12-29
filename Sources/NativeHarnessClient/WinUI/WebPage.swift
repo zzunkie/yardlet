@@ -34,6 +34,7 @@ final class WebPage {
     let tab: BrowserTabID
     let profile: BrowserTabProfile?
     let view = WebView2()
+    private let failedKeyboard: FailedPageKeyboard
     private weak var owner: (any WebPageOwner)?
     private(set) var core: CoreWebView2?
     private(set) var isClosed = false
@@ -128,6 +129,7 @@ final class WebPage {
         self.profile = profile
         self.owner = owner
         parkedSize = (viewport.width, viewport.height)
+        failedKeyboard = FailedPageKeyboard(view)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.sizeChanged() }
         view.gotFocus.addHandler { [weak self] _, _ in
             self?.hasKeyboard = true
@@ -182,6 +184,7 @@ final class WebPage {
             parkedSize = (shown.width, shown.height)
         }
         move(to: grid)
+        view.isTabStop = false
         isParked = true
         if isResting { view.visibility = .visible }
         isResting = false
@@ -193,6 +196,7 @@ final class WebPage {
     func show(in panel: WinUI.Panel, use: @escaping (Use) -> Void) {
         onUse = use
         guard holder !== panel else { return }
+        view.isTabStop = true
         move(to: panel)
         isParked = false
         view.horizontalAlignment = .stretch
@@ -390,6 +394,7 @@ final class WebPage {
         downloads = [:]
         core = nil
         leaveHolder()
+        failedKeyboard.stop()
         view.allowDrop = false
         try? view.close()
     }
@@ -897,7 +902,9 @@ extension WebPage {
     }
 
     private func processFailed(_ args: CoreWebView2ProcessFailedEventArgs) {
-        switch args.processFailedKind {
+        let kind = args.processFailedKind
+        failedKeyboard.failed(view, isGone: kind == .browserProcessExited || kind == .renderProcessExited)
+        switch kind {
         case .browserProcessExited:
             view.allowDrop = false
             owner?.browserEnded("0x" + String(UInt32(bitPattern: args.exitCode), radix: 16, uppercase: true))

@@ -118,6 +118,7 @@ final class WidgetSnapshot {
         view.height = Self.firstHeight
         view.horizontalAlignment = .left
         view.verticalAlignment = .top
+        view.isTabStop = false
         parking.opened().children.append(view)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }

@@ -313,6 +313,7 @@ private final class LivePage: PageInDialog {
     private static let profileName = "Views"
 
     private let view = WebView2()
+    private let failedKeyboard: FailedPageKeyboard
     private let pages: MCPAppPages
     private var core: CoreWebView2?
     private var holder: WinUI.Panel?
@@ -329,6 +330,7 @@ private final class LivePage: PageInDialog {
         case .visualization: EmbeddedPageScript.visualization
         }
         pages = MCPAppPages(scheme: "https", domain: EmbeddedPage.domain, html: contents.html, policy: contents.policy, script: script)
+        failedKeyboard = FailedPageKeyboard(view)
         view.defaultBackgroundColor = UWP.Color(a: 0, r: 0, g: 0, b: 0)
         view.horizontalAlignment = .stretch
         view.verticalAlignment = .stretch
@@ -407,6 +409,7 @@ private final class LivePage: PageInDialog {
         core = nil
         WebPageKeys.focusView(nil, was: self)
         leaveHolder()
+        failedKeyboard.stop()
         try? view.close()
     }
 
@@ -443,8 +446,10 @@ private final class LivePage: PageInDialog {
             if let args { self?.owner?.fill(args, in: environment) }
         }
         _ = try page.add_ProcessFailed { [weak self] _, args in
-            guard let self, WebPageRules.endsPage(args?.processFailedKind) else { return }
-            self.owner?.ended(self)
+            guard let self else { return }
+            let isGone = WebPageRules.endsPage(args?.processFailedKind)
+            self.failedKeyboard.failed(self.view, isGone: isGone)
+            if isGone { self.owner?.ended(self) }
         }
         view.gotFocus.addHandler { [weak self] _, _ in WebPageKeys.focusView(self, was: nil) }
         view.lostFocus.addHandler { [weak self] _, _ in WebPageKeys.focusView(nil, was: self) }

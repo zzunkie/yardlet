@@ -118,6 +118,7 @@ private final class DiagramPage {
         view.height = Double(MermaidPage.layoutSize.height)
         view.horizontalAlignment = .left
         view.verticalAlignment = .top
+        view.isTabStop = false
         parking.opened().children.append(view)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }

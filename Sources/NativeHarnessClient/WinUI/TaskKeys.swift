@@ -366,6 +366,7 @@ final class TaskKeys {
     static var isControlDown: Bool { isDown(VK_CONTROL) }
     static var isShiftDown: Bool { isDown(VK_SHIFT) }
     static var isAltDown: Bool { isDown(VK_MENU) }
+    static var isTabDown: Bool { isDown(VK_TAB) }
 
     static func chord(_ key: UWP.VirtualKey) -> WindowsKeyChord? { terminalPress(key.rawValue).map(WindowsKeyChord.init) }
 

@@ -51,6 +51,13 @@ transparent under them.
 of the app's own thread, though, so the message loop (`XamlApplication.keyDown`) sees each key first: the browser's
 shortcuts are carried out, then the window's, and the rest goes to the page.
 
+**The keyboard when a page fails.** At every `ProcessFailed`, also every few seconds for a page that does not answer, WinUI's
+control moves the keyboard to the next control of its window, even when it was in the message box and not in the page.
+`FailedPageKeyboard` hears that move, tells it from a Tab press and from a move without a failure, and gives the keyboard
+back to where it was, also to another window when the page has one of its own. Only a page that is gone doesn't get it
+back. The move can't be cancelled instead: WinUI makes the same one for a control that is just being taken away. A parked
+page is no tab stop, so in its window there is nothing to move to.
+
 **Picking an element.** The toolbar's button turns on DevTools' own picker (`BrowserElementPicker`, as on the Mac), and the
 element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page. A click
 on the picture in the message box opens it, and "Mark Up" there, or in its menu, draws on a copy that takes its place.

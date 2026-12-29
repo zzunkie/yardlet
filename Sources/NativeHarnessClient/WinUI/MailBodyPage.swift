@@ -137,6 +137,7 @@ private final class LiveMailPage {
     private static let linkSchemes: Set<String> = ["http", "https", "mailto"]
 
     let view = WebView2()
+    private let failedKeyboard: FailedPageKeyboard
     private weak var owner: MailBodyPage?
     private var core: CoreWebView2?
     private var document = Data()
@@ -148,6 +149,7 @@ private final class LiveMailPage {
 
     init(owner: MailBodyPage) {
         self.owner = owner
+        failedKeyboard = FailedPageKeyboard(view)
         view.defaultBackgroundColor = UWP.Color(a: 255, r: 255, g: 255, b: 255)
         view.horizontalAlignment = .stretch
         view.verticalAlignment = .stretch
@@ -182,6 +184,7 @@ private final class LiveMailPage {
         isClosed = true
         core = nil
         WebPageKeys.focusView(nil, was: self)
+        failedKeyboard.stop()
         try? view.close()
     }
 
@@ -214,8 +217,10 @@ private final class LiveMailPage {
             if args.menuItems?.size == 0 { args.handled = true }
         }
         _ = try page.add_ProcessFailed { [weak self] _, args in
-            guard let self, WebPageRules.endsPage(args?.processFailedKind) else { return }
-            self.owner?.ended(self)
+            guard let self else { return }
+            let isGone = WebPageRules.endsPage(args?.processFailedKind)
+            self.failedKeyboard.failed(self.view, isGone: isGone)
+            if isGone { self.owner?.ended(self) }
         }
         view.gotFocus.addHandler { [weak self] _, _ in WebPageKeys.focusView(self, was: nil) }
         view.lostFocus.addHandler { [weak self] _, _ in WebPageKeys.focusView(nil, was: self) }

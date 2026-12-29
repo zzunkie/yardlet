@@ -102,6 +102,10 @@ enum WindowKeyboard {
 
     static func isIn(_ window: UInt64) -> Bool { frontWindow == window }
 
+    static func isInAnotherWindow(than part: UIElement) -> Bool {
+        TaskKeys.window(of: part).map(isInAnotherWindow) ?? false
+    }
+
     private static func isInAnotherWindow(than window: UInt64) -> Bool {
         behind.contains(window) || frontWindow.map { $0 != window } ?? false
     }
