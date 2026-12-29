@@ -27,7 +27,7 @@ final class NewTaskHomeListsView {
     private var readingGeneration = 0
     private var pullRequestTargets: [TaskPullRequestTarget] = []
     private var markRead: ([UUID]) -> Void = { _ in }
-    private var setAside: (UUID, Date) -> Void = { _, _ in }
+    private var setAside: ((UUID, Date) -> Void)?
     private var loggedFacts: String?
     private let screenID = UUID()
 
@@ -80,7 +80,7 @@ final class NewTaskHomeListsView {
         markRead = activity.onMarkRead
         setAside = activity.onSetAside
         let pullRequests = pullRequests
-        let pullRequest: (UUID) -> TaskPullRequest? = { pullRequests?.pullRequest(for: $0) }
+        let pullRequest = activity.pullRequest ?? { pullRequests?.pullRequest(for: $0) }
         let leftWork = leftWork
         let idle = NewTaskHomeListsProjection.idleProjects(
             groups: activity.groups, details: activity.details, shellBusy: activity.shellBusy,
@@ -769,11 +769,15 @@ final class NewTaskHomeListsView {
             }
         }
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(open) }
+        guard setAside != nil else {
+            HomeRows.reveal(chevron, in: button)
+            return button
+        }
         let id = project.id
         let lastActive = project.lastActive
         let dismissable = HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
             [weak self] in
-            self?.setAside(id, lastActive)
+            self?.setAside?(id, lastActive)
         }
         made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
         return dismissable.view

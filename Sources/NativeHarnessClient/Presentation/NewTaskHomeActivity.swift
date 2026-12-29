@@ -19,7 +19,7 @@ struct NewTaskHomeActivity {
     var onMarkRead: ([UUID]) -> Void = { _ in }
     var onOpenSchedule: (UUID) -> Void = { _ in }
     var onOpenEvent: (CalendarEvent) -> Void = { _ in }
-    var onSetAside: (UUID, Date) -> Void = { _, _ in }
+    var onSetAside: ((UUID, Date) -> Void)?
     var answerLine: (UUID) -> String? = { _ in nil }
     var latestTurn: (UUID) -> TaskLatestTurn? = { _ in nil }
     var archivedParents: Set<UUID> = []

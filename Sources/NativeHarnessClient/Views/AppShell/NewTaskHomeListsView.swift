@@ -214,7 +214,7 @@ struct NewTaskHomeLists: View {
             .accessibilityAddTraits(.isHeader)
             ForEach(idle.projects) { project in
                 NewTaskHomeRow(isHighlighted: isHighlighted(.row(.idle, project.id.uuidString)),
-                               markRead: { activity.onSetAside(project.id, project.lastActive) },
+                               markRead: activity.onSetAside.map { setAside in { setAside(project.id, project.lastActive) } },
                                markReadLabel: L10n.string("Dismiss until it is active again"), action: {
                     if NSEvent.modifierFlags.contains(.command), let pr = project.pullRequests.first {
                         openURL(pr.pullRequest.url)
