@@ -291,9 +291,9 @@ final class BrowserPanel {
     private func show(_ key: UUID) {
         self.key = key
         isNewBlankPage = false
+        closeFind(focusingPage: false)
         if let tab { release(tab) }
         clearError()
-        closeFind(focusingPage: false)
         let saved = workspace.browserTabs.tab(key)?.address ?? ""
         address.place(saved)
         isBlankPage = BrowserTabAddress.isBlank(saved)
@@ -397,6 +397,7 @@ final class BrowserPanel {
     }
 
     private func release(_ tab: BrowserTab) {
+        if tab.panel === self { closeFind(focusingPage: false) }
         stopPicking()
         passwords?.leave(tab, owns: tab.panel === self)
         if tab.panel === self {
@@ -769,7 +770,7 @@ extension BrowserPanel {
         guard findRow.view.visibility == .visible else { return }
         findRow.hide()
         findResult = nil
-        guard let tab else { return }
+        guard let tab, tab.panel === self else { return }
         tab.send(.stopFinding(tab: tab.id, clearSelection: true))
         if focusingPage { focusPage() }
     }

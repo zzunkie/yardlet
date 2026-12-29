@@ -225,6 +225,7 @@ final class BrowserHostPaneController: BrowserVaultPanel {
     }
 
     private func release(_ tab: BrowserTab) {
+        if isFindVisible, tab.panel === self { tab.send(.stopFinding(tab: tab.id, clearSelection: true)) }
         stopShowing(tab)
         isPanelParked = false
         self.tab = nil
