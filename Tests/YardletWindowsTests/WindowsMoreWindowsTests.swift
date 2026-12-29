@@ -117,6 +117,8 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertTrue(windows.takes(other, askedIn: asked), "The window shows something else by now")
         XCTAssertEqual(first.focusedSessionID, fork)
 
+        XCTAssertEqual(windows.place(in: asked.windowID).windowID, asked.windowID)
+        XCTAssertEqual(windows.place(in: UUID()), windows.askedPlace)
         let late = windows.askedPlace
         windows.close(second)
         XCTAssertTrue(windows.takes(other, askedIn: late), "A closed window's request opens nowhere")

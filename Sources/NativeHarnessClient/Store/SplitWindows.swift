@@ -140,6 +140,8 @@ final class SplitWindows {
 
     var askedPlace: AskedPlace { AskedPlace(front) }
 
+    func place(in windowID: UUID?) -> AskedPlace { AskedPlace(stores.first { $0.id == windowID } ?? front) }
+
     func stillShows(_ place: AskedPlace) -> Bool {
         guard let now = stores.first(where: { $0.id == place.windowID }).map(AskedPlace.init) else { return false }
         return place.taskID == nil ? now == place : now.taskID == place.taskID

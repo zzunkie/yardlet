@@ -17,6 +17,7 @@ final class TaskConversationPane {
     let conversations: TaskConversations
     private let log: QAEventLog
     private let window: TaskSurfacePane.Window
+    var windowID: UUID { window.splits.id }
     private let signIn: HarnessSignIn
     private let place: TaskComposer.Place
     let backgroundTasks: BackgroundTasksTray

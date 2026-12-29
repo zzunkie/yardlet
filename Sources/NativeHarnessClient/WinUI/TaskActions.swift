@@ -525,7 +525,7 @@ final class TaskActions {
         guard let model, let session = session(id) else { return }
         let wasOnPage = showsPage(), asked = WindowKeyboard.promise(), end = WindowKeyboard.ask()
         defer { end() }
-        guard let child = await model.branch(session, at: point) else { return }
+        guard let child = await model.branch(session, at: point, askedIn: splits?.id) else { return }
         log.write("branched: \(QAEventLog.masked(session.title))")
         reveal(child.id, unlessLeft: wasOnPage, in: model, asked)
     }

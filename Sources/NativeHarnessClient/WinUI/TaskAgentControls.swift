@@ -74,14 +74,14 @@ struct TaskAgentDoors {
         }
     }
 
-    func actions(for session: SessionRecord,
+    func actions(for session: SessionRecord, in window: UUID,
                  open: @escaping @MainActor (TaskSideDetail) -> Void) -> ConversationAgentActions {
         let id = session.id, model = model, controls = controls
         let current: @MainActor () -> SessionRecord? = { model.store.sessions.first { $0.id == id } }
         var actions = ConversationAgentActions()
         actions.openThread = { threadID in
             guard let session = current() else { return }
-            Task { await model.openCodexSubagent(threadID: threadID, from: session) }
+            Task { await model.openCodexSubagent(threadID: threadID, from: session, askedIn: window) }
         }
         actions.openSubtask = { open(.subtask(activityID: $0.id, title: $0.title)) }
         actions.stopSubtask = { stopSubtask($0, in: id) }

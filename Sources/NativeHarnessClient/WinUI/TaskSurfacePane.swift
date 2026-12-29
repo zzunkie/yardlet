@@ -166,7 +166,7 @@ final class TaskSurfacePane {
     }
 
     private func drawAround(_ session: SessionRecord?) {
-        timeline.agents = session.map { agents.actions(for: $0) { [weak self] in self?.sidePanel.open($0) } }
+        timeline.agents = session.map { agents.actions(for: $0, in: window.splits.id) { [weak self] in self?.sidePanel.open($0) } }
         railFeed.suggestions = timeline.suggestions
         rail.show(session?.id)
     }

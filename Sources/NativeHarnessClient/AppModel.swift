@@ -874,9 +874,10 @@ final class AppModel {
     func branch(
         _ session: SessionRecord,
         at point: BranchPoint = .latest,
-        placement: BranchPlacement = .sidebar
+        placement: BranchPlacement = .sidebar,
+        askedIn windowID: UUID? = nil
     ) async -> SessionRecord? {
-        let asked = splitWindows.askedPlace
+        let asked = splitWindows.place(in: windowID)
         let child: SessionRecord?
         switch (placement, point) {
         case (.sidePanel, .latest):
@@ -5492,11 +5493,11 @@ final class AppModel {
     }
 
     @discardableResult
-    func openCodexSubagent(threadID: String, from sourceSession: SessionRecord) async -> UUID? {
+    func openCodexSubagent(threadID: String, from sourceSession: SessionRecord, askedIn windowID: UUID? = nil) async -> UUID? {
         guard sourceSession.harness == .codex,
               !threadID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let sourceSession = matchingSession(sourceSession) else { return nil }
-        let asked = splitWindows.askedPlace
+        let asked = splitWindows.place(in: windowID)
         if let existingID = TaskLineage.task(continuing: threadID, harness: .codex, among: store.sessions,
                                              environmentScope: sourceSession.environmentScope,
                                              connection: sourceSession.connection),

@@ -46,7 +46,8 @@ final class BesideConversation {
         view.children.append(cover)
         conversation.onRead = { [weak self] in self?.keep(to: $0?.id) }
         conversation.onDraw = { [weak self, weak conversation] session in
-            conversation?.timeline.agents = session.map { agents.actions(for: $0) { self?.open($0) } }
+            guard let conversation else { return }
+            conversation.timeline.agents = session.map { agents.actions(for: $0, in: conversation.windowID) { self?.open($0) } }
         }
         agents.connect(conversation) { [weak self] in self?.open($0) }
         back.click.addHandler { [weak self] _, _ in self?.goBack() }
