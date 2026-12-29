@@ -15,7 +15,7 @@ extension RemoteHostModel {
         notices.canContinue = isConnected && task(taskID)?.running != true
         if nextSteps, options.contains("resumeAfterReset") {
             notices.continueAfterReset = { [weak self] _ in
-                self?.send(.nextStep(taskID: taskID, turnID: limit.turnId, action: .resumeAfterReset))
+                self?.startTurn(taskID, .nextStep(taskID: taskID, turnID: limit.turnId, action: .resumeAfterReset))
             }
         }
         if bankedResets {
@@ -38,10 +38,35 @@ extension RemoteHostModel {
                     .map { UsageLimitHostAccount(id: $0.id, name: $0.name, detail: $0.detail) }
             }
             notices.continueWithHostAccount = { [weak self] id in
-                self?.send(.continueWithAccount(taskID: taskID, accountID: id))
+                self?.startTurn(taskID, .continueWithAccount(taskID: taskID, accountID: id))
             }
         }
         return notices
+    }
+
+    func startTurn(_ taskID: String, _ request: RemoteRequest) {
+        asks.ask("turn \(taskID)", mark: turnMark(taskID)) { [weak self] in await self?.perform(request) == true }
+    }
+
+    func isStartingTurn(_ taskID: String) -> Bool { asks.waits("turn \(taskID)", mark: turnMark(taskID)) }
+
+    private func turnMark(_ taskID: String) -> String {
+        task(taskID).map { "\($0.running) \($0.lastActivityAt)" } ?? ""
+    }
+
+    func askQueue(_ taskID: String, itemID: String?, _ work: @escaping @MainActor () async -> Bool) {
+        asks.ask(Self.queueKey(taskID, itemID), mark: queueMark(taskID), work)
+    }
+
+    func isAskingQueue(_ taskID: String, itemID: String?) -> Bool {
+        asks.waits(Self.queueKey(taskID, itemID), mark: queueMark(taskID))
+    }
+
+    private static func queueKey(_ taskID: String, _ itemID: String?) -> String { "queue \(taskID) \(itemID ?? "")" }
+
+    private func queueMark(_ taskID: String) -> String {
+        let rows = (conversations[taskID]?.queued ?? []).map { "\($0.id) \($0.queueFailed == true)" }
+        return "\(composerStates[taskID]?.queuePaused == true) " + rows.joined(separator: ",")
     }
 
     func followUpPolicy(_ taskID: String) -> FollowUpPolicy {

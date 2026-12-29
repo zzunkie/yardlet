@@ -46,6 +46,7 @@ struct RailPullRequest {
 
     private static let lineHeight: Double = 16
     private var isBusy: Bool { state?.runningAction != nil }
+    private var isAsked: Bool { state?.runningAction == RemoteRailProjection.askedAction }
 
     func element() -> UIElement {
         let list = RailCards.stack([header()], spacing: 8)
@@ -277,6 +278,7 @@ struct RailPullRequest {
                 actions.draftFix(PullRequestAutoFixPolicy.draft(for: detail, logs: logs))
             }
             RailCards.shrink(fix)
+            fix.isEnabled = !isAsked
             try? ToolTipService.setToolTip(fix, L10n.string("Put a request to fix the failing checks in the composer"))
             buttons.append(parts.keep(fix, at: .fix))
         }
@@ -331,7 +333,10 @@ struct RailPullRequest {
                                    color: WindowsTheme.text)
             let buttons = [ConversationStyle.prominentButton(L10n.string("Turn on auto-fix")) { set(true) },
                            ConversationStyle.grayButton(L10n.string("Not now")) { set(false) }]
-            for button in buttons { RailCards.shrink(button) }
+            for button in buttons {
+                RailCards.shrink(button)
+                button.isEnabled = !isAsked
+            }
             let list = RailCards.stack([question, WrappingRow(spacing: 8, buttons).view], spacing: 8)
             list.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
             return filled(list, radius: 8)
@@ -340,6 +345,7 @@ struct RailPullRequest {
         let title = L10n.string("Auto-fix CI")
         let toggle = SettingsGroup.toggle(named: title)
         toggle.isOn = isOn
+        toggle.isEnabled = !isAsked
         toggle.toggled.addHandler { sender, _ in
             guard let toggle = sender as? ToggleSwitch, toggle.isOn != isOn else { return }
             set(toggle.isOn)

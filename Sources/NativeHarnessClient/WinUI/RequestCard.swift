@@ -10,6 +10,7 @@ final class RequestCard {
     private(set) var request: ConversationRequest
     private var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirm: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
+    var isTaken: (@MainActor (ConversationRequest) async -> Bool)?
     private var note: String?
     private var composerKeys: SendShortcut?
     private let workspaceURL: URL?
@@ -778,7 +779,11 @@ final class RequestCard {
         content.opacity = 0.6
         respond(request, answer)
         answering?.cancel()
-        answering = Task { @MainActor [weak self] in
+        answering = Task { @MainActor [weak self, request, isTaken] in
+            if let isTaken, await !isTaken(request) {
+                if !Task.isCancelled { self?.takesAnswers() }
+                return
+            }
             try? await Task.sleep(for: Self.longestAnswer)
             if !Task.isCancelled { self?.takesAnswers() }
         }

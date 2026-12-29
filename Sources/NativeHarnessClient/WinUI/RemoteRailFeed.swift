@@ -92,6 +92,10 @@ final class RemoteRailFeed: RailSource {
             facts: model.taskRailFacts[taskID], connectors: model.composerStates[taskID]?.connectorList,
             suggestions: model.conversations[taskID]?.openSuggestions ?? [],
             fallbackAccountName: model.task(taskID)?.accountName)
+        if var changes = content.changes {
+            model.showAsked(in: &changes, of: taskID)
+            content.changes = changes
+        }
         content.preview = model.railBrowser(taskID)
         let offers = suggestions()
         var progress: [String: TaskSuggestionStore.Progress] = [:]

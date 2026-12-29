@@ -18,6 +18,7 @@ struct ConversationTurnContext {
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
     var implementPlan: (@MainActor (String, String) -> Void)? = nil
+    var isStartingTurn = false
     var showHarnessSettings: (@MainActor () -> Void)? = nil
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
@@ -270,7 +271,7 @@ final class ConversationTurnElement {
         }
         for item in turn.answers { add(item) }
         if let plan = turn.actions.planToImplement, context.implementPlan != nil {
-            put("implement", from: plan) { planPrompt(plan) }
+            put("implement", from: [plan, "\(context.isStartingTurn)"]) { waiting(planPrompt(plan)) }
         }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
             place(make(turn, answered.questions, answered.answers, nil))
@@ -312,6 +313,12 @@ final class ConversationTurnElement {
         planCards = planCards.filter { drawnPlanCards.contains($0.key) }
         markFound()
         followTime()
+    }
+
+    private func waiting(_ card: UIElement) -> UIElement {
+        card.isHitTestVisible = !context.isStartingTurn
+        card.opacity = context.isStartingTurn ? 0.5 : 1
+        return card
     }
 
     private func planPrompt(_ plan: String) -> UIElement {
@@ -774,8 +781,9 @@ final class ConversationTurnElement {
                 movingAccount: isTurnOutcome && ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness)
                     ? context.notices?.movingAccount : nil,
                 isArchived: isTurnOutcome && context.notices?.unarchive != nil && CodexThreadArchived.explains(error.message),
-                opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil)
-            put(id, from: source) { errorCard(source, signIn: row) }
+                opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil,
+                isStarting: canRetry && context.isStartingTurn)
+            put(id, from: source) { source.isStarting ? waiting(errorCard(source, signIn: row)) : errorCard(source, signIn: row) }
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
                                                      notices: context.notices, chooseAccount: context.chooseLimitAccount)
@@ -787,7 +795,7 @@ final class ConversationTurnElement {
                     self.draw()
                 }
             }
-            put(made.card)
+            put(entryID == context.limitCardEntryID ? waiting(made.card) : made.card)
         }
     }
 
@@ -906,6 +914,7 @@ final class ConversationTurnElement {
         let isArchived: Bool
         let opensSettings: Bool
         let asksToSignIn: Bool
+        let isStarting: Bool
     }
 
     private struct FoldSource: Equatable {

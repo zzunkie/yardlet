@@ -128,16 +128,16 @@ final class ConnectToMacSection {
     }
 
     private func followHosts() {
-        let hosts = withObservationTracking {
-            directory.hosts.map { saved in
+        let (hosts, removing) = withObservationTracking {
+            (directory.hosts.map { saved in
                 var host = saved
                 if let name = directory.liveModel(saved.id)?.name { host.name = name }
                 return host
-            }
+            }, directory.removing)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followHosts() }
         }
-        pairedMacs.show(hosts)
+        pairedMacs.show(hosts, removing: removing)
     }
 
     private func show(_ outcome: Outcome) {

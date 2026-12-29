@@ -14,15 +14,17 @@ final class PairedMacsList {
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
     private var shown: [RemoteSavedHost] = []
+    private var removing: Set<String> = []
 
     init(directory: RemoteHostDirectory, log: QAEventLog) {
         self.directory = directory
         self.log = log
     }
 
-    func show(_ hosts: [RemoteSavedHost]) {
-        guard hosts != shown else { return }
+    func show(_ hosts: [RemoteSavedHost], removing: Set<String>) {
+        guard hosts != shown || removing != self.removing else { return }
         shown = hosts
+        self.removing = removing
         let held = KeptKeyboard(in: view)
         defer { held?.restore(in: view) }
         view.children.clear()
@@ -44,6 +46,7 @@ final class PairedMacsList {
             try? AutomationProperties.setName(open, L10n.format("Open %@", host.name))
             KeptKeyboard.name(open, "open \(host.id)")
             buttons.children.append(open)
+            for button in [remove, open] { button.isEnabled = !removing.contains(host.id) }
             let (row, _) = SettingsGroup.row(title: host.name, description: seen, control: buttons)
             let marked = RemoteDeviceMark.beside(row, RemoteDeviceMark.computer, size: 14, width: Self.symbolWidth)
             group.append(marked, padding: 8, separatorInset: Self.symbolWidth + RemoteDeviceMark.spacing)

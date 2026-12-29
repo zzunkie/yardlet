@@ -86,13 +86,19 @@ extension RemoteHostModel {
     func suggestionActions(in conversation: RemoteConversationModel,
                            openTask: @escaping @MainActor (UUID) -> Void) -> TaskSuggestionActions {
         let taskID = conversation.taskID
+        func key(_ id: String) -> String { "suggestion \(taskID) \(id)" }
+        func mark(_ id: String) -> String { conversation.suggestions[id]?.suggestionState ?? "" }
         func act(_ id: String, _ action: RemoteSuggestionAction) {
-            send(.actOnSuggestion(taskID: taskID, suggestionID: id, action: action))
+            asks.ask(key(id), mark: mark(id)) { [weak self] in
+                await self?.perform(.actOnSuggestion(taskID: taskID, suggestionID: id, action: action)) == true
+            }
         }
         let offersOptions = offersSuggestionOptions
         return TaskSuggestionActions(
             resolution: { conversation.suggestions[$0].flatMap(RemoteSuggestionState.resolution) },
-            progress: { id in conversation.suggestions[id].flatMap { RemoteSuggestionState.progress($0, host: self.name) } },
+            progress: { id in
+                self.asks.waits(key(id), mark: mark(id)) ? .sending
+                    : conversation.suggestions[id].flatMap { RemoteSuggestionState.progress($0, host: self.name) } },
             start: { act($0.id, .start) },
             doHere: { act($0.id, .here) },
             optionsContext: { suggestion in

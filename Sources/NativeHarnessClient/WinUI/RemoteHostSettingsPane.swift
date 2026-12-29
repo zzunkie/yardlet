@@ -16,6 +16,9 @@ final class RemoteHostSettingsPane {
     private let problem = SettingsGroup.text("")
     private let navigation: SettingsNavigation
     private let waiting = Border()
+    private let ring = ConversationStyle.spinner()
+    private var isRefused = false
+    private lazy var again = ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.readAgain() }
     private var section = SettingsSection.general
     private var wanted: SettingsSection?
     private var drawn: SettingsSection?
@@ -51,7 +54,7 @@ final class RemoteHostSettingsPane {
             words.visibility = .collapsed
         }
         problem.foreground = ComposerParts.orange.brush
-        waiting.child = ConversationStyle.spinner()
+        waiting.child = ring
         waiting.horizontalAlignment = .left
         let doors = Doors()
         navigation = SettingsNavigation(sections: Self.sections(of: model), section: .general) { doors.items() }
@@ -125,12 +128,24 @@ final class RemoteHostSettingsPane {
             drawn = nil
             Self.show(nil, in: permission)
             navigation.choose(section)
+            showWaiting(isRefused: refusal != nil && model.isConnected && !model.readingHostSettings)
             frame.show(section, page: SettingsPage(body: waiting))
             return
         }
         let next = wanted.flatMap { sections.contains($0) ? $0 : nil } ?? (sections.contains(section) ? section : .general)
         wanted = nil
         draw(next, settings)
+    }
+
+    private func showWaiting(isRefused: Bool) {
+        guard isRefused != self.isRefused else { return }
+        self.isRefused = isRefused
+        waiting.child = isRefused ? again : ring
+    }
+
+    private func readAgain() {
+        model.commandError = nil
+        Task { [model] in await model.readHostSettings() }
     }
 
     private static func show(_ words: String?, in block: TextBlock) {

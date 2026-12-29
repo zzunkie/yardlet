@@ -34,13 +34,13 @@ final class ComposerQueueRows {
     }
 
     enum Row: Equatable {
-        case editing, paused
+        case editing, paused, resuming
         case message(Message)
 
         var key: String {
             switch self {
             case .editing: "editing"
-            case .paused: "paused"
+            case .paused, .resuming: "paused"
             case let .message(message): "message \(message.id)"
             }
         }
@@ -48,7 +48,7 @@ final class ComposerQueueRows {
         var buttons: Set<Action> {
             switch self {
             case .editing: [.cancelEdit]
-            case .paused: [.resume]
+            case .paused, .resuming: [.resume]
             case let .message(message): message.buttons
             }
         }
@@ -109,8 +109,10 @@ final class ComposerQueueRows {
         case .editing:
             let made = ComposerFollowUps.editingRow { [weak self] in self?.act(.cancelEdit, "") }
             return Drawn(row: row, view: made.view, buttons: [.cancelEdit: made.button])
-        case .paused:
+        case .paused, .resuming:
             let made = ComposerFollowUps.pausedRow { [weak self] in self?.act(.resume, "") }
+            made.view.isHitTestVisible = row == .paused
+            made.view.opacity = row == .paused ? 1 : 0.5
             return Drawn(row: row, view: made.view, buttons: [.resume: made.button])
         case let .message(message):
             let id = message.id

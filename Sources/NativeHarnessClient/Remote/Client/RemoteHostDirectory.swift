@@ -55,6 +55,8 @@ final class RemoteHostDirectory {
 
     private(set) var hosts: [RemoteSavedHost]
     private(set) var openHostIDs: Set<String> = []
+    private(set) var removing: Set<String> = []
+    nonisolated static let forgetLimit: TimeInterval = 6
     private(set) var cachedSidebars: [String: RemoteSidebarSnapshot] = [:]
     private(set) var isAutoConnecting = false
     private(set) var isAutoConnectPaused = false
@@ -392,8 +394,10 @@ final class RemoteHostDirectory {
     }
 
     func forget(_ hostID: String) async {
+        guard removing.insert(hostID).inserted else { return }
+        defer { removing.remove(hostID) }
         if let model = models[hostID], model.isConnected {
-            _ = await model.response(to: .forgetDevice)
+            await RemoteServer.waitAtMost(Self.forgetLimit) { @MainActor in _ = await model.response(to: .forgetDevice) }
         } else if models[hostID] == nil, let target = store.host(hostID)?.target, let key = keys.load(hostID: hostID) {
             await Self.askToForget(target: target, key: key, hello: hello, timing: timing)
         }
@@ -417,7 +421,7 @@ final class RemoteHostDirectory {
         timing.backoff = [5]
         let connection = RemoteHostConnection(target: target, clientKey: key, hello: hello, timing: timing)
         let deadline = Task {
-            try? await Task.sleep(for: .seconds(6))
+            try? await Task.sleep(for: .seconds(forgetLimit))
             await connection.stop()
         }
         await connection.start()

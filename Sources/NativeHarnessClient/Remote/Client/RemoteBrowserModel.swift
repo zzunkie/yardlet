@@ -56,6 +56,7 @@ final class RemoteBrowserModel {
         didSet { holdMayHaveEnded() }
     }
     private(set) var heldPresses = 0
+    let presses = RemotePresses(limit: .seconds(10))
     private var takenTabID: String?
     private(set) var frame: Frame?
     private(set) var isListed = false
@@ -402,11 +403,27 @@ final class RemoteBrowserModel {
         }
     }
 
+    func isAskedToLoad(_ tab: RemoteBrowserTab) -> Bool {
+        presses.isLate("tab \(tab.tabId)", mark: Self.loadMark(tab))
+    }
+
+    private static func loadMark(_ tab: RemoteBrowserTab?) -> String {
+        "\(tab?.url ?? "") \(tab?.loading == true) \(tab?.canGoBack == true) \(tab?.canGoForward == true)"
+    }
+
+    private func askToLoad(_ tabID: String) -> @MainActor (Bool) -> Void {
+        let key = "tab \(tabID)", presses = presses
+        let number = presses.begin(key, mark: Self.loadMark(tabs.first { $0.tabId == tabID }), again: true)
+        return { isTaken in if let number { presses.answer(key, number, isTaken: isTaken) } }
+    }
+
     func openAddress(_ address: String, inNewTab: Bool = false) {
         guard canControlTabs, let taskID else { return }
         selectionRevision += 1
         let revision = selectionRevision
+        let answered = inNewTab ? nil : tabID.map(askToLoad)
         send(.openTab(taskID: taskID, tabID: inNewTab ? nil : tabID, address: address)) { [weak self] response in
+            answered?(response.ok)
             guard let self, self.taskID == taskID, self.selectionRevision == revision else { return }
             if response.ok { self.watch(response.tabId) }
             else if !inNewTab, response.error?.code == .notFound { self.openAddress(address, inNewTab: true) }
@@ -516,7 +533,9 @@ final class RemoteBrowserModel {
             scrollFlush = nil
         }
         copyPermit.note(input, taskID: taskID, tabID: tabID)
+        let answered = input.kind == .navigate ? askToLoad(tabID) : nil
         send(.tabInput(taskID: taskID, tabID: tabID, input: input)) { [weak self] response in
+            answered?(response.ok)
             guard let self, !response.ok else { return }
             if response.error?.code == .notAllowed, self.isAgentHolding { return }
             self.refusal = Self.refusal(response.error, host: self.hostName)

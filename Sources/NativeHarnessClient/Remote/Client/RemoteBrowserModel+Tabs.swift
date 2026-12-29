@@ -25,7 +25,7 @@ extension RemoteBrowserModel {
             WorkSurfaceTab(id: Self.surfacePrefix + tab.tabId,
                            title: BrowserTabTitle.make(pageTitle: tab.title ?? "", address: tab.url),
                            systemName: "globe", isClosable: canControlTabs,
-                           isLoading: tab.loading == true,
+                           isLoading: tab.loading == true || isAskedToLoad(tab),
                            waitNote: tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)).map { Self.waitWords($0, on: tab) })
         }
     }

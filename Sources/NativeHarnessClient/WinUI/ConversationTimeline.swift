@@ -44,6 +44,7 @@ final class ConversationTimeline {
     private var requestNote: String?
     var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
+    var answerIsTaken: (@MainActor (ConversationRequest) async -> Bool)?
     var stillAsks: (@MainActor (_ conversationID: String, _ byRequest: Bool) -> Bool)?
     var loadEarlier: (() -> Void)?
     var loadMoreItems: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
@@ -66,7 +67,8 @@ final class ConversationTimeline {
     var startsTurns = true
     var isKept = false
     var offersRetry = true
-    private var drawnOffers = [true, true]
+    var isStartingTurn = false
+    private var drawnOffers = [true, true, false]
     private var drawnSkips: Set<String> = []
     var showHarnessSettings: (@MainActor () -> Void)?
     var links = ConversationLinks() { didSet { if links.doors != oldValue.doors { actionsChanged = true } } }
@@ -822,7 +824,7 @@ final class ConversationTimeline {
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID, refusal: paymentRefusal)
         let limitChanged = limit != limitState
         limitState = limit
-        let offers = [startsTurns, offersRetry]
+        let offers = [startsTurns, offersRetry, isStartingTurn]
         let latestChanged = limitChanged || offers != drawnOffers
         drawnOffers = offers
         let skips = CodexQuestionSkips.shared.itemIDs, skipped = skips == drawnSkips ? [] : skips.subtracting(drawnSkips)
@@ -1020,7 +1022,7 @@ final class ConversationTimeline {
             editMessage: editMessage, fork: fork, restoreFiles: restoreFiles,
             answerQuestion: startsTurns ? answerQuestion : nil, answerQuestionWhileWorking: answerQuestionWhileWorking,
             implementPlan: startsTurns ? implementPlan : nil,
-            showHarnessSettings: showHarnessSettings
+            isStartingTurn: isStartingTurn, showHarnessSettings: showHarnessSettings
         )
     }
 
@@ -1051,11 +1053,13 @@ final class ConversationTimeline {
         if let card = cards[key] {
             card.update(request, respond: respond, note: requestNote, composerKeys: composerKeys)
             card.confirm = confirmAnswer
+            card.isTaken = answerIsTaken
             return card
         }
         let card = RequestCard(request: request, respond: respond, note: requestNote, workspaceURL: workspaceURL, links: placedLinks,
                                composerKeys: composerKeys)
         card.confirm = confirmAnswer
+        card.isTaken = answerIsTaken
         if request.state == .pending, let conversationID, let draft = OpenAnswers.shared.take(key, of: conversationID) {
             card.takeBack(draft)
         }

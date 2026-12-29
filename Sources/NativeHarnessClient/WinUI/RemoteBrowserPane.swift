@@ -33,6 +33,7 @@ final class RemoteBrowserPane {
         var permission: RemoteTabPermission?
         var wait: String?
         var refusal: String?
+        var isAnswering = false
 
         var questions: Bars { Bars(handoff: handoff, reason: reason, permission: permission) }
     }
@@ -167,7 +168,8 @@ final class RemoteBrowserPane {
                          cover: browser.cover(isConnected: model.isConnected, hasPicture: hasPicture), awayLine: model.awayLine,
                          bars: Bars(handoff: tab?.requestId, reason: tab?.reason ?? "",
                                     permission: isHere ? browser.shownPermission : nil,
-                                    wait: isHere ? browser.waitNotice(host: model.name) : nil, refusal: browser.refusal))
+                                    wait: isHere ? browser.waitNotice(host: model.name) : nil, refusal: browser.refusal,
+                                    isAnswering: tab?.requestId.map { model.asks.waits(Self.handoffKey($0)) } == true))
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -258,6 +260,8 @@ final class RemoteBrowserPane {
         }
     }
 
+    private static func handoffKey(_ request: String) -> String { "handoff \(request)" }
+
     private func tryAgain() -> Button {
         ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.browser.tryAgain() }
     }
@@ -267,9 +271,15 @@ final class RemoteBrowserPane {
         if let request = next.handoff {
             let answer: @MainActor (RemoteHandoffAnswer) -> Void = { [weak self] answer in
                 guard let self, self.barPlace.takesPress else { return }
-                self.model.send(.answerHandoff(taskID: self.taskID, requestID: request, answer: answer))
+                let model = self.model, taskID = self.taskID
+                model.asks.ask(Self.handoffKey(request)) { [weak model] in
+                    await model?.perform(.answerHandoff(taskID: taskID, requestID: request, answer: answer)) == true
+                }
             }
-            bars.children.append(BrowserPanelParts.handoff(next.reason, decline: { answer(.decline) }, done: { answer(.done) }))
+            let bar = BrowserPanelParts.handoff(next.reason, decline: { answer(.decline) }, done: { answer(.done) })
+            bar.isHitTestVisible = !next.isAnswering
+            bar.opacity = next.isAnswering ? 0.5 : 1
+            bars.children.append(bar)
         }
         if let permission = next.permission {
             let prompt = BrowserPermissionPrompt(id: permission.prompt, origin: permission.origin,

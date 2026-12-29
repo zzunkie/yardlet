@@ -72,6 +72,8 @@ final class RemoteComposer {
         var queued: [RemoteItem]
         var isQueuePaused: Bool
         var isEditingQueued: Bool
+        var asked: Set<String>
+        var isAskingToResume: Bool
         var extended: Bool
         var compact: Compact?
         var acceptsImages: Bool
@@ -280,7 +282,8 @@ final class RemoteComposer {
         if before != state { redrawControls() } else if previous != state { showPrompt() }
         if previous?.queued != state.queued || previous?.isQueuePaused != state.isQueuePaused
             || previous?.extended != state.extended || previous?.policy != state.policy
-            || previous?.isConnected != state.isConnected || previous?.isEditingQueued != state.isEditingQueued {
+            || previous?.isConnected != state.isConnected || previous?.isEditingQueued != state.isEditingQueued
+            || previous?.asked != state.asked || previous?.isAskingToResume != state.isAskingToResume {
             redrawQueue()
         }
         readHostComposer(state)
@@ -300,6 +303,8 @@ final class RemoteComposer {
             policy: model.followUpPolicy(taskID), preferred: model.preferredFollowUp,
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
             isEditingQueued: drafts.queuedEdits[taskID] != nil,
+            asked: Set((model.conversations[taskID]?.queued ?? []).map(\.id).filter { model.isAskingQueue(taskID, itemID: $0) }),
+            isAskingToResume: model.isAskingQueue(taskID, itemID: nil),
             extended: model.composerExtensions,
             compact: model.compactOffer(taskID).map { Shown.Compact(isAvailable: $0.isAvailable, reason: $0.unavailableReason) },
             acceptsImages: task?.acceptsImages == true, acceptsFiles: task?.acceptsFiles == true,
@@ -436,7 +441,7 @@ final class RemoteComposer {
         var rows: [ComposerQueueRows.Row] = []
         if let shown {
             if queuedEdit != nil { rows.append(.editing) }
-            if shown.isQueuePaused { rows.append(.paused) }
+            if shown.isQueuePaused { rows.append(shown.isAskingToResume ? .resuming : .paused) }
             for (index, item) in shown.queued.enumerated() {
                 let row = RemoteQueuedRow(item, at: index, of: shown.queued.count, policy: shown.policy, extended: shown.extended)
                 var offers: Set<ComposerQueueRows.Action> = [.moveUp, .moveDown]
@@ -446,7 +451,8 @@ final class RemoteComposer {
                 if row.edits { offers.insert(.edit) }
                 if row.removes { offers.insert(.remove) }
                 rows.append(.message(.init(id: item.id, title: item.text ?? "", hasFailed: row.failed, chip: row.chip,
-                                           offers: offers, isConnected: shown.isConnected)))
+                                           offers: offers,
+                                           isConnected: shown.isConnected && !shown.asked.contains(item.id))))
             }
         }
         queueRows.show(rows, of: taskID, in: card.top) { [weak self] in self?.takeKeyboard() }
@@ -469,7 +475,9 @@ final class RemoteComposer {
     private func queued(_ itemID: String, _ action: RemoteQueuedAction) {
         guard let taskID else { return }
         log.write("remote queued \(action.rawValue)")
-        model.send(.actOnQueued(taskID: taskID, itemID: itemID, action: action))
+        model.askQueue(taskID, itemID: itemID) { [weak model] in
+            await model?.perform(.actOnQueued(taskID: taskID, itemID: itemID, action: action)) == true
+        }
     }
 
     private func showPlus() {
@@ -480,10 +488,12 @@ final class RemoteComposer {
     private func act(_ action: String, itemID: String? = nil, value: String? = nil) {
         guard let taskID else { return }
         log.write("remote composer \(action)")
-        Task { [model] in
-            if let state = await model.actOnComposer(taskID, action: action, itemID: itemID, value: value) {
-                model.composerStates[taskID] = state
-            }
+        guard action != "connector" else {
+            Task { [model] in _ = await model.actOnComposer(taskID, action: action, itemID: itemID, value: value) }
+            return
+        }
+        model.askQueue(taskID, itemID: itemID) { [weak model] in
+            await model?.actOnComposer(taskID, action: action, itemID: itemID, value: value) != nil
         }
     }
 

@@ -114,6 +114,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var offersSuggestionOptions = false
     var taskSettings: [String: [RemoteSetting]] = [:]
     var settingPicks: [String: RemoteSettingPicks] = [:]
+    let asks = RemotePresses()
     var composerStates: [String: RemoteComposerState] = [:]
     private(set) var offersBrowser = false
     let browser = RemoteBrowserModel()

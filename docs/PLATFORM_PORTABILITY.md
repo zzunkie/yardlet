@@ -993,7 +993,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   project), and the bottom row holds New worktree where the host can make one, the host's harnesses, its accounts in the
   main window's list with the usage the host read and a refresh it makes, new-task settings, and Start. The choices,
   their reading from the host and the start are the engine's `RemoteNewTaskForm`, which the Mac's host window uses
-  too; once the host started the task, the window shows it. Now holds the host's day and unread mail as this computer's
+  too; once the host started the task, the window shows it. A choice shows at once, and Enter while the choices are still
+  read is kept: the task starts when they are there, unless something was changed or the page left meanwhile. Now holds the host's day and unread mail as this computer's
   does (`WinUI/HomeToday.swift`, over `RemoteHostModel.calendar` and `mailbox`), where the host offers them and allows
   this computer to read them; an event opens the host's calendar. The day is read only while the page is seen, and the
   mail is what the host's mailbox already holds: the page asks for none and marks none as seen. The
@@ -1004,7 +1005,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   actions (`RemoteHostModel.limitNotices`: another account the host lists, continuing at the reset, Resume). The host's
   last error and a missing folder stand over the composer, with what the host refused last. The composer
   (`WinUI/RemoteComposer.swift`) is the task composer's card and chips with the host's settings
-  (`RemoteHostModel.railComposerOptions`) and Compact, files and pictures sent up as the host takes them
+  (`RemoteHostModel.railComposerOptions`), where a chosen one shows at once and is taken back with the reason when the host
+  doesn't take it (`RemoteSettingPicks`), and Compact, files and pictures sent up as the host takes them
   (`RemoteAttachments`), a pasted picture as a file where the host's agent takes files and no pictures, the host's queue
   with the actions it offers for each message (`RemoteQueuedRow`), queue or steer and Stop while a turn runs, and a
   slash command the host runs from elsewhere when typed. The commands are read again each time their list opens, by "/"
@@ -1014,7 +1016,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   read, and Enter takes the box's words over the draft's only when the person typed them since (`ComposerCard.settle`);
   a second Enter then finds nothing to send. Sending belongs to its task (`RemoteComposerTasks`): while one uploads, the
   host's other tasks can send, and what the host refused stands under the task it was for. Both New task pages, whose words also stay until the task is there, follow
-  the same rule. A handoff's card offers Show Tab, which shows the
+  the same rule. A queued message, Retry, a suggested task, a connector and a pull request's buttons that were pressed
+  are dimmed or off until the host has answered and the change has come (`RemotePresses`), and a request card until its
+  answer is taken or refused. A handoff's card offers Show Tab, which shows the
   tab in the side panel (`RemoteBrowserPane`). The client is the
   engine's `RemoteHostDirectory` and `RemoteHostModel`; `Platform/Windows/WindowsRemoteClientKeys.swift` keeps each
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. A host is found on the

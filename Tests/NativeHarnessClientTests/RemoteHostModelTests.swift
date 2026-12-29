@@ -1879,6 +1879,7 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(try offered(), [.reconnect])
         XCTAssertEqual(try offered(canReconnect: false), [])
 
+        try await waitUntil { !client.isAskingConnector(githubID.uuidString) }
         client.remoteConnectorCenter.remove(githubID)
         try await waitUntil { hostConnectors.connectors.isEmpty && client.remoteConnectorCenter.connectors.isEmpty }
 

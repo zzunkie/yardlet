@@ -2,11 +2,14 @@ import Foundation
 import YardletRemote
 
 extension RemoteHostModel {
-    func respond(taskID: String, requestID: String, route: ConversationRequestRoute) {
+    @discardableResult
+    func respond(taskID: String, requestID: String, route: ConversationRequestRoute) -> Task<Bool, Never>? {
         guard let item = conversations[taskID]?.pendingRequest(requestID) else {
             commandError = L10n.string("This request was already answered.")
-            return
+            return nil
         }
+        var sent: Task<Bool, Never>?
+        func send(_ request: RemoteRequest) { sent = Task { await perform(request) } }
         switch route {
         case let .providerAction(action) where action.id.hasPrefix(RemoteTurnProjection.Route.showTab):
             showBrowser(taskID: taskID, tabID: String(action.id.dropFirst(RemoteTurnProjection.Route.showTab.count)))
@@ -45,6 +48,7 @@ extension RemoteHostModel {
         case .codex, .structured, .answer(.form):
             commandError = L10n.format("Answer this on %@.", name)
         }
+        return sent
     }
 
     func offersAllowOnce(_ event: RemoteEvent) -> Bool {

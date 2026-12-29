@@ -208,13 +208,19 @@ extension RemoteHostModel {
 
     func performHostConnectorAction(_ action: RemoteConnectorAction, on id: String) {
         guard offersHostAccounts else { return }
-        Task {
-            await performHostAccountMutation(.hostConnectorAction(
+        asks.ask("connector \(id)", mark: connectorMark(id)) { [weak self] in
+            await self?.performHostAccountMutation(.hostConnectorAction(
                 id: id,
                 action: action,
                 confirmed: action == .remove
-            ))
+            )) == true
         }
+    }
+
+    func isAskingConnector(_ id: String) -> Bool { asks.waits("connector \(id)", mark: connectorMark(id)) }
+
+    private func connectorMark(_ id: String) -> String {
+        remoteConnectorCenter.connectors.first { $0.id.uuidString == id }.map { "\($0.status)" } ?? ""
     }
 
     @discardableResult

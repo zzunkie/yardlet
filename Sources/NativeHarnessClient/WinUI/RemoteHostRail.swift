@@ -122,20 +122,14 @@ final class RemoteHostRail {
                 }
                 guard isOn else { return turn() }
                 self?.ask(L10n.string("Turn on auto-fix"), detail: L10n.string("Fix CI"), confirm: L10n.string("Turn on auto-fix"),
-                          then: turn)
+                          otherwise: { [weak self] in self?.pane.redraw(.changes) }, then: turn)
             },
             draftFix: { [weak self] _ in
                 self?.ask(L10n.string("Fix CI"),
                           detail: L10n.string("Put a request to fix the failing checks in the composer"),
                           confirm: L10n.string("Fix CI")) {
                     Task { [weak self] in
-                        let response = await model.response(to: .railAction(taskID: taskID, action: "draftFix", targetID: nil,
-                                                                            confirmed: true))
-                        if response.ok, let text = response.output {
-                            self?.doors.draftFix(text, taskID)
-                        } else if !response.ok {
-                            model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
-                        }
+                        if let text = await model.railFix(taskID) { self?.doors.draftFix(text, taskID) }
                     }
                 }
             })
@@ -149,7 +143,7 @@ final class RemoteHostRail {
         let question = RailPullRequest.question(kind, number: detail.number)
         let answer: @MainActor (String, String?) -> Void = { action, target in
             Task {
-                guard await request.value else { return }
+                guard await model.runRailAction(taskID, action: "requestMerge", { await request.value }) == true else { return }
                 model.performRailAction(taskID, action: action, targetID: target, confirmed: target != nil)
             }
         }

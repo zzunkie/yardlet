@@ -59,6 +59,7 @@ final class ConnectorSettings {
         var menu: [ConnectorSettingsProjection.MenuItem]
         var asksForKey: Bool
         var oauthClientID: String?
+        var isAsked = false
     }
 
     private struct Line: Equatable {
@@ -190,7 +191,8 @@ final class ConnectorSettings {
             deviceCode: state == .waitingForBrowser ? center.deviceCodes[record.id] : nil,
             showsSwitch: ConnectorSettingsProjection.showsSwitch(record, in: center), isOn: center.isOn(record.id),
             action: action(record, state), menu: menu(record),
-            asksForKey: record.preset?.tokenQueryParameter != nil, oauthClientID: record.oauthClientID)
+            asksForKey: record.preset?.tokenQueryParameter != nil, oauthClientID: record.oauthClientID,
+            isAsked: host?.isAskingConnector(record.id.uuidString) == true)
     }
 
     private func sortAnew() {
@@ -284,7 +286,7 @@ final class ConnectorSettings {
             var still = row
             still.isOn = false
             return KeyedRows<Line>.Entry(id: row.id.uuidString, row: Line(row: still, entry: state.entries[row.id],
-                                                                          isEditable: state.host?.isEditable != false))
+                                                                          isEditable: state.host?.isEditable != false && !row.isAsked))
         })
         if let held { Task { held.restore() } }
         if let pressed { keepKeyboard(in: pressed.key, from: pressed.value, at: place) }

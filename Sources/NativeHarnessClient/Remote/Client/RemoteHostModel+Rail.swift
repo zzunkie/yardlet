@@ -59,6 +59,27 @@ extension RemoteHostModel {
         }
     }
 
+    func runRailAction<Answer>(_ taskID: String, action: String,
+                               _ work: @MainActor () async -> Answer) async -> Answer? {
+        let key = taskID + ":" + action + ":"
+        guard runningRailActions.insert(key).inserted else { return nil }
+        defer { runningRailActions.remove(key) }
+        return await work()
+    }
+
+    func railFix(_ taskID: String) async -> String? {
+        let request = RemoteRequest.railAction(taskID: taskID, action: "draftFix", targetID: nil, confirmed: true)
+        guard let answer = await runRailAction(taskID, action: "draftFix", { await response(to: request) }) else { return nil }
+        if !answer.ok { commandError = Self.message(for: answer.error, host: name) }
+        return answer.ok ? answer.output : nil
+    }
+
+    func showAsked(in changes: inout SessionRailContent.Changes, of taskID: String) {
+        RemoteRailProjection.showAsked(runningRailActions.compactMap {
+            $0.hasPrefix(taskID + ":") ? String($0.dropFirst(taskID.count + 1)) : nil
+        }, in: &changes)
+    }
+
     func isRunningRailAction(_ action: String, targetID: String? = nil, in taskID: String) -> Bool {
         runningRailActions.contains(taskID + ":" + action + ":" + (targetID ?? ""))
     }
@@ -79,6 +100,25 @@ extension RemoteHostModel {
 }
 
 enum RemoteRailProjection {
+    static let askedAction = "asked"
+    private static let askedOfPullRequest: Set<String> = ["draftFix", "rerunFailed", "requestMerge", "confirmMerge", "setAutoFix"]
+
+    static func showAsked(_ running: [String], in changes: inout SessionRailContent.Changes) {
+        for key in running {
+            let parts = key.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let action = parts.first else { continue }
+            if action == "refreshPR" { changes.pullRequestState?.isLoading = true }
+            guard askedOfPullRequest.contains(action) else { continue }
+            changes.pullRequestState?.runningAction = askedAction
+            if action == "setAutoFix", parts.count == 2 {
+                var record = changes.autoFix ?? PullRequestAutoFixRecord(choice: nil)
+                record.choice = parts[1] == "true" ? .on : .off
+                changes.autoFix = record
+                changes.asksAboutAutoFix = false
+            }
+        }
+    }
+
     static func outputRows(_ outputs: [RemoteOutput]) -> [SessionRailContent.Output] {
         outputs.map { output in
             SessionRailContent.Output(url: URL(filePath: output.path), writtenAt: output.writtenAt.map(date))

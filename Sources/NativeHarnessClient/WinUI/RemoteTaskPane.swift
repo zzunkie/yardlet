@@ -39,6 +39,7 @@ final class RemoteTaskPane {
     private var offersLinks: LinkPlace?
     private var loggedAnswer: String?
     private var isPaused = false
+    private var answers: [String: Task<Bool, Never>] = [:]
     private var missedDrawing = false
     private lazy var covered = CoveredColumn(in: view, under: [timeline.view])
 
@@ -83,6 +84,7 @@ final class RemoteTaskPane {
         let limit: TaskProviderNotices?
         let links: LinkPlace
         let handedOver: String?
+        let isStartingTurn: Bool
     }
 
     init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -137,6 +139,9 @@ final class RemoteTaskPane {
         timeline.docksPlan = true
         timeline.speaks = true
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
+        timeline.answerIsTaken = { [weak self] request in
+            await self?.answers.removeValue(forKey: request.id)?.value ?? false
+        }
         timeline.stillAsks = { [model] id, byRequest in
             guard let task = model.task(id) else { return false }
             return !byRequest || task.attention == .waiting
@@ -227,7 +232,8 @@ final class RemoteTaskPane {
                       answersWhileWorking: model.nextSteps && model.isConnected,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
                       limit: model.limitNotices(for: conversation), links: linkPlace,
-                      handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil)
+                      handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil,
+                      isStartingTurn: model.isStartingTurn(taskID))
             }
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -315,6 +321,7 @@ final class RemoteTaskPane {
             }
         }
         timeline.notices = shown.limit
+        timeline.isStartingTurn = shown.isStartingTurn
         timeline.isLoadingEarlier = shown.isLoadingOlder
         timeline.problem = task?.notices?.error ?? error
         timeline.show(presentation, conversationID: taskID,
@@ -428,7 +435,7 @@ final class RemoteTaskPane {
         guard let taskID else { return }
         log.write("remote answered: \(QAEventLog.masked(response.title))")
         if timeline.requestHasKeyboard { composer.focus() }
-        model.respond(taskID: taskID, requestID: request.id, route: response.route)
+        answers[request.id] = model.respond(taskID: taskID, requestID: request.id, route: response.route)
     }
 
     private func confirm(_ response: ConversationRequestResponse) async -> Bool {
@@ -454,13 +461,13 @@ final class RemoteTaskPane {
     private func retry(_ turnID: String) {
         guard let taskID else { return }
         log.write("remote retry: \(turnID)")
-        model.send(.nextStep(taskID: taskID, turnID: turnID, action: .retry))
+        model.startTurn(taskID, .nextStep(taskID: taskID, turnID: turnID, action: .retry))
     }
 
     private func implementPlan(_ turnID: String) {
         guard let taskID else { return }
         log.write("remote implementing codex plan: \(turnID)")
-        model.send(.nextStep(taskID: taskID, turnID: turnID, action: .implementPlan))
+        model.startTurn(taskID, .nextStep(taskID: taskID, turnID: turnID, action: .implementPlan))
     }
 
     private func answerQuestion(_ turnID: String, _ answer: String, whileWorking: Bool) {
