@@ -602,7 +602,7 @@ final class ConnectorSettings {
             let entry = MenuFlyoutItem()
             entry.text = item.title
             if case let .addMicrosoftAccount(enabled) = item { entry.isEnabled = enabled }
-            if host != nil, item == .reconnect { entry.isEnabled = canReconnect }
+            if item == .reloadTools || host != nil && item == .reconnect { entry.isEnabled = canReconnect }
             entry.click.addHandler { [weak self] _, _ in self?.choose(item, for: row) }
             menu.items.append(entry)
         }
