@@ -1287,6 +1287,7 @@ struct LimitState: Equatable {
     let switchError: String?
     let movingAccount: String?
     let isArchived: Bool
+    let hostOffers: [Bool]
     let account: AccountChoice.ID?
     let refusal: PaymentRefusal?
 
@@ -1301,6 +1302,7 @@ struct LimitState: Equatable {
         switchError = notices?.switchError
         movingAccount = notices?.movingAccount
         isArchived = notices?.unarchive != nil
+        hostOffers = [notices?.hostAccounts != nil, notices?.hostUsageReset != nil, notices?.continueAfterReset != nil]
         account = card == nil && refusal == nil ? nil : notices?.account()
     }
 }
