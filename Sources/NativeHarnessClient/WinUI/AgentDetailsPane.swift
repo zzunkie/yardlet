@@ -20,7 +20,7 @@ final class AgentDetailsPane {
     }
 
     private struct Activity: Equatable {
-        enum More: Equatable { case none, ready, loading }
+        enum More: Equatable { case none, ready, loading, failed }
         var items: Part<[PersonalAgentActivity]>
         var more = More.none
         var opened: String?
@@ -55,6 +55,17 @@ final class AgentDetailsPane {
         var failed: Failed?
     }
 
+    struct UnreadActivity: Equatable {
+        let refresh: Int
+        let cursor: String
+
+        @MainActor init?(_ details: PersonalAgentDetails?) {
+            guard let details, let cursor = details.activityCursor else { return nil }
+            refresh = details.refreshEpoch
+            self.cursor = cursor
+        }
+    }
+
     private struct Failed: Equatable {
         var id: String
         var failure: PersonalAgentFailure
@@ -78,6 +89,7 @@ final class AgentDetailsPane {
         didSet { if isRaised != oldValue { fitRaised() } }
     }
 
+    private static let moreKey = "more activity"
     private static let rowLimit = 5
     private static let outputStep = 3
     private let agents: PersonalAgentsWindowState
@@ -104,6 +116,7 @@ final class AgentDetailsPane {
     private var showsAll: Set<List> = []
     private var outputCount = AgentDetailsPane.outputStep
     private var failed: Failed?
+    private var unreadActivity: UnreadActivity?
     private var startedOutputs: ObjectIdentifier?
     private var isFollowing = false
     private var reads = 0
@@ -137,6 +150,7 @@ final class AgentDetailsPane {
             showsAll = []
             outputCount = Self.outputStep
             failed = nil
+            unreadActivity = nil
             editor = nil
             memory.show(nil)
             _ = try? view.changeView(nil, 0, nil, true)
@@ -206,7 +220,9 @@ final class AgentDetailsPane {
             isPaused: center.isPaused(agent)))
         if can.contains(.cloudActivity) {
             next.activity = Activity(items: details?.activity ?? .loading, opened: opened)
-            if details?.activityCursor != nil { next.activity?.more = details?.isLoadingMoreActivity == true ? .loading : .ready }
+            if let asked = UnreadActivity(details) {
+                next.activity?.more = details?.isLoadingMoreActivity == true ? .loading : asked == unreadActivity ? .failed : .ready
+            }
         }
         if can.contains(.threads), let threads = details?.threads {
             next.tasks = Tasks(threads: threads.state, computers: details?.computers.value, opened: opened,
@@ -262,12 +278,13 @@ final class AgentDetailsPane {
         }
     }
 
-    private static func problem(_ words: String, _ detail: String?, isStacked: Bool = false,
+    private static func problem(_ words: String, _ detail: String?, isStacked: Bool = false, key: String? = nil,
                                 retry: @escaping @MainActor () -> Void) -> FrameworkElement {
         let text = RailCards.words(words, color: WindowsTheme.secondaryText)
         WholeWords.wrap(text)
         try? ToolTipService.setToolTip(text, detail)
         let again = RailCards.textButton(L10n.string("Try again"), action: retry)
+        if let key { KeptKeyboard.name(again, key) }
         if isStacked { return RailCards.stack([text, again]) }
         let line = Grid()
         line.columnSpacing = 6
@@ -338,12 +355,31 @@ final class AgentDetailsPane {
                              help: item.preview ?? item.title, status: [PersonalAgentDetailWords.status(item)],
                              isOpened: item.id == reading.opened) { [center] in center.openActivity(item.id) }
             })
-            if reading.more != .none {
-                let more = RailCards.textButton(L10n.string("Show more")) { [center] in Task { await center.loadMoreActivity() } }
-                ConnectorSetupParts.enable(more, reading.more == .ready)
+            if reading.more == .failed {
+                stack.children.append(Self.problem(L10n.string("Could not load this."), nil, key: Self.moreKey) { [weak self] in
+                    self?.loadMoreActivity()
+                })
+            } else if reading.more != .none {
+                let more = RailCards.textButton(L10n.string("Show more")) { [weak self] in self?.loadMoreActivity() }
+                KeptKeyboard.name(more, Self.moreKey)
+                if reading.more == .loading {
+                    more.opacity = 0.5
+                    more.isHitTestVisible = false
+                }
                 stack.children.append(more)
             }
             return stack
+        }
+    }
+
+    private func loadMoreActivity() {
+        guard let details = center.details, !details.isLoadingMoreActivity, let asked = UnreadActivity(details) else { return }
+        Task { [weak self, center] in
+            await center.loadMoreActivity()
+            guard let self, center.details === details, asked == UnreadActivity(details) else { return }
+            self.unreadActivity = asked
+            self.follow()
+            ScreenReader.say(L10n.string("Could not load this."), from: self.activity.view)
         }
     }
 
@@ -546,8 +582,10 @@ private final class AgentCard<Value: Equatable> {
         drawn = value
         let next = value.flatMap(make)
         guard next !== content || next == nil else { return }
+        let held = KeptKeyboard(in: content)
         content = next
         slot.child = next
         ConnectorSetupParts.show(view, when: next != nil)
+        held?.restore(in: next)
     }
 }

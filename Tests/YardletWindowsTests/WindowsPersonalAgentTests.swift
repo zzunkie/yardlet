@@ -437,6 +437,45 @@ final class WindowsPersonalAgentTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAPageOfActivityThatDidNotComeIsKnownUntilTheListIsReadAgain() {
+        let details = PersonalAgentDetails()
+        XCTAssertNil(AgentDetailsPane.UnreadActivity(details))
+        details.activityCursor = "more"
+        let asked = AgentDetailsPane.UnreadActivity(details)
+        XCTAssertNotNil(asked)
+        XCTAssertEqual(asked, AgentDetailsPane.UnreadActivity(details))
+        details.activityCursor = "after"
+        XCTAssertNotEqual(asked, AgentDetailsPane.UnreadActivity(details))
+        details.activityCursor = "more"
+        details.refreshEpoch += 1
+        XCTAssertNotEqual(asked, AgentDetailsPane.UnreadActivity(details))
+    }
+
+    @MainActor
+    func testStepsThatAreReadAgainShowThatTheyAre() throws {
+        var history = PersonalAgentActivityHistory(threadID: "task")
+        history.begin(try XCTUnwrap(CodexTaskDecoder().thread(from: .object(["id": .string("task")]))))
+        let turns = JSONValue.object(["data": .array([.object(["id": .string("turn")])]), "nextCursor": .null, "backwardsCursor": .null])
+        try history.apply(turns: PersonalAgentActivityHistory.turnPage(turns), after: nil)
+        XCTAssertEqual(AgentActivityPane.Notice.all(in: history), [])
+        history.itemFailures["turn"] = .network
+        XCTAssertEqual(AgentActivityPane.Notice.all(in: history), [.init(kind: .items, failure: .network)])
+        history.loadingItems = ["turn"]
+        XCTAssertEqual(AgentActivityPane.Notice.all(in: history), [.init(kind: .items, failure: .network, isWorking: true)])
+        history.earlierTurnsFailure = .network
+        let failed = AgentActivityPane.Notice.all(in: history)
+        XCTAssertEqual(failed.map(\.kind), [.items, .earlierTurns])
+        history.earlierTurnsFailure = nil
+        history.isLoadingEarlierTurns = true
+        let again = AgentActivityPane.Notice.all(in: history, after: failed)
+        XCTAssertEqual(again.last, .init(kind: .earlierTurns, failure: .network, isWorking: true), "Try again keeps its place")
+        XCTAssertEqual(AgentActivityPane.Notice.all(in: history, after: again), again)
+        XCTAssertEqual(AgentActivityPane.Notice.all(in: history).map(\.kind), [.items], "a first read shows no failure")
+        history.isLoadingEarlierTurns = false
+        XCTAssertEqual(AgentActivityPane.Notice.all(in: history, after: again).map(\.kind), [.items])
+    }
+
     func testAFailureNamesNoOtherKindOfAgent() {
         for failure in [PersonalAgentFailure.unavailable, .invalidResponse, .network] {
             XCTAssertFalse(failure.message.contains("Dots"), failure.message)

@@ -10,6 +10,33 @@ final class AgentActivityPane {
         var toggleDetails: @MainActor () -> Void
     }
 
+    struct Notice: Equatable {
+        enum Kind { case items, earlierTurns }
+
+        let kind: Kind
+        let failure: PersonalAgentFailure?
+        var isWorking = false
+
+        var words: String {
+            L10n.string(kind == .items ? "Some steps of this task could not be loaded." : "Earlier turns could not be loaded.")
+        }
+
+        static func all(in history: PersonalAgentActivityHistory, after shown: [Notice] = []) -> [Notice] {
+            guard history.phase == .loaded else { return [] }
+            var notices: [Notice] = []
+            if let first = history.turns.first(where: { history.itemFailures[$0.id] != nil })?.id {
+                notices.append(Notice(kind: .items, failure: history.itemFailures[first],
+                                      isWorking: history.itemFailures.keys.contains(where: history.loadingItems.contains)))
+            }
+            if let failure = history.earlierTurnsFailure {
+                notices.append(Notice(kind: .earlierTurns, failure: failure))
+            } else if history.isLoadingEarlierTurns, let failed = shown.first(where: { $0.kind == .earlierTurns }) {
+                notices.append(Notice(kind: .earlierTurns, failure: failed.failure, isWorking: true))
+            }
+            return notices
+        }
+    }
+
     let view = Grid()
     let reading: PersonalAgentActivityReading
     private let center: PersonalAgentCenter
@@ -24,6 +51,8 @@ final class AgentActivityPane {
     private let timeline = ConversationTimeline()
     private let cache = ConversationProjectionCache()
     private var shown: PersonalAgentActivityHistory?
+    private var drawnNotices: [Notice] = []
+    private var retryButtons: [Button] = []
     private var reads = 0
 
     init(_ reading: PersonalAgentActivityReading, of agent: PersonalAgent, in center: PersonalAgentCenter, doors: Doors) {
@@ -124,23 +153,29 @@ final class AgentActivityPane {
     }
 
     private func drawNotices(_ next: PersonalAgentActivityHistory) {
+        let old = drawnNotices, wanted = Notice.all(in: next, after: old)
+        guard wanted != old else { return }
+        drawnNotices = wanted
+        let held = zip(old, retryButtons).first { $0.1.focusState != .unfocused }?.0.kind
         notices.children.clear()
-        func add(_ words: String, _ failure: PersonalAgentFailure?, retry: @escaping @MainActor () -> Void) {
-            let notice = AgentParts.notice(words, buttons: [
-                ConversationStyle.grayButton(L10n.string("Try again"), action: retry)
-            ])
-            try? ToolTipService.setToolTip(notice, failure?.message)
-            notices.children.append(notice)
-        }
-        if next.phase == .loaded, next.isPartial {
-            add(L10n.string("Some steps of this task could not be loaded."), next.itemFailures.values.first) { [center] in
-                center.retryActivityItems()
+        retryButtons = wanted.map { notice in
+            let button = ConversationStyle.grayButton(L10n.string("Try again")) { [center] in
+                switch notice.kind {
+                case .items: center.retryActivityItems()
+                case .earlierTurns: center.loadEarlierActivityTurns()
+                }
             }
+            let line = AgentParts.notice(notice.words, isWorking: notice.isWorking, buttons: [button])
+            try? ToolTipService.setToolTip(line, notice.failure?.message)
+            notices.children.append(line)
+            return button
         }
-        if next.phase == .loaded, let failure = next.earlierTurnsFailure {
-            add(L10n.string("Earlier turns could not be loaded."), failure) { [center] in center.loadEarlierActivityTurns() }
+        ConnectorSetupParts.show(notices, when: !wanted.isEmpty)
+        if let held, let index = wanted.firstIndex(where: { $0.kind == held }) {
+            try? notices.updateLayout()
+            _ = try? retryButtons[index].focus(.programmatic)
         }
-        ConnectorSetupParts.show(notices, when: notices.children.size > 0)
+        for notice in wanted where !notice.isWorking && !old.contains(notice) { ScreenReader.say(notice.words, from: view) }
     }
 
     private func say(_ words: String, glyph: String, canRetry: Bool = false) {
