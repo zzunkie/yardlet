@@ -362,10 +362,7 @@ final class AgentDetailsPane {
             } else if reading.more != .none {
                 let more = RailCards.textButton(L10n.string("Show more")) { [weak self] in self?.loadMoreActivity() }
                 KeptKeyboard.name(more, Self.moreKey)
-                if reading.more == .loading {
-                    more.opacity = 0.5
-                    more.isHitTestVisible = false
-                }
+                PressUnderWay.show(reading.more == .loading, on: more)
                 stack.children.append(more)
             }
             return stack

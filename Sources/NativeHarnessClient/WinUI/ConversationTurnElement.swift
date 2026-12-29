@@ -317,8 +317,7 @@ final class ConversationTurnElement {
     }
 
     private func waiting(_ card: UIElement) -> UIElement {
-        card.isHitTestVisible = !context.isStartingTurn
-        card.opacity = context.isStartingTurn ? 0.5 : 1
+        PressUnderWay.show(context.isStartingTurn, on: card)
         return card
     }
 

@@ -475,8 +475,7 @@ final class ConnectorSettings {
         self.controls[row.id] = pressed
         let line = ConnectorSetupParts.line(spacing: 10, controls)
         line.verticalAlignment = .center
-        line.isHitTestVisible = !row.isAsked
-        line.opacity = row.isAsked ? 0.5 : 1
+        PressUnderWay.show(row.isAsked, on: line)
         try? Grid.setColumn(line, 1)
         grid.children.append(line)
         SettingsGroup.wrapControl(of: grid)

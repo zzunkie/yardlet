@@ -69,7 +69,7 @@ final class RemoteHostArchivePane {
         guard isOffered else { return list.page.onBack() }
         list.page.foot.visibility = hasMore ? .visible : .collapsed
         more.isEnabled = isConnected
-        more.opacity = isReading ? 0.5 : 1
+        PressUnderWay.show(isReading, on: more)
 
         if isConnected, !wasConnected || listedTasks != tasks { needsReading = true }
         wasConnected = isConnected

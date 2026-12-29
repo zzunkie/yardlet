@@ -274,8 +274,7 @@ final class RemoteBrowserPane {
     }
 
     private func showAnswering(_ isAnswering: Bool) {
-        handoffBar?.isHitTestVisible = !isAnswering
-        handoffBar?.opacity = isAnswering ? 0.5 : 1
+        if let handoffBar { PressUnderWay.show(isAnswering, on: handoffBar) }
     }
 
     private func drawBars(_ next: Bars, host: String) {

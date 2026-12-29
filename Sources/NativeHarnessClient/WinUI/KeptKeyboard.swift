@@ -49,7 +49,7 @@ struct KeptKeyboard {
         return id.isEmpty ? (try? AutomationProperties.getName(control)) ?? "" : id
     }
 
-    private static func controls(in element: UIElement?) -> [WinUI.Control] {
+    static func controls(in element: UIElement?) -> [WinUI.Control] {
         guard let element, element.visibility == .visible else { return [] }
         if let scroller = element as? ScrollViewer { return controls(in: scroller.content as? UIElement) }
         if let control = element as? WinUI.Control { return [control] }

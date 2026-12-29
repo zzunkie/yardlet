@@ -154,7 +154,7 @@ final class RemoteHostSettingsPane {
 
     private func showWaiting(isRefused: Bool) {
         if isRefused { again.visibility = .visible }
-        again.opacity = isRefused ? 1 : 0.5
+        PressUnderWay.show(!isRefused, on: again)
         ring.visibility = isRefused ? .collapsed : .visible
     }
 

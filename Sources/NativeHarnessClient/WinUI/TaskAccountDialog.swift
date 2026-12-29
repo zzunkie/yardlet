@@ -132,8 +132,7 @@ final class TaskAccountDialog {
         report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
         list.show(state.sections)
-        list.view.isHitTestVisible = !isChoosing
-        list.view.opacity = isChoosing ? 0.5 : 1
+        PressUnderWay.show(isChoosing, on: list.view)
         if awaitsChoice, list.focusFirstChoice() { awaitsChoice = false }
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
     }

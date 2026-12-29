@@ -33,6 +33,17 @@ final class WindowsScreenReaderTests: XCTestCase {
         XCTAssertEqual(speech.words(for: moment(.interrupted)), [])
     }
 
+    func testAPressUnderWayIsAddedToTheStateAndTakenBack() {
+        func status(_ old: String, _ isUnderWay: Bool) -> String { PressUnderWay.status(old, "In progress", isUnderWay: isUnderWay) }
+        XCTAssertEqual(status("", true), "In progress")
+        XCTAssertEqual(status("In progress", true), "In progress")
+        XCTAssertEqual(status("In progress", false), "")
+        XCTAssertEqual(status("Selected", true), "Selected, In progress")
+        XCTAssertEqual(status("Selected, In progress", true), "Selected, In progress")
+        XCTAssertEqual(status("Selected, In progress", false), "Selected")
+        XCTAssertEqual(status("Selected", false), "Selected")
+    }
+
     func testAnOldErrorThatLoadsLateSaysNothing() {
         var speech = ConversationSpeech()
         XCTAssertEqual(speech.words(for: moment(nil)), [])
