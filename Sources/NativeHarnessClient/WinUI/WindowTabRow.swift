@@ -213,9 +213,13 @@ final class WindowTabRow {
         }
         view.pointerReleased.addHandler { [weak self] _, args in
             guard let self, let element = self.elements[item], let args else { return }
-            if self.drag?.item == item {
+            if let held = self.drag, held.item == item {
                 self.drag = nil
-                self.drop(item)
+                self.fade(item, isOut: false)
+                if !self.drop(item) {
+                    self.drag = held
+                    self.putBack()
+                }
                 _ = try? element.view.releasePointerCapture(args.pointer)
                 args.handled = true
             } else if element.isMiddlePressed {
@@ -244,16 +248,22 @@ final class WindowTabRow {
         guard let taskDrag, let start = lift(of: item), let point = taskDrag.place(of: args),
               let strip = TaskDrag.frame(of: view, in: taskDrag.root) else { return false }
         if strip.insetBy(dx: 0, dy: -Self.liftRoom).contains(point) {
-            if taskDrag.isDragging { taskDrag.cancel() }
+            if taskDrag.isDragging {
+                taskDrag.cancel()
+                fade(item, isOut: false)
+            }
             return false
         }
         if taskDrag.isDragging {
             taskDrag.move(start, to: point)
         } else {
             taskDrag.begin(start, at: point) { [weak self] in self?.putBack() }
+            fade(item, isOut: true)
         }
         return true
     }
+
+    private func fade(_ item: WindowItem, isOut: Bool) { elements[item]?.view.opacity = isOut ? 0.45 : 1 }
 
     func takeEscape(of root: UIElement) {
         root.previewKeyDown.addHandler { [weak self] _, args in
@@ -266,6 +276,7 @@ final class WindowTabRow {
     private func putBack() {
         guard let drag else { return }
         self.drag = nil
+        fade(drag.item, isOut: false)
         taskDrag?.cancel()
         let now = drawing.tabs.map(\.id)
         guard drag.isMoving, now != drag.order, now.contains(drag.item) else { return }
@@ -278,8 +289,10 @@ final class WindowTabRow {
         return order[(index + 1)...].first(where: now.contains)
     }
 
-    private func drop(_ item: WindowItem) {
-        if let taskDrag, taskDrag.isDragging, let start = lift(of: item) { taskDrag.end(start) } else { actions.select(item) }
+    private func drop(_ item: WindowItem) -> Bool {
+        if let taskDrag, taskDrag.isDragging, let start = lift(of: item) { return taskDrag.end(start) }
+        actions.select(item)
+        return true
     }
 
     private func close(_ item: WindowItem) {

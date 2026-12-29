@@ -612,7 +612,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   with their state and the Mac's menu (`SidebarProjection`). A task's row can be dragged onto a split view's row, between the
   window's tabs or onto a half of the task or pane on screen, which opens it there (`WinUI/TaskDrag.swift`). A tab
   pulled down out of the row goes there too, and so does a pane by its header, which changes places with the pane it is
-  dropped in the middle of. Esc ends a drag and leaves everything where it was, also a tab that has moved along its row.
+  dropped in the middle of. Without a row of tabs the shown task's title bar takes a task instead, which opens in a tab.
+  Esc, or letting go where nothing takes it, leaves everything where it was, also a tab that has moved along its row.
   The keyboard's focus stays with a tab of the side panel while others open or close. These tabs
   are dragged into another order the same way, and a task's
   tab can leave the panel for the tab row or a pane.

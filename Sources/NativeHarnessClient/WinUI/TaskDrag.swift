@@ -271,11 +271,20 @@ final class TaskDrag {
         stop()
     }
 
-    func end(_ start: Start) {
-        guard isDragging else { return }
+    @discardableResult
+    func end(_ start: Start) -> Bool {
+        guard isDragging else { return true }
         let place = spot?.place, other = other
         cancel()
-        guard let place else { return log.write("task drag: dropped nowhere") }
+        guard let place else {
+            log.write("task drag: dropped nowhere")
+            return false
+        }
+        take(start, on: place, of: other)
+        return true
+    }
+
+    private func take(_ start: Start, on place: Place, of other: TaskDrag?) {
         log.write("task drag: dropped on \(Self.words(place))\(other == nil ? "" : Self.elsewhere)")
         if let other, let subject = start.subject { return other.targets.drop(subject, place, other.geometry) }
         if let inside = start.inside { return inside.drop(place) }
@@ -316,6 +325,10 @@ final class TaskDrag {
     private static func hasPointer(_ element: UIElement) -> Bool { (element.pointerCaptures?.size ?? 0) > 0 }
 
     private static func isPressed(_ button: ButtonBase?) -> Bool { button.map { $0.isPressed || hasPointer($0) } ?? false }
+
+    static func titleStrip(_ header: FrameworkElement, in root: UIElement) -> WindowDropGeometry.Strip? {
+        frame(of: header, in: root).map { .init(frame: $0, tabs: []) }
+    }
 
     static func frame(of element: FrameworkElement, in root: UIElement) -> CGRect? {
         guard element.actualWidth > 0, element.actualHeight > 0,
@@ -392,7 +405,11 @@ final class TaskDrag {
         guard let target = geometry.target(for: subject, at: point) else { return nil }
         switch target {
         case let .windowTabs(index):
-            return geometry.windowTabs.map { Spot(place: .window(target), frame: Self.line(before: index, in: $0), shape: .line) }
+            return geometry.windowTabs.map { strip in
+                strip.tabs.isEmpty
+                    ? Spot(place: .window(target), frame: strip.frame.insetBy(dx: 4, dy: 4), shape: .area(radius: 6))
+                    : Spot(place: .window(target), frame: Self.line(before: index, in: strip), shape: .line)
+            }
         case let .pane(id, edge):
             guard let pane = geometry.panes.first(where: { $0.paneID == id }) else { return nil }
             return Spot(place: .window(target), frame: Self.half(of: pane.frame, at: edge).insetBy(dx: 4, dy: 4),
@@ -488,7 +505,7 @@ extension TaskDrag {
             try? await Task.sleep(for: .seconds(4))
             return cancel()
         }
-        end == "drop" ? self.end(start) : cancel()
+        if end == "drop" { self.end(start) } else { cancel() }
     }
 }
 #endif

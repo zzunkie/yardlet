@@ -58,6 +58,17 @@ final class WindowsTaskDragTests: XCTestCase {
         XCTAssertEqual(geometry.target(for: task, at: CGPoint(x: 320, y: 10)), .windowTabs(index: 0))
     }
 
+    func testATitleBarWithoutTabsTakesATaskAndNoOtherTabOfThePanel() {
+        var geometry = geometry
+        geometry.windowTabs = .init(frame: CGRect(x: 300, y: 0, width: 700, height: 36), tabs: [])
+        let owner = UUID(), top = CGPoint(x: 900, y: 10)
+        let tab = WindowDragSubject.panelTab(owner: owner, tab: TaskSurfaceNavigationProjection.taskTabID(task))
+        XCTAssertEqual(geometry.target(for: tab, at: top), .windowTabs(index: 0))
+        XCTAssertEqual(geometry.target(for: .listedTask(task), at: top), .windowTabs(index: 0))
+        XCTAssertNil(geometry.target(for: .panelTab(owner: owner, tab: "files"), at: top))
+        XCTAssertNil(geometry.windowTabs?.id(before: 0))
+    }
+
     func testATabLiftedOutOfTheStripTakesAHalfOfAnotherPane() {
         let tab = WindowDragSubject.windowTab(.session(task))
         XCTAssertEqual(geometry.target(for: tab, at: CGPoint(x: 330, y: 380)), .pane(left, .left))

@@ -888,7 +888,11 @@ final class MainWindow {
 
     private func dropGeometry() -> WindowDropGeometry {
         var geometry = WindowDropGeometry()
-        if showsTabs { geometry.windowTabs = tabRow.dropStrip(in: root) }
+        if showsTabs {
+            geometry.windowTabs = tabRow.dropStrip(in: root)
+        } else if !isSplitShown, shown == .task || (shown == .remote && shownDetail?.openSession != nil) {
+            geometry.windowTabs = header.flatMap { TaskDrag.titleStrip($0.view, in: root) }
+        }
         guard shown != .other, splits.selection != .home else { return geometry }
         if isSplitShown {
             geometry.panes = panes.dropPanes(in: root)

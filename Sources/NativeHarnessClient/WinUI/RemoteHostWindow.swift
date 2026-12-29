@@ -189,8 +189,10 @@ final class RemoteHostWindow {
     private func connectDrag(_ sidebar: TaskSidebar, _ actions: TaskActions) {
         sidebar.takeDrags(drag)
         drag.targets.geometry = { [weak self] in
-            guard let self, self.tabs.isShown else { return WindowDropGeometry() }
-            return WindowDropGeometry(windowTabs: self.tabs.row.dropStrip(in: self.root))
+            guard let self else { return WindowDropGeometry() }
+            if self.tabs.isShown { return WindowDropGeometry(windowTabs: self.tabs.row.dropStrip(in: self.root)) }
+            guard self.detail?.openSession != nil else { return WindowDropGeometry() }
+            return WindowDropGeometry(windowTabs: self.header.flatMap { TaskDrag.titleStrip($0.view, in: self.root) })
         }
         drag.targets.drop = { [weak self, weak actions] subject, place, geometry in
             guard let self, let task = subject.task else { return }
