@@ -742,8 +742,10 @@ final class MainWindow {
         if WindowKeyboard.mayMove(in: root) { newTask?.focusShown() }
     }
 
-    private func canSplit(_ direction: SplitDirection) -> Bool {
-        guard isShowingTab, let body = chrome?.body else { return false }
+    private func canSplit(_ direction: SplitDirection) -> Bool { isShowingTab && hasRoom(for: direction) }
+
+    private func hasRoom(for direction: SplitDirection) -> Bool {
+        guard let body = chrome?.body else { return false }
         var width = body.actualWidth, height = body.actualHeight
         if let active = activeSplit, active.maximized == nil {
             guard let frame = active.split.root.frames()[active.split.focusedPaneID] else { return false }
@@ -784,18 +786,18 @@ final class MainWindow {
     private func canOpenInSplitView(_ id: UUID) -> Bool {
         switch splits.selection {
         case .home: true
-        case let .session(current): current != id && canSplit(.right)
-        case .split: splits.activeSplit?.pane(hosting: id) != nil || canSplit(.right)
-        case .personalAgent, .remoteTask: canSplit(.right)
+        case let .session(current): current != id && hasRoom(for: .right)
+        case .split: splits.activeSplit?.pane(hosting: id) != nil || hasRoom(for: .right)
+        case .personalAgent, .remoteTask: hasRoom(for: .right)
         }
     }
 
     private func canOpenInSplitView(_ ref: RemoteTaskRef) -> Bool {
         switch splits.selection {
         case .home: true
-        case let .remoteTask(current): current != ref && canSplit(.right)
-        case .split: splits.activeSplit?.pane(hostingRemote: ref) != nil || canSplit(.right)
-        case .session, .personalAgent: canSplit(.right)
+        case let .remoteTask(current): current != ref && hasRoom(for: .right)
+        case .split: splits.activeSplit?.pane(hostingRemote: ref) != nil || hasRoom(for: .right)
+        case .session, .personalAgent: hasRoom(for: .right)
         }
     }
 
@@ -809,8 +811,8 @@ final class MainWindow {
     private func canOpenAgentInSplitView() -> Bool {
         switch splits.selection {
         case .home, .personalAgent, .remoteTask: false
-        case .session: canSplit(.right)
-        case .split: isShowingTab && splits.activeSplit?.agent != nil || canSplit(.right)
+        case .session: hasRoom(for: .right)
+        case .split: splits.activeSplit?.agent != nil || hasRoom(for: .right)
         }
     }
 
