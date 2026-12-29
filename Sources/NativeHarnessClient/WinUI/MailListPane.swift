@@ -430,7 +430,7 @@ final class MailListPane {
         list.take(filled)
         list.choose(window.selection.map(Self.key))
         if let held, focused?.view.focusState == .unfocused { threads.holdStill { _ = held.restore(in: [list]) } }
-        growSoon(isDone: made.count == next.rows.count)
+        growSoon(isDone: ListRowSteps.holdsAll(next.rows.map(\.thread.id), made: made))
     }
 
     private func growSoon(isDone: Bool) {

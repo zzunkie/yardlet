@@ -29,6 +29,17 @@ final class WindowsListRowStepsTests: XCTestCase {
         XCTAssertEqual(steps.pass([], made: [1], atOnce: 15), [])
     }
 
+    func testARowThatIsListedTwiceEndsTheSteps() {
+        let rows = Array(0..<20) + [3, 7]
+        var steps = ListRowSteps(), made: Set<Int> = [], passes = 0
+        while !ListRowSteps.holdsAll(rows, made: made), passes < 10 {
+            made = Set(steps.pass(rows, made: made, atOnce: 15))
+            passes += 1
+        }
+        XCTAssertEqual(passes, 2)
+        XCTAssertEqual(made.count, 20)
+    }
+
     func testWhatIsMadeStaysWhenNewRowsComeInAbove() {
         var steps = ListRowSteps()
         let rows = Array(100..<120) + Array(0..<200)

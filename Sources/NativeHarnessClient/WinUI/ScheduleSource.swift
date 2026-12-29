@@ -8,7 +8,7 @@ struct ScheduleSource {
         var starting: Set<UUID> = []
         var now = Date()
         var jobs: [ScheduledSessionJob] = []
-        var marks: [String] = []
+        var nextRuns: [UUID: Date] = [:]
         var note: String?
         var problem: String?
         var canEdit = true
@@ -41,13 +41,8 @@ struct ScheduleSource {
         }
         return ScheduleSource(
             read: {
-                let names = context()
-                let places = center.schedules.map {
-                    "\(names.projectName($0))|\(names.accountName($0) ?? "")|\(names.browserProfileName($0) ?? "")"
-                }
-                let tasks = model.store.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" }
-                return State(schedules: center.schedules, starting: center.startingIDs, now: center.displayNow,
-                             jobs: model.scheduledSessionJobs, marks: tasks + places)
+                State(schedules: center.schedules, starting: center.startingIDs, now: center.displayNow,
+                      jobs: model.scheduledSessionJobs)
             },
             nextRun: { center.nextRun(of: $0) },
             titles: { model.continuedTaskTitles($0) },
@@ -67,18 +62,21 @@ struct ScheduleSource {
     }
 
     static func remote(_ model: RemoteHostModel, log: QAEventLog) -> ScheduleSource {
-        let host = model.schedules
+        let host = model.schedules, definitions = HostScheduleDefinitions()
         return ScheduleSource(
             read: {
                 let list = host.list, isOlder = !host.canEdit
-                let schedules = isOlder ? (list ?? []).compactMap(\.standIn) : host.definitions
+                let schedules = isOlder ? (list ?? []).compactMap(\.standIn) : definitions.read(list ?? [])
                 let older = isOlder ? (list ?? []).compactMap { item in UUID(uuidString: item.id).map { ($0, item) } } : []
-                let marks = (list ?? []).map { item in
-                    isOlder ? "\(item)" : "\(item.id)\(item.nextRunAt ?? 0)\(item.projectName ?? "")\(item.accountName ?? "")"
-                } + model.sidebar.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" }
+                let nextRuns = (list ?? []).compactMap { item in
+                    UUID(uuidString: item.id).flatMap { id in
+                        item.nextRunAt.map { (id, Date(timeIntervalSince1970: Double($0) / 1000)) }
+                    }
+                }
                 return State(schedules: schedules, starting: Set(host.starting.compactMap(UUID.init(uuidString:))),
                              now: Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60),
-                             jobs: host.sessionJobs.map { $0.current(in: model.sidebar.sessions) }, marks: marks,
+                             jobs: host.sessionJobs.map { $0.current(in: model.sidebar.sessions) },
+                             nextRuns: Dictionary(nextRuns, uniquingKeysWith: { first, _ in first }),
                              note: list == nil ? L10n.string("Loading…") : nil,
                              problem: model.commandError, canEdit: host.canEdit,
                              older: Dictionary(older, uniquingKeysWith: { first, _ in first }),

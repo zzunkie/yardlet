@@ -39,6 +39,14 @@ final class ScheduleListRows {
         case schedule(ScheduleRow)
         case job(JobRow)
         case fold(ScheduleListSections.Section, [ScheduleListSections.Entry], isOpen: Bool, offersDeletion: Bool)
+
+        var isHead: Bool {
+            switch self {
+            case .day: true
+            case let .fold(_, _, isOpen, _): isOpen
+            case .words, .schedule, .job: false
+            }
+        }
     }
 
     typealias Entry = KeyedRows<Row>.Entry
@@ -47,6 +55,13 @@ final class ScheduleListRows {
     var onLostRow: () -> Void = {}
     private let doors: Doors
     private var controls: [String: Control] = [:]
+    private var listed: [Entry] = []
+    private var chosen: String?
+    private var bringsChosen = false
+    private var made: Set<String> = []
+    private var steps = ListRowSteps()
+    private var growing: Task<Void, Never>?
+    private static let rowsAtOnce = 15
     private lazy var rows = KeyedRows<Row>(spacing: 1) { [unowned self] in self.make($0) }
 
     init(doors: Doors) {
@@ -55,7 +70,63 @@ final class ScheduleListRows {
         try? AutomationProperties.setName(view, L10n.string("Scheduled tasks"))
     }
 
-    func show(_ entries: [Entry]) {
+    func show(_ entries: [Entry], chosen: UUID?) {
+        listed = entries
+        if chosen?.uuidString != self.chosen { bringsChosen = chosen.map { !made.contains($0.uuidString) } ?? false }
+        self.chosen = chosen?.uuidString
+        steps.keep(made, chosen: self.chosen, in: Self.rows(of: entries))
+        draw()
+    }
+
+    func showMore() {
+        guard growing == nil, steps.hidesSome(of: Self.rows(of: listed).count) else { return }
+        steps.showMore()
+        draw()
+    }
+
+    func stop() {
+        growing?.cancel()
+        growing = nil
+    }
+
+    private func draw() {
+        stop()
+        let wanted = Array(Self.rows(of: listed).prefix(steps.limit))
+        let next = Set(steps.pass(wanted, made: made.union([chosen].compactMap(\.self)), atOnce: Self.rowsAtOnce))
+        made = next
+        put(Self.shown(listed, made: next))
+        guard !ListRowSteps.holdsAll(wanted, made: next) else { return bringChosen() }
+        growing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(8))
+            guard !Task.isCancelled, let self else { return }
+            self.draw()
+        }
+    }
+
+    private func bringChosen() {
+        guard bringsChosen, let row = chosen.flatMap({ controls[$0] }) else { return }
+        bringsChosen = false
+        try? view.updateLayout()
+        try? row.startBringIntoView()
+    }
+
+    static func rows(of entries: [Entry]) -> [String] { entries.filter { !$0.row.isHead }.map(\.id) }
+
+    static func shown(_ entries: [Entry], made: Set<String>) -> [Entry] {
+        var shown: [Entry] = [], head: Entry?
+        for entry in entries {
+            if entry.row.isHead {
+                head = entry
+            } else if made.contains(entry.id) {
+                if let head { shown.append(head) }
+                head = nil
+                shown.append(entry)
+            }
+        }
+        return shown
+    }
+
+    private func put(_ entries: [Entry]) {
         let focused = controls.first { $0.value.focusState != .unfocused }
         rows.show(entries)
         let kept = Set(entries.map(\.id))

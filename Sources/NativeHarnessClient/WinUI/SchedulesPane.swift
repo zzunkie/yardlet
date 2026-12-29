@@ -17,7 +17,9 @@ final class SchedulesPane {
     private var saved: UUID?
     private var expanded: Set<ScheduleListSections.Section> = []
     private var generation = 0
-    private var shown: String?
+    private var shown: ScheduleSeen?
+    private var isShown = false
+    private var unseen = UnseenRedraws()
     private var editor: ScheduleEditorDialog?
     private var importPane: ScheduleImportPane?
     private var create = Button()
@@ -39,6 +41,7 @@ final class SchedulesPane {
             bring: { doors.pane?.openImport() }))
         list = SidebarPage(.schedules, title: L10n.string("Scheduled tasks"), list: rows.view)
         doors.pane = self
+        list.onNearEnd = { [weak self] in self?.rows.showMore() }
         list.chosenRow = { [weak self] in
             guard let self else { return nil }
             return self.rows.control(of: self.selection) ?? (self.create.visibility == .visible ? self.create : nil)
@@ -52,6 +55,7 @@ final class SchedulesPane {
     }
 
     func show() {
+        isShown = true
         shown = nil
         follow()
         guard source.needsClock, clock == nil else { return }
@@ -60,15 +64,21 @@ final class SchedulesPane {
                 let left = 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
                 try? await Task.sleep(for: .seconds(left + 0.05))
                 guard !Task.isCancelled, let self else { return }
-                self.follow()
+                if self.unseen.mayDraw() { self.follow() }
             }
         }
     }
 
     func hide() {
+        isShown = false
         generation += 1
+        rows.stop()
         clock?.cancel()
         clock = nil
+    }
+
+    func setPaused(_ paused: Bool) {
+        if unseen.setPaused(paused), isShown { follow() }
     }
 
     func select(_ id: UUID) {
@@ -107,30 +117,19 @@ final class SchedulesPane {
     private func follow() {
         generation += 1
         let current = generation
-        let state = withObservationTracking { source.read() } onChange: { [weak self] in
+        let (state, seen) = withObservationTracking {
+            let state = source.read()
+            choose(in: state)
+            return (state, ScheduleSeen(state, source: source, selection: selection, expanded: expanded))
+        } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.generation == current else { return }
+                guard let self, self.generation == current, self.unseen.mayDraw() else { return }
                 self.follow()
             }
         }
+        guard seen != shown else { return }
+        shown = seen
         let schedules = state.schedules, canEdit = state.canEdit && source.editor != nil
-        if let saved, schedules.contains(where: { $0.id == saved }) {
-            self.saved = nil
-            selection = saved
-            unfolded = nil
-        }
-        if state.note == nil, let selection, !schedules.contains(where: { $0.id == selection }) { self.selection = nil }
-        if selection == nil { selection = ScheduleListSections(schedules, nextRun: source.nextRun).all.first?.id }
-        if selection != unfolded, let chosen = schedules.first(where: { $0.id == selection }) {
-            unfolded = chosen.id
-            let section = ScheduleListSections.section(of: chosen)
-            if section != .upcoming { expanded.insert(section) }
-        }
-        let signature = "\(schedules)|\(state.starting)|\(state.now.timeIntervalSince1970)|\(state.jobs.map(\.id))"
-            + "|\(selection?.uuidString ?? "")|\(expanded.map { "\($0)" }.sorted())|\(state.marks)"
-            + "|\(state.note ?? "")|\(state.problem ?? "")|\(state.canEdit)|\(state.elsewhere ?? "")"
-        guard signature != shown else { return }
-        shown = signature
         create.visibility = canEdit ? .visible : .collapsed
         drawList(state)
         let schedule = schedules.first { $0.id == selection }
@@ -142,9 +141,25 @@ final class SchedulesPane {
             older: schedule.flatMap { state.older[$0.id] }, elsewhere: state.elsewhere))
     }
 
+    private func choose(in state: ScheduleSource.State) {
+        let schedules = state.schedules
+        if let saved, schedules.contains(where: { $0.id == saved }) {
+            self.saved = nil
+            selection = saved
+            unfolded = nil
+        }
+        if state.note == nil, let selection, !schedules.contains(where: { $0.id == selection }) { self.selection = nil }
+        if selection == nil { selection = ScheduleListSections(schedules, nextRun: source.nextRun).all.first?.id }
+        guard selection != unfolded, let chosen = schedules.first(where: { $0.id == selection }) else { return }
+        unfolded = chosen.id
+        let section = ScheduleListSections.section(of: chosen)
+        if section != .upcoming { expanded.insert(section) }
+    }
+
     private func drawList(_ state: ScheduleSource.State) {
         let sections = ScheduleListSections(state.schedules, nextRun: source.nextRun)
-        rows.show(ScheduleListRows.entries(state, sections: sections, source: source, selection: selection, expanded: expanded))
+        rows.show(ScheduleListRows.entries(state, sections: sections, source: source, selection: selection, expanded: expanded),
+                  chosen: selection)
         log.write("scheduled tasks: \(sections.upcoming.count) upcoming, \(sections.off.count) off, "
                   + "\(sections.finished.count) completed, \(state.jobs.count) session")
     }

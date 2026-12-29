@@ -6,6 +6,8 @@ struct ListRowSteps: Equatable {
 
     func hidesSome(of count: Int) -> Bool { limit < count }
 
+    static func holdsAll<ID: Hashable>(_ rows: [ID], made: Set<ID>) -> Bool { made.isSuperset(of: rows) }
+
     mutating func showMore() { limit += Self.step }
 
     mutating func reach(_ row: Int) { limit = max(limit, row + 1) }

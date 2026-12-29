@@ -396,6 +396,7 @@ final class RemoteHostDetail {
         panel.isPaused = isUnseen
         railFrame.setPaused(isUnseen)
         terminal.isPaused = isUnseen
+        schedules?.setPaused(isUnseen)
     }
 
     private func showPanels(of taskID: String?) {
@@ -635,6 +636,7 @@ final class RemoteHostDetail {
         pane.list.onReplaced = { [weak self] in
             if self?.over?.place == .schedules { self?.leavePlace() }
         }
+        pane.setPaused(!window.isInView)
         schedules = pane
         return pane
     }

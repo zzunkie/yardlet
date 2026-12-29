@@ -141,4 +141,101 @@ final class WindowsScheduleListTests: XCTestCase {
         run.detail = ""
         XCTAssertEqual(run.spokenName, L10n.string("Open task") + ", Weekly notes, Today, 9:00")
     }
+
+    func testThePageNoticesEverythingItShowsAndNothingElse() {
+        func session(_ title: String) -> SessionRecord {
+            SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                          runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: title)
+        }
+        final class World {
+            var tasks: [SessionRecord] = []
+            var project = "Site", account: String? = "Work", profile: String?, usage: TokenUsageAmount?
+            var state = ScheduleSource.State()
+        }
+        let world = World(), now = Date(timeIntervalSince1970: 1_800_000_000)
+        world.tasks = [session("Weekly notes"), session("Morning run"), session("Loop"), session("Something else")]
+        let loop = world.tasks[2].id
+        var destination = ScheduleDestination(harness: .codex)
+        destination.mode = .continueTask
+        destination.targetTaskID = world.tasks[0].id
+        var schedule = ScheduledTask(name: "Notes", prompt: "Write", trigger: .once(now), destination: destination, isEnabled: true)
+        schedule.state.runs = [ScheduledTaskRun(at: now, trigger: .manual, outcome: .started, taskID: world.tasks[1].id)]
+        let job = ClaudeSessionJob(id: "a", kind: .recurring, cron: "0 9 * * *", schedule: nil, prompt: "Look",
+                                   createdAt: nil, reportedRun: nil)
+        world.state = .init(schedules: [schedule], now: now)
+        let source = ScheduleSource(
+            read: {
+                var state = world.state
+                state.jobs = [ScheduledSessionJob(session: world.tasks.first { $0.id == loop } ?? world.tasks[0], job: job)]
+                return state
+            },
+            nextRun: { _ in nil },
+            titles: { _ in [world.tasks[0].id: world.tasks[0].title] },
+            context: {
+                ScheduledTaskContext(
+                    task: { id in world.tasks.first { $0.id == id } }, projectName: { _ in world.project },
+                    accountName: { _ in world.account }, usage: { _ in world.usage }, browserProfileName: { _ in world.profile })
+            }, runNow: { _ in }, setEnabled: { _, _ in }, delete: { _, _ in })
+        var expanded: Set<ScheduleListSections.Section> = [], selection: UUID? = schedule.id
+        func seen() -> ScheduleSeen { ScheduleSeen(source.read(), source: source, selection: selection, expanded: expanded) }
+        var last = seen()
+        func isNoticed(_ what: String, _ change: () -> Void, line: UInt = #line) {
+            change()
+            let next = seen()
+            XCTAssertNotEqual(next, last, what, line: line)
+            last = next
+        }
+
+        world.tasks[3].title = "Another name"
+        world.tasks[3].status = .running
+        world.tasks[1].updatedAt = now
+        world.state.now = now.addingTimeInterval(20)
+        XCTAssertEqual(seen(), last, "a task the page doesn't name and a few seconds change nothing")
+
+        isNoticed("a continued task's name") { world.tasks[0].title = "Notes of the week" }
+        isNoticed("a run's task's name") { world.tasks[1].title = "Morning" }
+        isNoticed("running now") { world.tasks[1].status = .running }
+        isNoticed("how it ended") { world.tasks[1].completionState = .interrupted }
+        isNoticed("an unread run") { world.tasks[1].hasUnreadUpdate.toggle() }
+        isNoticed("a task that is gone") { world.tasks.remove(at: 1) }
+        isNoticed("the task of a session's schedule") { world.tasks[1].title = "Loop of the day" }
+        isNoticed("a project's name") { world.project = "Shop" }
+        isNoticed("an account's name") { world.account = "Home" }
+        isNoticed("a browser profile's name") { world.profile = "Shopping" }
+        isNoticed("usage") { world.usage = TokenUsageAmount(freshInput: 4) }
+        isNoticed("a model") { world.state.schedules[0].destination.modelChoice = NewTaskModelChoice(model: "large") }
+        isNoticed("a run") { world.state.schedules[0].state.runs = [] }
+        isNoticed("a start") { world.state.starting = [schedule.id] }
+        isNoticed("the next run a host names") { world.state.nextRuns = [schedule.id: now] }
+        isNoticed("the time") { world.state.now = now.addingTimeInterval(60) }
+        isNoticed("a refusal") { world.state.problem = "Not allowed" }
+        isNoticed("loading") { world.state.note = "Loading" }
+        isNoticed("who may edit") { world.state.canEdit = false }
+        isNoticed("where the rest is") { world.state.elsewhere = "On the other computer" }
+        isNoticed("an unfolded group") { expanded = [.off] }
+        isNoticed("another schedule") { selection = nil }
+    }
+
+    func testALongListIsMadeInStepsAndNoSubheadingStandsAlone() {
+        typealias Entry = ScheduleListRows.Entry
+        func row(_ number: Int) -> Entry { Entry(id: "row\(number)", row: .words("\(number)")) }
+        let entries = [Entry(id: "today", row: .day("Today", isFirst: true))] + (0..<60).map(row)
+            + [Entry(id: "later", row: .day("Later", isFirst: false))] + (60..<100).map(row)
+            + [Entry(id: "off", row: .fold(.off, [], isOpen: false, offersDeletion: false)),
+               Entry(id: "finished", row: .fold(.finished, [], isOpen: true, offersDeletion: true)), row(100)]
+        let rows = ScheduleListRows.rows(of: entries)
+        XCTAssertEqual(rows.count, 102)
+        var steps = ListRowSteps()
+        func drawn(_ made: Set<String>) -> [String] {
+            ScheduleListRows.shown(entries, made: Set(steps.pass(Array(rows.prefix(steps.limit)), made: made, atOnce: 15))).map(\.id)
+        }
+        XCTAssertEqual(drawn([]), ["today"] + (0..<15).map { "row\($0)" })
+        let first = drawn(Set(rows.prefix(45)))
+        XCTAssertEqual(first.count, 61)
+        XCTAssertEqual(first.last, "row59", "the next day is not named before one of its rows is there")
+        steps.showMore()
+        XCTAssertEqual(Array(drawn(Set(rows.prefix(60)))[60...62]), ["row59", "later", "row60"])
+        XCTAssertEqual(drawn(["row80"]).suffix(2), ["later", "row80"], "a chosen row comes with its subheading")
+        XCTAssertEqual(ScheduleListRows.shown(entries, made: Set(rows)), entries)
+    }
 }

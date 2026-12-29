@@ -1710,6 +1710,7 @@ final class MainWindow {
         newTask?.reply?.setPaused(isUnseen)
         newTask?.isUnseen = isUnseen
         settings?.setPaused(isUnseen)
+        schedules?.setPaused(isUnseen)
         runCalendar()
     }
 
@@ -1897,6 +1898,7 @@ final class MainWindow {
         let pane = SchedulesPane(source: .local(model, log: log), log: log)
         pane.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         pane.list.onBack = { [weak self] in self?.leaveSchedules() }
+        pane.setPaused(!activity.isInView)
         schedules = pane
         return pane
     }
