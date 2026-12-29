@@ -366,7 +366,8 @@ final class TaskActions {
         switch source {
         case let .local(model):
             Task {
-                guard await model.moveTask(session, to: project) != nil, let project else { return }
+                guard await model.moveTask(session, to: project) != nil, let project,
+                      model.store.selectedSessionID == session.id else { return }
                 onMovedToProject(project)
             }
         case let .remote(model): act(.init(.move, value: project?.id.uuidString), on: session, in: model)
@@ -379,7 +380,8 @@ final class TaskActions {
             [weak self] name, folders in
             self?.log.write("made project: \(QAEventLog.masked(name))")
             Task {
-                guard let project = await model.makeProject(from: session, name: name, additionalRoots: folders) else { return }
+                guard let project = await model.makeProject(from: session, name: name, additionalRoots: folders),
+                      model.store.selectedSessionID == session.id else { return }
                 self?.onMovedToProject(project)
             }
         }
