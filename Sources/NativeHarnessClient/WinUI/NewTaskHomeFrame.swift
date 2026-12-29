@@ -84,6 +84,7 @@ final class NewTaskHomeFrame {
         mainColumn.width = SidebarStyle.star
         for column in [mainColumn, sideColumn, dayColumn] { page.columnDefinitions.append(column) }
         ListKeys.moveToNearest(in: page)
+        for part in [listed, desk.finished, desk.side] as [WinUI.Panel] { ListKeys.moveInScrolled(part) }
         bottom.xyFocusKeyboardNavigation = .disabled
         view.children.append(page)
 
