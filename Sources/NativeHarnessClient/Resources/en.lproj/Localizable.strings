@@ -2897,6 +2897,7 @@
 "More for the Google OAuth app" = "More for the Google OAuth app";
 "The first sign-in of each account shows “Google hasn't verified this app”. It is your own app: choose Advanced, then go on to it. Google lets an unverified app sign in up to 100 users." = "The first sign-in of each account shows “Google hasn't verified this app”. It is your own app: choose Advanced, then go on to it. Google lets an unverified app sign in up to 100 users.";
 "Save the Google OAuth app first." = "Save the Google OAuth app first.";
+"Save the file to open it in its own app." = "Save the file to open it in its own app.";
 "Sign in with Google" = "Sign in with Google";
 
 /* Google Calendar and Drive, the Google and Slack setup assistants, and services used elsewhere */

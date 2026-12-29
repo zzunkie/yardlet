@@ -2804,6 +2804,7 @@
 "More for the Google OAuth app" = "Google OAuth 应用的更多选项";
 "The first sign-in of each account shows “Google hasn't verified this app”. It is your own app: choose Advanced, then go on to it. Google lets an unverified app sign in up to 100 users." = "每个账号首次登录时都会显示“Google 尚未验证此应用”。由于这是你自己的应用，请选择“高级”，然后继续前往该应用。Google 允许未验证的应用最多登录 100 位用户。";
 "Save the Google OAuth app first." = "请先保存 Google OAuth 应用。";
+"Save the file to open it in its own app." = "保存文件后即可用默认应用打开。";
 "Sign in with Google" = "使用 Google 登录";
 "%lld of %lld done" = "已完成 %lld / %lld";
 "A Google client ID ends with .apps.googleusercontent.com." = "Google 客户端 ID 以 .apps.googleusercontent.com 结尾。";

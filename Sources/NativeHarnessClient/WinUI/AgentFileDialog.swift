@@ -74,7 +74,8 @@ final class AgentFileDialog {
     private func preview(of file: URL) async -> UIElement {
         let name = file.lastPathComponent
         let empty: @MainActor (String) -> UIElement = {
-            SidePanelParts.emptyState(title: $0, detail: nil, glyph: RailCards.glyph(file))
+            SidePanelParts.emptyState(title: $0, detail: L10n.string("Save the file to open it in its own app."),
+                                      glyph: RailCards.glyph(file))
         }
         let unavailable: @MainActor () -> UIElement = { empty(L10n.string("Preview unavailable for this file")) }
         if let media = WorkspaceFileMedia(file) {

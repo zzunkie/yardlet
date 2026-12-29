@@ -2804,6 +2804,7 @@
 "More for the Google OAuth app" = "Google OAuth 앱 더 보기";
 "The first sign-in of each account shows “Google hasn't verified this app”. It is your own app: choose Advanced, then go on to it. Google lets an unverified app sign in up to 100 users." = "계정마다 처음 로그인할 때 ‘Google에서 확인하지 않은 앱’ 화면이 나옵니다. 직접 만든 앱이므로 ‘고급’을 누른 뒤 앱으로 이동하세요. 확인되지 않은 앱은 사용자 100명까지 로그인할 수 있습니다.";
 "Save the Google OAuth app first." = "먼저 Google OAuth 앱을 저장하세요.";
+"Save the file to open it in its own app." = "파일을 저장하면 기본 앱으로 열 수 있습니다.";
 "Sign in with Google" = "Google로 로그인";
 "%lld of %lld done" = "%2$lld단계 중 %1$lld단계 완료";
 "A Google client ID ends with .apps.googleusercontent.com." = "Google client ID는 .apps.googleusercontent.com으로 끝납니다.";

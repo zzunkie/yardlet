@@ -2804,6 +2804,7 @@
 "More for the Google OAuth app" = "Google OAuth アプリのその他の操作";
 "The first sign-in of each account shows “Google hasn't verified this app”. It is your own app: choose Advanced, then go on to it. Google lets an unverified app sign in up to 100 users." = "各アカウントの初回サインイン時に「このアプリは Google で確認されていません」と表示されます。これはご自身のアプリですので、「詳細」を選択して続行してください。未確認のアプリでも最大 100 ユーザーまでサインインできます。";
 "Save the Google OAuth app first." = "先に Google OAuth アプリを保存してください。";
+"Save the file to open it in its own app." = "ファイルを保存すると、既定のアプリで開けます。";
 "Sign in with Google" = "Google でサインイン";
 "%lld of %lld done" = "%lld / %lld 完了";
 "A Google client ID ends with .apps.googleusercontent.com." = "Google クライアント ID の末尾は .apps.googleusercontent.com です。";
