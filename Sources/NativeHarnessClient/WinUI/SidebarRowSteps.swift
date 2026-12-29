@@ -54,7 +54,7 @@ enum SidebarRowSteps {
                 }
                 guard args.key != .enter else {
                     args.handled = true
-                    if !args.keyStatus.wasKeyDown, takesEnter() { list.onPick(list.keys[place]) }
+                    if !args.keyStatus.wasKeyDown, takesEnter() { list.enter(place) }
                     return
                 }
                 let start = Place(list: index, row: place), offset = args.key == .down ? 1 : -1

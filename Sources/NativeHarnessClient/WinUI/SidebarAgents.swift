@@ -53,6 +53,7 @@ final class SidebarAgents {
     private var isHovering = false
     private var petsMove = false
     var isInView: @MainActor () -> Bool = { false }
+    var onPickShown: @MainActor () -> Void = {}
 
     init(_ agents: PersonalAgentsWindowState, watch: PersonalAgentWatch, doors: Doors) {
         self.agents = agents
@@ -130,6 +131,8 @@ final class SidebarAgents {
         note.margin = Thickness(left: SidebarStyle.labelLeading, top: 2, right: SidebarStyle.rowTrailingPadding, bottom: 4)
         view.children.append(note)
         list.onPick = { [weak self] key in self?.pick(key) }
+        list.onPickShown = { [weak self] in self?.onPickShown() }
+        SidebarRowSteps.follow(list.view) { [weak self] in self.map { [$0.list] } ?? [] }
     }
 
     private func pick(_ key: String) {

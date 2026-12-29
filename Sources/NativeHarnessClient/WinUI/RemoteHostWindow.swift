@@ -102,6 +102,7 @@ final class RemoteHostWindow {
         sidebar.onPressHome = { [weak self] in
             if let self, self.model.newTask != nil { self.detail?.focus() }
         }
+        sidebar.onPressShown = { [weak self] in self?.detail?.focus() }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         self.sidebar = sidebar
         let column = SidebarColumn(sidebar)

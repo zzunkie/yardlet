@@ -169,6 +169,7 @@ final class MainWindow {
             self?.show(place)
         }
         sidebar.onPressHome = { [weak self] in self?.giveHomeKeyboard() }
+        sidebar.onPressShown = { [weak self] in self?.giveShownKeyboard() }
         actions.conversations = conversations
         actions.onNewNestedTask = { [weak self] session in
             guard let self else { return }
@@ -740,6 +741,12 @@ final class MainWindow {
         guard !isEnded, shown == .newTask else { return }
         WindowKeyboard.takeAgain(windowHandle)
         if WindowKeyboard.mayMove(in: root) { newTask?.focusShown() }
+    }
+
+    private func giveShownKeyboard() {
+        guard !isEnded, isSplitShown || [.task, .agent, .remote].contains(shown) else { return }
+        WindowKeyboard.takeAgain(windowHandle)
+        if WindowKeyboard.mayMove(in: root) { focusShownPane() }
     }
 
     private func canSplit(_ direction: SplitDirection) -> Bool { isShowingTab && hasRoom(for: direction) }

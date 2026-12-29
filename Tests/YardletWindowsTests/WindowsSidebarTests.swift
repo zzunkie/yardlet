@@ -457,6 +457,13 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), "")
     }
 
+    func testEnterOnTheShownTaskIsNotAChoiceAndASummaryStillFolds() {
+        XCTAssertTrue(SidebarList.isShown("task:a", chosen: "task:a"))
+        XCTAssertFalse(SidebarList.isShown("task:b", chosen: "task:a"))
+        XCTAssertFalse(SidebarList.isShown("task:a", chosen: nil))
+        XCTAssertFalse(SidebarList.isShown("family:a", chosen: "family:a"))
+    }
+
     func testTheArrowKeysGoThroughEverySectionAndSkipTheSummaries() {
         let lists = [["task:a"], [], ["task:b", "family:b", "task:c"], ["family:d", "split:e"]]
         func step(_ list: Int, _ row: Int, _ offset: Int) -> [Int]? {

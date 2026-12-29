@@ -145,6 +145,7 @@ final class SidebarList {
     private(set) var keys: [String] = []
     private var rows: [SidebarItem] = []
     var onPick: (String) -> Void = { _ in }
+    var onPickShown: () -> Void = {}
     var isQuiet = false
     var stepsPast: Set<String> = []
     var makeMore: (_ atEnd: Bool) -> Bool = { _ in false }
@@ -164,11 +165,37 @@ final class SidebarList {
             self.markPlates()
             guard !self.isQuiet else { return }
             let index = Int(self.view.selectedIndex)
-            guard self.keys.indices.contains(index) else { return }
+            guard self.keys.indices.contains(index) else { return self.choose(self.chosenKey) }
             guard !self.rows[index].plate.isHovering || !PressOnce.repeatsUnfolding else { return self.choose(self.chosenKey) }
             self.onPick(self.keys[index])
         }
+        view.tapped.addHandler { [weak self] _, args in
+            guard let self, let key = self.pressedKey(args?.originalSource), key == self.chosenKey else { return }
+            self.pickShown(key)
+        }
     }
+
+    private func pickShown(_ key: String) {
+        Task { @MainActor [weak self] in
+            if let self, self.chosenKey == key { self.onPickShown() }
+        }
+    }
+
+    private func pressedKey(_ pressed: Any?) -> String? {
+        var above = pressed as? DependencyObject
+        while let part = above, part != view {
+            if part is WinUI.Control { return (part as? ListViewItem).flatMap(index).map { keys[$0] } }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return nil
+    }
+
+    func enter(_ place: Int) {
+        guard keys.indices.contains(place) else { return }
+        if Self.isShown(keys[place], chosen: chosenKey) { pickShown(keys[place]) } else { onPick(keys[place]) }
+    }
+
+    nonisolated static func isShown(_ key: String, chosen: String?) -> Bool { key == chosen && !key.hasPrefix("family:") }
 
     typealias Row = (key: String, item: SidebarItem)
 

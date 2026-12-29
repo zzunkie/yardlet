@@ -639,6 +639,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   dialog or a menu stands in front, nothing takes the drop. As on the Mac the other window doesn't come forward. A paired
   computer's own window takes no tasks from other windows and gives none, and tabs, panes, panel tabs and rail cards stay
   in their window.
+- A press or Enter on the sidebar row of the task or agent already shown gives its message box the keyboard, as on the
+  Mac. The arrow keys show each task they step to and leave the keyboard on the row.
 - WinUI brings a window forward when anything in it gets the keyboard's focus. So a window that shows another task while
   the person is in another Yardlet window leaves the keyboard alone, and its message box gets it once that window comes
   forward other than by a click (`WinUI/WindowKeyboard.swift`).

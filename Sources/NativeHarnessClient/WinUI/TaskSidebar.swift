@@ -76,6 +76,7 @@ final class TaskSidebar {
     let view = Grid()
     var onChoose: (SidebarPlace) -> Void = { _ in }
     var onPressHome: () -> Void = {}
+    var onPressShown: () -> Void = {}
     var onNewTaskInProject: (URL) -> Void = { _ in }
     var onAddProject: () -> Void = {}
     var hostEvents = SidebarHostEvents()
@@ -315,15 +316,13 @@ final class TaskSidebar {
                      PlaceRow(key: "schedules", place: .schedules, item: schedules),
                      PlaceRow(key: "mail", place: .mail, item: mailRow.entry),
                      PlaceRow(key: "calendar", place: .calendar, item: calendar)]
-        home.view.tapped.addHandler { [weak self] _, _ in
-            Task { @MainActor in
-                if let self, self.chosen == .home { self.onPressHome() }
-            }
-        }
         places.stepsPast = ["schedules"]
         places.onPick = { [weak self] key in
             guard let self, let row = self.placeRows.first(where: { $0.key == key }) else { return }
             self.pick(row.place)
+        }
+        places.onPickShown = { [weak self] in
+            if let self, self.chosen == .home { self.onPressHome() }
         }
         SidebarRowSteps.follow(places.view) { [weak self] in self.map { [$0.places] } ?? [] }
         places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
@@ -368,6 +367,9 @@ final class TaskSidebar {
         activityList.onMarkAllRead = { [weak self] in self?.markActivityRead() }
         activityList.onGrown = { [weak self] isFromEnd in self?.activityGrown(isFromEnd: isFromEnd) }
         pinned.onPick = { [weak self] key in self?.pickRow(key) }
+        for list in [activityList.list, pinned] { list.onPickShown = { [weak self] in self?.onPressShown() } }
+        local.onPickShown = { [weak self] in self?.onPressShown() }
+        agents?.onPickShown = { [weak self] in self?.onPressShown() }
         local.onPick = { [weak self] item in
             if let place = SidebarPlace(item) { self?.pick(place) }
         }
@@ -1030,6 +1032,7 @@ final class TaskSidebar {
         section.body.onPick = { [weak self] item in
             if case let .session(id) = item { self?.pick(.remoteTask(hostID, id)) }
         }
+        section.body.onPickShown = { [weak self] in self?.onPressShown() }
         section.body.onNewTaskInProject = { [weak self] folder in self?.hostEvents.newTaskInProject(hostID, folder) }
         return section
     }
@@ -1125,6 +1128,7 @@ final class SidebarTaskBody {
 
     let view = StackPanel()
     var onPick: (WindowItem) -> Void = { _ in }
+    var onPickShown: () -> Void = {}
     var onNewTaskInProject: (URL) -> Void = { _ in }
     var onAddProject: () -> Void = {}
     var offersNewTask = true {
@@ -1178,7 +1182,12 @@ final class SidebarTaskBody {
         view.children.append(projectsTitle)
         view.children.append(projectsPanel)
         view.children.append(groupsPanel)
-        chats.onPick = { [weak self] key in self?.pickRow(key) }
+        connect(chats)
+    }
+
+    private func connect(_ list: SidebarList) {
+        list.onPick = { [weak self] key in self?.pickRow(key) }
+        list.onPickShown = { [weak self] in self?.onPickShown() }
     }
 
     var visibleLists: [SidebarList] {
@@ -1487,7 +1496,7 @@ final class SidebarTaskBody {
         let group = SidebarStateGroup(key: key)
         group.onToggle = { [weak self] in self?.disclosure.toggle(key) }
         group.onShowMore = { [weak self] in self?.showMore(key) }
-        group.list.onPick = { [weak self] picked in self?.pickRow(picked) }
+        connect(group.list)
         return group
     }
 
@@ -1497,7 +1506,7 @@ final class SidebarTaskBody {
         }
         section.onToggle = { [weak self] in self?.disclosure.toggle(key) }
         section.onShowMore = { [weak self] in self?.showMore(key) }
-        section.list.onPick = { [weak self] picked in self?.pickRow(picked) }
+        connect(section.list)
         let group: @MainActor () -> WorkspaceGroup? = { [weak self] in self?.projectGroups[key] }
         section.newTask.visibility = offersNewTask ? .visible : .collapsed
         let newTask: @MainActor () -> Void = { [weak self] in
