@@ -17,6 +17,7 @@ final class BrowserHostRemoteFramesQA {
     private var broker: AgentToolBroker { MacAgentToolService.shared.broker }
     private var token = ""
     private var bridge: RemoteTabBridge?
+    private var screenshotsTaken: Int?
     private var frames: URL { output.appending(path: "frames") }
 
     private static let marks: [(name: String, x: Double, y: Double, isColor: (Int, Int, Int) -> Bool)] = [
@@ -39,6 +40,8 @@ final class BrowserHostRemoteFramesQA {
             return await finish()
         }
         token = launch.environment[AgentToolEnvironment.token] ?? ""
+        let answers = Task { @MainActor in await self.allowWhatTheAgentAsks() }
+        defer { answers.cancel() }
         let hostClient = client
         bridge = RemoteTabBridge(model: model, environment: RemoteTabBridge.Environment(
             client: { hostClient }, latestSurface: { MacBrowserHost.shared.latestFrame(of: $0) }))
@@ -64,6 +67,7 @@ final class BrowserHostRemoteFramesQA {
         tab.send(.navigation(tab: tab.id, action: .reload))
         try? await Task.sleep(for: .seconds(2))
         await picture(tab, named: "reloaded")
+        await whileTheAgentTakesScreenshots(tab)
         bridge?.setWatched([])
 
         var others: [BrowserTab] = []
@@ -79,6 +83,7 @@ final class BrowserHostRemoteFramesQA {
         bridge?.setWatched([])
 
         for scheme in [NSAppearance.Name.aqua, .darkAqua] { await anotherMac(showing: tab, appearance: scheme) }
+        answers.cancel()
         await handedOverOutOfTheWindow(tab)
         await finish()
     }
@@ -97,6 +102,64 @@ final class BrowserHostRemoteFramesQA {
         await picture(tab, named: "handed-over-out-of-the-window")
         bridge?.setWatched([])
     }
+
+    private func allowWhatTheAgentAsks() async {
+        while !Task.isCancelled {
+            if let center = BrowserHostQAFixture.model?.sessionTools {
+                for question in center.approvals(for: session) { _ = center.answer(question.id, allow: true) }
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func whileTheAgentTakesScreenshots(_ tab: BrowserTab) async {
+        guard let bridge else { return }
+        _ = await call(AgentToolCatalog.evaluate, ["function": .string(Self.keepDrawing)])
+        guard case let .success(usual) = await bridge.capture(taskID: session.uuidString, tabID: tab.key.uuidString,
+                                                              maxWidth: 1_400, maxHeight: 1_800) else {
+            return check("pictures while the agent takes screenshots", false, "no picture before them")
+        }
+        let usuallyMissing = Self.missing(in: usual.image)
+        screenshotsTaken = nil
+        Task { @MainActor in
+            var taken = 0
+            for _ in 0..<8 {
+                if !(await self.call(AgentToolCatalog.screenshot)).isError { taken += 1 }
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            self.screenshotsTaken = taken
+        }
+        var looks = 0, wrong = 0, last = Data()
+        while screenshotsTaken == nil {
+            guard case let .success(frame) = await bridge.capture(taskID: session.uuidString, tabID: tab.key.uuidString,
+                                                                  maxWidth: 1_400, maxHeight: 1_800) else {
+                try? await Task.sleep(for: .milliseconds(5))
+                continue
+            }
+            guard frame.image != last else {
+                try? await Task.sleep(for: .milliseconds(5))
+                continue
+            }
+            last = frame.image
+            looks += 1
+            guard Self.missing(in: frame.image) != usuallyMissing else { continue }
+            wrong += 1
+            try? frame.image.write(to: frames.appending(path: "during-a-screenshot-\(wrong).jpg"))
+        }
+        let taken = screenshotsTaken ?? 0
+        let showsAnything = usuallyMissing.count < Self.marks.count
+        check("pictures while the agent takes screenshots", taken == 8 && looks > 20 && wrong == 0 && showsAnything,
+              "\(taken) screenshots, \(wrong) of \(looks) pictures without the page's colors at their places"
+                  + (usuallyMissing.isEmpty ? "" : "; this Mac never draws \(usuallyMissing.joined(separator: ", "))"))
+        await picture(tab, named: "after-the-screenshots")
+    }
+
+    private static let keepDrawing = """
+        () => { const mark = document.body.appendChild(document.createElement('i')); \
+        mark.style.cssText = 'position:absolute;left:0;top:760px;width:40px;height:40px;background:#58f'; \
+        let step = 0; const draw = () => { mark.style.left = (step = (step + 7) % 1200) + 'px'; requestAnimationFrame(draw); }; \
+        draw(); return true; }
+        """
 
     private static let videoReady = """
         async () => { const clip = document.getElementById('clip'); \
