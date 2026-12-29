@@ -9,6 +9,7 @@ final class CodexChangesRow {
     private static let pause = Duration.seconds(1)
     private static let rowHeight = 28.0
     private static let maxHeight = 124.0
+    private static let moreKey = "more changes"
 
     let view = Border()
     private let read: (@MainActor () -> [CodexChangeHandoff])?
@@ -19,10 +20,7 @@ final class CodexChangesRow {
     private let caret = ConversationStyle.caret(isOpen: false)
     private let list = StackPanel()
     private let scroller = ScrollViewer()
-    private lazy var more = ConversationStyle.plainButton(
-        ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
-                               wraps: false),
-        name: L10n.string("Show more")) { [weak self] in self?.drawMore() }
+    private lazy var more = ShowMoreButton { [weak self] in self?.drawMore() }
     private var changes: [CodexChangeHandoff] = []
     private var drawn = 0
     private var isOpen = false
@@ -49,6 +47,7 @@ final class CodexChangesRow {
         let toggle = ConversationStyle.disclosure(words, name: L10n.string("Codex changes"), isOpen: false) { [weak self] open in
             self?.show(open)
         }
+        KeptKeyboard.name(more.view, Self.moreKey)
         scroller.content = list
         scroller.maxHeight = Self.maxHeight
         scroller.verticalScrollBarVisibility = .auto
@@ -103,14 +102,30 @@ final class CodexChangesRow {
     }
 
     private func drawMore(keeping kept: Int? = nil) {
-        var index: UInt32 = 0
-        if list.children.indexOf(more, &index) { list.children.removeAt(index) }
+        let first = drawn, hasKeyboard = KeptKeyboard.pressed(more.view)
         let end = min(changes.count, max(kept ?? drawn + Self.step, Self.step))
         while drawn < end {
-            list.children.append(row(changes[drawn]))
+            list.children.insertAt(UInt32(drawn), row(changes[drawn]))
             drawn += 1
         }
-        if drawn < changes.count { list.children.append(more) }
+        var index: UInt32 = 0
+        let isListed = list.children.indexOf(more.view, &index)
+        guard drawn == changes.count else {
+            more.show(min(Self.step, changes.count - drawn))
+            if !isListed { list.children.append(more.view) }
+            return
+        }
+        guard isListed else { return }
+        if hasKeyboard { giveKeyboard(from: first) }
+        if list.children.indexOf(more.view, &index) { list.children.removeAt(index) }
+    }
+
+    private func giveKeyboard(from first: Int) {
+        try? list.updateLayout()
+        for place in first..<drawn {
+            let row = KeptKeyboard.controls(in: list.children.getAt(UInt32(place)))
+            if row.contains(where: { $0.isEnabled && (try? $0.focus(.keyboard)) == true }) { return }
+        }
     }
 
     private func row(_ change: CodexChangeHandoff) -> UIElement {

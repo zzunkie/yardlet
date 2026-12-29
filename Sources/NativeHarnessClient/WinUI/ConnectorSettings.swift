@@ -34,10 +34,7 @@ final class ConnectorSettings {
         self?.addOrSetUp()
     }
     private lazy var rows = KeyedRows<Line>(spacing: 0) { [unowned self] in self.line($0.row) }
-    private lazy var more = ConversationStyle.plainButton(
-        ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
-                               wraps: false),
-        name: L10n.string("Show more")) { [weak self] in self?.showMore() }
+    private lazy var more = ShowMoreButton { [weak self] in self?.showMore() }
     private var steps = ConnectorRowSteps()
     private var known: Set<UUID> = []
     private var isGrowing = false
@@ -241,11 +238,11 @@ final class ConnectorSettings {
 
         let group = SettingsGroup()
         group.append(rows.view, padding: 0)
-        more.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
-        more.visibility = .collapsed
+        more.view.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+        more.view.visibility = .collapsed
         list.spacing = view.spacing
         list.children.append(group.view)
-        list.children.append(more)
+        list.children.append(more.view)
         list.children.append(SettingsGroup.text(
             L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
 
@@ -317,7 +314,8 @@ final class ConnectorSettings {
                                                                           isEditable: state.host?.isEditable != false))
         })
         for (index, row) in shown.enumerated() { separators[row.id]?.visibility = index == 0 ? .collapsed : .visible }
-        ConnectorSetupParts.show(more, when: steps.hidesSome(of: state.rows.count))
+        more.show(steps.next(of: state.rows.count))
+        ConnectorSetupParts.show(more.view, when: steps.hidesSome(of: state.rows.count))
         if shown.count < state.rows.count { log.write("settings connectors: \(shown.count) of \(state.rows.count) rows") }
         growSoon()
     }
@@ -346,10 +344,10 @@ final class ConnectorSettings {
 
     private func showMore() {
         guard let drawn else { return }
-        let first = steps.shown(of: drawn.rows.count), hadKeyboard = more.focusState != .unfocused
+        let first = steps.shown(of: drawn.rows.count), hadKeyboard = more.view.focusState != .unfocused
         steps.showMore()
         showRows(drawn)
-        guard hadKeyboard, more.visibility == .collapsed, drawn.rows.indices.contains(first) else { return }
+        guard hadKeyboard, more.view.visibility == .collapsed, drawn.rows.indices.contains(first) else { return }
         try? view.updateLayout()
         _ = controls[drawn.rows[first].id]?.first { (try? $0.focus(.programmatic)) == true }
     }

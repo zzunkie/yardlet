@@ -90,6 +90,7 @@ final class AgentDetailsPane {
     }
 
     private static let moreKey = "more activity"
+    private static let moreOutputsKey = "more outputs"
     private static let rowLimit = 5
     private static let outputStep = 3
     private let agents: PersonalAgentsWindowState
@@ -480,10 +481,13 @@ final class AgentDetailsPane {
             stack.children.append(problem)
         }
         if reading.items.count > count {
-            stack.children.append(RailCards.textButton(L10n.string("Show more")) { [weak self] in
+            let title = L10n.format("Show %lld more", Int64(min(Self.outputStep, reading.items.count - count)))
+            let more = RailCards.textButton(title) { [weak self] in
                 self?.outputCount = count + Self.outputStep
                 self?.follow()
-            })
+            }
+            KeptKeyboard.name(more, Self.moreOutputsKey)
+            stack.children.append(more)
         }
         if reading.isLooking {
             let line = ConnectorSetupParts.line(spacing: 6, [

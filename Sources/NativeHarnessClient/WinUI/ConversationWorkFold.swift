@@ -11,6 +11,8 @@ struct WorkFoldLines: Equatable {
 
     func hasMore(of count: Int) -> Bool { count > goal }
 
+    func next(of count: Int) -> Int { min(Self.step, max(0, count - goal)) }
+
     func isFilling(made: Int, of count: Int) -> Bool { made < min(goal, count) }
 
     mutating func more() { goal += Self.step }
@@ -66,10 +68,7 @@ final class ConversationWorkFold {
     }
     private var showsMore = false
     private var filling: Task<Void, Never>?
-    private lazy var more = ConversationStyle.plainButton(
-        ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
-                               wraps: false),
-        name: L10n.string("Show more")) { [weak self] in self?.showMore() }
+    private lazy var more = ShowMoreButton { [weak self] in self?.showMore() }
     private var notes: ConversationLiveNotes?
     private var liveThought: String?
 
@@ -151,7 +150,7 @@ final class ConversationWorkFold {
     }
 
     private func showMore() {
-        let made = cells.count, hasKeyboard = KeptKeyboard.pressed(more)
+        let made = cells.count, hasKeyboard = KeptKeyboard.pressed(more.view)
         lines.more()
         draw()
         linesArrived()
@@ -196,6 +195,7 @@ final class ConversationWorkFold {
             cells.append(Cell(item: item, frame: cell, toggle: next.toggle, output: next.output, texts: next.texts))
         }
         let hasMore = lines.hasMore(of: items.count)
+        if hasMore { more.show(lines.next(of: items.count)) }
         if hasMore != showsMore {
             showsMore = hasMore
             if hasMore { steps.children.append(moreFrame) } else { steps.children.removeAtEnd() }
@@ -203,7 +203,7 @@ final class ConversationWorkFold {
         if lines.isFilling(made: cells.count, of: items.count) { fillSoon() }
     }
 
-    private lazy var moreFrame = frame(more, isFirst: false)
+    private lazy var moreFrame = frame(more.view, isFirst: false)
 
     private func frame(_ line: UIElement, isFirst: Bool) -> Border {
         let cell = Border()

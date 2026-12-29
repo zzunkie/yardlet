@@ -206,6 +206,7 @@ final class WindowsConversationPartsTests: XCTestCase {
         XCTAssertTrue(lines.hasMore(of: 400))
         XCTAssertFalse(lines.isFilling(made: 30, of: 400))
         XCTAssertEqual(lines.end(made: 0, of: 12, atMost: WorkFoldLines.step), 12)
+        XCTAssertEqual([400, 34, 30, 12].map(lines.next), [30, 4, 0, 0])
         XCTAssertFalse(lines.hasMore(of: 30))
         lines.more()
         XCTAssertEqual(lines.end(made: 30, of: 400, atMost: WorkFoldLines.step), 60)
