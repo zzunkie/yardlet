@@ -256,6 +256,7 @@ final class ComposerModelPicker {
     }
 
     private func showModels() {
+        guard showsModels else { return }
         let choices = menu.model?.choices ?? []
         back?.visibility = menu.effort == nil ? .collapsed : .visible
         if choices != drawnModels {
