@@ -35,7 +35,7 @@ struct ComposerChoicesFlyout {
     func make(pick: @escaping @MainActor (_ value: String) -> Void) -> Flyout {
         let content = StackPanel()
         content.width = Self.width
-        content.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveRows(in: content)
         content.children.append(header())
         if glyph != nil { content.children.append(line()) }
         if let about, !about.isEmpty {

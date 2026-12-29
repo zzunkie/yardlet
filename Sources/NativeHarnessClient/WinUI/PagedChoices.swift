@@ -16,7 +16,7 @@ final class PagedChoices {
     init(_ name: String, choices: @escaping @MainActor () -> [PanelPicker.Choice]) {
         self.choices = choices
         list.spacing = 1
-        list.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveRows(in: list)
         try? AutomationProperties.setName(list, name)
         scroller.content = list
         scroller.width = 400

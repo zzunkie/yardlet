@@ -71,7 +71,7 @@ final class ArchivedTaskList {
             stack.children.append(line)
         }
         rows.view.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
-        rows.view.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveRows(in: rows.view)
         try? AutomationProperties.setName(rows.view, L10n.string("Archived tasks"))
         stack.children.append(rows.view)
     }

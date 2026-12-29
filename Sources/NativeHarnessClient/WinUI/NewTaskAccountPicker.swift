@@ -100,6 +100,7 @@ final class NewTaskAccountPicker {
         automatic.visibility = .collapsed
         let rows = StackPanel()
         rows.spacing = 8
+        ListKeys.moveRows(in: rows)
         rows.children.append(automatic)
         rows.children.append(list.view)
         let scroller = ScrollViewer()

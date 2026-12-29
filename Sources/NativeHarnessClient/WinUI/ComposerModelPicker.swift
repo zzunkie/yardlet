@@ -52,6 +52,7 @@ final class ComposerModelPicker {
         self.slot = slot
         content.margin = Thickness(left: 0, top: -9, right: 0, bottom: -11)
         content.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveRows(in: modelRows)
         InterfaceFonts.shared.fill(flyout, with: content)
         flyout.opening.addHandler { [weak self] _, _ in self?.open() }
         flyout.opened.addHandler { [weak self] _, _ in self?.land() }

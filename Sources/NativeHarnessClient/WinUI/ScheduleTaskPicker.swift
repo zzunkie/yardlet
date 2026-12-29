@@ -68,7 +68,7 @@ final class ScheduleTaskPicker {
         }
         content.children.append(search)
         list.spacing = 1
-        list.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveRows(in: list)
         try? AutomationProperties.setName(list, L10n.string("Tasks"))
         scroller.content = list
         scroller.maxHeight = 320

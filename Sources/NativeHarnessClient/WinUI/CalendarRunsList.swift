@@ -34,7 +34,7 @@ final class CalendarRunsList {
         scroller.horizontalScrollBarVisibility = .disabled
         rows.view.margin = Thickness(left: 6, top: 0, right: 6, bottom: 12)
         rows.view.tabFocusNavigation = .once
-        rows.view.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveRows(in: rows.view)
         scroller.content = rows.view
         let column = Grid()
         MailParts.rows(column, [SidebarStyle.pixels(40), SidebarStyle.star])
