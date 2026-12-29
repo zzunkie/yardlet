@@ -53,6 +53,10 @@ extension BotRuntime {
 
     func confirmTransfer() throws -> Bool {
         guard let pending = pendingTarget, let profile = runner.profile(for: pending.harnessID) else { return false }
+        guard BotAgentFit.canRun(try role().definition, on: profile) else {
+            pendingTarget = nil
+            throw BotRuntimeError.agentCannotReadMailOrCalendar(pending.harnessID)
+        }
         try store.confirmVendor(profile.vendor, botID: botID)
         target = pending
         pendingTarget = nil
@@ -73,6 +77,7 @@ extension BotRuntime {
 
     func replace(_ reason: BotReplacementReason, work: BotWork, role: BotRole,
                  previous: BotRunnerSession?) async -> BotTurnReport {
+        if stopping { return stopped(work) }
         let wanted = target
         if var refused = refusal(work, role, on: wanted.harnessID) {
             refused.replacement = reason
@@ -83,15 +88,16 @@ extension BotRuntime {
                                  replacement: reason)
         }
         let candidate: BotRunnerSession
+        let opening = launch(role, profile, for: wanted)
         do {
-            candidate = try await runner.start(launch(role, profile, for: wanted))
+            candidate = try await runner.start(opening)
         } catch {
             return await rollBack(reason, work: work, role: role, previous: previous,
                                   failure: BotTurnResult(outcome: .failed("\(error)"), reply: ""))
         }
         if stopping {
             await runner.stop(candidate)
-            return interrupted(work, sent: nil, result: BotTurnResult(outcome: .cancelled, reply: ""))
+            return stopped(work)
         }
         let savedLaunch = launchedRevision
         launchedRevision = profile.capabilities.separateInstructions ? role.revision : nil
@@ -135,29 +141,31 @@ extension BotRuntime {
         }
         if let previous, previous != candidate { await runner.stop(previous) }
         active = candidate
+        activePolicy = opening.policy
         pendingReplacement = nil
         return BotTurnReport(work: work, sent: payload.text, result: result, session: candidate, replacement: reason)
     }
 
     private func rollBack(_ reason: BotReplacementReason, work: BotWork, role: BotRole, previous: BotRunnerSession?,
                           failure: BotTurnResult, sent: String? = nil) async -> BotTurnReport {
+        if stopping { return interrupted(work, sent: sent, result: failure) }
         guard reason == .agentChanged || reason == .startFresh else {
             return BotTurnReport(work: work, sent: sent, result: failure, replacement: reason)
         }
-        if stopping { return interrupted(work, sent: sent, result: failure) }
         pendingReplacement = nil
         var session = previous
         if session == nil, let link = try? store.currentSession(botID: botID), let id = link.sessionID,
-           let profile = runner.profile(for: link.harnessID) {
+           let profile = runner.profile(for: link.harnessID), BotAgentFit.canRun(role.definition, on: profile) {
             let resumed = BotRunnerSession(harnessID: link.harnessID, accountID: link.accountID, sessionID: id)
-            if (try? await runner.resume(resumed, launch: launch(role, profile, for: resumed.target))) != nil {
-                session = resumed
-                launchedRevision = nil
+            switch await reopen(resumed, role: role, profile: profile) {
+            case .opened: session = resumed
+            case .stopped: return interrupted(work, sent: sent, result: failure)
+            case .unavailable: break
             }
         }
         guard let session else { return BotTurnReport(work: work, sent: sent, result: failure, replacement: reason) }
         target = session.target
-        active = session
+        if active != session { active = session }
         var report = await continueTurn(work, in: session, role: role)
         report.replacement = reason
         report.rolledBack = true

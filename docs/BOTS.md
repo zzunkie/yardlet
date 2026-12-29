@@ -161,11 +161,13 @@ it; everything else is off and the runtime uses the fallback.
 The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
 connectors and tools. A runtime never sends a mail or calendar bot's turn to a harness that cannot fence it
 off, whether the bot started there, gained that access in a later definition, or is being moved there.
+When a definition change alters the policy a session needs, such as a plain bot gaining mail access, the
+runtime closes the session and resumes it under the new policy before the next turn.
 
 | Harness | Memory and connectors off | Shell and web blocked (mail or calendar bots) |
 | --- | --- | --- |
 | Claude Code | Auto memory, claude.ai connectors and artifacts off; `--strict-mcp-config` | `--restricted` (no code-running tools, no user, project or local settings or hooks, file tools kept to the working folder) without the permission-skipping flag, `--no-chrome`, and shell, web, remote trigger, subagent and workflow tools disallowed |
-| Codex | Memories, apps, plugins and tool suggestions off; every MCP server of the person's disabled by name, Yardlet's own kept | Shell and command tools, browser, computer use, hooks, subagents and image viewing off; web search disabled; no network in the workspace sandbox |
+| Codex | Memories, apps, plugins and tool suggestions off; every MCP server of the person's disabled by name, Yardlet's own kept | Shell and command tools, code mode, runtime config tools, browser, computer use, hooks, subagents (both multi-agent features and `agents`), image generation and image viewing off; web search disabled; no network in the workspace sandbox |
 
 Codex reads its settings before a bot thread starts so it can name the servers to turn off; if it cannot,
 the bot session does not start. A bot session has no one to answer a question or a form, so Codex's

@@ -34,7 +34,8 @@ enum HarnessBotLaunch {
     static let codexConnectorFeatures = ["apps", "plugins", "remote_plugin", "tool_suggest", "skill_mcp_dependency_install"]
     static let codexShellAndWebFeatures = [
         "shell_tool", "unified_exec", "code_mode_host", "browser_use", "browser_use_external",
-        "browser_use_full_cdp_access", "computer_use", "in_app_browser", "hooks", "multi_agent", "view_image"
+        "browser_use_full_cdp_access", "computer_use", "in_app_browser", "hooks", "multi_agent", "multi_agent_v2",
+        "code_mode", "code_mode_only", "config_tools", "image_generation", "view_image"
     ]
 
     static func claudeArguments(_ policy: HarnessBotSessionPolicy?) -> [String] {
@@ -65,6 +66,7 @@ enum HarnessBotLaunch {
         }
         if policy.blocksShellAndWeb {
             for feature in codexShellAndWebFeatures { config["features.\(feature)"] = .bool(false) }
+            config["agents.enabled"] = .bool(false)
             config["web_search"] = .string("disabled")
             config["sandbox_workspace_write.network_access"] = .bool(false)
         }

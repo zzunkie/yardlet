@@ -16,6 +16,8 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     private var queuedIdle: [BotRunnerSession: [BotRunnerEvent]] = [:]
     private var gate: CheckedContinuation<Void, Never>?
     private var gated = false
+    private var pausePoint: String?
+    private var pauseGate: CheckedContinuation<Void, Never>?
     private(set) var launches: [BotRunnerLaunch] = []
     private(set) var resumes: [BotRunnerSession] = []
     private(set) var stopped: [BotRunnerSession] = []
@@ -37,7 +39,8 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     func profile(for harnessID: String) -> BotAgentProfile? { profiles[harnessID] }
 
     func start(_ launch: BotRunnerLaunch) async throws -> BotRunnerSession {
-        try lock.withLock {
+        await pauseIfAsked("start")
+        return try lock.withLock {
             launches.append(launch)
             if failStarts.contains(launch.harnessID) { throw BotRunnerError.startFailed("refused") }
             counter += 1
@@ -50,6 +53,7 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func resume(_ session: BotRunnerSession, launch: BotRunnerLaunch) async throws {
+        await pauseIfAsked("resume")
         try lock.withLock {
             launches.append(launch)
             resumes.append(session)
@@ -86,7 +90,29 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func pendingEvents(in session: BotRunnerSession) async -> [BotRunnerEvent] {
-        lock.withLock { queuedIdle.removeValue(forKey: session) ?? [] }
+        await pauseIfAsked("pending")
+        return lock.withLock {
+            guard open.contains(session) else { return [.disconnected] }
+            return queuedIdle.removeValue(forKey: session) ?? []
+        }
+    }
+
+    func pause(at point: String) { lock.withLock { pausePoint = point } }
+
+    func isPaused() -> Bool { lock.withLock { pauseGate != nil } }
+
+    func resumePaused() {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            pausePoint = nil
+            defer { pauseGate = nil }
+            return pauseGate
+        }
+        waiting?.resume()
+    }
+
+    private func pauseIfAsked(_ point: String) async {
+        guard lock.withLock({ pausePoint == point }) else { return }
+        await withCheckedContinuation { continuation in lock.withLock { pauseGate = continuation } }
     }
 
     func queue(_ result: BotTurnResult, on harnessID: String) {

@@ -272,6 +272,53 @@ final class BotRuntimeTests: XCTestCase {
         XCTAssertEqual(runner.sent.last.map { YardletContextEnvelope.personText($0.text) }, "in flight")
     }
 
+    func testGainingMailAccessReopensTheSameSessionFencedOff() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        let original = try XCTUnwrap(runner.sent.last?.session)
+        XCTAssertEqual(runner.launches.last?.policy.blocksShellAndWeb, false)
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
+                                botID: "bot", summary: "mail")
+        await say("check my inbox", to: runtime)
+        XCTAssertEqual(runner.stopped, [original])
+        XCTAssertEqual(runner.resumes, [original])
+        XCTAssertEqual(runner.launches.last?.policy.blocksShellAndWeb, true)
+        XCTAssertEqual(runner.sent.last?.session, original)
+        await say("again", to: runtime)
+        XCTAssertEqual(runner.resumes, [original])
+    }
+
+    func testStoppingWhileTheRuntimeWaitsOnTheAgentNeverStartsAnotherSessionOrDropsWork() async throws {
+        for point in ["pending", "resume", "start"] {
+            let store = try makeStore()
+            let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+            let runtime = makeRuntime(store, runner)
+            if point != "start" {
+                await say("hello", to: runtime)
+                if point == "resume" {
+                    await runtime.stop()
+                    runner.wipe(try XCTUnwrap(runner.sent.last?.session.sessionID))
+                }
+            } else {
+                runner.failStarts = ["agent"]
+            }
+            let launches = runner.launches.count
+            runner.pause(at: point)
+            await runtime.enqueue(.person("in flight"))
+            try await waitUntil(message: point) { runner.isPaused() }
+            let stopping = Task { await runtime.stop() }
+            try await waitUntil(message: point) { await runtime.stopping }
+            runner.resumePaused()
+            await stopping.value
+            XCTAssertEqual(runner.launches.count, launches + (point == "pending" ? 0 : 1), point)
+            let queued = await runtime.queuedCount
+            XCTAssertEqual(queued, 1, point)
+            XCTAssertEqual(try store.sessionLinks(botID: "bot").count, point == "start" ? 0 : 1, point)
+        }
+    }
+
     func testAChangedRoleReachesASessionResumedAfterAStop() async throws {
         let store = try makeStore()
         let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
@@ -335,9 +382,11 @@ final class BotRuntimeTests: XCTestCase {
         XCTAssertEqual(servers["linear.app"], .object(["enabled": .bool(false)]))
         XCTAssertEqual(servers["node_repl"], .object(["enabled": .bool(false)]))
         XCTAssertEqual(servers["yardlet"], .object(["command": .string("yardlet")]))
-        for feature in ["apps", "plugins", "shell_tool", "unified_exec", "browser_use", "computer_use", "hooks"] {
+        for feature in ["apps", "plugins", "shell_tool", "unified_exec", "browser_use", "computer_use", "hooks",
+                        "multi_agent", "multi_agent_v2", "code_mode", "config_tools", "image_generation"] {
             XCTAssertEqual(config["features.\(feature)"], .bool(false), feature)
         }
+        XCTAssertEqual(config["agents.enabled"], .bool(false))
         XCTAssertEqual(config["web_search"], .string("disabled"))
     }
 
