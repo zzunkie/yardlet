@@ -1417,7 +1417,9 @@ same icon. In the same resource update, before signing, it writes `VS_VERSIONINF
 `ProductName` are `Yardlet`, `FileVersion` and `ProductVersion` keep the full pack version, and their fixed numeric
 fields use its version core with a zero fourth component when omitted. The resource and its Unicode string table
 use English (US), with a matching `Translation`. This supplies the executable's name to Windows surfaces that read
-file descriptions. The window draws its own title bar with Yardlet's mark (`WinUI/WindowChrome.swift`).
+file descriptions. The same update puts `Windows/app.manifest` in, which asks Windows for its segment heap: a long
+running app gives more of its memory back with it. A build that isn't packed has no manifest and runs on the usual heap.
+The window draws its own title bar with Yardlet's mark (`WinUI/WindowChrome.swift`).
 
 The icon is also packed beside the executable as `Yardlet.ico`, for notification registration. Packed builds pass
 the name `Yardlet` and this icon to `AppNotificationManager.Register`: the Windows App SDK's automatic shortcut

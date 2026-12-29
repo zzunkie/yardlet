@@ -19,7 +19,7 @@ public static class ExecutableIcon {
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool EndUpdateResource(IntPtr update, bool discard);
 
-    const int RT_ICON = 3, RT_GROUP_ICON = 14, RT_VERSION = 16;
+    const int RT_ICON = 3, RT_GROUP_ICON = 14, RT_VERSION = 16, RT_MANIFEST = 24;
 
     // Version-resource blocks have UTF-16 keys and DWORD-aligned values and children. Text value lengths count
     // UTF-16 code units, including the terminator; binary lengths count bytes.
@@ -84,8 +84,8 @@ public static class ExecutableIcon {
     }
 
     // Each image as an RT_ICON resource numbered from 1, and the group that lists them as RT_GROUP_ICON 1, the
-    // icon Windows shows for the executable, plus its version information in English (US).
-    public static void Set(string executable, int[] sizes, byte[][] images, string version) {
+    // icon Windows shows for the executable, plus its version information in English (US) and the manifest.
+    public static void Set(string executable, int[] sizes, byte[][] images, string version, byte[] manifest) {
         byte[] versionInfo = VersionInfo(version);
         IntPtr update = BeginUpdateResource(executable, false);
         if (update == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
@@ -106,6 +106,10 @@ public static class ExecutableIcon {
             throw new System.ComponentModel.Win32Exception();
         }
         if (!UpdateResource(update, (IntPtr)RT_VERSION, (IntPtr)1, 0x0409, versionInfo, (uint)versionInfo.Length)) {
+            EndUpdateResource(update, true);
+            throw new System.ComponentModel.Win32Exception();
+        }
+        if (!UpdateResource(update, (IntPtr)RT_MANIFEST, (IntPtr)1, 0, manifest, (uint)manifest.Length)) {
             EndUpdateResource(update, true);
             throw new System.ComponentModel.Win32Exception();
         }
@@ -138,6 +142,7 @@ $images = foreach ($size in $sizes) {
 }
 $master.Dispose()
 [System.IO.File]::WriteAllBytes($Icon, [ExecutableIcon]::IconFile([int[]]$sizes, [byte[][]]$images))
-[ExecutableIcon]::Set((Resolve-Path $Executable).Path, [int[]]$sizes, [byte[][]]$images, $Version)
+[ExecutableIcon]::Set((Resolve-Path $Executable).Path, [int[]]$sizes, [byte[][]]$images, $Version,
+    [System.IO.File]::ReadAllBytes((Join-Path $root 'Windows/app.manifest')))
 "Version: Yardlet $Version in $(Split-Path $Executable -Leaf)"
 "Icon: $($sizes -join ', ') px, in $(Split-Path $Executable -Leaf) and $(Split-Path $Icon -Leaf)"
