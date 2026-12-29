@@ -739,7 +739,7 @@ final class MainWindow {
     }
 
     private func splitPane(_ direction: SplitDirection) {
-        guard canSplit(direction) else { return }
+        guard canSplit(direction) else { return WindowsBeep.refuse() }
         splits.split(direction, pinned: selectedSession?.isPinned ?? false)
         followPanes()
         focusShownPane()

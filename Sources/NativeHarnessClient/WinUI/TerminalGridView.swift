@@ -265,7 +265,7 @@ final class TerminalGridView {
         input.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             if args.key == .control { self.followLink(true) }
-            if self.press(args.key.rawValue) { args.handled = true }
+            if self.press(args.key.rawValue, isHeld: args.keyStatus.wasKeyDown) { args.handled = true }
         }
         input.previewKeyUp.addHandler { [weak self] _, args in
             if args?.key == .control { self?.followLink(false) }
@@ -381,7 +381,7 @@ final class TerminalGridView {
         setNeedsDraw()
     }
 
-    private func press(_ key: Int32) -> Bool {
+    private func press(_ key: Int32, isHeld: Bool) -> Bool {
         let requests = TerminalKeys.Requests(
             keyReports: !terminal.keyboardEnhancementFlags.isDisjoint(with: [.disambiguate, .reportAllKeys]),
             keyRecords: session.takesKeyRecords)
@@ -394,7 +394,7 @@ final class TerminalGridView {
         case .send, .paste: finishTyping()
         default: break
         }
-        perform(action)
+        if !isHeld || action != .paste || takesPaste { perform(action) }
         return true
     }
 
@@ -434,12 +434,15 @@ final class TerminalGridView {
     private var canAttach: Bool { attachSelection != nil && TerminalSharingPreference.isOn() }
 
     private func attachSelected() {
-        guard canAttach, let selectedText else { return }
+        guard canAttach else { return }
+        guard let selectedText else { return WindowsBeep.refuse() }
         attachSelection?(selectedText)
     }
 
+    private var takesPaste: Bool { session.isRunning || session.isStarting }
+
     private func paste() {
-        guard session.isRunning || session.isStarting, let text = WindowsClipboard.text(window: windowHandle()) else { return }
+        guard takesPaste, let text = WindowsClipboard.text(window: windowHandle()) else { return WindowsBeep.refuse() }
         let paste = TerminalPaste(text)
         guard let confirmPaste, paste.runsLines(bracketed: terminal.bracketedPasteMode) else { return send(paste) }
         let generation = session.generation
@@ -498,7 +501,7 @@ final class TerminalGridView {
             menu.items.append(MenuFlyoutSeparator())
         }
         add("Copy", enabled: selected != nil) { [weak self] in self?.copy() }
-        add("Paste") { [weak self] in self?.paste() }
+        add("Paste", enabled: takesPaste) { [weak self] in self?.paste() }
         add("Select All") { [weak self] in self?.selectAll() }
         menu.items.append(MenuFlyoutSeparator())
         add("Clear") { [weak self] in self?.clear() }
