@@ -64,6 +64,8 @@ enum StateFile {
 
     static func remove(_ file: URL) throws { try KeptFile.remove(file) }
 
+    static func move(_ file: URL, onto target: URL) throws { try KeptFile.move(file, onto: target) }
+
     static func settle(_ file: URL) { KeptFile.settle(file) }
 
     static func patiently<Value>(_ body: () throws -> Value) throws -> Value { try KeptFile.patiently(body) }

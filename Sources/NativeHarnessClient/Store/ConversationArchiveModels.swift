@@ -204,15 +204,22 @@ struct ConversationArchiveRecordInput: Equatable, Sendable {
         timestamp: Date,
         isFinal: Bool,
         payload: ConversationArchivePayload,
-        searchableText: String
+        searchableText: String = "",
+        keyArguments: String? = nil
     ) {
         self.itemKey = itemKey
         self.kind = kind
         self.timestamp = timestamp
         self.isFinal = isFinal
         self.payload = payload
-        self.searchableText = searchableText
+        self.searchableText = ConversationArchiveIndexing.searchableText(
+            kind: kind, payload: payload, text: searchableText, keyArguments: keyArguments
+        )
         self.contentHash = Self.digest(kind: kind, payload: payload)
+    }
+
+    var storedText: String? {
+        ConversationArchiveIndexing.storedText(searchableText, kind: kind, payload: payload)
     }
 
     private static func digest(kind: ConversationArchiveItemKind, payload: ConversationArchivePayload) -> String {
@@ -335,7 +342,7 @@ enum ConversationArchiveTruncation {
         return Result(text: combined, truncated: true, originalBytes: totalBytes)
     }
 
-    private static func prefixUTF8(_ text: String, maxBytes: Int) -> String {
+    static func prefixUTF8(_ text: String, maxBytes: Int) -> String {
         guard maxBytes > 0 else { return "" }
         var used = 0
         var end = text.startIndex
@@ -460,7 +467,7 @@ enum ConversationArchiveProjection {
             let attached = YardletContextEnvelope.parse(scrubbed)
             if let attached { metadata[YardletContextEnvelope.tag] = attached.envelope.source }
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments, metadata: metadata)
-            let searchable = joinSearchable([attached?.message ?? scrubbed] + attachmentSearchableParts(attachments))
+            let searchable = ConversationArchiveIndexing.derivedText(kind: .userMessage, payload: payload)
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,
@@ -491,16 +498,13 @@ enum ConversationArchiveProjection {
                 kind: .reasoning,
                 timestamp: timestamp,
                 isFinal: !isStreaming,
-                payload: payload,
-                searchableText: scrubbed
+                payload: payload
             )
 
         case let .activity(activity, state):
             let toolName = CredentialText.scrub(activity.title.isEmpty ? activity.kind : activity.title)
             let rawArgs = activityArguments(activity)
-            let boundedArgs = rawArgs.map {
-                ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text
-            }
+            let boundedArgs = toolArguments(rawArgs)
             let rawOutput = activityOutput(activity)
             let boundedOutput = rawOutput.map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
@@ -509,7 +513,7 @@ enum ConversationArchiveProjection {
             let toolCall = ConversationArchiveToolCall(
                 callID: activity.id,
                 toolName: toolName,
-                arguments: boundedArgs,
+                arguments: boundedArgs.stored,
                 output: boundedOutput?.text,
                 outputTruncated: boundedOutput?.truncated ?? false,
                 originalOutputBytes: boundedOutput?.truncated == true ? boundedOutput?.originalBytes : nil,
@@ -523,16 +527,13 @@ enum ConversationArchiveProjection {
                 toolCall: toolCall,
                 metadata: metadata
             )
-            let searchable = joinSearchable(
-                [toolName, boundedArgs, boundedOutput?.text] + attachmentSearchableParts(attachments)
-            )
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: state != .running,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: boundedArgs.key
             )
 
         case let .permission(request, state):
@@ -696,7 +697,7 @@ enum ConversationArchiveProjection {
             let attached = YardletContextEnvelope.parse(scrubbed)
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments,
                                                      metadata: attached.map { [YardletContextEnvelope.tag: $0.envelope.source] })
-            let searchable = joinSearchable([attached?.message ?? scrubbed] + attachmentSearchableParts(attachments))
+            let searchable = ConversationArchiveIndexing.derivedText(kind: .userMessage, payload: payload)
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,
@@ -742,24 +743,21 @@ enum ConversationArchiveProjection {
                 kind: .reasoning,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: ConversationArchivePayload(text: scrubbed),
-                searchableText: scrubbed
+                payload: ConversationArchivePayload(text: scrubbed)
             )
 
         case let .commandExecution(command):
             let argsRaw = command.workspacePath.isEmpty
                 ? command.command
                 : "\(command.command)\ncwd: \(command.workspacePath)"
-            let args = ConversationArchiveTruncation.scrubAndTruncate(
-                argsRaw, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes
-            ).text
+            let args = toolArguments(argsRaw)
             let outputRes = command.aggregatedOutput.map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
             }
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: "commandExecution",
-                arguments: args,
+                arguments: args.stored,
                 output: outputRes?.text,
                 outputTruncated: outputRes?.truncated ?? false,
                 originalOutputBytes: outputRes?.truncated == true ? outputRes?.originalBytes : nil,
@@ -768,22 +766,19 @@ enum ConversationArchiveProjection {
             var metadata: [String: String] = [:]
             if let exitCode = command.exitCode { metadata["exitCode"] = String(exitCode) }
             let payload = ConversationArchivePayload(toolCall: toolCall, metadata: metadata)
-            let searchable = joinSearchable(["commandExecution", args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case let .fileChange(change):
             let paths = change.changes.compactMap { $0["path"]?.stringValue }.filter { !$0.isEmpty }
             let argsRaw = paths.isEmpty ? nil : paths.joined(separator: "\n")
-            let args = argsRaw.map {
-                ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text
-            }
+            let args = toolArguments(argsRaw)
             let rawOutput = encodeJSON(JSONValue.array(change.changes))
             let outputRes = rawOutput.map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
@@ -791,29 +786,26 @@ enum ConversationArchiveProjection {
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: "fileChange",
-                arguments: args,
+                arguments: args.stored,
                 output: outputRes?.text,
                 outputTruncated: outputRes?.truncated ?? false,
                 originalOutputBytes: outputRes?.truncated == true ? outputRes?.originalBytes : nil,
                 status: change.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable(["fileChange", args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case let .mcpToolCall(mcp):
             let name = CredentialText.scrub(mcp.server.isEmpty ? mcp.tool : "\(mcp.server)/\(mcp.tool)")
             let argsRaw = encodeJSON(mcp.arguments)
-            let args = argsRaw.map {
-                ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text
-            }
+            let args = toolArguments(argsRaw)
             let rawOut = mcp.result.flatMap(encodeJSON) ?? mcp.error.flatMap(encodeJSON)
             let outputRes = rawOut.map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
@@ -821,29 +813,26 @@ enum ConversationArchiveProjection {
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: name,
-                arguments: args,
+                arguments: args.stored,
                 output: outputRes?.text,
                 outputTruncated: outputRes?.truncated ?? false,
                 originalOutputBytes: outputRes?.truncated == true ? outputRes?.originalBytes : nil,
                 status: mcp.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable([name, args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case let .dynamicToolCall(dynamic):
             let name = CredentialText.scrub(dynamic.namespace.map { "\($0)/\(dynamic.tool)" } ?? dynamic.tool)
             let argsRaw = encodeJSON(dynamic.arguments)
-            let args = argsRaw.map {
-                ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text
-            }
+            let args = toolArguments(argsRaw)
             let rawOut = dynamic.contentItems.isEmpty ? nil : encodeJSON(.array(dynamic.contentItems))
             let outputRes = rawOut.map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
@@ -851,50 +840,44 @@ enum ConversationArchiveProjection {
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: name,
-                arguments: args,
+                arguments: args.stored,
                 output: outputRes?.text,
                 outputTruncated: outputRes?.truncated ?? false,
                 originalOutputBytes: outputRes?.truncated == true ? outputRes?.originalBytes : nil,
                 status: dynamic.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable([name, args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case let .collaboration(collab):
             let name = CredentialText.scrub("collaboration/\(collab.tool)")
-            let args = collab.prompt.map {
-                ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text
-            }
+            let args = toolArguments(collab.prompt)
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: name,
-                arguments: args,
+                arguments: args.stored,
                 output: nil,
                 status: collab.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable([name, args])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case let .webSearch(query, _, results):
-            let args = ConversationArchiveTruncation.scrubAndTruncate(
-                query, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes
-            ).text
+            let args = toolArguments(query)
             let rawOut = results.flatMap { $0.isEmpty ? nil : encodeJSON(.array($0)) }
             let outputRes = rawOut.map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
@@ -902,21 +885,20 @@ enum ConversationArchiveProjection {
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: "webSearch",
-                arguments: args,
+                arguments: args.stored,
                 output: outputRes?.text,
                 outputTruncated: outputRes?.truncated ?? false,
                 originalOutputBytes: outputRes?.truncated == true ? outputRes?.originalBytes : nil,
                 status: isFinal ? "completed" : "running"
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable(["webSearch", args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case let .imageView(path):
@@ -928,42 +910,37 @@ enum ConversationArchiveProjection {
                 status: "completed"
             )
             let payload = ConversationArchivePayload(attachments: [attachment], toolCall: toolCall)
-            let searchable = joinSearchable(["imageView", attachment.location, attachment.name])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: true,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .imageGeneration(generation):
             let attachments = generation.savedPath.map { [ConversationArchiveAttachment.fromPath($0)] }
-            let args = generation.revisedPrompt.map {
-                ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text
-            }
+            let args = toolArguments(generation.revisedPrompt)
             let failureText = generation.failure.flatMap(encodeJSON).map {
                 ConversationArchiveTruncation.scrubAndTruncate($0, maxBytes: ConversationArchiveTruncation.maxToolOutputBytes)
             }
             let toolCall = ConversationArchiveToolCall(
                 callID: item.id,
                 toolName: "imageGeneration",
-                arguments: args,
+                arguments: args.stored,
                 output: failureText?.text,
                 outputTruncated: failureText?.truncated ?? false,
                 originalOutputBytes: failureText?.truncated == true ? failureText?.originalBytes : nil,
                 status: generation.status
             )
             let payload = ConversationArchivePayload(attachments: attachments, toolCall: toolCall)
-            let searchable = joinSearchable(["imageGeneration", args, failureText?.text] + attachmentSearchableParts(attachments))
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
                 payload: payload,
-                searchableText: searchable
+                keyArguments: args.key
             )
 
         case .contextCompaction:
@@ -1035,16 +1012,11 @@ enum ConversationArchiveProjection {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    private static func attachmentSearchableParts(_ attachments: [ConversationArchiveAttachment]?) -> [String?] {
-        guard let attachments else { return [] }
-        return attachments.flatMap { [$0.name, $0.location] }
-    }
-
-    private static func joinSearchable(_ parts: [String?]) -> String {
-        parts
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
+    private static func toolArguments(_ raw: String?) -> (stored: String?, key: String?) {
+        guard let raw else { return (nil, nil) }
+        let scrubbed = CredentialText.scrub(raw)
+        return (ConversationArchiveTruncation.truncateUTF8(scrubbed, maxBytes: ConversationArchiveTruncation.maxToolArgumentsBytes).text,
+                ConversationArchiveIndexing.keyArguments(scrubbed))
     }
 
     private static func encodeJSON(_ value: JSONValue) -> String? {

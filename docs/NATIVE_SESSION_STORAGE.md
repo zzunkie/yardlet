@@ -209,6 +209,23 @@ read nothing in it, whatever mode the files inside have.
   key arguments, and outputs truncated to 16 KiB keeping head and tail; attachments store only file locations and
   metadata without copying bytes or inline data URLs. Edits and rewinds append revision records rather than silently
   overwriting or removing prior archived items. Writes run off the main thread in proportion to changed entries.
+  Search indexes only what it should find (`Store/ConversationArchiveIndexing.swift`): person messages, agent replies,
+  plans and notices in full; a tool call by its name, its key arguments (the first line of each top-level JSON
+  argument, or the lines of plain-text arguments such as a command, a list of changed files or `path:` fields, taken
+  before the arguments are shortened for storage and limited to a few hundred bytes), its attachment locations, and
+  for a failed call the first line of its error. Tool output and reasoning stay in the stored record but are not
+  indexed, so abandoned reasoning never comes back as a search hit. The indexed text is kept beside the record only
+  where it differs from what the record itself yields; a search hit's snippet is otherwise taken from the record.
+  The bigram index refers to a task by its integer row in `archive_tasks`, and a deleted task's row number is never
+  given to another task. An archive written with the first schema is upgraded the first time it is opened, on the
+  archive's own queue rather than the main thread, while later writes wait in that queue
+  (`ConversationArchiveMigration`). The upgrade first empties the old file's write-ahead log and holds its write lock,
+  so another program writing to it stops the upgrade instead of racing it. The new file is built beside it under a
+  name of its own (`conversation-archive.sqlite3.upgrading-<id>`), compared with the old one task by task and item
+  by item (order, payload, edit history, the index of what stays indexed, and any text not kept), and moved over it
+  only after the comparison passes and only while no rollback journal or unwritten log remains beside the old file.
+  An upgrade cut short, refused or found unequal leaves the old file and its companion files as they were, and is
+  begun again from the start at the next launch.
   What could not be written, for example while another program holds the file on Windows, is written whole with the
   conversation's next message. Quitting waits only briefly for the archive and closes it. An archive of a newer schema
   version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new

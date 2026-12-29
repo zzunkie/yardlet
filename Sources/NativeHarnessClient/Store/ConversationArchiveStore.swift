@@ -64,7 +64,7 @@ extension ConversationArchiveStore {
 }
 
 final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked Sendable {
-    private static let schemaVersion: Int32 = 1
+    private static let schemaVersion = ConversationArchiveSchema.version
     static let taskIDChunkSize = 400
     private static let damageCodes = [SQLITE_CORRUPT, SQLITE_NOTADB]
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -79,6 +79,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     }
 
     private struct TaskState {
+        var ref: Int64
         var enrolled: Bool
         var minOrderKey: Double
         var maxOrderKey: Double
@@ -100,6 +101,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private var gaveUpOpening = false
     private var isNewer = false
     private var hasCheckedDamage = false
+    private var upgradeFailed = false
 
     init(databaseURL: URL, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.log = log
@@ -258,14 +260,15 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     }
 
     private func pairLocked(_ taskID: UUID) {
-        let waiting = taskStates[taskID]?.latestByKey.values.filter(\.isUnpaired).map(\.sequence) ?? []
-        guard !waiting.isEmpty, database != nil else { return }
+        guard let state = taskStates[taskID], database != nil else { return }
+        let waiting = state.latestByKey.values.filter(\.isUnpaired).map(\.sequence)
+        guard !waiting.isEmpty else { return }
         let taskKey = taskID.uuidString
         try? inTransactionLocked {
             let read = try prepareLocked("SELECT searchable_norm FROM archive_items WHERE seq = ? AND task_id = ?;")
             defer { sqlite3_finalize(read) }
             let insert = try prepareLocked("""
-                INSERT OR IGNORE INTO archive_ngrams (gram, task_id, item_seq) VALUES (?, ?, ?);
+                INSERT OR IGNORE INTO archive_ngrams (gram, task_ref, item_seq) VALUES (?, ?, ?);
                 """)
             defer { sqlite3_finalize(insert) }
             for sequence in waiting {
@@ -276,7 +279,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 for gram in ConversationArchiveSearchTokenizer.bigrams(of: columnText(read, 0)) {
                     sqlite3_reset(insert)
                     bindText(gram, to: 1, in: insert)
-                    bindText(taskKey, to: 2, in: insert)
+                    sqlite3_bind_int64(insert, 2, state.ref)
                     sqlite3_bind_int64(insert, 3, sequence)
                     try stepDoneLocked(insert)
                 }
@@ -389,71 +392,58 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             throw ConversationArchiveStoreError.openFailed("The archive can only be read")
         }
         database = handle
+        lastErrorCode = SQLITE_OK
+        var needsUpgrade = false
         do {
             try executeLocked("PRAGMA busy_timeout = 5000;")
-            isNewer = try storedVersionLocked() > Self.schemaVersion
+            let storedVersion = try storedVersionLocked()
+            isNewer = storedVersion > Self.schemaVersion
             if isNewer {
                 lastErrorCode = SQLITE_OK
                 log("conversation archive: written by a newer version, left alone")
                 throw ConversationArchiveStoreError.newerVersion
             }
-            try executeLocked("""
-                PRAGMA journal_mode = WAL;
-                PRAGMA synchronous = NORMAL;
-                PRAGMA foreign_keys = ON;
-                """)
-            try executeLocked("""
-                CREATE TABLE IF NOT EXISTS archive_tasks (
-                    task_id TEXT PRIMARY KEY,
-                    harness TEXT NOT NULL,
-                    provider_session_id TEXT,
-                    enrolled_reason TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    updated_at REAL NOT NULL,
-                    min_order_key REAL NOT NULL DEFAULT 0,
-                    max_order_key REAL NOT NULL DEFAULT 0,
-                    item_count INTEGER NOT NULL DEFAULT 0
-                );
-                CREATE TABLE IF NOT EXISTS archive_items (
-                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                    task_id TEXT NOT NULL,
-                    item_key TEXT NOT NULL,
-                    version INTEGER NOT NULL DEFAULT 1,
-                    order_key REAL NOT NULL,
-                    kind TEXT NOT NULL,
-                    timestamp REAL NOT NULL,
-                    is_final INTEGER NOT NULL DEFAULT 1,
-                    content_hash TEXT NOT NULL,
-                    payload_json TEXT NOT NULL,
-                    searchable_text TEXT NOT NULL,
-                    searchable_norm TEXT NOT NULL,
-                    FOREIGN KEY (task_id) REFERENCES archive_tasks(task_id) ON DELETE CASCADE
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_archive_items_task_key_version
-                    ON archive_items(task_id, item_key, version);
-                CREATE INDEX IF NOT EXISTS idx_archive_items_task_order
-                    ON archive_items(task_id, order_key, seq);
-                CREATE INDEX IF NOT EXISTS idx_archive_items_task_seq
-                    ON archive_items(task_id, seq);
-                CREATE TABLE IF NOT EXISTS archive_ngrams (
-                    gram TEXT NOT NULL,
-                    task_id TEXT NOT NULL,
-                    item_seq INTEGER NOT NULL,
-                    PRIMARY KEY (gram, task_id, item_seq)
-                ) WITHOUT ROWID;
-                PRAGMA user_version = \(Self.schemaVersion);
-                """)
+            needsUpgrade = !isInMemory && storedVersion == ConversationArchiveSchema.firstVersion
+            if !needsUpgrade {
+                try executeLocked("""
+                    PRAGMA journal_mode = WAL;
+                    PRAGMA synchronous = NORMAL;
+                    PRAGMA foreign_keys = ON;
+                    """)
+                try executeLocked(ConversationArchiveSchema.create(in: "main"))
+                try executeLocked("PRAGMA user_version = \(Self.schemaVersion);")
+            }
         } catch {
             sqlite3_close(handle)
             database = nil
             throw error
         }
+        guard needsUpgrade else { return }
+        sqlite3_close(handle)
+        database = nil
+        try upgradeLocked()
+        try openLocked()
     }
 
     private func storedVersionLocked() throws -> Int32 {
         let statement = try prepareLocked("PRAGMA user_version;")
         defer { sqlite3_finalize(statement) }
         return try stepRowLocked(statement) ? sqlite3_column_int(statement, 0) : 0
+    }
+
+    private func upgradeLocked() throws {
+        guard !upgradeFailed else { throw ConversationArchiveStoreError.openFailed("The archive could not be upgraded") }
+        let started = Date()
+        do {
+            let report = try ConversationArchiveMigration(path: databasePath).run()
+            let seconds = Int(Date().timeIntervalSince(started).rounded())
+            log("conversation archive: upgraded \(report.itemCount) items of \(report.taskCount) tasks in \(seconds) s")
+        } catch {
+            upgradeFailed = true
+            if case let .sqlite(code, _) = error as? ConversationArchiveMigrationError { lastErrorCode = code }
+            log("conversation archive: upgrade stopped, the earlier archive is kept (\(error))")
+            throw error
+        }
     }
 
     private func enrollTaskLocked(_ identity: ConversationArchiveTaskIdentity) throws {
@@ -511,7 +501,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         try ensureOpenLocked()
         let taskKey = taskID.uuidString
         let headerStmt = try prepareLocked("""
-            SELECT min_order_key, max_order_key, item_count FROM archive_tasks WHERE task_id = ? LIMIT 1;
+            SELECT min_order_key, max_order_key, item_count, id FROM archive_tasks WHERE task_id = ? LIMIT 1;
             """)
         defer { sqlite3_finalize(headerStmt) }
         bindText(taskKey, to: 1, in: headerStmt)
@@ -519,6 +509,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         let minOrderKey = sqlite3_column_double(headerStmt, 0)
         let maxOrderKey = sqlite3_column_double(headerStmt, 1)
         let itemCount = Int(sqlite3_column_int64(headerStmt, 2))
+        let ref = sqlite3_column_int64(headerStmt, 3)
 
         let itemsStmt = try prepareLocked("""
             SELECT seq, item_key, version, order_key, is_final, content_hash, kind, payload_json
@@ -597,6 +588,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         }
 
         let state = TaskState(
+            ref: ref,
             enrolled: true,
             minOrderKey: minOrderKey,
             maxOrderKey: maxOrderKey,
@@ -625,6 +617,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         }
 
         let taskKey = taskID.uuidString
+        let taskRef = state.ref
         var inserted = 0
         var updatedInFlight = 0
         var revisions = 0
@@ -652,12 +645,12 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             defer { sqlite3_finalize(readNormStmt) }
 
             let insertGramStmt = try prepareLocked("""
-                INSERT OR IGNORE INTO archive_ngrams (gram, task_id, item_seq) VALUES (?, ?, ?);
+                INSERT OR IGNORE INTO archive_ngrams (gram, task_ref, item_seq) VALUES (?, ?, ?);
                 """)
             defer { sqlite3_finalize(insertGramStmt) }
 
             let deleteGramStmt = try prepareLocked("""
-                DELETE FROM archive_ngrams WHERE gram = ? AND task_id = ? AND item_seq = ?;
+                DELETE FROM archive_ngrams WHERE gram = ? AND task_ref = ? AND item_seq = ?;
                 """)
             defer { sqlite3_finalize(deleteGramStmt) }
 
@@ -666,7 +659,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                     sqlite3_reset(insertGramStmt)
                     sqlite3_clear_bindings(insertGramStmt)
                     bindText(gram, to: 1, in: insertGramStmt)
-                    bindText(taskKey, to: 2, in: insertGramStmt)
+                    sqlite3_bind_int64(insertGramStmt, 2, taskRef)
                     sqlite3_bind_int64(insertGramStmt, 3, seq)
                     try stepDoneLocked(insertGramStmt)
                 }
@@ -696,7 +689,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 sqlite3_bind_int(insertItemStmt, 7, isFinal ? 1 : 0)
                 bindText(contentHash, to: 8, in: insertItemStmt)
                 bindText(payloadJSON, to: 9, in: insertItemStmt)
-                bindText(searchableText, to: 10, in: insertItemStmt)
+                bindOptionalText(ConversationArchiveIndexing.storedText(searchableText, kind: kind, payload: payload), to: 10, in: insertItemStmt)
                 bindText(norm, to: 11, in: insertItemStmt)
                 try stepDoneLocked(insertItemStmt)
 
@@ -823,7 +816,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                             sqlite3_bind_int(updateInFlightStmt, 2, 1)
                             bindText(item.contentHash, to: 3, in: updateInFlightStmt)
                             bindText(payloadJSON, to: 4, in: updateInFlightStmt)
-                            bindText(item.searchableText, to: 5, in: updateInFlightStmt)
+                            bindOptionalText(item.storedText, to: 5, in: updateInFlightStmt)
                             bindText(norm, to: 6, in: updateInFlightStmt)
                             sqlite3_bind_int64(updateInFlightStmt, 7, existing.sequence)
                             try stepDoneLocked(updateInFlightStmt)
@@ -859,7 +852,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                         sqlite3_bind_int(updateInFlightStmt, 2, item.isFinal ? 1 : 0)
                         bindText(item.contentHash, to: 3, in: updateInFlightStmt)
                         bindText(payloadJSON, to: 4, in: updateInFlightStmt)
-                        bindText(item.searchableText, to: 5, in: updateInFlightStmt)
+                        bindOptionalText(item.storedText, to: 5, in: updateInFlightStmt)
                         bindText(newNorm, to: 6, in: updateInFlightStmt)
                         sqlite3_bind_int64(updateInFlightStmt, 7, existing.sequence)
                         try stepDoneLocked(updateInFlightStmt)
@@ -871,7 +864,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                                 sqlite3_reset(deleteGramStmt)
                                 sqlite3_clear_bindings(deleteGramStmt)
                                 bindText(removed, to: 1, in: deleteGramStmt)
-                                bindText(taskKey, to: 2, in: deleteGramStmt)
+                                sqlite3_bind_int64(deleteGramStmt, 2, taskRef)
                                 sqlite3_bind_int64(deleteGramStmt, 3, existing.sequence)
                                 try stepDoneLocked(deleteGramStmt)
                             }
@@ -1028,20 +1021,20 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             sqlite3_bind_double(insertItemStmt, 5, timestamp.timeIntervalSince1970)
             bindText(input.contentHash, to: 6, in: insertItemStmt)
             bindText(encodePayloadJSON(payload), to: 7, in: insertItemStmt)
-            bindText(detailText, to: 8, in: insertItemStmt)
+            bindOptionalText(ConversationArchiveIndexing.storedText(detailText, kind: .revision, payload: payload), to: 8, in: insertItemStmt)
             bindText(norm, to: 9, in: insertItemStmt)
             try stepDoneLocked(insertItemStmt)
             insertedSeq = sqlite3_last_insert_rowid(database)
 
             let insertGramStmt = try prepareLocked("""
-                INSERT OR IGNORE INTO archive_ngrams (gram, task_id, item_seq) VALUES (?, ?, ?);
+                INSERT OR IGNORE INTO archive_ngrams (gram, task_ref, item_seq) VALUES (?, ?, ?);
                 """)
             defer { sqlite3_finalize(insertGramStmt) }
             for gram in ConversationArchiveSearchTokenizer.bigrams(of: norm) {
                 sqlite3_reset(insertGramStmt)
                 sqlite3_clear_bindings(insertGramStmt)
                 bindText(gram, to: 1, in: insertGramStmt)
-                bindText(taskKey, to: 2, in: insertGramStmt)
+                sqlite3_bind_int64(insertGramStmt, 2, state.ref)
                 sqlite3_bind_int64(insertGramStmt, 3, insertedSeq)
                 try stepDoneLocked(insertGramStmt)
             }
@@ -1090,6 +1083,10 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         try ensureOpenLocked()
         let taskKey = taskID.uuidString
         try inTransactionLocked {
+            let refStmt = try prepareLocked("SELECT id FROM archive_tasks WHERE task_id = ?;")
+            defer { sqlite3_finalize(refStmt) }
+            bindText(taskKey, to: 1, in: refStmt)
+            let taskRef: Int64? = try stepRowLocked(refStmt) ? sqlite3_column_int64(refStmt, 0) : nil
             let readStmt = try prepareLocked("SELECT seq, searchable_norm FROM archive_items WHERE task_id = ?;")
             defer { sqlite3_finalize(readStmt) }
             bindText(taskKey, to: 1, in: readStmt)
@@ -1099,15 +1096,16 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             }
 
             let deleteGramStmt = try prepareLocked("""
-                DELETE FROM archive_ngrams WHERE gram = ? AND task_id = ? AND item_seq = ?;
+                DELETE FROM archive_ngrams WHERE gram = ? AND task_ref = ? AND item_seq = ?;
                 """)
             defer { sqlite3_finalize(deleteGramStmt) }
             for row in rows {
+                guard let taskRef else { break }
                 for gram in ConversationArchiveSearchTokenizer.bigrams(of: row.norm) {
                     sqlite3_reset(deleteGramStmt)
                     sqlite3_clear_bindings(deleteGramStmt)
                     bindText(gram, to: 1, in: deleteGramStmt)
-                    bindText(taskKey, to: 2, in: deleteGramStmt)
+                    sqlite3_bind_int64(deleteGramStmt, 2, taskRef)
                     sqlite3_bind_int64(deleteGramStmt, 3, row.seq)
                     try stepDoneLocked(deleteGramStmt)
                 }
@@ -1380,7 +1378,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         sqlite3_column_text(statement, column).map { String(cString: $0) } ?? ""
     }
 
-    private func optionalColumnText(_ statement: OpaquePointer, _ column: Int32) -> String? {
+    func optionalColumnText(_ statement: OpaquePointer, _ column: Int32) -> String? {
         sqlite3_column_type(statement, column) == SQLITE_NULL ? nil : columnText(statement, column)
     }
 
