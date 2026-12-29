@@ -242,7 +242,8 @@ The lanes:
 - For each task, one lane each for: its side panel (`taskRail`), that panel's actions (`railAction`), its changes
   (`readReview`, `writeReview`), its files, its older turns (`loadOlder`), the choices of its message box
   (`taskSettings`, `composerCommands`), its agents' conversations (`subtask`), and the preview of a rewind.
-- For the host, one lane each for: new tasks, project actions, the archive, the choices of a new task, a suggestion or
+- For each new task a lane of its own, by its `clientMessageId`; new tasks without one share a lane.
+- For the host, one lane each for: project actions, the archive, the choices of a new task, a suggestion or
   a schedule, reading and resetting accounts, schedules, mail, calendar, and both together (`mailCalendarV2`).
 
 What changes a task's files (`writeFile`, a `writeReview` that discards, a `fileRewind` that restores) also comes one

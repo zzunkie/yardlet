@@ -153,6 +153,30 @@ final class WindowsHostLineTests: XCTestCase {
                        [.accountMoves("A")])
     }
 
+    func testANewTaskThatHangsDoesNotHoldUpTheNextOne() async throws {
+        let line = try await HostLine()
+        let device = try await line.device()
+        func start(_ text: String, _ message: String?) -> RemoteRequest {
+            .createTask(RemoteTaskStart(projectID: "P", text: text, clientMessageID: message))
+        }
+        await line.bridge.gate.hold("new one")
+        await line.send(start("one", "1"), id: "one", on: device)
+        try await line.until { await line.bridge.gate.waiting == ["new one"] }
+        await line.send(start("one", "1"), id: "resent", on: device)
+        await line.send(start("two", "2"), id: "two", on: device)
+        let second = try await line.answered("two", on: device)
+        XCTAssertEqual(second.taskId, "two")
+        XCTAssertFalse(device.answers.contains("one"))
+        await line.bridge.gate.release("new one")
+        for id in ["one", "resent"] {
+            let answer = try await line.answered(id, on: device)
+            XCTAssertEqual(answer.taskId, "one")
+        }
+        let commands = await line.bridge.commands
+        XCTAssertEqual(commands.filter { $0 == "new two" }, ["new two"])
+        XCTAssertEqual(start("one", nil).lane, start("two", nil).lane, "an older device names no message")
+    }
+
     func testAChangedSettingIsNotOvertakenByWhatComesNext() async throws {
         let line = try await HostLine()
         let device = try await line.device()
@@ -505,7 +529,16 @@ actor LineBridge: RemoteBridge {
     func prepareConversation(of taskID: String) {}
     func loadEarlierConversation(of taskID: String) {}
     func setWatchedTasks(_ taskIDs: Set<String>) {}
-    func createTask(_ start: RemoteTaskStart) -> Result<String, RemoteError> { .failure(RemoteError(.unavailable)) }
+    func createTask(_ start: RemoteTaskStart) async -> Result<String, RemoteError> {
+        await gate.pass("new \(start.text)")
+        commands.append("new \(start.text)")
+        if !current.tasks.contains(where: { $0.id == start.text }) {
+            current.tasks.append(RemoteTask(id: start.text, title: start.text, harness: "codex", harnessName: "Codex",
+                                            projectId: "P", attention: .active, indicator: .running, running: true,
+                                            lastActivityAt: 3))
+        }
+        return .success(start.text)
+    }
     func itemDetail(taskID: String, itemID: String) -> Result<RemoteItemDetail, RemoteError> { .failure(RemoteError(.notFound)) }
 
     func wait(for request: String) {

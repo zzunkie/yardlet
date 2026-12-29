@@ -14,7 +14,7 @@ enum RemoteRequestLane: Hashable, Sendable {
     case projectFiles(String)
     case subtasks(String)
     case rewind(String)
-    case newTasks
+    case newTask(String?)
     case projects
     case archive
     case options
@@ -55,7 +55,7 @@ extension RemoteRequest {
         case let .readReview(id, _), let .writeReview(id, _, _): .review(id)
         case let .taskOutputs(id), let .readFile(id, _, _), let .workspaceFiles(id), let .writeFile(id, _, _, _): .files(id)
         case let .projectWorkspaceFiles(id): .projectFiles(id)
-        case .createTask: .newTasks
+        case let .createTask(start): .newTask(start.clientMessageID)
         case .projectAction: .projects
         case .archivedTasks: .archive
         case .newTaskOptions, .suggestionOptions, .scheduledTaskOptions: .options
