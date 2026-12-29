@@ -1047,7 +1047,8 @@ final class TaskSidePanel {
         }
         let workspace = workspaces?.state(for: id), pane = Foundation.UUID()
         return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
-                                      keep: { workspace?.review = $0 },
+                                      keep: { if workspace?.review != $0 { workspace?.review = $0 } },
+                                      kept: { workspace?.review },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
                                       openPage: pageOpener, changed: { [reviewChanged] in reviewChanged(id) },

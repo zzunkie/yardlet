@@ -14,6 +14,7 @@ final class DiffReviewPane {
     struct Context {
         var review = DiffReviewPreferences()
         var keep: @MainActor (DiffReviewPreferences) -> Void = { _ in }
+        var kept: (@MainActor () -> DiffReviewPreferences?)?
         var lastTurn: (@MainActor () -> ReviewLastTurn)?
         var openFile: (@MainActor (URL) -> Void)?
         var openHostFile: (@MainActor (WorkspaceFileLocation) -> Void)?
@@ -75,7 +76,15 @@ final class DiffReviewPane {
     var heldPage: HeldPage?
     var showsLines = false
     var asked: String?
-    var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }
+    var review: DiffReviewPreferences {
+        didSet {
+            guard review != oldValue, !isFollowing else { return }
+            isLed = false
+            context.keep(review)
+        }
+    }
+    private var isFollowing = false
+    private var isLed = false
     var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     var shown: Shown?
     var section: DiffFileSection?
@@ -116,6 +125,7 @@ final class DiffReviewPane {
         }
         make()
         if case .remote = source { followConnection() } else { load() }
+        followChoice()
     }
 
     func stop() {
@@ -320,10 +330,50 @@ final class DiffReviewPane {
         change(&next)
         guard next != review else { return drawBar() }
         review = next
+        loadAnew()
+    }
+
+    private func loadAnew() {
         shown = nil
         snapshot = DiffSnapshot(lines: [], isTruncated: false)
         forgetLines()
         load()
+    }
+
+    private func followChoice() {
+        guard let kept = context.kept else { return }
+        let current = generation
+        let latest = withObservationTracking(kept) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.followChoice()
+            }
+        }
+        guard let latest, latest != review else { return }
+        let before = review, repository = chosenRepository
+        let next = before.following(latest, files: snapshot.files.map(\.path))
+        follow(next)
+        guard next.scope == before.scope, next.commit == before.commit, repository == chosenRepository else {
+            isLed = true
+            return loadAnew()
+        }
+        guard !snapshot.isEmpty, next.selectedPath != before.selectedPath || next.rendersMarkdown != before.rendersMarkdown
+        else { return }
+        if next.selectedPath != before.selectedPath { section = nil }
+        drawFiles()
+        drawDiff()
+    }
+
+    private func follow(_ next: DiffReviewPreferences) {
+        isFollowing = true
+        review = next
+        isFollowing = false
+    }
+
+    private func settle(_ change: (inout DiffReviewPreferences) -> Void) {
+        var next = review
+        change(&next)
+        if isLed { follow(next) } else { review = next }
     }
 
     nonisolated static func showsBar(isConnected: Bool, isNotRepository: Bool, offersLastTurn: @autoclosure () -> Bool) -> Bool {
@@ -476,8 +526,10 @@ final class DiffReviewPane {
             }
             guard ticket == current else { return true }
             next.commit = read.commit
-            review.repositoryPath = next.repositoryPath
-            review.commit = next.commit
+            settle {
+                $0.repositoryPath = next.repositoryPath
+                $0.commit = next.commit
+            }
             show(read, as: Shown(scope: next.scope, repository: repository, root: read.root ?? repository, target: read.target))
         } catch is CancellationError {
             return true
@@ -632,11 +684,34 @@ final class DiffReviewPane {
         message.visibility = .collapsed
         body.visibility = .visible
         limited.visibility = snapshot.isTruncated ? .visible : .collapsed
+        let files = snapshot.files.map(\.path)
+        if let path = context.kept?().flatMap({ review.fileToTake(from: $0, files: files) }) {
+            var next = review
+            next.selectedPath = path
+            follow(next)
+            section = nil
+        }
         if !snapshot.files.contains(where: { $0.path == review.selectedPath }) {
-            review.selectedPath = snapshot.files.first?.path
+            settle { $0.selectedPath = snapshot.files.first?.path }
         }
         drawFiles()
         drawDiff(isNew: isNew)
         dropCommentsOnMissingFiles()
+    }
+}
+
+extension DiffReviewPreferences {
+    func following(_ other: Self, files: [String]) -> Self {
+        guard !files.isEmpty, other.scope == scope, other.commit == commit, other.repositoryPath == repositoryPath,
+              !files.contains(where: { $0 == other.selectedPath }) else { return other }
+        var next = other
+        next.selectedPath = selectedPath
+        return next
+    }
+
+    func fileToTake(from other: Self, files: [String]) -> String? {
+        guard other.scope == scope, other.commit == commit, other.repositoryPath == repositoryPath,
+              let path = other.selectedPath, path != selectedPath, files.contains(path) else { return nil }
+        return path
     }
 }

@@ -927,4 +927,31 @@ final class WindowsReviewTests: XCTestCase {
         process.waitUntilExit()
         XCTAssertEqual(process.terminationStatus != 0, fails, arguments.joined(separator: " "))
     }
+
+    func testAPanelThatFollowsKeepsItsFileWhenItsListHasNotTheOther() {
+        var mine = DiffReviewPreferences(), other = DiffReviewPreferences()
+        mine.selectedPath = "b"
+        other.selectedPath = "c"
+        other.rendersMarkdown = true
+        XCTAssertEqual(mine.following(other, files: ["a", "b", "c"]), other)
+        XCTAssertEqual(mine.following(other, files: []), other)
+        let kept = mine.following(other, files: ["a", "b"])
+        XCTAssertEqual(kept.selectedPath, "b")
+        XCTAssertEqual(kept.rendersMarkdown, true)
+        other.scope = .staged
+        other.selectedPath = "d"
+        XCTAssertEqual(mine.following(other, files: ["a", "b"]), other)
+    }
+
+    func testAPanelWhoseNewListHasTheFileOfTheOtherTakesIt() {
+        var mine = DiffReviewPreferences(), other = DiffReviewPreferences()
+        mine.selectedPath = "p"
+        other.selectedPath = "q"
+        XCTAssertEqual(mine.fileToTake(from: other, files: ["f", "q"]), "q")
+        XCTAssertEqual(mine.fileToTake(from: other, files: ["f", "p", "q"]), "q")
+        XCTAssertNil(mine.fileToTake(from: other, files: ["f", "p"]))
+        XCTAssertNil(mine.fileToTake(from: mine, files: ["f", "p"]))
+        other.scope = .staged
+        XCTAssertNil(mine.fileToTake(from: other, files: ["f", "q"]))
+    }
 }
