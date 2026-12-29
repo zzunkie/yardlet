@@ -390,7 +390,11 @@ final class AppModelTests: XCTestCase {
                 if case let .assistant(text, _) = entry.content { text } else { "" }
             }.joined()
         }
-        await model.accept(HarnessEventEnvelope(localSessionID: session.id, sequence: 1_000, payload: .assistantDelta("last words")))
+        await model.accept(HarnessEventEnvelope(localSessionID: session.id, sequence: 1_000, payload: .assistantDelta("last words"),
+                                                rawProviderEvent: Data("{}".utf8)))
+        let kept = try XCTUnwrap(model.eventsBySessionID[session.id]?.last)
+        XCTAssertEqual(kept.payload, .assistantDelta("last words"))
+        XCTAssertNil(kept.rawProviderEvent)
         model.finishStreamedAnswers()
         XCTAssertEqual(saved(), "last words")
         await model.accept(HarnessEventEnvelope(localSessionID: session.id, sequence: 1_001, payload: .assistantDelta(" of all")))
