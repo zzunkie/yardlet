@@ -141,6 +141,42 @@ final class WindowsTokenUsageTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testTurningCountingOffDeletesTheCountsAndOnReadsAgain() async throws {
+        let folder = root.appending(path: "usage", directoryHint: .isDirectory)
+        let database = folder.appending(path: "usage.sqlite3"), roots = TokenUsageLedger.Roots(codex: [sessions("one")])
+        let center = TokenUsageCenter(directory: folder)
+        func counted() -> Int { center.summary?.days.reduce(0) { $0 + $1.amount.requests } ?? 0 }
+        func isThere(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.nativePath) }
+        try write(lines(1...3), to: rollout("one"))
+        center.setEnabled(true, roots: roots)
+        try await waitUntil { counted() == 3 }
+        XCTAssertTrue(isThere(database))
+        center.setEnabled(false, roots: roots)
+        XCTAssertNil(center.summary)
+        try await waitUntil { !isThere(folder) }
+
+        for isOn in [true, false, true] { center.setEnabled(isOn, roots: roots) }
+        try await waitUntil { counted() == 3 }
+        try write(lines(4...5), to: rollout("one"))
+        await center.ledger?.changed([rollout("one").nativePath])
+        try await waitUntil { counted() == 5 }
+        center.removeCounts()
+        XCTAssertTrue(isThere(database), "Counts were deleted while counting is on")
+        center.setEnabled(false, roots: roots)
+        try await waitUntil { !isThere(folder) }
+
+        try write("left by an earlier version", to: database)
+        center.removeCounts()
+        XCTAssertFalse(isThere(folder))
+    }
+
+    @MainActor
+    private func waitUntil(_ isDone: @MainActor () -> Bool) async throws {
+        for _ in 0..<1000 where !isDone() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(isDone())
+    }
+
     func testAnAccountAddedLaterIsCounted() async throws {
         let ledger = ledger("one")
         await start(ledger)

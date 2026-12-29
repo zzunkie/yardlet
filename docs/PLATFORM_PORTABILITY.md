@@ -808,7 +808,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   texts, scales and colors shared in `Presentation/TokenUsagePresentation.swift`, and today's line stands in the
   sidebar's account menu and the notification area menu. "Where it went" adds sixty rows with each press of Show more,
   where the Mac shows all of them, and Show less goes back to six. Counting starts with the app, reads the same transcripts and
-  keeps its counts in the app's data folder. For FSEvents there is `Platform/Windows/WindowsFolderWatcher.swift`: one
+  keeps its counts in the app's data folder. Windows doesn't delete a database that is open, so turning counting off
+  closes it first, and a start with counting off deletes what is left. For FSEvents there is `Platform/Windows/WindowsFolderWatcher.swift`: one
   thread waits on `ReadDirectoryChangesW` for every folder and reports the changed files two seconds later. Windows
   records a change to a file only once the program writing it closes it (seen on a PC), and Codex keeps its rollout
   files open, so once a minute the thread also compares the sizes of the `.jsonl` and `-wal` files changed within two

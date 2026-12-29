@@ -37,6 +37,7 @@ extension AppModel {
             startScheduledTasks()
             startAccountMoves()
             startTokenUsage(watch: WindowsFolderWatcher.watch(while: transcriptsMayGrow()))
+            tokenUsage.removeCounts()
         }
         Task {
             await linkTasksStartedInTheClaudeAppOnce()

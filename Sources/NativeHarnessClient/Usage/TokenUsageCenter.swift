@@ -26,6 +26,7 @@ final class TokenUsageCenter {
     @ObservationIgnored private var watcher: (any TokenUsageWatching)?
     @ObservationIgnored var watch: TokenUsageWatch?
     @ObservationIgnored private var midnight: Task<Void, Never>?
+    @ObservationIgnored private var removal: Task<Void, Never>?
     @ObservationIgnored private var lastLedgerRevision: UInt64 = 0
     @ObservationIgnored private var ledgerSummaryMatches = false
     @ObservationIgnored var releaseSummaryOffMain: @Sendable (@escaping @Sendable () -> Void) -> Void = TokenUsageCenter.defaultReleaseOffMain
@@ -66,10 +67,22 @@ final class TokenUsageCenter {
         if isOn {
             start(roots: roots, resolve: resolve)
         } else {
+            let stopped = ledger
             stop()
             let previous = replaceSummary(with: nil)
             releaseOffMain(consume previous)
-            try? FileManager.default.removeItem(at: directory)
+            removeCounts(of: stopped)
+        }
+    }
+
+    func removeCounts(of ledger: TokenUsageLedger? = nil) {
+        guard !isEnabled else { return }
+        try? FileManager.default.removeItem(at: directory)
+        guard let ledger else { return }
+        let earlier = removal
+        removal = Task {
+            await earlier?.value
+            await ledger.delete()
         }
     }
 
@@ -148,7 +161,8 @@ final class TokenUsageCenter {
         self.ledger = ledger
         lastLedgerRevision = 0
         ledgerSummaryMatches = false
-        Task(priority: .utility) { [weak self] in
+        Task(priority: .utility) { [weak self, removal] in
+            await removal?.value
             await ledger.start(publishRevisioned: { summary, revision in
                 let delivery = TokenUsageSummaryDelivery(summary)
                 Task { @MainActor in
@@ -193,7 +207,6 @@ final class TokenUsageCenter {
         midnight = nil
         if let timeZoneObserver { NotificationCenter.default.removeObserver(timeZoneObserver) }
         timeZoneObserver = nil
-        if let ledger { Task { await ledger.stop() } }
         ledger = nil
         lastLedgerRevision = 0
         ledgerSummaryMatches = false

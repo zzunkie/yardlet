@@ -90,6 +90,7 @@ actor TokenUsageLedger {
     private var pendingPaths: Set<String> = []
     private var needsFullScan = false
     private var isReading = false
+    private var isStopped = false
     private let setCalendar: Calendar?
     private var calendar: Calendar { setCalendar ?? .current }
     private let now: @Sendable () -> Date
@@ -120,6 +121,7 @@ actor TokenUsageLedger {
     }
 
     func start(publishRevisioned publish: @escaping @Sendable (TokenUsageSummary, UInt64) -> Void) async {
+        guard !isStopped else { return }
         self.publish = publish
         lastPublished = nil
         summarized = nil
@@ -156,7 +158,13 @@ actor TokenUsageLedger {
         self.store = store
     }
 
+    func delete() {
+        stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
     func stop() {
+        isStopped = true
         store = nil
         publish = nil
         lastPublished = nil
