@@ -14,6 +14,7 @@ final class SidebarHoverCard {
     private let shadow = CardShadow(cornerRadius: SidebarHoverCard.radius, fill: WindowsTheme.elevated)
     private var drawn: SidebarHoverCardContent?
     private var isPlaced = false
+    private var moves: EventCleanup?
     private var row: (task: Foundation.UUID, view: FrameworkElement)?
     private static let radius: Double = 10
     private nonisolated static let standardWidth = Double(SidebarHoverCardMetrics.width) + 20
@@ -44,7 +45,6 @@ final class SidebarHoverCard {
         card.verticalAlignment = .top
         card.pointerEntered.addHandler { [weak self] _, _ in self?.state.cardHovered(true) }
         card.pointerExited.addHandler { [weak self] _, _ in self?.state.cardHovered(false) }
-        card.layoutUpdated.addHandler { [weak self] _, _ in self?.followRow() }
         follow()
     }
 
@@ -113,6 +113,7 @@ final class SidebarHoverCard {
             try? Grid.setColumnSpan(card, max(1, Int32(root.columnDefinitions.size)))
             try? Grid.setRowSpan(card, max(1, Int32(root.rowDefinitions.size)))
             root.children.append(card)
+            moves = card.layoutUpdated.addHandler { [weak self] _, _ in self?.followRow() }
         }
         let place = Self.place(besideRowEndingAt: Double(shown.rowFrame.maxX), windowWidth: root.actualWidth)
         card.width = place.width
@@ -126,6 +127,8 @@ final class SidebarHoverCard {
     private func remove() {
         guard isPlaced else { return }
         isPlaced = false
+        moves?.dispose()
+        moves = nil
         var index: UInt32 = 0
         if let root = root(), root.children.indexOf(card, &index) { root.children.removeAt(index) }
     }
