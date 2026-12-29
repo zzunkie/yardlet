@@ -28,6 +28,7 @@ final class RemoteConnectorDialog {
     private let problem = ConnectorSetupParts.problem()
     private let connected = ConnectorStateLine()
     private let question = StackPanel()
+    private let stage = Grid()
     private var form: RemoteConnectorForm
     private var drawn: Shape?
     private var shownTitle: String?
@@ -73,7 +74,6 @@ final class RemoteConnectorDialog {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         let head = ConnectorSetupParts.column(spacing: 10, [back, heading])
-        let stage = Grid()
         stage.rowSpacing = 10
         MailParts.rows(stage, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let foot = ConnectorSetupParts.column(spacing: 10, [question, progress])
@@ -140,6 +140,8 @@ final class RemoteConnectorDialog {
         dialog.closeButtonText = L10n.string(isRunning ? "Cancel" : "Done")
         dialog.primaryButtonText = form.selectedID == nil ? "" : L10n.string(choosesService ? "Connect" : "Reconnect")
         dialog.isPrimaryButtonEnabled = canConnect
+        dialog.defaultButton = isFinished ? .close : .primary
+        if !isRunning, !isFinished { giveKeyboardBack() }
         ConnectorSetupParts.show(progress, when: isRunning || client.error != nil || isFinished)
         ConnectorSetupParts.show(ring, when: isRunning)
         ConnectorSetupParts.show(step, when: isRunning)
@@ -162,8 +164,19 @@ final class RemoteConnectorDialog {
         log.write("host connector setup: \(form.selectedID ?? "none")")
         client.start(draft: form.draft(existingID: existing), connectorID: existing)
         form.clearCredentials()
+        stage.isTabStop = true
+        _ = try? stage.focus(.programmatic)
         drawn = nil
         follow()
+    }
+
+    private func giveKeyboardBack() {
+        guard stage.isTabStop else { return }
+        if stage.focusState != .unfocused {
+            let first: WinUI.Control? = fields.first?.input ?? choice
+            _ = try? first?.focus(.programmatic)
+        }
+        stage.isTabStop = false
     }
 
     private func choose(_ service: String) {
