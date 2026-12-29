@@ -685,7 +685,13 @@ final class PersonalAgentCenter {
 
     func cancelTurn() async {
         guard let agent = selected, agent.capabilities.contains(.stopTurn), let reader = client else { return }
-        do { try await reader.cancelTurn(for: agent) } catch { _ = detailFailure(error, provider: agent.provider) }
+        let draft = conversation?.draft
+        draft?.editor.notice = nil
+        do {
+            try await reader.cancelTurn(for: agent)
+        } catch {
+            draft?.editor.notice = detailFailure(error, provider: agent.provider).message
+        }
     }
 
     func loadMoreActivity() async {

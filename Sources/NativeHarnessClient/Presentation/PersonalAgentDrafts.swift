@@ -302,6 +302,7 @@ final class PersonalAgentDraft {
         failure = nil
         holdsSaves = true
         if editor.text == submission.text { editor.text = "" }
+        editor.notice = nil
         holdsSaves = false
         let sent = Set(submission.attachments.map(\.fileID))
         let gone = files.filter { $0.uploaded.map { sent.contains($0.fileID) } == true }
