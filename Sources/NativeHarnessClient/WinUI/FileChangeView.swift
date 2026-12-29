@@ -109,21 +109,24 @@ enum FileChangeView {
     static func put(_ rows: [CodexFileChangeCardProjection.Row], in stack: StackPanel, from start: Int = 0, at place: UInt32? = nil,
                     box: @escaping @MainActor (CodexFileChangeCardProjection.Row) -> UIElement) {
         var rows = rows
-        let end = PreviewLineBlocks.files(from: start, of: rows.count) { index in
+        func lines(of index: Int) -> Int {
             guard rows[index].preview == .available else { return 1 }
             let preview = rows[index].previewLines
             rows[index].precomputedPreview = preview
             return preview.lines.count
         }
+        let end = PreviewLineBlocks.files(from: start, of: rows.count, lines: lines)
         var place = place ?? stack.children.size
         for row in rows[start..<end] {
             stack.children.insertAt(place, box(row))
             place += 1
         }
         guard end < rows.count else { return }
-        let words = ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary,
+        let next = PreviewLineBlocks.files(from: end, of: rows.count, lines: lines) - end
+        let title = L10n.format("Show %lld more", Int64(next))
+        let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
-        let more = ConversationStyle.plainButton(words, name: L10n.string("Show more")) {}
+        let more = ConversationStyle.plainButton(words, name: title) {}
         more.click.addHandler { [rows] sender, _ in
             var index: UInt32 = 0
             guard let more = sender as? Button, let stack = more.parent as? StackPanel, stack.children.indexOf(more, &index)
