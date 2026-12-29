@@ -382,12 +382,13 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         guard let kept = await sessionTools.readKeptRun(id, hostTaskID: host) else { return nil }
         let folder = URL(filePath: kept.workspacePath, directoryHint: .isDirectory)
+        let presentation = await Task.detached(priority: .userInitiated) { kept.presentation() }.value
         return ReadAgentRun(
             details: ReadAgentRunDetails(
                 agentId: id.uuidString, taskId: host.uuidString, harness: kept.harness, model: kept.model,
                 state: run?.state.word ?? kept.state, folder: folder.nativePath,
                 startedAt: SessionToolText.iso(kept.startedAt)),
-            hostTaskID: host, workspaceURL: folder, presentation: kept.presentation())
+            hostTaskID: host, workspaceURL: folder, presentation: presentation)
     }
 
     private func readAgentRun(_ run: ReadAgentRun, arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {

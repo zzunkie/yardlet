@@ -124,7 +124,8 @@ final class AgentRunPage {
     private func read() {
         guard reading == nil, !isMissing else { return }
         reading = Task { [weak self, center, id, hostTaskID] in
-            let kept = await center.readKeptRun(id, hostTaskID: hostTaskID)?.presentation()
+            let run = await center.readKeptRun(id, hostTaskID: hostTaskID)
+            let kept = await Task.detached(priority: .userInitiated) { run?.presentation() }.value
             guard let self else { return }
             self.reading = nil
             self.kept = kept
