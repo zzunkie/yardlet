@@ -584,6 +584,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`TaskAgentControls`), so the rail and the conversation show the same. After a restart the card still opens the kept
   conversation of a subagent that Yardlet ran. In a paired computer's task, the card opens
   and stops a subagent if that computer offers it.
+- **Codex's written questions.** Questions that Codex writes into its answer (`:::question_for_user`, as when it plans)
+  can be answered by pressing, as on the Mac, while that answer is the last one of the latest turn and the turn has ended
+  (`WinUI/WrittenQuestions.swift`, the card of `WinUI/RequestCard.swift`). The recommended or only option starts chosen,
+  and all answers go as one message. An answer begun there waits while the person looks at another task, and stays to be
+  read while another turn runs. Anywhere else, and in a paired computer's task, the questions are text.
 - **Waiting agents.** An agent or a subtask that waits for approval or asks a question has its request card under its row
   in the rail (`WinUI/RailRequestCards.swift`), the same card as in a conversation. A card is kept while its request
   waits, so an answer being typed stays when the rail redraws.

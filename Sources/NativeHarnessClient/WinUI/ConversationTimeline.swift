@@ -44,6 +44,7 @@ final class ConversationTimeline {
     var pressed: ContinuousClock.Instant?
     private var cards: [String: RequestCard] = [:]
     private var questionCards: [String: CodexQuestionCard] = [:]
+    private var writtenCards: [String: CodexQuestionCard] = [:]
     private var requestNote: String?
     var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
@@ -66,6 +67,7 @@ final class ConversationTimeline {
     var restoreFiles: (@MainActor () -> Void)? { didSet { actionsChanged = true } }
     var answerQuestion: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
+    var answerWrittenQuestion: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var startsTurns = true
     var isKept = false
@@ -413,6 +415,7 @@ final class ConversationTimeline {
             order = []
             cards = [:]
             questionCards = [:]
+            writtenCards = [:]
             rowCache = ConversationTurnRowCache()
             rowCache.splitsFolded = { [weak self] in self?.memories[$0.id]?.showsWork != true }
             rowCache.splitsOpened = { [weak self] in self?.memories[$0.id]?.showsWork == true }
@@ -445,6 +448,7 @@ final class ConversationTimeline {
             order = []
             keepQuestionAnswers()
             questionCards = [:]
+            writtenCards = [:]
             self.placeholder = placeholder
             if let placeholder {
                 let label: FrameworkElement = isLoading ? ConversationStyle.spinner(size: 16)
@@ -932,6 +936,8 @@ final class ConversationTimeline {
         let undocked = planTurnID == dockedPlanTurnID ? [] : [planTurnID, dockedPlanTurnID].compactMap(\.self)
         dockedPlanTurnID = planTurnID
         context.dockedPlanTurnID = planTurnID
+        context.latestEndedTurnID = presentation.turns.last.flatMap { $0.status.isTerminal ? Self.turnID(ofRow: $0.id) : nil }
+        if let turnID = context.latestEndedTurnID { keepWrittenAnswers(of: turnID) }
         planDock.show(plan, of: planTurnID)
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID, refusal: paymentRefusal)
         let limitChanged = limit != limitState
@@ -963,7 +969,8 @@ final class ConversationTimeline {
                 let latestRedraws = latestChanged && turn.id == presentation.turns.last?.id
                 let isSame = turn.isUnchanged(from: element.turn) || turn == element.turn
                 let losesQuestion = !skipped.isEmpty && turn.actions.questionsToAnswer.contains { skipped.contains($0.itemID) }
-                if redrawsAll || latestRedraws || losesQuestion || undocked.contains(turn.id) || element.part != part || !isSame {
+                let turnsQuestions = element.answersWrittenQuestions != element.isLatestEnded(in: context)
+                if redrawsAll || latestRedraws || losesQuestion || turnsQuestions || undocked.contains(turn.id) || element.part != part || !isSame {
                     element.update(turn, part: part, context: context)
                 }
                 next[turn.id] = element
@@ -976,7 +983,9 @@ final class ConversationTimeline {
             }
         }
         questionCards = questionCards.filter { activeQuestionKeys.contains($0.key) }
-        if let conversationID { OpenAnswers.shared.retain(activeQuestionKeys, of: Self.questionPlace(conversationID)) }
+        if let conversationID {
+            OpenAnswers.shared.retain(of: Self.questionPlace(conversationID)) { activeQuestionKeys.contains($0) }
+        }
         let front = asking.first.flatMap { turn in
             turn.requests.first.map {
                 card(for: $0, in: turn, composerKeys: answersFromComposer ? ComposerSendKeys.shared.choice.keys : nil)
@@ -989,9 +998,10 @@ final class ConversationTimeline {
             cards = cards.filter { asked.contains($0.key) }
         }
         if let conversationID, OpenAnswers.shared.holds(conversationID) {
-            OpenAnswers.shared.retain(Set((presentation.turns + asking).flatMap { turn in
+            let pending = Set((presentation.turns + asking).flatMap { turn in
                 turn.allRequests.filter { $0.state == .pending }.map { Self.cardKey(for: $0, in: turn) }
-            }), of: conversationID)
+            })
+            OpenAnswers.shared.retain(of: conversationID) { pending.contains($0) }
         }
         if ends.isEmpty, ids.starts(with: order) {
             for id in ids.dropFirst(order.count) {
@@ -1152,11 +1162,15 @@ final class ConversationTimeline {
             },
             questionCard: { [weak self] turn, questions, answers, onAnswer in
                 self?.questionCard(for: turn, questions: questions, answers: answers, onAnswer: onAnswer)
-                    ?? CodexQuestionCard(questions: questions, answers: answers, onAnswer: onAnswer)
+                    ?? CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
             },
             retry: offersRetry ? retry : nil, signIn: signIn, restoreRequest: restoreRequest,
             editMessage: editMessage, fork: fork, restoreFiles: restoreFiles,
             answerQuestion: startsTurns ? answerQuestion : nil, answerQuestionWhileWorking: answerQuestionWhileWorking,
+            answerWrittenQuestion: answerWrittenQuestion,
+            writtenCard: { [weak self] place, questions in
+                self?.writtenCard(for: questions, at: place) ?? CodexQuestionCard(questions: .written(questions))
+            },
             implementPlan: startsTurns ? implementPlan : nil,
             isStartingTurn: isStartingTurn, showHarnessSettings: showHarnessSettings
         )
@@ -1167,10 +1181,10 @@ final class ConversationTimeline {
                               onAnswer: (@MainActor (String) -> Void)?) -> CodexQuestionCard {
         let key = Self.questionCardKey(for: turn, questions: questions, isAnswered: answers != nil)
         if let card = questionCards[key] {
-            card.update(questions: questions, answers: answers, onAnswer: onAnswer)
+            card.update(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
             return card
         }
-        let card = CodexQuestionCard(questions: questions, answers: answers, onAnswer: onAnswer)
+        let card = CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
         if answers == nil, let conversationID, let draft = OpenAnswers.shared.take(key, of: Self.questionPlace(conversationID)) {
             card.takeBack(draft)
         }
@@ -1181,6 +1195,23 @@ final class ConversationTimeline {
     private static func questionCardKey(for turn: ConversationTurn, questions: [CodexAsyncQuestion],
                                         isAnswered: Bool) -> String {
         "\(turnID(ofRow: turn.id))\n\(isAnswered ? "answered" : "pending")\n\(questions.map(\.itemID).joined(separator: ","))"
+    }
+
+    private func writtenCard(for questions: [CodexUserQuestion], at place: String) -> CodexQuestionCard {
+        let key = place + "\n" + questions.map(\.copyText).joined(separator: "\n")
+        if let card = writtenCards[key] { return card }
+        let card = CodexQuestionCard(questions: .written(questions))
+        if let conversationID, let draft = OpenAnswers.shared.take(key, of: Self.writtenPlace(conversationID)) {
+            card.takeBack(draft)
+        }
+        writtenCards[key] = card
+        return card
+    }
+
+    private func keepWrittenAnswers(of turnID: String) {
+        writtenCards = writtenCards.filter { $0.key.hasPrefix(turnID + "\n") }
+        guard let conversationID else { return }
+        OpenAnswers.shared.retain(of: Self.writtenPlace(conversationID)) { $0.hasPrefix(turnID + "\n") }
     }
 
     private func card(for request: ConversationRequest, in turn: ConversationTurn,
@@ -1210,12 +1241,14 @@ final class ConversationTimeline {
 
     private func keepQuestionAnswers() {
         guard let conversationID, let stillAsks else { return }
-        OpenAnswers.shared.keep(questionCards.compactMapValues(\.openAnswer), of: Self.questionPlace(conversationID)) {
-            stillAsks(conversationID, false)
+        for (cards, place) in [(questionCards, Self.questionPlace(conversationID)), (writtenCards, Self.writtenPlace(conversationID))] {
+            OpenAnswers.shared.keep(cards.compactMapValues(\.openAnswer), of: place) { stillAsks(conversationID, false) }
         }
     }
 
     private static func questionPlace(_ conversationID: String) -> String { conversationID + "\nquestions" }
+
+    private static func writtenPlace(_ conversationID: String) -> String { conversationID + "\nwritten" }
 
     private static func cardKey(for request: ConversationRequest, in turn: ConversationTurn) -> String {
         turnID(ofRow: turn.id) + "\n" + request.id

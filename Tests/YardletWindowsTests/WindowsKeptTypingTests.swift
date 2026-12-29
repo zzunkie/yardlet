@@ -20,7 +20,9 @@ final class WindowsKeptTypingTests: XCTestCase {
         XCTAssertNil(answers.take("a", of: "other"))
         XCTAssertEqual(answers.take("a", of: "task"), draft("답"))
         XCTAssertNil(answers.take("a", of: "task"))
-        answers.retain(["c"], of: "task")
+        answers.retain(of: "other") { _ in false }
+        XCTAssertTrue(answers.holds("task"))
+        answers.retain(of: "task") { $0 == "c" }
         XCTAssertFalse(answers.holds("task"))
     }
 

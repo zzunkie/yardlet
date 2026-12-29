@@ -125,11 +125,19 @@ enum RequestParts {
         return row
     }
 
-    static func optionLabel(_ option: PermissionQuestionOption) -> (view: StackPanel, title: TextBlock) {
+    static func optionLabel(_ option: PermissionQuestionOption, isRecommended: Bool = false) -> (view: StackPanel, title: TextBlock) {
         let title = ConversationStyle.prose(option.label, size: ConversationStyle.calloutSize, selectable: false)
         let label = StackPanel()
         label.spacing = 3
         label.margin = Thickness(left: 0, top: 0, right: 0, bottom: 7)
+        if isRecommended {
+            let mark = Run()
+            mark.text = "  " + L10n.string("Recommended")
+            mark.fontSize = ConversationStyle.captionSize
+            mark.fontWeight = UWP.FontWeight(weight: 400)
+            mark.foreground = WindowsTheme.secondaryText.brush
+            title.inlines.append(mark)
+        }
         label.children.append(title)
         if let description = option.description, !description.isEmpty {
             label.children.append(ConversationStyle.prose(description, size: ConversationStyle.captionSize, tone: .secondary,

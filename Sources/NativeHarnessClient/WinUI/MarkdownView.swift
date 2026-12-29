@@ -5,6 +5,7 @@ import WinUI
 @MainActor
 final class GrowingMarkdown {
     let view = StackPanel()
+    let questions = WrittenQuestions()
     private let body: MarkdownStack
     private let place: MarkdownView.Place
     private var answer: LongAnswer
@@ -13,7 +14,7 @@ final class GrowingMarkdown {
     init(id: String, choices: ConversationDisclosureChoices, dialect: TranscriptMarkdownDialect, texts: FindableTexts,
          links: ConversationLinks) {
         answer = LongAnswer(id: id, choices: choices, dialect: dialect)
-        place = MarkdownView.Place(texts: texts, links: links)
+        place = MarkdownView.Place(texts: texts, links: links, questions: questions)
         body = MarkdownStack(tone: .primary, at: place)
         view.spacing = 8
         view.children.append(body.view)
@@ -89,6 +90,7 @@ enum MarkdownView {
         var links = ConversationLinks()
         var folds = MarkdownFolds()
         var message = MarkdownMessage()
+        var questions: WrittenQuestions?
         var unfold: (@MainActor () -> Void)?
         var isShown: (@MainActor () -> Bool)?
         var marker = ""
@@ -235,7 +237,7 @@ enum MarkdownView {
         case let .suggestedTask(task):
             return CodexAnswerCards.suggestedTask(task, links: place.links)
         case let .questions(questions):
-            return CodexAnswerCards.questions(questions)
+            return place.questions?.view(questions, at: place.path) ?? CodexAnswerCards.questions(questions)
         case let .reviewComments(comments):
             let folds = place.folds, path = place.path
             return CodexAnswerCards.reviewComments(comments, links: place.links, isOpen: folds.isOpen[path] ?? false) {

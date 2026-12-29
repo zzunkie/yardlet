@@ -1219,16 +1219,16 @@ final class AppModel {
     }
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action requested: CodexComposerAction, to session: SessionRecord,
-                               allowing approval: PlanLimit? = nil) async {
+                               allowing approval: PlanLimit? = nil, returning place: UnsentMessagePlace = .composer) async {
         noteConversationOpened(session.id)
         let (action, waits) = draft.isEmpty ? (requested, nil) : sendingWhileWaiting(requested, text: draft.text, in: session)
         if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
-            keepAtLimit(draft, limit, action: action, place: .composer, in: session.id)
+            keepAtLimit(draft, limit, action: action, place: place, in: session.id)
             return
         }
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
-        let isTaken = await submitCodex(draft, action: action, to: session, allowing: approval, returning: .composer)
+        let isTaken = await submitCodex(draft, action: action, to: session, allowing: approval, returning: place)
         if isTaken, let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
     }
 

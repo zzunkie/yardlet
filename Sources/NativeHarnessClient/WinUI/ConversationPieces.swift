@@ -82,6 +82,7 @@ struct ConversationMessageButtons: Equatable {
 final class ConversationAgentMessage {
     let view = Grid()
     let texts: FindableTexts
+    var questions: WrittenQuestions { markdown.questions }
     private(set) var labelTexts: FindableTexts?
     var details: String? {
         get { texts.menu?.details }

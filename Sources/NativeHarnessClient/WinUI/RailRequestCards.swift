@@ -27,8 +27,8 @@ final class RailRequestCards {
         }
         guard !agent.questions.isEmpty else { return }
         let answer = answers.question(agent)
-        let card = questions[agent.id] ?? CodexQuestionCard(questions: agent.questions, onAnswer: answer)
-        card.update(questions: agent.questions, answers: nil, onAnswer: answer)
+        let card = questions[agent.id] ?? CodexQuestionCard(questions: .asked(agent.questions), onAnswer: answer)
+        card.update(questions: .asked(agent.questions), answers: nil, onAnswer: answer)
         questions[agent.id] = card
         panel.children.append(card.claimed(by: panel))
     }

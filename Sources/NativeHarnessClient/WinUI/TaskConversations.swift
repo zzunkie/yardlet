@@ -102,6 +102,14 @@ final class TaskConversations {
         Task { await model.implementCodexPlan(plan, in: session) }
     }
 
+    func answerWrittenQuestion(_ answer: String, in session: SessionRecord) {
+        log.write("answered written codex question")
+        Task {
+            await model.sendPersonsCodexDraft(CodexComposerDraft(inputs: [.text(answer)]), action: .automatic, to: session,
+                                              returning: .queue)
+        }
+    }
+
     func answerQuestion(_ answer: String, whileWorking: Bool, in session: SessionRecord) {
         log.write("answered codex question")
         Task {

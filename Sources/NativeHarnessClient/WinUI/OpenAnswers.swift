@@ -25,9 +25,9 @@ final class OpenAnswers {
         return draft
     }
 
-    func retain(_ keys: Set<String>, of place: String) {
+    func retain(of place: String, where stays: (String) -> Bool) {
         guard let drafts = kept[place] else { return }
-        let left = drafts.filter { keys.contains($0.key) }
+        let left = drafts.filter { stays($0.key) }
         kept[place] = left.isEmpty ? nil : left
     }
 

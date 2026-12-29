@@ -151,6 +151,7 @@ final class TaskConversationPane {
         timeline.restoreFiles = { [weak self] in self?.restoreFiles() }
         timeline.answerQuestion = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: false) }
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
+        timeline.answerWrittenQuestion = { [weak self] in self?.answerWrittenQuestion($0) }
         timeline.chooseLimitAccount = { [weak self] in self?.chooseLimitAccount() }
         timeline.implementPlan = { [weak self] _, plan in self?.implementPlan(plan) }
         timeline.loadEarlier = { [weak self] in
@@ -340,6 +341,12 @@ final class TaskConversationPane {
         guard let session = session else { return }
         log.write("retry: \(turnID)")
         Task { await model.retryTurn(turnID, in: session) }
+    }
+
+    private func answerWrittenQuestion(_ answer: String) {
+        guard let session = session else { return }
+        conversations.answerWrittenQuestion(answer, in: session)
+        onReplied?()
     }
 
     private func answerQuestion(_ answer: String, whileWorking: Bool) {

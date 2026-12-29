@@ -926,7 +926,7 @@ final class CodexQuestionCard {
         didSet { texts?.menu?.selection = selection }
     }
     private let cardID = UUID().uuidString
-    private var questions: [CodexAsyncQuestion]
+    private var questions: CodexQuestions
     private var answers: [String: ConversationQuestionAnswer]?
     private var onAnswer: (@MainActor (String) -> Void)?
     private var input = ConversationRequestFormInput()
@@ -940,18 +940,18 @@ final class CodexQuestionCard {
     private var fields: [Control] = []
     private let keys = QuestionKeys()
 
-    init(questions: [CodexAsyncQuestion], answers: [String: ConversationQuestionAnswer]? = nil,
+    init(questions: CodexQuestions, answers: [String: ConversationQuestionAnswer]? = nil,
          onAnswer: (@MainActor (String) -> Void)? = nil) {
         self.questions = questions
         self.answers = answers
         self.onAnswer = onAnswer
-        if answers == nil { input.preselect(questions.map(ConversationQuestionStep.init)) }
+        if answers == nil { input = questions.startingInput }
         untouched = input
         view.child = content
         draw()
     }
 
-    func update(questions: [CodexAsyncQuestion], answers: [String: ConversationQuestionAnswer]?,
+    func update(questions: CodexQuestions, answers: [String: ConversationQuestionAnswer]?,
                 onAnswer: (@MainActor (String) -> Void)?) {
         let canAnswerChanged = (self.onAnswer == nil) != (onAnswer == nil)
         self.onAnswer = onAnswer
@@ -961,8 +961,7 @@ final class CodexQuestionCard {
             sent = nil
             questionIndex = 0
             customChosen = []
-            input = ConversationRequestFormInput()
-            if answers == nil { input.preselect(questions.map(ConversationQuestionStep.init)) }
+            input = answers == nil ? questions.startingInput : ConversationRequestFormInput()
             untouched = input
         }
         self.answers = answers
@@ -980,6 +979,10 @@ final class CodexQuestionCard {
 
     var heldFocus: HeldFocus? { HeldFocus(fields) }
 
+    var isSent: Bool { sent != nil }
+
+    var holdsKeyboard: Bool { sent == nil && KeptKeyboard(in: view) != nil }
+
     var openAnswer: OpenAnswers.Draft? {
         guard answers == nil, sent == nil else { return nil }
         typing.take()
@@ -994,7 +997,7 @@ final class CodexQuestionCard {
         draw()
     }
 
-    private var steps: [ConversationQuestionStep] { questions.map(ConversationQuestionStep.init) }
+    private var steps: [ConversationQuestionStep] { questions.steps }
 
     private func draw() {
         content.children.clear()
@@ -1004,14 +1007,14 @@ final class CodexQuestionCard {
         fields = []
         keys.reset()
         let steps = self.steps
-        let isSkipped = answers == nil && CodexQuestionSkips.shared.unskipped(questions).isEmpty
+        let isSkipped = answers == nil && questions.areSkipped
         view.visibility = isSkipped ? .collapsed : .visible
         if isSkipped { return }
         if let answered = answers ?? sent.map({ $0.answers(for: steps) }) {
             content.spacing = 12
             RequestParts.dress(view, as: .answered)
             content.children.append(RequestParts.outcomeLine(ConversationStyle.Glyph.check,
-                                                             "\(L10n.string("Answered")) · \(L10n.string("Questions"))"))
+                                                             "\(L10n.string("Answered")) · \(questions.title)"))
             texts = RequestParts.texts()
             content.children.append(RequestParts.questionSummary(steps, answers: answered, texts: texts))
             return
@@ -1022,7 +1025,7 @@ final class CodexQuestionCard {
         content.spacing = 0
         RequestParts.dress(view, as: .waiting)
 
-        let band = RequestCard.questionBand(title: L10n.string("Questions"), steps: steps,
+        let band = RequestCard.questionBand(title: questions.title, steps: steps,
                                             index: questionIndex) { [weak self] next, isByKeys in
             self?.move(to: next)
             if isByKeys { self?.focusQuestion() }
@@ -1040,6 +1043,9 @@ final class CodexQuestionCard {
         body.children.append(form)
         if let text = step.text, !text.isEmpty {
             form.children.append(RequestCard.text(text, size: ConversationStyle.bodySize, semibold: true))
+        }
+        if let hint = step.hint, !hint.isEmpty {
+            form.children.append(ConversationStyle.prose(hint, size: ConversationStyle.captionSize, tone: .secondary))
         }
         if step.isFreeTextOnly {
             let field = answerField(step, placeholder: L10n.string("Answer"), steps: steps, isAnswerable: isAnswerable)
@@ -1065,7 +1071,8 @@ final class CodexQuestionCard {
 
     private func optionControl(_ step: ConversationQuestionStep, _ option: PermissionQuestionOption,
                                isAnswerable: Bool) -> UIElement {
-        let label = RequestParts.optionLabel(option)
+        let isRecommended = option.label == step.recommendedOption
+        let label = RequestParts.optionLabel(option, isRecommended: isRecommended)
         let isPicked = { [unowned self] in self.input.answer(for: step)?.options.contains(option.label) == true }
         let row = RequestCard.makeOptionRow(isAnswerable: isAnswerable, isPicked: isPicked, refreshers: &refreshers)
         refreshers.append { label.title.fontWeight = UWP.FontWeight(weight: isPicked() ? 500 : 400) }
@@ -1076,7 +1083,7 @@ final class CodexQuestionCard {
         radio.isEnabled = isAnswerable
         radio.minWidth = 0
         radio.horizontalAlignment = .stretch
-        try? AutomationProperties.setName(radio, option.label)
+        try? AutomationProperties.setName(radio, isRecommended ? option.label + ", " + L10n.string("Recommended") : option.label)
         try? AutomationProperties.setHelpText(radio, option.description ?? "")
         let pick: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
@@ -1221,13 +1228,9 @@ final class CodexQuestionCard {
 
     private func submit() {
         typing.take()
-        let steps = self.steps
         guard let onAnswer, steps.allSatisfy(input.isSettled) else { return }
-        let reply = CodexAsyncQuestionReply.message(questions.compactMap { question in
-            guard let value = input.answer(for: ConversationQuestionStep(question))?.values.first else { return nil }
-            return CodexAsyncQuestionReply.Answer(questionItemID: question.itemID, question: question.title, answer: value)
-        })
-        if reply == nil { CodexQuestionSkips.shared.skip(questions) } else { sent = input }
+        let reply = questions.reply(input)
+        if reply == nil { questions.skip() } else { sent = input }
         draw()
         if let reply { onAnswer(reply) }
     }

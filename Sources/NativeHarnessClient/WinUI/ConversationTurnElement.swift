@@ -17,6 +17,9 @@ struct ConversationTurnContext {
     var restoreFiles: (@MainActor () -> Void)? = nil
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
+    var answerWrittenQuestion: (@MainActor (String) -> Void)? = nil
+    var writtenCard: @MainActor (String, [CodexUserQuestion]) -> CodexQuestionCard = { CodexQuestionCard(questions: .written($1)) }
+    var latestEndedTurnID: String? = nil
     var implementPlan: (@MainActor (String, String) -> Void)? = nil
     var isStartingTurn = false
     var showHarnessSettings: (@MainActor () -> Void)? = nil
@@ -218,6 +221,12 @@ final class ConversationTurnElement {
 
     private var foldsWork: Bool { part.folded != nil || (part.kind == .whole && turn.foldsWork) }
 
+    var answersWrittenQuestions: Bool { isLatestEnded(in: context) }
+
+    func isLatestEnded(in context: ConversationTurnContext) -> Bool {
+        part.kind.drawsEnd && turnID == context.latestEndedTurnID
+    }
+
     private var wholeTurn: ConversationTurn { part.kind == .whole ? turn : context.wholeTurn(turn) }
 
     private var live: ConversationLiveWork? {
@@ -417,10 +426,23 @@ final class ConversationTurnElement {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
                                      harness: context.harness, links: context.links, answers: context.answers)
         message.details = item.copyDetails
+        let asking = answersWrittenQuestions && item.id == turn.answers.last?.id ? asking(in: item) : nil
+        if asking == nil, message.questions.holdsKeyboard { context.holdKeyboard() }
+        message.questions.asking = asking
         message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
         if let label = message.labelTexts { selectable.append { [label] } }
         register(message.texts, of: item)
         put(message.view)
+    }
+
+    private func asking(in item: ConversationItem) -> WrittenQuestions.Asking? {
+        guard let answer = context.answerWrittenQuestion else { return nil }
+        let place = turnID + "\n" + item.id
+        return .init(card: { [weak self, card = context.writtenCard] questions, path in
+            let card = card(place + "\n" + path.map(String.init).joined(separator: "."), questions)
+            if let held = card.heldFocus { self?.heldFocus.append(held) }
+            return card
+        }, answer: answer)
     }
 
     private func register(_ texts: FindableTexts, of item: ConversationItem) {
