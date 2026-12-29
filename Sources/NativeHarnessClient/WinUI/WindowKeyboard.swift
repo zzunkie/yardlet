@@ -5,6 +5,7 @@ import WinUI
 enum WindowKeyboard {
     private static let settling = Duration.seconds(1)
     private static var waiting: [UInt64: (@MainActor () -> Void)?] = [:]
+    private static var behind: Set<UInt64> = []
     private static var leftAlone: [UInt64: ContinuousClock.Instant] = [:]
     private static var presses = PersonPresses()
     private static var asks = KeyboardAsks()
@@ -85,8 +86,14 @@ enum WindowKeyboard {
         return false
     }
 
+    static func comesBehind(_ window: UInt64) {
+        if !QABackground.isOn { behind.insert(window) }
+    }
+
     static func comesTo(_ window: UInt64, by activation: WindowActivationState?) -> Bool {
-        guard let activation, activation != .deactivated, let later = waiting.removeValue(forKey: window),
+        guard let activation, activation != .deactivated else { return false }
+        behind.remove(window)
+        guard let later = waiting.removeValue(forKey: window),
               activation == .codeActivated else { return false }
         guard let later else { return true }
         Task { @MainActor in later() }
@@ -96,7 +103,7 @@ enum WindowKeyboard {
     static func isIn(_ window: UInt64) -> Bool { frontWindow == window }
 
     private static func isInAnotherWindow(than window: UInt64) -> Bool {
-        frontWindow.map { $0 != window } ?? false
+        behind.contains(window) || frontWindow.map { $0 != window } ?? false
     }
 
     private static var frontWindow: UInt64? {

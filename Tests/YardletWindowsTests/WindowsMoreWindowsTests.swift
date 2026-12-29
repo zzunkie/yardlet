@@ -328,4 +328,33 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(windows.shown(in: [first.id, second.id]).map(\.id), [first.id, second.id])
         XCTAssertEqual(windows.shown(in: [UUID()]).map(\.id), [second.id], "A window without tabs of its own shows the front one's")
     }
+
+    func testAtTheStartTheFirstWindowComesAloneAndTheOthersKeepTheirOrder() {
+        XCTAssertEqual(StartingWindows([1]).atOnce, [1])
+        XCTAssertTrue(StartingWindows([1]).later.isEmpty, "one window opens as ever")
+        for maximized in [[], [1], [2], [3], [2, 4]] as [Set<Int>] {
+            var starting = StartingWindows([1, 2, 3, 4], opensMaximized: maximized.contains)
+            XCTAssertEqual(starting.atOnce.last, 1, "the first window comes last of those at once and is in front")
+            XCTAssertEqual(Set(starting.atOnce), maximized.union([1]))
+            var open = starting.atOnce, stacked = Array(starting.atOnce.reversed())
+            while let next = starting.later.first {
+                XCTAssertTrue(starting.take(next))
+                let above = StartingWindows<Int>.above(next, among: open)
+                stacked.insert(next, at: (stacked.firstIndex { $0 == above } ?? -1) + 1)
+                open.insert(next, at: StartingWindows<Int>.place(of: next, among: open))
+            }
+            XCTAssertEqual(open, [4, 3, 2, 1])
+            XCTAssertEqual(stacked, [1, 2, 3, 4], "each window stands behind the one before it")
+        }
+    }
+
+    func testAWindowAskedForOpensOnceAndNoneAfterQuitting() {
+        var starting = StartingWindows([1, 2, 3])
+        XCTAssertFalse(starting.take(1))
+        XCTAssertTrue(starting.take(3), "a notification asks for a task of the third window")
+        XCTAssertFalse(starting.take(3))
+        XCTAssertEqual(starting.later, [2])
+        starting.stop()
+        XCTAssertFalse(starting.take(2))
+    }
 }

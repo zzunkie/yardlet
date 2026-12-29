@@ -91,6 +91,12 @@ final class WindowPlacement {
         try? presenter?.maximize()
     }
 
+    func show(behind above: UInt64) {
+        guard let handle else { return }
+        _ = SetWindowPos(handle, HWND(bitPattern: UInt(above)), 0, 0, 0, 0,
+                         UINT(SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW))
+    }
+
     private func minimumSize(in area: DesktopWindowPlacement.Frame) -> (width: Int, height: Int) {
         let scale = scale
         return (min(Int((Self.minimumWidth * scale).rounded()), area.width),

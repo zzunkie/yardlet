@@ -610,7 +610,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   windows show the same tabs, each has a `SplitStore` of its own, so two windows show different tasks. `SplitWindows` holds these stores and knows the front one,
   the window used last, which `AppModel.splits` and `SessionStore.selectedSessionID` stand for. The first window's tabs are
   kept in `splits.json`, the next ones' in `splits-2.json` and so on, each window's place beside them in the preferences,
-  and all windows open again at the next start. Closing one of several windows ends that window alone and forgets its
+  and all windows open again at the next start: the first window opens and is filled alone, then the others come behind it
+  one after another, without the keyboard, unless a notification asks for one of them sooner. A window saved maximized
+  opens before the first as Windows can't maximize one behind another, and is filled after it (`WinUI/StartingWindows.swift`).
+  Closing one of several windows ends that window alone and forgets its
   tabs; the last one hides to the notification area as before. A task open in two windows has one draft, one side panel
   and one conversation in both. A browser tab's page stands in one window at a time, the front one; the other shows
   Show Here in its place. A fork, an original or imported conversation and a subagent's task open in the window where they

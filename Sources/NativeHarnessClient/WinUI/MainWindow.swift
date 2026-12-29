@@ -114,7 +114,7 @@ final class MainWindow {
         agents = Self.makeAgents(windows.model, splits: splits)
     }
 
-    func open() {
+    func open(behind above: UInt64? = nil) {
         model.setShowsTasks(true, inWindow: windowID)
         placement.restore()
         window.closed.addHandler { [weak self] _, _ in self?.closed() }
@@ -359,7 +359,11 @@ final class MainWindow {
                 self.agents?.center.windowCameForward()
             }
         }
-        QABackground.open(window)
+        if above == nil || QABackground.isOn { QABackground.open(window) }
+        if let above {
+            WindowKeyboard.comesBehind(windowHandle)
+            placement.show(behind: above)
+        }
         placement.finishOpening()
     }
 

@@ -28,6 +28,8 @@ final class MainWindows {
     private var linkNotices: LinkRequestNotices?
     private let shownPullRequests: ShownPullRequests
     private var isFollowing = false
+    private var starting = StartingWindows<UUID>()
+    private static let betweenWindows: Duration = .milliseconds(8)
     private var hasSavedForQuit = false
     var askedArchive = AskedOnce(after: 0)
     var askedReview = AskedOnce<UUID>()
@@ -59,7 +61,10 @@ final class MainWindows {
 
     private static let questionPause: Duration = .milliseconds(600)
 
-    var front: MainWindow? { all.first { $0.splits === model.splits } ?? all.first }
+    var front: MainWindow? {
+        openLater(model.splits)
+        return all.first { $0.splits === model.splits } ?? all.first
+    }
 
     func start() {
 #if DEBUG
@@ -67,7 +72,9 @@ final class MainWindows {
 #endif
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
         model.splitWindows.isSeen = { [weak self] id in
-            self?.all.first { $0.splits.id == id }.map { WindowsSight.isSeen($0.windowHandle) } ?? true
+            guard let self else { return true }
+            return self.all.first { $0.splits.id == id }.map { WindowsSight.isSeen($0.windowHandle) }
+                ?? !self.starting.later.contains(id)
         }
         model.splitWindows.showsHome = { [weak self] id in
             self?.all.contains { $0.splits.id == id && $0.showsHomeWorkspace } ?? false
@@ -93,7 +100,7 @@ final class MainWindows {
             return model != nil
         }
         model.splitWindows.openSaved()
-        for splits in model.splitWindows.stores.reversed() { add(splits) }
+        openFirst()
         Task {
             let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
             await model.restoreIndex(waitsForTitles: false, showsTasksUnread: true) { followModel() }
@@ -110,7 +117,59 @@ final class MainWindows {
         isFollowing = true
         followPairedHosts()
         shownPullRequests.follow()
-        for window in all { window.follow() }
+        let first = front
+        first?.follow()
+        fillOthers(all.reversed().filter { $0 !== first })
+    }
+
+    private func openFirst() {
+        let stores = model.splitWindows.stores
+        starting = StartingWindows(stores.map(\.id)) { id in
+            stores.first { $0.id == id }.flatMap { DesktopWindowPlacement.saved(placementKey(of: $0)) }?.isMaximized == true
+        }
+        for id in starting.atOnce { stores.first { $0.id == id }.map { add($0) } }
+    }
+
+    private func fillOthers(_ open: [MainWindow]) {
+        guard !open.isEmpty || !starting.later.isEmpty else { return }
+        Task {
+            for window in open {
+                try? await Task.sleep(for: Self.betweenWindows)
+                if !hasSavedForQuit { fill(window) }
+            }
+            while !starting.later.isEmpty {
+                try? await Task.sleep(for: Self.betweenWindows)
+                openNext()
+            }
+            log.write("main windows: \(all.count) at the start")
+        }
+    }
+
+    private func openNext() {
+        guard let id = starting.later.first else { return }
+        if let splits = model.splitWindows.stores.first(where: { $0.id == id }) { openLater(splits) } else { _ = starting.take(id) }
+    }
+
+    private func openLater(_ splits: SplitStore) {
+        guard starting.take(splits.id) else { return }
+        let open = all.map(number), own = model.splitWindows.number(of: splits) ?? 1
+        let above = StartingWindows<UUID>.above(own, among: open).flatMap { number in all.first { self.number($0) == number } }
+        let window = MainWindow(splits, in: self)
+        all.insert(window, at: StartingWindows<UUID>.place(of: own, among: open))
+        window.open(behind: above?.windowHandle)
+        onOpen(window)
+        onChange()
+        guard isFollowing else { return }
+        followPairedHosts()
+        fill(window)
+    }
+
+    private func number(_ window: MainWindow) -> Int { model.splitWindows.number(of: window.splits) ?? 1 }
+
+    private func fill(_ window: MainWindow) {
+        guard !window.isEnded else { return }
+        if window !== front { WindowKeyboard.comesBehind(window.windowHandle) }
+        window.follow()
     }
 
     private func showRemoteSettings() {
@@ -210,7 +269,7 @@ final class MainWindows {
             quit.start()
             return .keep
         }
-        if all.count > 1 {
+        if all.count + starting.later.count > 1 {
             Task { await leave(window, quit: quit) }
             return .keep
         }
@@ -222,6 +281,7 @@ final class MainWindows {
         if let quit, quit.isAsking { return quit.start() }
         if externalAgentApprovals?.isShown(over: window.dialogOwner) != true, await !window.closeDialogs() { return }
         guard !window.isEnded, !hasSavedForQuit, quit?.isAsking != true else { return }
+        while !starting.later.isEmpty { openNext() }
         if all.count > 1 { end(window) } else { WindowsCloseToTray.askToClose(window.windowHandle) }
     }
 
@@ -292,6 +352,7 @@ final class MainWindows {
     func saveBeforeQuit() {
         guard !hasSavedForQuit else { return }
         hasSavedForQuit = true
+        starting.stop()
         DraftTyping.keepAll()
         model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
