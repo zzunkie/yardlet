@@ -183,6 +183,8 @@ struct RemoteHostView: View {
     @AppStorage(SidebarGrouping.defaultsKey, store: .yardlet) private var grouping = SidebarGrouping.project
     @State private var windowSize: CGSize = .zero
     @State private var sidebarOrderHold = SidebarOrderHold()
+    @Environment(\.yardletSendFeedback) private var sendFeedback
+    @Environment(\.yardletReportProblem) private var reportProblem
     @State private var isPointerOverSidebarList = false
     @State private var isPresentingCommandPalette = false
     @State private var sheetFocusBookmark: WindowFocusBookmark?
@@ -270,10 +272,13 @@ struct RemoteHostView: View {
         }
         .modifier(RemoteTaskActionAlerts(model: model))
         .modifier(RemoteScheduleSheets(model: model))
-        .onChange(of: model.showsSettings || isPresentingCommandPalette) { _, presented in
+        .onChange(of: showsSettingsSheet || isPresentingCommandPalette) { _, presented in
             if presented, sheetFocusBookmark == nil { sheetFocusBookmark = WindowFocusBookmark(window: NSApp.keyWindow) }
         }
-        .sheet(isPresented: Binding(get: { model.showsSettings }, set: { if !$0 { model.closeSettings() } }),
+        .modifier(RemoteSettingsWindowFollower(model: model, services: SettingsWindowServices(
+            sendFeedback: sendFeedback, reportProblem: reportProblem)))
+        .sheet(isPresented: Binding(get: { showsSettingsSheet },
+                                    set: { if !$0 { model.closeSettings() } }),
                onDismiss: { restoreSheetFocus() }) {
             SettingsCenterView(
                 size: SettingsCenterView.fittingSize(in: windowSize),
@@ -291,7 +296,7 @@ struct RemoteHostView: View {
         }
         .focusedSceneValue(\.yardletTaskCommands, taskCommands)
         .focusedSceneValue(\.yardletSplitCommands, splitCommands)
-        .focusedSceneValue(\.yardletPresentCommandPalette, model.showsSettings ? nil : WindowCommand(owner: commandOwner) {
+        .focusedSceneValue(\.yardletPresentCommandPalette, showsSettingsSheet ? nil : WindowCommand(owner: commandOwner) {
             isPresentingCommandPalette = true
         })
         .onChange(of: windowSelection) { old, new in
@@ -318,7 +323,7 @@ struct RemoteHostView: View {
     private func restoreSheetFocus(then: (() -> Void)? = nil) {
         let bookmark = sheetFocusBookmark
         DispatchQueue.main.async {
-            if !model.showsSettings, !isPresentingCommandPalette, sheetFocusBookmark === bookmark {
+            if !showsSettingsSheet, !isPresentingCommandPalette, sheetFocusBookmark === bookmark {
                 sheetFocusBookmark = nil
                 bookmark?.restore()
             }
@@ -581,7 +586,9 @@ struct RemoteHostView: View {
         }
     }
 
-    private var hasPresentedSheet: Bool { model.showsSettings || isPresentingCommandPalette }
+    private var showsSettingsSheet: Bool { !NewDesign.isOn && model.showsSettings }
+
+    private var hasPresentedSheet: Bool { showsSettingsSheet || isPresentingCommandPalette }
 
     private func performWindowDrop(_ subject: WindowDragSubject, on target: WindowDropTarget) {
         guard case let .windowTabs(index) = target else { return }
