@@ -115,17 +115,44 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     func loadArchivedSessions() async throws -> [ArchivedSessionRecord] {
+        let ids = try archivedIDs()
+        var archived: [ArchivedSessionRecord] = []
+        archived.reserveCapacity(ids.count)
+        for start in stride(from: 0, to: ids.count, by: Self.archiveSlice) {
+            if start > 0 { await Task.yield() }
+            try readArchived(ids[start..<min(start + Self.archiveSlice, ids.count)], into: &archived)
+        }
+        return archived
+    }
+
+    private static let archiveSlice = 100
+
+    private func archivedIDs() throws -> [String] {
         try ensureOpen()
         let statement = try prepare("""
-            SELECT \(Self.recordColumns), archived_at, provider_archived
-            FROM sessions
+            SELECT id FROM sessions
             WHERE archived = \(IndexState.archived.rawValue)
             ORDER BY COALESCE(archived_at, updated_at) DESC;
             """)
         defer { sqlite3_finalize(statement) }
+        var ids: [String] = []
+        while try hasRow(statement) { ids.append(text(statement, column: 0)) }
+        return ids
+    }
+
+    private func readArchived(_ ids: ArraySlice<String>, into archived: inout [ArchivedSessionRecord]) throws {
+        try ensureOpen()
+        let statement = try prepare("""
+            SELECT \(Self.recordColumns), archived_at, provider_archived
+            FROM sessions
+            WHERE id = ? AND archived = \(IndexState.archived.rawValue);
+            """)
+        defer { sqlite3_finalize(statement) }
         let archivedAt = Self.recordColumnCount
-        var archived: [ArchivedSessionRecord] = []
-        while try hasRow(statement) {
+        for id in ids {
+            sqlite3_reset(statement)
+            bind(id, to: 1, in: statement)
+            guard try hasRow(statement) else { continue }
             archived.append(ArchivedSessionRecord(
                 session: try record(from: statement),
                 archivedAt: sqlite3_column_type(statement, archivedAt) == SQLITE_NULL
@@ -134,7 +161,6 @@ actor SQLiteSessionRepository: SessionRepository {
                 isProviderArchived: sqlite3_column_int(statement, archivedAt + 1) != 0
             ))
         }
-        return archived
     }
 
     func loadArchivedOutline() async throws -> [ArchivedSessionOutline] {

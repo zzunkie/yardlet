@@ -38,6 +38,39 @@ final class WindowsLateArchiveTests: XCTestCase {
         XCTAssertEqual(store.archivedParentIDs, [step.id: top.id])
     }
 
+    func testAWriteComesBetweenTheSlicesOfALongRead() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "archive-slices-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let repository = try SQLiteSessionRepository(databaseURL: folder.appending(path: "sessions.sqlite3"))
+        let tasks = (0..<600).map { task("\($0)") }
+        for task in tasks {
+            try await repository.upsert(task)
+            try await repository.archive(id: task.id)
+        }
+        let whole = try await repository.loadArchivedSessions()
+        XCTAssertEqual(Set(whole.map(\.id)), Set(tasks.map(\.id)))
+        let first = try XCTUnwrap(whole.first?.session), last = try XCTUnwrap(whole.last?.session)
+        let writer = Task.detached(priority: .high) {
+            var round = 0
+            while !Task.isCancelled {
+                round += 1
+                for var task in [first, last] {
+                    task.title = "round \(round)"
+                    task.titleOrigin = .manual
+                    try await repository.upsert(task)
+                }
+            }
+        }
+        defer { writer.cancel() }
+        func round(_ record: ArchivedSessionRecord?) -> Int { record.flatMap { Int($0.session.title.dropFirst(6)) } ?? 0 }
+        var read = try await repository.loadArchivedSessions()
+        for _ in 0..<200 where round(read.last) <= round(read.first) { read = try await repository.loadArchivedSessions() }
+        XCTAssertGreaterThan(round(read.last), round(read.first), "a write waits for one slice, not for the whole archive")
+        XCTAssertEqual(read.map(\.id), whole.map(\.id))
+        writer.cancel()
+        _ = await writer.result
+    }
+
     func testALateReadUndoesNothing() async throws {
         let first = task("first"), second = task("second"), old = task("old"), older = task("older")
         let repository = SlowArchiveRepository(sessions: [first, second, old, older], archived: [old.id, older.id])
