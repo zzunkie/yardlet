@@ -61,7 +61,7 @@ struct RailCards {
         case .context:
             left.context == right.context && left.contextUsage == right.contextUsage
                 && left.usageBreakdowns == right.usageBreakdowns && left.contextLimit == right.contextLimit
-                && a.isAttached == b.isAttached && a.session.status == b.session.status
+                && a.isAttached == b.isAttached && a.session.status == b.session.status && a.isEditing == b.isEditing
         case .usage: left.usage == right.usage
         case .connectors: left.connectors == right.connectors
         case .progress: left.progress == right.progress
@@ -70,7 +70,7 @@ struct RailCards {
         case .suggestions: left.suggestions == right.suggestions && a.suggestionProgress == b.suggestionProgress
         case .agents:
             left.agents == right.agents && a.isAttached == b.isAttached && a.stopping == b.stopping
-                && a.modelNames == b.modelNames
+                && a.modelNames == b.modelNames && a.editing == b.editing
         case .backgroundTasks:
             left.backgroundTasks == right.backgroundTasks && left.backgroundTerminals == right.backgroundTerminals
                 && left.sessionJobs == right.sessionJobs && left.schedules == right.schedules

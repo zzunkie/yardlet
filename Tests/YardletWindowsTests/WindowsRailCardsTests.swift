@@ -25,7 +25,8 @@ final class WindowsRailCardsTests: XCTestCase {
     }
 
     private func reading(attached: Bool = true, status: SessionStatus = .running, stopping: Set<String> = [],
-                         model: String? = nil, _ change: (inout SessionRailContent) -> Void = { _ in }) -> RailFeed.Reading {
+                         model: String? = nil, editing: Set<UUID> = [],
+                         _ change: (inout SessionRailContent) -> Void = { _ in }) -> RailFeed.Reading {
         let folder = URL(filePath: "C:/work/shop", directoryHint: .isDirectory)
         var content = SessionRailContent(environment: .init(
             folderName: "shop", folderURL: folder, additionalRoots: [],
@@ -37,7 +38,7 @@ final class WindowsRailCardsTests: XCTestCase {
             options: ComposerSessionOptions(harnessName: "Claude Code", input: HarnessComposerInputPolicy(harness: .claudeCode),
                                             submission: .providerInput),
             content: content, preferences: SessionRailPreferences(), isAttached: attached, suggestionProgress: [:],
-            stopping: stopping, modelNames: HarnessModelNames(harness: .claudeCode, threadModel: model))
+            stopping: stopping, modelNames: HarnessModelNames(harness: .claudeCode, threadModel: model), editing: editing)
     }
 
     @MainActor
@@ -101,6 +102,8 @@ final class WindowsRailCardsTests: XCTestCase {
         XCTAssertEqual(redrawn(reading(stopping: ["agent"])), [.agents, .backgroundTasks])
         XCTAssertEqual(redrawn(reading(model: "large")), [.agents, .backgroundTasks])
         XCTAssertEqual(redrawn(reading(status: .completed)), [.context])
+        XCTAssertEqual(redrawn(reading(editing: [task])), [.context, .agents])
+        XCTAssertEqual(redrawn(reading(editing: [UUID()])), [.agents])
     }
 
     func testConnectorsToReconnectStandBehindTheOthers() {

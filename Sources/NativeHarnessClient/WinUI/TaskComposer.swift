@@ -74,6 +74,7 @@ final class TaskComposer {
         var isShellRunning: Bool
         var canSteer: Bool
         var isAttached: Bool
+        var isEditing: Bool
         var isHeld: Bool
         var queue: [QueuedFollowUp]
         var isQueuePaused: Bool
@@ -340,6 +341,7 @@ final class TaskComposer {
         if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning
             || previous?.isShellMode != state.isShellMode || previous?.isShellRunning != state.isShellRunning
             || previous?.canSteer != state.canSteer || previous?.isAttached != state.isAttached
+            || previous?.isEditing != state.isEditing
             || previous?.queue.isEmpty != state.queue.isEmpty
             || (previous?.accountMove == nil) != (state.accountMove == nil) {
             redrawControls()
@@ -382,7 +384,7 @@ final class TaskComposer {
                      suggestion: draft.shownNextMessageSuggestion(isEnabled: send.suggests, isRunning: isRunning),
                      isRunning: isRunning, isShellMode: isShellMode,
                      isShellRunning: options.bashMode && model.isShellCommandRunning(in: session),
-                     canSteer: canSteer, isAttached: isAttached,
+                     canSteer: canSteer, isAttached: isAttached, isEditing: draft.editState != nil,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
                      missingFolder: model.missingTaskFolders[id].map {
@@ -485,7 +487,8 @@ final class TaskComposer {
         if let summary = ComposerContextSummary.make(usage: options.contextUsage,
                                                      reportsContextWindow: options.reportsContextWindow) {
             let ring = ComposerParts.contextRing(ContextUsageDetails(
-                summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns, compact: compact(options),
+                summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
+                compact: compact(options, isRunning: shown.isRunning, isAttached: shown.isAttached, isEditing: shown.isEditing),
                 limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) }))
             chips.hold(for: ring.flyout)
             card.trailing.children.append(ring)
@@ -531,14 +534,15 @@ final class TaskComposer {
         choose(id, value, .providerOption)
     }
 
-    func compact(_ options: ComposerSessionOptions) -> ContextUsageDetails.Compact? {
-        guard let path = options.compact, let shown else { return nil }
-        let isEditing = sessionID.map { model.composerDrafts.tasks.draft(for: $0).editState != nil } == true
-        let reason = shown.isRunning ? L10n.format("Available when %@ finishes this turn", options.harnessName)
+    func compact(_ options: ComposerSessionOptions, isRunning: Bool, isAttached: Bool,
+                 isEditing: Bool) -> ContextUsageDetails.Compact? {
+        guard let path = options.compact else { return nil }
+        let reason = isRunning ? L10n.format("Available when %@ finishes this turn", options.harnessName)
             : L10n.string(isEditing ? "A message is being edited in this task." : "Available when reconnected")
-        return .init(title: L10n.string("Compact session"), isAvailable: !shown.isRunning && !isEditing && shown.isAttached,
+        return .init(title: L10n.string("Compact session"), isAvailable: !isRunning && !isEditing && isAttached,
                      reason: reason) { [weak self] in
-            guard let self, let session = self.session else { return }
+            guard let self, let session = self.session, let now = self.read(session.id),
+                  !now.isRunning, !now.isEditing, now.isAttached else { return }
             switch path {
             case let .providerCommand(command):
                 Task { await self.model.sendPersonsMessage(HarnessUserInput(text: command), to: session) }

@@ -12,6 +12,9 @@ final class RailFeed: RailSource {
         let suggestionProgress: [String: TaskSuggestionStore.Progress]
         let stopping: Set<String>
         let modelNames: HarnessModelNames
+        var editing: Set<SessionRecord.ID> = []
+
+        var isEditing: Bool { editing.contains(session.id) }
     }
 
     var onRead: (Reading) -> Void = { _ in }
@@ -135,6 +138,7 @@ final class RailFeed: RailSource {
         let isRunning = session.status == .running || session.status == .waitingForApproval
         let frame = isRunning ? SessionRailComputerFrame.latest(in: codex) : nil
         let resolution = suggestions?.resolution
+        let childTasks = model.railChildTasks(of: id)
         let content = SessionRailContent.make(
             session: session, projectName: model.projects.displayName(for: session), instructionSources: sources,
             git: git, options: options,
@@ -148,7 +152,7 @@ final class RailFeed: RailSource {
             codexState: codex, antigravitySubagents: subagents,
             generatedFiles: model.generatedFilesBySessionID[id] ?? [],
             agentRuns: model.railAgentRuns(hostedBy: id), agentCalls: agentCalls,
-            childTasks: model.railChildTasks(of: id), backgroundTerminals: terminals,
+            childTasks: childTasks, backgroundTerminals: terminals,
             sessionJobs: model.sessionJobs(of: id),
             schedules: model.scheduledTasks.schedules(continuing: id),
             preview: browserPreview(of: id, isRunning: isRunning)
@@ -160,10 +164,11 @@ final class RailFeed: RailSource {
             threadModel: model.modelCatalogs.codexThreads[session.id]?.model)
         var progress: [String: TaskSuggestionStore.Progress] = [:]
         for suggestion in content.suggestions { progress[suggestion.id] = suggestions?.progress(suggestion.id) }
+        let editing = ([id] + childTasks.map(\.id)).filter { model.composerDrafts.tasks.draft(for: $0).editState != nil }
         return Reading(session: session, options: options, content: content,
                        preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
                        suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping,
-                       modelNames: names)
+                       modelNames: names, editing: Set(editing))
     }
 
     private func browserPreview(of id: SessionRecord.ID, isRunning: Bool) -> SessionRailPreview? {
@@ -207,7 +212,8 @@ final class RailFeed: RailSource {
     }
 
     private func followFolder(of session: SessionRecord) {
-        let key = "\(session.workspaceURL.path(percentEncoded: false))|\(session.status)|\(session.completionState)"
+        let folders = ([session.workspaceURL] + session.additionalRootURLs).map { $0.path(percentEncoded: false) }
+        let key = "\(folders.joined(separator: "|"))|\(session.status)|\(session.completionState)"
         guard key != gitKey else { return }
         gitKey = key
         gitRead?.cancel()

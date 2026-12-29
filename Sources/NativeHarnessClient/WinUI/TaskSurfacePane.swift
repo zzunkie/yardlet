@@ -360,7 +360,8 @@ final class TaskSurfacePane {
             actions.chooseAccount = { [weak self] in self?.window.actions()?.chooseAccount(session.id) }
         }
         actions.chooseOption = { [weak self] id, value, apply in self?.composer.choose(id, value, apply) }
-        actions.compact = composer.compact(reading.options)
+        actions.compact = composer.compact(reading.options, isRunning: AppModel.isWorking(session),
+                                           isAttached: reading.isAttached, isEditing: reading.isEditing)
         actions.setConnector = { [weak self] id, on in self?.model.connectorCenter?.setConnector(id, on: on, inTask: session.id) }
         actions.signInConnector = { [weak self] in self?.composer.signInConnector($0) }
         actions.refreshConnectors = { [weak self] in await self?.model.refreshMCPServers(for: session) }
@@ -396,20 +397,24 @@ final class TaskSurfacePane {
     private func railAnswers(_ session: SessionRecord) -> RailAnswers {
         let model = model, conversations = conversations
         let answering: @MainActor (SessionRailAgents.Agent) -> SessionRecord? = { agent in
-            guard case let .childTask(id) = agent.kind else { return session }
+            let id = if case let .childTask(child) = agent.kind { child } else { session.id }
             return model.store.sessions.first { $0.id == id }
+        }
+        let isWorking: @MainActor (SessionRecord) -> Bool? = { task in
+            if AppModel.isWorking(task) || model.codexPresentationBySessionID[task.id]?.activeTurnID != nil { return true }
+            let isHeld = model.composerDrafts.tasks.draft(for: task.id).editState != nil || !model.followUps.queue(for: task.id).isEmpty
+            return isHeld ? nil : false
         }
         return RailAnswers(
             respond: { agent, request, response in
                 if let task = answering(agent) { conversations.answer(request, response, in: task) }
             },
             question: { agent in
-                guard let task = answering(agent) else { return nil }
-                let isWorking = task.status == .running || task.status == .waitingForApproval
-                    || model.codexPresentationBySessionID[task.id]?.activeTurnID != nil
-                guard isWorking || (model.composerDrafts.tasks.draft(for: task.id).editState == nil
-                    && model.followUps.queue(for: task.id).isEmpty) else { return nil }
-                return { conversations.answerQuestion($0, whileWorking: isWorking, in: task) }
+                guard let task = answering(agent), isWorking(task) != nil else { return nil }
+                return { answer in
+                    guard let task = answering(agent) else { return }
+                    conversations.answerQuestion(answer, whileWorking: isWorking(task) ?? false, in: task)
+                }
             })
     }
 
