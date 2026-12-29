@@ -363,21 +363,28 @@ extension RemoteConnectorDialog {
     }
 
     private func ask(_ confirmation: ConnectorSignInConfirmation) {
+        let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.reply(false) }
         question.children.append(ConnectorSetupParts.card([
             SettingsGroup.text(confirmation.title, isTitle: true),
             SettingsGroup.text(confirmation.message),
             ConnectorSetupParts.ending(StackPanel(), [
-                SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.reply(false) },
-                SettingsGroup.button(L10n.string("Continue")) { [weak self] in self?.reply(true) }
+                cancel, SettingsGroup.button(L10n.string("Continue")) { [weak self] in self?.reply(true) }
             ])
         ]))
+        ScreenReader.say("\(confirmation.title)\n\(confirmation.message)", from: question)
+        if stage.focusState != .unfocused {
+            try? question.updateLayout()
+            _ = try? cancel.focus(.programmatic)
+        }
         log.write("host connector setup: asks about \(QAEventLog.masked(confirmation.signInHost))")
     }
 
     private func reply(_ isAllowed: Bool, to id: UUID? = nil) {
         guard let answer, id == nil || id == answer.id else { return }
         self.answer = nil
+        let hasKeyboard = KeptKeyboard(in: question) != nil
         question.children.clear()
+        if hasKeyboard { _ = try? stage.focus(.programmatic) }
         answer.reply.resume(returning: isAllowed)
     }
 }
