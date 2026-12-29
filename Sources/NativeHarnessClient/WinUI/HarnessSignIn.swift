@@ -29,6 +29,10 @@ final class HarnessSignIn {
             }
         }
 
+        var takesKeys: Bool {
+            if case let .inside(progress) = self { progress.phase != .cancelled } else { false }
+        }
+
         func note(for harness: HarnessKind) -> String? {
             let name = harness.displayName
             return switch self {

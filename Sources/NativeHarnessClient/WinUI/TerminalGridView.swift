@@ -381,6 +381,13 @@ final class TerminalGridView {
         setNeedsDraw()
     }
 
+    func tap(_ key: Int32) {
+        guard case let .send(bytes)? = TerminalKeys.action(for: TerminalKeys.Press(key: key), hasSelection: false,
+                                                           applicationCursor: terminal.applicationCursor) else { return }
+        finishTyping()
+        send(bytes)
+    }
+
     private func press(_ key: Int32, isHeld: Bool) -> Bool {
         let requests = TerminalKeys.Requests(
             keyReports: !terminal.keyboardEnhancementFlags.isDisjoint(with: [.disambiguate, .reportAllKeys]),

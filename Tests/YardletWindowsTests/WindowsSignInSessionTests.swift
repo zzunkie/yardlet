@@ -89,6 +89,22 @@ final class WindowsSignInSessionTests: XCTestCase {
         XCTAssertEqual(Phase.inside(SignInProgress(phase: .inputRequired)).offers?.details, L10n.string("Continue setup"))
     }
 
+    func testKeysAreOfferedOnlyWhileASignInRuns() {
+        typealias Phase = HarnessSignIn.Phase
+        for phase in [AccountConnectionPhase.preparing, .browserHandoff, .inputRequired] {
+            XCTAssertTrue(Phase.inside(SignInProgress(phase: phase)).takesKeys)
+        }
+        for phase in [Phase.browser, .console, .signedIn, .notSignedIn(nil, hasDetails: true), .notSignedOut(hasDetails: true),
+                      .inside(SignInProgress(phase: .cancelled))] {
+            XCTAssertFalse(phase.takesKeys)
+        }
+        func sent(_ key: SignInKey, applicationCursor: Bool = false) -> TerminalKeys.Action? {
+            TerminalKeys.action(for: TerminalKeys.Press(key: key.code), hasSelection: false, applicationCursor: applicationCursor)
+        }
+        XCTAssertEqual(SignInKey.allCases.map { sent($0) }, ["\u{1B}[A", "\u{1B}[B", "\r"].map { .send(Array($0.utf8)) })
+        XCTAssertEqual(sent(.up, applicationCursor: true), .send(Array("\u{1B}OA".utf8)))
+    }
+
     func testOnlyTheProgramsOwnProcessesAreEnded() {
         typealias Member = WindowsConsoleTree.Member
         let members: [Int32: Member] = [

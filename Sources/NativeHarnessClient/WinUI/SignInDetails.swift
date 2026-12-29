@@ -88,6 +88,34 @@ struct SignInOffersView {
     }
 }
 
+enum SignInKey: CaseIterable {
+    case up, down, enter
+
+    var code: Int32 {
+        switch self {
+        case .up: 0x26
+        case .down: 0x28
+        case .enter: WindowsKeyChord.enter
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .up: L10n.string("Move up")
+        case .down: L10n.string("Move down")
+        case .enter: WindowsKeyChord(code).displayText
+        }
+    }
+
+    var glyph: String? {
+        switch self {
+        case .up: ComposerParts.Glyph.arrowUp
+        case .down: ComposerParts.Glyph.arrowDown
+        case .enter: nil
+        }
+    }
+}
+
 @MainActor
 final class SignInDetailsDialog {
     private static let width: Double = 720
@@ -101,6 +129,7 @@ final class SignInDetailsDialog {
     private let state = Border()
     private let title = SettingsGroup.text("", isTitle: true)
     private let grid: TerminalGridView
+    private let keys = StackPanel()
     private var drawn: HarnessSignIn.Phase?
     private var isOpen = true
 
@@ -133,12 +162,43 @@ final class SignInDetailsDialog {
         frame.child = grid.view
         try? AutomationProperties.setName(frame, L10n.string("Interactive CLI terminal"))
         content.children.append(frame)
-        content.children.append(SettingsGroup.text(L10n.string("Type directly in the terminal. Paste with Ctrl+V.")))
+        content.children.append(foot())
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
         dialog.title = heading
         dialog.content = content
         dialog.begins { [weak self] in self?.grid.focus() }
         dialog.place(over: root)
+    }
+
+    private func foot() -> Grid {
+        let row = Grid()
+        row.columnSpacing = 12
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        let words = SettingsGroup.text(L10n.string("Type directly in the terminal. Paste with Ctrl+V."))
+        words.verticalAlignment = .center
+        row.children.append(words)
+        keys.orientation = .horizontal
+        keys.spacing = 8
+        keys.verticalAlignment = .center
+        for key in SignInKey.allCases {
+            let button = ConversationStyle.grayButton(key.title) { [weak self] in self?.grid.tap(key.code) }
+            if let glyph = key.glyph { button.content = ComposerParts.glyph(glyph, size: 12) }
+            try? ToolTipService.setToolTip(button, key.title)
+            button.allowFocusOnInteraction = false
+            keys.children.append(button)
+        }
+        try? Grid.setColumn(keys, 1)
+        row.children.append(keys)
+        return row
+    }
+
+    private func showKeys(_ isShown: Bool) {
+        guard isShown != (keys.visibility == .visible) else { return }
+        let heldKeyboard = (0..<keys.children.size).contains { index in
+            (keys.children.getAt(index) as? Button).map { $0.focusState != .unfocused } == true
+        }
+        keys.visibility = isShown ? .visible : .collapsed
+        if heldKeyboard { grid.focus() }
     }
 
     var isInWindow: Bool { dialog.xamlRoot?.content != nil }
@@ -175,6 +235,7 @@ final class SignInDetailsDialog {
         drawn = phase
         guard let phase, phase != .signedIn, signIn.holds(session, for: choice) else { return close() }
         title.text = phase.note(for: choice.harness) ?? ""
+        showKeys(phase.takesKeys)
         let offers = phase.offers.map { offers in
             SignInOffersView(offers, showsDetails: false) { [weak self] in
                 if let self { self.signIn.perform($0, for: self.choice, in: nil) }
