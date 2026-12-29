@@ -23,6 +23,7 @@ final class CalendarEventPane {
     private let doors: Doors
     private let stripe = Border()
     private let content = ConnectorSetupParts.column(spacing: 14)
+    private let scroller = ScrollViewer()
     private let service = Border()
     private let answers = StackPanel()
     private let busy = Border()
@@ -39,7 +40,6 @@ final class CalendarEventPane {
         view.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
         stripe.height = 3
         content.margin = Thickness(left: 20, top: 17, right: 20, bottom: 12)
-        let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = content
@@ -55,7 +55,10 @@ final class CalendarEventPane {
 
     func show(_ state: State) {
         guard state != self.state else { return }
-        if state.event.id != self.state?.event.id { ConnectorSetupParts.show(failures[state.event.id], in: problem) }
+        if state.event.id != self.state?.event.id {
+            ConnectorSetupParts.show(failures[state.event.id], in: problem)
+            _ = try? scroller.changeView(nil, 0, nil, true)
+        }
         self.state = state
         stripe.background = CalendarParts.brush(state.color, 0.9)
         content.children.clear()

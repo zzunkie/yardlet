@@ -157,8 +157,11 @@ final class CalendarPane {
             Task { @MainActor in self?.follow() }
         }
         TextScale.shared.follow(self) { [weak self] in
-            self?.drawn = nil
-            self?.follow()
+            guard let self else { return }
+            for pane in [self.event.view, self.runs.view] { pane.width = CalendarParts.sideWidth }
+            self.fitRail()
+            self.drawn = nil
+            self.follow()
         }
     }
 

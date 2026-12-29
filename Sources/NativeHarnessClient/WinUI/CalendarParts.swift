@@ -22,7 +22,7 @@ enum CalendarParts {
         static let outside = "\u{E8A7}"
     }
 
-    static let sideWidth: Double = 280
+    static var sideWidth: Double { min(280 * TextScale.shared.value.ratio(13), 420).rounded() }
     static let quietCheck = ThemeColor(light: .gray(1), dark: .gray(1))
     static let nowLine = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
 
