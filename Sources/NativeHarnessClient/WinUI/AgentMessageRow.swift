@@ -254,25 +254,23 @@ struct AgentMessageRow {
 
 @MainActor
 enum AgentPictureTiles {
-    private static let side: Double = 80
-
     private final class State {
         var isShown = false
         var hasFailed = false
     }
 
     static func view(_ pictures: [PersonalAgentAttachment], isPerson: Bool, doors: AgentMessageRow.Doors) -> StackPanel {
-        let several = pictures.count > 1
+        let several = pictures.count > 1, scale = TextScale.shared.value.ratio(11)
         let tiles = pictures.map { picture in
             let pixels = isPerson ? nil : picture.pixelSize
-            let whole: (width: Double, height: Double) = pixels.map { shown($0, several: several) } ?? (side, side)
+            let whole = pixels.map { shown($0, several: several, scale: scale) } ?? (width: 80 * scale, height: 80 * scale)
             let tile = tile(picture, width: whole.width, height: whole.height, doors: doors)
             tile.verticalAlignment = .top
             guard let pixels else { return tile }
             tile.sizeChanged.addHandler { sender, _ in
                 guard let tile = sender as? Button, tile.actualWidth > 0 else { return }
                 let room = tile.actualWidth < whole.width - 1 ? tile.actualWidth : .infinity
-                tile.height = shown(pixels, several: several, in: room).height
+                tile.height = shown(pixels, several: several, scale: scale, in: room).height
                 if let frame = tile.content as? Border { fit(frame, in: tile) }
             }
             return tile
@@ -280,11 +278,11 @@ enum AgentPictureTiles {
         return WrappingRow(spacing: isPerson ? 6 : 8, alignment: isPerson ? .right : .left, tiles).view
     }
 
-    static func shown(_ pixels: PersonalAgentPixelSize, several: Bool,
+    static func shown(_ pixels: PersonalAgentPixelSize, several: Bool, scale: Double,
                       in room: Double = .infinity) -> (width: Double, height: Double) {
         let width = Double(max(1, pixels.width)), height = Double(max(1, pixels.height))
-        let scale = min(1, min(400, room) / width, (several ? 240 : 320) / height)
-        return (max(3, (width * scale).rounded()), max(3, (height * scale).rounded()))
+        let fit = min(1, min(400 * scale, room) / width, (several ? 240 : 320) * scale / height)
+        return (max(3, (width * fit).rounded()), max(3, (height * fit).rounded()))
     }
 
     private static func fit(_ frame: Border, in tile: Button) {

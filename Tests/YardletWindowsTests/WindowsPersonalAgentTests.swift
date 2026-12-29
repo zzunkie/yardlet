@@ -234,9 +234,9 @@ final class WindowsPersonalAgentTests: XCTestCase {
 
     @MainActor
     func testPicturesKeepTheirShapeInTheConversation() throws {
-        func shown(_ width: Int, _ height: Int, several: Bool, in room: Double = .infinity) throws -> [Double] {
+        func shown(_ width: Int, _ height: Int, several: Bool, scale: Double = 1, in room: Double = .infinity) throws -> [Double] {
             let size = AgentPictureTiles.shown(try XCTUnwrap(PersonalAgentPixelSize(width: width, height: height)),
-                                               several: several, in: room)
+                                               several: several, scale: scale, in: room)
             return [size.width, size.height]
         }
         XCTAssertEqual(try shown(1600, 800, several: false), [400, 200])
@@ -246,6 +246,9 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(try shown(1000, 1, several: true), [400, 3])
         XCTAssertEqual(try shown(1600, 800, several: false, in: 200), [200, 100])
         XCTAssertEqual(try shown(300, 960, several: true, in: 200), [75, 240])
+        XCTAssertEqual(try shown(1600, 800, several: false, scale: 1.5), [600, 300])
+        XCTAssertEqual(try shown(64, 48, several: false, scale: 1.5), [64, 48])
+        XCTAssertEqual(try shown(1600, 800, several: false, scale: 1.5, in: 200), [200, 100])
     }
 
     func testAnAgentsFileGetsANameWindowsAllows() throws {
