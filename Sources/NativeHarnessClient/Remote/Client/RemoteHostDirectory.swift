@@ -69,6 +69,7 @@ final class RemoteHostDirectory {
     @ObservationIgnored private var stopWatchingNetwork: (() -> Void)?
     @ObservationIgnored private var networkCheck: Task<Void, Never>?
     @ObservationIgnored private let store: RemoteHostStore
+    var isListUnreadable: Bool { store.isUnreadable }
     @ObservationIgnored private let keys: any RemoteClientKeyStoring
     @ObservationIgnored private let hello: RemoteHandshakeHello
     @ObservationIgnored private let timing: RemoteHostConnection.Timing

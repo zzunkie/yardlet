@@ -1025,8 +1025,9 @@ final class TaskSidebar {
             hostsPanel.keepChildren(ordered.map(\.view), shown: shownHosts.map(\.view))
             shownHosts = ordered
         }
-        guard let paired = hosts?.directory.hosts.map(\.id) else { return }
-        folds.keepHosts(Set([DesktopHostID.local.disclosureKey] + paired.map { DesktopHostID.remote($0).disclosureKey }))
+        guard let directory = hosts?.directory, !directory.isListUnreadable else { return }
+        folds.keepHosts(Set([DesktopHostID.local.disclosureKey]
+                + directory.hosts.map { DesktopHostID.remote($0.id).disclosureKey }))
     }
 
     private func makeHostSection(_ hostID: String, actions: TaskActions?) -> SidebarHostSection {

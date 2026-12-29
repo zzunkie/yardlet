@@ -450,6 +450,7 @@ extension MainWindows {
                 self.followPairedHosts()
             }
         }
+        guard !directory.isListUnreadable else { return }
         let known = all.reduce(into: Set(hostDrafts.keys).union(hostWindows.keys)) { $0.formUnion($1.knownHosts) }
         for hostID in known.subtracting(paired) { forgetHost(hostID) }
     }
