@@ -129,6 +129,7 @@ struct MainWindow: View {
     @Environment(\.yardletInstallUpdate) private var installUpdate
     @Environment(\.yardletUpdateWait) private var updateWait
     @Environment(\.yardletSparkle) private var sparkle
+    @Environment(\.yardletRelaunch) private var relaunch
     @Environment(\.yardletStagedUpdate) private var stagedUpdate
     @State private var accountIdentity = SidebarAccountIdentity.current()
 
@@ -307,9 +308,56 @@ struct MainWindow: View {
     }
 
     private func presentSettings(_ destination: SettingsDestination, harness: HarnessKind? = nil, startsAddingAccount: Bool = false) {
+        if NewDesign.isOn {
+            openSettingsWindow(SettingsWindowRequest(destination, harness: harness, startsAddingAccount: startsAddingAccount))
+            return
+        }
         rememberShellFocus()
         settingsRoute = (destination, harness, startsAddingAccount)
         isPresentingSettings = true
+    }
+
+    private func localSettings(size: CGSize = SettingsCenterView.preferredSize, initialSection: String?,
+                               destination: SettingsDestination?, harness: HarnessKind?, startsAddingAccount: Bool,
+                               windowRoute: SettingsWindowRoute? = nil) -> SettingsCenterView {
+        SettingsCenterView(
+            size: size,
+            initialSection: initialSection,
+            destination: destination,
+            notificationCenter: model.systemNotificationCenter,
+            connectors: model.connectorCenter ?? MacAgentToolService.shared.connectors,
+            vault: MacAgentToolService.shared.vault,
+            accounts: SettingsAccountsContext(
+                runtimeSelections: model.runtimeSelections, connections: model.connections,
+                initialHarness: harness,
+                startsAddingAccount: startsAddingAccount,
+                harnessUsage: harnessUsage,
+                codexEnvironmentManager: model.codexEnvironmentManager,
+                localSessionUsage: selectedLocalSessionUsage,
+                tasksUsingAccount: { model.accountTasks(on: $0) },
+                moveTasks: { source, target in Task { await model.moveTasks(from: source, to: target) } },
+                fixtureSnapshots: accountFixtureSnapshots, fixtureLogin: accountFixtureLogin),
+            remote: model.remoteControl,
+            cliUpdates: model.cliUpdates,
+            instructions: model.yardletInstructions,
+            evaluation: model.routingEvaluation,
+            usage: settingsUsage,
+            lidHelper: model.lidSleepHelper,
+            launchAtLogin: model.launchAtLogin,
+            externalAgents: model.usesVisualFixture ? nil : MacAgentToolService.shared.externalAgents,
+            windowRoute: windowRoute
+        )
+    }
+
+    private func openSettingsWindow(_ request: SettingsWindowRequest?) {
+        MacShortcutPreferences.shared.readSystemAssignments(pinned: pinnedRows(sidebarLists).map(\.title), menu: NSApp.mainMenu)
+        SettingsWindowPresenter.show(.local, request: request, usesVisualFixture: model.usesVisualFixture) { route in
+            localSettings(initialSection: request?.destination.section.rawValue ?? model.initialSettingsSection,
+                          destination: request?.destination, harness: request?.harness,
+                          startsAddingAccount: request?.startsAddingAccount ?? false, windowRoute: route)
+                .environment(\.yardletRelaunch, relaunch)
+                .environment(\.yardletSparkle, sparkle)
+        }
     }
 
     private func presentGoogleConnector() {
@@ -359,6 +407,11 @@ struct MainWindow: View {
             rememberShellFocus()
             presented.wrappedValue = true
         }
+    }
+
+    private var settingsCommand: WindowCommand {
+        guard NewDesign.isOn else { return modalCommand($isPresentingSettings) }
+        return WindowCommand(owner: windowID) { openSettingsWindow(nil) }
     }
 
     private var hasPresentedModal: Bool {
@@ -1228,6 +1281,10 @@ struct MainWindow: View {
     }
 
     private func presentRemoteSettings(_ hostID: String) {
+        if NewDesign.isOn {
+            if let host = model.remoteHosts?.liveModel(hostID) { RemoteSettingsWindow.show(host) }
+            return
+        }
         guard RemoteHostWindow.bringForward(hostID: hostID) == nil else { return }
         rememberShellFocus()
         remoteSettingsHost = RemoteSettingsRequest(hostID: hostID)
@@ -1244,6 +1301,7 @@ struct MainWindow: View {
             remoteInline.forget(hostID)
             if newTaskHost == .remote(hostID) { newTaskHost = .local }
             if remoteSettingsHost?.hostID == hostID { remoteSettingsHost = nil }
+            RemoteSettingsWindow.close(hostID)
             RemoteHostWindow.openWindow(hostID: hostID)?.close()
         }
     }
@@ -2749,32 +2807,10 @@ struct MainWindow: View {
             settingsRoute = nil
             finishShellModal()
         }) {
-            SettingsCenterView(
-                size: SettingsCenterView.fittingSize(in: windowSize),
-                initialSection: settingsRoute?.destination.section.rawValue ?? model.initialSettingsSection,
-                destination: settingsRoute?.destination,
-                notificationCenter: model.systemNotificationCenter,
-                connectors: model.connectorCenter ?? MacAgentToolService.shared.connectors,
-                vault: MacAgentToolService.shared.vault,
-                accounts: SettingsAccountsContext(
-                    runtimeSelections: model.runtimeSelections, connections: model.connections,
-                    initialHarness: settingsRoute?.harness,
-                    startsAddingAccount: settingsRoute?.startsAddingAccount ?? false,
-                    harnessUsage: harnessUsage,
-                    codexEnvironmentManager: model.codexEnvironmentManager,
-                    localSessionUsage: selectedLocalSessionUsage,
-                    tasksUsingAccount: { model.accountTasks(on: $0) },
-                    moveTasks: { source, target in Task { await model.moveTasks(from: source, to: target) } },
-                    fixtureSnapshots: accountFixtureSnapshots, fixtureLogin: accountFixtureLogin),
-                remote: model.remoteControl,
-                cliUpdates: model.cliUpdates,
-                instructions: model.yardletInstructions,
-                evaluation: model.routingEvaluation,
-                usage: settingsUsage,
-                lidHelper: model.lidSleepHelper,
-                launchAtLogin: model.launchAtLogin,
-                externalAgents: model.usesVisualFixture ? nil : MacAgentToolService.shared.externalAgents
-            )
+            localSettings(size: SettingsCenterView.fittingSize(in: windowSize),
+                          initialSection: settingsRoute?.destination.section.rawValue ?? model.initialSettingsSection,
+                          destination: settingsRoute?.destination, harness: settingsRoute?.harness,
+                          startsAddingAccount: settingsRoute?.startsAddingAccount ?? false)
             .onAppear { MacShortcutPreferences.shared.readSystemAssignments(pinned: pinnedRows(lists).map(\.title), menu: NSApp.mainMenu) }
         }
         .sheet(item: $connectorAddStart, onDismiss: finishShellModal) { start in
@@ -2807,7 +2843,7 @@ struct MainWindow: View {
         .sheet(isPresented: $isPresentingOtherAppImport, onDismiss: finishShellModal) {
             OtherAppImportSheet(model: model, onDismiss: { isPresentingOtherAppImport = false })
         }
-        .focusedSceneValue(\.yardletPresentSettings, modalCommand($isPresentingSettings))
+        .focusedSceneValue(\.yardletPresentSettings, settingsCommand)
         .environment(\.openSettings, { presentSettings($0) })
         .focusedSceneValue(\.yardletPresentCommandPalette, modalCommand($isPresentingCommandPalette))
         .focusedSceneValue(\.yardletPresentImport, modalCommand($isPresentingImport))
@@ -2850,7 +2886,7 @@ struct MainWindow: View {
         .onChange(of: model.isSettingsRequested, initial: true) { _, requested in
             guard requested, model.isSettingsRequested else { return }
             model.isSettingsRequested = false
-            presentSettings()
+            if NewDesign.isOn { openSettingsWindow(nil) } else { presentSettings() }
         }
         .onChange(of: model.taskSurfaceRevealRequest) { _, _ in
             sidebarSection = .tasks
@@ -3064,7 +3100,7 @@ struct MainWindow: View {
                 isPresentingImport = true
             }
             if model.initialSettingsSection != nil {
-                isPresentingSettings = true
+                if NewDesign.isOn { openSettingsWindow(nil) } else { isPresentingSettings = true }
             }
         }
     }

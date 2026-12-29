@@ -88,6 +88,7 @@ final class RemoteHostModel: Identifiable {
     var archiveProject: WorkspaceGroup?
     var offersHostSettings = false
     var showsSettings = false
+    var settingsRequests = 0
     var requestedSettingsSection: String?
     var hostSettings: RemoteHostSettings?
     var readingHostSettings = false

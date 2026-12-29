@@ -6,6 +6,7 @@ extension RemoteHostModel {
         guard offersHostSettings else { return }
         requestedSettingsSection = section
         showsSettings = true
+        settingsRequests += 1
         hostSummaryRead?.cancel()
         hostSummaryRead = nil
         Task { await readHostSettings() }

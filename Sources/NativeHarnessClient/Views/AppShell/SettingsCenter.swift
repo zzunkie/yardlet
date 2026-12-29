@@ -47,6 +47,7 @@ struct SettingsCenterView: View {
     let launchAtLogin: LaunchAtLogin?
     let remoteHost: RemoteHostModel?
     let externalAgents: ExternalAgentBridge?
+    let windowRoute: SettingsWindowRoute?
     private let initialSectionRawValue: String?
     @State private var section: SettingsSection
     @State private var focusedSection: SettingsSection?
@@ -87,6 +88,7 @@ struct SettingsCenterView: View {
     @AppStorage(MemorySaverPreference.levelKey) private var memorySaverLevel = BrowserMemorySaver.Level.balanced
     @AppStorage(LidClosedWorkPreference.key) private var keepsWorkingWithLidClosed = false
     @State private var language = AppLanguagePreference.stored()
+    @State private var requestedHarness: HarnessKind?
     @Environment(\.yardletRelaunch) private var relaunch
     @Environment(\.yardletSparkle) private var sparkle
 
@@ -118,7 +120,8 @@ struct SettingsCenterView: View {
         remoteHost: RemoteHostModel? = nil,
         externalAgents: ExternalAgentBridge? = nil,
         themeDraft: AppearanceThemeDraft? = nil,
-        shortcutEditor: ShortcutEditor? = nil
+        shortcutEditor: ShortcutEditor? = nil,
+        windowRoute: SettingsWindowRoute? = nil
     ) {
         _shortcutEditor = State(initialValue: shortcutEditor ?? ShortcutEditor())
         _themeDraft = State(initialValue: themeDraft ?? AppearanceThemeDraft())
@@ -135,7 +138,10 @@ struct SettingsCenterView: View {
         self.launchAtLogin = launchAtLogin
         self.remoteHost = remoteHost
         self.externalAgents = externalAgents
-        let initialSection = destination?.section.rawValue ?? initialSection
+        self.windowRoute = windowRoute
+        let requestedSection = destination?.section.rawValue ?? initialSection
+        let initialSection = windowRoute == nil ? requestedSection : SettingsWindowMemory.initialSection(
+            requested: requestedSection, remote: remoteHost != nil, in: .yardlet)
         self.initialSectionRawValue = initialSection
         self.notificationCenter = notificationCenter
         _notifications = State(initialValue: SystemNotificationSettingsModel(center: notificationCenter))
@@ -161,6 +167,16 @@ struct SettingsCenterView: View {
     }
 
     var body: some View {
+        if let windowRoute {
+            settingsBehavior(windowLayout(windowRoute))
+                .settingsWindowFollowing(windowRoute, section: section, isBusy: accountCenter.loginController.isRunning,
+                                         onRequest: follow)
+        } else {
+            settingsBehavior(legacyLayout)
+        }
+    }
+
+    private var legacyLayout: some View {
         VStack(spacing: 0) {
             HStack(spacing: ParitySpace.s12) {
                 Text(L10n.string("Settings"))
@@ -255,79 +271,225 @@ struct SettingsCenterView: View {
         }
         .frame(width: size.width, height: size.height)
         .background(ParityTheme.canvas)
-        .modalKeyboardScope(isBusy: accountCenter.loginController.isRunning, back: {
-            if !searchText.isEmpty {
-                searchText = ""
+    }
+
+    private func settingsBehavior<Content: View>(_ content: Content) -> some View {
+        content
+            .modalKeyboardScope(isBusy: accountCenter.loginController.isRunning, back: {
+                if !searchText.isEmpty {
+                    searchText = ""
+                    return true
+                }
+                guard addingAccount, !accountCenter.loginController.isRunning else { return false }
+                addingAccount = false
+                setupExpanded = false
                 return true
+            }, dismiss: { closeSettings() })
+            .modalShortcut(MacShortcut.conversationFind.binding) { isSearchFocused = true }
+            .modalInitialFocus(opensAddingAccount ? $isSectionListFocused : $isSearchFocused)
+            .task { focusedSection = section }
+            .task(id: visit) {
+                guard let anchor = visit?.anchor else { return }
+                try? await Task.sleep(for: .milliseconds(60))
+                highlightedAnchor = anchor
+                try? await Task.sleep(for: .seconds(1.6))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { highlightedAnchor = nil }
             }
-            guard addingAccount, !accountCenter.loginController.isRunning else { return false }
-            addingAccount = false
-            setupExpanded = false
-            return true
-        }, dismiss: { dismiss() })
-        .modalShortcut(MacShortcut.conversationFind.binding) { isSearchFocused = true }
-        .modalInitialFocus(opensAddingAccount ? $isSectionListFocused : $isSearchFocused)
-        .task { focusedSection = section }
-        .task(id: visit) {
-            guard let anchor = visit?.anchor else { return }
-            try? await Task.sleep(for: .milliseconds(60))
-            highlightedAnchor = anchor
-            try? await Task.sleep(for: .seconds(1.6))
-            guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { highlightedAnchor = nil }
+            .onChange(of: searchText) { _, _ in selectedResultID = nil }
+            .task(id: section) {
+                if section == .notifications { await notifications.refresh() }
+                if section == .appearance, codeFontFamilies.isEmpty { codeFontFamilies = YardletCodeFont.installedFamilies() }
+            }
+            .onChange(of: section, initial: true) { _, value in
+                focusedSection = value
+                if value.isConnectionSection { hasShownConnectionSection = true }
+                if value != .accounts { addingAccount = false; setupExpanded = false }
+                if !accountCenter.loginController.isRunning { accountCenter.closeConsole() }
+            }
+            .onChange(of: remoteHost?.hostSettings != nil, initial: true) { _, hasSettings in
+                guard hasSettings, !appliedInitialRemoteSection else { return }
+                appliedInitialRemoteSection = true
+                let requested = remoteHost?.requestedSettingsSection ?? initialSectionRawValue
+                if let requested, let target = SettingsSection(rawValue: requested), sections.contains(target) {
+                    section = target
+                    focusedSection = target
+                }
+            }
+            .alert(
+                pendingRemoteConfirmation?.title ?? "",
+                isPresented: Binding(
+                    get: { pendingRemoteConfirmation != nil },
+                    set: { if !$0 { pendingRemoteConfirmation = nil } }
+                ),
+                presenting: pendingRemoteConfirmation
+            ) { confirmation in
+                Button(L10n.string("Cancel"), role: .cancel) {
+                    pendingRemoteConfirmation = nil
+                }
+                Button(L10n.string("Change")) {
+                    pendingRemoteConfirmation = nil
+                    guard let remoteHost else { return }
+                    Task { await remoteHost.setHostSetting(confirmation.settingID, value: confirmation.value, confirmed: true) }
+                }
+            } message: { confirmation in
+                Text(confirmation.message)
+            }
+            .background {
+                if let accounts {
+                    Color.clear.modifier(ConnectionCenterLifecycle(
+                        model: accountCenter,
+                        connections: accounts.connections,
+                        runtimeSelections: accounts.runtimeSelections,
+                        isActive: hasShownConnectionSection,
+                        initialHarness: accounts.initialHarness,
+                        fixtureSnapshots: accounts.fixtureSnapshots,
+                        fixtureLogin: accounts.fixtureLogin
+                    ))
+                }
+            }
+    }
+
+    private func windowLayout(_ route: SettingsWindowRoute) -> some View {
+        SettingsWindowLayout(title: section.title, subtitle: route.hostName) {
+            windowSearchField
+                .padding(.horizontal, SettingsWindowMetrics.sidebarInset)
+                .padding(.bottom, SettingsWindowMetrics.sidebarInset)
+            Group {
+                if isSearching {
+                    searchResultList
+                } else {
+                    sectionList
+                }
+            }
+            .disabled(accountCenter.loginController.isRunning)
+        } detail: {
+            windowDetail
         }
-        .onChange(of: searchText) { _, _ in selectedResultID = nil }
-        .task(id: section) {
-            if section == .notifications { await notifications.refresh() }
-            if section == .appearance, codeFontFamilies.isEmpty { codeFontFamilies = YardletCodeFont.installedFamilies() }
-        }
-        .onChange(of: section, initial: true) { _, value in
-            focusedSection = value
-            if value.isConnectionSection { hasShownConnectionSection = true }
-            if value != .accounts { addingAccount = false; setupExpanded = false }
-            if !accountCenter.loginController.isRunning { accountCenter.closeConsole() }
-        }
-        .onChange(of: remoteHost?.hostSettings != nil, initial: true) { _, hasSettings in
-            guard hasSettings, !appliedInitialRemoteSection else { return }
-            appliedInitialRemoteSection = true
-            let requested = remoteHost?.requestedSettingsSection ?? initialSectionRawValue
-            if let requested, let target = SettingsSection(rawValue: requested), sections.contains(target) {
-                section = target
-                focusedSection = target
+    }
+
+    private var windowSearchField: some View {
+        DesignField(label: L10n.string("Search settings"), text: $searchText, prompt: L10n.string("Search"),
+                    kind: .search, focus: $isSearchFocused)
+            .onMacKeyPress(.nextItem) {
+                moveSearchSelection(by: 1)
+                return .handled
+            }
+            .onMacKeyPress(.previousItem) {
+                moveSearchSelection(by: -1)
+                return .handled
+            }
+            .onMacShortcutSubmit(.chooseItem) { openResult(selectedResult ?? searchResults.first) }
+            .focusEffectDisabled()
+            .disabled(accountCenter.loginController.isRunning)
+    }
+
+    private var windowDetail: some View {
+        Group {
+            if section == .keyboardShortcuts {
+                KeyboardShortcutsSettings(editor: shortcutEditor)
+                    .padding(.horizontal, SettingsWindowMetrics.pageInset)
+                    .padding(.top, SettingsWindowMetrics.pageTopInset)
+                    .padding(.bottom, SettingsMetrics.pageBottomInset)
+            } else if section.isConnectionSection, let accounts {
+                connectionContent(accounts)
+            } else if section.isConnectionSection, let remoteHost {
+                if section == .harnesses {
+                    remoteHost.harnessesSettingsSectionView()
+                } else {
+                    remoteHost.accountsSettingsSectionView()
+                }
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: SettingsWindowMetrics.groupSpacing) {
+                            remoteNotes
+                            detail
+                        }
+                        .padding(.horizontal, SettingsWindowMetrics.pageInset)
+                        .padding(.top, SettingsWindowMetrics.pageTopInset)
+                        .padding(.bottom, ParitySpace.s32)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .task(id: visit) {
+                        guard let anchor = visit?.anchor else { return }
+                        try? await Task.sleep(for: .milliseconds(60))
+                        withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
+                            proxy.scrollTo(anchor, anchor: .center)
+                        }
+                    }
+                }
             }
         }
-        .alert(
-            pendingRemoteConfirmation?.title ?? "",
-            isPresented: Binding(
-                get: { pendingRemoteConfirmation != nil },
-                set: { if !$0 { pendingRemoteConfirmation = nil } }
-            ),
-            presenting: pendingRemoteConfirmation
-        ) { confirmation in
-            Button(L10n.string("Cancel"), role: .cancel) {
-                pendingRemoteConfirmation = nil
-            }
-            Button(L10n.string("Change")) {
-                pendingRemoteConfirmation = nil
-                guard let remoteHost else { return }
-                Task { await remoteHost.setHostSetting(confirmation.settingID, value: confirmation.value, confirmed: true) }
-            }
-        } message: { confirmation in
-            Text(confirmation.message)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .environment(\.settingsHighlight, highlightedAnchor)
+    }
+
+    @ViewBuilder private var remoteNotes: some View {
+        if let remoteHost, let hostSettings = remoteHost.hostSettings, !hostSettings.writable {
+            Text(RemoteHostSettingsProjection.permissionNote(hostName: remoteHost.name))
+                .font(SettingsMetrics.detailFont)
+                .foregroundStyle(.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .background {
-            if let accounts {
-                Color.clear.modifier(ConnectionCenterLifecycle(
-                    model: accountCenter,
-                    connections: accounts.connections,
-                    runtimeSelections: accounts.runtimeSelections,
-                    isActive: hasShownConnectionSection,
-                    initialHarness: accounts.initialHarness,
-                    fixtureSnapshots: accounts.fixtureSnapshots,
-                    fixtureLogin: accounts.fixtureLogin
-                ))
-            }
+        if let error = remoteHost?.commandError {
+            Text(error)
+                .font(SettingsMetrics.detailFont)
+                .foregroundStyle(ParityTheme.statusBad)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func closeSettings() {
+        if let windowRoute { windowRoute.close() } else { dismiss() }
+    }
+
+    private func follow(_ request: SettingsWindowRequest) {
+        guard sections.contains(request.destination.section), !accountCenter.loginController.isRunning else { return }
+        searchText = ""
+        if let harness = request.harness { requestedHarness = harness }
+        open(request.destination)
+        if request.startsAddingAccount, request.destination.section == .accounts { addingAccount = true }
+    }
+
+    private var accountsNeedAttention: Bool {
+        guard let store = accounts?.connections else { return false }
+        return SettingsSectionStatus.needsAttention(store.connections.compactMap { store.snapshots[$0.id]?.state })
+    }
+
+    @ViewBuilder private func sectionRow(_ item: SettingsSection) -> some View {
+        if windowRoute != nil {
+            SettingsWindowSectionRow(systemName: item.systemName, title: item.title, isSelected: item == section,
+                                     needsAttention: item == .accounts && accountsNeedAttention) { choose(item) }
+        } else {
+            SettingsSectionRow(item: item, isSelected: item == section) { choose(item) }
+        }
+    }
+
+    @ViewBuilder private func resultRow(_ item: SettingsSearchItem) -> some View {
+        if windowRoute != nil {
+            SettingsWindowResultRow(item: item, isSelected: item.id == selectedResultID) { openResult(item) }
+        } else {
+            SettingsSearchResultRow(item: item, isSelected: item.id == selectedResultID) { openResult(item) }
+        }
+    }
+
+    @ViewBuilder private func accountRow(_ remote: RemoteControlService) -> some View {
+        let summary = YardletAccountSettingsView.summary(remote)
+        if windowRoute != nil {
+            SettingsWindowAccountRow(summary: summary, isSelected: section == .yardletAccount) { choose(.yardletAccount) }
+        } else {
+            SettingsAccountSectionRow(summary: summary, isSelected: section == .yardletAccount) { choose(.yardletAccount) }
+        }
+    }
+
+    private var listInsets: EdgeInsets {
+        guard windowRoute != nil else {
+            return EdgeInsets(top: SettingsMetrics.listInset, leading: SettingsMetrics.listInset,
+                              bottom: SettingsMetrics.listInset, trailing: SettingsMetrics.listInset)
+        }
+        return EdgeInsets(top: 0, leading: SettingsWindowMetrics.sidebarInset,
+                          bottom: SettingsWindowMetrics.sidebarInset, trailing: SettingsWindowMetrics.sidebarInset)
     }
 
     private var sections: [SettingsSection] {
@@ -347,26 +509,29 @@ struct SettingsCenterView: View {
             VStack(alignment: .leading, spacing: 2) {
                 let sections = sections
                 if sections.contains(.yardletAccount), let remote {
-                    SettingsAccountSectionRow(summary: YardletAccountSettingsView.summary(remote),
-                                              isSelected: section == .yardletAccount) { choose(.yardletAccount) }
+                    accountRow(remote)
                 }
                 ForEach(SettingsSection.Group.allCases, id: \.self) { group in
                     let members = sections.filter { $0.group == group }
                     if !members.isEmpty {
-                        Text(group.title)
-                            .font(.parity(.caption, weight: .semibold, scale: 1))
-                            .foregroundStyle(.secondaryText)
-                            .padding(.horizontal, SettingsMetrics.listRowInset)
-                            .padding(.top, ParitySpace.s12)
-                            .padding(.bottom, ParitySpace.s4)
-                            .accessibilityAddTraits(.isHeader)
+                        if windowRoute != nil {
+                            SettingsWindowGroupHeading(title: group.title)
+                        } else {
+                            Text(group.title)
+                                .font(.parity(.caption, weight: .semibold, scale: 1))
+                                .foregroundStyle(.secondaryText)
+                                .padding(.horizontal, SettingsMetrics.listRowInset)
+                                .padding(.top, ParitySpace.s12)
+                                .padding(.bottom, ParitySpace.s4)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         ForEach(members) { item in
-                            SettingsSectionRow(item: item, isSelected: item == section) { choose(item) }
+                            sectionRow(item)
                         }
                     }
                 }
             }
-            .padding(SettingsMetrics.listInset)
+            .padding(listInsets)
         }
         .focusable()
         .focusEffectDisabled()
@@ -448,11 +613,11 @@ struct SettingsCenterView: View {
                             .padding(.top, ParitySpace.s8)
                     }
                     ForEach(results) { item in
-                        SettingsSearchResultRow(item: item, isSelected: item.id == selectedResultID) { openResult(item) }
+                        resultRow(item)
                             .id(item.id)
                     }
                 }
-                .padding(SettingsMetrics.listInset)
+                .padding(listInsets)
             }
             .onChange(of: selectedResultID) { _, id in
                 if let id { proxy.scrollTo(id) }
@@ -522,7 +687,7 @@ struct SettingsCenterView: View {
             runtimeSelections: accounts.runtimeSelections,
             connections: accounts.connections,
             harnessUsage: accounts.harnessUsage,
-            initialHarness: accounts.initialHarness,
+            initialHarness: requestedHarness ?? accounts.initialHarness,
             addingAccount: $addingAccount,
             setupExpanded: $setupExpanded,
             isFixture: accounts.fixtureSnapshots != nil,
@@ -531,7 +696,7 @@ struct SettingsCenterView: View {
             moveTasks: accounts.moveTasks,
             onFinish: {}
         )
-        .id(section)
+        .id(ConnectionContentID(section: section, harness: requestedHarness))
     }
 
     private func choose(_ item: SettingsSection) {
@@ -754,17 +919,19 @@ struct SettingsCenterView: View {
                     }
                     .controlSize(.small)
                 }
-                Picker(setting.title, selection: Binding(
-                    get: { language },
-                    set: { language = $0; AppLanguagePreference.store($0) })) {
-                    ForEach(AppLanguagePreference.availableCases) { preference in
-                        Text(preference.title).tag(preference)
+                let selection = Binding(get: { language }, set: { language = $0; AppLanguagePreference.store($0) })
+                SettingsChoice(label: setting.title, options: AppLanguagePreference.availableCases,
+                               selection: selection, title: \.title) {
+                    Picker(setting.title, selection: selection) {
+                        ForEach(AppLanguagePreference.availableCases) { preference in
+                            Text(preference.title).tag(preference)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    .controlSize(.small)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                .controlSize(.small)
             }
         }
     }
@@ -782,23 +949,34 @@ struct SettingsCenterView: View {
 
     private var appearanceDetail: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
+            if windowRoute != nil { SettingsThemeSwatches(model: themeDraft) }
             SettingsGroup {
                 SettingsRow(setting: .theme) {
-                    Picker(YardletSetting.theme.title, selection: $appearanceRawValue) {
-                        ForEach(YardletAppearancePreference.allCases) { preference in
-                            Text(preference.title).tag(preference.rawValue)
+                    SettingsChoice(label: YardletSetting.theme.title,
+                                   options: YardletAppearancePreference.allCases.map(\.rawValue),
+                                   selection: $appearanceRawValue, prefersSegments: true,
+                                   title: { YardletAppearancePreference(rawValue: $0)?.title ?? $0 }) {
+                        Picker(YardletSetting.theme.title, selection: $appearanceRawValue) {
+                            ForEach(YardletAppearancePreference.allCases) { preference in
+                                Text(preference.title).tag(preference.rawValue)
+                            }
                         }
+                        .labelsHidden().pickerStyle(.segmented).fixedSize()
                     }
-                    .labelsHidden().pickerStyle(.segmented).fixedSize()
                 }
                 Divider()
                 SettingsRow(setting: .interfaceSize) {
-                    Picker(YardletSetting.interfaceSize.title, selection: $interfaceSizeRawValue) {
-                        ForEach(YardletInterfaceSizePreference.allCases) { preference in
-                            Text(preference.title).tag(preference.rawValue)
+                    SettingsChoice(label: YardletSetting.interfaceSize.title,
+                                   options: YardletInterfaceSizePreference.allCases.map(\.rawValue),
+                                   selection: $interfaceSizeRawValue,
+                                   title: { YardletInterfaceSizePreference(rawValue: $0)?.title ?? $0 }) {
+                        Picker(YardletSetting.interfaceSize.title, selection: $interfaceSizeRawValue) {
+                            ForEach(YardletInterfaceSizePreference.allCases) { preference in
+                                Text(preference.title).tag(preference.rawValue)
+                            }
                         }
+                        .labelsHidden().fixedSize()
                     }
-                    .labelsHidden().fixedSize()
                 }
             }
             AppearanceThemeEditor(model: themeDraft)
@@ -813,22 +991,28 @@ struct SettingsCenterView: View {
         return VStack(alignment: .leading, spacing: 0) {
             SettingsRow(title: L10n.string("Code font"), detail: setting.detail, anchor: setting.id) {
                 HStack(spacing: ParitySpace.s8) {
-                    Picker(L10n.string("Code font"), selection: Binding(
-                        get: { codeFont.name }, set: { codeFontName = $0 })) {
-                        Text(L10n.string("System")).tag("")
-                        if !codeFontFamilies.isEmpty { Divider() }
-                        ForEach(codeFontFamilies, id: \.self) { family in
-                            Text(family).tag(family)
+                    let family = Binding(get: { codeFont.name }, set: { codeFontName = $0 })
+                    SettingsChoice(label: L10n.string("Code font"), options: [""] + codeFontFamilies, selection: family,
+                                   title: { $0.isEmpty ? L10n.string("System") : $0 }) {
+                        Picker(L10n.string("Code font"), selection: family) {
+                            Text(L10n.string("System")).tag("")
+                            if !codeFontFamilies.isEmpty { Divider() }
+                            ForEach(codeFontFamilies, id: \.self) { family in
+                                Text(family).tag(family)
+                            }
                         }
+                        .labelsHidden().fixedSize()
                     }
-                    .labelsHidden().fixedSize()
-                    Picker(setting.title, selection: Binding(
-                        get: { String(codeFont.points) }, set: { codeFontSize = $0 })) {
-                        ForEach(setting.choices, id: \.value) { choice in
-                            Text(choice.title).tag(choice.value)
+                    let points = Binding(get: { String(codeFont.points) }, set: { codeFontSize = $0 })
+                    SettingsChoice(label: setting.title, options: setting.choices.map(\.value), selection: points,
+                                   title: { value in setting.choices.first { $0.value == value }?.title ?? value }) {
+                        Picker(setting.title, selection: points) {
+                            ForEach(setting.choices, id: \.value) { choice in
+                                Text(choice.title).tag(choice.value)
+                            }
                         }
+                        .labelsHidden().fixedSize()
                     }
-                    .labelsHidden().fixedSize()
                 }
             }
             Text(TranscriptCodeBlock.highlighted(Self.codeFontSample, language: "swift", isDark: colorScheme == .dark))
@@ -1020,15 +1204,18 @@ struct SettingsCenterView: View {
 
     private func notificationMenuRow(_ setting: YardletSetting, selection: Binding<String>) -> some View {
         SettingsRow(setting: setting) {
-            Picker(setting.title, selection: selection) {
-                ForEach(setting.choices, id: \.value) { choice in
-                    Text(choice.title).tag(choice.value)
+            SettingsChoice(label: setting.title, options: setting.choices.map(\.value), selection: selection,
+                           title: setting.choiceTitle) {
+                Picker(setting.title, selection: selection) {
+                    ForEach(setting.choices, id: \.value) { choice in
+                        Text(choice.title).tag(choice.value)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .controlSize(.small)
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .controlSize(.small)
         }
     }
 
@@ -1039,6 +1226,11 @@ struct SettingsCenterView: View {
             }
         }
     }
+}
+
+private struct ConnectionContentID: Hashable {
+    let section: SettingsSection
+    let harness: HarnessKind?
 }
 
 private struct SettingsSectionRow: View {
@@ -1191,7 +1383,7 @@ private struct CredentialHidingContentRow: View {
     var body: some View {
         SettingsRow(title: setting.title, detail: setting.detail,
                     notes: isAllowedBuild ? [refusal].compactMap(\.self) : [fixedNote],
-                    anchor: setting.id) {
+                    anchor: setting.id, isProblem: isAllowedBuild && refusal != nil) {
             Toggle(setting.title, isOn: Binding(get: { hidesCredentials }, set: { onToggle($0) }))
                 .labelsHidden()
                 .toggleStyle(.paritySwitch)
@@ -1228,8 +1420,18 @@ struct SettingsRowWords: View {
     let title: String
     var detail: String?
     var notes: [String] = []
+    var isProblem = false
+    @Environment(\.settingsWindowStyle) private var isWindowStyle
 
     var body: some View {
+        if isWindowStyle {
+            SettingsWindowWords(title: title, detail: detail, notes: notes, isProblem: isProblem)
+        } else {
+            legacyBody
+        }
+    }
+
+    private var legacyBody: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(SettingsMetrics.titleFont)
             ForEach(Array(([detail].compactMap { $0 } + notes).enumerated()), id: \.offset) { _, line in
@@ -1247,14 +1449,17 @@ struct SettingsRow<Control: View>: View {
     var detail: String?
     var notes: [String] = []
     var anchor: String?
+    var isProblem = false
     @ViewBuilder let control: () -> Control
+    @Environment(\.settingsWindowStyle) private var isWindowStyle
 
-    init(title: String, detail: String? = nil, notes: [String] = [], anchor: String? = nil,
+    init(title: String, detail: String? = nil, notes: [String] = [], anchor: String? = nil, isProblem: Bool = false,
          @ViewBuilder control: @escaping () -> Control) {
         self.title = title
         self.detail = detail
         self.notes = notes
         self.anchor = anchor
+        self.isProblem = isProblem
         self.control = control
     }
 
@@ -1263,6 +1468,19 @@ struct SettingsRow<Control: View>: View {
     }
 
     var body: some View {
+        if isWindowStyle {
+            SettingsWindowRow {
+                SettingsWindowWords(title: title, detail: detail, notes: notes, isProblem: isProblem)
+            } control: {
+                control()
+            }
+            .settingsAnchor(anchor)
+        } else {
+            legacyBody
+        }
+    }
+
+    private var legacyBody: some View {
         HStack(alignment: .center, spacing: ParitySpace.s12) {
             SettingsRowWords(title: title, detail: detail, notes: notes)
             Spacer(minLength: ParitySpace.s12)
@@ -1275,6 +1493,12 @@ struct SettingsRow<Control: View>: View {
 
 private struct SettingsHighlightKey: EnvironmentKey {
     static let defaultValue: String? = nil
+}
+
+extension YardletSetting {
+    func choiceTitle(_ value: String) -> String {
+        choices.first { $0.value == value }?.title ?? value
+    }
 }
 
 extension EnvironmentValues {
@@ -1316,6 +1540,7 @@ private struct SettingsAnchorModifier: ViewModifier {
 struct SettingsGroup<Content: View>: View {
     var title: String?
     @ViewBuilder let content: () -> Content
+    @Environment(\.settingsWindowStyle) private var isWindowStyle
 
     init(title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
@@ -1323,6 +1548,14 @@ struct SettingsGroup<Content: View>: View {
     }
 
     var body: some View {
+        if isWindowStyle {
+            SettingsWindowGroup(title: title) { content() }
+        } else {
+            legacyBody
+        }
+    }
+
+    private var legacyBody: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.groupTitleSpacing) {
             if let title {
                 Text(title)
@@ -1365,18 +1598,19 @@ private struct SettingsPreferenceRow: View {
                 .toggleStyle(.paritySwitch)
                 .controlSize(.small)
             case .choice:
-                Picker(label, selection: Binding(
-                    get: { remoteValue },
-                    set: { onSelectRemote($0) }
-                )) {
-                    ForEach(setting.choices, id: \.value) { choice in
-                        Text(choice.title).tag(choice.value)
+                let selection = Binding(get: { remoteValue }, set: { onSelectRemote($0) })
+                SettingsChoice(label: label, options: setting.choices.map(\.value), selection: selection,
+                               prefersSegments: true, title: setting.choiceTitle) {
+                    Picker(label, selection: selection) {
+                        ForEach(setting.choices, id: \.value) { choice in
+                            Text(choice.title).tag(choice.value)
+                        }
                     }
+                    .labelsHidden()
+                    .settingsChoiceStyle(count: setting.choices.count)
+                    .fixedSize()
+                    .controlSize(.small)
                 }
-                .labelsHidden()
-                .settingsChoiceStyle(count: setting.choices.count)
-                .fixedSize()
-                .controlSize(.small)
             }
         } else {
             switch setting.storage {
@@ -1467,15 +1701,18 @@ private struct PreferenceSegments: View {
     }
 
     var body: some View {
-        Picker(label, selection: $value) {
-            ForEach(choices, id: \.value) { choice in
-                Text(choice.title).tag(choice.value)
+        SettingsChoice(label: label, options: choices.map(\.value), selection: $value, prefersSegments: true,
+                       title: { value in choices.first { $0.value == value }?.title ?? value }) {
+            Picker(label, selection: $value) {
+                ForEach(choices, id: \.value) { choice in
+                    Text(choice.title).tag(choice.value)
+                }
             }
+            .labelsHidden()
+            .settingsChoiceStyle(count: choices.count)
+            .fixedSize()
+            .controlSize(.small)
         }
-        .labelsHidden()
-        .settingsChoiceStyle(count: choices.count)
-        .fixedSize()
-        .controlSize(.small)
     }
 }
 
