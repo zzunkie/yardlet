@@ -13,6 +13,9 @@ struct SidebarTabList: View {
     let onNewMessage: () -> Void
     let onSelectEvent: (CalendarEvent) -> Void
     let onOpenConnectors: () -> Void
+    let notes: NoteBook
+    let onOpenNote: (String) -> Void
+    let onNewNote: () -> Void
     let accountMenu: SidebarAccountMenuContext
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
@@ -41,7 +44,7 @@ struct SidebarTabList: View {
             CalendarListRail(center: calendar, window: calendarWindow, schedules: schedules,
                              onSelectEvent: onSelectEvent, onOpenConnectors: onOpenConnectors)
         case .notes:
-            NotesSidebarPlaceholder()
+            NotesSidebarList(book: notes, onOpen: onOpenNote, onCreate: onNewNote)
         default:
             Text(L10n.string(tab == .mail ? "No mail connected" : "No calendar connected"))
                 .font(.parity(.caption, scale: interfaceScale))

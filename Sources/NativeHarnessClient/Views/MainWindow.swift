@@ -34,6 +34,8 @@ struct MainWindow: View {
     @State private var sidebarSection: ShellSection = .tasks
     @State private var mailWindow = MailWindowState()
     @State private var calendarWindow = CalendarWindowState()
+    @State private var noteBook: NoteBook
+    private let tabSwitches = SidebarTabSwitches()
     @State private var sidebarListPlace = SidebarListPlace()
     @State private var windowID = UUID()
     @State private var agentsWindow: PersonalAgentsWindowState
@@ -136,9 +138,11 @@ struct MainWindow: View {
     @State private var accountIdentity = SidebarAccountIdentity.current()
 
     init(model: AppModel, personalAgentDrafts: PersonalAgentDrafts? = nil,
-         personalAgentReader: (() -> any PersonalAgentClient)? = nil) {
+         personalAgentReader: (() -> any PersonalAgentClient)? = nil, noteBook: NoteBook? = nil) {
         self.model = model
         _searchMemo = State(initialValue: model.conversationSearch())
+        _noteBook = State(initialValue: noteBook ?? NoteBook(defaults: model.preferences,
+                                                 projectRoots: { [projects = model.projects] in projects.projects.flatMap(\.roots) }))
         _sessionRail = State(initialValue: SessionRailWindowState(defaultShown: nil, workspaces: model.taskWorkspaces))
         let center = personalAgentReader != nil
             ? PersonalAgentCenter(drafts: personalAgentDrafts ?? PersonalAgentDrafts(), readings: model.personalAgentReadings)
@@ -528,6 +532,41 @@ struct MainWindow: View {
         }
     }
 
+    private var noteHarness: HarnessKind? {
+        newTaskDraft.harness.flatMap { HarnessCatalog.descriptor(for: $0)?.isPrimaryCodingHarness == false ? nil : $0 }
+            ?? model.runtimeSelections.newTaskDescriptors.first?.id
+    }
+
+    private var noteModel: String? {
+        noteHarness.flatMap { harness in
+            newTaskDraft.modelChoices[harness].flatMap { AppModel.modelOption($0.providerOptions(for: harness), harness: harness) }
+        }
+    }
+
+    private var noteModelTitle: String? { model.noteModelTitle(noteModel, harness: noteHarness) }
+
+    private var reviseNote: NoteBook.Reviser { model.noteReviser(model: noteModel, harness: noteHarness) }
+
+    private func handOffNote(_ reference: String) {
+        newTaskDraft.takeReference(reference)
+        showNewTask()
+    }
+
+    private func createNote() {
+        if sidebarSection != .notes { showNotes() }
+        noteBook.create()
+    }
+
+    private func openNote(_ name: String) {
+        if sidebarSection != .notes { showNotes() }
+        noteBook.open(name)
+    }
+
+    private var commandPaletteNotes: [CommandPaletteItem] {
+        guard NewDesign.isOn, tabSwitches.isShown(.notes) else { return [] }
+        return CommandPaletteItem.notes(noteBook.notes, open: openNote)
+    }
+
     private func showNotes() {
         closeStandIns()
         closeArchivedTasks()
@@ -570,6 +609,7 @@ struct MainWindow: View {
                            .compactMap(\.address) ?? [],
                        onAddGoogleAccountsToMail: presentGoogleConnector, onNewMessage: writeNewMail,
                        onSelectEvent: showEvent, onOpenConnectors: { presentSettings(.connectors) },
+                       notes: noteBook, onOpenNote: openNote, onNewNote: createNote,
                        accountMenu: accountMenu)
     }
 
@@ -1580,6 +1620,7 @@ struct MainWindow: View {
         )
         if !hasPresentedModal {
             commands.newTask = { showNewTask() }
+            if NewDesign.isOn, tabSwitches.isShown(.notes) { commands.newNote = { createNote() } }
             commands.stop = stopShownTask
             commands.goBack = goBack
             commands.goForward = goForward
@@ -2310,7 +2351,9 @@ struct MainWindow: View {
                             ConnectServiceOnboarding(tab: tab, titleBar: AnyView(titleBar(for: nil, title: tab.title)),
                                                      onConnect: presentConnector)
                         } else if sidebarSection == .notes {
-                            NotesPlaceholder(titleBar: AnyView(titleBar(for: nil, title: SidebarTab.notes.title)))
+                            NotesWorkspace(book: noteBook, titleBar: { AnyView(titleBar(for: nil, accessory: $0)) },
+                                           harness: noteHarness.flatMap(HarnessCatalog.descriptor(for:)),
+                                           modelTitle: noteModelTitle, reviser: reviseNote, onHandoff: handOffNote)
                         } else if sidebarSection == .mail {
                             MailWorkspace(center: model.mailbox, window: mailWindow, actions: mailActions,
                                           panel: model.mailbox.isEnabled ? model.taskWorkspaces.mail : nil,
@@ -2784,8 +2827,9 @@ struct MainWindow: View {
             }
         }
         .sheet(isPresented: $isPresentingCommandPalette, onDismiss: finishCommandPalette) {
-            CommandPaletteView(items: commandPaletteItems, tasks: commandPaletteTasks, settings: commandPaletteSettings,
-                               onSelect: { pendingCommand = $0 })
+            CommandPaletteView(items: commandPaletteItems, tasks: commandPaletteTasks, notes: commandPaletteNotes,
+                               settings: commandPaletteSettings, onSelect: { pendingCommand = $0 })
+                .onAppear { if NewDesign.isOn, tabSwitches.isShown(.notes) { noteBook.refresh() } }
         }
         .sheet(isPresented: $isPresentingImport, onDismiss: finishShellModal) {
             ImportConversationSheet(model: model,

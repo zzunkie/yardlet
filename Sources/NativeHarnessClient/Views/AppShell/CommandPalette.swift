@@ -12,6 +12,7 @@ struct CommandPaletteView: View {
     @Environment(\.dismiss) private var dismiss
     let items: [CommandPaletteItem]
     var tasks: [CommandPaletteItem] = []
+    var notes: [CommandPaletteItem] = []
     var settings: (String) -> [CommandPaletteItem] = { _ in [] }
     let onSelect: (CommandPaletteItem) -> Void
     @State private var query = ""
@@ -19,7 +20,7 @@ struct CommandPaletteView: View {
     @FocusState private var isSearchFocused: Bool
 
     private var filteredItems: [CommandPaletteItem] {
-        CommandPaletteSelection.shown(commands: items, tasks: tasks, settings: settings, query: query)
+        CommandPaletteSelection.shown(commands: items, tasks: tasks, notes: notes, settings: settings, query: query)
     }
 
     var body: some View {
@@ -74,7 +75,7 @@ struct CommandPaletteView: View {
                                             .lineLimit(1)
                                             .help(item.title)
                                         Spacer(minLength: 0)
-                                        if item.isTask || item.isSetting {
+                                        if item.isTask || item.isSetting || item.isNote {
                                             Text(item.subtitle)
                                                 .font(.callout)
                                                 .foregroundStyle(.secondaryText)

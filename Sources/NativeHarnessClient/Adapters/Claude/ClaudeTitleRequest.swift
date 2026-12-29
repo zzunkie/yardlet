@@ -3,14 +3,17 @@ import Foundation
 enum ClaudeTitleRequest {
     static let thinkingBudget = "MAX_THINKING_TOKENS"
 
-    static func arguments(model: String) -> [String] {
-        ["-p", "--model", model, "--system-prompt", RecentConversationTitle.systemPrompt,
+    static func arguments(model: String, systemPrompt: String = RecentConversationTitle.systemPrompt) -> [String] {
+        ["-p", "--model", model, "--system-prompt", systemPrompt,
          "--tools", "", "--strict-mcp-config", "--safe-mode", "--disable-slash-commands",
          "--no-session-persistence", "--output-format", "json"]
     }
 
     static func run(executableURL: URL, environment: [String: String], model: String, prompt: String,
-                    timeout: Duration = RecentConversationTitle.timeout, exitGrace: Duration = .seconds(20)) async throws -> String {
+                    systemPrompt: String = RecentConversationTitle.systemPrompt,
+                    timeout: Duration = RecentConversationTitle.timeout, exitGrace: Duration = .seconds(20),
+                    read: @escaping @Sendable (Data, Int32, Data) throws -> String = { try title(fromOutput: $0, exitCode: $1, errorOutput: $2) })
+        async throws -> String {
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let folder = try RecentConversationTitle.makeFolder()
@@ -21,7 +24,7 @@ enum ClaudeTitleRequest {
             let output = Pipe.childOutput()
             let errors = Pipe.childOutput()
             process.executableURL = executableURL
-            process.arguments = arguments(model: model)
+            process.arguments = arguments(model: model, systemPrompt: systemPrompt)
             process.currentDirectoryURL = folder
             process.standardInput = input
             process.standardOutput = output
@@ -52,8 +55,7 @@ enum ClaudeTitleRequest {
                     throw HarnessAdapterError.capabilityUnavailable(
                         L10n.format("%@ did not answer in time.", HarnessKind.claudeCode.displayName))
                 }
-                return try title(fromOutput: stdout, exitCode: exit.status,
-                                 errorOutput: await standardError.whole())
+                return try read(stdout, exit.status, await standardError.whole())
             } onCancel: {
                 timeoutTask.cancel()
             }
@@ -61,7 +63,7 @@ enum ClaudeTitleRequest {
         return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
-    static func title(fromOutput output: Data, exitCode: Int32, errorOutput: Data = Data()) throws -> String {
+    static func answer(fromOutput output: Data, exitCode: Int32, errorOutput: Data = Data()) throws -> String {
         let result = try? JSONDecoder().decode(JSONValue.self, from: output)
         let text = result?["result"]?.stringValue
         guard exitCode == 0, result?["is_error"]?.boolValue != true else {
@@ -69,7 +71,12 @@ enum ClaudeTitleRequest {
                 .split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
             throw HarnessAdapterError.processExited(code: exitCode, message: message)
         }
-        let line = text?.split(whereSeparator: \.isNewline).first.map(String.init)
+        return text ?? ""
+    }
+
+    static func title(fromOutput output: Data, exitCode: Int32, errorOutput: Data = Data()) throws -> String {
+        let text = try answer(fromOutput: output, exitCode: exitCode, errorOutput: errorOutput)
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init)
         guard let title = SessionTitleProjection.normalizedProviderTitle(line) else {
             throw HarnessAdapterError.capabilityUnavailable(
                 L10n.format("%@ did not suggest a name.", HarnessKind.claudeCode.displayName))
