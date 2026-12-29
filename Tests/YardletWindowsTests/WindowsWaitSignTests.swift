@@ -115,6 +115,13 @@ final class WindowsWaitSignTests: XCTestCase {
         XCTAssertFalse(HarnessSignIn.holdsRestart(.console, begun: nil, at: begun))
     }
 
+    func testAnOldSignInIsAskedAboutOnceAMinute() {
+        let begun = ContinuousClock.now
+        XCTAssertEqual(HarnessSignIn.pause(.seconds(2), begun: begun, at: begun + .seconds(599)), .seconds(2))
+        XCTAssertEqual(HarnessSignIn.pause(.seconds(2), begun: begun, at: begun + .seconds(600)), .seconds(60))
+        XCTAssertEqual(HarnessSignIn.pause(.seconds(1), begun: nil, at: begun), .seconds(1))
+    }
+
     func testAMessageIsReadForEditingOnceAtATime() {
         let draft = TaskComposerDraft()
         XCTAssertTrue(draft.beginReadingEdit())

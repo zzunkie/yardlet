@@ -93,6 +93,10 @@ final class HarnessSignIn {
         phase.isRunning && begun.map { time - $0 < holdsRestartFor } == true
     }
 
+    static func pause(_ usual: Duration, begun: ContinuousClock.Instant?, at time: ContinuousClock.Instant = .now) -> Duration {
+        begun.map { time - $0 >= holdsRestartFor } == true ? .seconds(60) : usual
+    }
+
     var holdsRestart: Bool { phases.contains { Self.holdsRestart($0.value, begun: begun[$0.key]) } }
 
     func newTaskAccount(_ harness: HarnessKind) -> AccountChoice { target(harness) }
@@ -336,12 +340,12 @@ final class HarnessSignIn {
                 return .cancelled
             }
             if place.hasEnded { return .ended }
-            if let isDone, ContinuousClock.now >= next {
+            if let isDone, ContinuousClock.now >= next, !WindowsSight.shared.isAway {
                 if await isDone(), !cancelled.contains(choice.id) {
                     await place.close()
                     return .done
                 }
-                next = .now + pause
+                next = .now + Self.pause(pause, begun: begun[choice.id])
             } else {
                 try? await Task.sleep(for: .milliseconds(200))
             }

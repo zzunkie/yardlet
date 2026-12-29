@@ -773,7 +773,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   processes, and leave a program with windows that it opened, such as the browser (`WindowsConsoleTree`). Nothing the CLI
   prints is logged or saved; after a failure it can be read until the next sign-in. The CLI opens the browser itself, and
   the login is read again once the CLI ends, or while it runs for one that stays open after signing in (Antigravity, Pi),
-  which Yardlet then ends. When no pseudo console can be opened, the command runs in a console window of its own
+  which Yardlet then ends; that reading rests while nobody can see the screen, and comes once a minute after ten
+  minutes. When no pseudo console can be opened, the command runs in a console window of its own
   (`Platform/Windows/WindowsSignInConsole.swift`), as installs do. Whether the Antigravity CLI is signed in is read from Credential Manager, where its keyring library
   (go-keyring, as on the Mac) keeps the generic credential `gemini:antigravity`; only whether it exists is asked.
   Settings › Harness Accounts (`WinUI/HarnessAccountSettings.swift`, `WinUI/AccountRows.swift`) is the Mac's account
