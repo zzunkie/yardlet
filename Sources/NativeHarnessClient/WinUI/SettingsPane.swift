@@ -467,8 +467,7 @@ final class GeneralSettings {
     }
 
     private func describeUpdates() {
-        checkButton.opacity = answer.isChecking ? 0.5 : 1
-        checkButton.isHitTestVisible = !answer.isChecking
+        PressUnderWay.show(answer.isChecking, on: checkButton, as: L10n.string("Checking…"))
         guard !answer.isChecking else {
             return WholeWords.show(updater?.download?.words ?? L10n.string("Checking…"), in: updateLine)
         }
@@ -516,6 +515,8 @@ final class GeneralSettings {
             let outcome = await updater.check()
             answer.end(outcome)
             describeUpdates()
+            guard updater.download == nil, view.isLoaded, ScreenReader.isInFront(updateLine) else { return }
+            ScreenReader.say(WholeWords.plain(updateLine.text), from: updateLine)
         }
     }
 
