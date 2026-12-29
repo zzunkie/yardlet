@@ -40,6 +40,18 @@ final class WindowsRedrawPaceTests: XCTestCase {
         XCTAssertEqual(drawings, 2)
     }
 
+    func testABehindPaneWaitsInTheListOnce() {
+        let pace = RedrawPace { true }
+        pace.draw {}
+        for _ in 0..<5 {
+            pace.drawSoon {}
+            pace.draw {}
+        }
+        pace.drawSoon {}
+        XCTAssertEqual(RedrawPace.rests(of: pace), 1)
+        pace.forget()
+    }
+
     func testABehindWindowIsDrawnEveryFiveSecondsAndAtOnceWhenItComesBack() async throws {
         var isBehind = false
         let pace = RedrawPace { isBehind }

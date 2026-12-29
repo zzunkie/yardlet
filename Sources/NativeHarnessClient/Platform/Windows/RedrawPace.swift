@@ -57,7 +57,7 @@ final class RedrawPace {
         let left = max(least, ended.map { (rests ? max(pause, Self.behind) : pause) - (clock.now - $0) } ?? .zero)
         guard left > .zero else { return body() }
         held = body
-        if rests { Self.resting.append(Resting(pace: self)) }
+        if rests { rest() }
         waiting = Task { [weak self] in
             try? await Task.sleep(for: left)
             guard !Task.isCancelled else { return }
@@ -70,9 +70,16 @@ final class RedrawPace {
         ended = nil
     }
 
+    static func rests(of pace: RedrawPace) -> Int { resting.count { $0.pace === pace } }
+
+    private func rest() {
+        Self.resting.removeAll { $0.pace == nil || $0.pace === self }
+        Self.resting.append(Resting(pace: self))
+    }
+
     private func goOn() {
         guard waiting != nil else { return }
-        if isBehind() { Self.resting.append(Resting(pace: self)) } else { drawHeld() }
+        if isBehind() { rest() } else { drawHeld() }
     }
 
     private func drawHeld() {
