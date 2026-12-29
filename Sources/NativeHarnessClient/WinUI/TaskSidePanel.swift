@@ -112,6 +112,7 @@ final class TaskSidePanel {
     private let frame: SidePanelFrame
     private let strip = SidePanelStrip(.panel)
     private let addMenu = MenuFlyout()
+    private var choiceKeyboard: KeyboardPromise?
     private let body = Grid()
     private let backRow = SidePanelParts.backRow()
     private let slot = Border()
@@ -225,6 +226,9 @@ final class TaskSidePanel {
         addMenu.opening.addHandler { [weak self] _, _ in
             self?.fillAddMenu()
             self?.findNewRepository()
+        }
+        addMenu.closed.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.giveChoiceKeyboard() }
         }
         strip.offer(addMenu)
     }
@@ -841,7 +845,9 @@ final class TaskSidePanel {
 
     private func perform(_ action: SidePanelStrip.Action, on id: String) {
         switch action {
-        case .show: if id != panels.trailingSurfaceID { select(id) }
+        case .show:
+            if id != panels.trailingSurfaceID { select(id) }
+            takeChoiceKeyboard()
         case .close: closeTabs([id])
         case .closeOthers: closeTabs(Navigation.otherTabs(than: id, in: panels))
         case .closeToTheRight: closeTabs(Navigation.tabs(rightOf: id, in: panels))
@@ -892,9 +898,30 @@ final class TaskSidePanel {
         case "browser":
             guard browserWorkspace?.openBrowserTab() != nil else { return refuseTab() }
             showedPage()
-        case Mode.sideChatTab: show(.sideChat)
-        default: select(id)
+        case Mode.sideChatTab:
+            show(.sideChat)
+            takeChoiceKeyboard()
+        default:
+            select(id)
+            takeChoiceKeyboard()
         }
+    }
+
+    private func takeChoiceKeyboard() {
+        choiceKeyboard = WindowKeyboard.promise()
+        giveChoiceKeyboard()
+    }
+
+    private func giveChoiceKeyboard() {
+        guard !addMenu.isOpen, WindowKeyboard.keeps(choiceKeyboard, in: view, later: { [weak self] in
+            self?.giveChoiceKeyboard()
+        }) else { return }
+        switch content {
+        case .browser, .hostBrowser, .browserElsewhere, .terminal, .detail, nil: return
+        case .review, .files, .sideChat, .launcher, .task: break
+        }
+        try? view.updateLayout()
+        _ = focusContent()
     }
 
     private func addItem(_ choice: WorkSurfaceTab) -> MenuFlyoutItem {

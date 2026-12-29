@@ -614,7 +614,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   pulled down out of the row goes there too, and so does a pane by its header, which changes places with the pane it is
   dropped in the middle of. Without a row of tabs the shown task's title bar takes a task instead, which opens in a tab.
   Esc, or letting go where nothing takes it, leaves everything where it was, also a tab that has moved along its row.
-  The keyboard's focus stays with a tab of the side panel while others open or close. These tabs
+  The keyboard's focus stays with a tab of the side panel while others open or close. A press on a tab, or a choice from
+  its "+" or its New tab page, gives the keyboard to what it shows, except to a web page that was already open. These tabs
   are dragged into another order the same way, and a task's
   tab can leave the panel for the tab row or a pane.
 - **More than one window.** New Window (Ctrl+Shift+N, the command palette, the account menu) opens another main window,
