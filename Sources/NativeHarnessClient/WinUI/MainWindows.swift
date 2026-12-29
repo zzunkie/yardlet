@@ -182,8 +182,13 @@ final class MainWindows {
 
     private func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
         model.bringForwardFromMenuBar()
+        let late = ConnectorLateWords.shared, waiting = L10n.string("Close this window to go on with the sign-in.")
+        var isTold = false
+        defer { if isTold { late.withdraw(confirmation.connector, waiting) } }
         while !Task.isCancelled, let front {
             if let answer = await front.confirmConnectorSignIn(confirmation) { return answer }
+            if !isTold { late.tell(confirmation.connector, waiting) }
+            isTold = true
             try? await Task.sleep(for: Self.questionPause)
         }
         return false

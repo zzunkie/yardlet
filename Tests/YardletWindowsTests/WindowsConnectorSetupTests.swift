@@ -64,6 +64,8 @@ final class WindowsConnectorSetupTests: XCTestCase {
         late.tell("Zoom", "refused")
         late.tell("dana@example.org", "refused")
         XCTAssertEqual(late.words, "Zoom: refused\ndana@example.org: refused")
+        late.withdraw("Zoom", "refused")
+        XCTAssertEqual(late.words, "dana@example.org: refused")
         late.clear()
         XCTAssertNil(late.words)
     }
