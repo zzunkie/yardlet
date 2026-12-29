@@ -19,7 +19,7 @@ final class ReviewCommentCard {
     private let onDelete: (@MainActor () -> Void)?
     var onTyped: @MainActor () -> Void = {}
     private var text: String
-    private var isEditing: Bool
+    private(set) var isEditing: Bool
     private var takesKeyboard = false
 
     init(title: String, text: String = "", edit: String? = nil, isNew: Bool, onSave: @escaping @MainActor (String) -> Void,

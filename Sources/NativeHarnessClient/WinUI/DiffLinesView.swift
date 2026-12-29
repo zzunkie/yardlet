@@ -358,10 +358,16 @@ final class DiffLinesView {
                 }
             },
             onCancel: { [weak self] in self?.takeKeyboard() },
-            onDelete: { [weak self] in self?.change("deleted") { $0.removeAll { $0.id == id } } })
+            onDelete: { [weak self] in self?.delete(id) })
         card.onTyped = { [weak self] in self?.onTyped() }
         cards[id] = card
         return card
+    }
+
+    private func delete(_ id: UUID) {
+        change("deleted") { $0.removeAll { $0.id == id } }
+        let others = [newCard] + cards.filter { $0.key != id }.values.map(Optional.some)
+        others.compactMap { $0 }.first { $0.isEditing && isInView($0) }?.focus()
     }
 
     private func change(_ word: String, _ edit: (inout [DiffComment]) -> Void) {
@@ -637,6 +643,17 @@ final class DiffLinesView {
             y += tall
         }
         return 0
+    }
+
+    private func isInView(_ card: ReviewCommentCard) -> Bool {
+        let top = Double(view.verticalOffset), bottom = top + Double(view.viewportHeight)
+        var y = 4.0
+        for place in placed {
+            let tall = place.block.map { Double(blocks[$0].lines.count) * Self.lineHeight } ?? place.element.actualHeight + 12
+            if place.element === card.view { return y >= top && y + tall <= bottom }
+            y += tall
+        }
+        return false
     }
 
     private func bringIntoView(_ index: Int) {
