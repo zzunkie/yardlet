@@ -549,7 +549,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   offers Fork from here where the harness can branch (`ConversationTurn.place(of:)` says which message carries what on
   both apps), and Copy full response when a turn has more than one answer. Claude Code's latest message offers Restore
   files…, whose dialog (`WinUI/FileRestoreDialog.swift`) is the Mac's sheet: a checkpoint, a preview of the files, and
-  only then the restore. Sizes are the
+  only then the restore. Its buttons are held by `PressUnderWay` while it works: one that is switched off passes the keyboard
+  to Close, and a second Enter closed the dialog. What came is said to a screen reader. Sizes are the
   Mac's, except that none goes under 12, Windows' Caption size.
 - **Requests.** A task's oldest pending request stays above the composer. Up to two edges behind it show that
   more requests are waiting. The dock takes at most 60% of the conversation height and a tall card opens scrolled

@@ -6,12 +6,14 @@ import WinUI
 @MainActor
 final class FileRestoreDialog {
     private static let width: Double = 440
+    private static let linesWithoutScrolling = 9
     private let files: Files
     private let log: QAEventLog
     private let dialog = ContentDialog()
     private let picker = ComboBox()
     private let previewButton = Button()
     private let details = StackPanel()
+    private let scroller = ScrollViewer()
     private let restoreButton = Button()
     private let question = ConversationStyle.prose("", size: ConversationStyle.calloutSize)
     private let cancel = Button()
@@ -59,9 +61,10 @@ final class FileRestoreDialog {
         previewButton.content = L10n.string("Preview file changes")
         previewButton.click.addHandler { [weak self] _, _ in self?.loadPreview() }
         details.spacing = 6
-        let scroller = ScrollViewer()
         scroller.maxHeight = 240
         scroller.verticalScrollBarVisibility = .auto
+        scroller.useSystemFocusVisuals = true
+        try? AutomationProperties.setName(scroller, L10n.string("Preview file changes"))
         scroller.content = details
         restoreButton.content = L10n.string("Restore these files")
         restoreButton.click.addHandler { [weak self] _, _ in self?.askToRestore() }
@@ -78,9 +81,14 @@ final class FileRestoreDialog {
         dialog.closing.addHandler { [weak self] _, args in
             if self?.isRestoring == true { args?.cancel = true }
         }
+        dialog.begins { [weak self] in self?.focusPicker() }
         draw()
         log.write("restore files: shown")
-        Task { await loadPoints() }
+        let keyboard = WindowKeyboard.promise()
+        Task {
+            await loadPoints()
+            if WindowKeyboard.keeps(keyboard, in: dialog) { focusPicker() }
+        }
         Task {
             _ = try? await dialog.showAsync()?.get()
             log.write("restore files: closed")
@@ -88,6 +96,10 @@ final class FileRestoreDialog {
     }
 
     private var isRestoring = false
+
+    private func focusPicker() {
+        if picker.visibility == .visible { _ = try? picker.focus(.programmatic) }
+    }
 
     private func loadPoints() async {
         do {
@@ -100,6 +112,14 @@ final class FileRestoreDialog {
         for point in points { picker.items.append(point.title) }
         if !points.isEmpty { picker.selectedIndex = 0 }
         draw()
+        if points.isEmpty { say() }
+    }
+
+    private func say() {
+        let nothing = points.isEmpty && error == nil ? L10n.string("No saved conversation checkpoints are available.") : nil
+        let restored = result?.isRestored == true ? L10n.string("Files restored.") : nil
+        let lines = [nothing, error, restored].compactMap(\.self) + ((result ?? preview?.result)?.spokenLines ?? [])
+        ScreenReader.say(lines.joined(separator: "\n"), from: scroller)
     }
 
     private func chosen() {
@@ -124,6 +144,7 @@ final class FileRestoreDialog {
             defer {
                 isBusy = false
                 draw()
+                if choice == choices { say() }
             }
             do {
                 let next = try await files.preview(point.id)
@@ -137,6 +158,7 @@ final class FileRestoreDialog {
     }
 
     private func askToRestore() {
+        guard !isBusy else { return }
         guard files.host != nil else { return restore() }
         guard isAsking else { return ask(true) }
         if questionPlace.takesPress { restore() }
@@ -163,6 +185,7 @@ final class FileRestoreDialog {
                 isBusy = false
                 isRestoring = false
                 draw()
+                say()
             }
             do {
                 result = try await files.restore(preview)
@@ -179,7 +202,7 @@ final class FileRestoreDialog {
         picker.visibility = hasPoints ? .visible : .collapsed
         picker.isEnabled = !isBusy
         previewButton.visibility = picker.visibility
-        previewButton.isEnabled = !isBusy
+        for button in [previewButton, restoreButton] { PressUnderWay.show(isBusy, on: button) }
         details.children.clear()
         if !hasPoints, !isBusy, error == nil {
             details.children.append(Self.words(L10n.string("No saved conversation checkpoints are available.")))
@@ -187,12 +210,20 @@ final class FileRestoreDialog {
         if isBusy { details.children.append(ConversationStyle.spinner(size: 16)) }
         if let shown = result ?? preview?.result { describe(shown) }
         let canRestore = result == nil && preview?.result.canRewind == true && preview?.result.filesChanged != nil
+        scroller.isTabStop = details.children.size > UInt32(Self.linesWithoutScrolling)
+        handOnKeyboard(canRestore: canRestore)
         restoreButton.visibility = canRestore ? .visible : .collapsed
-        restoreButton.isEnabled = !isBusy
         question.visibility = canRestore && isAsking ? .visible : .collapsed
         cancel.visibility = question.visibility
         WholeWords.show(error ?? "", in: problem)
         problem.visibility = error == nil ? .collapsed : .visible
+    }
+
+    private func handOnKeyboard(canRestore: Bool) {
+        let fromCancel = cancel.focusState != .unfocused && !(canRestore && isAsking)
+        guard fromCancel || (restoreButton.focusState != .unfocused && !canRestore) else { return }
+        let state = fromCancel ? cancel.focusState : restoreButton.focusState
+        _ = try? (canRestore ? restoreButton : previewButton).focus(state)
     }
 
     private func describe(_ shown: HarnessFileRewindResult) {

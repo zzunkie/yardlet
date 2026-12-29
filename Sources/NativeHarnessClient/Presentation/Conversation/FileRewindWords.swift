@@ -27,4 +27,12 @@ extension HarnessFileRewindResult {
         guard let skippedLinks, skippedLinks > 0 else { return nil }
         return L10n.format("Skipped links: %d", skippedLinks)
     }
+
+    var spokenLines: [String] {
+        let files = filesChanged.map { $0.isEmpty ? [L10n.string("No file changes.")] : Array($0.prefix(Self.spokenFiles)) }
+        let running = inFlight == true ? L10n.string("File restore is still running.") : nil
+        return [error].compactMap(\.self) + (files ?? []) + [changedLines, skippedLinksText, running].compactMap(\.self)
+    }
+
+    private static var spokenFiles: Int { 5 }
 }

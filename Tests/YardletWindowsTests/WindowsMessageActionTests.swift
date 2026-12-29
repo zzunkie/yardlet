@@ -53,5 +53,17 @@ final class WindowsMessageActionTests: XCTestCase {
         XCTAssertFalse(running.isRestored)
         XCTAssertNil(running.changedLines)
         XCTAssertNil(running.skippedLinksText)
+        XCTAssertEqual(running.spokenLines, [L10n.string("File restore is still running.")])
+    }
+
+    func testAPreviewIsSpokenWithItsFirstFiles() {
+        func lines(_ files: [String]?, error: String? = nil) -> [String] {
+            HarnessFileRewindResult(canRewind: true, error: error, filesChanged: files, insertions: 3, deletions: 1,
+                                    skippedLinks: 0, inFlight: nil).spokenLines
+        }
+        XCTAssertEqual(lines(["a.swift"]), ["a.swift", "+3 / −1"])
+        XCTAssertEqual(lines([]), [L10n.string("No file changes."), "+3 / −1"])
+        XCTAssertEqual(lines(nil, error: "no"), ["no", "+3 / −1"])
+        XCTAssertEqual(lines((1...40).map { "\($0).swift" }), (1...5).map { "\($0).swift" } + ["+3 / −1"])
     }
 }
