@@ -27,7 +27,7 @@ final class WindowsHostLighterTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(150))
         }
         let second = try await line.event(.conversation, after: first.seq ?? 0, on: device)
-        XCTAssertGreaterThan(ContinuousClock.now - firstAt, .milliseconds(900))
+        XCTAssertGreaterThan(ContinuousClock.now - began, .milliseconds(950))
         XCTAssertEqual(second.changes?.compactMap(\.item?.id), ["i7", "i8", "i9"])
         let reads = await line.bridge.reads
         XCTAssertEqual(reads, 3, "the page, the first change and the rest")
@@ -48,7 +48,7 @@ final class WindowsHostLighterTests: XCTestCase {
         XCTAssertEqual(first.tasks?.map(\.title), ["Two"])
         await line.bridge.rename(to: "Three")
         let second = try await line.event(.tasksChanged, after: first.seq ?? 0, on: device)
-        XCTAssertGreaterThan(ContinuousClock.now - firstAt, .milliseconds(1_800))
+        XCTAssertGreaterThan(ContinuousClock.now - began, .milliseconds(1_950))
         XCTAssertEqual(second.tasks?.map(\.title), ["Three"])
     }
 
