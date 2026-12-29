@@ -4781,6 +4781,11 @@
 "Search Google for “%@”" = "使用 Google 搜索“%@”";
 "Fill Saved Sign-In" = "填充已保存的登录信息";
 "Match Case" = "区分大小写";
+"Replace" = "替换";
+"Replace All" = "全部替换";
+"Replace with" = "替换为";
+"%lld replaced" = "已替换 %lld 处";
+"Not replaced: the file would get too large" = "未替换：文件会变得过大";
 "Reset zoom to 100%" = "以实际大小（100%）显示";
 "Zoom %@" = "缩放 %@";
 "Find next" = "查找下一个";

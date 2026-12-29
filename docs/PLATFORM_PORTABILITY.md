@@ -309,7 +309,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   chosen, unless the focus is in a text field. Ctrl+, opens Settings. Ctrl+F opens find in the shown task's
   conversation, in an open archived one or in the reply on Home, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
   search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. With the keyboard in an
-  open file's text, all three search that file (`WinUI/FileFind.swift`). Ctrl+S saves the file the side panel shows, and
+  open file's text, all three search that file (`WinUI/FileFind.swift`), and Ctrl+H or the find row's button opens a line
+  for replacing under it while the file can be edited (`WinUI/FileReplaceRow.swift`): Enter replaces the match and goes to
+  the next, and Replace All is one step for Ctrl+Z. Ctrl+S saves the file the side panel shows, and
   Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+\, or Ctrl+B outside a
   message box, hides or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
   panel. The keyboard goes to what such a key or its command in the palette opens, and on closing to what is still shown, as `TaskFocusTarget` says on the Mac.

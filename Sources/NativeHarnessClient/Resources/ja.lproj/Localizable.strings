@@ -4781,6 +4781,11 @@
 "Search Google for “%@”" = "Google で「%@」を検索";
 "Fill Saved Sign-In" = "保存したサインインを入力";
 "Match Case" = "大文字と小文字を区別";
+"Replace" = "置換";
+"Replace All" = "すべて置換";
+"Replace with" = "置換後の文字列";
+"%lld replaced" = "%lld件を置換しました";
+"Not replaced: the file would get too large" = "ファイルが大きくなりすぎるため、置換しませんでした";
 "Reset zoom to 100%" = "実際のサイズ（100%）で表示";
 "Zoom %@" = "拡大/縮小 %@";
 "Find next" = "次を検索";

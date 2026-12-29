@@ -102,7 +102,7 @@ final class WorkspaceFilesState {
         var draft = preferences.drafts?[document.path] ?? .init(text: document.text, originalText: document.text, digest: digest, encoding: document.encoding)
         draft.text = text
         var drafts = preferences.drafts ?? [:]
-        if text == draft.originalText { drafts.removeValue(forKey: document.path) } else { drafts[document.path] = draft }
+        if text.isSameText(as: draft.originalText) { drafts.removeValue(forKey: document.path) } else { drafts[document.path] = draft }
         preferences.drafts = drafts.isEmpty ? nil : drafts
         self.document = WorkspaceFileDocument(id: document.id, path: document.path, text: text, sourceDigest: draft.digest,
                                               encoding: draft.encoding, highlight: .later(keeping: document.highlightID))
@@ -136,7 +136,7 @@ final class WorkspaceFilesState {
             let result = try await provider.save(path: path, text: draft.text, expectedDigest: draft.digest,
                                                  encoding: draft.encoding, in: workspace)
             var drafts = preferences.drafts ?? [:]
-            if drafts[path]?.text == draft.text { drafts.removeValue(forKey: path) }
+            if drafts[path]?.text.isSameText(as: draft.text) == true { drafts.removeValue(forKey: path) }
             else if var newer = drafts[path] { newer.originalText = result.text; newer.digest = result.sourceDigest!; drafts[path] = newer }
             preferences.drafts = drafts.isEmpty ? nil : drafts
             if let current = self.document, current.path == path {
@@ -300,5 +300,11 @@ final class WorkspaceFilesState {
 
     func didNavigate(_ id: UUID) {
         if id == navigationID { requestedLocation = nil }
+    }
+}
+
+extension String {
+    func isSameText(as other: String) -> Bool {
+        utf8.count == other.utf8.count && utf8.elementsEqual(other.utf8)
     }
 }

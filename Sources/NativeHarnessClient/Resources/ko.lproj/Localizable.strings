@@ -4781,6 +4781,11 @@
 "Search Google for “%@”" = "Google에서 “%@” 검색";
 "Fill Saved Sign-In" = "저장한 로그인 채우기";
 "Match Case" = "대소문자 구분";
+"Replace" = "바꾸기";
+"Replace All" = "모두 바꾸기";
+"Replace with" = "바꿀 내용";
+"%lld replaced" = "%lld개 바꿈";
+"Not replaced: the file would get too large" = "파일이 너무 커져서 바꾸지 않았습니다";
 "Reset zoom to 100%" = "실제 크기(100%)로 보기";
 "Zoom %@" = "확대율 %@";
 "Find next" = "다음 찾기";

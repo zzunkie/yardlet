@@ -110,6 +110,26 @@ final class FileEditor {
         return true
     }
 
+    func put(_ next: String, caret: Int) -> Bool {
+        guard !box.isReadOnly, !isTaking, !isBehind, waiting == nil, paint?.isComposing != true,
+              read().isSameText(as: current) else { return false }
+        if !next.isSameText(as: current) {
+            let change = EditableFileText.change(from: current, to: next)
+            guard let document = box.document,
+                  let place = try? document.getRange(Int32(change.range.lowerBound), Int32(change.range.upperBound))
+            else { return false }
+            try? document.beginUndoGroup()
+            let isSet = (try? place.setText(.none, change.words)) != nil
+            try? document.endUndoGroup()
+            guard isSet else { return false }
+            let end = change.range.lowerBound + change.words.utf16.count
+            selected = end..<end
+            edited()
+        }
+        selected = caret..<caret
+        return true
+    }
+
     private func composed() {
         guard paint?.isComposing != true else { return }
         edited()
@@ -190,14 +210,14 @@ final class FileEditor {
     func edited() {
         guard !isTaking else { return }
         let next = read()
-        guard next != current else { return }
+        guard !next.isSameText(as: current) else { return }
         let lines = lineCount, last = current, others = latest() ?? agreed
         paint?.edited(from: current, to: next)
         current = next
         if lineCount != lines { onLines(lineCount) }
         let joined = others == agreed && !isBehind ? next : EditableFileText.joined(next, EditableFileText.shown(others), from: last)
         agreed = text.source(from: joined)
-        isBehind = joined != next
+        isBehind = !joined.isSameText(as: next)
         onEdit(agreed)
         if isBehind, paint?.isComposing != true { _ = take(agreed) }
     }

@@ -4979,6 +4979,11 @@
 "Search Google for “%@”" = "Search Google for “%@”";
 "Fill Saved Sign-In" = "Fill Saved Sign-In";
 "Match Case" = "Match Case";
+"Replace" = "Replace";
+"Replace All" = "Replace All";
+"Replace with" = "Replace with";
+"%lld replaced" = "%lld replaced";
+"Not replaced: the file would get too large" = "Not replaced: the file would get too large";
 "Reset zoom to 100%" = "Reset zoom to 100%";
 "Zoom %@" = "Zoom %@";
 "Find next" = "Find next";

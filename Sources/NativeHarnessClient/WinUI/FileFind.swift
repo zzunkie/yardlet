@@ -50,7 +50,8 @@ struct FileMatches: Equatable, Sendable {
         guard let first = wanted.first else { return [] }
         var starts: [Int] = [], index = 0
         while index + wanted.count <= units.count {
-            guard units[index] == first, wanted.indices.allSatisfy({ units[index + $0] == wanted[$0] }) else {
+            guard units[index] == first, wanted.indices.allSatisfy({ units[index + $0] == wanted[$0] }),
+                  !cutsLetter(at: index + wanted.count, in: units) else {
                 index += 1
                 continue
             }
@@ -58,6 +59,17 @@ struct FileMatches: Equatable, Sendable {
             index += wanted.count
         }
         return starts
+    }
+
+    private static func cutsLetter(at end: Int, in units: UnsafeBufferPointer<UInt16>) -> Bool {
+        guard end < units.count else { return false }
+        switch units[end] {
+        case 0x1160...0x11FF: return true
+        case 0x300...0x36F, 0x3099, 0x309A:
+            let pair = String(decoding: units[(end - 1)...end], as: UTF16.self)
+            return pair.precomposedStringWithCanonicalMapping.unicodeScalars.count == 1
+        default: return false
+        }
     }
 
     @concurrent static func find(_ query: String, in text: String, matchCase: Bool) async -> FileMatches {
@@ -69,6 +81,11 @@ struct FileMatches: Equatable, Sendable {
     func indices(in range: Range<Int>) -> Range<Int> {
         let first = FileRows.first(in: ends.indices) { ends[$0] > range.lowerBound }
         return first..<max(first, FileRows.first(in: starts.indices) { starts[$0] >= range.upperBound })
+    }
+
+    func index(of selected: Range<Int>) -> Int? {
+        let index = FileRows.first(in: starts.indices) { starts[$0] >= selected.lowerBound }
+        return index < starts.count && range(index) == selected ? index : nil
     }
 
     func index(from offset: Int) -> Int? {
@@ -86,20 +103,37 @@ struct FileMatches: Equatable, Sendable {
 
 @MainActor
 final class FileFind {
-    let row = BrowserFindRow(name: L10n.string("Find"))
+    private enum Waiting {
+        case step(backward: Bool), replaceOne, replaceAll
+    }
+
+    let view = StackPanel()
+    private let row: BrowserFindRow
+    private let replacing: FileReplaceRow?
     private let text: any FileTextView
+    private let editor: FileEditor?
     private let log: QAEventLog
     private var matches: FileMatches?
+    private var searched = ""
     private var search: Task<Void, Never>?
     private var isLooking = false
-    private var waitingStep: Bool?
+    private var waiting: Waiting?
 
-    init(in text: any FileTextView, log: QAEventLog) {
+    init(in text: any FileTextView, editor: FileEditor?, log: QAEventLog) {
         self.text = text
+        self.editor = editor
         self.log = log
+        row = BrowserFindRow(name: L10n.string("Find"), offersReplace: editor != nil)
+        replacing = editor == nil ? nil : FileReplaceRow()
+        view.children.append(row.view)
         row.search = { [weak self] _, _ in self?.look() }
         row.step = { [weak self] in self?.step(backward: $0) }
         row.close = { [weak self] in self?.close() }
+        guard let replacing else { return }
+        view.children.append(replacing.view)
+        row.toggleReplace = { [weak self] in self?.toggleReplacing() }
+        replacing.replace = { [weak self] in self?.replace(all: $0) }
+        replacing.close = { [weak self] in self?.close() }
     }
 
     private var isOpen: Bool { row.view.visibility == .visible }
@@ -110,9 +144,28 @@ final class FileFind {
         if !wasOpen { look() }
     }
 
+    func openReplacing() -> Bool {
+        guard let replacing else { return false }
+        if !isOpen || row.text.isEmpty { open() }
+        showReplacing(true)
+        if !row.text.isEmpty { replacing.focus() }
+        return true
+    }
+
+    private func toggleReplacing() {
+        guard let replacing else { return }
+        showReplacing(!replacing.isShown)
+        if replacing.isShown { replacing.focus() }
+    }
+
+    private func showReplacing(_ isShown: Bool) {
+        replacing?.isShown = isShown
+        row.showsReplace = isShown
+    }
+
     func step(backward: Bool) {
         guard isOpen else { return open() }
-        guard !isLooking else { return waitingStep = backward }
+        guard !isLooking else { return waiting = .step(backward: backward) }
         guard let matches, let index = matches.index(beside: text.selected, backward: backward) else { return }
         show(index)
     }
@@ -121,18 +174,38 @@ final class FileFind {
         if isOpen { look(after: .milliseconds(200), moves: false) }
     }
 
+    private func replace(all: Bool) {
+        guard isOpen, let editor, let replacing, replacing.isShown, !row.isComposing, !replacing.isComposing else { return }
+        editor.edited()
+        guard !isLooking else { return waiting = all ? .replaceAll : .replaceOne }
+        guard let matches, !matches.starts.isEmpty else { return }
+        guard searched.isSameText(as: editor.current) else { return look(moves: false) }
+        let one = matches.index(of: editor.selected).map { $0..<$0 + 1 }
+        guard let indices = all ? matches.starts.indices : one else { return step(backward: false) }
+        let words = replacing.text
+        guard let next = FileReplacement(of: matches, at: indices, with: words, in: searched) else {
+            return row.tell(L10n.string("Not replaced: the file would get too large"))
+        }
+        let caret = all ? next.place(of: editor.selected.lowerBound) : editor.selected.lowerBound + words.utf16.count
+        guard editor.put(next.text, caret: caret) else { return }
+        log.write("files: replaced \(next.count) matches")
+        look(moves: !all, telling: all ? L10n.format("%lld replaced", Int64(next.count)) : nil)
+    }
+
     private func close() {
         search?.cancel()
         isLooking = false
+        waiting = nil
         matches = nil
         text.mark(nil, current: nil)
         text.focus(line: nil)
+        showReplacing(false)
         row.hide()
     }
 
-    private func look(after pause: Duration = .zero, moves: Bool = true) {
+    private func look(after pause: Duration = .zero, moves: Bool = true, telling words: String? = nil) {
         search?.cancel()
-        waitingStep = nil
+        waiting = nil
         let query = row.text, matchCase = row.matchesCase
         isLooking = !query.isEmpty
         guard !query.isEmpty else {
@@ -142,21 +215,33 @@ final class FileFind {
         }
         search = Task { [weak self] in
             if pause > .zero { try? await Task.sleep(for: pause) }
-            guard !Task.isCancelled, let words = self?.text.words else { return }
-            let found = await FileMatches.find(query, in: words, matchCase: matchCase)
+            guard !Task.isCancelled, let searched = self?.text.words else { return }
+            let found = await FileMatches.find(query, in: searched, matchCase: matchCase)
             guard !Task.isCancelled, let self else { return }
             self.matches = found
+            self.searched = searched
             self.isLooking = false
             self.log.write("files: found \(found.starts.count) matches")
-            self.show(found.index(from: self.text.selected.lowerBound), moves: moves)
-            if !moves, let backward = self.waitingStep { self.step(backward: backward) }
+            self.show(found.index(from: self.text.selected.lowerBound), moves: moves, telling: words)
+            self.goOn(moved: moves)
         }
     }
 
-    private func show(_ index: Int?, moves: Bool = true) {
+    private func goOn(moved: Bool) {
+        guard let waiting else { return }
+        self.waiting = nil
+        switch waiting {
+        case let .step(backward): if !moved { step(backward: backward) }
+        case .replaceOne: if !moved { replace(all: false) }
+        case .replaceAll: replace(all: true)
+        }
+    }
+
+    private func show(_ index: Int?, moves: Bool = true, telling words: String? = nil) {
         guard let matches else { return }
         if moves, let index { text.select(matches.range(index)) }
         text.mark(matches, current: index)
+        if let words { return row.tell(words) }
         row.show(BrowserFindResult(matches: matches.starts.count, activeMatch: (index ?? -1) + 1, isFinal: true))
     }
 }

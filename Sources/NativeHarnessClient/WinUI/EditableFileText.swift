@@ -37,6 +37,8 @@ struct EditableFileText: Equatable, Sendable {
         softBreaks = Self.breaksOfTheBox.filter { !source.unicodeScalars.contains($0) }
     }
 
+    static func takes(_ text: String) -> Bool { text.utf8.count <= characterLimit && !hasLongLine(text) }
+
     func shown(in box: String) -> String {
         let words = box.hasSuffix("\r") ? box.dropLast() : box[...]
         guard words.utf8.contains(where: { $0 == 0x0B || $0 == 0x0C || $0 == 0xE2 }),
@@ -101,7 +103,7 @@ struct EditableFileText: Equatable, Sendable {
     private static func hasLongLine(_ text: String) -> Bool {
         var length = 0
         for byte in text.utf8 {
-            length = byte == 10 ? 0 : length + 1
+            length = byte == 10 || byte == 13 ? 0 : length + 1
             if length > lineLengthLimit { return true }
         }
         return false

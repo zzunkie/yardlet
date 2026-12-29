@@ -275,16 +275,19 @@ final class BrowserFindRow {
     private let matchCaseWord = ComposerParts.label("Aa", size: 12, weight: 600)
     private let matchCaseFill = Border()
     private(set) var matchesCase = false
+    private(set) var isComposing = false
+    static let replaceGlyph = "\u{E8AB}"
+    var toggleReplace: () -> Void = {}
+    private var replaceButton: (button: Button, fill: Border)?
+    var showsReplace = false {
+        didSet {
+            guard let replaceButton else { return }
+            replaceButton.fill.background = showsReplace ? WindowsTheme.selectedFill.brush : nil
+            try? AutomationProperties.setItemStatus(replaceButton.button, showsReplace ? L10n.string("Selected") : "")
+        }
+    }
 
-    init(name: String = L10n.string("Find in page")) {
-        view.minHeight = 36
-        view.columnSpacing = 6
-        view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
-        view.borderBrush = WindowsTheme.separator.brush
-        view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        view.visibility = .collapsed
-        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        view.children.append(ComposerParts.glyph("\u{E721}", size: 12))
+    static func style(_ field: TextBox, name: String) {
         SidebarStyle.styleSearch(field, cornerRadius: 6, fill: WindowsTheme.elevated)
         for state in ["", "PointerOver", "Focused"] {
             _ = field.resources?.insert("TextControlBackground\(state)", ComposerParts.clear)
@@ -296,6 +299,20 @@ final class BrowserFindRow {
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, name)
         HeldKeys.repeats(in: field)
+    }
+
+    init(name: String = L10n.string("Find in page"), offersReplace: Bool = false) {
+        view.minHeight = 36
+        view.columnSpacing = 6
+        view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        view.visibility = .collapsed
+        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        view.children.append(ComposerParts.glyph("\u{E721}", size: 12))
+        Self.style(field, name: name)
+        field.textCompositionStarted.addHandler { [weak self] _, _ in self?.isComposing = true }
+        field.textCompositionEnded.addHandler { [weak self] _, _ in self?.isComposing = false }
         field.textChanged.addHandler { [weak self] _, _ in
             guard let self, self.view.visibility == .visible else { return }
             self.search(self.field.text, self.matchesCase)
@@ -319,6 +336,17 @@ final class BrowserFindRow {
             self.matchesCase.toggle()
             self.drawMatchCase()
             self.search(self.field.text, self.matchesCase)
+        }
+        if offersReplace {
+            let words = "\(L10n.string("Replace")) (Ctrl+H)"
+            let button = ComposerParts.iconButton(Self.replaceGlyph, name: words, size: 13, foreground: WindowsTheme.text,
+                                                  fill: nil, radius: 7)
+            button.click.addHandler { [weak self] _, _ in self?.toggleReplace() }
+            let fill = Border()
+            fill.child = button
+            fill.cornerRadius = ComposerParts.corners(7)
+            buttons.children.append(fill)
+            replaceButton = (button, fill)
         }
         matchCaseFill.child = matchCase
         matchCaseFill.cornerRadius = ComposerParts.corners(7)
@@ -364,6 +392,11 @@ final class BrowserFindRow {
     func show(_ found: BrowserFindResult?) {
         result.text = found.map { $0.matches == 0 ? L10n.string("No results") : "\($0.activeMatch)/\($0.matches)" } ?? ""
         ScreenReader.say(result.text, from: field)
+    }
+
+    func tell(_ words: String) {
+        result.text = words
+        ScreenReader.say(words, from: field)
     }
 
     private func drawMatchCase() {

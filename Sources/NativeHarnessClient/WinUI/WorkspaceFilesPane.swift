@@ -228,6 +228,10 @@ final class WorkspaceFilesPane {
         for part in [fileBar.view, fileSlot] {
             part.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
             part.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
+            part.previewKeyDown.addHandler { [weak self] _, args in
+                guard let args, TaskKeys.chord(args.key) == .letter("H"), self?.find?.openReplacing() == true else { return }
+                args.handled = true
+            }
         }
         fileSlot.pointerPressed.addHandler { [weak self] _, _ in _ = try? self?.preview?.focus(.pointer) }
         view.children.append(fileSlot)
@@ -709,7 +713,7 @@ final class WorkspaceFilesPane {
     }
 
     private func page(_ text: any FileTextView) -> Grid {
-        let find = FileFind(in: text, log: log), page = Grid()
+        let find = FileFind(in: text, editor: (text as? EditedFileView)?.editor, log: log), page = Grid()
         shown = text
         self.find = find
         for height in [SidebarStyle.auto, SidebarStyle.star] {
@@ -717,7 +721,7 @@ final class WorkspaceFilesPane {
             row.height = height
             page.rowDefinitions.append(row)
         }
-        page.children.append(find.row.view)
+        page.children.append(find.view)
         try? Grid.setRow(text.view, 1)
         page.children.append(text.view)
         return page

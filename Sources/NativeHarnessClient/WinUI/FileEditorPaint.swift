@@ -51,10 +51,10 @@ final class FileEditorPaint {
 
     func edited(from old: String, to new: String) {
         keepsRedo = canStep(back: false)
-        let isStep = keepsRedo || new == stepped
+        let isStep = keepsRedo || stepped?.isSameText(as: new) == true
         stepped = nil
         if isStep {
-            let text = new.hashValue
+            let text = Self.key(new)
             guard painted.contains(text) else { return colors.forget() }
             return colors.restored(to: states.last { $0.text == text }?.colors)
         }
@@ -70,7 +70,7 @@ final class FileEditorPaint {
     func paint() {
         takeColors()
         guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo && !box.isReadOnly),
-              let inks, let document = box.document, read() == wanted.shown else { return }
+              let inks, let document = box.document, read().isSameText(as: wanted.shown) else { return }
         next?.cancel()
         let started = Date()
         let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count,
@@ -98,22 +98,28 @@ final class FileEditorPaint {
     func step(back: Bool) {
         guard !box.isReadOnly else { return }
         let before = read()
-        defer { if read() != before { stepped = read() } }
-        while canStep(back: back), read() == before { move(back: back) }
+        defer { if !read().isSameText(as: before) { stepped = read() } }
+        while canStep(back: back), read().isSameText(as: before) { move(back: back) }
         guard !back else { return }
         let reached = read()
-        while reached != before, canStep(back: false) {
+        while !reached.isSameText(as: before), canStep(back: false) {
             move(back: false)
-            if read() != reached { return move(back: true) }
+            if !read().isSameText(as: reached) { return move(back: true) }
         }
     }
 
     private func remember(_ shown: String, colored tokens: [FileColors.Token]) {
-        let text = shown.hashValue
+        let text = Self.key(shown)
         painted.insert(text)
         states.removeAll { $0.text == text }
         if states.count >= Self.statesKept { states.removeFirst() }
         states.append((text, .init(tokens: tokens, count: shown.utf16.count)))
+    }
+
+    private static func key(_ text: String) -> Int {
+        var hasher = Hasher(), text = text
+        text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+        return hasher.finalize()
     }
 
     private func canStep(back: Bool) -> Bool {
