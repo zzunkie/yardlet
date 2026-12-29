@@ -65,12 +65,19 @@ final class ImageViewer {
     private var drag: (x: Double, y: Double)?
     private var markUp: (@MainActor () -> Void)?
     private var marksUp = false
+    private static var shown: [ImageViewer] = []
+
+    static func close(over root: XamlRoot) {
+        for viewer in shown where viewer.root == root { try? viewer.dialog.hide() }
+    }
 
     static func open(_ items: [Item], at index: Int = 0, over root: XamlRoot?, markUp: (@MainActor () -> Void)? = nil) {
         guard let root, items.indices.contains(index), let place = WindowDialogs.take(.picture, over: root) else { return }
         let viewer = ImageViewer(items, index: index, root: root, markUp: markUp)
+        shown.append(viewer)
         Task {
             await viewer.show()
+            shown.removeAll { $0 === viewer }
             WindowDialogs.leave(place)
             if viewer.marksUp { markUp?() }
         }

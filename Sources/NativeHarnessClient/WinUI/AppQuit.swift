@@ -165,6 +165,7 @@ final class AppQuit {
                 log.write("quit: asked, \(name)")
                 return (try? await operation.get()) ?? ContentDialogResult.none
             }
+            ImageViewer.close(over: root)
             try? await Task.sleep(for: Self.pause)
         }
         return nil
