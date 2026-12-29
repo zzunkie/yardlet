@@ -18,7 +18,7 @@ extension BotStateStore {
             let status: BotMemoryStatus = provenance == .external ? .pendingConfirmation : .active
             if let existing = try memoryRows("""
                 WHERE workspace_id = ? AND scope = ? AND bot_id IS ? AND normalized_key = ?
-                ORDER BY status = 'forgotten' LIMIT 1
+                ORDER BY status = 'forgotten' DESC LIMIT 1
                 """, [.text(workspaceID), .text(scope.rawValue), BotSQLValue(owner), .text(key)]).first {
                 if existing.status == .pendingConfirmation, provenance == .person {
                     return try changeMemory(existing, batchID: batchID) {

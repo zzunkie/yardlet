@@ -39,7 +39,7 @@ final class BotDefinitionStore: @unchecked Sendable {
 
     let root: URL
     let state: BotStateStore
-    private let lock = NSLock()
+    let lock = NSLock()
 
     init(dataRoot: URL, state: BotStateStore) {
         root = dataRoot.appending(path: Self.folderName, directoryHint: .isDirectory)
@@ -62,6 +62,7 @@ final class BotDefinitionStore: @unchecked Sendable {
                 throw BotDefinitionStoreError.invalid([BotDefinitionDiagnostic(message: "The new definition does not read back")])
             }
             let folder = try folder(for: botID)
+            try BotFiles.checkFolder(folder, in: root)
             try FileManager.default.createDirectory(at: folder.appending(path: BotDefinitionFiles.skills), withIntermediateDirectories: true)
             try write(snapshot, to: folder)
             try state.registerBot(botID, workspaceID: workspaceID)
@@ -79,17 +80,18 @@ final class BotDefinitionStore: @unchecked Sendable {
     }
 
     func skills(botID: String) throws -> [String] {
-        let folder = try folder(for: botID).appending(path: BotDefinitionFiles.skills, directoryHint: .isDirectory)
-        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) else {
-            return []
-        }
-        let base = folder.standardizedFileURL.path(percentEncoded: false)
-        var names: [String] = []
-        for case let url as URL in enumerator where (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
-            names.append(String(url.standardizedFileURL.path(percentEncoded: false).dropFirst(base.count))
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/\\")))
-        }
-        return names.sorted()
+        let folder = try folder(for: botID)
+        try BotFiles.checkFolder(folder, in: root)
+        let skills = folder.appending(path: BotDefinitionFiles.skills, directoryHint: .isDirectory)
+        try BotFiles.checkFolder(skills, in: folder)
+        return BotFiles.entries(in: skills).map(\.relativePath)
+    }
+
+    func lookImage(botID: String) throws -> URL? {
+        guard case let .image(name)? = try active(botID: botID)?.definition.look else { return nil }
+        let folder = try folder(for: botID)
+        try BotFiles.checkFolder(folder, in: root)
+        return BotFiles.regularFile(name, in: folder)
     }
 
     @discardableResult
@@ -111,7 +113,7 @@ final class BotDefinitionStore: @unchecked Sendable {
             guard let pending = try state.pending(botID: botID) else { throw BotDefinitionStoreError.noPendingChange }
             guard pending.snapshot.contentHash == contentHash else { throw BotDefinitionStoreError.changedSinceShown }
             let folder = try folder(for: botID)
-            if pending.rollbackOf == nil, read(folder)?.contentHash != contentHash {
+            if pending.rollbackOf == nil, (try? read(folder))??.contentHash != contentHash {
                 throw BotDefinitionStoreError.changedSinceShown
             }
             let change = try changeLocked(botID: botID, to: pending.snapshot)
@@ -151,21 +153,34 @@ final class BotDefinitionStore: @unchecked Sendable {
 
     private func refreshLocked(botID: String) throws -> BotDefinitionStatus {
         let folder = try folder(for: botID)
-        guard let snapshot = read(folder) else {
-            let missing = BotDefinitionDiagnostic(message: "\(BotDefinitionFiles.definition) is missing")
-            return try statusLocked(.missing, botID: botID, diagnostics: [missing])
+        let snapshot: BotDefinitionSnapshot
+        do {
+            guard let read = try read(folder) else {
+                let missing = BotDefinitionDiagnostic(message: "\(BotDefinitionFiles.definition) is missing")
+                return try statusLocked(.missing, botID: botID, diagnostics: [missing])
+            }
+            snapshot = read
+        } catch {
+            let linked = BotDefinitionDiagnostic(message: "A bot file is a link or lies outside the bot folder, so it is not read")
+            return try statusLocked(.invalid, botID: botID, diagnostics: [linked])
         }
         let activeRevision = try state.activeRevision(botID: botID)
         if activeRevision?.snapshot.contentHash == snapshot.contentHash {
             if let pending = try state.pending(botID: botID), pending.rollbackOf == nil { try state.clearPending(botID: botID) }
             return try statusLocked(.unchanged, botID: botID)
         }
-        let candidate: BotDefinitionDocument
+        var candidate: BotDefinitionDocument
         switch BotDefinitionDocument.parse(snapshot.definitionText) {
         case let .failure(failure):
             return try statusLocked(.invalid, botID: botID, diagnostics: failure.diagnostics)
         case let .success(document):
             candidate = document
+        }
+        if case let .image(name) = candidate.definition.look, BotFiles.regularFile(name, in: folder) == nil {
+            candidate.warnings.append(BotDefinitionDiagnostic(
+                line: candidate.root.entry("look")?.line,
+                message: "“\(name)” is missing, a link or outside the bot folder; the standard look is shown",
+                severity: .warning))
         }
         let change = try changeLocked(botID: botID, to: snapshot, candidate: candidate)
         if change.needsApproval || activeRevision == nil {
@@ -204,15 +219,15 @@ final class BotDefinitionStore: @unchecked Sendable {
         return BotActiveDefinition(revision: revision, document: document)
     }
 
-    private func read(_ folder: URL) -> BotDefinitionSnapshot? {
-        guard let data = try? Data(contentsOf: folder.appending(path: BotDefinitionFiles.definition)) else { return nil }
-        let instructions = (try? Data(contentsOf: folder.appending(path: BotDefinitionFiles.instructions)))
-            .map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return BotDefinitionSnapshot(definitionText: String(decoding: data, as: UTF8.self), instructions: instructions)
+    private func read(_ folder: URL) throws -> BotDefinitionSnapshot? {
+        try BotFiles.checkFolder(folder, in: root)
+        guard let definition = try BotFiles.readText(BotDefinitionFiles.definition, in: folder) else { return nil }
+        let instructions = try BotFiles.readText(BotDefinitionFiles.instructions, in: folder) ?? ""
+        return BotDefinitionSnapshot(definitionText: definition, instructions: instructions)
     }
 
     private func write(_ snapshot: BotDefinitionSnapshot, to folder: URL) throws {
-        try StateFile.write(Data(snapshot.definitionText.utf8), to: folder.appending(path: BotDefinitionFiles.definition))
-        try StateFile.write(Data(snapshot.instructions.utf8), to: folder.appending(path: BotDefinitionFiles.instructions))
+        try BotFiles.write(snapshot.definitionText, named: BotDefinitionFiles.definition, in: folder, root: root)
+        try BotFiles.write(snapshot.instructions, named: BotDefinitionFiles.instructions, in: folder, root: root)
     }
 }

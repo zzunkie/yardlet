@@ -129,6 +129,10 @@ struct BotDefinitionDecoder {
 
     private mutating func collect(_ entries: [BotYAMLEntry], prefix: String, into result: inout [String: BotAccessGrant]) {
         for entry in entries {
+            guard !entry.key.contains(".") else {
+                fail(entry.line, "“\(entry.key)” under “access” cannot contain a dot; nest it instead")
+                continue
+            }
             let key = prefix + entry.key
             if let children = entry.value.entries {
                 collect(children, prefix: key + ".", into: &result)

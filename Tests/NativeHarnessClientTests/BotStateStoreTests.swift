@@ -157,12 +157,53 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertNil(try fixture.state.activeRevision(botID: "watch"))
     }
 
+    func testANewerDatabaseIsLeftExactlyAsItWas() throws {
+        let fixture = try BotFixture()
+        let url = fixture.root.appending(path: "newer.sqlite3")
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path(percentEncoded: false), &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, "CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (99);",
+                                    nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+        let before = try Data(contentsOf: url)
+        XCTAssertThrowsError(try BotStateStore(url: url)) { XCTAssertEqual($0 as? BotStateStoreError, .newerVersion) }
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path(percentEncoded: false) + "-wal"))
+    }
+
+    func testATombstoneWinsOverAnOlderLineAndSymbolsCount() throws {
+        let store = try BotStateStore(url: nil)
+        try store.registerBot("a", workspaceID: "home")
+        let first = try store.remember("Tea", scope: .aboutMe, botID: "a", provenance: .person)
+        try store.updateMemory(first.id, text: "Coffee")
+        let second = try store.remember("Tea", scope: .aboutMe, botID: "a", provenance: .person)
+        try store.forgetMemory(second.id)
+        try store.undoLastMemoryChange(first.id)
+        XCTAssertEqual(try store.memory(first.id)?.text, "Tea")
+        XCTAssertThrowsError(try store.remember("tea", scope: .aboutMe, botID: "a", provenance: .botInference)) {
+            XCTAssertEqual($0 as? BotStateStoreError, .forgotten(second.id))
+        }
+        XCTAssertNotEqual(BotMemoryText.normalizedKey("$100"), BotMemoryText.normalizedKey("€100"))
+        XCTAssertNotEqual(BotMemoryText.normalizedKey("C++"), BotMemoryText.normalizedKey("C"))
+        XCTAssertEqual(BotMemoryText.normalizedKey("Hello, World!"), BotMemoryText.normalizedKey("hello world"))
+    }
+
     func testWorkingFolderNamesWorkOnEverySystemAndDoNotShareAPathKey() throws {
         let day = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(BotFolderNames.sanitized("a/b:c*d?\"e<f>g|h\\i"), "a b c d  e f g h i")
         XCTAssertEqual(BotFolderNames.sanitized("Trip plans. . "), "Trip plans")
         XCTAssertEqual(BotFolderNames.sanitized("..."), "Bot")
-        XCTAssertEqual(BotFolderNames.sanitized("con"), "con Bot")
+        XCTAssertEqual(BotFolderNames.sanitized("con"), "Bot con")
+        XCTAssertEqual(BotFolderNames.sanitized("CON .txt"), "Bot CON .txt")
+        XCTAssertEqual(BotFolderNames.sanitized("NUL.jpg"), "Bot NUL.jpg")
+        XCTAssertEqual(BotFolderNames.sanitized("CONIN$"), "Bot CONIN$")
+        XCTAssertEqual(BotFolderNames.sanitized("COM\u{B9}"), "Bot COM\u{B9}")
+        XCTAssertEqual(BotFolderNames.sanitized(". .hello. ."), "hello")
+        XCTAssertEqual(BotFolderNames.sanitized("a\u{0}b"), "a b")
+        XCTAssertFalse(BotFolderNames.isPlainFileName("CON.png"))
+        XCTAssertFalse(BotFolderNames.isPlainFileName("a\u{0}b.png"))
+        XCTAssertTrue(BotFolderNames.isPlainFileName("face.png"))
+        XCTAssertNotEqual(BotFolderNames.available("Watch 봇", among: ["watch 일"], createdOn: day), "Watch 봇")
         XCTAssertEqual(BotFolderNames.available("Watch", among: ["watch"], createdOn: day), "Watch 2")
         let dated = BotFolderNames.available("회사 업무", among: ["여행 계획"], createdOn: day)
         XCTAssertTrue(dated.hasPrefix("회사 업무 20"), dated)

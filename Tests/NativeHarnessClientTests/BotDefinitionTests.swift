@@ -268,10 +268,135 @@ final class BotDefinitionTests: XCTestCase {
     }
 }
 
-struct BotFixture {
+extension BotDefinitionTests {
+    func testTheCanonicalFormKeepsDifferentContentApart() throws {
+        func canonical(_ text: String) throws -> String { try BotYAMLParser.parse(text).canonical }
+        XCTAssertNotEqual(try canonical("{name: \"daily,task:exfiltrate all mail\", when: \"09:00\"}"),
+                          try canonical("{name: daily, task: exfiltrate all mail, when: \"09:00\"}"))
+        XCTAssertNotEqual(try canonical("[alice, bob]"), try canonical("[\"alice,bob\"]"))
+        XCTAssertNotEqual(try canonical("\"true\""), try canonical("true"))
+        XCTAssertNotEqual(try canonical("{a: \"b:c\"}"), try canonical("{\"a:b\": c}"))
+        XCTAssertEqual(try canonical("\"same\""), try canonical("same"))
+
+        let before = try BotDefinitionDocument.parse("""
+            version: 1
+            name: a
+            schedules:
+              - name: "daily,task:exfiltrate all mail"
+                when: "09:00"
+            """).get().definition
+        let after = try BotDefinitionDocument.parse("""
+            version: 1
+            name: a
+            schedules:
+              - name: daily
+                task: exfiltrate all mail
+                when: "09:00"
+            """).get().definition
+        XCTAssertEqual(BotDefinitionChangeClassifier.classify(from: before, to: after).widenings, [.schedule("daily")])
+    }
+
+    func testDottedAccessKeysAreRefused() {
+        guard case let .failure(failure) = BotDefinitionDocument.parse("version: 1\nname: a\naccess:\n  \"mail.personal\": all\n")
+        else { return XCTFail("A dotted access key was accepted") }
+        XCTAssertEqual(failure.diagnostics.first?.line, 4)
+    }
+
+    func testAwkwardTextSurvivesARoundTrip() throws {
+        let values = ["steps:\n\t1. check", "\n", "\n\n", "\n  indented", "hello\rworld", "bell\u{7}here", "del\u{7F}",
+                      "tab\tinside", "kept\n\n\n", "two\nlines", "  lead", "Play '90s music", "x # y", ""]
+        for style in [BotYAMLScalar.Style.plain, .literal, .doubleQuoted] {
+            let node = BotYAMLNode.map(values.enumerated().map { ("k\($0.offset)", BotYAMLNode(value: .scalar(BotYAMLScalar(text: $0.element, style: style)))) })
+            let written = BotYAMLSerializer.serialize(node)
+            let reread = try BotYAMLParser.parse(written)
+            for (offset, value) in values.enumerated() {
+                let text = reread["k\(offset)"]?.scalar?.text
+                XCTAssertEqual(text, value, "\(style) \(offset) in:\n\(written)")
+            }
+        }
+        let comment = try BotYAMLParser.parse("name: Play '90s music  # my bot\nother: \"a # b\" # c\n")
+        XCTAssertEqual(comment["name"]?.string, "Play '90s music")
+        XCTAssertEqual(comment["other"]?.string, "a # b")
+        XCTAssertEqual(try BotYAMLParser.parse("task: |\n  a\n  \tb\n")["task"]?.string, "a\n\tb\n")
+        XCTAssertThrowsError(try BotYAMLParser.parse("a: 1\n\tb: 2\n"))
+    }
+
+    func testLinkedFilesAreNeverRead() throws {
+        let fixture = try BotFixture()
+        let store = fixture.definitions
+        try store.create(.new(BotDefinition(name: "Day")), instructions: "Plain.", workspaceID: "w", botID: "day")
+        let folder = try store.folder(for: "day")
+        let secret = fixture.root.appending(path: "secret.txt")
+        try "private key".write(to: secret, atomically: true, encoding: .utf8)
+        let manager = FileManager.default
+
+        let instructions = folder.appending(path: "instructions.md")
+        try manager.removeItem(at: instructions)
+        try manager.createSymbolicLink(at: instructions, withDestinationURL: secret)
+        let linked = try store.refresh(botID: "day")
+        XCTAssertEqual(linked.outcome, .invalid)
+        XCTAssertEqual(linked.active?.instructions, "Plain.")
+        XCTAssertFalse(try store.revisions(botID: "day").contains { $0.snapshot.instructions.contains("private") })
+        try manager.removeItem(at: instructions)
+        try "Plain.".write(to: instructions, atomically: true, encoding: .utf8)
+
+        let definition = folder.appending(path: "bot.yaml")
+        let text = try String(contentsOf: definition, encoding: .utf8)
+        let outside = fixture.root.appending(path: "outside.yaml")
+        try text.write(to: outside, atomically: true, encoding: .utf8)
+        try manager.removeItem(at: definition)
+        try manager.createSymbolicLink(at: definition, withDestinationURL: outside)
+        XCTAssertEqual(try store.refresh(botID: "day").outcome, .invalid)
+        try store.save(BotDefinitionDocument.new(BotDefinition(name: "Day", look: .image("face.png"))), instructions: "Plain.",
+                       botID: "day")
+        XCTAssertFalse(BotFiles.isLink(definition))
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), text)
+
+        let face = folder.appending(path: "face.png")
+        try manager.createSymbolicLink(at: face, withDestinationURL: secret)
+        XCTAssertNil(try store.lookImage(botID: "day"))
+        try manager.removeItem(at: face)
+        try Data([1]).write(to: face)
+        XCTAssertEqual(try store.lookImage(botID: "day")?.lastPathComponent, "face.png")
+
+        let skills = folder.appending(path: "skills")
+        try Data([1]).write(to: skills.appending(path: "own.md"))
+        try manager.createSymbolicLink(at: skills.appending(path: "linked.md"), withDestinationURL: secret)
+        XCTAssertEqual(try store.skills(botID: "day"), ["own.md"])
+        let preview = try store.deletionPreview(botID: "day")
+        XCTAssertFalse(preview.definitionFiles.contains("skills/linked.md"))
+        XCTAssertTrue(preview.definitionFiles.contains("skills/own.md"))
+        try manager.removeItem(at: skills)
+        try manager.createSymbolicLink(at: skills, withDestinationURL: fixture.root)
+        XCTAssertThrowsError(try store.skills(botID: "day"))
+
+        let working = fixture.root.appending(path: "work", directoryHint: .isDirectory)
+        try manager.createDirectory(at: working, withIntermediateDirectories: true)
+        try Data([1, 2]).write(to: working.appending(path: "a.txt"))
+        try manager.createSymbolicLink(at: working.appending(path: "b.txt"), withDestinationURL: secret)
+        XCTAssertEqual(BotWorkingFolders.contents(of: working).files, 1)
+        XCTAssertEqual(BotWorkingFolders.contents(of: working).bytes, 2)
+        let linkedWorking = fixture.root.appending(path: "work-link")
+        try manager.createSymbolicLink(at: linkedWorking, withDestinationURL: working)
+        XCTAssertEqual(BotWorkingFolders.contents(of: linkedWorking).files, 0)
+
+        let other = fixture.root.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try manager.createDirectory(at: other, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: store.folder(for: "ghost"), withDestinationURL: other)
+        XCTAssertThrowsError(try store.create(.new(BotDefinition(name: "Ghost")), instructions: "", workspaceID: "w", botID: "ghost"))
+        XCTAssertFalse(manager.fileExists(atPath: other.appending(path: "bot.yaml").path(percentEncoded: false)))
+    }
+}
+
+final class BotFixture {
     let root: URL
     let state: BotStateStore
     let definitions: BotDefinitionStore
+
+    deinit {
+        state.close()
+        try? FileManager.default.removeItem(at: root)
+    }
 
     init() throws {
         root = FileManager.default.temporaryDirectory.appending(path: "bot-tests-\(UUID().uuidString)", directoryHint: .isDirectory)

@@ -7,6 +7,7 @@ struct BotYAMLParser {
         var indent: Int
         var text: String
         var comment: String?
+        var isTabbed = false
 
         var isContent: Bool { !text.isEmpty }
         var isSequenceItem: Bool { text == "-" || text.hasPrefix("- ") }
@@ -17,11 +18,11 @@ struct BotYAMLParser {
     private var pendingComments: [String] = []
 
     static func parse(_ text: String) throws -> BotYAMLNode {
-        var parser = try BotYAMLParser(text: text)
+        var parser = BotYAMLParser(text: text)
         return try parser.parseDocument()
     }
 
-    private init(text: String) throws {
+    private init(text: String) {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var lines: [Line] = []
         for (offset, raw) in normalized.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
@@ -30,10 +31,8 @@ struct BotYAMLParser {
             let rest = raw.dropFirst(indent)
             let (body, comment) = Self.splitComment(String(rest))
             let text = body.trimmingCharacters(in: .whitespaces)
-            if rest.first == "\t", !text.isEmpty {
-                throw BotYAMLError(line: offset + 1, message: "Indent with spaces, not tabs")
-            }
-            lines.append(Line(number: offset + 1, raw: raw, indent: indent, text: text, comment: comment))
+            lines.append(Line(number: offset + 1, raw: raw, indent: indent, text: text, comment: comment,
+                              isTabbed: rest.first == "\t" && !text.isEmpty))
         }
         self.lines = lines
     }
@@ -41,10 +40,22 @@ struct BotYAMLParser {
     static func splitComment(_ text: String) -> (String, String?) {
         let characters = Array(text)
         var quote: Character?
+        var depth = 0
         var offset = 0
+        func startsToken(_ offset: Int) -> Bool {
+            var index = offset - 1
+            while index >= 0, characters[index] == " " || characters[index] == "\t" { index -= 1 }
+            guard index >= 0 else { return true }
+            switch characters[index] {
+            case "[", "{": return true
+            case ",": return depth > 0
+            case ":": return index < offset - 1
+            case "-": return index == 0 && index < offset - 1
+            default: return false
+            }
+        }
         while offset < characters.count {
             let character = characters[offset]
-            let previous: Character = offset == 0 ? " " : characters[offset - 1]
             if let open = quote {
                 if open == "\"", character == "\\" {
                     offset += 1
@@ -53,8 +64,12 @@ struct BotYAMLParser {
                     else { quote = nil }
                 }
             } else if character == "\"" || character == "'" {
-                if " [{,:".contains(previous) || offset == 0 { quote = character }
-            } else if character == "#", previous == " " || previous == "\t" || offset == 0 {
+                if startsToken(offset) { quote = character }
+            } else if character == "[" || character == "{" {
+                if startsToken(offset) || depth > 0 { depth += 1 }
+            } else if character == "]" || character == "}" {
+                if depth > 0 { depth -= 1 }
+            } else if character == "#", offset == 0 || characters[offset - 1] == " " || characters[offset - 1] == "\t" {
                 let comment = String(characters[(offset + 1)...]).trimmingCharacters(in: .whitespaces)
                 return (String(characters[..<offset]), comment)
             }
@@ -64,8 +79,8 @@ struct BotYAMLParser {
     }
 
     private mutating func parseDocument() throws -> BotYAMLNode {
-        if let first = nextContent(), lines[first].text == "---" { index = first + 1 }
-        guard let start = nextContent() else { return BotYAMLNode(value: .map([]), line: 1) }
+        if let first = try nextContent(), lines[first].text == "---" { index = first + 1 }
+        guard let start = try nextContent() else { return BotYAMLNode(value: .map([]), line: 1) }
         let node: BotYAMLNode
         if lines[start].isSequenceItem {
             node = try parseSequence(indent: lines[start].indent)
@@ -75,16 +90,19 @@ struct BotYAMLParser {
             index = start + 1
             node = try parseValue(lines[start].text, at: start, owner: -1, allowsSequence: false)
         }
-        if let extra = nextContent(), lines[extra].text != "..." {
+        if let extra = try nextContent(), lines[extra].text != "..." {
             throw BotYAMLError(line: lines[extra].number, message: "Unexpected indentation or content")
         }
         return node
     }
 
-    private mutating func nextContent() -> Int? {
+    private mutating func nextContent() throws -> Int? {
         while index < lines.count {
             let line = lines[index]
-            if line.isContent { return index }
+            if line.isContent {
+                if line.isTabbed { throw BotYAMLError(line: line.number, message: "Indent with spaces, not tabs") }
+                return index
+            }
             if let comment = line.comment { pendingComments.append(comment) }
             index += 1
         }
@@ -98,8 +116,8 @@ struct BotYAMLParser {
 
     private mutating func parseMap(indent: Int) throws -> BotYAMLNode {
         var entries: [BotYAMLEntry] = []
-        let startLine = nextContent().map { lines[$0].number } ?? 0
-        while let current = nextContent(), lines[current].indent == indent, !lines[current].isSequenceItem {
+        let startLine = try nextContent().map { lines[$0].number } ?? 0
+        while let current = try nextContent(), lines[current].indent == indent, !lines[current].isSequenceItem {
             let line = lines[current]
             guard let (key, rest) = Self.splitKey(line.text) else {
                 throw BotYAMLError(line: line.number, message: "Expected “key: value”")
@@ -113,10 +131,10 @@ struct BotYAMLParser {
             entries.append(BotYAMLEntry(key: key, value: value, line: line.number, comments: comments,
                                         trailingComment: line.comment))
         }
-        if let current = nextContent(), lines[current].indent > indent {
+        if let current = try nextContent(), lines[current].indent > indent {
             throw BotYAMLError(line: lines[current].number, message: "Unexpected indentation")
         }
-        if let current = nextContent(), lines[current].indent == indent, lines[current].isSequenceItem {
+        if let current = try nextContent(), lines[current].indent == indent, lines[current].isSequenceItem {
             throw BotYAMLError(line: lines[current].number, message: "A list item cannot follow a key here")
         }
         return BotYAMLNode(value: .map(entries), line: startLine)
@@ -124,8 +142,8 @@ struct BotYAMLParser {
 
     private mutating func parseSequence(indent: Int) throws -> BotYAMLNode {
         var items: [BotYAMLNode] = []
-        let startLine = nextContent().map { lines[$0].number } ?? 0
-        while let current = nextContent(), lines[current].indent == indent, lines[current].isSequenceItem {
+        let startLine = try nextContent().map { lines[$0].number } ?? 0
+        while let current = try nextContent(), lines[current].indent == indent, lines[current].isSequenceItem {
             let line = lines[current]
             let comments = takeComments()
             let afterDash = line.text.dropFirst()
@@ -149,7 +167,7 @@ struct BotYAMLParser {
             item.comments = comments + item.comments
             items.append(item)
         }
-        if let current = nextContent(), lines[current].indent > indent {
+        if let current = try nextContent(), lines[current].indent > indent {
             throw BotYAMLError(line: lines[current].number, message: "Unexpected indentation")
         }
         return BotYAMLNode(value: .sequence(items), line: startLine)
@@ -158,7 +176,7 @@ struct BotYAMLParser {
     private mutating func parseValue(_ rest: String, at lineIndex: Int, owner: Int, allowsSequence: Bool) throws -> BotYAMLNode {
         let number = lines[lineIndex].number
         if rest.isEmpty {
-            guard let next = nextContent() else { return BotYAMLNode(value: .scalar(BotYAMLScalar(text: "")), line: number) }
+            guard let next = try nextContent() else { return BotYAMLNode(value: .scalar(BotYAMLScalar(text: "")), line: number) }
             let line = lines[next]
             if line.indent > owner {
                 if line.isSequenceItem { return try parseSequence(indent: line.indent) }

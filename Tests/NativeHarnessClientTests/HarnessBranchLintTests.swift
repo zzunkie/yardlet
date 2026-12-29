@@ -85,7 +85,7 @@ final class HarnessBranchLintTests: XCTestCase {
     }
 
     func testBotEngineTreatsHarnessesAsOpaqueIDs() throws {
-        let sources = try Self.sources(in: ["Bots/"])
+        let sources = try Self.sources(in: ["Bots/"], skippingProjections: false)
         XCTAssertTrue(sources.keys.contains("Bots/BotDefinitionStore.swift"), "The bot engine was not scanned")
         let names = try Self.harnessNames()
         XCTAssertTrue(names.contains("codex") && names.contains("claudeCode"), "The harness list was not read")
@@ -143,7 +143,7 @@ final class HarnessBranchLintTests: XCTestCase {
             .appending(path: "Sources/NativeHarnessClient", directoryHint: .isDirectory).standardizedFileURL
     }
 
-    private static func sources(in folders: [String] = folders) throws -> [String: String] {
+    private static func sources(in folders: [String] = folders, skippingProjections: Bool = true) throws -> [String: String] {
         let root = root()
         let rootPath = root.path(percentEncoded: false)
         var sources: [String: String] = [:]
@@ -153,7 +153,7 @@ final class HarnessBranchLintTests: XCTestCase {
                 continue
             }
             for case let url as URL in enumerator
-            where url.pathExtension == "swift" && !url.lastPathComponent.hasSuffix("Projection.swift") {
+            where url.pathExtension == "swift" && !(skippingProjections && url.lastPathComponent.hasSuffix("Projection.swift")) {
                 let path = String(url.standardizedFileURL.path(percentEncoded: false).dropFirst(rootPath.count))
                 sources[path] = try String(contentsOf: url, encoding: .utf8)
             }

@@ -123,10 +123,15 @@ struct BotYAMLNode: Equatable, Sendable {
     var canonical: String {
         switch value {
         case let .scalar(scalar):
-            if scalar.isNull { return "~" }
-            return scalar.style == .plain ? scalar.text : "\"\(scalar.text)\""
+            if scalar.style == .plain {
+                if scalar.isNull { return "n" }
+                if let flag = scalar.bool { return flag ? "b1" : "b0" }
+                if let number = scalar.int { return "i\(number)" }
+            }
+            return "s" + BotYAMLSerializer.doubleQuoted(scalar.text)
         case let .map(entries):
-            let parts = entries.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value.canonical)" }
+            let parts = entries.sorted { $0.key < $1.key }
+                .map { BotYAMLSerializer.doubleQuoted($0.key) + ":" + $0.value.canonical }
             return "{" + parts.joined(separator: ",") + "}"
         case let .sequence(items):
             return "[" + items.map(\.canonical).joined(separator: ",") + "]"

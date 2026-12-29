@@ -10,8 +10,12 @@ final class BotStateStore: @unchecked Sendable {
 
     init(url: URL?, now: @escaping @Sendable () -> Date = Date.init) throws {
         self.now = now
-        database = try BotSQLite(path: url?.standardizedFileURL.path(percentEncoded: false) ?? ":memory:")
+        database = try BotSQLite(path: url?.standardizedFileURL.nativePath ?? ":memory:")
         try database.execute("PRAGMA busy_timeout = 5000;")
+        if try storedVersion() > Self.schemaVersion {
+            database.close()
+            throw BotStateStoreError.newerVersion
+        }
         try database.execute("PRAGMA foreign_keys = ON;")
         if url != nil { try database.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;") }
         try migrate()
@@ -30,12 +34,16 @@ final class BotStateStore: @unchecked Sendable {
         try lock.withLock { try database.transaction(body) }
     }
 
+    private func storedVersion() throws -> Int {
+        guard try database.scalar("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version';").int == 1
+        else { return 0 }
+        return try database.scalar("SELECT MAX(version) FROM schema_version;").int ?? 0
+    }
+
     private func migrate() throws {
-        try database.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
-        let stored = try database.scalar("SELECT MAX(version) FROM schema_version;").int ?? 0
-        if stored > Self.schemaVersion { throw BotStateStoreError.newerVersion }
-        guard stored < Self.schemaVersion else { return }
+        guard try storedVersion() < Self.schemaVersion else { return }
         try database.transaction {
+            try database.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
             try database.execute(Self.schema)
             try database.run("DELETE FROM schema_version;")
             try database.run("INSERT INTO schema_version (version) VALUES (?);", [.int(Int64(Self.schemaVersion))])
@@ -164,7 +172,7 @@ final class BotStateStore: @unchecked Sendable {
         try locked {
             try requireBot(botID)
             try database.run("UPDATE bots SET working_folder = ? WHERE bot_id = ?;",
-                             [BotSQLValue(folder?.path(percentEncoded: false)), .text(botID)])
+                             [BotSQLValue(folder?.nativePath), .text(botID)])
         }
     }
 

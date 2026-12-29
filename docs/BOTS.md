@@ -15,6 +15,12 @@ A bot is made of three parts, kept apart on purpose:
 State never lives in the definition folder or the working folder, so an agent's file tools cannot change a
 bot's memories, promises or approved definition.
 
+Yardlet never follows a link out of a bot's folders. A bot folder, `bot.yaml` or `instructions.md` that is a
+symbolic link, or resolves outside the bots folder, is not read: the active definition stays. A look image,
+a file under `skills/`, or a file in the definition or working folder that is a link is left out of what
+Yardlet shows, counts or reads. Writing a definition replaces a linked `bot.yaml` or `instructions.md` with
+a plain file and never writes through the link.
+
 ## Definition files
 
 Each bot folder holds `bot.yaml`, `instructions.md` (the role, in plain words) and an optional `skills/`
@@ -47,7 +53,7 @@ events:
 | `name` | required | Text |
 | `look` | bloom, ochre, smile | Shape, color and eyes by name, or a PNG or JPEG file in the same folder. An unknown name or a path outside the folder falls back to the standard part with a warning, never an error |
 | `agent`, `device` | none | Opaque IDs. The bot engine never branches on which harness an ID names |
-| `access` | nothing | Each kind is `all`, `true`, `false`, a name or a list of names; nested maps become `kind.sub` |
+| `access` | nothing | Each kind is `all`, `true`, `false`, a name or a list of names; nested maps become `kind.sub`, so a key with a dot in it is an error |
 | `speaks_first` | `when_needed` | `never` or `when_needed` |
 | `memory_cleanup` | `daily` | `daily` or `off` |
 | `send_by_word` | `false` | Whether a spoken "send it" may send a shown draft |
@@ -109,9 +115,10 @@ The limits the bot features share are in `BotLimits`.
 ## Working folders and deletion
 
 `BotWorkingFolders.allocate` makes a working folder named after the bot. Characters Windows forbids become
-spaces, trailing spaces and dots are dropped, and reserved device names get a suffix, on every system. A
+spaces, as do control characters; leading and trailing spaces and dots are dropped; and a name Windows
+reads as a device (`CON`, `NUL.txt`, `COM1`) gets `Bot ` in front, on every system. A
 name that matches an existing folder gets a number. A name that differs from an existing folder only in
-characters outside ASCII letters and digits gets the creation date, because some harnesses key their
+characters outside ASCII letters and digits, or in letter case, gets the creation date, because some harnesses key their
 saved sessions by the folder path with those characters replaced, and two such folders would share one.
 
 `deletionPreview` lists the definition files, the state records and the working folder's file count and

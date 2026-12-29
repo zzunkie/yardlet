@@ -76,11 +76,16 @@ enum BotYAMLSerializer {
     }
 
     private static func blockScalar(_ node: BotYAMLNode, indent: Int) -> (header: String, body: [String])? {
-        guard let scalar = node.scalar, scalar.text.contains("\n") || scalar.style == .literal || scalar.style == .folded,
-              !scalar.text.isEmpty, scalar.text.first != " ", !scalar.text.contains("\r") else { return nil }
+        guard let scalar = node.scalar, scalar.text.contains("\n") || scalar.style == .literal || scalar.style == .folded
+        else { return nil }
         var content = scalar.text
         var trailing = 0
         while content.hasSuffix("\n") { content.removeLast(); trailing += 1 }
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let first = lines.first, let lead = first.first, lead != " ", lead != "\t",
+              !lines.contains(where: { $0.first == "\t" }),
+              !content.unicodeScalars.contains(where: { ($0.value < 0x20 && $0 != "\n" && $0 != "\t") || $0.value == 0x7F })
+        else { return nil }
         let header = trailing == 0 ? "|-" : trailing == 1 ? "|" : "|+"
         let pad = String(repeating: " ", count: indent)
         var body = content.split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? "" : pad + $0 }
@@ -119,7 +124,8 @@ enum BotYAMLSerializer {
         guard let first = text.first, let last = text.last, first != " ", last != " ", last != ":" else { return false }
         if "?:,[]{}#&*!|>'\"%@`".contains(first) { return false }
         if first == "-", text.count == 1 || text.dropFirst().first == " " { return false }
-        if text.contains("\n") || text.contains("\t") || text.contains(": ") || text.contains(" #") { return false }
+        if text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { return false }
+        if text.contains(": ") || text.contains(" #") { return false }
         if inFlow, text.contains(where: { ",[]{}".contains($0) }) { return false }
         return true
     }

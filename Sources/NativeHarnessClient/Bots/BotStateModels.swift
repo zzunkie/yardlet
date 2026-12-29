@@ -42,7 +42,6 @@ enum BotMemoryText {
         let folded = text.precomposedStringWithCanonicalMapping.lowercased()
         let words = folded.unicodeScalars.split { scalar in
             CharacterSet.whitespacesAndNewlines.contains(scalar) || CharacterSet.punctuationCharacters.contains(scalar)
-                || CharacterSet.symbols.contains(scalar)
         }
         return words.map { String(String.UnicodeScalarView($0)) }.joined(separator: " ")
     }
