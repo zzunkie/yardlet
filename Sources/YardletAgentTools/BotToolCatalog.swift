@@ -3,8 +3,9 @@ import Foundation
 package enum BotToolCatalog {
     package static let memory = "bot_memory"
     package static let promise = "bot_promise"
+    package static let draft = "bot_draft"
 
-    package static let names: [String] = [memory, promise]
+    package static let names: [String] = [memory, promise, draft]
 
     package enum Key {
         package static let action = "action"
@@ -14,6 +15,17 @@ package enum BotToolCatalog {
         package static let anyway = "anyway"
         package static let what = "what"
         package static let at = "at"
+        package static let kind = "kind"
+        package static let account = "account"
+        package static let to = "to"
+        package static let cc = "cc"
+        package static let bcc = "bcc"
+        package static let subject = "subject"
+        package static let body = "body"
+        package static let attachments = "attachments"
+        package static let start = "start"
+        package static let end = "end"
+        package static let location = "location"
     }
 
     package enum MemoryAction: String, CaseIterable, Sendable {
@@ -24,6 +36,14 @@ package enum BotToolCatalog {
         case list, add, cancel
     }
 
+    package enum DraftAction: String, CaseIterable, Sendable {
+        case propose, revise, list
+    }
+
+    package enum DraftKind: String, CaseIterable, Sendable {
+        case mail, invite
+    }
+
     package enum Section: String, CaseIterable, Sendable {
         case aboutMe = "about_me"
         case current
@@ -31,6 +51,19 @@ package enum BotToolCatalog {
 
     package static func definition(named name: String) -> AgentToolDefinition? {
         tools.first { $0.name == name }
+    }
+
+    package static func tools(drafting kinds: [DraftKind], accounts: [String]) -> [ToolJSON] {
+        tools.compactMap { tool in
+            guard tool.name == draft else { return tool.json }
+            guard !kinds.isEmpty, case var .object(fields) = tool.json, case var .object(schema)? = fields["inputSchema"],
+                  case var .object(properties)? = schema["properties"] else { return nil }
+            properties[Key.kind] = enumProperty(kinds.map(\.rawValue), "mail: a message. invite: a calendar invitation.")
+            properties[Key.account] = enumProperty(accounts, "The account it goes out from.")
+            schema["properties"] = .object(properties)
+            fields["inputSchema"] = .object(schema)
+            return .object(fields)
+        }
     }
 
     package static let tools: [AgentToolDefinition] = [
@@ -75,6 +108,31 @@ package enum BotToolCatalog {
             readOnly: false,
             openWorld: false,
             weighedByYardlet: true
+        ),
+        AgentToolDefinition(
+            name: draft,
+            title: "Bot draft",
+            description: "The only way to send mail or a calendar invitation. propose shows the person a draft and "
+                + "returns at once; nothing goes out until they approve it, and the result comes back as a later "
+                + "message. revise changes an open draft by id and shows it again. list shows open drafts.",
+            inputSchema: object([
+                Key.action: enumProperty(DraftAction.allCases.map(\.rawValue), "What to do."),
+                Key.id: property("string", "For revise: a draft id from propose or list."),
+                Key.kind: enumProperty(DraftKind.allCases.map(\.rawValue), "mail: a message. invite: a calendar invitation."),
+                Key.account: property("string", "The account it goes out from."),
+                Key.to: stringList("Recipients, or for invite the people invited. One address each."),
+                Key.cc: stringList("Cc addresses, for mail."),
+                Key.bcc: stringList("Bcc addresses, for mail."),
+                Key.subject: property("string", "The subject, or for invite the event's title."),
+                Key.body: property("string", "The plain-text body, or for invite the event's description."),
+                Key.attachments: stringList("Absolute paths of files to attach, for mail."),
+                Key.start: property("string", "For invite: when it starts, as an ISO 8601 time with an offset."),
+                Key.end: property("string", "For invite: when it ends, as an ISO 8601 time with an offset."),
+                Key.location: property("string", "For invite: where, if anywhere.")
+            ], required: [Key.action]),
+            readOnly: false,
+            openWorld: false,
+            weighedByYardlet: true
         )
     ]
 
@@ -89,6 +147,11 @@ package enum BotToolCatalog {
 
     private static func property(_ type: String, _ description: String) -> ToolJSON {
         .object(["type": .string(type), "description": .string(description)])
+    }
+
+    private static func stringList(_ description: String) -> ToolJSON {
+        .object(["type": .string("array"), "items": .object(["type": .string("string")]),
+                 "description": .string(description)])
     }
 
     private static func enumProperty(_ values: [String], _ description: String) -> ToolJSON {

@@ -3,7 +3,8 @@ import Foundation
 final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     typealias AdapterSource = @Sendable (_ harness: HarnessKind, _ accountID: String?) async throws -> any HarnessAdapter
     typealias PermissionAnswer = @Sendable (PermissionRequest) async -> PermissionDecision
-    typealias ToolServer = @Sendable (_ botID: String, _ localSessionID: UUID) async -> AgentToolServerLaunch?
+    typealias ToolServer = @Sendable (_ botID: String, _ localSessionID: UUID, _ harness: HarnessKind) async
+        -> AgentToolServerLaunch?
     typealias ToolRelease = @Sendable (_ localSessionID: UUID) async -> Void
 
     private struct Live {
@@ -140,7 +141,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         }
         if let toolServer, let configuring = adapter as? any HarnessAgentToolConfiguring,
            AgentToolInjectionRoute.route(for: kind) != nil {
-            await configuring.setAgentToolServer(await toolServer(launch.botID, localID), for: localID)
+            await configuring.setAgentToolServer(await toolServer(launch.botID, localID, kind), for: localID)
         }
         return (adapter, localID)
     }

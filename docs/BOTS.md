@@ -156,6 +156,9 @@ it; everything else is off and the runtime uses the fallback.
 | Connectors off | The harness cannot run a bot with mail or calendar access |
 | Shell and web blocked | The harness cannot run a bot with mail or calendar access |
 
+`BotAgentFit.reasons` names which of the last two a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
+screen can say why a harness cannot be chosen for a bot that reads mail or calendars.
+
 | Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked |
 | --- | --- | --- | --- | --- | --- |
 | Claude Code | yes | yes | yes | yes | yes |
@@ -227,8 +230,9 @@ returns a transfer summary of what will be sent. Once confirmed, that company is
 A bot changes its memories and promises only through two tools of Yardlet's own MCP server, `bot_memory` and
 `bot_promise` (`BotToolCatalog`). `HarnessBotRunner` hands a bot's session the server through the same
 `setAgentToolServer` route a task uses (docs/AGENT_BROWSER_TOOLS.md, "Injection per harness"), and
-`AgentToolBroker.agentToolServer(forBot:localSessionID:)` issues it: that session's tool list holds these two tools
-and nothing else, and any other Yardlet tool it calls is refused. An ordinary task never lists them, and a bot
+`AgentToolBroker.agentToolServer(forBot:localSessionID:harness:)` issues it: that session's tool list holds these two
+tools, `bot_draft` and the reading tools its access opens ("Mail, calendars and the web"), and any other Yardlet tool
+it calls is refused with a message that names only the tools it has. An ordinary task never lists them, and a bot
 session's token stops working when the session closes. Claude Code allows the two by name, and Antigravity's
 permission card for them is answered by Yardlet like its other own tools, so the bot session's denial of every
 permission request does not reach them. A connector tool that takes either name is not listed. Where the bot's connectors are off, Claude Code's
@@ -248,8 +252,8 @@ the turn it was written in (`BotTurnContexts`), never by the bot:
 A waiting line is not delivered, listed, shown as similar, updated or forgotten through `bot_memory`, for the bot
 that wrote it or any other bot in the workspace. Only the person's confirmation makes it active; adding the same
 text again, even in the person's own turn, does not.
-A turn counts as having read outside content when its work says so or when a tool that reads it calls
-`BotRuntime.noteExternalContent()`; a call that arrives outside any turn counts the same way. Each line keeps the
+A turn counts as having read outside content when its work says so or when a tool that reads it runs, which the
+broker reports before the call (`BotToolHandling.noteExternalContent`, "Mail, calendars and the web"); a call that arrives outside any turn counts the same way. Each line keeps the
 conversation and the archive position of the turn it came from.
 
 - **Similar lines.** Adding a line similar to one already kept (two-character overlap, `BotMemorySimilarity`) saves
@@ -307,8 +311,7 @@ or kept, a draft sent. Nothing is taken from the bot's replies, and the bot has 
 Anything a bot sends out of Yardlet, a mail, an invitation, a message or a post, stops at a draft
 (`BotDraftGate`). The bot gets an answer at once saying the draft was shown and nothing was sent; the result comes
 back later as a turn of its own (`draftOutcome`). The bot never sends: Yardlet sends the draft the person approved,
-through a `BotDraftSending` channel. No channel is connected yet, so bots cannot reach mail, calendars or the web
-until those are wired to this gate.
+through a `BotDraftSending` channel. A bot asks for a draft with its `bot_draft` tool, which has no way to send.
 
 - **The exact draft.** Recipients, Cc and Bcc are kept apart, and a mail or invitation address list is split into
   one address per entry; an entry whose addresses cannot all be read is refused. An attachment is an absolute
@@ -316,8 +319,8 @@ until those are wired to this gate.
   folder link directly under the root, such as `/var` on macOS, is allowed). On Windows a name Windows would read
   as another (a trailing dot or space, a device name) or one naming a stream is refused too, and a network share
   keeps its server name. Yardlet reads it itself and keeps its size and SHA-256 digest. A draft's
-  fingerprint covers its kind, account, every recipient list, subject, body and each attachment's location, name,
-  size and digest. Approval names the fingerprint the person saw. If one character differs when the person
+  fingerprint covers its kind, account, every recipient list, subject, body, each attachment's location, name,
+  size and digest, and an invitation's start, end and place. Approval names the fingerprint the person saw. If one character differs when the person
   approves, or a stored field differs when the undo window ends, nothing is sent and the draft is shown again. An
   attachment whose bytes changed in the window is read again and the draft is shown with its new size; one that
   can no longer be read fails the draft.
@@ -364,3 +367,37 @@ so it cannot schedule a clean turn for later; the bot tells the person instead.
 The mark follows work the bot hands on. Work sent to another bot from a marked turn arrives marked. Every task a
 bot hands work to is recorded with whether the turn was marked, and a report from a task comes back marked unless
 this bot recorded handing it work from an unmarked turn and no marked turn handed it work.
+
+## Mail, calendars and the web
+
+A bot reaches mail, calendars and the web only through what its definition's `access` lists (`BotAccess`). A kind
+that is not listed is not there: no tool, no account in a list, no name in an error.
+
+| `access` | What the bot's session gets |
+| --- | --- |
+| `mail` | The reading tools of the mail accounts it names (Gmail, Outlook, Mail over IMAP), and `bot_draft` for mail from them |
+| `calendar` | The reading tools of the calendar accounts it names (Google, Outlook, the Mac's calendars), and `bot_draft` for invitations from them |
+| `web` | Yardlet's browser for reading: open, read, scroll, wait, screenshot and the tab list. Only for a bot that reads neither mail nor calendars, since a page address is a way out |
+| `projects` | Nothing yet: no project or task tool reaches a bot |
+
+- **Names.** A name in `mail` or `calendar` matches an account's address or its name in Connectors, ignoring case;
+  `all` or `true` takes every connected account of that kind. An account turned off in Yardlet stays off.
+- **The same tools, narrowed.** The tools are the connectors' own, listed for the bot's session with a narrower
+  connector scope (`ConnectorTaskScope.bot`, `BotConnectorAccess`): only tools marked read-only, and each tool's
+  `account` takes only the accounts the bot may use. A connector the bot may not use counts as off for it, and its
+  refusal says only "That account is not available to this bot", the same as for an address Yardlet does not have.
+- **Nothing goes out but a draft.** Sending, replying, forwarding, saving drafts, changing labels and making events are
+  not listed for a bot, and a call to one is refused like an unknown tool. `bot_draft` takes the kind (`mail` or
+  `invite`), the account, the recipients, subject, body, attachments and, for an invitation, its start, end and place.
+  Yardlet checks the account against the bot's access before the draft is made.
+- **Reading marks the turn.** Every call to a mail, calendar or web reading tool marks the bot's turn as having read
+  outside content before it runs (see "Outside content").
+- **Only fenced harnesses.** These tools reach a bot only on a harness that can turn off its own connectors and block
+  its shell and web ("What each harness can do"); the runtime refuses the turn otherwise, even when `bot.yaml` was
+  edited on disk.
+- **Sending.** `BotDraftSender` is the channel for mail and invitations. For mail it copies each attachment into a
+  folder of the app's own, checks the copy's size and SHA-256 digest against the approved draft, and sends the copy
+  through the account's mail transport (`MailAccountTransport`: save the draft, then send it), so a file changed after
+  approval never goes out. A send that fails before the mail server took it is reported as not sent; one whose answer
+  is lost is uncertain. Invitations go through a calendar's `BotInviteSending`; Google Calendar's
+  (`GoogleCalendarInviter`) adds the event with updates sent to everyone invited.

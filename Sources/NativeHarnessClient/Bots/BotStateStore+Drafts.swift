@@ -27,7 +27,8 @@ extension BotStateStore {
             source_position INTEGER,
             first_time TEXT NOT NULL,
             outcome TEXT,
-            sent_reference TEXT
+            sent_reference TEXT,
+            details TEXT NOT NULL DEFAULT '{}'
         );
         CREATE INDEX IF NOT EXISTS idx_drafts_bot ON drafts(bot_id, status);
         CREATE TABLE IF NOT EXISTS known_recipients (
@@ -48,13 +49,13 @@ extension BotStateStore {
     private static let draftColumns = """
         id, bot_id, kind, channel, recipients, cc, bcc, subject, body, attachments, status, created_at, updated_at, shown_at,
         approved_fingerprint, approved_by, dispatch_at, send_id, attempts, tainted, source_task_id, source_position,
-        first_time, outcome, sent_reference
+        first_time, outcome, sent_reference, details
         """
 
     func insertDraft(_ draft: BotDraft) throws {
         try locked {
             try requireBot(draft.botID)
-            let marks = Array(repeating: "?", count: 25).joined(separator: ", ")
+            let marks = Array(repeating: "?", count: 26).joined(separator: ", ")
             try database.run("INSERT INTO drafts (\(Self.draftColumns)) VALUES (\(marks));", values(draft))
         }
     }
@@ -162,7 +163,8 @@ extension BotStateStore {
             let content = BotDraftContent(kind: BotDraftKind(rawValue: row[2].text ?? "") ?? .mail, channel: row[3].text ?? "",
                                           recipients: Self.strings(row[4].text), cc: Self.strings(row[5].text),
                                           bcc: Self.strings(row[6].text), subject: row[7].text ?? "",
-                                          body: row[8].text ?? "", attachments: Self.attachments(row[9].text))
+                                          body: row[8].text ?? "", attachments: Self.attachments(row[9].text),
+                                          details: Self.details(row[25].text))
             return BotDraft(id: row[0].text ?? "", botID: row[1].text ?? "", content: content,
                             status: BotDraftStatus(rawValue: row[10].text ?? "") ?? .uncertain,
                             createdAt: row[11].date ?? .distantPast, updatedAt: row[12].date ?? .distantPast,
@@ -187,7 +189,8 @@ extension BotStateStore {
                 BotSQLValue(draft.shownAt), BotSQLValue(draft.approvedFingerprint), BotSQLValue(draft.approvedBy?.rawValue),
                 BotSQLValue(draft.dispatchAt), .text(draft.sendID), BotSQLValue(draft.attempts),
                 .int(draft.tainted ? 1 : 0), BotSQLValue(draft.source?.taskID), BotSQLValue(draft.source?.position),
-                .text(Self.json(draft.firstTimeRecipients)), BotSQLValue(draft.outcome), BotSQLValue(draft.sentReference)]
+                .text(Self.json(draft.firstTimeRecipients)), BotSQLValue(draft.outcome), BotSQLValue(draft.sentReference),
+                .text(Self.json(content.details))]
     }
 
     private static func json(_ value: Any) -> String {
@@ -197,6 +200,10 @@ extension BotStateStore {
 
     private static func strings(_ text: String?) -> [String] {
         (try? JSONSerialization.jsonObject(with: Data((text ?? "[]").utf8))) as? [String] ?? []
+    }
+
+    private static func details(_ text: String?) -> [String: String] {
+        (try? JSONSerialization.jsonObject(with: Data((text ?? "{}").utf8))) as? [String: String] ?? [:]
     }
 
     private static func attachments(_ text: String?) -> [BotDraftAttachment] {

@@ -135,3 +135,23 @@ struct GoogleCalendarTransport: CalendarAccountTransport {
                        response: json["responseStatus"]?.stringValue.flatMap(CalendarResponse.init(rawValue:)))
     }
 }
+
+struct GoogleCalendarInviter: BotInviteSending {
+    let api: GoogleCalendarAPI
+    var calendarID = "primary"
+    var zone: TimeZone = .autoupdatingCurrent
+
+    func invite(_ invitation: BotInvitation) async throws -> String? {
+        var event: [String: ToolJSON] = [
+            "summary": .string(invitation.title),
+            "description": .string(invitation.notes),
+            "start": .object(["dateTime": .string(CalendarTime.rfc3339(invitation.start, in: zone))]),
+            "end": .object(["dateTime": .string(CalendarTime.rfc3339(invitation.end, in: zone))]),
+            "attendees": .array(invitation.attendees.map { .object(["email": .string(BotDraftContent.address($0))]) })
+        ]
+        if let location = invitation.location { event["location"] = .string(location) }
+        let made = try await api.rest.post(["calendars", try GoogleREST.segment(calendarID), "events"], .object(event),
+                                           [URLQueryItem(name: "sendUpdates", value: "all")])
+        return made["id"]?.stringValue
+    }
+}

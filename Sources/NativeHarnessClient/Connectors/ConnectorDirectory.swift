@@ -490,6 +490,7 @@ struct ConnectorTaskScope: Equatable, Sendable {
     var nativeServers: [HarnessRemoteServer] = []
     var yardletServedURLs: Set<String> = []
     var nativePrograms: Set<String> = []
+    var bot: BotConnectorAccess?
 
     var leftOutNativeServers: [HarnessRemoteServer] {
         nativeServers.filter { yardletServedURLs.contains($0.address) }

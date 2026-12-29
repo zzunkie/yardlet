@@ -17,8 +17,8 @@ final class BotMemoryToolTests: XCTestCase {
         let bot = try XCTUnwrap(broker.agentToolServer(forBot: "bot", localSessionID: botID))
         XCTAssertEqual(bot.additionalClaudeAllowedToolNames, BotToolCatalog.names)
         let botTools = try await listed(broker, bot, botID)
-        XCTAssertEqual(botTools, BotToolCatalog.names)
-        XCTAssertLessThanOrEqual(BotToolCatalog.tools.count, 2)
+        XCTAssertEqual(botTools, [BotToolCatalog.memory, BotToolCatalog.promise])
+        XCTAssertLessThanOrEqual(BotToolCatalog.tools.count, 3)
 
         let after = try await listed(broker, regular, regularID)
         XCTAssertFalse(before.isEmpty)
@@ -44,7 +44,9 @@ final class BotMemoryToolTests: XCTestCase {
         let adapter = ToolRecordingAdapter()
         let runner = HarnessBotRunner(
             adapterSource: { _, _ in adapter },
-            toolServer: { botID, id in await MainActor.run { broker.agentToolServer(forBot: botID, localSessionID: id) } },
+            toolServer: { botID, id, harness in
+                await MainActor.run { broker.agentToolServer(forBot: botID, localSessionID: id, harness: harness) }
+            },
             releaseTools: { id in await MainActor.run { broker.releaseAgentTools(for: id) } })
         let session = try await runner.start(BotRunnerLaunch(
             botID: "bot", workingFolder: FileManager.default.temporaryDirectory, harnessID: HarnessKind.claudeCode.rawValue,

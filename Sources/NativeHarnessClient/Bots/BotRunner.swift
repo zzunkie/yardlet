@@ -62,17 +62,29 @@ enum BotAgentNote: String, Equatable, Sendable {
     case cannotReadMailOrCalendar
 }
 
-enum BotAgentFit {
-    static let mailAndCalendarKinds: Set<String> = ["mail", "calendar"]
+enum BotAgentFitReason: String, CaseIterable, Equatable, Sendable {
+    case connectorsStayOn
+    case shellAndWebStayOpen
+}
 
+enum BotAgentFit {
     static func readsMailOrCalendar(_ definition: BotDefinition) -> Bool {
-        definition.access.contains { key, grant in
-            !grant.isNothing && mailAndCalendarKinds.contains(String(key.split(separator: ".").first ?? ""))
-        }
+        BotAccess(definition).readsMailOrCalendar
     }
 
     static func canRun(_ definition: BotDefinition, on profile: BotAgentProfile) -> Bool {
-        !readsMailOrCalendar(definition) || profile.capabilities.canReadMailAndCalendar
+        reasons(definition, on: profile).isEmpty
+    }
+
+    static func reasons(_ definition: BotDefinition, on profile: BotAgentProfile) -> [BotAgentFitReason] {
+        readsMailOrCalendar(definition) ? reasons(forMailOrCalendarOn: profile) : []
+    }
+
+    static func reasons(forMailOrCalendarOn profile: BotAgentProfile) -> [BotAgentFitReason] {
+        var reasons: [BotAgentFitReason] = []
+        if !profile.capabilities.turnsOffConnectors { reasons.append(.connectorsStayOn) }
+        if !profile.capabilities.blocksShellAndWebExfiltration { reasons.append(.shellAndWebStayOpen) }
+        return reasons
     }
 
     static func notes(for profile: BotAgentProfile) -> [BotAgentNote] {
@@ -80,7 +92,7 @@ enum BotAgentFit {
         if !profile.capabilities.separateInstructions { notes.append(.instructionsInFirstMessage) }
         if !profile.capabilities.detectsCompaction { notes.append(.contextOnEveryTurn) }
         if !profile.capabilities.turnsOffMemoryPerSession { notes.append(.builtInMemoryStaysOn) }
-        if !profile.capabilities.canReadMailAndCalendar { notes.append(.cannotReadMailOrCalendar) }
+        if !reasons(forMailOrCalendarOn: profile).isEmpty { notes.append(.cannotReadMailOrCalendar) }
         return notes
     }
 

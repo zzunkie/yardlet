@@ -118,9 +118,9 @@ actor BotDraftGate {
             try await discard(draftID)
             return .discarded
         case .sendByWord:
-            guard let definitions else { throw BotDefinitionStoreError.noPendingChange }
             let current = try owned(draftID)
             guard !current.tainted else { throw BotDraftRefusal.fromOutsideContent }
+            guard let definitions else { throw BotDefinitionStoreError.noPendingChange }
             guard current.status != .uncertain else { throw BotDraftRefusal.needsCheck }
             guard current.status == .waiting || current.status == .failed else {
                 throw BotDraftRefusal.notOpen(current.status)

@@ -89,4 +89,27 @@ enum BotToolText {
 
     static let outsidePromiseRefusal = "This turn read mail, the web or an event, so it cannot make or cancel promises. "
         + "Tell the person what you would schedule; they can ask you for it in their own message."
+
+    static func draftList(_ drafts: [BotDraft]) -> String {
+        guard !drafts.isEmpty else { return "No drafts are open." }
+        return drafts.map { draft in
+            let to = draft.content.everyone.joined(separator: ", ")
+            let what = draft.content.subject.isEmpty ? oneLine(String(draft.content.body.prefix(80))) : draft.content.subject
+            return "- \(draft.id) [\(draft.content.kind.rawValue), \(draft.status.rawValue)] to \(to): \(what)"
+        }.joined(separator: "\n")
+    }
+
+    static func draftRefusal(_ refusal: BotDraftRefusal) -> String {
+        switch refusal {
+        case let .notOutgoing(reason): "Nothing was drafted: \(reason)."
+        case .fromOutsideContent: "This draft came from outside content, so only the person's button can send it."
+        case .noRecipients: "Nothing was drafted: give at least one recipient in to."
+        case let .badAddress(entry): "Nothing was drafted: \"\(entry)\" is not one or more mail addresses."
+        case let .attachmentUnreadable(path): "Nothing was drafted: Yardlet cannot read \(path) as a plain file."
+        case .empty: "Nothing was drafted: the body is empty and nothing is attached."
+        case let .notFound(id): "No open draft has the id \"\(id)\". Call list to see them."
+        case let .notOpen(status): "That draft is \(status.rawValue) and can no longer change."
+        case .needsCheck: "Yardlet does not know whether that draft went out; the person was asked to check."
+        }
+    }
 }

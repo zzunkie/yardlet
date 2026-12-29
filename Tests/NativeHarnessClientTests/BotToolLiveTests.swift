@@ -46,7 +46,9 @@ final class BotToolLiveTests: XCTestCase {
         broker.bots = BotToolService(store: store, turns: turns)
         let runner = HarnessBotRunner(
             adapterSource: { _, _ in adapter }, turnTimeout: .seconds(240),
-            toolServer: { botID, id in await MainActor.run { broker.agentToolServer(forBot: botID, localSessionID: id) } },
+            toolServer: { botID, id, harness in
+                await MainActor.run { broker.agentToolServer(forBot: botID, localSessionID: id, harness: harness) }
+            },
             releaseTools: { id in await MainActor.run { broker.releaseAgentTools(for: id) } })
         let runtime = BotRuntime(botID: "bot", store: store, runner: runner,
                                  log: BotArchiveConversationLog(conversationID: UUID(),

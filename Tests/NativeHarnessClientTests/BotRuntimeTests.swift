@@ -216,6 +216,48 @@ final class BotRuntimeTests: XCTestCase {
         }
     }
 
+    func testEveryHarnessThatCannotFenceOffConnectorsAndTheNetworkIsRefusedForMailOrCalendarBots() async throws {
+        let profiles = Dictionary(uniqueKeysWithValues: HarnessCatalog.builtIns.map {
+            ($0.id.rawValue, BotAgentProfile(vendor: $0.vendor, capabilities: $0.bot))
+        })
+        var calendar = BotDefinition(name: "Calendar")
+        calendar.access["calendar"] = .all
+        var mail = BotDefinition(name: "Mail")
+        mail.access["mail"] = BotAccessGrant(isAll: false, names: ["Personal"])
+        var refused: [String] = []
+        for descriptor in HarnessCatalog.builtIns {
+            let profile = try XCTUnwrap(profiles[descriptor.id.rawValue])
+            let fenced = descriptor.bot.turnsOffConnectors && descriptor.bot.blocksShellAndWebExfiltration
+            var expected: [BotAgentFitReason] = []
+            if !descriptor.bot.turnsOffConnectors { expected.append(.connectorsStayOn) }
+            if !descriptor.bot.blocksShellAndWebExfiltration { expected.append(.shellAndWebStayOpen) }
+            for definition in [mail, calendar] {
+                XCTAssertEqual(BotAgentFit.canRun(definition, on: profile), fenced, descriptor.displayName)
+                XCTAssertEqual(BotAgentFit.reasons(definition, on: profile), expected, descriptor.displayName)
+            }
+            XCTAssertTrue(BotAgentFit.canRun(BotDefinition(name: "Plain"), on: profile), descriptor.displayName)
+            if !fenced { refused.append(descriptor.id.rawValue) }
+        }
+        for kind in [HarnessKind.claudeCode, .codex] {
+            XCTAssertFalse(refused.contains(kind.rawValue), kind.rawValue)
+        }
+        XCTAssertTrue(refused.contains(HarnessKind.antigravityCLI.rawValue))
+        XCTAssertGreaterThan(refused.count, 2)
+
+        let runner = FakeBotRunner(profiles)
+        for harnessID in refused {
+            let store = try makeStore()
+            try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
+                                    botID: "bot", summary: "edited on disk")
+            let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: harnessID))
+            await say("check my inbox", to: runtime)
+            let outcome = await runtime.reports.last?.result.outcome
+            XCTAssertEqual(outcome, .failed("\(BotRuntimeError.agentCannotReadMailOrCalendar(harnessID))"), harnessID)
+        }
+        XCTAssertTrue(runner.launches.isEmpty)
+        XCTAssertTrue(runner.sent.isEmpty)
+    }
+
     func testAMailBotNeverRunsOnAnAgentThatCannotFenceItOff() async throws {
         let store = try makeStore()
         let runner = FakeBotRunner(["open": FakeBotRunner.profile(block: false), "fenced": FakeBotRunner.profile()])

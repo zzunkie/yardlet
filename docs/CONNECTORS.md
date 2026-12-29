@@ -379,6 +379,9 @@ own server found on this Mac (below).
   harness's tool search nor the model chooses among copies of one tool. The slug is the service's own unless another
   connector holds it (`ConnectorToolNaming.accountToolPrefix`). Each account keeps the slug it was given
   (`gmail_<prefix>` for a later one), which now names only the tools it had in conversations from before.
+- **A bot sees less.** A bot's session gets only the read-only tools of the mail and calendar accounts its definition
+  lists, each `account` narrowed to those, and other connectors count as off for it without being named
+  (docs/BOTS.md, "Mail, calendars and the web").
 - Names are 43 characters or fewer, because the model API accepts up to 64 and the longest prefix a harness adds is
   Antigravity's `mcp_yardlet_<8 hex>_` (21 characters; Claude Code adds `mcp__yardlet__`). A longer name uses its first
   part and an 8-character FNV-1a of the original name. Characters outside `[A-Za-z0-9_-]` become `_`.
