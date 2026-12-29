@@ -7,6 +7,12 @@ extension Array {
     }
 }
 
+extension AsyncStream.Continuation where Element: Sendable {
+    func tells(_ element: Element) -> Bool {
+        if case .enqueued = yield(element) { true } else { false }
+    }
+}
+
 extension HarnessProtocolEventEnvelope {
     var isCodexPresentationSnapshot: Bool {
         isCodexPresentationEvent(HarnessProtocolCodexPresentationEvent.updated)
@@ -51,6 +57,10 @@ struct HarnessProtocolEventHistory: Sendable {
 
     var events: [HarnessProtocolEventEnvelope] {
         storage.count > limit ? Array(storage.suffix(limit)) : storage
+    }
+
+    mutating func markAllTold() {
+        storage = storage.map(\.onceTold)
     }
 
     mutating func append(_ event: HarnessProtocolEventEnvelope) {

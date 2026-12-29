@@ -92,7 +92,7 @@ final class HarnessEventChannelTests: XCTestCase {
         XCTAssertEqual(projected?.rawProviderEvent, Data("frame".utf8))
         XCTAssertEqual(next.sequence, 3)
         let kept = [first, projected, next].compactMap { $0 }
-        XCTAssertEqual(channel.replay(for: session), kept)
+        XCTAssertEqual(channel.replay(for: session), kept.map(\.onceTold))
         let received = await collect(stream, count: 3)
         XCTAssertEqual(received, kept)
 
@@ -119,6 +119,26 @@ final class HarnessEventChannelTests: XCTestCase {
         channel.finish(other)
         XCTAssertEqual(channel.replay(for: other), [])
         XCTAssertEqual(channel.emit(.turnCompleted, for: other).sequence, 0)
+    }
+
+    func testTheProvidersLineIsKeptUntilTheEventIsToldAndAfterwardsOnlyForAnEndedTurn() async {
+        var channel = HarnessEventChannel()
+        let line = Data("line".utf8)
+        let early = channel.emit(.assistantDelta("early"), for: session, rawProviderEvent: line)
+        XCTAssertEqual(channel.replay(for: session), [early])
+        let first = channel.subscribe(to: session)
+        let live = channel.emit(.assistantDelta("live"), for: session, rawProviderEvent: line)
+        let ended = channel.emit(.turnCompleted, for: session, rawProviderEvent: line)
+        XCTAssertEqual(channel.replay(for: session), [early.withoutProviderData, live.withoutProviderData, ended])
+
+        channel.finish(session)
+        let unseen = channel.emit(.assistantDelta("unseen"), for: session, rawProviderEvent: line)
+        let told = await collect(first)
+        XCTAssertEqual(told, [early, live, ended], "The first subscriber reads every line")
+        let second = channel.subscribe(to: session)
+        let again = await collect(second, count: 4)
+        XCTAssertEqual(again, [early.withoutProviderData, live.withoutProviderData, ended, unseen])
+        XCTAssertEqual(channel.replay(for: session).map { $0.rawProviderEvent != nil }, [false, false, true, false])
     }
 
     private func collect(

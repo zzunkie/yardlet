@@ -229,6 +229,7 @@ actor LegacyHarnessProtocolBridge {
         for event in histories[localSessionID]?.events ?? [] {
             stream.continuation.yield(event)
         }
+        histories[localSessionID]?.markAllTold()
         continuations[localSessionID]?.finish()
         continuations[localSessionID] = stream.continuation
         if endedSessionIDs.contains(localSessionID) { stream.continuation.finish() }
@@ -1421,8 +1422,9 @@ actor LegacyHarnessProtocolBridge {
         try validator.accept(event)
         validators[localSessionID] = validator
         nextSequence[localSessionID] = sequence + 1
-        histories[localSessionID, default: HarnessProtocolEventHistory(limit: 2_000)].append(event)
-        continuations[localSessionID]?.yield(event)
+        let isTold = continuations[localSessionID]?.tells(event) == true
+        histories[localSessionID, default: HarnessProtocolEventHistory(limit: 2_000)]
+            .append(isTold ? event.onceTold : event)
     }
 
     private func acknowledgement() throws -> JSONValue {

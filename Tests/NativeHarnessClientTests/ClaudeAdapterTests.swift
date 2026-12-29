@@ -519,7 +519,7 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertNil(replacedEnd)
         var lateEvents: [HarnessEventEnvelope] = []
         for _ in 0..<500 { if let event = await late.next() { lateEvents.append(event) } }
-        XCTAssertEqual(lateEvents, Array(liveEvents.suffix(500)))
+        XCTAssertEqual(lateEvents, liveEvents.suffix(500).map(\.onceTold))
 
         await adapter.close(handle)
         let closedEnd = await late.next()

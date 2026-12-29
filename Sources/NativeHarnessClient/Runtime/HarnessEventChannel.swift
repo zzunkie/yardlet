@@ -41,6 +41,7 @@ struct HarnessEventChannel: Sendable {
         for event in replay(for: localSessionID) {
             stream.continuation.yield(event)
         }
+        sessions[localSessionID]?.markAllTold()
         sessions[localSessionID, default: Session()].replaceSubscriber(with: stream.continuation)
         return stream.stream
     }
@@ -85,11 +86,15 @@ struct HarnessEventChannel: Sendable {
         }
 
         mutating func keep(_ envelope: HarnessEventEnvelope, historyLimit: Int) {
-            kept.append(envelope)
+            let isTold = subscriber?.tells(envelope) == true
+            kept.append(isTold ? envelope.onceTold : envelope)
             if kept.count > historyLimit + historyLimit / 4 {
                 kept.removeFirst(kept.count - historyLimit)
             }
-            subscriber?.yield(envelope)
+        }
+
+        mutating func markAllTold() {
+            kept = kept.map(\.onceTold)
         }
 
         mutating func replaceSubscriber(with continuation: AsyncStream<HarnessEventEnvelope>.Continuation) {

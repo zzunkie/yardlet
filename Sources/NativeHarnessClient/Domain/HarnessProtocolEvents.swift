@@ -258,6 +258,13 @@ struct HarnessProtocolEventEnvelope: Codable, Equatable, Identifiable, Sendable 
         self.payload = payload
         self.rawProviderEvent = rawProviderEvent
     }
+
+    var onceTold: HarnessProtocolEventEnvelope {
+        guard rawProviderEvent != nil, payload.kind != .turnCompleted, payload.kind != .turnCanceled else { return self }
+        return HarnessProtocolEventEnvelope(
+            id: id, localSessionID: localSessionID, timestamp: timestamp, sequence: sequence, payload: payload
+        )
+    }
 }
 
 enum HarnessProtocolEventContractViolation: Error, Equatable, Sendable {

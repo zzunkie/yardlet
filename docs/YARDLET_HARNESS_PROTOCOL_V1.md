@@ -149,7 +149,9 @@ Canonical event kinds:
 | `extension` | namespace, event name, payload | declared namespace |
 
 `rawProviderEvent` may preserve provider evidence for diagnostics and future projection, but it never
-widens permissions, capabilities, or execution authority.
+widens permissions, capabilities, or execution authority. A subscriber reads it with every event it is
+told as it happens. Yardlet's replay history drops it once an event has been told, except for the end
+of a turn, whose line says how the turn ended.
 
 ## Extensions and provider fidelity
 

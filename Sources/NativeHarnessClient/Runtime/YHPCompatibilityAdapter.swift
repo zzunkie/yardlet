@@ -313,6 +313,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
         for event in histories[session.localSessionID] ?? [] {
             stream.continuation.yield(event)
         }
+        histories[session.localSessionID] = histories[session.localSessionID]?.map(\.onceTold)
         continuations[session.localSessionID]?.finish()
         continuations[session.localSessionID] = stream.continuation
         if endedSessionIDs.contains(session.localSessionID) { stream.continuation.finish() }
@@ -381,7 +382,7 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
     }
 
     private func accept(_ event: HarnessProtocolEventEnvelope) {
-        protocolHistories[event.localSessionID, default: HarnessProtocolEventHistory()].append(event)
+        protocolHistories[event.localSessionID, default: HarnessProtocolEventHistory()].append(event.onceTold)
         protocolContinuations[event.localSessionID]?.yield(event)
 
         if event.payload.kind == .turnCompleted,
@@ -408,8 +409,8 @@ actor YHPCompatibilityAdapter: VersionedHarnessAdapter {
             payload: payload,
             rawProviderEvent: event.rawProviderEvent
         )
-        histories[event.localSessionID, default: []].appendKeepingLast(envelope, limit: 500)
-        continuations[event.localSessionID]?.yield(envelope)
+        let isTold = continuations[event.localSessionID]?.tells(envelope) == true
+        histories[event.localSessionID, default: []].appendKeepingLast(isTold ? envelope.onceTold : envelope, limit: 500)
     }
 
     private func project(

@@ -358,4 +358,9 @@ struct HarnessEventEnvelope: Codable, Equatable, Identifiable, Sendable {
     var withoutProviderData: HarnessEventEnvelope {
         HarnessEventEnvelope(id: id, localSessionID: localSessionID, timestamp: timestamp, sequence: sequence, payload: payload)
     }
+
+    var onceTold: HarnessEventEnvelope {
+        if case .turnCompleted = payload { return self }
+        return rawProviderEvent == nil ? self : withoutProviderData
+    }
 }
