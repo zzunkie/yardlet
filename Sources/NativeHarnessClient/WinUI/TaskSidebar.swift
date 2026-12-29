@@ -879,6 +879,7 @@ final class TaskSidebar {
         }
         pinned.take(pinnedItems)
         if !isSearching { numberedPins = pinned.keys }
+        for (key, row) in pinnedRows where !listedPinned.contains(key) { row.leave() }
         pinnedRows = pinnedRows.filter { listedPinned.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
 
@@ -1440,6 +1441,7 @@ final class SidebarTaskBody {
         SidebarList.take(plans)
         let shownProjects = shownProjectKeys.compactMap { projects[$0]?.view }
         projects = projects.filter { keptKeys.contains($0.key) }
+        for (id, row) in rows where !listed.contains(id) { row.leave() }
         rows = rows.filter { listed.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
 

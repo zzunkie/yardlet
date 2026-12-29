@@ -61,9 +61,9 @@ final class SidebarHoverCard {
     }
 
     private func followRow() {
-        guard isPlaced, let shown = state.card, let row, row.task == shown.content.taskID, let now = frame(of: row.view),
-              Self.hasMoved(from: shown.rowFrame, to: now) else { return }
-        state.rowMoved(row.task, to: now)
+        guard isPlaced, let shown = state.card, let row, row.task == shown.content.taskID else { return }
+        guard let now = frame(of: row.view) else { return state.rowLeft(row.task) }
+        if Self.hasMoved(from: shown.rowFrame, to: now) { state.rowMoved(row.task, to: now) }
     }
 
     nonisolated static func hasMoved(from old: CGRect, to new: CGRect) -> Bool {

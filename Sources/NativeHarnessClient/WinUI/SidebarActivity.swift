@@ -155,6 +155,8 @@ final class SidebarActivityList {
             items.append((key: shown.key, item: row.entry))
         }
         list.take(items)
+        for (id, row) in rows where kept[id] == nil { row.leave() }
+        for (key, row) in remoteRows where keptRemote[key] == nil { row.leave() }
         rows = kept
         remoteRows = keptRemote
         guard !ListRowSteps.holdsAll(wanted, made: next) else { return }
