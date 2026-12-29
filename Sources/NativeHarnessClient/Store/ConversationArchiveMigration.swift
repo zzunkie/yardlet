@@ -107,12 +107,10 @@ struct ConversationArchiveMigration {
                     seq, task_id, item_key, version, order_key, kind, timestamp, is_final,
                     content_hash, payload_json, searchable_text, searchable_norm
                 )
-                SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json,
-                    CASE WHEN kind = 'reasoning' THEN '' ELSE searchable_text END,
-                    CASE WHEN kind = 'reasoning' THEN '' ELSE searchable_norm END
-                FROM main.archive_items WHERE kind <> 'toolCall' ORDER BY seq;
+                SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json, '', ''
+                FROM main.archive_items WHERE kind = 'reasoning' ORDER BY seq;
                 """)
-            let reindexed = try reindexToolCalls(link)
+            let reindexed = try copyItems(link)
             try link.exec("""
                 INSERT INTO next.archive_ngrams (gram, task_ref, item_seq)
                 SELECT g.gram, t.id, g.item_seq
@@ -140,15 +138,16 @@ struct ConversationArchiveMigration {
         }
     }
 
-    private func reindexToolCalls(_ link: Link) throws -> Int {
+    private func copyItems(_ link: Link) throws -> Int {
         var refs: [String: Int64] = [:]
         let tasks = try link.prepare("SELECT task_id, id FROM next.archive_tasks;")
         defer { sqlite3_finalize(tasks) }
         while try link.step(tasks) { refs[Link.text(tasks, 0)] = sqlite3_column_int64(tasks, 1) }
 
         let read = try link.prepare("""
-            SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json, searchable_text
-            FROM main.archive_items WHERE kind = 'toolCall' ORDER BY seq;
+            SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json,
+                searchable_text, searchable_norm
+            FROM main.archive_items WHERE kind <> 'reasoning' ORDER BY seq;
             """)
         defer { sqlite3_finalize(read) }
         let insert = try link.prepare("""
@@ -168,13 +167,20 @@ struct ConversationArchiveMigration {
             for column in Int32(0)..<10 {
                 sqlite3_bind_value(insert, column + 1, sqlite3_column_value(read, column))
             }
-            let payloadJSON = Link.text(read, 9)
-            let text = (try? decoder.decode(ConversationArchivePayload.self, from: Data(payloadJSON.utf8)))
-                .map { ConversationArchiveIndexing.toolCallText($0) } ?? Link.text(read, 10)
-            let norm = ConversationArchiveSearchTokenizer.normalize(text)
-            sqlite3_bind_text(insert, 11, text, -1, Self.transient)
+            let kind = ConversationArchiveItemKind(rawValue: Link.text(read, 5))
+            let payload = try? decoder.decode(ConversationArchivePayload.self, from: Data(Link.text(read, 9).utf8))
+            let isTool = kind == .toolCall
+            var text = Link.text(read, 10)
+            var norm = Link.text(read, 11)
+            if isTool, let payload {
+                text = ConversationArchiveIndexing.toolCallText(payload)
+                norm = ConversationArchiveSearchTokenizer.normalize(text)
+            }
+            let stored = payload.flatMap { payload in kind.map { ConversationArchiveIndexing.storedText(text, kind: $0, payload: payload) } } ?? text
+            sqlite3_bind_text(insert, 11, stored, -1, Self.transient)
             sqlite3_bind_text(insert, 12, norm, -1, Self.transient)
             try link.done(insert)
+            guard isTool else { continue }
             count += 1
 
             let seq = sqlite3_column_int64(read, 0)
@@ -214,8 +220,8 @@ struct ConversationArchiveMigration {
                     OR n.version IS NOT o.version OR n.order_key IS NOT o.order_key OR n.kind IS NOT o.kind
                     OR n.timestamp IS NOT o.timestamp OR n.is_final IS NOT o.is_final
                     OR n.content_hash IS NOT o.content_hash OR n.payload_json IS NOT o.payload_json
-                    OR (o.kind NOT IN (\(unindexed))
-                        AND (n.searchable_text IS NOT o.searchable_text OR n.searchable_norm IS NOT o.searchable_norm))
+                    OR (o.kind NOT IN (\(unindexed)) AND (n.searchable_norm IS NOT o.searchable_norm
+                        OR (n.searchable_text <> '' AND n.searchable_text IS NOT o.searchable_text)))
                     OR (o.kind = 'reasoning' AND (n.searchable_text <> '' OR n.searchable_norm <> ''));
                 """),
             ("index", """
@@ -234,6 +240,20 @@ struct ConversationArchiveMigration {
         ]
         for (name, sql) in checks where try link.count(sql) != 0 {
             throw ConversationArchiveMigrationError.mismatch(name)
+        }
+        let derived = try link.prepare("""
+            SELECT o.kind, o.payload_json, o.searchable_text
+            FROM main.archive_items o JOIN next.archive_items n ON n.seq = o.seq
+            WHERE n.searchable_text = '' AND o.kind NOT IN (\(unindexed));
+            """)
+        defer { sqlite3_finalize(derived) }
+        let decoder = JSONDecoder()
+        while try link.step(derived) {
+            guard let kind = ConversationArchiveItemKind(rawValue: Link.text(derived, 0)),
+                  let payload = try? decoder.decode(ConversationArchivePayload.self, from: Data(Link.text(derived, 1).utf8)),
+                  ConversationArchiveIndexing.derivedText(kind: kind, payload: payload) == Link.text(derived, 2) else {
+                throw ConversationArchiveMigrationError.mismatch("text")
+            }
         }
         let check = try link.prepare("PRAGMA next.quick_check(1);")
         defer { sqlite3_finalize(check) }

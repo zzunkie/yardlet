@@ -218,6 +218,10 @@ struct ConversationArchiveRecordInput: Equatable, Sendable {
         self.contentHash = Self.digest(kind: kind, payload: payload)
     }
 
+    var storedText: String {
+        ConversationArchiveIndexing.storedText(searchableText, kind: kind, payload: payload)
+    }
+
     private static func digest(kind: ConversationArchiveItemKind, payload: ConversationArchivePayload) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]

@@ -18,6 +18,18 @@ enum ConversationArchiveIndexing {
         }
     }
 
+    static func derivedText(kind: ConversationArchiveItemKind, payload: ConversationArchivePayload) -> String {
+        switch kind {
+        case .reasoning: ""
+        case .toolCall: toolCallText(payload)
+        default: payload.text ?? ""
+        }
+    }
+
+    static func storedText(_ text: String, kind: ConversationArchiveItemKind, payload: ConversationArchivePayload) -> String {
+        text == derivedText(kind: kind, payload: payload) ? "" : text
+    }
+
     static func toolCallText(_ payload: ConversationArchivePayload, keyArguments: String? = nil) -> String {
         var parts: [String?] = []
         if let call = payload.toolCall {

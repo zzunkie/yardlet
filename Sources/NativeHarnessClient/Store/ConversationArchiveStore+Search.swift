@@ -249,10 +249,25 @@ extension SQLiteConversationArchiveStore {
             """)
         defer { sqlite3_finalize(positionStmt) }
 
+        let payloadStmt = try prepareLocked("SELECT payload_json FROM archive_items WHERE seq = ?;")
+        defer { sqlite3_finalize(payloadStmt) }
+
         var hits: [ConversationArchiveSearchHit] = []
         hits.reserveCapacity(top.count)
         for candidate in top {
             let row = candidate.row
+            var text = row.searchableText
+            if text.isEmpty {
+                var payloadJSON = row.payloadJSON
+                if payloadJSON.isEmpty {
+                    sqlite3_reset(payloadStmt)
+                    sqlite3_bind_int64(payloadStmt, 1, row.seq)
+                    if try stepRowLocked(payloadStmt) { payloadJSON = columnText(payloadStmt, 0) }
+                }
+                let payload = (try? decoder.decode(ConversationArchivePayload.self, from: Data(payloadJSON.utf8)))
+                    ?? ConversationArchivePayload()
+                text = ConversationArchiveIndexing.derivedText(kind: row.kind, payload: payload)
+            }
             sqlite3_reset(positionStmt)
             sqlite3_clear_bindings(positionStmt)
             bindText(row.taskID.uuidString, to: 1, in: positionStmt)
@@ -261,7 +276,7 @@ extension SQLiteConversationArchiveStore {
             sqlite3_bind_int64(positionStmt, 4, row.seq)
             let position = (try stepRowLocked(positionStmt)) ? Int(sqlite3_column_int64(positionStmt, 0)) : 0
             let snippetResult = ConversationArchiveSearch.snippet(
-                from: row.searchableText,
+                from: text,
                 normalizedQuery: normalizedQuery,
                 preferredAnchor: candidate.eval.bestAnchorToken,
                 terms: terms
