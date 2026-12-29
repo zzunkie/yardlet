@@ -112,9 +112,10 @@ enum WindowsTheme {
         }
         show(colors?.window, in: [canvas, ground, canvasShade, blockShade, elevated, raisedTab, searchFill, input,
                                   requestPanelFill, innerRail, raisedCardFill, TerminalColors.background,
-                                  CalendarParts.quietCheck, MailBodyPage.paper])
+                                  CalendarParts.quietCheck, MailBodyPage.paper, ComposerEffortTrack.stopColor])
         show(colors?.text, in: [text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
-                                TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink])
+                                TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink,
+                                ComposerEffortTrack.railColor, ComposerEffortTrack.edgeColor])
         show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])
         show(colors?.disabledText, in: [tertiaryText])
         show(colors?.link, in: [accentText])

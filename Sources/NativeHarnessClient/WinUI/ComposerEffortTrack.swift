@@ -10,9 +10,9 @@ final class ComposerEffortTrack {
     private static let inset: Double = 8
     private static let height: Double = 22
     private static let dragStart: Double = 3
-    private static let railColor = ThemeColor(light: .ink(0.085), dark: .paper(0.085))
-    private static let stopColor = ThemeColor(light: .ink(0.24), dark: .paper(0.24))
-    private static let edgeColor = ThemeColor(light: .ink(0.16), dark: .ink(0.3))
+    static let railColor = ThemeColor(light: .ink(0.085), dark: .paper(0.085))
+    static let stopColor = ThemeColor(light: .ink(0.24), dark: .paper(0.24))
+    static let edgeColor = ThemeColor(light: .ink(0.16), dark: .ink(0.3))
     private let rail = ComposerEffortTrack.bar(railColor)
     private let filled = ComposerEffortTrack.bar(WindowsTheme.accent)
     private let handle = Border()
