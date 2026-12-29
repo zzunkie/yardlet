@@ -19,18 +19,20 @@ extension AppModelRemoteBridge {
             for turn in presentation.turns.suffix(10).reversed() {
                 var full = RemoteConversationProjection.Full()
                 if let make = subtaskPreviewMaker {
-                    let urls = (turn.prompt + turn.notices + turn.work + turn.answers).flatMap { item -> [URL] in
+                    let pictures = (turn.prompt + turn.notices + turn.work + turn.answers).flatMap { item -> [RemotePicture] in
                         switch item.kind {
-                        case let .userMessage(_, images): return images.compactMap(\.url)
-                        case .tool: return RemoteConversationProjection.bodyImages(item, workspaceURL: session.workspaceURL)
+                        case let .userMessage(_, images): return images.compactMap(\.url).map(RemotePicture.address)
+                        case .tool: return RemoteConversationProjection.bodyPictures(item, workspaceURL: session.workspaceURL)
                         default: return []
                         }
-                    }.filter { url in
-                        url.scheme == "data" || (url.isFileURL
+                    }.filter { picture in
+                        guard case let .address(url) = picture else { return true }
+                        return url.scheme == "data" || (url.isFileURL
                             && RemoteFileReader.relativePath(url.path(percentEncoded: false), in: session.workspaceURL) != nil)
                     }
-                    for url in Set(urls).prefix(8) {
-                        if let data = await make(url, RemoteImagePreviews.maximumSide) { full.previews[url] = data }
+                    for picture in Set(pictures).prefix(8) {
+                        guard let url = await picture.url() else { continue }
+                        if let data = await make(url, RemoteImagePreviews.maximumSide) { full.previews[picture] = data }
                     }
                 }
                 let remote = RemoteConversationProjection.turn(turn, harness: .claudeCode,

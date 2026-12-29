@@ -52,7 +52,7 @@ extension RemoteConversationProjection {
                     budget -= text.count
                     return .init(kind: "text", text: text)
                 case let .image(_, data, mimeType):
-                    guard imageBudget > 0, let url = inlineImage(data, mimeType), let preview = full.previews[url] else { return nil }
+                    guard imageBudget > 0, let preview = full.previews[.inline(data, mimeType: mimeType)] else { return nil }
                     imageBudget -= 1
                     return .init(kind: "image", image: RemoteImagePreview(data: preview))
                 case let .resourceLink(_, link):
@@ -73,22 +73,18 @@ extension RemoteConversationProjection {
         return body
     }
 
-    static func inlineImage(_ data: Data, _ mimeType: String) -> URL? {
-        URL(string: "data:\(mimeType);base64,\(data.base64EncodedString())")
+    static func bodyPictures(_ item: ConversationItem, workspaceURL: URL?) -> [RemotePicture] {
+        guard case let .tool(tool) = item.kind else { return [] }
+        let inline = (tool.mcpResult?.blocks ?? []).prefix(50).compactMap { block -> RemotePicture? in
+            guard case let .image(_, data, mimeType) = block else { return nil }
+            return .inline(data, mimeType: mimeType)
+        }
+        return bodyImages(item, workspaceURL: workspaceURL).map(RemotePicture.address) + inline.prefix(4)
     }
 
     static func bodyImages(_ item: ConversationItem, workspaceURL: URL?) -> [URL] {
         guard case let .tool(tool) = item.kind else { return [] }
-        var urls = tool.images.prefix(4).compactMap(\.url)
-        var count = 0
-        for block in (tool.mcpResult?.blocks ?? []).prefix(50) {
-            if case let .image(_, data, type) = block {
-                guard count < 4 else { break }
-                count += 1
-                if let url = inlineImage(data, type) { urls.append(url) }
-            }
-        }
-        return urls.filter { url in
+        return tool.images.prefix(4).compactMap(\.url).filter { url in
             if url.scheme == "data" { return true }
             guard url.isFileURL, let workspaceURL else { return false }
             return RemoteFileReader.relativePath(url.path(percentEncoded: false), in: workspaceURL) != nil

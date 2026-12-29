@@ -430,13 +430,14 @@ final class AppModelRemoteBridge: RemoteBridge {
             switch item.kind {
             case let .userMessage(_, images):
                 guard let previews else { continue }
-                for url in images.compactMap(\.url) where full.previews[url] == nil {
-                    full.previews[url] = previews.preview(url, for: asker)
+                for picture in images.compactMap(\.url).map(RemotePicture.address) where full.previews[picture] == nil {
+                    full.previews[picture] = previews.preview(picture, for: asker)
                 }
             case .tool:
                 guard let previews else { continue }
-                for url in RemoteConversationProjection.bodyImages(item, workspaceURL: session.workspaceURL) where full.previews[url] == nil {
-                    full.previews[url] = previews.preview(url, for: asker)
+                for picture in RemoteConversationProjection.bodyPictures(item, workspaceURL: session.workspaceURL)
+                    where full.previews[picture] == nil {
+                    full.previews[picture] = previews.preview(picture, for: asker)
                 }
             default:
                 continue

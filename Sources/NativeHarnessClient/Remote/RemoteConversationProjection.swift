@@ -3,7 +3,7 @@ import YardletRemote
 
 enum RemoteConversationProjection {
     struct Full {
-        var previews: [URL: Data] = [:]
+        var previews: [RemotePicture: Data] = [:]
     }
 
     static func conversation(_ presentation: ConversationPresentation, workspaceURL: URL?) -> RemoteConversation {
@@ -148,7 +148,7 @@ enum RemoteConversationProjection {
             if !images.isEmpty { result.imageCount = images.count }
             if let full {
                 let previews = images.compactMap { image in
-                    image.url.flatMap { full.previews[$0] }.map { RemoteImagePreview(data: $0, name: image.name) }
+                    image.url.flatMap { full.previews[.address($0)] }.map { RemoteImagePreview(data: $0, name: image.name) }
                 }
                 if !previews.isEmpty { result.images = previews }
             }
@@ -267,7 +267,7 @@ enum RemoteConversationProjection {
             if case let .tool(tool) = item.kind {
                 result.imageCount = tool.images.isEmpty ? nil : tool.images.count
                 result.images = tool.images.prefix(4).compactMap { image in
-                    image.url.flatMap { full.previews[$0] }.map { RemoteImagePreview(data: $0, name: image.name) }
+                    image.url.flatMap { full.previews[.address($0)] }.map { RemoteImagePreview(data: $0, name: image.name) }
                 }
             }
         }
