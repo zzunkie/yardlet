@@ -59,6 +59,23 @@ final class MainWindows {
         }
     }
 
+    private static let agentSight = UUID()
+
+    private func window(ofAgents center: ObjectIdentifier) -> MainWindow? {
+        all.first { !$0.isEnded && $0.agentCenter == center }
+    }
+
+    private func followAgentSight() {
+        let watch = model.personalAgentWatch
+        watch.canSee = { [weak self] center in
+            self?.window(ofAgents: center).map { WindowsSight.isSeen($0.windowHandle) } ?? true
+        }
+        watch.onUnseen = { [weak self, weak watch] center in
+            guard let window = self?.window(ofAgents: center) else { return }
+            WindowsSight.shared.whenSeen(window.windowHandle, .panel, Self.agentSight) { watch?.windowCameForward(of: center) }
+        }
+    }
+
     private static let questionPause: Duration = .milliseconds(600)
 
     var front: MainWindow? {
@@ -80,6 +97,7 @@ final class MainWindows {
             self?.all.contains { $0.splits.id == id && $0.showsHomeWorkspace } ?? false
         }
         model.splitWindows.onUnseenUpdate = { [weak self] in self?.readWhenSeen($0) }
+        followAgentSight()
         AppBrowser.shared.openSettings = { [weak self] destination in
             self?.model.bringForwardFromMenuBar()
             self?.front?.openSettings(destination)

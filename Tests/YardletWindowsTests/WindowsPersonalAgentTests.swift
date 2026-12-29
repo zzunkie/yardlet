@@ -75,6 +75,21 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(withdrawn, [atlas, atlas])
     }
 
+    @MainActor
+    func testAnAgentShownInACoveredWindowCountsAsSeenOnceTheWindowIs() {
+        let watch = PersonalAgentWatch(), window = NSObject()
+        let atlas = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "atlas", roomID: "atlas")
+        var withdrawn: [PersonalAgentIdentity] = [], waiting: [ObjectIdentifier] = []
+        watch.withdraw = { withdrawn.append($0) }
+        watch.canSee = { _ in false }
+        watch.onUnseen = { waiting.append($0) }
+        watch.setShown(atlas, by: ObjectIdentifier(window))
+        XCTAssertEqual(withdrawn, [])
+        XCTAssertEqual(waiting, [ObjectIdentifier(window)])
+        watch.windowCameForward(of: ObjectIdentifier(window))
+        XCTAssertEqual(withdrawn, [atlas])
+    }
+
     func testAnAgentIsReadOnWhereItWasLeftUntilSomethingNewCame() {
         typealias Newest = AgentReadingPlaces.Newest
         func agent(_ id: String) -> PersonalAgentIdentity {

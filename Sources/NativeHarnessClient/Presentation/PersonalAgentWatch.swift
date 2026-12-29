@@ -52,6 +52,8 @@ final class PersonalAgentWatch {
     @ObservationIgnored private var pending: [String: Pending] = [:]
     @ObservationIgnored var coalescing: Duration = .seconds(2)
     @ObservationIgnored var isActive: @MainActor () -> Bool = { false }
+    @ObservationIgnored var canSee: @MainActor (_ reporter: ObjectIdentifier) -> Bool = { _ in true }
+    @ObservationIgnored var onUnseen: @MainActor (_ reporter: ObjectIdentifier) -> Void = { _ in }
     @ObservationIgnored var announce: @MainActor (PersonalAgentAnnouncement) async -> Void = { _ in }
     @ObservationIgnored var withdraw: @MainActor (PersonalAgentIdentity) -> Void = { _ in }
 #if DEBUG
@@ -104,7 +106,8 @@ final class PersonalAgentWatch {
     func setShown(_ identity: PersonalAgentIdentity?, by reporter: ObjectIdentifier) {
         guard shown[reporter] != identity else { return }
         shown[reporter] = identity
-        if let identity { markSeen(identity) }
+        guard let identity else { return }
+        if canSee(reporter) { markSeen(identity) } else { onUnseen(reporter) }
     }
 
     func windowCameForward(of reporter: ObjectIdentifier) {
@@ -120,7 +123,9 @@ final class PersonalAgentWatch {
         withdraw(identity)
     }
 
-    private func isShown(_ identity: PersonalAgentIdentity) -> Bool { shown.values.contains(identity) }
+    private func reporters(of identity: PersonalAgentIdentity) -> [ObjectIdentifier] {
+        shown.filter { $0.value == identity }.map(\.key)
+    }
 
     private func start() {
         guard let makeClient else { return }
@@ -237,7 +242,8 @@ final class PersonalAgentWatch {
         rooms[room] = state
         guard !fresh.isEmpty, let source else { return }
         let requests = fresh.filter(Self.asks)
-        if isShown(agent.id) {
+        let reporters = reporters(of: agent.id)
+        if reporters.contains(where: canSee) {
             if isActive() { return }
         } else {
             let mark: PersonalAgentUnread = requests.isEmpty ? .message : .request
@@ -245,6 +251,7 @@ final class PersonalAgentWatch {
                 unread[agent.id] = mark
                 updateHasUnread()
             }
+            reporters.forEach(onUnseen)
         }
         if let latest = fresh.last, requests.last?.id != latest.id {
             enqueue(.init(agent: agent, accountChoiceID: source.accountChoiceID, preview: Self.preview(latest), isRequest: false))

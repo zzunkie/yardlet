@@ -170,6 +170,44 @@ final class WindowsHermesRoomTests: XCTestCase {
         await hermes.stop()
     }
 
+    @MainActor
+    func testAMessageInACoveredWindowStaysUnreadUntilTheWindowIsSeen() async throws {
+        let gateway = RoomGateway(), started = HermesStartedSessions(), hermes = service(gateway, started)
+        gateway.answer("profiles.list", .object(["profiles": .array([.object([
+            "name": .string("alpha"), "path": .string(root.appending(path: "profiles/alpha").nativePath)])])]))
+        let watch = PersonalAgentWatch(), window = NSObject()
+        var unseen: [ObjectIdentifier] = []
+        watch.coalescing = .milliseconds(10)
+        watch.isActive = { true }
+        watch.canSee = { _ in false }
+        watch.onUnseen = { unseen.append($0) }
+        watch.follow(.init(key: "pc", accountChoiceID: "pc")) { PersonalAgentRouter([(.hermes, hermes)]) }
+        for _ in 0..<500 where gateway.calls("client.capabilities") < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(100))
+        let agents = try await hermes.agents()
+        let agent = try XCTUnwrap(agents.first)
+        watch.setShown(agent.id, by: ObjectIdentifier(window))
+        XCTAssertEqual(unseen, [ObjectIdentifier(window)], "a covered window is waited for from the start")
+        gateway.answer("session.resume", .object(["session_id": .string("s1"), "running": .bool(true),
+                                                  "messages": .array([Self.row(1, "user", "질문")])]))
+        started.note("s1", of: PathRules.current.path(of: root) + "|alpha")
+        for _ in 0..<500 where gateway.calls("session.resume") < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(watch.unread.isEmpty)
+        unseen = []
+        gateway.answer("session.history", .object(["messages": .array([Self.row(1, "user", "질문"),
+                                                                       Self.row(2, "assistant", "답")])]))
+        gateway.push(event: "message.complete", session: "s1")
+        for _ in 0..<500 where watch.unread.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(watch.unread[agent.id], .message)
+        XCTAssertEqual(unseen, [ObjectIdentifier(window)])
+        watch.windowCameForward(of: ObjectIdentifier(window))
+        XCTAssertTrue(watch.unread.isEmpty)
+        XCTAssertFalse(watch.hasUnread)
+        watch.stop()
+        await hermes.stop()
+    }
+
     private func waitUntil(_ condition: () async throws -> Bool) async throws {
         for _ in 0..<500 {
             if try await condition() { return }

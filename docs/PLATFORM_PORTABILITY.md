@@ -1232,6 +1232,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   growing conversation, its rail and its terminals only every five seconds (`RedrawPace`), so that its picture in the
   taskbar or a call isn't older than that, and draws what is waiting as soon as it is the front window or can be seen again
   (`WindowCover`, which looks every two seconds while something is drawn or moves, and once a second while covered).
+  What comes in such a window, a task's answer or an agent's message, stays unread until the window can be seen.
 - **A window that stands still.** `Platform/Windows/WindowsHangWatch.swift` writes a line to `hangs.log` in the folder
   Show Diagnostic Logs opens when the window's thread answered nothing for 2 seconds: the time, the length and
   Yardlet's version, no stack yet. A standstill of 10 seconds is written while it still lasts, since it may end with

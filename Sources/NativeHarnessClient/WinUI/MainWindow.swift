@@ -1301,6 +1301,8 @@ final class MainWindow {
         settings?.show(.accounts)
     }
 
+    var agentCenter: ObjectIdentifier? { agents.map { ObjectIdentifier($0.center) } }
+
     private func followAgents() {
         guard let agents else { return }
         agents.follow(model.personalAgentWatch)
