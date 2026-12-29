@@ -225,7 +225,7 @@ final class ConversationMediaRenderingTests: XCTestCase {
         host.settle(until: { Self.players(in: host.hosting).count == 1 })
         let video = try XCTUnwrap(Self.players(in: host.hosting).first?.player)
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "voice note"))
-        host.settle(until: { Self.players(in: host.hosting).count == 2 })
+        host.settle(until: { Self.players(in: host.hosting).count == 2 && video.rate == 0 })
         XCTAssertEqual(video.rate, 0, "starting the sound pauses the video")
     }
 

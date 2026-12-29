@@ -263,6 +263,17 @@ struct ACPToolCallState: Sendable {
     }
 }
 
+enum ACPStopReason {
+    static func cutOffNotice(_ stopReason: String?) -> String? {
+        switch stopReason {
+        case "max_tokens": L10n.string("The reply was cut off because it reached the model's length limit.")
+        case "max_turn_requests": L10n.string("The reply was cut off because the turn reached its request limit.")
+        case "refusal": L10n.string("The reply was cut off because the model refused to continue.")
+        default: nil
+        }
+    }
+}
+
 struct ACPEventProjector: Sendable {
     func payloads(from update: JSONValue) -> [HarnessEventPayload] {
         switch update["sessionUpdate"]?.stringValue {
@@ -315,7 +326,8 @@ struct ACPEventProjector: Sendable {
             input: inputText(from: update) ?? fallback?.input,
             output: content.output ?? outputText(from: update["rawOutput"]) ?? fallback?.output,
             diff: diffs.first,
-            additionalDiffs: diffs.count > 1 ? Array(diffs.dropFirst()) : nil
+            additionalDiffs: diffs.count > 1 ? Array(diffs.dropFirst()) : nil,
+            images: content.images ?? update["rawOutput"]?["content"]?.contentImages ?? fallback?.images
         )
     }
 
@@ -358,9 +370,10 @@ struct ACPEventProjector: Sendable {
 
     private func contentProjection(
         _ content: JSONValue?
-    ) -> (output: String?, diffs: [HarnessActivityDiff]) {
-        guard let items = content?.arrayValue else { return (nil, []) }
+    ) -> (output: String?, diffs: [HarnessActivityDiff], images: [TranscriptImageAttachment]?) {
+        guard let items = content?.arrayValue else { return (nil, [], nil) }
         var chunks: [String] = []
+        var pictures: [JSONValue] = []
         var paths: [String] = []
         var editsByPath: [String: [HarnessActivityDiff.Edit]] = [:]
         for item in items {
@@ -373,6 +386,10 @@ struct ACPEventProjector: Sendable {
                 )
                 if editsByPath[path] == nil { paths.append(path) }
                 editsByPath[path, default: []].append(edit)
+            case "content" where item["content"]?["type"]?.stringValue == "image":
+                if let picture = item["content"] { pictures.append(picture) }
+            case "image":
+                pictures.append(item)
             default:
                 if let text = item["content"]?["text"]?.stringValue
                     ?? item["text"]?.stringValue
@@ -391,7 +408,7 @@ struct ACPEventProjector: Sendable {
             )
         }
         let output = chunks.joined(separator: "\n")
-        return (output.isEmpty ? nil : output, diffs)
+        return (output.isEmpty ? nil : output, diffs, JSONValue.array(pictures).contentImages)
     }
 
     private func inputText(from update: JSONValue) -> String? {

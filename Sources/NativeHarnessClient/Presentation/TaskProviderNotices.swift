@@ -13,7 +13,7 @@ struct TaskProviderNotices {
     var refreshAccounts: @MainActor () async -> Void = {}
     var continueWithAccount: @MainActor (ProviderConnection) -> Void = { _ in }
     var continueAfterPaymentRefusal: (@MainActor (ProviderConnection) -> Void)?
-    var setAutoContinue: @MainActor (_ enabled: Bool, _ resetsAt: Date) -> Void = { _, _ in }
+    var setAutoContinue: (@MainActor (_ enabled: Bool, _ resetsAt: Date) -> Void)?
     var continueAfterReset: (@MainActor (_ entryID: UUID) -> Void)?
     var hostUsageReset: (@MainActor () async -> RemoteUsageReset?)?
     var useHostUsageReset: @MainActor (String) async -> RemoteUsageReset? = { _ in nil }

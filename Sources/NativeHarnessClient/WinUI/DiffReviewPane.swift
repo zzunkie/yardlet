@@ -23,7 +23,7 @@ final class DiffReviewPane {
         var fileTasks: FileTaskServices?
         var codexChanges: (@MainActor () -> [CodexChangeHandoff])?
         var unsaved = UnsavedReviewComments()
-        var keepUnsaved: @MainActor (UnsavedReviewComments) -> Void = { _ in }
+        var keepUnsaved: @MainActor (_ comments: UnsavedReviewComments, _ isClosing: Bool) -> Void = { _, _ in }
     }
 
     struct Shown {
@@ -88,7 +88,7 @@ final class DiffReviewPane {
     private var isLoading = false
     private var isMutating = false
     private var missedProblem: (scope: GitDiffScope, repository: String?, words: String)?
-    private var isStopped = false
+    private(set) var isStopped = false
     var isBeside: Bool?
     private var loadTask: Task<Void, Never>?
     private var ticket = 0
@@ -128,7 +128,7 @@ final class DiffReviewPane {
         fileTasks.show(nil)
         codexChanges.stop()
         forgetLines()
-        context.keepUnsaved(unsaved.takeAll())
+        context.keepUnsaved(unsaved.takeAll(), true)
     }
 
     func forgetLines() {

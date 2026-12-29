@@ -195,11 +195,11 @@ struct BrowserPoppedOutPlaceholder: View {
             VStack(spacing: 12) {
                 Image(systemName: "macwindow.on.rectangle")
                     .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .accessibilityHidden(true)
                 Text(L10n.string("This browser is open in a separate window."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .multilineTextAlignment(.center)
                 HStack(spacing: 8) {
                     Button(L10n.string("Show Window")) { BrowserPopOutWindows.shared.show(session) }

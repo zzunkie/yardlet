@@ -273,7 +273,7 @@ private struct WindowTabButton<SelectedTitle: View>: View {
                             Text(tab.title)
                                 .font(.parity(.control, weight: hasUnreadUpdate ? .semibold : .regular,
                                               scale: interfaceScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 2)
@@ -337,20 +337,20 @@ private struct WindowTabButton<SelectedTitle: View>: View {
         case .newTask:
             Image(systemName: "square.and.pencil")
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         case let .task(harness):
             HarnessIdentityIcon(harness: harness, size: 14)
         case let .split(isVertical):
             Image(systemName: isVertical ? "rectangle.split.1x2" : "rectangle.split.2x1")
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         case .personalAgent:
             if let agent = tab.id.personalAgent, let agentMark {
                 agentMark.mark(agent)
             } else {
                 Image(systemName: "circle.dotted")
                     .font(.system(size: 11 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
     }

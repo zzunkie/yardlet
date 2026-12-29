@@ -33,7 +33,7 @@ struct TranscriptCopyButton: View {
         .buttonStyle(.borderless)
         .parityPointer()
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .accessibilityLabel(title)
         .accessibilityValue(feedback.map { L10n.string($0 ? "Copied" : "Copy failed") } ?? detail ?? "")
         .help(feedback == false ? L10n.string("Copy failed") : title)

@@ -47,12 +47,12 @@ struct SidePanelLauncher: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("Tasks"))
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.leading, 10)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                 TextField(L10n.string("Search tasks"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.callout)
@@ -67,7 +67,7 @@ struct SidePanelLauncher: View {
                 if shown.isEmpty {
                     Text(L10n.string("No matching tasks"))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
                         .frame(height: 32)
@@ -90,7 +90,7 @@ struct LauncherPageSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("Pages in this task"))
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.leading, 10)
             VStack(spacing: 1) {
                 ForEach(pages) { page in
@@ -115,7 +115,7 @@ struct LauncherRow: View {
             HStack(spacing: 10) {
                 WorkSurfaceTabIcon(systemName: tab.systemName, harness: tab.harness, favicon: tab.favicon)
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 18)
                 Text(tab.title)
                     .font(.callout)
@@ -125,13 +125,13 @@ struct LauncherRow: View {
                 if let trailing = tab.shortcut ?? tab.detail {
                     Text(trailing)
                         .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .layoutPriority(-1)
                 }
             }
-            .foregroundStyle(tab.isAvailable ? .primary : .tertiary)
+            .foregroundStyle(tab.isAvailable ? AnyShapeStyle(.primary) : .tertiaryText)
             .padding(.horizontal, 10)
             .frame(height: 34)
             .background(isHovering && tab.isAvailable ? ParityTheme.hoverFill : .clear,

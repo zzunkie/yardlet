@@ -83,7 +83,7 @@ struct ConversationToolImageThumbnails: View {
                 if previewable.count > shown.count {
                     Text(verbatim: "+\(previewable.count - shown.count)")
                         .font(.system(size: 12 * interfaceScale).monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(ConversationDesign.tertiary)
                         .accessibilityHidden(true)
                 }
                 HStack(spacing: 4 * interfaceScale) {

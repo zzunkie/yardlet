@@ -191,6 +191,36 @@ final class ComposerModelVisibilityTests: XCTestCase {
         XCTAssertEqual(live?.first { $0.id == "effort" }?.currentValue, "low")
     }
 
+    func testAModelChosenWhileTheHarnessStartsIsTheOneThatRuns() async throws {
+        let fixture = try await ClaudeFixture.make(settings: #"{"model":"fable","effortLevel":"xhigh"}"#, in: self)
+        let model = fixture.model, session = fixture.session
+        model.modelCatalogs.recordClaude(ModelVisibilityFixtures.claudeModels, for: session.connection)
+        await model.refreshConversationStatus(for: session)
+
+        let starting = Task { await model.loadProviderCapabilities(for: session) }
+        while fixture.transports.all.isEmpty { await Task.yield() }
+        await model.setProviderOption("model", value: "sonnet", for: session)
+        await starting.value
+        XCTAssertTrue(model.isAttached(session.id))
+        XCTAssertEqual(try current(model, session).providerOptions["model"], "sonnet")
+        await model.loadProviderCapabilities(for: try current(model, session))
+        let live = model.providerCapabilitiesBySessionID[session.id]?.selectors
+        XCTAssertEqual(live?.first { $0.id == "model" }?.currentValue, "sonnet")
+    }
+
+    func testAStartUsesTheOptionsTheTaskHasNow() async throws {
+        let fixture = try await ClaudeFixture.make(settings: #"{"model":"fable"}"#, in: self)
+        let model = fixture.model, session = fixture.session
+        model.modelCatalogs.recordClaude(ModelVisibilityFixtures.claudeModels, for: session.connection)
+        await model.refreshConversationStatus(for: session)
+        await model.setProviderOption("model", value: "sonnet", for: session)
+        XCTAssertNil(session.providerOptions["model"], "the record the start is given is the older one")
+        await model.loadProviderCapabilities(for: session)
+        let transport = try XCTUnwrap(fixture.transports.all.first)
+        let launched = await transport.configuration
+        XCTAssertEqual(launched?.model, "sonnet")
+    }
+
     func testTheModelATaskAskedForReadsBackOverTheAccountsConfiguredModel() async throws {
         let transport = FakeClaudeTransport(initializeResponse: ModelVisibilityFixtures.claudeInitialize)
         await transport.setSettings(effective: ["model": .string("fable"), "effortLevel": .string("xhigh")],

@@ -24,6 +24,8 @@ final class TaskActions {
     var canOpenInSplitView: @MainActor (UUID) -> Bool = { _ in true }
     var openInSidePanel: (@MainActor (UUID) -> Void)?
     var canOpenInSidePanel: @MainActor (UUID) -> Bool = { _ in true }
+    var willAskHost: @MainActor () -> Void = {}
+    var tellRefusal: @MainActor (RemoteError?) -> Bool = { _ in false }
 
     init(source: TaskSource, splits: SplitStore? = nil, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
@@ -50,8 +52,21 @@ final class TaskActions {
 
     var managesWorkspace: Bool { model != nil }
 
+    private func send(_ request: RemoteRequest, to model: RemoteHostModel) {
+        willAskHost()
+        model.request(request) { [tellRefusal] response in
+            guard !response.ok, !tellRefusal(response.error) else { return }
+            model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+        }
+    }
+
+    private func act(_ action: RemoteTaskAction, on session: SessionRecord, in model: RemoteHostModel) {
+        guard model.taskActions else { return }
+        send(.taskAction(taskID: session.id.uuidString, action: action), to: model)
+    }
+
     func perform(_ command: WindowsShortcut, on id: UUID) {
-        guard let session = session(id) else { return }
+        guard source.reachesTasks, let session = session(id) else { return }
         switch command {
         case .togglePinned: togglePinned(id)
         case .markUnread: if source.managesTasks, !session.hasUnreadUpdate { markUnread(id) }
@@ -148,35 +163,41 @@ final class TaskActions {
                 menu.items.append(Self.item(L10n.string("New nested task")) { [weak self] in self?.startNested(under: id) })
             }
             if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
-            menu.items.append(Self.item(L10n.string(session.isPinned ? "Unpin" : "Pin")) { [weak self] in
+            let reaches = self.source.reachesTasks, changes = self.source.changesTasks
+            menu.items.append(Self.item(L10n.string(session.isPinned ? "Unpin" : "Pin"), isEnabled: reaches) { [weak self] in
                 self?.togglePinned(id)
             })
-            let manages = self.source.managesTasks
-            if manages { menu.items.append(Self.item(L10n.string("Rename…")) { [weak self] in self?.rename(id) }) }
+            menu.items.append(Self.item(L10n.string("Rename…"), isEnabled: changes) { [weak self] in self?.rename(id) })
             self.appendRenameFromConversation(of: session, to: menu)
-            if self.canChooseAccount(of: session) { menu.items.append(self.accountItem(for: id)) }
+            if self.canChooseAccount(of: session) {
+                let account = self.accountItem(for: id)
+                account.isEnabled = reaches
+                menu.items.append(account)
+            }
             if session.hasUnreadUpdate {
-                menu.items.append(Self.item(L10n.string("Mark task as read")) { [weak self] in self?.markRead(id) })
-            } else if manages {
-                menu.items.append(Self.item(L10n.string("Mark task as unread")) { [weak self] in self?.markUnread(id) })
+                menu.items.append(Self.item(L10n.string("Mark task as read"), isEnabled: reaches) { [weak self] in
+                    self?.markRead(id)
+                })
+            } else {
+                menu.items.append(Self.item(L10n.string("Mark task as unread"), isEnabled: changes) { [weak self] in
+                    self?.markUnread(id)
+                })
             }
             let family = family()
             if var family {
-                if !manages { family.nesting = .none }
+                if !changes { family.nesting = .none }
                 self.appendFamily(family, of: id, to: menu)
             }
             if let mark = self.source.pullRequest(of: session).flatMap(TaskPullRequestRowMark.init) {
                 menu.items.append(Self.item(mark.openTitle) { _ = WindowsBrowser.open(mark.url) })
             }
-            self.appendProjectMoves(of: session, to: menu)
+            if reaches { self.appendProjectMoves(of: session, to: menu) }
             menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(Self.item(L10n.string("Archive")) { [weak self] in self?.archive(id) })
+            menu.items.append(Self.item(L10n.string("Archive"), isEnabled: reaches) { [weak self] in self?.archive(id) })
             if let merged = self.mergedTasks(among: family?.nested ?? []) {
                 menu.items.append(Self.item(merged.title) { [weak self] in self?.archiveMerged(merged.taskIDs) })
             }
-            if manages {
-                menu.items.append(Self.item(L10n.string("Delete task")) { [weak self] in self?.delete(id) })
-            }
+            menu.items.append(Self.item(L10n.string("Delete task"), isEnabled: changes) { [weak self] in self?.delete(id) })
         }
     }
 
@@ -327,7 +348,7 @@ final class TaskActions {
                 guard await model.moveTask(session, to: project) != nil, let project else { return }
                 onMovedToProject(project)
             }
-        case let .remote(model): model.taskAction(session, .init(.move, value: project?.id.uuidString))
+        case let .remote(model): act(.init(.move, value: project?.id.uuidString), on: session, in: model)
         }
     }
 
@@ -388,9 +409,10 @@ final class TaskActions {
         return menu
     }
 
-    static func item(_ title: String, action: @escaping @MainActor () -> Void) -> MenuFlyoutItem {
+    static func item(_ title: String, isEnabled: Bool = true, action: @escaping @MainActor () -> Void) -> MenuFlyoutItem {
         let item = MenuFlyoutItem()
         item.text = title
+        item.isEnabled = isEnabled
         item.click.addHandler { _, _ in action() }
         return item
     }
@@ -401,7 +423,7 @@ final class TaskActions {
         log.write("nested: \(QAEventLog.masked(session.title)) under \(above.map { QAEventLog.masked($0) } ?? "top level")")
         switch source {
         case let .local(model): Task { await model.nest(id, under: parent) }
-        case let .remote(model): model.taskAction(session, .init(.nest, value: parent?.uuidString))
+        case let .remote(model): act(.init(.nest, value: parent?.uuidString), on: session, in: model)
         }
     }
 
@@ -410,7 +432,7 @@ final class TaskActions {
         log.write("\(session.isPinned ? "unpinned" : "pinned"): \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.togglePinned(session) }
-        case let .remote(model): model.send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned))
+        case let .remote(model): send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned), to: model)
         }
     }
 
@@ -418,7 +440,8 @@ final class TaskActions {
         log.write("marked read: \(QAEventLog.masked(session(id)?.title ?? ""))")
         switch source {
         case let .local(model): Task { await model.store.markRead(id: id) }
-        case let .remote(model): model.markRead([id.uuidString])
+        case let .remote(model):
+            if model.isConnected || !tellRefusal(RemoteHostModel.notConnected) { model.markRead([id.uuidString]) }
         }
     }
 
@@ -427,7 +450,7 @@ final class TaskActions {
         log.write("marked unread: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.store.markUnread(id: id) }
-        case let .remote(model): model.taskAction(session, .init(.markUnread))
+        case let .remote(model): act(.init(.markUnread), on: session, in: model)
         }
     }
 
@@ -436,7 +459,7 @@ final class TaskActions {
         log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.archive(session) }
-        case let .remote(model): model.send(.archiveTask(taskID: session.id.uuidString))
+        case let .remote(model): send(.archiveTask(taskID: session.id.uuidString), to: model)
         }
     }
 
@@ -494,13 +517,13 @@ final class TaskActions {
         try? AutomationProperties.setName(field, L10n.string("Task title"))
         Self.takeKeyboard(field)
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
-            isDefault: true) { [weak self] in
+            isDefault: true, typing: field) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let self, !title.isEmpty, let session = self.session(id) else { return }
             self.log.write("renamed: \(QAEventLog.masked(title))")
             switch self.source {
             case let .local(model): await model.rename(session, to: title)
-            case let .remote(model): model.taskAction(session, .init(.rename, value: title))
+            case let .remote(model): self.act(.init(.rename, value: title), on: session, in: model)
             }
         }
     }
@@ -574,7 +597,8 @@ final class TaskActions {
         field.placeholderText = L10n.string("Split view name")
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
         Self.takeKeyboard(field)
-        ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true) {
+        ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true,
+            typing: field) {
             splits.rename(split.id, to: field.text)
         }
     }
@@ -602,7 +626,7 @@ final class TaskActions {
             self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)
-            case let .remote(model): model.taskAction(session, .init(.delete, confirmed: true))
+            case let .remote(model): self.act(.init(.delete, confirmed: true), on: session, in: model)
             }
         }
     }
@@ -616,7 +640,7 @@ final class TaskActions {
                 self?.togglePinned(group)
             }
             let ownsProjects = self.source.managesProjects
-            pin.isEnabled = group.project != nil && (ownsProjects || self.source.managesTasks)
+            pin.isEnabled = group.project != nil && (ownsProjects || self.source.changesTasks)
             menu.items.append(pin)
             let edit = Self.item(L10n.string("Edit project")) { [weak self] in self?.edit(group) }
             edit.isEnabled = group.project != nil && ownsProjects
@@ -631,7 +655,7 @@ final class TaskActions {
             menu.items.append(reveal)
             menu.items.append(MenuFlyoutSeparator())
             let archive = Self.item(L10n.string("Archive chats")) { [weak self] in self?.archiveChats(group) }
-            archive.isEnabled = !group.sessions.isEmpty && self.source.managesTasks
+            archive.isEnabled = !group.sessions.isEmpty && self.source.changesTasks
             menu.items.append(archive)
             if self.model != nil {
                 let missing = Self.item(L10n.string("Archive tasks with missing folders…")) { [weak self] in
@@ -653,7 +677,7 @@ final class TaskActions {
         case let .local(model): model.projects.togglePinned(project.id)
         case let .remote(model):
             guard let id = model.sidebar.projectIDs[group.workspaceURL.standardizedFileURL] else { return }
-            model.send(.projectAction(projectID: id, pinned: !project.isPinned, archive: false))
+            send(.projectAction(projectID: id, pinned: !project.isPinned, archive: false), to: model)
         }
     }
 
@@ -674,7 +698,7 @@ final class TaskActions {
             case let .local(model): await model.archiveChats(of: group)
             case let .remote(model):
                 guard let id = model.sidebar.projectIDs[group.workspaceURL.standardizedFileURL] else { return }
-                model.send(.projectAction(projectID: id, pinned: nil, archive: true))
+                self.send(.projectAction(projectID: id, pinned: nil, archive: true), to: model)
             }
         }
     }
@@ -740,7 +764,7 @@ final class TaskActions {
         }
         showFolders(of: id)
         ask(title: L10n.string("Edit project"), content: ConnectorSetupParts.scrolling(content), confirm: L10n.string("Done"),
-            isDefault: true, cancels: false) {
+            isDefault: true, cancels: false, typing: name) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty, words != opened else { return }
             model.projects.rename(id, to: words)
@@ -768,7 +792,7 @@ final class TaskActions {
     }
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
-                     action: @escaping @MainActor () async -> Void) {
+                     typing field: TextBox? = nil, action: @escaping @MainActor () async -> Void) {
         guard let root = host()?.xamlRoot else { return }
         let dialog = ContentDialog()
         dialog.title = title
@@ -777,8 +801,10 @@ final class TaskActions {
         if cancels { dialog.closeButtonText = L10n.string("Cancel") }
         dialog.defaultButton = isDefault ? .primary : .close
         dialog.place(over: root)
+        let opened = field?.text
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary || !cancels else { return }
+            let result = await DialogLeaving.answer(of: dialog) { field?.text != opened }
+            guard let result, result == .primary || !cancels else { return }
             await action()
         }
     }

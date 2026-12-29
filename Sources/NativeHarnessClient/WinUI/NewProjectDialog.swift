@@ -38,8 +38,12 @@ final class NewProjectDialog {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
         dialog.place(over: owner.xamlRoot)
+        let opened = name.text
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            let result = await DialogLeaving.answer(of: dialog) { [self] in
+                name.text != opened || otherRoots != request.otherRoots
+            }
+            guard result == .primary else { return }
             create(name.text, otherRoots)
         }
     }

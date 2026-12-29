@@ -17,14 +17,14 @@ struct TaskFolderMissingBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "folder.badge.questionmark")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(L10n.string("Task folder not found"))
                     .font(.callout.weight(.semibold))
                 Text(notice.detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 SentAttachmentFlow(spacing: 6, alignsTrailing: false) {

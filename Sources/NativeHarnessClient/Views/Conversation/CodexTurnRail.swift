@@ -132,7 +132,7 @@ struct CodexTurnRail: View, Equatable {
         var body: some View {
             Button(action: action) {
                 Capsule()
-                    .fill(isFocused ? Color.primary.opacity(0.72) : Color.secondary.opacity(0.38))
+                    .fill(isFocused ? Color.primary.opacity(0.72) : ParityTheme.text2.opacity(0.38))
                     .frame(width: isFocused ? 7 : 5, height: isFocused ? 2 : 1)
                     .frame(width: 24, height: 11)
                     .contentShape(Rectangle())

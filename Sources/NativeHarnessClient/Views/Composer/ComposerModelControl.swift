@@ -73,7 +73,7 @@ struct ComposerModelControl: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(16)
             } else {
                 VStack(spacing: 8) {
-                    Text(L10n.string("Models unavailable")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+                    Text(L10n.string("Models unavailable")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
                     Button(L10n.string("Retry")) { Task { await load() } }.parityPointer()
                 }
                 .frame(maxWidth: .infinity).padding(12)

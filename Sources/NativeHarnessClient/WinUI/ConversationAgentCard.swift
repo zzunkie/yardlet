@@ -12,7 +12,7 @@ struct ConversationAgentActions {
     var controlsSubtasks: @MainActor () -> Bool = { false }
     var state: @MainActor () -> HarnessActivityControlState = { HarnessActivityControlState() }
     var run: @MainActor (_ agentID: String?, _ prompt: String) -> AgentRun? = { _, _ in nil }
-    var openRun: @MainActor (AgentRun) -> Void = { _ in }
+    var openRun: (@MainActor (_ id: UUID, _ name: String) -> Void)?
     var stopRun: @MainActor (AgentRun) -> Void = { _ in }
     var modelNames: @MainActor () -> HarnessModelNames? = { nil }
 }
@@ -26,7 +26,7 @@ final class ConversationAgentCard {
         case openSubtask(HarnessActivity)
         case runInBackground(HarnessActivity)
         case stopSubtask(HarnessActivity)
-        case openRun
+        case openRun(UUID, name: String)
         case stopRun
     }
 
@@ -295,7 +295,12 @@ final class ConversationAgentCard {
                 }
                 if let error = state.errors[activityID] { controls.errors.append(error) }
             case let .yardletAgent(agentID, prompt):
-                guard let run = actions.run(agentID, prompt) else { continue }
+                guard let run = actions.run(agentID, prompt) else {
+                    if actions.openRun != nil, let kept = agentID.flatMap(UUID.init(uuidString:)) {
+                        add(.openRun(kept, name: subagent.title), "Open conversation", ConversationStyle.Glyph.message)
+                    }
+                    continue
+                }
                 switch run.state {
                 case .waitingForApproval:
                     controls.progress = L10n.string("Needs approval")
@@ -306,7 +311,9 @@ final class ConversationAgentCard {
                     controls.progress = (run.state.isFinished ? run.answerLine : run.progressLine)
                         .map { TranscriptInlineContent(line: $0).plainText }
                 }
-                add(.openRun, "Open conversation", ConversationStyle.Glyph.message)
+                if actions.openRun != nil {
+                    add(.openRun(run.id, name: run.name), "Open conversation", ConversationStyle.Glyph.message)
+                }
                 if !run.state.isFinished { add(.stopRun, "Stop task", ComposerParts.Glyph.stop) }
             }
         }
@@ -360,11 +367,12 @@ final class ConversationAgentCard {
         case let .openSubtask(activity): actions.openSubtask?(activity)
         case let .runInBackground(activity): actions.runInBackground?(activity)
         case let .stopSubtask(activity): actions.stopSubtask?(activity)
-        case .openRun, .stopRun:
+        case let .openRun(id, name): actions.openRun?(id, name)
+        case .stopRun:
             guard subagent.routes.indices.contains(control.route),
                   case let .yardletAgent(agentID, prompt) = subagent.routes[control.route],
                   let run = actions.run(agentID, prompt) else { return }
-            if control.action == .openRun { actions.openRun(run) } else { actions.stopRun(run) }
+            actions.stopRun(run)
         }
     }
 }

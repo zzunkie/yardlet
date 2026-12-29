@@ -226,26 +226,65 @@ final class WindowsReviewTests: XCTestCase {
     }
 
     @MainActor
-    func testACommentBeingWrittenOutlivesTheReviewPanel() {
+    func testTwoReviewsOfATaskKeepTheirOwnWords() {
+        let line = DiffComment.Anchor(side: .right, line: 1), workspace = TaskWorkspaceState()
+        let place = UnsavedReviewComments.Place(.init(), section: DiffFileSection(path: "a.txt", index: 0))
+        let one = UUID(), two = UUID(), edited = UUID()
+        var first = workspace.openUnsavedReviewComments(in: one)
+        first.keep(DiffComment(path: "a.txt", workspaceRoot: "C:\\work", start: line, end: line, diffHunk: nil, body: "쓰던 글"),
+                   at: place)
+        workspace.keepUnsavedReviewComments(first, of: one)
+        var second = workspace.openUnsavedReviewComments(in: two)
+        XCTAssertTrue(second.isEmpty)
+        XCTAssertEqual(workspace.unsavedReviewComments, first, "a second review leaves the first one's words")
+        second.edits[edited] = "고치던 글"
+        workspace.keepUnsavedReviewComments(second, of: two)
+        var both = first
+        both.add(second)
+        XCTAssertEqual(workspace.unsavedReviewComments, both)
+        workspace.keepUnsavedReviewComments(.init(), of: two, isClosing: true)
+        XCTAssertEqual(workspace.unsavedReviewComments, first)
+        workspace.keepUnsavedReviewComments(first, of: one, isClosing: true)
+        XCTAssertEqual(workspace.openUnsavedReviewComments(in: two), first)
+    }
+
+    @MainActor
+    func testACommentBeingWrittenOutlivesTheReviewPanelAndTheApp() throws {
         let line = DiffComment.Anchor(side: .right, line: 1), workspace = TaskWorkspaceState()
         let place = UnsavedReviewComments.Place(.init(), section: DiffFileSection(path: "a.txt", index: 0))
         let other = UnsavedReviewComments.Place(.init(), section: DiffFileSection(path: "b.txt", index: 0))
         func comment(_ body: String) -> DiffComment {
             DiffComment(path: "a.txt", workspaceRoot: "C:\\work", start: line, end: line, diffHunk: nil, body: body)
         }
-        var first = workspace.unsavedReviewComments.takeAll()
+        var saves = 0
+        workspace.onChange = { saves += 1 }
+        let edited = UUID(), pane = UUID()
+        var first = workspace.openUnsavedReviewComments(in: pane)
         first.keep(comment("쓰던 글"), at: place)
         first.keep(comment("다른 글"), at: other)
-        workspace.unsavedReviewComments.add(first.takeAll())
-        XCTAssertNil(first.take(at: place))
+        first.edits[edited] = "고치던 글"
+        workspace.keepUnsavedReviewComments(first, of: pane)
+        workspace.keepUnsavedReviewComments(first, of: pane)
+        XCTAssertEqual(saves, 1)
+        XCTAssertEqual(workspace.snapshot.unsavedReviewComments, first, "what is being written is saved while the review is open")
+        workspace.keepUnsavedReviewComments(first, of: pane, isClosing: true)
 
-        var second = workspace.unsavedReviewComments.takeAll()
-        XCTAssertNil(workspace.unsavedReviewComments.take(at: place))
+        var second = workspace.openUnsavedReviewComments(in: pane)
+        XCTAssertEqual(workspace.snapshot.unsavedReviewComments, first)
         XCTAssertEqual(second.take(at: place)?.body, "쓰던 글")
         second.keep(comment("이어 쓴 글"), at: place)
-        workspace.unsavedReviewComments.add(second)
-        XCTAssertEqual(workspace.unsavedReviewComments.take(at: place)?.body, "이어 쓴 글")
-        XCTAssertEqual(workspace.unsavedReviewComments.take(at: other)?.body, "다른 글")
+        second.edits[edited] = nil
+        workspace.keepUnsavedReviewComments(second, of: pane, isClosing: true)
+        XCTAssertEqual(workspace.snapshot.unsavedReviewComments, second)
+
+        let data = try JSONEncoder().encode(workspace.snapshot)
+        let restored = TaskWorkspaceState(snapshot: try JSONDecoder().decode(TaskWorkspaceSnapshot.self, from: data))
+        var third = restored.openUnsavedReviewComments(in: pane)
+        XCTAssertEqual(third.take(at: place)?.body, "이어 쓴 글")
+        XCTAssertEqual(third.take(at: other)?.body, "다른 글")
+        XCTAssertTrue(third.isEmpty)
+        restored.keepUnsavedReviewComments(third, of: pane, isClosing: true)
+        XCTAssertNil(restored.snapshot.unsavedReviewComments)
     }
 
     func testChangesOfAnOlderKoreanFileAreReadable() async throws {

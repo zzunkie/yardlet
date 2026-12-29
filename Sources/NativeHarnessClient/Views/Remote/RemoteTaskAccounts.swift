@@ -20,7 +20,7 @@ struct RemoteTaskAccounts: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.string("Choose account")).font(.headline)
-                    Text(session.title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Text(session.title).font(.callout).foregroundStyle(.secondaryText).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Button { Task { await refresh(force: true) } } label: { Image(systemName: "arrow.clockwise") }
@@ -30,7 +30,7 @@ struct RemoteTaskAccounts: View {
             if let error { Text(error).font(.caption).foregroundStyle(.orange) }
             if let accounts, accounts.allSatisfy({ $0.current == true }) {
                 Text(AccountListProjection.noOtherAccountText(for: session.harness))
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.callout).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             ScrollViewReader { proxy in
             ScrollView {

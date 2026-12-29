@@ -19,6 +19,8 @@ final class MailPane {
     private enum Content: Equatable {
         case writing(UUID)
         case noAccounts
+        case readingAccounts
+        case accountsRefused(String)
         case thread(MailThreadPane.State)
         case opening
         case failure(String)
@@ -148,7 +150,13 @@ final class MailPane {
 
     private func read() -> Content {
         if let id = window.composition?.id { return .writing(id) }
-        if center.accounts.isEmpty { return .noAccounts }
+        if center.accounts.isEmpty {
+            return switch center.accountsReading {
+            case .known: .noAccounts
+            case .reading: .readingAccounts
+            case let .refused(reason): .accountsRefused(reason)
+            }
+        }
         if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
             let role = window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox
             return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message,
@@ -173,8 +181,9 @@ final class MailPane {
             thread = pane
             pane.show(state)
             slot.child = pane.view
-        case .opening:
+        case .opening, .readingAccounts:
             let ring = ConversationStyle.spinner(size: 16)
+            if content == .readingAccounts { try? AutomationProperties.setName(ring, L10n.string("Loading mail…")) }
             ring.horizontalAlignment = .center
             ring.verticalAlignment = .center
             slot.child = ring
@@ -185,6 +194,10 @@ final class MailPane {
                 action: doors.openConnectors.map { open in
                     ConversationStyle.grayButton(L10n.string("Open Connectors")) { open() }
                 })
+        case let .accountsRefused(reason):
+            slot.child = MailParts.emptyPage(
+                glyph: ConversationStyle.Glyph.warning, title: L10n.string("Mail"), detail: reason,
+                action: ConversationStyle.grayButton(L10n.string("Try again")) { [center] in center.readAccountsAgain?() })
         case let .failure(message):
             slot.child = MailParts.emptyPage(
                 glyph: ConversationStyle.Glyph.warning, title: L10n.string("This message could not be read"), detail: message,

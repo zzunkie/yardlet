@@ -44,7 +44,7 @@ struct ConversationFindBar: View {
                     } else {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 12 * interfaceScale, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 .frame(width: 16, height: 16)
@@ -84,7 +84,7 @@ struct ConversationFindBar: View {
                     Text(find.statusText)
                         .font(.system(size: 12 * interfaceScale))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
@@ -134,7 +134,7 @@ struct ConversationFindBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .parityPointer()
         .accessibilityLabel(label)
         .help(ShortcutHelp.text(label, shortcut))

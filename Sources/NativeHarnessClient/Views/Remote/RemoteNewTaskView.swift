@@ -319,7 +319,7 @@ struct RemoteNewTaskView: View {
         if form.offersCommands {
             Button { commandSearch = ""; showsCommands = true; Task { await form.loadCommands() } } label: {
                 Image(systemName: "plus").font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary).frame(width: 28, height: 28)
+                    .foregroundStyle(.secondaryText).frame(width: 28, height: 28)
             }
             .buttonStyle(.borderless).parityPointer()
             .accessibilityLabel(L10n.string("Slash commands"))

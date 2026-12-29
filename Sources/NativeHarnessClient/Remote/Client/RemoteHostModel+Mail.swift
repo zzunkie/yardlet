@@ -8,12 +8,13 @@ extension RemoteHostModel {
             mailbox.setEnabled(false)
             return
         }
+        if !mailbox.isEnabled || !state.permitted || mailbox.accountsReading != .known { mailbox.accountsReading = .reading }
         mailbox.setEnabled(true)
         guard state.permitted else { return }
         let current = mailCalendarReads
         let answer = await response(to: .mail(action: "accounts", data: nil))
-        guard answer.ok, let read = try? RemoteMailWire.decode(RemoteMailWire.Accounts.self, answer.data),
-              current == mailCalendarReads, mailbox.isEnabled else { return }
+        guard current == mailCalendarReads, mailbox.isEnabled else { return }
+        guard let read = mailAccounts(in: answer) else { return }
         if read.accounts != mailbox.accounts {
             mailbox.setAccounts(read.accounts.map { account in
                 (account, RemoteMailTransport(accountID: account.id) { [weak self] action, data, files in
@@ -25,6 +26,16 @@ extension RemoteHostModel {
             guard current == mailCalendarReads else { return }
         }
         mailbox.startWatching()
+    }
+
+    func mailAccounts(in answer: RemoteResponse) -> RemoteMailWire.Accounts? {
+        guard answer.ok, let read = try? RemoteMailWire.decode(RemoteMailWire.Accounts.self, answer.data) else {
+            mailbox.accountsReading = .refused(answer.ok ? L10n.string("The mailbox's answer could not be read.")
+                : Self.message(for: answer.error, host: name))
+            return nil
+        }
+        mailbox.accountsReading = .known
+        return read
     }
 
     func mailCall(_ action: String, _ data: Data?, files: [URL] = []) async throws -> Data {

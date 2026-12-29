@@ -388,7 +388,7 @@ struct ConversationTimeline: View {
         } else {
             Text(L10n.string("Start a conversation"))
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 96)
         }

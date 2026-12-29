@@ -84,7 +84,7 @@ struct ConversationMessageActionButtons: View {
         .buttonStyle(.borderless)
         .parityPointer()
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .help(action.title)
     }
 }
@@ -109,7 +109,7 @@ struct ConversationMessageTime: View {
             }
             .font(.yardlet(.caption, scale: interfaceScale))
             .monospacedDigit()
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(ConversationDesign.tertiary)
             .lineLimit(1)
             .fixedSize()
         }

@@ -228,7 +228,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
   and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`). A row dragged
-  onto another goes under it, or beside it when dropped at its edge; dropped on a project's name it moves there, and on
+  onto another goes under it, or beside it when dropped at its edge, also while the sidebar is searched, where the
+  families the search hides still count; dropped on a project's name it moves there, and on
   the Projects title it makes a project (`WinUI/SidebarDrops.swift`). New project, in Move to project, names the project and its
   folders first (`WinUI/NewProjectDialog.swift`); the search narrows by titles and project
   names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
@@ -267,7 +268,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that changed its encoding shows both sides. A Markdown file can be read rendered, its added and removed blocks marked and
   the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). What is listed can be staged,
   unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. The
-  changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`).
+  changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`). A comment being written
+  and an edit of a saved one are kept with the task when the review is closed or the app ends (`UnsavedReviewComments`).
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with
   `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed
   (`WinUI/FileListView.swift` reuses its rows), and the chosen file's text, with the Mac's notes for a large or not
@@ -289,7 +291,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
   once it is. Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
   from the host one after another (`WinUI/HostPictures.swift`). A link to an HTML file of a host opens as a page in the
-  host's own browser, with the pictures and styles beside it (`RemoteBrowserModel.openFile`); the link's menu and a link
+  host's own browser, with the pictures and styles beside it, read again in the tab that already shows it unless an
+  agent uses that tab (`RemoteBrowserModel.openFile`); the link's menu and a link
   to one of its lines open its code in Files, whose header offers the page. A link to a folder within the task's folder
   lists its files there, as File Explorer can't open it (`RemoteFileReference.listedFolder`). What Files can't show of
   a host offers its app and File Explorer too, as do the file's menu and its links' menus: they open a copy, fetched
@@ -321,7 +324,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   place of "Load more history", for the update button that comes up in the sidebar, for Clear and Restore default of a
   shortcut after "Try another key", for the passwords of the browser panel's list after their order changed, and for the
   window with a backup's recovery key, which is shown only once. A double click on Show more or on a folded family in the
-  sidebar doesn't open the task that takes its place (`PressOnce.repeatsUnfolding`).
+  sidebar doesn't open the task that takes its place (`PressOnce.repeatsUnfolding`). Where a whole page takes a list's
+  place, as a harness's page in Settings, the accounts opened from it and the pages of the two dialogs that add a
+  connector do, nothing on it takes the pointer for as long, while the keyboard works at once (`WinUI/StillPlace.swift`);
+  in the dialogs that holds for their own buttons too, which move when the dialog changes its height.
   Below the conversation is the task's composer as the Mac's
   (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
@@ -546,7 +552,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
   outputs open in the side panel in place of Review or Files, which come back when they close
   (`WinUI/TaskDetailPanes.swift`, `ChildConversationPane`, `TaskOutputPane`). What is being stopped is kept per task
-  (`TaskAgentControls`), so the rail and the conversation show the same. In a paired computer's task, the card opens
+  (`TaskAgentControls`), so the rail and the conversation show the same. After a restart the card still opens the kept
+  conversation of a subagent that Yardlet ran. In a paired computer's task, the card opens
   and stops a subagent if that computer offers it.
 - **Waiting agents.** An agent or a subtask that waits for approval or asks a question has its request card under its row
   in the rail (`WinUI/RailRequestCards.swift`), the same card as in a conversation. A card is kept while its request
@@ -958,12 +965,16 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Browser, Yardlet Instructions, CLI Updates and Usage, with the settings page's own rows over the host's values
   (`SettingRowSource`), its section list and search. A change that asks every time asks in a dialog first, and without
   the permission every control is disabled under a line that says where to allow it. While the host is away, a line under
-  Yardlet Instructions says that the text is saved only once the host is back. With a host that offers no
+  Yardlet Instructions says that the text is saved only once the host is back. A text the host refuses stays in the
+  box with the reason and isn't sent again; when the host's own text changes meanwhile, the settings ask as they do
+  after a time away. Changing it sends the new one, and closing the settings brings back the
+  host's. With a host that offers no
   settings, Ctrl+comma opens this computer's in the main window. Accounts and Harnesses (§15.37) are the settings
   page's own views over the host's account and runtime stores: they choose the account for new tasks, automatic
   assignment, the usage-limit switches and a runtime the host found, and leave signing in, adding and removing to the
   host. Connectors turns a host's connectors on and off, adds, reconnects, disconnects and removes them
-  (docs/CONNECTORS.md, "Connecting from a remote desktop"), and the host's mail and calendar open it. The menu at
+  (docs/CONNECTORS.md, "Connecting from a remote desktop"), and the host's mail and calendar open it. These two show that
+  the host's accounts are being read, or why they couldn't be with Try again, before they say that there are none. The menu at
   the sidebar's foot lists the host's accounts with what their limits have left, and today's tokens.
 - **Several computers in the main window.** The app starts `RemoteHostDirectory`'s automatic connections at launch
   (docs/ARCHITECTURE.md, "Several computers in one sidebar"). With no paired computer the main window's sidebar is
@@ -978,7 +989,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
   task for Home and forgets it. An offline host starts collapsed; unfolded, it offers Offline · Reconnect and lists
-  its last tasks dimmed. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
+  its last tasks dimmed. While a host isn't connected, its tasks' menu shows Pin, Rename…, Choose account…, Mark as
+  read or unread, Archive and Delete task off and leaves out moving, their keys do nothing, and so do a project's Pin and
+  Archive chats (`TaskSource.reachesTasks`). What a host refuses from its rows is told, with its name, in a line at the
+  window's foot that can be closed (`WinUI/HostRefusals.swift`), and that the host can't be reached only until it is back, or on the host's page when that is shown. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
   task opens in the main window (`WinUI/RemoteHostDetail.swift`, the host window's banner, task pane, composer and
   New task, which both windows share with one `RemoteComposerDrafts` per host), its header naming the host with its
   dot beside the harness. Each view keeps its own choice of task: the host's window follows `RemoteHostModel.selection`
@@ -1314,14 +1328,15 @@ made for the Mac alone in between does no harm. A downloaded update is offered w
 account at the foot of the sidebar (`WinUI/SidebarUpdateStrip.swift`), the account menu, the notification area's menu
 and Settings › General. With no task working, Yardlet restarts right away. Otherwise it asks
 (`YardletUpdateOffer`, `WinUI/AppQuit.swift`): Restart When Tasks Finish waits until no task has run for five seconds
-(`YardletUpdateWaitPolicy`), Install and Restart stops them now. Velopack then opens the new version; it shows its own
+(`YardletUpdateWaitPolicy`) and no open dialog holds words that aren't saved (`DialogLeaving`), Install and Restart stops them now. Velopack then opens the new version; it shows its own
 progress only when a person asked for the restart just now. An update nobody asked for still installs the next time
 Yardlet quits. In a debug build in the background test mode, `YARDLET_UPDATE_QA=<version>` stands in for a downloaded
 update. Velopack checks a download against the SHA-256 the feed lists; nothing
 else vouches for it until the files are signed, where the Mac's updates also carry an EdDSA signature that Sparkle
 checks. Settings › General shows the installed version with Check for Updates, which looks at once and downloads
 what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
-that it does not update itself.
+that it does not update itself. What a check answered stays for a minute after it was seen, and goes when the page is
+shown again or an automatic check ends after that.
 
 Signing takes a certificate and nothing more. `-SignParameters`, or `YARDLET_WINDOWS_SIGN_PARAMETERS`, hands the
 signtool `vpk` carries the arguments for a certificate in the Windows user's store, as a smart card's or a cloud

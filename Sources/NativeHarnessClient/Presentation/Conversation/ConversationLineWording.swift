@@ -371,7 +371,8 @@ enum ConversationLineWording {
             if phase == .running { return ConversationLineWords(verb: localize("codex.row.generatingImage")) }
             return ConversationLineWords(verb: localize("codex.row.generatedImage"), trailing: subject)
         default:
-            return ConversationLineWords(verb: verb, trailing: subject)
+            let words = ConversationLineWords(verb: verb, trailing: subject)
+            return NewDesign.isOn ? markingStop(words, phase: phase, localize: localize) : words
         }
     }
 

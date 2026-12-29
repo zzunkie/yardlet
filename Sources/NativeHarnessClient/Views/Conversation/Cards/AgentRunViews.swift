@@ -33,13 +33,13 @@ struct AgentRunControls: View {
                         .lineLimit(1)
                 } else if run.state == .queued {
                     Text(L10n.string("Pending"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                         .lineLimit(1)
                 } else if let line = run.state.isFinished ? run.answerLine : run.progressLine {
                     Text(TranscriptInlineContent(line: line).attributed)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                 }
                 Button {
                     if let open = actions.open { open(run) } else { showsConversation = true }
@@ -72,7 +72,7 @@ struct AgentRunConversationSheet: View {
                         .font(.yardlet(.headline, scale: interfaceScale))
                     Text(run.workspaceURL.path(percentEncoded: false))
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

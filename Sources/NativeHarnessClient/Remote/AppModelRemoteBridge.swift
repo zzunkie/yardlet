@@ -341,7 +341,9 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
         var options: [String] = []
         if !model.usageLimitAccounts(for: session).isEmpty { options.append("continueWithAccount") }
-        if card.resetsAt != nil { options.append("autoContinue") }
+        if card.resetsAt != nil, HarnessPresentationPolicy(harness: session.harness).continuesAfterUsageReset {
+            options.append("autoContinue")
+        }
         if !HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline { options.append("resumeAfterReset") }
         guard !options.isEmpty else { return conversation }
         var conversation = conversation

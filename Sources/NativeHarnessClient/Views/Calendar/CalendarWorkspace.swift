@@ -90,7 +90,7 @@ struct CalendarWorkspace: View {
                     .font(.system(size: 15 * scale, weight: .semibold))
                 Text(CalendarText.days(window.range, span: window.span, calendar: window.calendar))
                     .font(.system(size: 13 * scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .lineLimit(1)
             .allowsHitTesting(false)

@@ -34,7 +34,7 @@ struct RemoteAccountMacList: View {
             if loading {
                 ProgressView().controlSize(.small)
             } else if availableMacs.isEmpty && error == nil {
-                Text(L10n.string("No more Macs to connect on this account.")).font(.callout).foregroundStyle(.secondary)
+                Text(L10n.string("No more Macs to connect on this account.")).font(.callout).foregroundStyle(.secondaryText)
             }
             ScrollView {
                 VStack(spacing: 8) {
@@ -60,7 +60,7 @@ struct RemoteAccountMacList: View {
                 Text(L10n.format("Confirm %@ on the other Mac or on a phone already connected to it.", number))
                     .font(.callout)
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.secondary) }
+            if let error { Text(error).font(.callout).foregroundStyle(.secondaryText) }
         }
         .task { await refresh() }
         .onDisappear { attempt?.cancel() }

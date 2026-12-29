@@ -29,7 +29,7 @@ struct RemoteTerminalPane: View {
                 .id(ObjectIdentifier(session))
             Text(keepsTerminals ? L10n.string("Terminals keep running on the host when this window closes or the connection drops.")
                  : L10n.string("Closing this window or losing the connection ends its terminals."))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 6)
         }

@@ -5,13 +5,26 @@ import YardletRemote
 
 extension DiffReviewPane {
     func keepUnsaved() {
-        guard let linesPlace else { return }
-        unsaved.keep(lines?.unsavedComment, at: linesPlace)
+        guard let lines else { return }
+        unsaved.edits = lines.unsavedEdits
+        if let linesPlace { unsaved.keep(lines.unsavedComment, at: linesPlace) }
+    }
+
+    private func saveUnsaved() {
+        guard !isStopped else { return }
+        var comments = unsaved
+        if let lines {
+            comments.edits = lines.unsavedEdits
+            if let linesPlace { comments.keep(lines.unsavedComment, at: linesPlace) }
+        }
+        context.keepUnsaved(comments, false)
     }
 
     func dropCommentsOnMissingFiles() {
         unsaved.drop(missingFrom: snapshot, of: review)
+        defer { saveUnsaved() }
         guard !showsLines, linesPlace?.isMissing(from: snapshot, of: review) == true else { return }
+        if let lines { unsaved.edits = lines.unsavedEdits }
         lines?.stop()
         lines = nil
         linesPlace = nil
@@ -158,6 +171,8 @@ extension DiffReviewPane {
     private func makeLines() -> DiffLinesView {
         let next = DiffLinesView(notes: context.notes, log: log)
         next.openFile = context.openFile
+        next.unsavedEdits = unsaved.edits
+        next.onTyped = { [weak self] in self?.saveUnsaved() }
         lines = next
         return next
     }

@@ -87,7 +87,6 @@ final class ComposerSpeedChoices {
         let words = StackPanel()
         words.spacing = 1
         words.verticalAlignment = .center
-        words.background = ComposerParts.clear
         words.children.append(ComposerParts.label(speed.name, color: WindowsTheme.text, weight: 400))
         if let description = speed.description, !description.isEmpty { words.children.append(Self.gray(description)) }
         let toggle = SettingsGroup.toggle(named: speed.name)
@@ -97,7 +96,9 @@ final class ComposerSpeedChoices {
             self.pick(toggle.isOn ? "on" : "off")
             if let drawn = self.drawn { self.follow(drawn, isEnabled: toggle.isEnabled) }
         }
-        words.tapped.addHandler { [weak self] _, args in
+        toggle.tapped.addHandler { _, args in args?.handled = true }
+        let plate = Border()
+        plate.tapped.addHandler { [weak self] _, args in
             guard let toggle = self?.toggle, toggle.isEnabled else { return }
             args?.handled = true
             toggle.isOn.toggle()
@@ -106,13 +107,23 @@ final class ComposerSpeedChoices {
         let row = Grid()
         row.columnSpacing = 8
         row.minHeight = ComposerPickerParts.rowHeight
-        row.margin = ComposerPickerParts.sides(-ComposerPickerParts.sectionOutset)
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let bolt = bolt(size: 12)
         try? Grid.setColumn(words, 1)
         try? Grid.setColumn(toggle, 2)
         for part in [bolt, words, toggle] as [FrameworkElement] { row.children.append(part) }
-        return row
+        let outset = ComposerPickerParts.rowOutset
+        plate.background = ComposerParts.clear
+        plate.cornerRadius = ConversationStyle.corners(7)
+        plate.margin = ComposerPickerParts.sides(-outset)
+        plate.padding = ComposerPickerParts.sides(outset - ComposerPickerParts.sectionOutset)
+        plate.pointerEntered.addHandler { [weak self] sender, _ in
+            guard self?.toggle?.isEnabled == true else { return }
+            (sender as? Border)?.background = WindowsTheme.hoverFill.brush
+        }
+        plate.pointerExited.addHandler { sender, _ in (sender as? Border)?.background = ComposerParts.clear }
+        plate.child = row
+        return plate
     }
 
     private func choices(_ speed: ProviderCapabilitySelector) -> UIElement {

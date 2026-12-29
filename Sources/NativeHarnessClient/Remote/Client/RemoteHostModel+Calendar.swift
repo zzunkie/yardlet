@@ -11,14 +11,28 @@ extension RemoteHostModel {
                 calendar.setEnabled(false)
                 mailbox.setEnabled(false)
             }
+            accountsStayUnread(Self.notConnected)
             return
         }
         let answer = await response(to: .mailCalendarState(watching: true))
-        guard answer.ok, let state = answer.mailCalendarState, read == mailCalendarReads else { return }
+        guard read == mailCalendarReads else { return }
+        guard answer.ok, let state = answer.mailCalendarState else { return accountsStayUnread(answer.error) }
         mailCalendarState = state
         await followHostCalendar()
         guard read == mailCalendarReads else { return }
         await followHostMail()
+    }
+
+    func readAccountsAgain() {
+        if mailbox.accountsReading != .known { mailbox.accountsReading = .reading }
+        if calendar.accountsReading != .known { calendar.accountsReading = .reading }
+        Task { await readMailCalendarState() }
+    }
+
+    private func accountsStayUnread(_ error: RemoteError?) {
+        let reason = Self.message(for: error, host: name)
+        if mailbox.accountsReading == .reading { mailbox.accountsReading = .refused(reason) }
+        if calendar.accountsReading == .reading { calendar.accountsReading = .refused(reason) }
     }
 
     private func followHostCalendar() async {
@@ -26,6 +40,7 @@ extension RemoteHostModel {
             calendar.setEnabled(false)
             return
         }
+        if !calendar.isEnabled || !state.permitted || calendar.accountsReading != .known { calendar.accountsReading = .reading }
         calendar.setEnabled(true)
         guard state.permitted else {
             if !calendar.accounts.isEmpty { calendar.setAccounts([]) }
@@ -33,8 +48,7 @@ extension RemoteHostModel {
         }
         let current = mailCalendarReads
         let answer = await response(to: .calendar(action: "accounts", data: nil))
-        guard answer.ok, let read = try? RemoteCalendarWire.decode(RemoteCalendarWire.Accounts.self, answer.data),
-              current == mailCalendarReads, calendar.isEnabled else { return }
+        guard current == mailCalendarReads, calendar.isEnabled, let read = calendarAccounts(in: answer) else { return }
         if calendar.accounts.isEmpty { calendar.adopt(choices: read.choices, showsSchedules: read.showsSchedules) }
         guard read.accounts != calendar.accounts else { return }
         calendar.setAccounts(read.accounts.map { account in
@@ -43,6 +57,16 @@ extension RemoteHostModel {
                 return try await self.calendarCall(action, data)
             })
         })
+    }
+
+    func calendarAccounts(in answer: RemoteResponse) -> RemoteCalendarWire.Accounts? {
+        guard answer.ok, let read = try? RemoteCalendarWire.decode(RemoteCalendarWire.Accounts.self, answer.data) else {
+            calendar.accountsReading = .refused(answer.ok ? L10n.string("The calendar's answer could not be read.")
+                : Self.message(for: answer.error, host: name))
+            return nil
+        }
+        calendar.accountsReading = .known
+        return read
     }
 
     var needsMailCalendarPermission: Bool { mailCalendarState.map { !$0.permitted } ?? false }

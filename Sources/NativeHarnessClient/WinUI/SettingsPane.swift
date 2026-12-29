@@ -87,7 +87,10 @@ final class SettingsPane {
             navigation.showAccount(yardletAccount.summary)
             yardletAccount.onSummary = { [weak self] in self?.navigation.showAccount($0) }
         }
-        harnesses.onShowAccounts = { [weak self] in self?.revealAccounts(of: $0, adding: false) }
+        harnesses.onShowAccounts = { [weak self] in
+            self?.frame.standStill()
+            self?.revealAccounts(of: $0, adding: false)
+        }
         frame.add(navigation)
         let sources: [(NSNotification.Name, AnyObject?)] = [(UserDefaults.didChangeNotification, UserDefaults.yardlet),
                                                             (VaultCenter.didChangeNotification, vault)]
@@ -317,7 +320,7 @@ final class GeneralSettings {
     private let checkButton = ConversationStyle.compactButton()
     private let restartButton = ConversationStyle.compactButton()
     private var updateLine = TextBlock()
-    private var isChecking = false
+    private var answer = UpdateCheckAnswer()
     private var checkPlace = NewPlace()
     private var checkTitle: String?
     private lazy var language = StoredChoice(
@@ -382,6 +385,7 @@ final class GeneralSettings {
             updateToggle.toggled.addHandler { [weak self] _, _ in
                 guard let self else { return }
                 self.updater?.checksAutomatically = self.updateToggle.isOn
+                self.answer.forget()
                 self.describeUpdates()
             }
             add(YardletSetting.checkForUpdates.id,
@@ -394,6 +398,7 @@ final class GeneralSettings {
         view.children.append(tasks.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.terminal.title))
         view.children.append(terminal.view)
+        view.loaded.addHandler { [weak self] _, _ in self?.describeUpdates() }
         followUpdates()
         followLaunch()
     }
@@ -411,7 +416,10 @@ final class GeneralSettings {
             .filter { $0.generalGroup == .tasks }
     }
 
-    func show() { launch?.refresh() }
+    func show() {
+        launch?.refresh()
+        describeUpdates()
+    }
 
     func refresh() {
         let isShown = MenuBarPreference.isShown()
@@ -446,15 +454,17 @@ final class GeneralSettings {
     }
 
     private func followUpdates() {
-        _ = withObservationTracking { updater?.line } onChange: { [weak self] in
+        _ = withObservationTracking { (updater?.line, updater?.automaticChecks) } onChange: { [weak self] in
             Task { @MainActor in self?.followUpdates() }
         }
         describeUpdates()
     }
 
     private func describeUpdates() {
-        guard !isChecking else { return }
-        WholeWords.show(Self.updateText(updater), in: updateLine)
+        guard !answer.isChecking else { return }
+        if updater?.line != nil { answer.forget() }
+        let answered = answer.shown(isSeen: view.isLoaded && ScreenReader.isInFront(view))
+        WholeWords.show(answered ?? Self.updateText(updater), in: updateLine)
         let title = switch updater?.line {
         case .waiting: YardletUpdateMenu.cancelWaiting.title
         case let .ready(build): MenuBarMenu.UpdateLine.ready(build: build).title
@@ -486,22 +496,17 @@ final class GeneralSettings {
     }
 
     func check() {
-        guard let updater, !isChecking else { return }
-        isChecking = true
+        guard let updater, !answer.isChecking else { return }
+        answer.begin()
         checkButton.isEnabled = false
         WholeWords.show(L10n.string("Checking…"), in: updateLine)
         updateLine.visibility = .visible
         log.write("settings: checking for updates")
         Task {
             let outcome = await updater.check()
-            isChecking = false
+            answer.end(outcome)
             checkButton.isEnabled = true
             describeUpdates()
-            switch outcome {
-            case .none: WholeWords.show(L10n.string("Up to date"), in: updateLine)
-            case .downloaded: break
-            case let .failed(reason): WholeWords.show(L10n.format("Couldn't check for updates: %@", AppUpdateOutcome.words(for: reason)), in: updateLine)
-            }
         }
     }
 

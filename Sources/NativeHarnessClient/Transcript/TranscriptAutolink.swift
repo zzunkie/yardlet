@@ -2,9 +2,10 @@ import Foundation
 
 enum TranscriptAutolink {
     static func apply(to text: AttributedString) -> AttributedString {
-        let characters = Array(text.characters)
-        guard characters.count >= 4, mayHoldAddress(characters) else { return text }
-        let indices = Array(text.characters.indices) + [text.endIndex]
+        let words = String(text.characters)
+        guard mayHoldAddress(words) else { return text }
+        let characters = Array(words)
+        var indices: [AttributedString.Index] = []
         var result = text
         var position = 0
         var openParentheses = 0
@@ -18,6 +19,8 @@ enum TranscriptAutolink {
                 position += 1
                 continue
             }
+            if indices.isEmpty { indices = Array(text.characters.indices) + [text.endIndex] }
+            guard indices.count == characters.count + 1 else { return text }
             let range = indices[found.range.lowerBound]..<indices[found.range.upperBound]
             if text[range].runs.allSatisfy({ $0.link == nil && !($0.inlinePresentationIntent?.contains(.code) ?? false) }),
                let url = URL(string: found.destination) {
@@ -33,9 +36,8 @@ enum TranscriptAutolink {
         var destination: String
     }
 
-    private static func mayHoldAddress(_ characters: [Character]) -> Bool {
-        let text = String(characters)
-        return text.contains("://") || text.contains("www.") || text.contains("@")
+    private static func mayHoldAddress(_ text: String) -> Bool {
+        text.contains("://") || text.contains("www.") || text.contains("@")
     }
 
     private static func address(in characters: [Character], at start: Int, insideParentheses: Bool) -> Found? {

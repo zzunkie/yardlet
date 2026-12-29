@@ -27,7 +27,7 @@ struct NewProjectSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.string("Project name"))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 TextField(L10n.string("Project name"), text: $name)
                     .textFieldStyle(.roundedBorder)
                     .focused($isNameFocused)
@@ -37,7 +37,7 @@ struct NewProjectSheet: View {
                 HStack {
                     Text(L10n.string("Root folders"))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Spacer()
                     Button(L10n.string("Add folder…"), action: addRoot)
                         .parityPointer()
@@ -52,7 +52,7 @@ struct NewProjectSheet: View {
                 .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
                 Text(L10n.string("A task runs in the primary folder. The other folders are passed to the harness."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -74,7 +74,7 @@ struct NewProjectSheet: View {
         HStack(spacing: 8) {
             Image(systemName: "folder")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(ProjectSidebarPresentation.abbreviatedPath(for: root))
                 .font(.system(size: 12))
                 .lineLimit(1)
@@ -92,7 +92,7 @@ struct NewProjectSheet: View {
                     otherRoots.removeAll { Project.isSamePath($0, root) }
                 } label: {
                     Image(systemName: "minus.circle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 .buttonStyle(.borderless)
                 .parityPointer()

@@ -18,7 +18,7 @@ struct PermissionRequestPreviewView: View {
             let diff = PermissionRequestPreviewProjection.content(content)
             box(path: path, diff: diff, emptyText: L10n.string("Empty file")) {
                 Text(L10n.format("%lld lines", Int64(diff.additions + content.omittedLineCount)))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .monospacedDigit()
             }
         case let .command(command, description):
@@ -26,7 +26,7 @@ struct PermissionRequestPreviewView: View {
                 if showsDescription, let description {
                     Text(description)
                         .font(.parity(.control, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -34,7 +34,7 @@ struct PermissionRequestPreviewView: View {
                 if command.omittedLineCount > 0 {
                     Text(L10n.format("%lld more lines", Int64(command.omittedLineCount)))
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
         }
@@ -83,7 +83,7 @@ struct PermissionRequestPreviewView: View {
     private func notice(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 11.5 * interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)

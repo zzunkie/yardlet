@@ -98,7 +98,7 @@ struct ComposerContextUsageDetails: View {
                 if let text = summary.summaryText {
                     Text(text)
                         .font(.yardlet(.caption, scale: interfaceScale).weight(.medium))
-                        .foregroundStyle(summary.severity == .normal ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint))
+                        .foregroundStyle(summary.severity == .normal ? AnyShapeStyle.secondaryText : AnyShapeStyle(tint))
                         .monospacedDigit()
                 }
             }
@@ -116,7 +116,7 @@ struct ComposerContextUsageDetails: View {
             } else {
                 Text(L10n.string("Send a message to see context usage."))
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -195,11 +195,11 @@ struct ComposerContextUsageDetails: View {
                             .monospacedDigit()
                         Text(row.shareText)
                             .monospacedDigit()
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                             .frame(minWidth: 44, alignment: .trailing)
                     }
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(row.kind == .deferred ? .tertiary : .secondary)
+                    .foregroundStyle(row.kind == .deferred ? .tertiaryText : .secondaryText)
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -213,7 +213,7 @@ struct ComposerContextUsageDetails: View {
             if let hint = summary.autoCompactHint {
                 Text(hint)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(2)
             }
             Spacer(minLength: 8)
@@ -230,7 +230,7 @@ struct ComposerContextUsageDetails: View {
         let selector = limit.slot.selector
         let name = Text(selector.name)
             .font(.yardlet(.caption, scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .lineLimit(1)
         let menu = Picker(selector.name, selection: Binding(get: { selector.currentValue }, set: { limit.choose($0) })) {
             ForEach(selector.choices) { choice in
@@ -257,7 +257,7 @@ struct ComposerContextUsageDetails: View {
             if let note = limit.slot.note {
                 Text(note)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -265,7 +265,7 @@ struct ComposerContextUsageDetails: View {
 
     static func tint(_ severity: ComposerContextSummary.Severity) -> Color {
         switch severity {
-        case .normal: .secondary
+        case .normal: ParityTheme.text2
         case .warning: .orange
         case .critical: .red
         }
@@ -298,7 +298,7 @@ struct ComposerContextUsageDetails: View {
                 .monospacedDigit()
         }
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
     }
 }
 
@@ -310,13 +310,13 @@ struct ComposerPermissionHeader: View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.shield")
                 .font(.system(size: 12 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(L10n.string("Permissions"))
                 .font(.yardlet(.callout, scale: interfaceScale).weight(.semibold))
             Spacer()
             Text(value)
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -328,7 +328,7 @@ struct ComposerDetachedNotice: View {
     var body: some View {
         Label(L10n.string("Resume the task to change live settings."), systemImage: "pause.circle")
             .font(.yardlet(.caption2, scale: interfaceScale))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.tertiaryText)
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -425,7 +425,7 @@ struct HarnessIntelligencePicker: View {
                         Spacer()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                     }
                 }
                 .accessibilityLabel(L10n.string("Model"))
@@ -468,7 +468,7 @@ struct HarnessIntelligencePicker: View {
 
                 Text(L10n.string("Model"))
                     .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .padding(.horizontal, 7)
             .padding(.bottom, 4)
@@ -492,7 +492,7 @@ struct HarnessIntelligencePicker: View {
                                 Text("\(index + 1)")
                                     .font(.yardlet(.caption, scale: interfaceScale))
                                     .monospacedDigit()
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.tertiaryText)
                             }
                         }
                         .help(choice.description ?? "")
@@ -503,7 +503,7 @@ struct HarnessIntelligencePicker: View {
             } else {
                 Text(L10n.string("Unavailable"))
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(7)
             }
         }
@@ -518,12 +518,12 @@ struct HarnessIntelligencePicker: View {
             } content: {
                 Image(systemName: "bolt")
                     .font(.system(size: 12 * interfaceScale, weight: .medium))
-                    .foregroundStyle(isOn ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isOn ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle.secondaryText)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(speed.name)
                     if let description = speed.description, !description.isEmpty {
-                        Text(description).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+                        Text(description).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -544,10 +544,10 @@ struct HarnessIntelligencePicker: View {
                 HStack(spacing: 6) {
                     Image(systemName: "bolt")
                         .font(.system(size: 11 * interfaceScale, weight: .medium))
-                        .foregroundStyle(isElevated ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isElevated ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle.secondaryText)
                     Text(speed.name)
                         .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Spacer(minLength: 8)
                     Text(selected?.name ?? selectedName(for: speed))
                         .font(.yardlet(.callout, scale: interfaceScale).weight(.semibold))
@@ -566,7 +566,7 @@ struct HarnessIntelligencePicker: View {
                                     .font(.yardlet(.caption, scale: interfaceScale).weight(.medium))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
-                                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
                                     .padding(.horizontal, 6)
                                     .frame(maxWidth: .infinity, minHeight: 24)
                                     .background(isSelected ? ParityTheme.selectedFill : .clear, in: Capsule(style: .circular))
@@ -607,7 +607,7 @@ struct HarnessIntelligencePicker: View {
                 if let description = selected?.description, !description.isEmpty {
                     Text(description)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -677,7 +677,7 @@ struct IntelligenceEffortSlider: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(L10n.string("Reasoning effort"))
                     .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Spacer(minLength: 8)
                 Text(shownName)
                     .font(.yardlet(.callout, scale: interfaceScale).weight(.semibold))
@@ -700,7 +700,7 @@ struct IntelligenceEffortSlider: View {
                     Text(L10n.string("Smarter"))
                 }
                 .font(.yardlet(.caption2, scale: interfaceScale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .padding(.leading, defaultChoice == nil ? 0 : defaultWidth + 10)
                 .accessibilityHidden(true)
             }
@@ -725,7 +725,7 @@ struct IntelligenceEffortSlider: View {
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
                 .frame(width: defaultWidth, height: 22)
                 .background(isSelected ? ParityTheme.selectedFill : .clear, in: Capsule(style: .circular))
                 .overlay(Capsule(style: .circular).strokeBorder(isSelected ? .clear : ParityTheme.strongSeparator))

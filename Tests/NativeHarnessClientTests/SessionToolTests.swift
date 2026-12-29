@@ -5753,6 +5753,10 @@ final class SessionToolTests: XCTestCase {
         )
         await model.send("Edited person message", to: settledEditChild)
         XCTAssertNil(model.sessionTools.pendingTurnReport(for: editChild.id))
+        try await waitUntil {
+            await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
+                .contains { $0.senderID == editChild.id.uuidString }
+        }
         let editReports = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
             .filter { $0.senderID == editChild.id.uuidString }
         XCTAssertEqual(editReports.count, 1)

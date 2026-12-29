@@ -62,13 +62,13 @@ struct MailComposeView: View {
     private func bar(_ composition: MailComposition) -> some View {
         HStack(spacing: 6) {
             Text(MailText.title(of: composition.kind)).font(.system(size: 13 * scale, weight: .semibold))
-            Text("·").foregroundStyle(.tertiary)
+            Text("·").foregroundStyle(.tertiaryText)
             fromAccount(composition)
             Spacer(minLength: 12)
             if window.isSaving {
-                Text(L10n.string("Saving…")).font(.system(size: 12 * scale)).foregroundStyle(.secondary)
+                Text(L10n.string("Saving…")).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText)
             } else if composition.draftID != nil {
-                Text(L10n.string("Saved to Drafts")).font(.system(size: 12 * scale)).foregroundStyle(.secondary)
+                Text(L10n.string("Saved to Drafts")).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText)
             }
             let isGoing = window.sendsAt != nil || window.isSending
             Group {
@@ -104,7 +104,7 @@ struct MailComposeView: View {
             .accessibilityValue(address)
             .disabled(window.sendsAt != nil || window.isSending)
         } else {
-            Text(address).font(.system(size: 12.5 * scale)).foregroundStyle(.secondary)
+            Text(address).font(.system(size: 12.5 * scale)).foregroundStyle(.secondaryText)
         }
     }
 
@@ -131,7 +131,7 @@ struct MailComposeView: View {
             HStack(spacing: 8) {
                 Text(label)
                     .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 72 * scale, alignment: .leading)
                 TextField("", text: text)
                     .textFieldStyle(.plain)
@@ -149,13 +149,13 @@ struct MailComposeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(composition.attachments, id: \.self) { url in
                     HStack(spacing: 6) {
-                        Image(systemName: "paperclip").foregroundStyle(.secondary)
+                        Image(systemName: "paperclip").foregroundStyle(.secondaryText)
                         Text(url.lastPathComponent).lineLimit(1)
                         if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)).foregroundStyle(.secondary)
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)).foregroundStyle(.secondaryText)
                         }
                         Button { window.composition?.attachments.removeAll { $0 == url } } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondaryText)
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(L10n.format("Remove %@", url.lastPathComponent))
@@ -163,7 +163,7 @@ struct MailComposeView: View {
                 }
                 if composition.forwardedMessageID != nil {
                     Text(L10n.string("The original's files go with it."))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             .font(.system(size: 12.5 * scale))

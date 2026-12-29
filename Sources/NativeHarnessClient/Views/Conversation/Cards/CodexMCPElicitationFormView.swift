@@ -29,10 +29,10 @@ struct CodexMCPElicitationFormView: View {
         return VStack(alignment: .leading, spacing: 2) {
             Text(field.label)
                 .font(.parity(.caption, weight: .medium, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(sent ?? L10n.string("Not answered"))
                 .font(.parity(.control, scale: interfaceScale))
-                .foregroundStyle(sent == nil ? .secondary : .primary)
+                .foregroundStyle(sent == nil ? .secondaryText : AnyShapeStyle(.primary))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -54,13 +54,13 @@ struct CodexMCPElicitationFormView: View {
                             .font(.parity(.control, weight: .medium, scale: interfaceScale))
                         Text(field.isRequired ? L10n.string("Required") : L10n.string("Optional"))
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 if let description = field.description, !description.isEmpty {
                     Text(description)
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -69,7 +69,7 @@ struct CodexMCPElicitationFormView: View {
             if let hint = CodexMCPElicitationForm.hint(field.kind) {
                 Text(hint)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             if let issue = form.shownIssue(of: field, in: input) {
                 Text(issue.message)
@@ -114,7 +114,7 @@ struct CodexMCPElicitationFormView: View {
                         Image(systemName: isMultiple ? (isSelected ? "checkmark.square.fill" : "square")
                                                      : (isSelected ? "largecircle.fill.circle" : "circle"))
                             .font(.parity(.control, scale: interfaceScale))
-                            .foregroundStyle(isSelected ? ParityTheme.accent : Color.secondary)
+                            .foregroundStyle(isSelected ? ParityTheme.accent : ParityTheme.text2)
                             .accessibilityHidden(true)
                         Text(option.title)
                             .font(.parity(.control, weight: isSelected ? .medium : .regular, scale: interfaceScale))

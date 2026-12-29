@@ -12,6 +12,7 @@ protocol WebPageOwner: AnyObject {
     var isDark: Bool { get }
     func received(_ event: BrowserHostEvent)
     func nextID() -> Int
+    func holdsLayout(_ tab: BrowserTabID) -> Bool
     func nextPopupTab() -> BrowserTabID
     func openWindow(for request: CoreWebView2NewWindowRequestedEventArgs, from page: WebPage, background: Bool)
     func page(for download: String, startedIn page: WebPage) -> WebPage
@@ -80,7 +81,11 @@ final class WebPage {
     private var findOptions: (text: String, matchCase: Bool)?
     private var finder: CoreWebView2Find?
     private var zoomPercent = 100
-    private var isEmulated = false
+    private var emulation: WebPageShot.Emulation?
+    private var isEmulated: Bool { emulation != nil }
+    private var zooming: Task<Void, Never>?
+    private let cover = WebPageCover()
+    private var hiddenText = WebPageHiddenText()
     private var showsPlainPage: Bool { !isParked && !isEmulated && zoomPercent == 100 }
     private var isUnresponsive = false
     private var isMiddlePress = false
@@ -176,6 +181,7 @@ final class WebPage {
     }
 
     private func leaveHolder() {
+        cover.lift()
         var index: UInt32 = 0
         if let holder, holder.children.indexOf(view, &index) { holder.children.removeAt(index) }
         holder = nil
@@ -509,6 +515,7 @@ extension WebPage {
         signals = WebPageSignals(isPosted: startsWithPost)
         blockedPopups = [:]
         filledValues = WebPageFilledValues()
+        hiddenText = WebPageHiddenText()
         letDocumentsGo()
         if let heldAddress { tell(.address(tab: tab, url: heldAddress)) }
         heldAddress = nil
@@ -887,36 +894,159 @@ extension WebPage {
 
     private func devTools(_ core: CoreWebView2, _ message: String) {
         guard let request = WebPageRules.devToolsRequest(message) else { return }
-        noteEmulation(request.method, session: request.session)
+        let wasPlain = showsPlainPage
+        noteEmulation(request)
         if let address = WebPageRules.navigatedAddress(request.method, params: request.params) { noteOpened(address) }
         if request.method == "Page.captureScreenshot" {
-            watch?.willCapture()
-            if request.session == nil, showsPlainPage, let shot = WebPageShot(request.params) {
+            guard request.session == nil else {
+                watch?.willCapture()
+                return ask(core, request)
+            }
+            if let shot = WebPageShot(request.params, ofWholeView: !showsPlainPage), showsPlainPage || seen != nil {
                 return take(shot, core, request)
             }
+            return capture(core, request)
         }
-        ask(core, request)
+        if request.method == "Runtime.evaluate", followHiddenText(core, request) { return }
+        guard request.session == nil else { return ask(core, request) }
+        switch WebPageCoverRule.layout(request.method, isHeld: cover.isHeld, holdsLayout: owner?.holdsLayout(tab) == true) {
+        case .hold where isInSight: holdStill(core, request, isPlain: wasPlain)
+        case .release: ask(core, request) { [weak self] _ in self?.uncover(core, holding: true) }
+        default: ask(core, request)
+        }
+    }
+
+    private func followHiddenText(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) -> Bool {
+        if WebPageHiddenText.hides(request.params) {
+            ask(core, request) { [weak self] answer in self?.hiddenText.hid(answer ?? "") }
+            return true
+        }
+        guard WebPageHiddenText.shows(request.params) else { return false }
+        ask(core, request) { [weak self] _ in self?.hiddenText.showed() }
+        return true
+    }
+
+    private var isInSight: Bool {
+        !isClosed && !isParked && view.actualWidth > 0 && view.actualHeight > 0 && view.xamlRoot?.isHostVisible == true
+    }
+
+    private var seen: WebPageShot.Seen? {
+        guard isInSight, let root = view.xamlRoot else { return nil }
+        return WebPageShot.Seen(width: view.actualWidth, height: view.actualHeight, displayScale: Double(root.rasterizationScale),
+                                zoomPercent: zoomPercent, emulation: emulation)
+    }
+
+    private func capture(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) {
+        watch?.willCapture()
+        let isPlain = showsPlainPage
+        guard isInSight, WebPageCoverRule.changesSize(request.params, isPlain: isPlain) else { return ask(core, request) }
+        Task { [weak self] in
+            await self?.layCover(core, holding: false, isPlain: isPlain)
+            guard self?.isClosed == false else { return }
+            self?.ask(core, request) { [weak self] _ in self?.uncover(core, holding: false) }
+        }
+    }
+
+    private func holdStill(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest, isPlain: Bool) {
+        Task { [weak self] in
+            await self?.layCover(core, holding: true, isPlain: isPlain)
+            guard self?.isClosed == false else { return }
+            self?.ask(core, request) { [weak self] answer in
+                if answer == nil { self?.uncover(core, holding: true) }
+            }
+        }
+    }
+
+    private func layCover(_ core: CoreWebView2, holding: Bool, isPlain: Bool) async {
+        await cover.begin(holding: holding, over: { [weak self] in self?.isInSight == true ? self?.holder : nil }) { [weak self] in
+            guard isPlain else { return await Self.preview(of: core, .jpeg) }
+            self?.watch?.willCapture()
+            let whole = try? await core.callDevToolsProtocolMethodAsync(
+                "Page.captureScreenshot", #"{"format":"jpeg","quality":90,"optimizeForSpeed":true}"#)?.get()
+            return whole.flatMap(WebPageShot.picture)
+        }
+    }
+
+    private func uncover(_ core: CoreWebView2, holding: Bool) {
+        cover.end(holding: holding) { [weak self] in
+            await self?.zooming?.value
+            _ = try? await core.callDevToolsProtocolMethodAsync("Runtime.evaluate", Self.frames(2))?.get()
+        }
+    }
+
+    private static func frames(_ count: Int) -> String {
+        #"{"awaitPromise":true,"returnByValue":true,"expression":"new Promise(done => { const next = left => "#
+            + #"left ? requestAnimationFrame(() => next(left - 1)) : done(0); next(\#(count)) })"}"#
+    }
+
+    private static let newFrameLimit: Duration = .milliseconds(150)
+
+    private static func hasDrawn(_ core: CoreWebView2) async -> Bool {
+        await first(within: newFrameLimit) {
+            try? await core.callDevToolsProtocolMethodAsync("Runtime.evaluate", frames(3))?.get()
+        } != nil
+    }
+
+    private static func preview(of core: CoreWebView2, _ format: CoreWebView2CapturePreviewImageFormat) async -> Data? {
+        await first(within: .seconds(1)) { await takePreview(of: core, format) }
+    }
+
+    private static func first<Value: Sendable>(within limit: Duration, _ work: @escaping @MainActor () async -> Value?) async -> Value? {
+        await withCheckedContinuation { continuation in
+            var waiting: CheckedContinuation<Value?, Never>? = continuation
+            let answer: @MainActor (Value?) -> Void = { value in
+                waiting?.resume(returning: value)
+                waiting = nil
+            }
+            Task { @MainActor in answer(await work()) }
+            Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                answer(nil)
+            }
+        }
+    }
+
+    private static func takePreview(of core: CoreWebView2, _ format: CoreWebView2CapturePreviewImageFormat) async -> Data? {
+        let stream = WindowsComponents.memoryStream()
+        defer { try? stream.close() }
+        guard let taking = try? core.capturePreviewAsync(format, stream) else { return nil }
+        do { try await taking.get() } catch { return nil }
+        return (try? await WindowsStreams.data(of: stream)) ?? nil
     }
 
     private func take(_ shot: WebPageShot, _ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) {
         Task { [weak self] in
             var answer: String?
-            if let part = await Self.part(shot, of: core),
+            if let self, !self.showsPlainPage {
+                answer = await self.cut(shot, core)
+            } else if let self, let part = await Self.part(shot, of: core), self.willCapture(),
                let whole = try? await core.callDevToolsProtocolMethodAsync("Page.captureScreenshot", shot.whole)?.get(),
-               await Self.part(shot, of: core) == part, self?.showsPlainPage == true {
+               await Self.part(shot, of: core) == part, self.showsPlainPage {
                 answer = await shot.answer(part, from: whole)
             }
             guard let self, !self.isClosed else { return }
-            if let answer { self.answered(WebPageRules.devToolsAnswer(request.id, result: answer)) } else { self.ask(core, request) }
+            if let answer { self.answered(WebPageRules.devToolsAnswer(request.id, result: answer)) } else { self.capture(core, request) }
         }
     }
 
-    private static func part(_ shot: WebPageShot, of core: CoreWebView2) async -> WebPageShot.Part? {
-        guard let metrics = try? await core.callDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}")?.get() else { return nil }
-        return shot.part(ofPageWith: metrics)
+    private func willCapture() -> Bool {
+        watch?.willCapture()
+        return true
     }
 
-    private func ask(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) {
+    private func cut(_ shot: WebPageShot, _ core: CoreWebView2) async -> String? {
+        guard let seen, !hiddenText.isAny, await Self.hasDrawn(core), let part = await Self.part(shot, of: core, seen: seen),
+              let whole = await Self.preview(of: core, .png),
+              await Self.part(shot, of: core, seen: seen) == part, self.seen == seen, !hiddenText.isAny else { return nil }
+        return await shot.answer(part, from: whole, seen: seen)
+    }
+
+    private static func part(_ shot: WebPageShot, of core: CoreWebView2, seen: WebPageShot.Seen? = nil) async -> WebPageShot.Part? {
+        guard let metrics = try? await core.callDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}")?.get() else { return nil }
+        return shot.part(ofPageWith: metrics, seen: seen)
+    }
+
+    private func ask(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest, then: @escaping (String?) -> Void = { _ in }) {
         do {
             let answer = if let session = request.session {
                 try core.callDevToolsProtocolMethodForSessionAsync(session, request.method, request.params)
@@ -925,13 +1055,17 @@ extension WebPage {
             }
             Task { [weak self] in
                 do {
-                    self?.answered(WebPageRules.devToolsAnswer(request.id, result: try await answer?.get() ?? ""))
+                    let result = try await answer?.get() ?? ""
+                    then(result)
+                    self?.answered(WebPageRules.devToolsAnswer(request.id, result: result))
                 } catch {
                     self?.answered(WebPageRules.devToolsFailure(request.id, message: "\(error)"))
+                    then(nil)
                 }
             }
         } catch {
             answered(WebPageRules.devToolsFailure(request.id, message: "\(error)"))
+            then(nil)
         }
     }
 
@@ -1058,15 +1192,15 @@ extension WebPage {
             ? try? core.callDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}")
             : try? core.callDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", WebPageZoom.metrics(
                 width: size.width, height: size.height, percent: zoomPercent))
-        Task { _ = try? await call?.get() }
+        zooming = Task { _ = try? await call?.get() }
     }
 
-    private func noteEmulation(_ method: String, session: String?) {
-        guard session == nil else { return }
-        switch method {
-        case "Emulation.setDeviceMetricsOverride": isEmulated = true
+    private func noteEmulation(_ request: WebPageRules.DevToolsRequest) {
+        guard request.session == nil else { return }
+        switch request.method {
+        case "Emulation.setDeviceMetricsOverride": emulation = WebPageShot.Emulation(request.params)
         case "Emulation.clearDeviceMetricsOverride":
-            isEmulated = false
+            emulation = nil
             if zoomPercent != 100 {
                 Task { [weak self] in self?.applyZoom() }
             }
@@ -1075,6 +1209,7 @@ extension WebPage {
     }
 
     private func sizeChanged() {
+        cover.lift()
         if zoomPercent != 100, view.actualWidth > 0, view.actualHeight > 0 { applyZoom() }
     }
 }

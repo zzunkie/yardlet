@@ -70,7 +70,7 @@ struct AppStoreConnectSetupPage: View {
             .parityCard(cornerRadius: 10)
             Text(L10n.string("Reading comes first: apps, builds, TestFlight, reviews, and App Store versions. Inviting or removing testers, giving a build to a group, answering a review, and submitting for review ask you each time."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -85,7 +85,7 @@ struct AppStoreConnectSetupPage: View {
             }
             Text(AppStoreConnectWords.trashAdvice)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Spacer(minLength: 6)
@@ -108,7 +108,7 @@ struct AppStoreConnectSetupPage: View {
                     Text(L10n.format("Key %@", record.account ?? ""))
                         .font(.callout.weight(.medium))
                     Circle().fill(state.color).frame(width: 7, height: 7)
-                    Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondaryText)
                     if case .error(let reason) = state {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2).help(reason)
                     }
@@ -136,7 +136,7 @@ struct AppStoreConnectSetupPage: View {
                 if let keyFile {
                     Label(keyFile.lastPathComponent, systemImage: "key")
                         .font(.caption.monospaced()).fontDesign(nil)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -147,7 +147,7 @@ struct AppStoreConnectSetupPage: View {
             } else {
                 Text(L10n.string("An individual key can't reach certificates, profiles, sales and finance, or notarization."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

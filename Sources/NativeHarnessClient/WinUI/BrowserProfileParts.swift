@@ -63,7 +63,7 @@ enum BrowserProfileParts {
             _ = try? field.focus(.programmatic)
         }
         Task {
-            let result = try? await dialog.showAsync()?.get()
+            let result = await DialogLeaving.answer(of: dialog) { field.text != name }
             typing.dispose()
             guard result == .primary else { return }
             let name = BrowserTaskProfiles.cleanName(field.text)

@@ -19,6 +19,7 @@ final class RemoteConnectorDialog {
     private let heading = SettingsGroup.text("")
     private var limits: TextBlock?
     private let back: Button
+    private lazy var still = StillPlace([page, back], in: dialog)
     private let progress = StackPanel()
     private let ring = ConnectorSetupParts.ring()
     private let step = SettingsGroup.text("")
@@ -166,12 +167,14 @@ final class RemoteConnectorDialog {
     }
 
     private func choose(_ service: String) {
+        still.appear()
         form.selectedID = service
         follow()
     }
 
     private func showServices() {
         guard form.reconnecting == nil, !client.isRunning else { return }
+        still.appear()
         form.selectedID = nil
         form.clearCredentials()
         form.auth = .automatic

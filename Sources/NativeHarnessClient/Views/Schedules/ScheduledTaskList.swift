@@ -73,7 +73,7 @@ struct ScheduledTaskList: View {
             Button(action: actions.importFromApps) {
                 SidebarActionRow(systemName: "square.and.arrow.down",
                                  title: L10n.string("Import Schedules from Other Apps…"), height: 32)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .buttonStyle(.borderless)
             .parityPointer()
@@ -94,14 +94,14 @@ struct ScheduledTaskList: View {
     private func emptyLine(_ text: String) -> some View {
         Text(text)
             .font(.yardlet(.caption, scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .padding(.horizontal, 13)
     }
 
     private func groupHeader(_ title: String, isFirst: Bool) -> some View {
         Text(title)
             .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(height: SidebarMetrics.projectHeaderHeight * interfaceScale)
             .padding(.leading, SidebarMetrics.projectHeaderLeading)
             .padding(.top, isFirst ? 0 : SidebarMetrics.groupBottomSpacing)
@@ -167,9 +167,9 @@ struct ScheduleSectionHeader: View {
             Button(action: onToggle) {
                 HStack(spacing: 4) {
                     Text(title)
-                        .foregroundStyle(isHovering ? .primary : .secondary)
+                        .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                     Text(count, format: .number)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                         .monospacedDigit()
                     if warns {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -177,7 +177,7 @@ struct ScheduleSectionHeader: View {
                             .foregroundStyle(.orange)
                     }
                     DisclosureCaret(isOpen: isExpanded, size: 8 * interfaceScale)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Spacer(minLength: 4)
                 }
                 .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale))
@@ -200,7 +200,7 @@ struct ScheduleSectionHeader: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 11 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
@@ -256,7 +256,7 @@ struct ScheduledTaskRow: View {
                     HStack(spacing: 6) {
                         Text(schedule.name)
                             .font(.system(size: 13 * interfaceScale))
-                            .foregroundStyle(isQuiet ? .secondary : .primary)
+                            .foregroundStyle(isQuiet ? .secondaryText : AnyShapeStyle(.primary))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         if isStarting {
@@ -265,7 +265,7 @@ struct ScheduledTaskRow: View {
                             Text(time)
                                 .font(.system(size: 11 * interfaceScale))
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(1)
                                 .fixedSize()
                         }
@@ -280,7 +280,7 @@ struct ScheduledTaskRow: View {
                         }
                     }
                     .font(.system(size: 11 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 }
             }
             .padding(.trailing, SidebarMetrics.rowTrailingPadding)
@@ -329,7 +329,7 @@ struct ScheduleStateMark: View {
         } else if !schedule.isEnabled, schedule.state.stopReason == nil {
             Image(systemName: "pause.fill")
                 .font(.system(size: 8 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         }
     }
 }
@@ -363,7 +363,7 @@ struct ScheduledSessionJobRow: View {
                                 Text(ScheduleText.shortMoment(next, relativeTo: at, calendar: calendar))
                                     .font(.system(size: 11 * interfaceScale))
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                     .lineLimit(1)
                                     .fixedSize()
                             }
@@ -375,7 +375,7 @@ struct ScheduledSessionJobRow: View {
                             ContinuedTaskLabel(title: item.session.title)
                         }
                         .font(.system(size: 11 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     }
                 }
                 .padding(.trailing, SidebarMetrics.rowTrailingPadding)

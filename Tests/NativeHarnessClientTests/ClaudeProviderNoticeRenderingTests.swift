@@ -66,7 +66,8 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
                 resetsAt: Date().addingTimeInterval(4 * 86_400), usedFraction: 0.91),
             autoContinueResetsAt: model.resetsAt,
             canContinue: true,
-            accounts: { accounts }
+            accounts: { accounts },
+            setAutoContinue: { _, _ in }
         )
         let resetsStore = ProviderConnectionStore()
         resetsStore.usesFixtureSnapshots = true
@@ -129,8 +130,9 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
             runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Limit", connection: nil)
         let accounts = UsageLimitAccounts(session: task, store: store,
             runtimeSelections: RuntimeSelectionStore(discoversRuntimes: false), others: [next])
-        let waiting = TaskProviderNotices(autoContinueResetsAt: soon, canContinue: true, accounts: { accounts })
-        let moving = TaskProviderNotices(canContinue: true, accounts: { accounts })
+        let waiting = TaskProviderNotices(autoContinueResetsAt: soon, canContinue: true, accounts: { accounts },
+                                          setAutoContinue: { _, _ in })
+        let moving = TaskProviderNotices(canContinue: true, accounts: { accounts }, setAutoContinue: { _, _ in })
         for appearance in [ColorScheme.light, .dark] {
             let view = VStack(alignment: .leading, spacing: 18) {
                 UsageLimitCard(entryID: UUID(), limit: HarnessRateLimit(status: .rejected, window: .session,
@@ -194,7 +196,7 @@ final class ClaudeProviderNoticeRenderingTests: XCTestCase {
         var resumed: [UUID] = []
         guard case let .usageLimit(armed) = waiting.content else { return XCTFail("A limit card") }
         let notices = TaskProviderNotices(autoContinueResetsAt: armed.resetsAt, canContinue: true,
-                                          continueAfterReset: { resumed.append($0) })
+                                          setAutoContinue: { _, _ in }, continueAfterReset: { resumed.append($0) })
         func conversation(endingWith latest: TranscriptEntry, then after: [TranscriptEntry] = []) -> TaskConversationView {
             TaskConversationView(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/yardlet"),
                                  entries: entries(endingWith: latest, then: after), sessionStatus: .ready,

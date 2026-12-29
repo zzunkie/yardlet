@@ -10,6 +10,9 @@ struct TranscriptCodeBlock: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletCodeFont) private var codeFont
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.yardletColorTheme) private var theme
+    @Environment(\.yardletOnGlass) private var onGlass
     @Environment(\.conversationFindSlot) private var findSlot
     @State private var fullCode: FullCode?
     @State private var focusBookmark: WindowFocusBookmark?
@@ -22,8 +25,11 @@ struct TranscriptCodeBlock: View {
     }
 
     var body: some View {
+        let card = ConversationCodeCard(
+            skin: ThemeResolution.skin(theme: theme, scheme: colorScheme, contrast: contrast, glass: onGlass))
         let window = TranscriptCodeWindow(text)
-        var code = highlightedText(window.text)
+        var code = Self.highlighted(window.text, language: language, isDark: colorScheme == .dark,
+                                    comment: card?.label.nsColor)
         let findFraction = findKey.flatMap { key in
             findSlot.flatMap { slot in
                 ConversationFindStyle.mark(&code, query: slot.query, active: slot.active,
@@ -34,7 +40,8 @@ struct TranscriptCodeBlock: View {
             HStack {
                 Text(language ?? L10n.string("Code"))
                     .font(.yardlet(.caption, scale: interfaceScale).monospaced()).fontDesign(nil)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(card.map { AnyShapeStyle(Color(nsColor: $0.label.nsColor)) }
+                        ?? AnyShapeStyle(HierarchicalShapeStyle.secondary))
                 Spacer(minLength: 12)
                 if let accessory { accessory }
                 if let run = terminalRun.run, let command = TerminalCodeBlockCommand.command(language: language, code: text) {
@@ -44,8 +51,8 @@ struct TranscriptCodeBlock: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(ParityTheme.subtleFill)
-            Divider()
+            .background(card == nil ? ParityTheme.subtleFill : Color.clear)
+            if card == nil { Divider() }
             ScrollView(.horizontal) {
                 Text(code)
                     .font(codeFont.font(ofSize: codeFont.size(12.5, scale: interfaceScale))).fontDesign(nil)
@@ -55,7 +62,11 @@ struct TranscriptCodeBlock: View {
             }
             .conversationFindAnchor(findFraction)
             if window.isTruncated {
-                Divider()
+                if let card {
+                    Rectangle().fill(Color(nsColor: card.line.nsColor)).frame(height: 1).padding(.horizontal, 12)
+                } else {
+                    Divider()
+                }
                 Button(L10n.string("View full code")) {
                     guard let text = copyPayload() else { return }
                     focusBookmark = WindowFocusBookmark(window: NSApp.keyWindow)
@@ -68,9 +79,11 @@ struct TranscriptCodeBlock: View {
                 .padding(10)
             }
         }
-        .background(ParityTheme.subtleFill)
-        .clipShape(RoundedRectangle(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).stroke(ParityTheme.separator) }
+        .background(card.map { Color(nsColor: $0.fill.nsColor) } ?? ParityTheme.subtleFill)
+        .clipShape(RoundedRectangle(cornerRadius: card == nil ? 9 : ParityRadius.surface))
+        .overlay {
+            if card == nil { RoundedRectangle(cornerRadius: 9).stroke(ParityTheme.separator) }
+        }
         .sheet(item: $fullCode, onDismiss: {
             focusBookmark?.restore()
             focusBookmark = nil
@@ -79,18 +92,17 @@ struct TranscriptCodeBlock: View {
         }
     }
 
-    private func highlightedText(_ text: String) -> AttributedString {
-        Self.highlighted(text, language: language, isDark: colorScheme == .dark)
+    static func highlighted(_ text: String, language: String?, isDark: Bool,
+                            comment: NSColor? = nil) -> AttributedString {
+        AttributedString(highlightedText(text, language: language, isDark: isDark, comment: comment))
     }
 
-    static func highlighted(_ text: String, language: String?, isDark: Bool) -> AttributedString {
-        AttributedString(highlightedText(text, language: language, isDark: isDark))
-    }
-
-    static func highlightedText(_ text: String, language: String?, isDark: Bool) -> NSMutableAttributedString {
+    static func highlightedText(_ text: String, language: String?, isDark: Bool,
+                                comment: NSColor? = nil) -> NSMutableAttributedString {
         let result = NSMutableAttributedString(string: text)
         for token in TranscriptCodeSyntax.tokens(in: text, language: language) {
-            result.addAttribute(.foregroundColor, value: color(for: token.kind, isDark: isDark), range: token.range)
+            let color = token.kind == .comment ? comment ?? .secondaryLabelColor : color(for: token.kind, isDark: isDark)
+            result.addAttribute(.foregroundColor, value: color, range: token.range)
         }
         return result
     }

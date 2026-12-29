@@ -24,7 +24,7 @@ struct SideChatPanel: View {
             WorkSurfaceHeader(title: L10n.string("Side chat"), systemName: "bubble.left.and.bubble.right",
                               workspaceURL: workspaceURL, onClose: onClose) { EmptyView() }
             HarnessIdentityLabel(harness: harness, size: 14)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.vertical, 6)
             if let content {
@@ -33,7 +33,7 @@ struct SideChatPanel: View {
                 VStack(spacing: 12) {
                     if isLoading { ProgressView().controlSize(.small) }
                     else {
-                        if let errorMessage { Text(errorMessage).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+                        if let errorMessage { Text(errorMessage).font(.callout).foregroundStyle(.secondaryText).textSelection(.enabled) }
                         Button(L10n.string(errorMessage == nil ? "Side chat" : "Retry"), action: onCreate)
                             .focused($isCreateFocused)
                     }

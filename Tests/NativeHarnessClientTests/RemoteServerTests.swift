@@ -2641,6 +2641,28 @@ extension RemoteServerTests {
         XCTAssertNotEqual(one.taskId, two.taskId, "an older client that names no ID starts one each time")
     }
 
+    func testAStopIsAnsweredWhileASlowReadOfTheSameTaskWaits() async throws {
+        let harness = try await ServerHarness()
+        let gate = PermissionPersistenceGate()
+        await gate.arm()
+        await harness.bridge.setRailGate(gate)
+        let phone = try await harness.authenticatedPhone()
+        let id = try XCTUnwrap(phone.id)
+        await harness.server.receive(RemoteRequestEnvelope(id: "rail", request: .taskRail(taskID: "A")).encoded(), on: id)
+        try await waitUntil { await gate.isWaiting }
+        await harness.server.receive(RemoteRequestEnvelope(id: "send", request: .sendMessage(taskID: "A", text: "Run the tests"))
+            .encoded(), on: id)
+        await harness.server.receive(RemoteRequestEnvelope(id: "stop", request: .stopTurn(taskID: "A")).encoded(), on: id)
+        let stopped = try await phone.response("stop")
+        XCTAssertTrue(stopped.ok)
+        XCTAssertFalse(phone.responses.contains { $0.re == "rail" })
+        let commands = await harness.bridge.commands
+        XCTAssertEqual(commands, [.sendMessage(taskID: "A", text: "Run the tests"), .stopTurn(taskID: "A")])
+        await gate.release()
+        let rail = try await phone.response("rail")
+        XCTAssertTrue(rail.ok)
+    }
+
     func testPingIsAnsweredOnceWhileAnEarlierRequestWaitsAndAResendWaitsForTheFirst() async throws {
         let harness = try await ServerHarness()
         let gate = PermissionPersistenceGate()
@@ -2867,7 +2889,10 @@ actor FakeBridge: RemoteBridge {
         if let earlier = earlier.removeValue(forKey: taskID) { conversations[taskID] = earlier }
     }
     func setWatchedRailTasks(_ taskIDs: Set<String>) { watchedRails = taskIDs }
-    func taskRail(taskID: String) -> Result<RemoteRailFacts, RemoteError> {
+    private var railGate: PermissionPersistenceGate?
+    func setRailGate(_ gate: PermissionPersistenceGate) { railGate = gate }
+    func taskRail(taskID: String) async -> Result<RemoteRailFacts, RemoteError> {
+        await railGate?.waitIfArmed()
         guard current.tasks.contains(where: { $0.id == taskID }) else { return .failure(RemoteError(.notFound)) }
         var facts = RemoteRailFacts()
         facts.accountName = "Display name only"

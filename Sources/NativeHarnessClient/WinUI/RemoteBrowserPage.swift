@@ -23,6 +23,7 @@ final class RemoteBrowserPage {
     let view = Grid()
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var onPicture: @MainActor (Bool) -> Void = { _ in }
+    var onNewPicture: @MainActor () -> Void = {}
     private(set) var hasKeyboard = false
     private let browser: RemoteBrowserModel
     private let log: QAEventLog
@@ -152,6 +153,7 @@ extension RemoteBrowserPage {
             clearTyping()
         }
         if had != (frame != nil) { onPicture(frame != nil) }
+        if frame != nil { onNewPicture() }
         drawNext()
     }
 

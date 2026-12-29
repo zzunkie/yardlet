@@ -351,7 +351,7 @@ struct NewTaskHomeNoticeLine: View {
                     .foregroundStyle(.orange)
                 Text(notices.map(\.text).joined(separator: " · "))
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
@@ -449,7 +449,7 @@ private struct NewTaskProjectNameMenu<Items: View>: View {
                 .padding(.bottom, max(2, size * 0.08))
                 .overlay(alignment: .bottom) {
                     NewTaskDottedLine()
-                        .stroke(Color.secondary.opacity(isHovering ? 0.9 : 0.6),
+                        .stroke(ParityTheme.text2.opacity(isHovering ? 0.9 : 0.6),
                                 style: StrokeStyle(lineWidth: max(1, size / 18), lineCap: .round,
                                                    dash: [max(1, size / 18), max(3, size / 7)]))
                         .frame(height: max(1, size / 18))
@@ -476,7 +476,7 @@ private struct NewTaskProjectClearButton: View {
         Button(action: onClear) {
             Image(systemName: "xmark")
                 .font(.system(size: max(10, size * 0.42), weight: .semibold))
-                .foregroundStyle(isHovering ? Color.primary : Color.secondary)
+                .foregroundStyle(isHovering ? Color.primary : ParityTheme.text2)
                 .frame(width: max(18, size * 0.72), height: max(18, size * 0.72))
                 .background(isHovering ? ParityTheme.hoverFill : .clear, in: Circle())
                 .contentShape(Circle())
@@ -500,16 +500,16 @@ private struct NewTaskParentBadge: View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.turn.down.right")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(L10n.format("Nested under %@", title))
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Button(action: onClear) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9.5 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(isHoveringClear ? Color.primary : Color.secondary)
+                    .foregroundStyle(isHoveringClear ? Color.primary : ParityTheme.text2)
                     .frame(width: 16, height: 16)
                     .background(isHoveringClear ? ParityTheme.hoverFill : .clear, in: Circle())
                     .contentShape(Circle())
@@ -641,7 +641,7 @@ struct NewTaskAccountExplanation: View {
 
     var body: some View {
         Text(line)
-            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
             .lineLimit(1).truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .help(line)
@@ -1078,7 +1078,7 @@ private struct NewTaskComposer: View {
                 addMenuPage = .additions
             } label: {
                 Image(systemName: "plus").font(.system(size: 12 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary).frame(width: 28, height: 28)
+                    .foregroundStyle(.secondaryText).frame(width: 28, height: 28)
             }
             .buttonStyle(.borderless).parityPointer()
             .accessibilityLabel(L10n.string("Add files and more"))
@@ -1173,11 +1173,11 @@ private struct NewTaskComposer: View {
                               perform: @escaping () -> Void) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
-                Text(L10n.string(message)).foregroundStyle(.secondary)
+                Text(L10n.string(message)).foregroundStyle(.secondaryText)
                 guidanceButton(action, prominent: prominent, perform: perform)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.string(message)).foregroundStyle(.secondary)
+                Text(L10n.string(message)).foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 guidanceButton(action, prominent: prominent, perform: perform)
             }

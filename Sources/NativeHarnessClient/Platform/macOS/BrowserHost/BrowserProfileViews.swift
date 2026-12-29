@@ -88,7 +88,7 @@ struct BrowserProfileNameSheet: View {
                 Toggle(L10n.string("Use your Touch ID passkeys"), isOn: $passkeys)
                 Text(L10n.string("A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {

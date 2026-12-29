@@ -8,9 +8,9 @@ enum ConversationLayout {
     static let topPadding: CGFloat = 24
     static let bottomPadding: CGFloat = 28
     static let sentMessageLeadingSpace: CGFloat = 96
-    static let sentBubbleMaximumWidth: CGFloat = 472
-    static let sentBubbleCornerRadius: CGFloat = 10
-    static let sentBubblePadding = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+    static var sentBubbleMaximumWidth: CGFloat { ConversationDesign.sentBubbleMaximumWidth }
+    static var sentBubbleCornerRadius: CGFloat { ConversationDesign.sentBubbleCornerRadius }
+    static var sentBubblePadding: EdgeInsets { ConversationDesign.sentBubblePadding }
     static let messageCharacterLimit = TranscriptRenderWindow.messageCharacterLimit
 }
 

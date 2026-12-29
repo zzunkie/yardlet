@@ -1139,7 +1139,7 @@ struct BrowserHostPane: View {
                 workspaceURL: workspaceURL,
                 status: statusText,
                 statusTint: controller.errorMessage == nil && !controller.isUnresponsive && controller.crash == nil
-                    ? .secondary : .red,
+                    ? ParityTheme.text2 : .red,
                 showsPanelControls: onDock == nil,
                 onClose: { onCloseTab(controller.key) }
             ) {
@@ -1373,7 +1373,7 @@ struct BrowserHostPane: View {
     private func noticeBar(_ notice: String) -> some View {
         HStack(spacing: 8) {
             Label(notice, systemImage: "hand.raised")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             ParityIconButton(systemName: "xmark", help: L10n.string("Close")) { controller.closeNotice() }
@@ -1492,7 +1492,7 @@ struct BrowserHostPane: View {
     private func externalAppBar(_ question: BrowserExternalAppQuestion) -> some View {
         let text = BrowserPanelText.externalApp(question)
         return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.up.forward.app").foregroundStyle(.secondary)
+            Image(systemName: "arrow.up.forward.app").foregroundStyle(.secondaryText)
             VStack(alignment: .leading, spacing: 4) {
                 Text(text.title).font(.callout.weight(.semibold))
                 Text(text.message).font(.callout)
@@ -1520,14 +1520,14 @@ struct BrowserHostPane: View {
 
     private func fileChooserBar(_ chooser: BrowserFileDialog) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "doc.badge.ellipsis").foregroundStyle(.secondary)
+            Image(systemName: "doc.badge.ellipsis").foregroundStyle(.secondaryText)
             VStack(alignment: .leading, spacing: 2) {
                 Text(chooser.mode == .save ? L10n.string("The page asks where to save a file")
                                            : L10n.string("The page asks for a file"))
                     .font(.callout.weight(.semibold))
                 Text(L10n.string("The agent's action opened it. The agent can answer it, or you can choose."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -1647,7 +1647,7 @@ struct BrowserHostPane: View {
     private func vaultBar<Message: View, Actions: View>(systemName: String, @ViewBuilder message: () -> Message,
                                                         @ViewBuilder actions: () -> Actions) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: systemName).foregroundStyle(.secondary)
+            Image(systemName: systemName).foregroundStyle(.secondaryText)
             message()
                 .font(.callout)
                 .lineLimit(2)
@@ -1663,7 +1663,7 @@ struct BrowserHostPane: View {
 
     private var findBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
             TextField(L10n.string("Find in page"), text: $controller.findText)
                 .focused($isFindFocused)
                 .textFieldStyle(.plain)
@@ -1681,7 +1681,7 @@ struct BrowserHostPane: View {
                 .onMacShortcutExit { controller.closeFind() }
             if let result = controller.findResult {
                 Text(verbatim: result.matches == 0 ? L10n.string("No results") : "\(result.activeMatch)/\(result.matches)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondaryText)
             }
             BrowserMatchCaseToggle(isOn: controller.findMatchesCase) { controller.toggleFindMatchesCase() }
             ParityIconButton(systemName: "chevron.up", help: L10n.string("Previous")) { controller.find(backward: true) }
@@ -1725,7 +1725,7 @@ struct BrowserHostPane: View {
                 .font(.callout.weight(.semibold))
             Text(message)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1743,10 +1743,10 @@ struct BrowserHostPane: View {
             ForEach(controller.downloads, id: \.id) { download in
                 HStack(spacing: 8) {
                     Image(systemName: download.state == .completed ? "arrow.down.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(download.state == .completed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(download.state == .completed ? AnyShapeStyle(.tint) : AnyShapeStyle.secondaryText)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: download.fileName).font(.callout).lineLimit(1).truncationMode(.middle)
-                        Text(verbatim: BrowserPanelText.download(download)).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: BrowserPanelText.download(download)).font(.caption).foregroundStyle(.secondaryText)
                     }
                     Spacer(minLength: 4)
                     switch download.state {
@@ -1815,7 +1815,7 @@ struct BrowserVaultSaveBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "key").foregroundStyle(.secondary)
+            Image(systemName: "key").foregroundStyle(.secondaryText)
             Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
@@ -1858,7 +1858,7 @@ struct BrowserVaultSetupBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "qrcode").foregroundStyle(.secondary)
+            Image(systemName: "qrcode").foregroundStyle(.secondaryText)
             Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
@@ -1903,7 +1903,7 @@ struct BrowserWalletSaveBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: offer.card == nil ? "house" : "creditcard").foregroundStyle(.secondary)
+            Image(systemName: offer.card == nil ? "house" : "creditcard").foregroundStyle(.secondaryText)
             Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
@@ -1940,7 +1940,7 @@ struct BrowserWalletFillBar: View {
             ? wallet.cards.map { card in (card.label, { fillCard(card) }) }
             : wallet.addresses.map { address in (address.summary, { fillAddress(address) }) }
         HStack(spacing: 10) {
-            Image(systemName: offer.which == .card ? "creditcard" : "house").foregroundStyle(.secondary)
+            Image(systemName: offer.which == .card ? "creditcard" : "house").foregroundStyle(.secondaryText)
             Text(offer.question(offer.labels(in: wallet)))
                 .font(.callout)
                 .lineLimit(2)
@@ -1994,7 +1994,7 @@ struct BrowserStatusBubble: View {
     var body: some View {
         Text(verbatim: text)
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 7)
@@ -2018,7 +2018,7 @@ struct BrowserMatchCaseToggle: View {
             Text(verbatim: "Aa")
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 22)
-                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle.secondaryText)
                 .background(isOn ? ParityTheme.selectedFill : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())
         }
@@ -2038,7 +2038,7 @@ struct BrowserZoomButton: View {
         Button(action: reset) {
             Text(verbatim: "\(percent)%")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.horizontal, 6)
                 .frame(height: 22)
                 .background(ParityTheme.canvas, in: RoundedRectangle(cornerRadius: 5))

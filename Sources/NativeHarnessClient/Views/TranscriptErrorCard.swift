@@ -30,13 +30,13 @@ struct TranscriptErrorCard: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(ConversationDesign.noticeInk(.red))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(TranscriptRecoveryProjection.errorCardTitle(title, message: message, harness: harness))
                         .font(.callout.weight(.semibold))
                     Text(summary)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -54,14 +54,14 @@ struct TranscriptErrorCard: View {
                     Link("claude.ai/settings/billing", destination: url).font(.callout)
                 }
                 if let failure = providerNotices?.switchError {
-                    Text(failure).font(.caption).foregroundStyle(.secondary)
+                    Text(failure).font(.caption).foregroundStyle(ConversationDesign.secondary)
                 }
             }
             DisclosureGroup(L10n.string("Error details"), isExpanded: $showsDetails) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(recoverable ? L10n.string("Action failed") : L10n.string("Session failed"))
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ConversationDesign.secondary)
                     ScrollView {
                         Text(message)
                             .font(.system(.caption, design: .monospaced)).fontDesign(nil)
@@ -80,7 +80,7 @@ struct TranscriptErrorCard: View {
                             .buttonStyle(.borderless)
                             .parityPointer()
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ConversationDesign.secondary)
                         }
                     }
                 }
@@ -95,8 +95,7 @@ struct TranscriptErrorCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.red.opacity(0.035), in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).stroke(.red.opacity(0.18)) }
+        .modifier(ConversationDesign.NoticeSurface(tint: .red))
     }
 
     @ViewBuilder

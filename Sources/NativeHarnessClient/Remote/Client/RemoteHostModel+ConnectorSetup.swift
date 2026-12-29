@@ -21,6 +21,7 @@ final class RemoteConnectorSetupClient {
     @ObservationIgnored private var monitor: Task<Void, Never>?
     @ObservationIgnored private var listener: (any OAuthLoopbackReceiving)?
     @ObservationIgnored private var operationID: String?
+    @ObservationIgnored private var connectorID: String?
 
     init(host: String, userAgent: any OAuthUserAgent, timeout: Duration = .seconds(300),
          available: @escaping @MainActor () -> Bool = { true },
@@ -41,6 +42,7 @@ final class RemoteConnectorSetupClient {
         }
         let id = UUID().uuidString
         operationID = id
+        self.connectorID = connectorID
         state = nil
         error = nil
         deviceCode = nil
@@ -68,15 +70,28 @@ final class RemoteConnectorSetupClient {
     }
 
     func cancel() {
-        guard isRunning else { return }
+        guard isRunning, let id = operationID else { return }
+        let work = work
+        state = .init(operationID: id, connectorID: connectorID, status: .cancelled)
+        deviceCode = nil
+        end()
         work?.cancel()
+        Task {
+            if let kept = await cancelOnHost(id)?.connectorID, state?.operationID == id {
+                state?.connectorID = kept
+            }
+            await finished()
+        }
+    }
+
+    private func end() {
         monitor?.cancel()
+        monitor = nil
         listener?.stop()
         listener = nil
-        if let operationID {
-            let request = request
-            Task { _ = await request(.init(action: .cancel, operationID: operationID)) }
-        }
+        work = nil
+        operationID = nil
+        isRunning = false
     }
 
     func reset() {
@@ -87,15 +102,7 @@ final class RemoteConnectorSetupClient {
     }
 
     private func run(_ start: RemoteConnectorSetupRequest) async {
-        defer {
-            monitor?.cancel()
-            monitor = nil
-            listener?.stop()
-            listener = nil
-            work = nil
-            operationID = nil
-            isRunning = false
-        }
+        let id = start.operationID
         var answered = Set<String>()
         do {
             var next = start
@@ -103,11 +110,16 @@ final class RemoteConnectorSetupClient {
                 try Task.checkCancellation()
                 guard available() else { throw CancellationError() }
                 let response = await request(next)
-                try Task.checkCancellation()
-                guard response.ok, let current = response.connectorSetup,
-                      current.operationID == start.operationID else {
+                guard operationID == id else {
+                    if response.connectorSetup?.status == .working {
+                        _ = await cancelOnHost(id)
+                        await finished()
+                    }
+                    return
+                }
+                guard response.ok, let current = response.connectorSetup, current.operationID == id else {
                     error = RemoteHostModel.message(for: response.error, host: host)
-                    if let cancelled = await cancelOnHost(start.operationID) { state = cancelled }
+                    if let cancelled = await cancelOnHost(id), operationID == id { state = cancelled }
                     break
                 }
                 state = current
@@ -126,12 +138,15 @@ final class RemoteConnectorSetupClient {
                 }
             }
         } catch is CancellationError {
-            let cancelled = await cancelOnHost(start.operationID)
-            state = cancelled ?? .init(operationID: start.operationID, connectorID: state?.connectorID, status: .cancelled)
+            if operationID == id { cancel() }
+            return
         } catch {
+            guard operationID == id else { return }
             self.error = L10n.string("Could not complete sign-in in this computer's browser. Try connecting again.")
-            if let cancelled = await cancelOnHost(start.operationID) { state = cancelled }
+            if let cancelled = await cancelOnHost(id), operationID == id { state = cancelled }
         }
+        guard operationID == id else { return }
+        end()
         await finished()
     }
 
@@ -146,6 +161,10 @@ final class RemoteConnectorSetupClient {
         case .listen:
             guard listener == nil, let state = step.state, !state.isEmpty else { throw ConnectorOAuthError.stateMismatch }
             let receiver = try await userAgent.startLoopback(port: step.port, state: state)
+            guard !Task.isCancelled else {
+                receiver.stop()
+                throw CancellationError()
+            }
             listener = receiver
             return .init(stepID: step.id, value: receiver.redirectURI.absoluteString)
         case .open:

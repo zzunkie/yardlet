@@ -19,7 +19,7 @@ struct ProjectEditSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.string("Project name"))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 TextField(L10n.string("Project name"), text: $name)
                     .textFieldStyle(.roundedBorder)
                     .onMacShortcutSubmit(.confirmDialog, perform: done)
@@ -29,7 +29,7 @@ struct ProjectEditSheet: View {
                 HStack {
                     Text(L10n.string("Root folders"))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Spacer()
                     Button(L10n.string("Add folder…"), action: addRoot)
                         .parityPointer()
@@ -45,7 +45,7 @@ struct ProjectEditSheet: View {
                 }
                 Text(L10n.string("A task runs in the primary folder. The other folders are passed to the harness."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -80,7 +80,7 @@ struct ProjectEditSheet: View {
             HStack {
                 Text(L10n.string("Yardlet Instructions"))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Spacer()
                 Toggle(L10n.string("Turn off in this project"), isOn: disabled)
                     .toggleStyle(.checkbox)
@@ -96,7 +96,7 @@ struct ProjectEditSheet: View {
                 .accessibilityLabel(L10n.string("Project Yardlet instructions"))
             Text(L10n.string("Added after the global Yardlet instructions in this project's tasks. Turned off here, its tasks receive neither."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -106,7 +106,7 @@ struct ProjectEditSheet: View {
         return HStack(spacing: 8) {
             Image(systemName: "folder")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(ProjectSidebarPresentation.abbreviatedPath(for: root))
                 .font(.system(size: 12))
                 .lineLimit(1)
@@ -131,7 +131,7 @@ struct ProjectEditSheet: View {
                     projects.removeRoot(root, from: projectID)
                 } label: {
                     Image(systemName: "minus.circle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 .buttonStyle(.borderless)
                 .parityPointer()

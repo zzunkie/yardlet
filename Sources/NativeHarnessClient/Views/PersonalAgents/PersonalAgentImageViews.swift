@@ -103,7 +103,7 @@ private struct PersonalAgentImageTile: View {
                             Image(systemName: "arrow.clockwise")
                             Text(L10n.string("Try again")).font(.system(size: 11 * scale))
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 8))
             }

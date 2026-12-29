@@ -97,7 +97,7 @@ struct ScheduledTaskEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.yardlet(.callout, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             content()
         }
     }
@@ -137,7 +137,7 @@ struct ScheduledTaskEditor: View {
                     }
                 }
                 .font(.yardlet(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             }
         }
     }
@@ -154,7 +154,7 @@ struct ScheduledTaskEditor: View {
                                 draft.removeTime(row.id)
                             } label: {
                                 Image(systemName: "minus.circle")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                             }
                             .buttonStyle(.borderless)
                             .parityPointer()
@@ -251,7 +251,7 @@ struct ScheduledTaskEditor: View {
             Text(targetTask.map { L10n.format("Each run is sent to “%@” as its next message, with its own harness, account and model.", $0.title) }
                  ?? L10n.string("Each run is sent to the task as its next message."))
                 .font(.yardlet(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -393,7 +393,7 @@ struct ScheduledTaskEditor: View {
     private func label(_ text: String) -> some View {
         Text(text)
             .font(.yardlet(.callout, scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .gridColumnAlignment(.trailing)
     }
 
@@ -414,7 +414,7 @@ struct ScheduledTaskEditor: View {
             if let problem = errorMessage ?? problem {
                 Text(problem)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             Spacer()
             Button(L10n.string("Cancel"), action: onCancel)

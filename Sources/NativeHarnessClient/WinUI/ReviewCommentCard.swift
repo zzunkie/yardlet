@@ -17,11 +17,12 @@ final class ReviewCommentCard {
     private let onSave: @MainActor (String) -> Void
     private let onCancel: @MainActor () -> Void
     private let onDelete: (@MainActor () -> Void)?
+    var onTyped: @MainActor () -> Void = {}
     private var text: String
     private var isEditing: Bool
     private var takesKeyboard = false
 
-    init(title: String, text: String = "", isNew: Bool, onSave: @escaping @MainActor (String) -> Void,
+    init(title: String, text: String = "", edit: String? = nil, isNew: Bool, onSave: @escaping @MainActor (String) -> Void,
          onCancel: @escaping @MainActor () -> Void = {}, onDelete: (@MainActor () -> Void)? = nil) {
         self.title = title
         self.text = text
@@ -29,12 +30,14 @@ final class ReviewCommentCard {
         self.onSave = onSave
         self.onCancel = onCancel
         self.onDelete = onDelete
-        isEditing = isNew
+        isEditing = isNew || edit != nil
         accept = ConversationStyle.prominentButton(isNew ? L10n.string("Comment") : L10n.string("Save")) {}
         make()
+        if let edit { editor.text = edit }
         draw()
     }
 
+    var unsavedEdit: String? { !isNew && isEditing && canSave ? written : nil }
     var typed: String { isNew ? written : "" }
     var isTyping: Bool { editor.focusState != .unfocused }
 
@@ -69,7 +72,10 @@ final class ReviewCommentCard {
         if isNew { editor.text = text }
         editor.placeholderText = L10n.string("Add a comment…")
         try? AutomationProperties.setName(editor, title)
-        editor.textChanged.addHandler { [weak self] _, _ in self?.drawAccept() }
+        editor.textChanged.addHandler { [weak self] _, _ in
+            self?.drawAccept()
+            self?.onTyped()
+        }
         editor.loaded.addHandler { [weak self] _, _ in
             guard let self, self.takesKeyboard else { return }
             self.focus()
@@ -164,6 +170,7 @@ final class ReviewCommentCard {
             text = next
             isEditing = false
             draw()
+            onTyped()
         }
         onSave(next)
     }
@@ -172,6 +179,7 @@ final class ReviewCommentCard {
         guard !isNew else { return onCancel() }
         isEditing = false
         draw()
+        onTyped()
         onCancel()
     }
 }

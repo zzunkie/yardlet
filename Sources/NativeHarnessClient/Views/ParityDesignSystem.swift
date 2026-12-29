@@ -368,6 +368,15 @@ enum ParityTheme {
     }
 }
 
+extension ShapeStyle where Self == AnyShapeStyle {
+    static var secondaryText: AnyShapeStyle {
+        NewDesign.isOn ? AnyShapeStyle(ParityTheme.text2) : AnyShapeStyle(.secondary)
+    }
+    static var tertiaryText: AnyShapeStyle {
+        NewDesign.isOn ? AnyShapeStyle(ParityTheme.text2) : AnyShapeStyle(.tertiary)
+    }
+}
+
 enum ParityMotion {
     static func quick(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .easeOut(duration: 0.12) }
     static func settle(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .snappy(duration: 0.22) }
@@ -411,7 +420,7 @@ struct ParityComposerControl: View {
     var detail: String? = nil
     var systemName: String?
     var showsChevron = false
-    var tint: Color = .secondary
+    var tint: Color = ParityTheme.text2
     var isActive = false
     var isInteractive = true
 
@@ -461,7 +470,7 @@ struct ParityComposerControl: View {
 
     private var label: Text {
         guard let detail else { return Text(title) }
-        return Text(title) + Text(" · \(detail)").foregroundStyle(.tertiary)
+        return Text(title) + Text(" · \(detail)").foregroundStyle(.tertiaryText)
     }
 
     private func styled(_ text: Text, truncation: Text.TruncationMode = .middle) -> some View {
@@ -539,7 +548,8 @@ struct ParityTabCloseButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                .foregroundStyle(isEnabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(isEnabled ? AnyShapeStyle.secondaryText : AnyShapeStyle.tertiaryText)
+                .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(isHovering && isEnabled ? ParityTheme.hoverFill : .clear))
                 .frame(width: 22, height: 22)
@@ -604,7 +614,8 @@ struct ParityHeaderSymbol: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 12 * interfaceScale))
-            .foregroundStyle(!isEnabled ? AnyShapeStyle(.tertiary) : isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .foregroundStyle(!isEnabled ? AnyShapeStyle.tertiaryText : isOn ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
+            .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
             .frame(width: ParityHeader.controlSize, height: ParityHeader.controlSize)
             .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear,
                         in: RoundedRectangle(cornerRadius: ParityHeader.controlRadius, style: .continuous))
@@ -651,7 +662,7 @@ struct ParityIconButton: View {
             } else if isProminent {
                 Image(systemName: systemName)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isEnabled ? AnyShapeStyle(ParityTheme.primaryActionForeground) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(isEnabled ? AnyShapeStyle(ParityTheme.primaryActionForeground) : AnyShapeStyle.tertiaryText)
                     .frame(width: 28, height: 28)
                     .background(
                         isEnabled ? AnyShapeStyle(ParityTheme.primaryActionFill) : AnyShapeStyle(ParityTheme.subtleFill),
@@ -663,7 +674,7 @@ struct ParityIconButton: View {
                 Image(systemName: systemName)
                     .font(.system(size: 13, weight: .semibold))
                     .frame(width: 30, height: 30)
-                    .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle.tertiaryText)
                     .background {
                         Circle().fill(isHovering && isEnabled ? ParityTheme.hoverFill : .clear)
                     }
@@ -689,13 +700,13 @@ struct ParitySectionTitle: View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Spacer()
             if let trailingAction {
                 Button(action: trailingAction) {
                     Image(systemName: "plus")
                         .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
@@ -783,7 +794,7 @@ private struct ParityPrimaryActionLabel: View {
             .font(.parity(.control, weight: .medium, scale: interfaceScale))
             .lineLimit(1)
             .fixedSize()
-            .foregroundStyle(isEnabled ? AnyShapeStyle(ParityTheme.primaryActionForeground) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(ParityTheme.primaryActionForeground) : AnyShapeStyle.tertiaryText)
             .padding(.horizontal, ParitySpace.s8)
             .padding(.vertical, 3)
             .frame(minHeight: 24)

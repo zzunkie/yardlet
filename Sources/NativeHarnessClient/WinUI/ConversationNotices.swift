@@ -143,7 +143,9 @@ enum ConversationNotices {
                 actions.append(hostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount))
             }
             if let resetsAt = limit.resetsAt, resetsAt > now {
-                actions.append(autoContinueSwitch(isOn: isArmed) { notices.setAutoContinue($0, resetsAt) })
+                if let setAutoContinue = notices.setAutoContinue {
+                    actions.append(autoContinueSwitch(isOn: isArmed) { setAutoContinue($0, resetsAt) })
+                }
                 waitsForReset = resetsAt
             } else if limit.resetsAt != nil, let resume = notices.continueAfterReset {
                 actions.append(resumeButton { resume(entryID) })

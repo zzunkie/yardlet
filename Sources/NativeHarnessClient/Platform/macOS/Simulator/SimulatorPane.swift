@@ -165,7 +165,7 @@ struct SimulatorPane: View {
     private func progress(_ text: String) -> some View {
         VStack(spacing: 9) {
             ProgressView().controlSize(.small)
-            Text(text).font(.callout).foregroundStyle(.secondary)
+            Text(text).font(.callout).foregroundStyle(.secondaryText)
         }
     }
 
@@ -304,7 +304,7 @@ struct SimulatorUnavailableView: View {
                             if let message = text.message {
                                 Text(message)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                     .frame(maxWidth: 420)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -344,7 +344,7 @@ struct SimulatorDeviceList: View {
                     ForEach(Self.sections(entries), id: \.title) { section in
                         Text(section.title)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .padding(.horizontal, 12)
                             .padding(.top, 10)
                             .padding(.bottom, 2)
@@ -361,11 +361,11 @@ struct SimulatorDeviceList: View {
     private func row(_ entry: SimulatorListEntry) -> some View {
         Button { pick(entry.device.identity) } label: {
             HStack(spacing: 10) {
-                Image(systemName: SimulatorTabSymbol.name(for: entry.device.platform)).foregroundStyle(.secondary)
+                Image(systemName: SimulatorTabSymbol.name(for: entry.device.platform)).foregroundStyle(.secondaryText)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.device.name).foregroundStyle(.primary)
                     if let detail = detail(entry) {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                        Text(detail).font(.caption).foregroundStyle(.secondaryText)
                     }
                 }
                 .lineLimit(1)

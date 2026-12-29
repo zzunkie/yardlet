@@ -73,7 +73,7 @@ extension DesktopHostConnectionState {
         switch self {
         case .connected: .green
         case .reconnecting: .orange
-        case .offline: Color.secondary.opacity(0.6)
+        case .offline: ParityTheme.text2.opacity(0.6)
         }
     }
 
@@ -104,13 +104,13 @@ struct HostSidebarHeader: View {
                 HStack(spacing: 6) {
                     Image(systemName: section.os.systemImage)
                         .font(.system(size: 11 * interfaceScale, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 16 * interfaceScale)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 5) {
                             Text(section.host == .local ? L10n.string("This Mac") : section.name)
                                 .font(.system(size: SidebarMetrics.projectHeaderFontSize * interfaceScale, weight: .semibold))
-                                .foregroundStyle(isHovering ? .primary : .secondary)
+                                .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                                 .lineLimit(1)
                             if isRemote {
                                 Circle()
@@ -119,13 +119,13 @@ struct HostSidebarHeader: View {
                                     .accessibilityHidden(true)
                             }
                             DisclosureCaret(isOpen: !section.isCollapsed, size: 8 * interfaceScale)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .opacity(section.isCollapsed || isHovering ? 1 : 0)
                         }
                         if let subtitle {
                             Text(subtitle)
                                 .font(.system(size: 11 * interfaceScale))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.tertiaryText)
                                 .lineLimit(1)
                         }
                     }
@@ -151,7 +151,7 @@ struct HostSidebarHeader: View {
                         Menu { menu } label: {
                             Image(systemName: "ellipsis")
                                 .font(.system(size: 11 * interfaceScale, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .frame(width: 24, height: 24)
                                 .contentShape(Rectangle())
                         }
@@ -165,7 +165,7 @@ struct HostSidebarHeader: View {
                         Button(action: onNewTask) {
                             Image(systemName: "plus")
                                 .font(.system(size: 11 * interfaceScale, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .frame(width: 24, height: 24)
                                 .contentShape(Rectangle())
                         }
@@ -194,7 +194,7 @@ struct HostSidebarHeader: View {
             } else if section.unreadCount > 0 {
                 Text("\(section.unreadCount)")
                     .font(.system(size: 11 * interfaceScale).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
     }
@@ -313,8 +313,8 @@ private struct RemoteHostOfflineLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(L10n.string("Offline"))
-                .foregroundStyle(.secondary)
-            Text("·").foregroundStyle(.tertiary)
+                .foregroundStyle(.secondaryText)
+            Text("·").foregroundStyle(.tertiaryText)
             Button(L10n.string("Reconnect"), action: reconnect)
                 .buttonStyle(.link)
                 .parityPointer()
@@ -409,7 +409,7 @@ struct RemoteHostSidebarRows: View {
             if layout.chats == nil, layout.sections.isEmpty, !hidesEmpty {
                 Text(L10n.string(searchText.isEmpty ? "No tasks yet" : "No matching tasks."))
                     .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.leading, SidebarMetrics.rowInset + SidebarRowLeading<EmptyView>.titleLeading())
                     .frame(height: SidebarMetrics.secondaryLineHeight * interfaceScale, alignment: .leading)
             }
@@ -474,7 +474,7 @@ struct ConnectAnotherComputerRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isHovering ? .primary : .secondary)
+            .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
             .padding(.leading, SidebarMetrics.projectHeaderLeading - SidebarMetrics.rowInset - 2)
             .frame(height: SidebarMetrics.projectHeaderHeight * interfaceScale)
             .background(isHovering ? ParityTheme.hoverFill : .clear, in: SidebarMetrics.rowShape())
@@ -638,7 +638,7 @@ struct NewTaskHostPicker: View {
                     .font(.system(size: 9 * interfaceScale, weight: .semibold))
             }
             .font(.parity(.control, scale: interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .contentShape(Rectangle())
         }
         .menuStyle(.button)

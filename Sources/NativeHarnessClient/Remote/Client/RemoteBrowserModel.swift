@@ -11,6 +11,7 @@ final class RemoteBrowserModel {
         init(_ tabs: [RemoteBrowserTab]) { self.tabs = tabs }
     }
     private var rememberedTabs: [String: TabList] = [:]
+    @ObservationIgnored private var currentListTaskID: String?
 
     func tabs(for taskID: String) -> [RemoteBrowserTab] {
         self.taskID == taskID ? tabs : rememberedTabs[taskID]?.tabs ?? []
@@ -105,7 +106,26 @@ final class RemoteBrowserModel {
         panes[pane] = Pane(taskID: taskID, fit: fit)
     }
 
+    @ObservationIgnored private var sights: [UUID: Bool] = [:]
+    @ObservationIgnored private var heldAnswer: RemoteRequest?
+    private var isUnseen: Bool {
+        let watching = sights.filter { panes[$0.key]?.taskID ?? taskID == taskID }.values
+        return !watching.isEmpty && !watching.contains(true)
+    }
+
+    func setSeen(_ isSeen: Bool, in pane: UUID) {
+        sights[pane] = isSeen
+        if !isUnseen { answerHeldPicture() }
+    }
+
+    private func answerHeldPicture() {
+        guard let answer = heldAnswer else { return }
+        heldAnswer = nil
+        send(answer, nil)
+    }
+
     func leave(_ pane: UUID) {
+        if sights.removeValue(forKey: pane) != nil, !isUnseen { answerHeldPicture() }
         guard let taskID = panes.removeValue(forKey: pane)?.taskID, self.taskID == taskID else { return }
         if let other = panes.values.first(where: { $0.taskID == taskID }) { other.fit() } else { hide() }
     }
@@ -165,6 +185,7 @@ final class RemoteBrowserModel {
         dropScroll()
         selectionRevision += 1
         watchRevision += 1
+        answerHeldPicture()
         guard let taskID else { return }
         self.taskID = nil
         tabs = []
@@ -181,6 +202,7 @@ final class RemoteBrowserModel {
     func rewatch() {
         dropScroll()
         takenTabID = nil
+        currentListTaskID = nil
         if taskID != nil { watch(tabID) } else { followList(ending: nil) }
     }
 
@@ -204,6 +226,7 @@ final class RemoteBrowserModel {
         guard listsTabs, self.taskID != taskID else { return }
         guard self.taskID != nil else { return followList(ending: previous == taskID ? nil : previous) }
         let revision = selectionRevision
+        currentListTaskID = nil
         send(.watchTab(taskID: taskID, tabID: nil, maxWidth: nil, maxHeight: nil, listOnly: true)) { [weak self] response in
             guard let self else { return }
             if response.ok { self.remember(response.tabs ?? [], for: taskID) }
@@ -213,6 +236,7 @@ final class RemoteBrowserModel {
 
     private func followList(ending: String?) {
         watchRevision += 1
+        if !listsTabs || currentListTaskID != followedTaskID { currentListTaskID = nil }
         guard listsTabs, let task = followedTaskID else {
             if let ending { send(.unwatchTab(taskID: ending), nil) }
             return
@@ -221,6 +245,7 @@ final class RemoteBrowserModel {
         send(.watchTab(taskID: task, tabID: nil, maxWidth: nil, maxHeight: nil, listOnly: true)) { [weak self] response in
             guard let self, self.taskID == nil, self.watchRevision == revision, response.ok else { return }
             self.remember(response.tabs ?? [], for: task)
+            self.currentListTaskID = task
         }
     }
 
@@ -296,10 +321,12 @@ final class RemoteBrowserModel {
 
     private func watch(_ tabID: String?) {
         guard let taskID else { return }
+        if currentListTaskID != taskID { currentListTaskID = nil }
         if tabID != self.tabID { dropScroll() }
         watchRevision += 1
         let revision = watchRevision
         panelResize?.cancel()
+        answerHeldPicture()
         if tabID != self.tabID { frame = nil }
         self.tabID = tabID
         isUnlisted = false
@@ -307,6 +334,7 @@ final class RemoteBrowserModel {
         send(.watchTab(taskID: taskID, tabID: tabID, maxWidth: pictureSize.width, maxHeight: pictureSize.height,
                        viewport: viewport, framesInFlight: takesFramesInFlight ? 2 : nil)) { [weak self] response in
             guard let self, self.taskID == taskID, self.watchRevision == revision else { return }
+            self.currentListTaskID = response.ok ? taskID : nil
             if response.ok {
                 self.tabs = response.tabs ?? []
                 self.remember(self.tabs, for: taskID)
@@ -342,7 +370,8 @@ final class RemoteBrowserModel {
 
     func receive(_ event: RemoteEvent, at now: ContinuousClock.Instant = .now) {
         if event.event == .tabFrame, let number = event.frame {
-            send(.tabFrameAck(taskID: event.taskId ?? "", tabID: event.tabId ?? "", frame: number), nil)
+            let answer = RemoteRequest.tabFrameAck(taskID: event.taskId ?? "", tabID: event.tabId ?? "", frame: number)
+            if isUnseen, event.taskId == taskID, event.tabId == tabID { heldAnswer = answer } else { send(answer, nil) }
         }
         if event.event == .browserTabsChanged, let taskID = event.taskId { remember(event.tabs ?? [], for: taskID) }
         if event.event == .tabCopied {
@@ -380,6 +409,7 @@ final class RemoteBrowserModel {
         send(.openTab(taskID: taskID, tabID: inNewTab ? nil : tabID, address: address)) { [weak self] response in
             guard let self, self.taskID == taskID, self.selectionRevision == revision else { return }
             if response.ok { self.watch(response.tabId) }
+            else if !inNewTab, response.error?.code == .notFound { self.openAddress(address, inNewTab: true) }
             else if response.error?.code == .notAllowed,
                     (try? BrowserURLPolicy.addressFieldURL(address)).flatMap(BrowserURLPolicy.scheme(of:)) == "file" {
                 self.refusal = L10n.format("Files outside this task's folders open only on %@.", self.hostName)
@@ -399,8 +429,15 @@ final class RemoteBrowserModel {
     }
 
     private func openFile(_ page: URL, taskID: String) {
-        show(taskID: taskID)
-        openAddress(page.absoluteString, inNewTab: true)
+        let known = currentListTaskID == taskID ? tabs(for: taskID) : []
+        let shown = known.first { $0.agentDriving != true && $0.url.map { Self.isSameFile($0, page) } == true }
+        show(taskID: taskID, tabID: shown?.tabId)
+        openAddress(page.absoluteString, inNewTab: shown == nil)
+    }
+
+    private static func isSameFile(_ address: String, _ page: URL) -> Bool {
+        guard let shown = URL(string: address), shown.isFileURL else { return false }
+        return shown.path(percentEncoded: false) == page.path(percentEncoded: false)
     }
 
     func answerPermission(_ answer: RemoteTabPermissionAnswer, to asked: Int? = nil) {
@@ -432,6 +469,7 @@ final class RemoteBrowserModel {
             if browser.taskID == nil { browser.followList(ending: taskID) }
             else { browser.rewatch() }
         }
+        currentListTaskID = nil
         send(listsTabs ? .watchTab(taskID: taskID, tabID: nil, maxWidth: nil, maxHeight: nil, listOnly: true)
              : .watchTab(taskID: taskID, tabID: nil, maxWidth: 320, maxHeight: 320)) { [weak self] response in
             guard let self else { return }

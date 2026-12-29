@@ -121,6 +121,12 @@ enum TaskSource {
 
     var managesTasks: Bool { capabilities.canManageTasks }
 
+    var reachesTasks: Bool {
+        if case let .remote(model) = self { model.isConnected } else { true }
+    }
+
+    var changesTasks: Bool { managesTasks && reachesTasks }
+
     var startsTasks: Bool { capabilities.canStartTasks }
 
     func isAttached(_ session: SessionRecord) -> Bool {

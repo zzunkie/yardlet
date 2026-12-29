@@ -95,7 +95,7 @@ struct TaskAgentDoors {
         actions.controlsSubtasks = { model.isAttached(id) }
         actions.state = { controls.state(in: id.uuidString) }
         actions.run = { model.sessionTools.run(agentID: $0, prompt: $1, hostTaskID: id) }
-        actions.openRun = { open(.panel(.agentRun($0.id, title: $0.name))) }
+        actions.openRun = { open(.panel(.agentRun($0, title: $1))) }
         actions.stopRun = { run in Task { await model.stopAgentRun(run) } }
         actions.modelNames = {
             HarnessModelNames(harness: session.harness,

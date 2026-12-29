@@ -15,7 +15,7 @@ struct BrowserCommentChip: View {
                 ComposerImageChip(url: image, name: comment.target, onMarkup: markup(image), onRemove: onRemove)
                 Text(comment.chipLabel)
                     .font(.yardlet(.caption2, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(2)
                     .frame(maxWidth: 160, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)

@@ -135,7 +135,7 @@ final class RemoteHostWindow {
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in
             activity.note(isActive: args?.windowActivationState != .deactivated)
-            if args?.windowActivationState == .deactivated { self?.drag.stop() }
+            if args?.windowActivationState == .deactivated { self?.drag.stop() } else { WindowsSight.shared.cameForward() }
         }
         window.visibilityChanged.addHandler { [weak self, activity, log] _, args in
             guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
@@ -143,6 +143,7 @@ final class RemoteHostWindow {
             activity.note(isSeen: isSeen)
             self?.sidebar?.setPaused(!isSeen)
             self?.header?.isPaused = !isSeen
+            if isSeen { WindowsSight.shared.lookSoon() }
         }
         WindowsHeldTitleBar.follow(handle)?.onTaskbarChange = { [weak self] in self?.onTaskbarChange() }
         QABackground.open(window)
@@ -238,6 +239,7 @@ final class RemoteHostWindow {
         }
         keys.closeTab = { [tabs] in tabs.closeShown() }
         keys.reopenClosedTab = { [tabs] in tabs.reopenClosed() }
+        keys.canSelectTab = { [tabs] in tabs.isShown }
         keys.selectTab = { [tabs] in tabs.select(by: $0) }
         keys.goBack = { [tabs] in tabs.goBack() }
         keys.goForward = { [tabs] in tabs.goForward() }

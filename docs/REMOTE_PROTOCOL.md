@@ -193,10 +193,35 @@ badge read (`TaskAttentionProjection`, `SidebarTaskIndicatorProjection`).
 {"re": "6", "ok": true, "pong": true, "serverTime": 1792158000000}
 ```
 
-The Mac answers a connection's requests one at a time, in the order they came, except `ping`: a `ping` (at most 256
-bytes) that arrives while an earlier request is still being answered, such as a `subscribeTask` reading a long
-conversation or a `loadOlder` waiting on the provider, is answered at once. A phone may therefore treat a missing
-`pong` as a dead connection however slow its other requests are.
+A `ping` that arrives while an earlier request is still being answered is answered at once. A phone may therefore
+treat a missing `pong` as a dead connection however slow its other requests are. The acknowledgements a host is
+waiting for (`terminalOutputAck`, `tabFrameAck`) are taken at once too.
+
+Answers may come in another order than the requests: match them by `re`. The host looks at a connection's requests in
+the order they came, but answers those that can take long (a repository, a harness, an account, the network) beside
+the others, in lanes. Requests of one lane are answered one at a time, in the order they came; lanes do not wait for
+each other. So a Stop is not held up by a file list, a new task or a mailbox, nor by anything another task waits for.
+The lanes:
+
+- For each task, everything that acts on it: messages, answers to its requests, Stop, its settings, its queue,
+  commands, edits, forks, archiving. A Stop sent after a message therefore stops the turn that message began.
+- For each task, one lane each for: its side panel (`taskRail`), that panel's actions (`railAction`), its changes
+  (`readReview`, `writeReview`), its files, its older turns (`loadOlder`), the choices of its message box
+  (`taskSettings`, `composerCommands`), its agents' conversations (`subtask`), and the preview of a rewind.
+- For the host, one lane each for: new tasks, project actions, the archive, the choices of a new task, a suggestion or
+  a schedule, reading and resetting accounts, schedules, mail, calendar, and both together (`mailCalendarV2`).
+
+What changes a task's files (`writeFile`, a `writeReview` that discards, a `fileRewind` that restores) also comes one
+at a time, and everything that acts on the task afterwards waits for it, except a Stop: a message about a saved file
+finds that file saved.
+
+Every other request is answered in line, before the host looks at the next one: `snapshot`, `subscribeTask`,
+`uploadFile`, `presence`, `markRead`, browser tabs, terminals, and what changes the host's accounts, connectors and
+settings, so that a task started after such a change runs with it. At most 32 requests of a connection, and 16 MiB of
+them, are answered beside the line; the next one waits in line until its lane is free. When a connection ends, the
+requests that still wait are dropped; one that has begun goes on. A device whose permission is taken away while a
+request waits gets the refusal. A client that needs one request to follow another of a different lane waits for the
+first one's answer.
 
 ### 4.4 Commands
 
@@ -1965,10 +1990,14 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   keeps drawing the same picture sends nothing. This pace is the connection's: watching again, the same tab or another, does not start a frame
   sooner. A page under a dialog or one of Chromium's windows, whose renderer ended, or a `file:` page outside the task's
   files (below) sends nothing until it can be pictured.
+  Yardlet writes `image` near the start, right after `event`, `frame` and `height` and without escaped slashes. Its own
+  client cuts the picture out there and reads only the rest as JSON (`RemotePictureMessage`); reading megabytes of base64
+  as JSON took more processor time than drawing the picture. A message written another way means the same.
 - `{"type": "tabFrameAck", "taskId": "4C1F…", "tabId": "9B21…", "frame": 3}`: the phone has the frame (send it once the
   picture is decoded); the next may come. Acknowledge every `tabFrame` the connection receives, also one of a tab or
   task no longer watched: frame numbers are the connection's, and an acknowledgement of another number changes nothing.
-  Not a command.
+  A client whose page nobody can see (a minimized or covered window, a locked screen) keeps the acknowledgement until
+  the page is seen again, so the host draws it no more than once every 10 s meanwhile. Not a command.
 - `{"event": "browserTabsChanged", "seq": 52, "taskId": "4C1F…", "tabs": [ … ]}`: the watched task's list changed (a tab
   opened or closed, a page, title, loading, wait or handoff, the password field's focus, the agent's mark or hold; not
   each of the agent's actions), the whole list, batched like `tasksChanged`. A watched tab that is no longer listed sends no more frames: watch another (the `active` one).
@@ -2910,7 +2939,8 @@ snapshot flag and the new event.
   host's settings, instructions, CLI update rows, usage summary, or the device's `settings` permission change;
   closing the sheet sends `{"type": "hostSettings", "watching": false}`. The client keeps instructions typed since
   the last save over what a page says until the host has answered their save, and saves them at once when the
-  settings close.
+  settings close. Instructions the host refuses stay shown over the page's, unsent, until they are changed or the
+  settings close; if a page then brings another text than before, the client asks as after a time away.
 - Reading (`hostSettings`) is open to any paired device. Changing any host setting requires
   `RemoteDevicePermission.settings` (§15.28):
   - `setHostSetting` takes `setting` (a `YardletSetting.id`), `value`, and optional `confirmed` (default
@@ -2922,8 +2952,9 @@ snapshot flag and the new event.
   - `saveHostInstructions` takes `text`, writes it to the host's `YardletInstructionsStore`, and returns the
     updated `settingsPage`.
   - `hostCLIUpdate` takes `action` (`check`, `checkAll`, `useNewest`, `dismissNotice`) and optional `harness`,
-    runs the action on the host's `CLIUpdateCenter` / `RuntimeSelectionStore`, and returns the updated
-    `settingsPage`.
+    starts the action on the host's `CLIUpdateCenter` / `RuntimeSelectionStore`, and returns the `settingsPage`
+    at once. A check can also install an update and take minutes; its progress and result come as
+    `hostSettingsChanged`.
 - Every mutating request is recorded in the host's audit log with its kind, device, result, and `setting`
   (the setting ID, `"yardlet_instructions"`, or `action[:harness]`), never setting values or instruction text.
   Without `RemoteDevicePermission.settings`, the remote sheet renders its controls disabled with a notice

@@ -111,7 +111,7 @@ struct ComposerQueueRow: View {
             .fixedSize()
         }
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(failed ? .red : .secondary)
+        .foregroundStyle(failed ? .red : ParityTheme.text2)
         .padding(.horizontal, 9)
         .frame(maxWidth: .infinity, minHeight: 28)
         .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
@@ -171,7 +171,7 @@ struct ComposerQueuePausedRow: View {
             }
         }
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .padding(.horizontal, 15)
         .padding(.top, 9)
         .accessibilityElement(children: .contain)

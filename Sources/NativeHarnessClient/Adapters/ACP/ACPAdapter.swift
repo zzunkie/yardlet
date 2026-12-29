@@ -1151,6 +1151,11 @@ actor ACPAdapter:
         }
         releaseHeldNotice(of: localSessionID)
         completeAssistantIfNeeded(for: localSessionID)
+        if let notice = ACPStopReason.cutOffNotice(stopReason) {
+            emit(.error(message: notice, recoverable: true), for: localSessionID)
+            emit(.sessionStatusChanged(.failed), for: localSessionID)
+            return
+        }
         emit(.turnCompleted, for: localSessionID)
         emit(.sessionStatusChanged(.ready), for: localSessionID)
     }

@@ -25,9 +25,9 @@ private struct PersonalAgentLiveLabel: View {
 #if DEBUG
         let _ = ViewBodyCensus.note(.personalAgentStatus)
 #endif
-        if reconnecting { Text(L10n.string("Reconnecting")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary) }
+        if reconnecting { Text(L10n.string("Reconnecting")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText) }
         else if let label = (live?.status(for: agent) ?? PersonalAgentStatus(live: nil, isPaused: agent.isPaused)).label {
-            Text(label).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            Text(label).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.tail)
         }
     }
 }
@@ -37,7 +37,7 @@ private struct PersonalAgentLivePause: View {
     let agent: PersonalAgent
 
     var body: some View {
-        if live?.isPaused(agent) ?? agent.isPaused { Text(L10n.string("Paused")).foregroundStyle(.secondary) }
+        if live?.isPaused(agent) ?? agent.isPaused { Text(L10n.string("Paused")).foregroundStyle(.secondaryText) }
     }
 }
 
@@ -71,7 +71,7 @@ struct PersonalAgentAvatarView: View {
                         Circle().fill(ParityTheme.selectedFill)
                         Text(name.first.map { String($0).uppercased() } ?? "·")
                             .font(.system(size: size * 0.46, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 .clipShape(Circle())
@@ -236,17 +236,17 @@ struct PersonalAgentsContent: View {
 
     private var placeholder: some View {
         VStack(spacing: 14) {
-            Image(systemName: "circle.dotted").font(.system(size: 38 * interfaceScale)).foregroundStyle(.secondary)
+            Image(systemName: "circle.dotted").font(.system(size: 38 * interfaceScale)).foregroundStyle(.secondaryText)
             Text(showingName ?? L10n.string("Personal agents")).font(.yardlet(.title2, scale: interfaceScale).weight(.medium))
             if isMissing {
                 Text(L10n.string("This personal agent is not in the chosen account."))
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
+                    .foregroundStyle(.secondaryText).multilineTextAlignment(.center).frame(maxWidth: 360)
                 Button(L10n.string("Open Accounts"), action: onAccounts)
             } else if center.isLoading || (showing != nil && !center.hasLoaded && shownFailure == nil) {
                 ProgressView().controlSize(.small)
-                Text(L10n.string("Loading personal agents…")).foregroundStyle(.secondary)
+                Text(L10n.string("Loading personal agents…")).foregroundStyle(.secondaryText)
             } else if let failure = shownFailure {
-                Text(failure.message).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(failure.message).foregroundStyle(.secondaryText).multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
                 if failure == .signInRequired || failure == .runtimeUnavailable {
                     Button(L10n.string("Open Accounts"), action: onAccounts)
@@ -256,7 +256,7 @@ struct PersonalAgentsContent: View {
                 }
             } else if center.hasLoaded, center.agents.isEmpty {
                 Text(L10n.string("Create your dot in ChatGPT, then refresh here."))
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .foregroundStyle(.secondaryText).multilineTextAlignment(.center)
             } else if showing != nil {
                 ProgressView().controlSize(.small)
             }
@@ -484,7 +484,7 @@ struct PersonalAgentConversationView: View {
                         .id(message.id)
                     }
                     if conversation.loaded, messages.isEmpty {
-                        Text(L10n.string("No messages yet")).foregroundStyle(.secondary)
+                        Text(L10n.string("No messages yet")).foregroundStyle(.secondaryText)
                             .frame(maxWidth: .infinity).padding(.vertical, 30)
                     }
                 }
@@ -568,7 +568,7 @@ struct PersonalAgentConversationView: View {
             }
         }
         .font(.yardlet(.caption, scale: scale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .frame(maxWidth: .infinity)
         .frame(height: 28)
         .padding(.bottom, ConversationLayout.turnSpacing)
@@ -681,7 +681,7 @@ struct PersonalAgentConversationView: View {
                 if startsRun {
                     Text(agent.name(of: message.author))
                         .font(.parity(.caption, weight: .semibold, scale: scale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.leading, 2)
                 }
                 quote(of: message, inThread: inThread)
@@ -690,7 +690,7 @@ struct PersonalAgentConversationView: View {
                         PersonalAgentBubbleWidth(maximum: PersonalAgentBubble.maximumWidth) {
                             Group {
                                 if message.isDeleted {
-                                    Text(L10n.string("Message deleted")).foregroundStyle(.secondary).italic()
+                                    Text(L10n.string("Message deleted")).foregroundStyle(.secondaryText).italic()
                                 } else {
                                     TranscriptMarkdownText(text: message.text)
                                         .font(ParityTheme.conversationFont(scale: scale))
@@ -851,7 +851,7 @@ struct PersonalAgentDetailsPanel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(agent.name).font(.parity(.control, weight: .semibold, scale: scale)).lineLimit(1)
                 if let accountTitle {
-                    Text(accountTitle).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(accountTitle).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
                 PersonalAgentLivePause(live: live, agent: agent)
             }
@@ -899,11 +899,11 @@ struct PersonalAgentDetailsPanel: View {
             ProgressView().controlSize(.small)
         case let .failed(failure):
             HStack(spacing: 6) {
-                Text(L10n.string("Could not load this.")).foregroundStyle(.secondary).help(failure.message)
+                Text(L10n.string("Could not load this.")).foregroundStyle(.secondaryText).help(failure.message)
                 PersonalAgentTextButton(title: L10n.string("Try again"), action: retry)
             }
         case let .loaded(value):
-            if isEmpty(value) { Text(empty).foregroundStyle(.secondary) } else { rows(value) }
+            if isEmpty(value) { Text(empty).foregroundStyle(.secondaryText) } else { rows(value) }
         }
     }
 
@@ -915,7 +915,7 @@ struct PersonalAgentDetailsPanel: View {
                         SessionRailRow(systemName: Self.symbol(item), title: item.title) {
                             if let date = item.updatedAt {
                                 Text(date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
-                                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+                                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiaryText).lineLimit(1)
                             }
                         }
                         .padding(.horizontal, 6)
@@ -963,17 +963,17 @@ struct PersonalAgentDetailsPanel: View {
         return Button { openThread(thread.id) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: Self.symbol(activity))
-                    .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
+                    .foregroundStyle(.secondaryText).frame(width: 16).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(thread.displayTitle).lineLimit(1).truncationMode(.tail)
                     if let place {
-                        Text(place.text).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(place.text).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 4)
                 if let date = activity.updatedAt {
                     Text(date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
-                        .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+                        .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiaryText).lineLimit(1)
                 }
             }
             .frame(minHeight: 28)
@@ -1029,7 +1029,7 @@ struct PersonalAgentDetailsPanel: View {
     @ViewBuilder
     private func timing(_ item: PersonalAgentSchedule) -> some View {
         if let timing = PersonalAgentDetailWords.timing(item) {
-            Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+            Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiaryText).lineLimit(1)
         }
     }
 
@@ -1039,7 +1039,7 @@ struct PersonalAgentDetailsPanel: View {
             Text(text).lineLimit(1).truncationMode(.middle)
         }
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .padding(.leading, 24 * interfaceScale)
     }
 
@@ -1049,11 +1049,11 @@ struct PersonalAgentDetailsPanel: View {
                 ForEach(items) { computer in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: computer.isCloud ? "cloud" : "desktopcomputer")
-                            .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
+                            .foregroundStyle(.secondaryText).frame(width: 16).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(computer.name).lineLimit(1).truncationMode(.middle)
                             if let status = PersonalAgentDetailWords.status(computer) {
-                                Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1)
                             }
                         }
                     }
@@ -1259,7 +1259,7 @@ private struct PersonalAgentFileChip: View {
                     .help(L10n.string("Remove attachment"))
                 }
                 .font(.yardlet(.caption2, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.horizontal, 7)
                 .frame(height: 24 * interfaceScale)
                 .background(ParityTheme.subtleFill, in: Capsule())
@@ -1383,7 +1383,7 @@ struct PersonalAgentTabAvatar: View {
             PersonalAgentAvatarView(name: agent.name, data: center.avatar(for: agent), sheet: center.spriteSheet(for: agent),
                                     plays: false, size: 16)
         } else {
-            Image(systemName: "circle.dotted").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Image(systemName: "circle.dotted").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondaryText)
         }
     }
 }

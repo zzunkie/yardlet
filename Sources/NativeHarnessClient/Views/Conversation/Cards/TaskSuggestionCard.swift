@@ -67,7 +67,7 @@ struct TaskSuggestionCard: View {
                 .lineLimit(1)
             if count > 1, started > 0 {
                 Text(L10n.format("%lld started", started))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -129,7 +129,7 @@ private struct TaskSuggestionRow: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .parityPointer()
                     .centeredOnCapHeight(ofTextSize: 13 * interfaceScale)
                     .help(L10n.format("Dismiss suggestion %@", title))
@@ -149,7 +149,7 @@ private struct TaskSuggestionRow: View {
                 HStack(spacing: 6) {
                     Button(L10n.string("Options")) { options = actions.optionsContext(suggestion) }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .help(actions.optionsUnavailable ?? L10n.string("taskSuggestion.optionsHelp"))
                         .disabled(actions.optionsUnavailable != nil)
                         .accessibilityHint(title)
@@ -188,10 +188,10 @@ private struct TaskSuggestionRow: View {
 
     private var summary: Text? {
         let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.primary),
-                     startPlace.settings.map { Text($0).foregroundStyle(.tertiary) },
-                     suggestion.tldr.map { Text($0).foregroundStyle(.secondary) }].compactMap { $0 }
+                     startPlace.settings.map { Text($0).foregroundStyle(.tertiaryText) },
+                     suggestion.tldr.map { Text($0).foregroundStyle(.secondaryText) }].compactMap { $0 }
         guard var line = parts.first else { return nil }
-        for part in parts.dropFirst() { line = line + Text(" · ").foregroundStyle(.secondary) + part }
+        for part in parts.dropFirst() { line = line + Text(" · ").foregroundStyle(.secondaryText) + part }
         return line
     }
 }
@@ -208,13 +208,13 @@ private struct TaskSuggestionStatusRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(title)
-                .foregroundStyle(isActive ? .primary : .secondary)
+                .foregroundStyle(isActive ? AnyShapeStyle(.primary) : .secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(status)
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
         }
         .font(.system(size: 13 * interfaceScale))
         .padding(.horizontal, 14)
@@ -240,17 +240,17 @@ private struct TaskSuggestionStartedRow: View {
         } label: {
             HStack(spacing: 10) {
                 Text(title)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(L10n.string("Started"))
                     .font(.system(size: 11 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 if target != nil {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                         .accessibilityHidden(true)
                 }
             }
@@ -287,7 +287,7 @@ struct TaskSuggestionRailRow: View {
                     HStack(spacing: 6) {
                         Image(systemName: "plus.bubble")
                             .font(.system(size: 11 * interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .frame(width: 16 * interfaceScale)
                             .accessibilityHidden(true)
                         Text(title)
@@ -308,7 +308,7 @@ struct TaskSuggestionRailRow: View {
                 if progress == .starting {
                     Text(L10n.string("taskSuggestion.starting"))
                         .font(.system(size: 11.5 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .fixedSize()
                 } else if let actions {
@@ -322,7 +322,7 @@ struct TaskSuggestionRailRow: View {
                     BackgroundTasksGhostButton(action: { actions.dismiss(suggestion.id) }) {
                         Image(systemName: "xmark")
                             .font(.system(size: 10 * interfaceScale, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .frame(width: 22, height: 22)
                     }
                     .help(L10n.format("Dismiss suggestion %@", title))
@@ -358,10 +358,10 @@ struct TaskSuggestionRailRow: View {
     private var summaryWords: String { startPlace.summary(tldr: suggestion.tldr) }
 
     private var summary: Text? {
-        let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.secondary),
-                     startPlace.settings.map { Text($0).foregroundStyle(.tertiary) }].compactMap { $0 }
+        let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.secondaryText),
+                     startPlace.settings.map { Text($0).foregroundStyle(.tertiaryText) }].compactMap { $0 }
         guard var line = parts.first else { return nil }
-        for part in parts.dropFirst() { line = line + Text(" · ").foregroundStyle(.tertiary) + part }
+        for part in parts.dropFirst() { line = line + Text(" · ").foregroundStyle(.tertiaryText) + part }
         return line
     }
 }
@@ -376,11 +376,11 @@ private struct TaskSuggestionPromptPopover: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("taskSuggestion.popoverLabel"))
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             if let title {
                 Text(title)
                     .font(.system(size: 13 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {

@@ -27,7 +27,9 @@ extension RemoteHostModel {
         if limit.autoContinue == true, let resetsAt = limit.resetsAt {
             notices.autoContinueResetsAt = Date(timeIntervalSince1970: TimeInterval(resetsAt) / 1000)
         }
-        notices.setAutoContinue = { [weak self] enabled, _ in self?.send(.setAutoContinue(taskID: taskID, enabled: enabled)) }
+        if options.contains("autoContinue") {
+            notices.setAutoContinue = { [weak self] enabled, _ in self?.send(.setAutoContinue(taskID: taskID, enabled: enabled)) }
+        }
         if options.contains("continueWithAccount") {
             notices.hostAccounts = { [weak self] in
                 guard let self else { return [] }

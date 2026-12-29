@@ -16,13 +16,13 @@ struct ComposerCommandPicker: View {
             if isLoading {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(L10n.string("Loading commands…")).foregroundStyle(.secondary)
+                    Text(L10n.string("Loading commands…")).foregroundStyle(.secondaryText)
                 }
                 .padding(8)
             } else if let error, !error.isEmpty {
                 Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled).padding(8)
             } else if matches.isEmpty {
-                Text(L10n.string("No commands")).foregroundStyle(.secondary).padding(8)
+                Text(L10n.string("No commands")).foregroundStyle(.secondaryText).padding(8)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -66,7 +66,7 @@ struct ComposerCommandRows: View {
                 if let heading = line.heading {
                     Text(heading)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.horizontal, 9).padding(.top, line.index == 0 ? 2 : 8).padding(.bottom, 2)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -93,11 +93,11 @@ struct ComposerCommandRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(command.displayTitle).font(.callout.weight(.medium)).lineLimit(1).layoutPriority(1)
                 if !command.argumentHint.isEmpty {
-                    Text(command.argumentHint).foregroundStyle(.secondary).lineLimit(1)
+                    Text(command.argumentHint).foregroundStyle(.secondaryText).lineLimit(1)
                 }
             }
             if !command.description.isEmpty {
-                Text(command.description).font(.caption).foregroundStyle(.secondary)
+                Text(command.description).font(.caption).foregroundStyle(.secondaryText)
                     .lineLimit(2).multilineTextAlignment(.leading)
             }
         }

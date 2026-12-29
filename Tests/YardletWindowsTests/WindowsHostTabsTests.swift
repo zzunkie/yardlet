@@ -77,6 +77,21 @@ final class WindowsHostTabsTests: XCTestCase {
         XCTAssertEqual(tabs.reopenClosed(shown: a) { _ in true }, b, "a task that is back can be opened again")
     }
 
+    func testTheNewTaskPageStaysOnTheChosenComputerWhileItIsPaired() {
+        var choice = NewTaskHostChoice()
+        XCTAssertNil(choice.otherComputer { _ in true }, "a new window starts on this computer")
+        choice.choose(.remote("studio"))
+        XCTAssertEqual(choice.otherComputer { $0 == "studio" }, "studio")
+        XCTAssertNil(choice.otherComputer { _ in false }, "a computer that is no longer paired has no page")
+        choice.forget("laptop")
+        XCTAssertEqual(choice.host, .remote("studio"))
+        choice.forget("studio")
+        XCTAssertEqual(choice.host, .local)
+        choice.choose(.remote("laptop"))
+        choice.choose(.local)
+        XCTAssertNil(choice.otherComputer { _ in true })
+    }
+
     func testTheKeysGoAroundTheTabs() {
         let tabs = HostWindowTabs()
         XCTAssertNil(tabs.tab(by: 1, from: a))

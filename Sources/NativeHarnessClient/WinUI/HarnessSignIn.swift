@@ -133,10 +133,14 @@ final class HarnessSignIn {
         let harness = choice.harness
         guard let executable = model.runtimeSelections.selectedURL(for: harness),
               let command = await broker(for: choice.connection).logoutCommand(for: harness, executableURL: executable)
-        else { return false }
+        else {
+            phases[choice.id] = .notSignedOut
+            return false
+        }
         log.write("sign-out: \(harness.rawValue)")
         guard let console = try? WindowsSignInConsole.open(command) else {
             log.write("sign-out window failed")
+            phases[choice.id] = .notSignedOut
             return false
         }
         while !console.hasEnded {

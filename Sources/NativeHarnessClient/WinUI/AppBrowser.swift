@@ -32,6 +32,7 @@ final class AppBrowser {
         tidy(atStart: true)
         let client = BrowserHostClient { [unowned self] in
             let host = try WebPageHost(folder: self.root, choices: self.choices, downloads: QABrowserCheck.folder)
+            host.isLayoutHeld = { [unowned self] in self.started?.holdsLayout($0) == true }
             self.host = host
             WindowsAgentToolService.shared.browserStarted()
             return host

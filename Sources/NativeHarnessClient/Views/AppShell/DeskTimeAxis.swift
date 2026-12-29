@@ -83,7 +83,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                 if hour < hours.upperBound {
                     Text(String(format: "%02d:00", hour))
                         .font(.system(size: 11 * scale).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .offset(y: lineY - 6)
                         .accessibilityHidden(true)
                 }
@@ -124,11 +124,11 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                     if event.awaitsAnswer, height >= 30 {
                         Text(L10n.string("Not replied"))
                             .font(.system(size: 10 * scale, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                     }
                 }
-                .foregroundStyle(isPast ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .foregroundStyle(isPast ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
                 .padding(.leading, 8)
                 .padding(.trailing, 4)
                 .padding(.top, 3)
@@ -165,7 +165,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         case let .line(.run(run)):
             Button { onOpenSchedule(run.schedule.id) } label: {
                 runLabel(run.schedule.name, item: item,
-                         style: run.kind == .failed ? AnyShapeStyle(.red) : isPast ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                         style: run.kind == .failed ? AnyShapeStyle(.red) : isPast ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
             }
             .buttonStyle(.plain)
             .parityPointer()
@@ -174,7 +174,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         case let .ran(start, _, count):
             let title = L10n.format("%lld of today's runs already ran", count)
             Button(action: onShowRan) {
-                runLabel(title, item: item, style: AnyShapeStyle(.secondary))
+                runLabel(title, item: item, style: AnyShapeStyle.secondaryText)
             }
             .buttonStyle(.plain)
             .parityPointer()

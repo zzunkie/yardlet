@@ -19,6 +19,8 @@ enum MailboxPreference {
 final class MailboxCenter {
     private(set) var isEnabled = false
     private(set) var accounts: [MailAccount] = []
+    var accountsReading = AccountsReading.known
+    @ObservationIgnored var readAccountsAgain: (@MainActor () -> Void)?
     private(set) var threads: [MailThreadSummary] = []
     private(set) var isLoading = false
     private(set) var failures: [UUID: MailFailure] = [:]

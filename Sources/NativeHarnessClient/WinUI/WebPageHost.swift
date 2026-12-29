@@ -24,6 +24,7 @@ final class WebPageHost: BrowserHostConnection {
     nonisolated static var installedRuntime: String? { runtime.version }
 
     var eventHandler: ((BrowserHostEvent) -> Void)?
+    var isLayoutHeld: @MainActor (BrowserTabID) -> Bool = { _ in false }
     let choices: WebPageSiteChoices
     let downloadFolder: String?
     private(set) var isDark = WindowsTheme.isDark
@@ -274,6 +275,8 @@ extension WebPageHost: WebPageOwner {
         lastID += 1
         return lastID
     }
+
+    func holdsLayout(_ tab: BrowserTabID) -> Bool { isLayoutHeld(tab) }
 
     func nextPopupTab() -> BrowserTabID {
         defer { lastPopup += 1 }

@@ -54,7 +54,7 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
     var text: String { lines.map(\.text).joined(separator: "\n") }
 }
 
-struct DiffFileSection: Hashable, Sendable {
+struct DiffFileSection: Codable, Hashable, Sendable {
     let path: String
     let index: Int
 }

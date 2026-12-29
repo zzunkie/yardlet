@@ -18,7 +18,7 @@ struct CalendarDayRunsList: View {
                         .font(.system(size: 13 * scale, weight: .semibold))
                     Text(verbatim: "\(slots.count)")
                         .font(.system(size: 12 * scale).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 .padding(.horizontal, 16 * scale)
                 .frame(height: 40 * scale)
@@ -117,16 +117,16 @@ private struct CalendarDayRunRow: View {
             HStack(spacing: 6 * scale) {
                 Text(time)
                     .font(.system(size: 11.5 * scale).monospacedDigit())
-                    .foregroundStyle(isPast ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isPast ? AnyShapeStyle.tertiaryText : AnyShapeStyle.secondaryText)
                     .lineLimit(1)
                     .frame(width: 62 * scale, alignment: .leading)
                 Image(systemName: symbol)
                     .font(.system(size: 10.5 * scale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 15 * scale)
                 Text(title)
                     .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(isPast ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                    .foregroundStyle(isPast ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }

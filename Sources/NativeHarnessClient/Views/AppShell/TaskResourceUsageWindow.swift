@@ -38,7 +38,7 @@ struct TaskResourceUsageWindow: View {
             .width(min: 160, ideal: 300)
             TableColumn(L10n.string("Runs in"), value: \.location) { row in
                 Text(row.location)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             .width(min: 80, ideal: 110)

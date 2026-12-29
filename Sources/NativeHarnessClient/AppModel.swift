@@ -3978,9 +3978,9 @@ final class AppModel {
     }
 
     func selectCodexModel(_ selection: CodexModelSelection, for session: SessionRecord) async {
-        guard isAttached(session.id) else {
+        if !isAttached(session.id) {
             await chooseCodexModelBeforeAttach(selection, for: session)
-            return
+            guard await isAttachedOnceStarted(session.id) else { return }
         }
         do { try await applyCodexModel(selection, for: session) }
         catch { updateCodexActionError(error, for: session.id) }
@@ -5668,7 +5668,11 @@ final class AppModel {
         providerCapabilitiesBySessionID[session.id] = state
         do {
             let (adapter, provider, handle) = try await providerCapabilityProvider(for: session)
-            state = try await provider.providerCapabilities(for: handle)
+            var options: [String: String]
+            repeat {
+                options = sessionWithCurrentOptions(session).providerOptions
+                state = try await provider.providerCapabilities(for: handle)
+            } while options != sessionWithCurrentOptions(session).providerOptions
             if session.harness == .antigravityCLI {
                 await rememberAdvertisedModels(from: adapter, for: session)
                 if let modes = state.selectors.first(where: { $0.id == AntigravityPermissionMode.optionID })?.choices {
@@ -5862,7 +5866,7 @@ final class AppModel {
         if session.harness == .claudeCode, !isAttached(session.id),
            id == ClaudeLaunchOption.model || id == ClaudeLaunchOption.effort {
             await chooseClaudeModelBeforeAttach(id, value: value, for: session)
-            return true
+            guard await isAttachedOnceStarted(session.id) else { return true }
         }
         do {
             let (_, provider, handle) = try await providerCapabilityProvider(for: session)
@@ -6942,6 +6946,11 @@ final class AppModel {
         try await withTaskCancellationHandler { try await start.value } onCancel: { start.cancel() }
     }
 
+    private func isAttachedOnceStarted(_ sessionID: UUID) async -> Bool {
+        while let starting = runtimeStarts[sessionID] { _ = await starting.result }
+        return isAttached(sessionID)
+    }
+
     private func startRuntime(
         _ session: SessionRecord,
         resumesExistingSession: Bool,
@@ -6966,7 +6975,7 @@ final class AppModel {
             await DiskLook.answer(at: folder) { TaskFolderMissing(workspaceURL: folder) }
         }
         if let missing { throw missing }
-        let session = workspaceRecovery == nil ? await sessionWithCurrentRuntime(session) : session
+        let session = sessionWithCurrentOptions(workspaceRecovery == nil ? await sessionWithCurrentRuntime(session) : session)
         if session.harness != .codex, await isSignedOut(session.harness, connection: session.connection) {
             throw HarnessSignInRequired()
         }

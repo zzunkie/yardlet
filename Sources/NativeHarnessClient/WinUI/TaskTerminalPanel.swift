@@ -641,14 +641,14 @@ extension TaskTerminalPanel {
         field.text = session.name ?? ""
         field.placeholderText = TerminalTabTitle.defaultTitle(of: session)
         try? AutomationProperties.setName(field, L10n.string("Rename terminal"))
-        ask(L10n.string("Rename terminal"), field, confirm: L10n.string("Rename"), isDefault: true) {
+        ask(L10n.string("Rename terminal"), field, confirm: L10n.string("Rename"), isDefault: true, typing: field) {
             let name = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             session.name = name.isEmpty ? nil : name
         }
     }
 
     private func ask(_ title: String, _ content: Any, confirm: String, isDefault: Bool = false,
-                     _ action: @escaping @MainActor () -> Void) {
+                     typing field: TextBox? = nil, _ action: @escaping @MainActor () -> Void) {
         let dialog = ContentDialog()
         dialog.title = title
         dialog.content = (content as? String).map { ConversationStyle.prose($0) } ?? content
@@ -656,8 +656,9 @@ extension TaskTerminalPanel {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = isDefault ? .primary : .close
         dialog.place(over: view.xamlRoot)
+        let opened = field?.text
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            guard await DialogLeaving.answer(of: dialog, hasTyped: { field?.text != opened }) == .primary else { return }
             action()
         }
     }

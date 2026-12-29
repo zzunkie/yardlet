@@ -598,6 +598,7 @@ public actor RemoteHostConnection {
     }
 
     static func decode(_ data: Data) -> Inbound? {
+        if let event = RemotePictureMessage.event(data) { return .event(event) }
         guard let probe = try? JSONDecoder().decode(Probe.self, from: data) else { return nil }
         if let re = probe.re {
             return .response((try? JSONDecoder().decode(RemoteResponse.self, from: data)) ?? .failure(re, RemoteError(.internal)))

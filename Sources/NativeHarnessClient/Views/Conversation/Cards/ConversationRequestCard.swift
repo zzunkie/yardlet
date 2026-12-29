@@ -55,7 +55,7 @@ struct ConversationRequestCard: View {
                request.preview?.repeats(detail) != true {
                 Text(detail)
                     .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -92,7 +92,7 @@ struct ConversationRequestCard: View {
                 if responses.isEmpty {
                     Text(request.unanswerableReason ?? L10n.string("This Codex request needs a structured response."))
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     responseButtons(responses)
@@ -196,12 +196,12 @@ struct ConversationRequestCard: View {
         case let .expired(message?) where !message.isEmpty:
             Text(message)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         case let .rejected(message) where !message.isEmpty:
             Text(message)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         default:
@@ -228,7 +228,7 @@ struct ConversationRequestCard: View {
                 if let title = field.titleKey {
                     Text(L10n.string(title))
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 CodexBoundedOutput(text: field.text, folds: false, onRequestPanel: true)
             }
@@ -236,7 +236,7 @@ struct ConversationRequestCard: View {
         if context.isEmpty, request.command == nil, let method = request.method {
             Text(method)
                 .font(.system(size: ParityType.caption.size * interfaceScale, design: .monospaced)).fontDesign(nil)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -443,7 +443,7 @@ struct ConversationRequestsBehindLabel: View {
         if count > 0 {
             Text(L10n.format("%lld more waiting", Int64(count)))
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -478,7 +478,7 @@ struct ConversationOutcomeLabel: View {
             Image(systemName: symbol)
                 .accessibilityHidden(true)
             Text(state)
-            Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true)
+            Text(verbatim: "·").foregroundStyle(.tertiaryText).accessibilityHidden(true)
             Text(title)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -489,7 +489,7 @@ struct ConversationOutcomeLabel: View {
             }
         }
         .font(.parity(.control, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
     }
 }
 

@@ -43,7 +43,7 @@ struct SessionRailAgentRow: View {
                     BackgroundTasksGhostButton(action: { stop(agent) }) {
                         Image(systemName: "stop.circle")
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .frame(width: 22, height: 22)
                     }
                     .disabled(isStopping)
@@ -78,7 +78,7 @@ struct SessionRailAgentRow: View {
         let label = HStack(spacing: ParitySpace.s8) {
             Image(systemName: symbol)
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16 * interfaceScale)
                 .accessibilityHidden(true)
             ViewThatFits(in: .horizontal) {
@@ -105,7 +105,7 @@ struct SessionRailAgentRow: View {
             .lineLimit(1)
             .truncationMode(.tail)
             .foregroundStyle(agent.status.isUnderWay || agent.status == .idle ? AnyShapeStyle(.primary)
-                                                                            : AnyShapeStyle(.secondary))
+                                                                            : AnyShapeStyle.secondaryText)
     }
 
     @ViewBuilder
@@ -113,7 +113,7 @@ struct SessionRailAgentRow: View {
         if let label = agent.harnessLabel {
             Text(label)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .lineLimit(1)
                 .fixedSize()
         } else {
@@ -154,17 +154,17 @@ struct SessionRailAgentRow: View {
             case .waiting:
                 Text(L10n.string(agent.waitingFor == .input ? "Needs input" : "Needs approval")).foregroundStyle(.orange)
             case .completed:
-                Text(L10n.string("Completed")).foregroundStyle(.tertiary)
+                Text(L10n.string("Completed")).foregroundStyle(.tertiaryText)
             case .failed:
                 Text(L10n.string("Failed")).foregroundStyle(.red.opacity(0.8))
             case .stopped:
-                Text(L10n.string("Stopped")).foregroundStyle(.tertiary)
+                Text(L10n.string("Stopped")).foregroundStyle(.tertiaryText)
             case .idle:
                 EmptyView()
             }
         }
         .font(.parity(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .lineLimit(1)
         .fixedSize()
     }

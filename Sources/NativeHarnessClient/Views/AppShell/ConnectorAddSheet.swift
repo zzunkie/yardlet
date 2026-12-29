@@ -85,7 +85,7 @@ struct ConnectorAddSheet: View {
                     .font(.title3.weight(.semibold))
                 Text(L10n.string("Pick a service. Sign-ins and keys stay in your keychain."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
@@ -211,7 +211,7 @@ struct ConnectorAddSheet: View {
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
         return VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
                 TextField(L10n.string("Search services"), text: $query)
                     .textFieldStyle(.plain)
                     .accessibilityLabel(L10n.string("Search services"))
@@ -220,7 +220,7 @@ struct ConnectorAddSheet: View {
                     Button {
                         query = ""
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiaryText)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L10n.string("Clear search"))
@@ -234,7 +234,7 @@ struct ConnectorAddSheet: View {
                     Text(L10n.string("Connect in one click")).font(.headline)
                     Text(L10n.string("Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all."))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     if microsoftSignsIn {
                         microsoftRow
@@ -270,7 +270,7 @@ struct ConnectorAddSheet: View {
             if searching, oneClick.isEmpty, keys.isEmpty, shownBridges.isEmpty, !microsoftSignsIn, !ownAppMatches {
                 Text(L10n.string("No service in the directory has that name. Add it by its address below."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             ConnectorRegistrySection(center: center, query: query, onProgram: { program = $0 }, onAdded: onClose)
             section(L10n.string("Another MCP server"), caption: nil) {
@@ -301,7 +301,7 @@ struct ConnectorAddSheet: View {
                 Text(bridge.name).font(.callout.weight(.medium))
                 Text(bridge.summary)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -328,7 +328,7 @@ struct ConnectorAddSheet: View {
             if let caption {
                 Text(caption)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             VStack(spacing: 0) { rows() }
@@ -354,13 +354,13 @@ struct ConnectorAddSheet: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .rotationEffect(.degrees(showsOwnApps ? 90 : 0))
                         .frame(width: 12)
                     Text(L10n.string("Needs an OAuth app of your own")).font(.headline)
                     Text(ConnectorSetupGuide.ownAppNames(microsoftBuiltIn: microsoftBuiltIn))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
@@ -372,7 +372,7 @@ struct ConnectorAddSheet: View {
             .accessibilityValue(showsOwnApps ? L10n.string("Expanded") : L10n.string("Collapsed"))
             Text(L10n.string("These don't connect with a plain sign-in. A setup assistant takes you through registering the app with the service, then you paste its client ID here."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if showsOwnApps || !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 if ConnectorSetupGuide.matchesGoogle(query: query) {
@@ -412,7 +412,7 @@ struct ConnectorAddSheet: View {
             }
             Text(L10n.string("Create a Personal Mode client for each Google account you use with agent tools."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(L10n.string("Use claude.ai account connectors"), isOn: $claudeAIConnectors)
                 .toggleStyle(.paritySwitch)
@@ -440,7 +440,7 @@ struct ConnectorAddSheet: View {
                     if let summary = rowSummary(preset) {
                         Text(summary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                     }
                 }
@@ -448,7 +448,7 @@ struct ConnectorAddSheet: View {
                 if isAdded(preset), kind != .ownApp {
                     Text(L10n.string("Added"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 } else if busy == preset.id {
                     ProgressView().controlSize(.small)
                 } else {
@@ -494,7 +494,7 @@ struct ConnectorAddSheet: View {
                 Text(L10n.string("Google · Gmail, Calendar, Drive")).font(.callout.weight(.medium))
                 Text(ConnectorPreset.preset(id: "gmail").flatMap(rowSummary) ?? "")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -517,7 +517,7 @@ struct ConnectorAddSheet: View {
                      ? L10n.string("Sign in with Microsoft · personal and work accounts")
                      : ConnectorPreset.preset(id: "outlook-mail").flatMap(rowSummary) ?? "")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -539,7 +539,7 @@ struct ConnectorAddSheet: View {
                 Text(L10n.string("Zoom · Meetings, Team Chat, Docs")).font(.callout.weight(.medium))
                 Text(added > 0 ? L10n.format("%lld products added", Int64(added)) : L10n.string("A Zoom app of your own · reads only"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -563,7 +563,7 @@ struct ConnectorAddSheet: View {
                 if let summary = ConnectorSetupGuide.summary(preset, gitHubSignIn: center.canSignInToGitHub) {
                     Text(summary)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                 }
             }
@@ -571,7 +571,7 @@ struct ConnectorAddSheet: View {
             if isAdded(preset) {
                 Text(L10n.string("Added"))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             } else if busy == preset.id {
                 ProgressView().controlSize(.small)
             } else {
@@ -623,13 +623,13 @@ struct ConnectorAddSheet: View {
                     if microsoft {
                         Text(microsoftBuiltIn ? L10n.string("Outlook, OneDrive, and Teams with one sign-in per account")
                              : L10n.string("Outlook, OneDrive, and Teams with one Microsoft app"))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.secondaryText)
                     } else if kind == .ownApp && !google {
                         Text(L10n.string("Needs an OAuth app of your own"))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.orange)
                     } else if let summary = ConnectorSetupGuide.summary(preset, gitHubSignIn: center.canSignInToGitHub) {
-                        Text(summary).font(.caption).foregroundStyle(.secondary)
+                        Text(summary).font(.caption).foregroundStyle(.secondaryText)
                     }
                 }
             }
@@ -650,7 +650,7 @@ struct ConnectorAddSheet: View {
             } else if isAdded(preset) {
                 Text(L10n.string("This service is added already."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             } else if kind == .key {
                 keyEntry(preset)
             }
@@ -680,7 +680,7 @@ struct ConnectorAddSheet: View {
             if preset.acceptsRegisteredClient {
                 Text(L10n.string("You can also use an OAuth app of your own from the connector's menu after adding it."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             entryError(preset.id)
@@ -707,14 +707,14 @@ struct ConnectorAddSheet: View {
             HStack(spacing: 10) {
                 Image(systemName: "link")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 24, height: 24)
                     .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 6))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(L10n.string("Add by URL")).font(.callout.weight(.medium))
                     Text(L10n.string("A remote MCP server (Streamable HTTP)"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 Spacer(minLength: 8)
                 Button(isOpen ? L10n.string("Cancel") : L10n.string("Add…")) { toggle(Self.customID) }
@@ -739,7 +739,7 @@ struct ConnectorAddSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(L10n.string("Only for a server without a sign-in Yardlet can use: an access token, or an OAuth client you registered with it."))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                             SecureField(L10n.string("Access token"), text: $token)
                             HStack(spacing: 6) {

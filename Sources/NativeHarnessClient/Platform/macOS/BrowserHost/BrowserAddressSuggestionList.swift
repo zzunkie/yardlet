@@ -33,7 +33,7 @@ struct BrowserAddressSuggestionList: View {
         return HStack(spacing: 9) {
             Image(systemName: icon(for: row))
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16)
             text(for: row)
                 .font(.callout)
@@ -42,7 +42,7 @@ struct BrowserAddressSuggestionList: View {
                 Button { onRemove(index) } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
@@ -80,14 +80,14 @@ struct BrowserAddressSuggestionList: View {
             HStack(spacing: 0) {
                 if !row.title.isEmpty {
                     Text(row.title).lineLimit(1)
-                    Text(" – ").foregroundStyle(.secondary).fixedSize()
+                    Text(" – ").foregroundStyle(.secondaryText).fixedSize()
                 }
                 Text(BrowserAddressRanking.shownAddress(row.destination)).foregroundStyle(ParityTheme.accent).lineLimit(1)
             }
         case .search where row.isVerbatim:
             HStack(spacing: 0) {
                 Text(row.fill).lineLimit(1)
-                Text(" – " + L10n.string("Google Search")).foregroundStyle(.secondary).fixedSize()
+                Text(" – " + L10n.string("Google Search")).foregroundStyle(.secondaryText).fixedSize()
             }
         case .search:
             searchText(row.fill).lineLimit(1)

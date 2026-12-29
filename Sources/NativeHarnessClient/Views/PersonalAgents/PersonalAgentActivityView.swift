@@ -38,10 +38,10 @@ struct PersonalAgentActivityView: View {
             ParityHeaderButton(systemName: "chevron.left", help: L10n.format("Back to %@", agent.name), action: close)
                 .accessibilityLabel(L10n.format("Back to %@", agent.name))
             Image(systemName: PersonalAgentDetailsPanel.symbol(reading.activity))
-                .foregroundStyle(.secondary).accessibilityHidden(true)
+                .foregroundStyle(.secondaryText).accessibilityHidden(true)
             Text(reading.activity.title).font(.parity(.control, weight: .semibold, scale: scale))
                 .lineLimit(1).truncationMode(.tail)
-            if let status = PersonalAgentDetailWords.status(reading.activity) { Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1) }
+            if let status = PersonalAgentDetailWords.status(reading.activity) { Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1) }
             PersonalAgentHeaderGap()
             ParityHeaderButton(systemName: "arrow.clockwise", help: L10n.string("Refresh"), action: reload)
                 .disabled(history.phase == .loading)
@@ -80,7 +80,7 @@ struct PersonalAgentActivityView: View {
         case .loading:
             VStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text(L10n.string("Loading task…")).foregroundStyle(.secondary)
+                Text(L10n.string("Loading task…")).foregroundStyle(.secondaryText)
             }
             .font(.system(size: 13 * scale))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,8 +102,8 @@ struct PersonalAgentActivityView: View {
 
     private func state(_ text: String, systemName: String, retry: (() -> Void)?) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: systemName).font(.system(size: 22 * interfaceScale)).foregroundStyle(.tertiary)
-            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
+            Image(systemName: systemName).font(.system(size: 22 * interfaceScale)).foregroundStyle(.tertiaryText)
+            Text(text).foregroundStyle(.secondaryText).multilineTextAlignment(.center).frame(maxWidth: 360)
             HStack(spacing: 12) {
                 if let retry { Button(L10n.string("Try again"), action: retry) }
                 Button(L10n.format("Back to %@", agent.name), action: close)

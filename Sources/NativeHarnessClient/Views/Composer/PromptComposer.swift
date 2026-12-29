@@ -426,7 +426,7 @@ struct PromptComposer: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 12 * interfaceScale, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
@@ -503,7 +503,7 @@ struct PromptComposer: View {
                                     .fixedSize()
                             }
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.horizontal, personQueue.isEmpty ? 0 : 7)
                         .frame(minWidth: 28 * interfaceScale, minHeight: 28 * interfaceScale)
                         .fixedSize()
@@ -797,7 +797,7 @@ struct ComposerFollowUpMenuRow: View {
             Label(title, systemImage: systemImage)
             Spacer(minLength: 0)
             Text(verbatim: key)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
         }
         .contentShape(Rectangle())

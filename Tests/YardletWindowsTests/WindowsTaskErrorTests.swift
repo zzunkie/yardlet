@@ -86,6 +86,8 @@ final class WindowsTaskErrorTests: XCTestCase {
         XCTAssertNotEqual(state([], card: card), state([other], card: card))
         XCTAssertEqual(state([], canContinue: false, card: card), state([other], canContinue: false, card: card))
         XCTAssertEqual(state([], card: nil), state([other], card: nil))
+        XCTAssertNotEqual(LimitState(TaskProviderNotices(), card: card, refusal: nil),
+                          LimitState(TaskProviderNotices(setAutoContinue: { _, _ in }), card: card, refusal: nil))
     }
 
     func testAConversationArchivedInCodexSaysSoAndIsUnarchivedOnlyWhenAsked() async throws {

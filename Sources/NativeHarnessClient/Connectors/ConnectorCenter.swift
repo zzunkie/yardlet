@@ -431,6 +431,7 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     @ObservationIgnored private var environment: Environment
     @ObservationIgnored private var sessions: [UUID: ConnectorSession] = [:]
+    @ObservationIgnored private var unreadCredentials: [UUID: String] = [:]
     @ObservationIgnored private var calendarUISessions: [UUID: OAuthAPISession] = [:]
     @ObservationIgnored private var mailboxUISessions: [UUID: OAuthAPISession] = [:]
 
@@ -1057,7 +1058,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         let session = session(for: record)
         do {
             var tools: [ToolJSON] = []
-            let stored = try await store(at: record.credentialDestination) { try $0.load(id) }
+            let stored = try await storedCredential(of: record)
             if signingInAgain {
                 try await signInAndUse(record, challenge: await challengeWithoutToken(record), session: session)
                 tools = try await session.listTools()
@@ -1090,9 +1091,20 @@ final class ConnectorCenter: ConnectorToolProviding {
         } catch {
             if Task.isCancelled { return }
             failures[id] = message(for: error, connector: record)
+            if case ConnectorSession.Failure.credentialUnreadable = error { unreadCredentials[id] = failures[id] }
             if case ConnectorSession.Failure.signInRequired = error, self.record(id)?.status == .connected {
                 update(id) { $0.status = .signInRequired }
             }
+        }
+    }
+
+    private func storedCredential(of record: ConnectorRecord) async throws -> ConnectorCredential? {
+        let id = record.id
+        do {
+            return try await store(at: record.credentialDestination) { try $0.load(id) }
+        } catch {
+            throw ConnectorSession.Failure.credentialUnreadable(
+                (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
 
@@ -2326,6 +2338,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         while true {
             do {
                 let result = try await session.callTool(name: toolName, arguments: arguments)
+                credentialWasRead(record.id)
                 return Self.toolResult(result, server: record.name)
             } catch ConnectorSession.Failure.signInRequired {
                 update(record.id) { $0.status = .signInRequired }
@@ -2335,6 +2348,12 @@ final class ConnectorCenter: ConnectorToolProviding {
             } catch ConnectorSession.Failure.refreshUnavailable(let detail) {
                 return .failure("Could not renew \(record.name)'s sign-in just now (\(detail)). The connection stays; "
                     + "try the call again shortly.", .unreachable, retry: .later)
+            } catch ConnectorSession.Failure.credentialUnreadable(let detail) {
+                let words = Self.unreadableCredential(detail)
+                failures[record.id] = words
+                unreadCredentials[record.id] = words
+                return .failure("Yardlet could not read \(record.name)'s saved sign-in just now, so the call did not go out. "
+                    + "The connection stays; try the call again shortly.", .unreachable, retry: .later)
             } catch MCPHTTPError.rpc(let code, let message) {
                 guard code == MCPServer.ErrorCode.invalidParams else { return .error("\(record.name): \(message)") }
                 return .failure("\(record.name) refused the arguments: \(message)", .invalidArguments, retry: .withChanges)
@@ -2775,6 +2794,7 @@ final class ConnectorCenter: ConnectorToolProviding {
             guard let self, !Task.isCancelled else { return }
             self.toolRefreshes[record.id] = nil
             guard let tools else { return }
+            self.credentialWasRead(record.id)
             self.update(record.id) {
                 $0.tools = tools
                 $0.toolsUpdatedAt = self.environment.now()
@@ -2873,6 +2893,7 @@ final class ConnectorCenter: ConnectorToolProviding {
             endpoint: record.serverURL,
             tokenQueryParameter: record.tokenQueryParameter,
             tokenHeader: record.tokenHeader,
+            needsCredential: record.authorization != .none,
             credentials: environment.credentials.bound(to: record.credentialDestination),
             http: environment.http,
             clientVersion: environment.clientVersion,
@@ -2888,6 +2909,15 @@ final class ConnectorCenter: ConnectorToolProviding {
         var record = connectors[index]
         change(&record)
         if record != connectors[index] { connectors[index] = record }
+    }
+
+    private static func unreadableCredential(_ detail: String) -> String {
+        L10n.format("Yardlet could not read the saved sign-in or access token: %@", detail)
+    }
+
+    private func credentialWasRead(_ id: UUID) {
+        guard let words = unreadCredentials.removeValue(forKey: id), failures[id] == words else { return }
+        failures[id] = nil
     }
 
     private static func trimmed(_ value: String?) -> String? {
@@ -2906,6 +2936,8 @@ final class ConnectorCenter: ConnectorToolProviding {
                 : L10n.string("The server asked for a new sign-in.")
         case ConnectorSession.Failure.refreshUnavailable(let detail):
             L10n.format("The sign-in could not be renewed just now: %@", detail)
+        case ConnectorSession.Failure.credentialUnreadable(let detail):
+            Self.unreadableCredential(detail)
         case let error as LocalizedError:
             error.errorDescription ?? String(describing: error)
         default:
@@ -3013,6 +3045,7 @@ actor ConnectorSession {
     enum Failure: Error {
         case signInRequired(BearerChallenge?)
         case refreshUnavailable(String)
+        case credentialUnreadable(String)
     }
 
     private enum Refresh: Sendable {
@@ -3031,6 +3064,7 @@ actor ConnectorSession {
     private let id: UUID
     private let tokenQueryParameter: String?
     private let tokenHeader: String?
+    private let needsCredential: Bool
     private let client: MCPHTTPClient
     private let credentials: any ConnectorCredentialStoring
     private let http: any ConnectorHTTPTransport
@@ -3045,6 +3079,7 @@ actor ConnectorSession {
         endpoint: URL,
         tokenQueryParameter: String? = nil,
         tokenHeader: String? = nil,
+        needsCredential: Bool = true,
         credentials: any ConnectorCredentialStoring,
         http: any ConnectorHTTPTransport,
         clientVersion: String,
@@ -3055,6 +3090,7 @@ actor ConnectorSession {
         self.endpoint = endpoint
         self.tokenQueryParameter = tokenQueryParameter
         self.tokenHeader = tokenHeader
+        self.needsCredential = needsCredential
         self.credentials = credentials
         self.http = http
         self.now = now
@@ -3097,8 +3133,12 @@ actor ConnectorSession {
 
     private func authorized<T: Sendable>(_ operation: @Sendable (MCPHTTPClient) async throws -> T) async throws -> T {
         if !loaded {
-            credential = try? credentials.load(id)
-            loaded = true
+            do {
+                credential = try credentials.load(id)
+                loaded = true
+            } catch {
+                guard !needsCredential else { throw Failure.credentialUnreadable(Self.describe(error)) }
+            }
             await present(credential)
         }
         var early: Refresh?

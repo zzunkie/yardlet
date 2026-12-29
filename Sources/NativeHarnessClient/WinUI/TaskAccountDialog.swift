@@ -31,6 +31,7 @@ final class TaskAccountDialog {
     private var hostProblem: String?
     private var isBusy = false
     private var isOpen = true
+    private var awaitsChoice = false
     private var generation = 0
 
     private struct State {
@@ -85,7 +86,11 @@ final class TaskAccountDialog {
         dialog.content = content
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: owner.xamlRoot)
-        dialog.opened.addHandler { [weak self] _, _ in self?.list.focusFirstChoice() }
+        dialog.opened.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.awaitsChoice = !self.list.focusFirstChoice()
+        }
+        dialog.previewKeyDown.addHandler { [weak self] _, _ in self?.awaitsChoice = false }
         follow()
         check(.ifStale)
         log.write("task account: shown")
@@ -125,6 +130,7 @@ final class TaskAccountDialog {
         report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
         list.show(state.sections)
+        if awaitsChoice, list.focusFirstChoice() { awaitsChoice = false }
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
     }
 

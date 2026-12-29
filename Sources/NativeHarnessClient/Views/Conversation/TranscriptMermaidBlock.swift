@@ -119,7 +119,7 @@ struct TranscriptMermaidBlock: View {
         .buttonStyle(.borderless)
         .parityPointer()
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .help(L10n.string("Show diagram"))
     }
 

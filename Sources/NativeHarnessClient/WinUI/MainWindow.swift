@@ -31,7 +31,8 @@ final class MainWindow {
     private var shownItem: WindowItem?
     private var remoteTitles: [RemoteTaskRef: RemoteTabTask] = [:]
     private var savedRemotes: Set<RemoteTaskRef>
-    private lazy var notices = WindowNotices(model: model, log: log)
+    private let refusals = HostRefusals()
+    private lazy var notices = WindowNotices(model: model, refusals: refusals, log: log)
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private var splitter: SidebarSplitter?
@@ -51,6 +52,7 @@ final class MainWindow {
     private var shownHost: String?
     private var shownReviewID: UUID?
     private let hostPicker = NewTaskHostPicker()
+    private var newTaskHost = NewTaskHostChoice()
     private var pickerGeneration = 0
     private var pickerChosen: DesktopHostID?
     private var settings: SettingsPane?
@@ -243,7 +245,7 @@ final class MainWindow {
         }
         keys.activate = { [weak self] item in
             switch item {
-            case .home: self?.showHome()
+            case .home: self?.showNewTaskPage()
             case let .session(id): self?.show(.task(id))
             case let .split(id): self?.show(.split(id))
             case let .personalAgent(identity): self?.show(.personalAgent(identity))
@@ -254,6 +256,7 @@ final class MainWindow {
         keys.newTab = { [weak self] in self?.startNewTask() }
         keys.closeTab = { [weak self] in self?.closeTab() }
         keys.reopenClosedTab = { [weak self] in self?.reopenClosedTab() }
+        keys.canSelectTab = { [weak self] in self?.showsTabs == true }
         keys.selectTab = { [weak self] in self?.selectTab(offset: $0) }
         keys.panes = TaskKeys.Panes(
             split: { [weak self] in self?.splitPane($0) }, close: { [weak self] in self?.closePane() },
@@ -430,7 +433,7 @@ final class MainWindow {
             showSplit()
             giveKeyboard()
         case let .personalAgent(identity) where agents != nil: show(.personalAgent(identity))
-        case .home, .personalAgent, .remoteTask: showHome()
+        case .home, .personalAgent, .remoteTask: showNewTaskPage()
         }
     }
 
@@ -598,7 +601,7 @@ final class MainWindow {
     }
 
     private func showSplit() {
-        guard let drawing = activeSplit, let newTask else { return showHome() }
+        guard let drawing = activeSplit, let newTask else { return showNewTaskPage() }
         let focused = drawing.split.focusedPane, before = isSplitShown && shown != .other ? panes.drawing?.split : nil
         leaveRemote()
         stopPicker()
@@ -849,6 +852,7 @@ final class MainWindow {
 
     private func showHome() {
         guard !isEnded, let newTask, let homeWorkspace else { return }
+        newTaskHost.choose(.local)
         leaveRemote()
         panes.release()
         splits.showNewTask()
@@ -861,6 +865,13 @@ final class MainWindow {
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
+    }
+
+    private func showNewTaskPage() {
+        guard !isEnded else { return }
+        let isPaired = { [directory] hostID in directory.host(hostID) != nil }
+        guard let hostID = newTaskHost.otherComputer(isPaired: isPaired), hostDetail(hostID) != nil else { return showHome() }
+        showRemoteNewTask(hostID)
     }
 
     private func startNewTask() {
@@ -1057,7 +1068,7 @@ final class MainWindow {
             show(.mail)
             mail?.select(revealed)
         } else if !isOn, isShowingMail {
-            showHome()
+            followPanes()
         }
     }
 
@@ -1122,7 +1133,7 @@ final class MainWindow {
         let isOn = withObservationTracking { model.calendar.isEnabled } onChange: { [weak self] in
             Task { @MainActor in self?.followCalendar() }
         }
-        if !isOn, isShowingCalendar { showHome() }
+        if !isOn, isShowingCalendar { followPanes() }
     }
 
     private func showEvent(_ event: CalendarEvent) {
@@ -1213,7 +1224,7 @@ final class MainWindow {
     }
 
     private func showAgent(_ identity: PersonalAgentIdentity) {
-        guard let screen = makeAgentScreen() else { return showHome() }
+        guard let screen = makeAgentScreen() else { return showNewTaskPage() }
         follow(.personalAgent(identity))
         guard splits.activeSplit == nil else { return showSplit() }
         leaveRemote()
@@ -1344,6 +1355,7 @@ final class MainWindow {
                      panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame,
                      find: hostDetails[hostID]?.findDoor)
         if shown.selection == .newTask {
+            newTaskHost.choose(.remote(hostID))
             if pickerChosen == .remote(hostID) {
                 hostPicker.move(to: pickerPlace(on: .remote(hostID)))
             } else {
@@ -1402,6 +1414,13 @@ final class MainWindow {
         actions.canOpenInSplitView = { [weak self] in
             self?.canOpenInSplitView(RemoteTaskRef(hostID: hostID, taskID: $0)) ?? false
         }
+        actions.willAskHost = { [weak self] in self?.refusals.clear() }
+        actions.tellRefusal = { [weak self, weak hostModel] error in
+            guard let self, let hostModel else { return true }
+            guard !self.tellsRefusals(of: hostID) else { return false }
+            self.refusals.tell(error, host: hostModel.name) { [weak hostModel] in hostModel?.isConnected == true }
+            return true
+        }
         actions.onOpenRemoteTask = { [weak self] in
             self?.show(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: $0)))
         }
@@ -1411,6 +1430,11 @@ final class MainWindow {
         }
         hostActions[hostID] = actions
         return actions
+    }
+
+    private func tellsRefusals(of hostID: String) -> Bool {
+        if isSplitShown { return panes.remoteDetails.contains { $0.hostID == hostID && $0.tellsRefusals } }
+        return shown == .remote && shownHost == hostID && hostDetails[hostID]?.tellsRefusals == true
     }
 
     private func confirmRemoval(of hostID: String) {
@@ -1438,6 +1462,7 @@ final class MainWindow {
     func forgetHost(_ hostID: String) {
         panes.endGuests { if case let .remote(ref) = $0 { ref.hostID == hostID } else { false } }
         splits.removeRemoteHost(hostID)
+        newTaskHost.forget(hostID)
         remoteTitles = remoteTitles.filter { $0.key.hostID != hostID }
         if shownHost == hostID {
             shownItem = nil
@@ -1531,7 +1556,7 @@ final class MainWindow {
         if session == nil, shown == .task {
             Task { @MainActor [weak self] in
                 guard let self, self.shown == .task, self.selectedSession == nil else { return }
-                self.showHome()
+                self.showNewTaskPage()
             }
         }
         guard paneHeader == nil else { return }
@@ -1551,7 +1576,7 @@ final class MainWindow {
     }
 
     func showSelectedTask() {
-        guard let id = splits.focusedSessionID else { return showHome() }
+        guard let id = splits.focusedSessionID else { return showNewTaskPage() }
         show(.task(id))
     }
 

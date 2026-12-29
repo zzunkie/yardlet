@@ -13,6 +13,14 @@ extension AppModel {
         return updated
     }
 
+    func sessionWithCurrentOptions(_ session: SessionRecord) -> SessionRecord {
+        guard let options = store.sessions.first(where: { $0.id == session.id })?.providerOptions,
+              options != session.providerOptions else { return session }
+        var current = session
+        current.providerOptions = options
+        return current
+    }
+
     func runtimeKey(of session: SessionRecord) -> HarnessRegistry.Key {
         HarnessRegistry.Key(harness: session.harness, executableURL: runtime(of: session),
                             environmentScope: session.environmentScope, connection: session.connection)

@@ -187,13 +187,13 @@ struct SidebarAccountButtonLabel: View {
                 .frame(width: SidebarMetrics.gutterWidth)
             Text(identity.name)
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(isHovering ? .primary : .secondary)
+                .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             Image(systemName: "chevron.up.chevron.down")
                 .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
         }
         .padding(.trailing, 8)
         .frame(height: SidebarAccountButton.height * interfaceScale)
@@ -213,11 +213,11 @@ struct SidebarAccountMark: View {
             if initial.isEmpty {
                 Image(systemName: "person.fill")
                     .font(.system(size: 10 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             } else {
                 Text(initial)
                     .font(.system(size: 10.5 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
         .frame(width: size, height: size)
@@ -263,7 +263,7 @@ struct SidebarIconButtonLabel: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 13 * interfaceScale))
-            .foregroundStyle(isHovering ? .primary : .secondary)
+            .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
             .frame(width: 30 * interfaceScale, height: height * interfaceScale)
             .contentShape(Rectangle())
             .background(isHovering ? ParityTheme.hoverFill : .clear, in: SidebarMetrics.rowShape())
@@ -304,18 +304,18 @@ struct SidebarUpdateStripLabel: View {
             if isWaiting {
                 Image(systemName: "clock")
                     .font(.system(size: 11 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
             Text(line.title)
                 .font(.system(size: 13 * interfaceScale, weight: isWaiting ? .regular : .medium))
-                .foregroundStyle(isWaiting ? .secondary : .primary)
+                .foregroundStyle(isWaiting ? .secondaryText : AnyShapeStyle(.primary))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             if !isWaiting {
                 Image(systemName: "arrow.right")
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(isHovering ? .secondary : .tertiary)
+                    .foregroundStyle(isHovering ? .secondaryText : .tertiaryText)
             }
         }
         .padding(.horizontal, 10)

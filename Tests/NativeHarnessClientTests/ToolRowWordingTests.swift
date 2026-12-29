@@ -384,6 +384,16 @@ final class ToolRowWordingTests: XCTestCase {
         ]
         XCTAssertEqual(ConversationWorkSummary.title(for: work, harness: .openCode, localize: en),
                        "Read 2 files, used a tool")
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        XCTAssertEqual(ConversationWorkSummary.title(for: work, harness: .openCode, localize: en), "Used 3 tools",
+                       "A harness that only reports tools does not claim how many files it read")
+        XCTAssertEqual(ConversationWorkSummary.title(for: work + [Self.tool("c1", .activity("read"))],
+                                                     harness: .cursorAgent, localize: en), "Used 4 tools")
+        let stopped = ConversationTool(kind: .activity("execute"), name: "swift test")
+        XCTAssertEqual(ConversationLineWording.tool(stopped, phase: .stopped, harness: .openCode, workspaceURL: nil,
+                                                    localize: en).verb, "Stopped")
+        NewDesign.isOn = false
         let command = ConversationCommand(command: "/bin/zsh -lc 'ls'", status: "completed")
         XCTAssertEqual(ConversationLineWording.command(command, phase: .completed, harness: .openCode, localize: en)
             .map(\.text), ["Ran /bin/zsh -lc 'ls'"])

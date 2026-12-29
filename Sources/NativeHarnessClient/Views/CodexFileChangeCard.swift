@@ -78,7 +78,7 @@ private struct CodexFileChangeRow: View {
             Spacer(minLength: 0)
         }
         .font(.parity(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(ConversationDesign.secondary)
         .contentShape(Rectangle())
         .onTapGesture { if row.canExpand { toggle() } }
     }
@@ -106,7 +106,7 @@ struct CodexFileChangeLink: View {
                 .truncationMode(.middle)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.primary)
+        .foregroundStyle(ConversationDesign.primary)
         .parityPointer()
         .disabled(target == nil)
         .help(target == nil ? L10n.string("Path is outside the task workspace") : row.displayPath)
@@ -177,7 +177,7 @@ struct CodexFileDiffBox<FileLink: View>: View {
 
     private func notice(_ text: String, continuesInChanges: Bool) -> some View {
         HStack(spacing: ParitySpace.s8) {
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(ConversationDesign.secondary)
             if continuesInChanges, openTaskFileChanges != nil || openTaskChanges != nil {
                 Button(L10n.string("Open in Changes")) {
                     if let openTaskFileChanges { openTaskFileChanges(row.displayPath) }
@@ -230,7 +230,7 @@ struct CodexDiffPreviewLines: View {
         if line.kind == .separator, !line.text.isEmpty {
             Text(verbatim: line.text)
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ConversationDesign.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .frame(width: width, alignment: .leading)
@@ -245,13 +245,13 @@ struct CodexDiffPreviewLines: View {
         } else {
             HStack(spacing: 0) {
                 Text(verbatim: line.number.map(String.init) ?? "")
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ConversationDesign.tertiary)
                     .frame(width: gutterWidth, alignment: .trailing)
                 Text(verbatim: marker(for: line.kind))
                     .foregroundStyle(markerColor(for: line.kind))
                     .frame(width: 16)
                 Text(verbatim: line.text.isEmpty ? " " : line.text)
-                    .foregroundStyle(line.kind == .context ? Color.secondary : Color.primary)
+                    .foregroundStyle(line.kind == .context ? ParityTheme.text2 : ParityTheme.text)
                     .fixedSize(horizontal: true, vertical: false)
                     .textSelection(.enabled)
                     .padding(.trailing, 10)
@@ -271,16 +271,16 @@ struct CodexDiffPreviewLines: View {
 
     private func markerColor(for kind: CodexFileChangeCardProjection.Preview.Line.Kind) -> Color {
         switch kind {
-        case .addition: .green
-        case .deletion: .red
+        case .addition: ConversationDesign.additionInk
+        case .deletion: ConversationDesign.failureInk
         case .context, .separator: .clear
         }
     }
 
     private func background(for kind: CodexFileChangeCardProjection.Preview.Line.Kind) -> Color {
         switch kind {
-        case .addition: .green.opacity(Self.lineTintOpacity)
-        case .deletion: .red.opacity(Self.lineTintOpacity)
+        case .addition: ParityTheme.addFill
+        case .deletion: ParityTheme.delFill
         case .context, .separator: .clear
         }
     }
@@ -292,8 +292,8 @@ struct CodexLineCountsText: View {
 
     var body: some View {
         HStack(spacing: ParitySpace.s4) {
-            Text(verbatim: "+\(counts.additions)").foregroundStyle(.green)
-            Text(verbatim: "−\(counts.deletions)").foregroundStyle(.red)
+            Text(verbatim: "+\(counts.additions)").foregroundStyle(ConversationDesign.additionInk)
+            Text(verbatim: "−\(counts.deletions)").foregroundStyle(ConversationDesign.failureInk)
         }
         .font(.system(size: 11 * interfaceScale).monospacedDigit())
         .fixedSize()

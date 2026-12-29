@@ -1,7 +1,7 @@
 import Foundation
 
-struct UnsavedReviewComments {
-    struct Place: Hashable {
+struct UnsavedReviewComments: Codable, Equatable {
+    struct Place: Codable, Hashable {
         let scope: GitDiffScope
         let commit: String?
         let repository: String?
@@ -21,15 +21,20 @@ struct UnsavedReviewComments {
     }
 
     private var held: [Place: DiffComment] = [:]
+    var edits: [UUID: String] = [:]
+    var isEmpty: Bool { held.isEmpty && edits.isEmpty }
 
     mutating func keep(_ comment: DiffComment?, at place: Place) { held[place] = comment }
 
     mutating func take(at place: Place) -> DiffComment? { held.removeValue(forKey: place) }
 
-    mutating func add(_ others: UnsavedReviewComments) { held.merge(others.held) { _, new in new } }
+    mutating func add(_ others: UnsavedReviewComments) {
+        held.merge(others.held) { _, new in new }
+        edits.merge(others.edits) { _, new in new }
+    }
 
     mutating func takeAll() -> UnsavedReviewComments {
-        defer { held = [:] }
+        defer { self = UnsavedReviewComments() }
         return self
     }
 
