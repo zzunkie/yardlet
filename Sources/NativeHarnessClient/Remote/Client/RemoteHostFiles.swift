@@ -129,6 +129,10 @@ final class RemoteHostFiles {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    nonisolated static func discard(_ copy: URL) {
+        try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+    }
+
     private func read(taskID: String, path: String) async -> Result<URL, Failure> {
         guard let model else { return .failure(.unavailable(nil)) }
         reading = URL(filePath: path).lastPathComponent
@@ -141,7 +145,11 @@ final class RemoteHostFiles {
             var size: Int?
             var modifiedAt: Int64?
             var offset = 0
-            defer { try? copy?.handle.close() }
+            var isWhole = false
+            defer {
+                try? copy?.handle.close()
+                if !isWhole, let copy { Self.discard(copy.url) }
+            }
             while true {
                 let response = await model.response(to: .readFile(taskID: taskID, path: path, offset: offset))
                 guard response.ok else {
@@ -163,7 +171,6 @@ final class RemoteHostFiles {
                     }
                     copy = created
                 } else if response.size != size || response.modifiedAt != modifiedAt {
-                    if let copy { try? FileManager.default.removeItem(at: copy.url.deletingLastPathComponent()) }
                     continue restart
                 }
                 let data = response.data ?? Data()
@@ -172,6 +179,7 @@ final class RemoteHostFiles {
                 if data.isEmpty || offset >= (size ?? 0) { break }
             }
             guard let url = copy?.url else { return .failure(.unavailable(nil)) }
+            isWhole = true
             return .success(url)
         }
         return .failure(.unavailable(nil))

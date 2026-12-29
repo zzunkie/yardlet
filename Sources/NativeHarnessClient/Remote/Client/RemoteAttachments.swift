@@ -23,9 +23,12 @@ enum RemoteAttachments {
     }
 
     static func discard(_ attachments: [CodexUserInput]) {
-        for case let .localImage(url, _) in attachments
-            where url.path.hasPrefix(folder.path) || ComposerAttachmentIntake.isPastedImage(url) {
-            try? FileManager.default.removeItem(at: url)
+        for case let .localImage(url, _) in attachments {
+            if ComposerAttachmentIntake.isPastedImage(url) {
+                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+            } else if url.path.hasPrefix(folder.path) {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
     }
 

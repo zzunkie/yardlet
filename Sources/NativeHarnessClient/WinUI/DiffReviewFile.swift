@@ -141,8 +141,11 @@ extension DiffReviewPane {
         }) { [weak self] picture in
             guard let self, self.shownMarkdown == shown,
                   !RemoteFileReference.isAbsolute(RemoteFileReference.path(picture, in: root)),
-                  case let .success(copy) = await model.files.copy(taskID: taskID, path: picture),
-                  WorkspaceFileMedia(copy)?.kind == .image else { return nil }
+                  case let .success(copy) = await model.files.copy(taskID: taskID, path: picture) else { return nil }
+            guard WorkspaceFileMedia(copy)?.kind == .image else {
+                RemoteHostFiles.discard(copy)
+                return nil
+            }
             return copy
         }
     }

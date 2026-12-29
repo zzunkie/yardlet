@@ -21,10 +21,14 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
         case .failure(.tooLarge): throw WorkspaceFileError.tooLarge
         case .failure: throw WorkspaceFileError.notAFile
         }
-        try Task.checkCancellation()
+        guard !Task.isCancelled else {
+            RemoteHostFiles.discard(url)
+            throw CancellationError()
+        }
         if let media = WorkspaceFileMedia(url) { return .media(media) }
         let savable = Self.isSavable(location.relativePath)
         return try await Task.detached(priority: .utility) {
+            defer { RemoteHostFiles.discard(url) }
             let document = try WorkspaceFileService.read(.init(relativePath: url.lastPathComponent), in: url.deletingLastPathComponent())
             return .document(WorkspaceFileDocument(path: location.relativePath, text: document.text, sourceDigest: document.sourceDigest,
                 encoding: document.encoding, isPartial: document.isPartial, isLossy: document.isLossy,
