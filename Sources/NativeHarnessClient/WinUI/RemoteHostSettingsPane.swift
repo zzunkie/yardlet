@@ -111,8 +111,8 @@ final class RemoteHostSettingsPane {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let (settings, refusal, sections, _) = withObservationTracking {
-            (model.hostSettings, model.commandError, Self.sections(of: model), model.name)
+        let (settings, refusal, sections, _, _) = withObservationTracking {
+            (model.hostSettings, model.commandError, Self.sections(of: model), model.name, model.isConnected)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -243,7 +243,7 @@ final class RemoteHostSettingsPane {
         }, isEditable: { [weak self] setting in
             guard let self, self.isWritable else { return false }
             return setting.id != YardletSetting.hideKeysAndTokens.id || !self.isKeyHidingFixed
-        })
+        }, isReached: { [weak self] in self?.model.isConnected == true })
     }
 
     private func value(_ setting: YardletSetting) -> String? {
@@ -258,7 +258,12 @@ final class RemoteHostSettingsPane {
         model.commandError = nil
         let question = RemoteHostSettingsProjection.confirmation(for: setting, from: current, to: value)
         if let question, await !confirms(question) { return "" }
-        return await model.setHostSetting(setting.id, value: value, confirmed: question != nil) ? nil : ""
+        return await model.setHostSetting(setting.id, value: value, confirmed: question != nil) ? nil : Self.takeRefusal(of: model)
+    }
+
+    static func takeRefusal(of model: RemoteHostModel) -> String {
+        defer { model.commandError = nil }
+        return model.commandError ?? ""
     }
 
     private func confirms(_ question: RemoteHostSettingsProjection.Confirmation) async -> Bool {
@@ -283,7 +288,8 @@ final class RemoteHostSettingsPane {
 
     private func change(_ setting: YardletSetting, to isOn: Bool) {
         Task {
-            _ = await set(setting, to: isOn ? YardletSetting.on : YardletSetting.off)
+            let refusal = await set(setting, to: isOn ? YardletSetting.on : YardletSetting.off) ?? ""
+            if !refusal.isEmpty { model.commandError = refusal }
             pages[.instructions]?.refresh()
         }
     }

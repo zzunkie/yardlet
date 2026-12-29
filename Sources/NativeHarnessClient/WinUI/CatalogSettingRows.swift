@@ -7,6 +7,7 @@ struct SettingRowSource {
     var value: @MainActor (YardletSetting) -> String?
     var set: @MainActor (YardletSetting, String) async -> String?
     var isEditable: @MainActor (YardletSetting) -> Bool = { _ in true }
+    var isReached: @MainActor () -> Bool = { true }
 
     static func app(_ context: @escaping @MainActor () -> YardletSettingsContext) -> Self {
         Self(value: { $0.value(in: context()) }, set: { await $0.set($1, in: context()) })
@@ -26,6 +27,7 @@ final class CatalogSettingRows {
     private var hints: [String: String] = [:]
     private var notes: [String: String] = [:]
     private var refusals: [String: String] = [:]
+    private var wasReached = true
     private var changing: [String: [String]] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
     var onSet: @MainActor (YardletSetting, String) -> Void = { _, _ in }
@@ -57,6 +59,12 @@ final class CatalogSettingRows {
     }
 
     func refresh() {
+        let isReached = source.isReached()
+        if isReached, !wasReached, !refusals.isEmpty {
+            refusals = [:]
+            for setting in settings { describe(setting) }
+        }
+        wasReached = isReached
         for setting in settings where changing[setting.id] == nil {
             let shown = source.value(setting)
             if setting.shownWhileOn != nil { places[setting.id]?.visibility = shown == nil ? .collapsed : .visible }
@@ -100,8 +108,14 @@ final class CatalogSettingRows {
     }
 
     private func describe(_ setting: YardletSetting) {
-        let lines = [setting.detail, setting.note, notes[setting.id], refusals[setting.id]].compactMap(\.self).filter { !$0.isEmpty }
-        guard let detail = details[setting.id] else { return }
+        guard let detail = details[setting.id] else {
+            let above = settings.first { $0.id == setting.shownWhileOn }
+            if let above, details[above.id] != nil { describe(above) }
+            return
+        }
+        let below = settings.filter { details[$0.id] == nil && $0.shownWhileOn == setting.id }
+        let lines = ([setting.detail, setting.note, notes[setting.id], refusals[setting.id]] + below.map { refusals[$0.id] })
+            .compactMap(\.self).filter { !$0.isEmpty }
         WholeWords.show(lines.joined(separator: "\n"), in: detail)
         detail.visibility = lines.isEmpty ? .collapsed : .visible
     }

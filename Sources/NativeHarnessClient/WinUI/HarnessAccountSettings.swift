@@ -110,8 +110,8 @@ final class HarnessAccountSettings {
             guard let host, host.canEditHostSettings else { return "" }
             let isSet = await host.performHostAccountMutation(
                 .setHostAccount(settingID: setting.id, enabled: value == YardletSetting.on))
-            return isSet ? nil : ""
-        }, isEditable: { [weak host] _ in host?.canEditHostSettings == true })
+            return isSet ? nil : RemoteHostSettingsPane.takeRefusal(of: host)
+        }, isEditable: { [weak host] _ in host?.canEditHostSettings == true }, isReached: { [weak host] in host?.isConnected == true })
     }
 
     var page: SettingsPage {
@@ -218,7 +218,10 @@ final class HarnessAccountSettings {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let state = withObservationTracking { self.state() } onChange: { [weak self] in
+        let state = withObservationTracking {
+            _ = host?.isConnected
+            return self.state()
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
