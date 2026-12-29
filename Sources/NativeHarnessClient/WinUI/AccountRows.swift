@@ -735,7 +735,7 @@ final class AccountListRows {
         self.perform = perform
         view.visibility = .collapsed
         view.loaded.addHandler { [weak self] _, _ in self?.startClock() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.clock?.cancel() }
+        view.onLeavingPage { [weak self] in self?.clock?.cancel() }
     }
 
     private func startClock() {

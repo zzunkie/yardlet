@@ -75,7 +75,7 @@ final class TokenUsageSettings {
         for part in [limits, divider, counting, tokens, setting.view] { view.children.append(part) }
         addChoices()
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
+        view.onLeavingPage { [weak self] in self?.disappear() }
     }
 
     var places: [String: FrameworkElement] { setting.places }

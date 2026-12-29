@@ -117,7 +117,7 @@ final class HarnessSettings {
         view.children.append(detail.view)
         drawFilters()
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
+        view.onLeavingPage { [weak self] in self?.disappear() }
     }
 
     private func drawFilters() {

@@ -94,7 +94,7 @@ final class HarnessAccountSettings {
         }
         foundHolder.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
+        view.onLeavingPage { [weak self] in self?.disappear() }
     }
 
     private static func switches(of host: RemoteHostModel) -> SettingRowSource {

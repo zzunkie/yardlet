@@ -126,7 +126,7 @@ final class KeyboardShortcutSettings {
         view.children.append(nothing)
         view.children.append(groups)
         view.children.append(fixed.view)
-        view.unloaded.addHandler { [weak self] _, _ in
+        view.onLeavingPage { [weak self] in
             guard let self else { return }
             editor.cancel()
             TaskKeys.recorders[ObjectIdentifier(self)] = nil

@@ -1201,6 +1201,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   runs its own loop. XAML lets go of the application only as the process ends and XAML's DLL is unloaded, after the
   windowing layer's, and the window the application still held then ended the process in an abort each time the
   window was closed; the install check fails when the app quits with any exit code but 0.
+- **A page that comes and goes.** XAML raises `Unloaded` some time after an element left the tree. For one that is taken
+  out and put back at once, as a settings page at its second opening, it comes after the `Loaded` of the return. What a
+  page ends when it goes, such as following the model, goes through `onLeavingPage` (`WinUI/ConversationCardPlacement.swift`),
+  which asks `isLoaded` first; a handler of `unloaded` alone left the page still for good.
 - **While nobody can look.** `Platform/Windows/WindowsSight.swift` counts the PC as left while it is locked, its session is
   disconnected or the display of the app's own session is off (`WindowsDisplayNews.swift`, `GUID_SESSION_DISPLAY_STATUS`; a
   dimmed display is on, and so is one Windows says nothing about). Input in the session after the display went off counts it

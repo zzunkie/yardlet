@@ -67,7 +67,7 @@ final class CLIUpdateSettings {
         view.children.append(setting.view)
         view.children.append(list)
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
+        view.onLeavingPage { [weak self] in self?.disappear() }
     }
 
     var places: [String: FrameworkElement] {
