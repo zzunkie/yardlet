@@ -242,7 +242,7 @@ final class RemoteNewTaskPane {
 
     func show(projectID: String? = nil) {
         let form = RemoteNewTaskForm(model: model, draft: drafts.newTask)
-        form.openTask = onStarted
+        form.openTask = { [weak self, weak form] taskID in self?.started(taskID, from: form) }
         if let projectID {
             if !form.take(chosenProjectID: projectID) { form.appear() }
         } else {
@@ -264,6 +264,13 @@ final class RemoteNewTaskPane {
         follow()
         tick()
         takeKeyboard()
+    }
+
+    private func started(_ taskID: String, from form: RemoteNewTaskForm?) {
+        keepTyped()
+        let draft = drafts.newTask
+        guard self.form == nil || self.form === form || (draft.text.isEmpty && draft.attachments.isEmpty) else { return }
+        onStarted?(taskID)
     }
 
     func take(projectID: String?) {

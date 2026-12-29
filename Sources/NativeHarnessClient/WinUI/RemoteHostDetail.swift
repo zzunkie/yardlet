@@ -54,7 +54,10 @@ final class RemoteHostDetail {
     private var calendar: CalendarPane?
     private var schedules: SchedulesPane?
     private var settings: RemoteHostSettingsPane?
-    private var over: (place: Place, selection: RemoteHostModel.Selection, reveals: Int)?
+    private var over: (place: Place, selection: RemoteHostModel.Selection, reveals: Int)? {
+        didSet { if over == nil { startedBelow = nil } }
+    }
+    private(set) var startedBelow: String?
     private let refusal = Border()
     private let doors: Doors
 
@@ -136,7 +139,14 @@ final class RemoteHostDetail {
         pane.mayTakeKeyboard = { [weak self] in WindowKeyboard.holds(self?.keyboard) }
         newTask.windowHandle = windowHandle
         newTask.mayTakeKeyboard = { [weak self] in WindowKeyboard.holds(self?.keyboard) }
-        newTask.onStarted = { [weak self] taskID in self?.go(to: .task(taskID)) }
+        newTask.onStarted = { [weak self] taskID in
+            guard let self, self.isShown else { return }
+            guard self.showing == .newTask else {
+                if self.over != nil, self.selection == .newTask { self.startedBelow = taskID }
+                return
+            }
+            self.go(to: .task(taskID))
+        }
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
         newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }
         newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0) }
@@ -307,6 +317,7 @@ final class RemoteHostDetail {
 
     func leavePlace() {
         guard over != nil else { return }
+        if let startedBelow { return go(to: .task(startedBelow)) }
         promiseKeyboard()
         over = nil
         if isShown { follow() }

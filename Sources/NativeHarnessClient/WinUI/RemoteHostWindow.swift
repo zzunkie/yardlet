@@ -207,7 +207,9 @@ final class RemoteHostWindow {
         tabs.show = { [weak self] in self?.show($0) }
         tabs.leavePlace = { [weak self] in
             guard let self, let detail = self.detail else { return }
-            if self.model.newTask == nil, detail.selection.taskID == nil { return detail.leavePlace() }
+            if detail.startedBelow != nil || (self.model.newTask == nil && detail.selection.taskID == nil) {
+                return detail.leavePlace()
+            }
             self.show(Self.item(detail.selection))
         }
         tabs.onShow = { [weak self] row in
