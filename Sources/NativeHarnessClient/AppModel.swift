@@ -128,7 +128,8 @@ final class AppModel {
     private(set) var bootstrapError: String?
     var storageFailure: String?
     private(set) var unarchivingSessionIDs = Set<UUID>()
-    private(set) var renamingFromConversationIDs = Set<UUID>()
+    let presses = TaskPresses()
+    var renamingFromConversationIDs: Set<UUID> { presses.renaming }
     private(set) var archivedTaskError: String?
     private(set) var worktreeNotice: String?
     private(set) var missingTaskFolders: [UUID: TaskFolderMissing] = [:]
@@ -457,6 +458,7 @@ final class AppModel {
         watchSessionTools()
         wireSimulators()
         store.onStatusChange = { [weak self] id in
+            if self?.isRunning(id) == false { self?.presses.turnEnded(id) }
             self?.continuations.restartRecordMayHaveChanged()
             self?.taskMayHaveSettled(id)
             self?.simulators.taskStatusChanged(id)
@@ -885,11 +887,11 @@ final class AppModel {
         case (.sidePanel, _):
             return nil
         case (.sidebar, .start), (.sidebarInBackground, .start):
-            child = await startNewChat(from: session)
+            child = await presses.during(session.id) { await startNewChat(from: session) }
         case (.sidebar, .latest), (.sidebarInBackground, .latest):
-            child = await forkTask(session, throughTurnID: nil)
+            child = await presses.during(session.id) { await forkTask(session, throughTurnID: nil) }
         case let (.sidebar, .turn(turnID)), let (.sidebarInBackground, .turn(turnID)):
-            child = await forkTask(session, throughTurnID: turnID)
+            child = await presses.during(session.id) { await forkTask(session, throughTurnID: turnID) }
         }
         if placement == .sidebar, let child { select(child.id, askedIn: asked) }
         return child
@@ -2821,6 +2823,12 @@ final class AppModel {
         if !continuations.stoppedByPerson.contains(sessionID) { liftStop(of: sessionID) }
     }
 
+    func stopByPress(_ session: SessionRecord) async {
+        guard let stop = presses.beginStop(session.id) else { return }
+        await interrupt(session)
+        presses.endStop(session.id, stop, stillRuns: isRunning(session.id) && errorBySessionID[session.id] == nil)
+    }
+
     func interrupt(_ session: SessionRecord, byPerson: Bool = true) async {
         if byPerson {
             if stopQueuedChildTask(session.id, tellsCaller: true), !isRunning(session.id) { return }
@@ -3044,6 +3052,8 @@ final class AppModel {
         _ session: SessionRecord, ifStillEligible: ((SessionRecord) -> Bool)? = nil
     ) async -> SessionRecord? {
         guard let session = store.sessions.first(where: { $0.id == session.id }) else { return nil }
+        let end = presses.begin(session.id)
+        defer { end() }
         bootstrapError = nil
         if ifStillEligible == nil { leaveStartQueue(session.id) }
         var archivedInProvider = false
@@ -3424,7 +3434,9 @@ final class AppModel {
         var firstFailure: String?
         var archived: [SessionRecord] = []
         var outcomes: [TaskArchiveOutcome] = []
+        let end = presses.begin(sessions.map(\.id))
         for session in sessions {
+            defer { end(session.id) }
             guard store.sessions.contains(where: { $0.id == session.id }) else {
                 outcomes.append(TaskArchiveOutcome(sessionID: session.id, failure: "that task is no longer listed."))
                 continue
@@ -3630,6 +3642,8 @@ final class AppModel {
 
     func delete(_ session: SessionRecord, providerCopy: TaskProviderCopy = .deletedIfAttached) async {
         guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+        let end = presses.begin(session.id)
+        defer { end() }
         worktreeNotice = nil
         bootstrapError = nil
         do {
@@ -3800,8 +3814,8 @@ final class AppModel {
     func renameFromRecentConversation(_ session: SessionRecord) async {
         guard !isVisualFixture, RecentConversationTitle.isOffered(for: session.harness),
               let before = store.sessions.first(where: { $0.id == session.id }),
-              renamingFromConversationIDs.insert(session.id).inserted else { return }
-        defer { renamingFromConversationIDs.remove(session.id) }
+              presses.beginRenaming(session.id) else { return }
+        defer { presses.endRenaming(session.id) }
         bootstrapError = nil
         guard let excerpt = await recentConversationExcerpt(of: before) else {
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }

@@ -70,6 +70,7 @@ final class TaskComposer {
         var send: ComposerSendKeys.Choice
         var suggestion: String?
         var isRunning: Bool
+        var isStopping: Bool
         var isShellMode: Bool
         var isShellRunning: Bool
         var canSteer: Bool
@@ -382,7 +383,8 @@ final class TaskComposer {
         let isShellMode = options.bashMode && draft.isBashMode
         return Shown(id: id, options: options, send: send,
                      suggestion: draft.shownNextMessageSuggestion(isEnabled: send.suggests, isRunning: isRunning),
-                     isRunning: isRunning, isShellMode: isShellMode,
+                     isRunning: isRunning, isStopping: isRunning && model.presses.isStopping(session.id),
+                     isShellMode: isShellMode,
                      isShellRunning: options.bashMode && model.isShellCommandRunning(in: session),
                      canSteer: canSteer, isAttached: isAttached, isEditing: draft.editState != nil,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
@@ -507,9 +509,11 @@ final class TaskComposer {
         }
         let stops = shown.isRunning || shown.isShellRunning
         let stop = L10n.string(shown.isShellRunning ? "Stop shell command" : "Stop")
-        try? AutomationProperties.setName(stopButton, stop)
+        let isStopping = shown.isStopping && !shown.isShellRunning
+        try? AutomationProperties.setName(stopButton, isStopping ? L10n.string("Stopping…") : stop)
         try? ToolTipService.setToolTip(stopButton, "\(stop) (Esc)")
         stopButton.visibility = stops ? .visible : .collapsed
+        ComposerParts.enableStop(stopButton, !isStopping, beside: card.field)
         sendButton.visibility = stops ? .collapsed : .visible
         ComposerParts.name(sendButton, L10n.string("Send"), sending: keys)
         card.trailing.children.append(stopButton)
@@ -886,7 +890,7 @@ final class TaskComposer {
         }
         guard session.status == .running || session.status == .waitingForApproval else { return }
         log.write("stop: \(QAEventLog.masked(session.title))")
-        Task { await model.interrupt(session) }
+        Task { await model.stopByPress(session) }
     }
 
     func choose(_ id: String, _ value: String, _ apply: ComposerApplyPath) {

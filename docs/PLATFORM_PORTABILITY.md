@@ -627,6 +627,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   not its message box, so the rest of a sentence isn't written into another task. A request answered elsewhere leaves the
   keyboard to the conversation too. A page an agent hands over only adds its tab while the person types in a window so
   narrow that the panel would cover the message box.
+- **What was asked of a task and isn't done yet.** `Presentation/TaskPresses.swift` keeps it, for this computer's tasks
+  in `AppModel.presses` and for a paired computer's in `RemoteHostModel.presses`. Archiving, deleting, forking, moving,
+  resuming and the like show the ring in the task's row that renaming has, once they take longer than 0.3 seconds, and
+  Archive and Delete are off meanwhile. Stop is dimmed from the press until the turn ends, for 10 seconds at most, so
+  that it can always be pressed again. A Stop on a paired computer that isn't answered within 5 seconds also asks whether
+  the line is still there. A fork of a paired computer's task, or a task that a command starts there, opens where it was
+  asked for, unless something else is shown there by then.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.

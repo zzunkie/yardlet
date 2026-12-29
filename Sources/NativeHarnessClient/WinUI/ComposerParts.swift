@@ -184,6 +184,13 @@ enum ComposerParts {
             = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
     }
 
+    static func enableStop(_ button: Button, _ enabled: Bool, beside field: TextBox) {
+        guard button.isEnabled != enabled else { return }
+        if !enabled, button.focusState != .unfocused { _ = try? field.focus(.programmatic) }
+        button.isEnabled = enabled
+        button.opacity = enabled ? 1 : 0.5
+    }
+
     static func name(_ button: Button, _ title: String, sending keys: SendShortcut) {
         try? ToolTipService.setToolTip(button, help(title, sending: keys))
     }

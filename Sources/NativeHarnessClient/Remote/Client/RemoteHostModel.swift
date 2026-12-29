@@ -59,7 +59,7 @@ final class RemoteHostModel: Identifiable {
     var runningRailActions: Set<String> = []
     @ObservationIgnored var askedMergeHeads: [String: String] = [:]
     @ObservationIgnored var forkAsks = RemoteForkAsks()
-    @ObservationIgnored var stoppingTasks: Set<String> = []
+    let presses = TaskPresses()
     @ObservationIgnored var readingTaskRails: Set<String> = []
     @ObservationIgnored var dirtyTaskRails: Set<String> = []
     var showsSchedules = false
@@ -646,6 +646,7 @@ final class RemoteHostModel: Identifiable {
         for task in changed {
             let index = next.firstIndex { $0.id == task.id }
             readMarks.listed(task, before: index.map { next[$0] })
+            if !task.running { presses.turnEnded(RemoteSidebarMirror.sessionID(for: task.id)) }
             if let index { next[index] = task } else { next.append(task) }
             if isConnected, RemoteSidebarMirror.needsAttention(task) {
                 attentionTaskIDs.insert(task.id)

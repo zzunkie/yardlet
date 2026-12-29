@@ -1493,6 +1493,10 @@ final class MainWindow {
             self.refusals.tell(error, host: hostModel.name) { [weak hostModel] in hostModel?.isConnected == true }
             return true
         }
+        actions.shownPlace = { [weak self] in
+            guard let self else { return "" }
+            return "\(self.shown) \(self.splitContent)"
+        }
         actions.onOpenRemoteTask = { [weak self] in
             self?.show(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: $0)))
         }

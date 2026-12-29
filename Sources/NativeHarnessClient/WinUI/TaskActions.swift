@@ -18,6 +18,7 @@ final class TaskActions {
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
     var onOpenRemoteTask: @MainActor (String) -> Void = { _ in }
+    var shownPlace: @MainActor () -> String = { "" }
     var manageAccounts: (@MainActor (HarnessKind) -> Void)?
     var openInNewTab: (@MainActor (UUID) -> Void)?
     var openSplitInNewTab: (@MainActor (UUID) -> Void)?
@@ -54,9 +55,11 @@ final class TaskActions {
 
     var managesWorkspace: Bool { model != nil }
 
-    private func send(_ request: RemoteRequest, to model: RemoteHostModel) {
+    private func send(_ request: RemoteRequest, for tasks: [UUID], to model: RemoteHostModel) {
         willAskHost()
+        let ends = model.presses.begin(tasks)
         model.request(request) { [tellRefusal] response in
+            tasks.forEach(ends)
             guard !response.ok, !tellRefusal(response.error) else { return }
             model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
         }
@@ -64,7 +67,7 @@ final class TaskActions {
 
     private func act(_ action: RemoteTaskAction, on session: SessionRecord, in model: RemoteHostModel) {
         guard model.taskActions else { return }
-        send(.taskAction(taskID: session.id.uuidString, action: action), to: model)
+        send(.taskAction(taskID: session.id.uuidString, action: action), for: [session.id], to: model)
     }
 
     func tellAway() {
@@ -96,11 +99,13 @@ final class TaskActions {
     }
 
     func rowFacts(of ids: [UUID], isTask: Bool) -> SidebarRowFacts {
+        let signs = source.presses.signs
+        let isWaiting = !signs.isEmpty && ids.contains { signs.contains($0) }
         guard let model else {
             let shown = isTask ? ids.first.flatMap { pullRequest(of: $0) } : nil
-            return SidebarRowFacts(pullRequest: shown.flatMap(TaskPullRequestRowMark.init))
+            return SidebarRowFacts(isWaiting: isWaiting, pullRequest: shown.flatMap(TaskPullRequestRowMark.init))
         }
-        var facts = SidebarRowFacts(cpuPercent: SidebarTaskIndicatorProjection.cpuPercent(
+        var facts = SidebarRowFacts(isWaiting: isWaiting, cpuPercent: SidebarTaskIndicatorProjection.cpuPercent(
             for: ids, busyCPU: model.resourceMonitor.busyCPU(of: ids)))
         guard isTask, let id = ids.first else { return facts }
         facts.isScheduledRun = model.scheduledTasks.scheduledTaskIDs.contains(id)
@@ -205,11 +210,12 @@ final class TaskActions {
             }
             if reaches { self.appendProjectMoves(of: session, to: menu) }
             menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(Self.item(L10n.string("Archive"), isEnabled: reaches) { [weak self] in self?.archive(id) })
+            let isFree = !self.source.presses.holds(id)
+            menu.items.append(Self.item(L10n.string("Archive"), isEnabled: reaches && isFree) { [weak self] in self?.archive(id) })
             if let merged = self.mergedTasks(among: family?.nested ?? []) {
                 menu.items.append(Self.item(merged.title) { [weak self] in self?.archiveMerged(merged.taskIDs) })
             }
-            menu.items.append(Self.item(L10n.string("Delete task"), isEnabled: changes) { [weak self] in self?.delete(id) })
+            menu.items.append(Self.item(L10n.string("Delete task"), isEnabled: changes && isFree) { [weak self] in self?.delete(id) })
         }
     }
 
@@ -262,7 +268,9 @@ final class TaskActions {
                 self?.togglePinned(id)
             })
             self.appendProjectMoves(of: session, to: menu)
-            menu.items.append(Self.item(L10n.string("Archive")) { [weak self] in self?.archive(id) })
+            menu.items.append(Self.item(L10n.string("Archive"), isEnabled: !self.source.presses.holds(id)) { [weak self] in
+                self?.archive(id)
+            })
             let original = self.source.originalConversation(of: session)
             if original.isKept {
                 let open = Self.item(L10n.string("Open original conversation")) { [weak self] in self?.openOriginal(id) }
@@ -380,7 +388,7 @@ final class TaskActions {
         guard let session = session(id), session.status == .running || session.status == .waitingForApproval else { return }
         log.write("stop: \(QAEventLog.masked(session.title))")
         switch source {
-        case let .local(model): Task { await model.interrupt(session) }
+        case let .local(model): Task { await model.stopByPress(session) }
         case let .remote(model): model.stopTurn(session.id.uuidString)
         }
     }
@@ -389,8 +397,8 @@ final class TaskActions {
         guard let session = session(id) else { return }
         log.write("resumed: \(QAEventLog.masked(session.title))")
         switch source {
-        case let .local(model): Task { await model.resume(session) }
-        case let .remote(model): model.taskAction(session, .init(.resume))
+        case let .local(model): Task { await model.presses.during(id) { await model.resume(session) } }
+        case let .remote(model): act(.init(.resume), on: session, in: model)
         }
     }
 
@@ -402,14 +410,16 @@ final class TaskActions {
             let wasOnPage = showsPage(), asked = WindowKeyboard.promise(), end = WindowKeyboard.ask()
             Task {
                 defer { end() }
-                guard let original = await model.openOriginalClaudeConversation(from: session) else { return }
+                guard let original = await model.presses.during(id, { await model.openOriginalClaudeConversation(from: session) })
+                else { return }
                 reveal(original.id, unlessLeft: wasOnPage, in: model, asked)
             }
         case let .remote(model):
-            let end = WindowKeyboard.ask()
+            let end = WindowKeyboard.ask(), place = shownPlace()
             Task {
                 defer { end() }
-                if let original = await model.originalConversation(of: session) { onOpenRemoteTask(original) }
+                let original = await model.presses.during(id) { await model.originalConversation(of: session) }
+                if let original, place == shownPlace() { onOpenRemoteTask(original) }
             }
         }
     }
@@ -448,7 +458,7 @@ final class TaskActions {
         log.write("\(session.isPinned ? "unpinned" : "pinned"): \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.togglePinned(session) }
-        case let .remote(model): send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned), to: model)
+        case let .remote(model): send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned), for: [id], to: model)
         }
     }
 
@@ -471,7 +481,7 @@ final class TaskActions {
     }
 
     func archive(_ id: UUID) {
-        guard let session = session(id) else { return }
+        guard let session = session(id), !source.presses.holds(id) else { return }
         log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
@@ -482,7 +492,7 @@ final class TaskActions {
             }
         case let .remote(model):
             _ = WindowKeyboard.ask(lasting: Self.hostPatience)
-            send(.archiveTask(taskID: session.id.uuidString), to: model)
+            send(.archiveTask(taskID: session.id.uuidString), for: [id], to: model)
         }
     }
 
@@ -523,13 +533,24 @@ final class TaskActions {
         switch source {
         case .local: Task { await branch(id) }
         case let .remote(model):
-            _ = WindowKeyboard.ask(lasting: Self.hostPatience)
-            model.fork(session.id.uuidString, turnID: nil)
+            guard !model.presses.holds(id) else { return WindowsBeep.refuse() }
+            willAskHost()
+            let end = WindowKeyboard.ask(lasting: Self.hostPatience), place = shownPlace()
+            model.fork(session.id.uuidString, turnID: nil) { [weak self] response in
+                defer { end() }
+                guard let self else { return }
+                if response.ok, let forked = response.taskId {
+                    if place == self.shownPlace() { self.onOpenRemoteTask(forked) }
+                } else if !response.ok, !self.tellRefusal(response.error) {
+                    model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                }
+            }
         }
     }
 
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id) else { return }
+        guard !model.presses.holds(id) else { return WindowsBeep.refuse() }
         let wasOnPage = showsPage(), asked = WindowKeyboard.promise(), end = WindowKeyboard.ask()
         defer { end() }
         guard let child = await model.branch(session, at: point, askedIn: splits?.id) else { return }
@@ -651,7 +672,7 @@ final class TaskActions {
         let key = source.isAttached(session) ? "Delete attached Codex task confirmation" : "Delete task confirmation"
         ask(title: L10n.string("Delete task?"), content: Self.text(L10n.format(key, session.title)),
             confirm: L10n.string("Delete task")) { [weak self] in
-            guard let self, let session = self.session(id) else { return }
+            guard let self, let session = self.session(id), !self.source.presses.holds(id) else { return }
             self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)
@@ -708,7 +729,7 @@ final class TaskActions {
         case let .local(model): model.projects.togglePinned(project.id)
         case let .remote(model):
             guard let id = model.sidebar.projectIDs[group.workspaceURL.standardizedFileURL] else { return }
-            send(.projectAction(projectID: id, pinned: !project.isPinned, archive: false), to: model)
+            send(.projectAction(projectID: id, pinned: !project.isPinned, archive: false), for: [], to: model)
         }
     }
 
@@ -729,7 +750,7 @@ final class TaskActions {
             case let .local(model): await model.archiveChats(of: group)
             case let .remote(model):
                 guard let id = model.sidebar.projectIDs[group.workspaceURL.standardizedFileURL] else { return }
-                self.send(.projectAction(projectID: id, pinned: nil, archive: true), to: model)
+                self.send(.projectAction(projectID: id, pinned: nil, archive: true), for: group.sessions.map(\.id), to: model)
             }
         }
     }

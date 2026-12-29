@@ -50,6 +50,8 @@ final class RemoteComposer {
     var mayTakeKeyboard: @MainActor () -> Bool = { true }
     private let queueRows = ComposerQueueRows()
 
+    var openStarted: @MainActor (String, _ from: String) -> Void = { _, _ in }
+
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
         set { attachments.windowHandle = newValue }
@@ -64,6 +66,7 @@ final class RemoteComposer {
         var suggestion: String?
         var isConnected: Bool
         var isRunning: Bool
+        var isStopping: Bool
         var policy: FollowUpPolicy
         var preferred: FollowUpMode
         var queued: [RemoteItem]
@@ -293,6 +296,7 @@ final class RemoteComposer {
             options: model.railComposerOptions(taskID), send: ComposerSendKeys.shared.choice,
             suggestion: drafts.draft(for: taskID).shownNextMessageSuggestion(isEnabled: true, isRunning: isRunning),
             isConnected: model.isConnected, isRunning: isRunning,
+            isStopping: isRunning && model.presses.isStopping(RemoteSidebarMirror.sessionID(for: taskID)),
             policy: model.followUpPolicy(taskID), preferred: model.preferredFollowUp,
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
             isEditingQueued: drafts.queuedEdits[taskID] != nil,
@@ -392,7 +396,8 @@ final class RemoteComposer {
         }
         followUpButton.show(count: shown.queued.count)
         stopButton.visibility = shown.isRunning ? .visible : .collapsed
-        stopButton.isEnabled = shown.isConnected
+        try? AutomationProperties.setName(stopButton, L10n.string(shown.isStopping ? "Stopping…" : "Stop"))
+        ComposerParts.enableStop(stopButton, shown.isConnected && !shown.isStopping, beside: card.field)
         sendButton.visibility = shown.isRunning ? .collapsed : .visible
         ComposerParts.name(sendButton, L10n.string("Send"), sending: shown.send.keys)
         card.trailing.children.append(stopButton)
@@ -590,7 +595,9 @@ final class RemoteComposer {
             log.write("remote command: \(QAEventLog.masked(command.name))")
             tasks.begin(taskID)
             Task { [weak self, model] in
-                let ran = await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments)
+                let ran = await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments) {
+                    self?.openStarted($0, taskID)
+                }
                 defer { self?.tasks.end(taskID) }
                 guard ran else {
                     Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
@@ -724,7 +731,7 @@ final class RemoteComposer {
         log.write("remote command: \(QAEventLog.masked(name))")
         tasks.begin(taskID)
         Task { [weak self, model] in
-            _ = await model.runComposerCommand(taskID, name: name, arguments: nil)
+            _ = await model.runComposerCommand(taskID, name: name, arguments: nil) { self?.openStarted($0, taskID) }
             self?.tasks.end(taskID)
         }
     }

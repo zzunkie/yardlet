@@ -5,11 +5,14 @@ import WinUI
 struct SidebarRowFacts: Equatable {
     var isScheduledRun = false
     var isRenaming = false
+    var isWaiting = false
     var pullRequest: TaskPullRequestRowMark?
     var cpuPercent: Int?
 
+    var showsRing: Bool { isRenaming || isWaiting }
+
     func spoken(worktree: String?) -> [String] {
-        [isRenaming ? L10n.string("Renaming…") : nil,
+        [isRenaming ? L10n.string("Renaming…") : isWaiting ? L10n.string("In progress") : nil,
          isScheduledRun ? L10n.string("Scheduled task") : nil,
          worktree.map { L10n.format("Worktree %@", $0) },
          pullRequest?.accessibilityName,
@@ -37,14 +40,14 @@ final class SidebarRowEnd {
     var onFacts: @MainActor () -> Void = {}
     var onButton: @MainActor () -> Void = {}
     private let followed: UnseenFacts<SidebarRowFacts>
-    private var renaming: ProgressRing?
+    private var ring: ProgressRing?
     private var isPaused = false
     private let marks = StackPanel()
     private var status: SidebarTaskStatus?
     private var isWorktree = false
     private var drawn: [SidebarRowTrailingItem] = []
     private var percentLabel: TextBlock?
-    private var drewRenaming = false
+    private var drewRing = false
     private var buttons: StackPanel?
     private var menu: FlyoutBase?
     private var startNested: (@MainActor () -> Void)?
@@ -73,7 +76,7 @@ final class SidebarRowEnd {
         guard paused != isPaused else { return }
         isPaused = paused
         followed.setPaused(paused)
-        renaming?.isActive = !paused
+        ring?.isActive = !paused
     }
 
     func show(status: SidebarTaskStatus?, isWorktree: Bool = false) {
@@ -105,7 +108,7 @@ final class SidebarRowEnd {
     }
 
     private func showButtons() {
-        let isShown = menu != nil && (isHovering || isMenuOpen) && !facts.isRenaming
+        let isShown = menu != nil && (isHovering || isMenuOpen) && !facts.showsRing
         if isShown, buttons == nil { makeButtons() }
         if isShown { showPin() }
         buttons?.visibility = isShown ? .visible : .collapsed
@@ -182,20 +185,20 @@ final class SidebarRowEnd {
         let items = SidebarTaskIndicatorProjection.trailingItems(
             isScheduledRun: facts.isScheduledRun, isWorktree: isWorktree, pullRequest: facts.pullRequest,
             cpuPercent: facts.cpuPercent, status: status)
-        if !facts.isRenaming, !drewRenaming, let percentLabel, items != drawn, Self.differOnlyInPercent(items, drawn) {
+        if !facts.showsRing, !drewRing, let percentLabel, items != drawn, Self.differOnlyInPercent(items, drawn) {
             drawn = items
             percentLabel.text = items.compactMap(Self.percent).first ?? ""
-        } else if facts.isRenaming != drewRenaming || items != drawn {
+        } else if facts.showsRing != drewRing || items != drawn {
             drawn = items
             percentLabel = nil
-            drewRenaming = facts.isRenaming
+            drewRing = facts.showsRing
             marks.children.clear()
-            renaming = nil
-            if facts.isRenaming {
+            ring = nil
+            if facts.showsRing {
                 let ring = ProgressRing()
                 ring.isActive = !isPaused
-                renaming = ring
-                marks.children.append(Self.place(ring: ring))
+                self.ring = ring
+                marks.children.append(Self.place(ring: ring, title: L10n.string(facts.isRenaming ? "Renaming…" : "In progress")))
             } else {
                 for item in items { marks.children.append(mark(item)) }
             }
@@ -203,10 +206,10 @@ final class SidebarRowEnd {
         showButtons()
     }
 
-    private static func place(ring: ProgressRing) -> FrameworkElement {
+    private static func place(ring: ProgressRing, title: String) -> FrameworkElement {
         ring.width = 12
         ring.height = 12
-        try? ToolTipService.setToolTip(ring, L10n.string("Renaming…"))
+        try? ToolTipService.setToolTip(ring, title)
         return place(ring)
     }
 

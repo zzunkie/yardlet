@@ -142,6 +142,10 @@ final class RemoteHostDetail {
         newTask.onOpenUsage = { [weak self] in self?.openHostSettings(.usage) }
         newTask.onOpenTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
+        pane.openStarted = { [weak self] started, from in
+            guard let self, self.isShown, self.showing == .task, self.selectedTaskID == from else { return }
+            self.go(to: .task(started))
+        }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
         pane.openLink = .init(task: { [weak self] in self?.open($0, in: $1) }, file: { [weak self] in self?.openFile($0) },
                               web: { [weak self] in self?.openWeb($0) },
@@ -216,6 +220,8 @@ final class RemoteHostDetail {
         let id = RemoteSidebarMirror.sessionID(for: taskID)
         return model.sidebar.sessions.first { $0.id == id }
     }
+
+    var placeWords: String { "\(selection) \(over.map { "\($0.place)" } ?? "")" }
 
     var openSession: SessionRecord? { showing == .task ? shownSession : nil }
 

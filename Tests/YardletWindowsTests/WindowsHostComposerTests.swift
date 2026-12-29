@@ -47,8 +47,21 @@ final class WindowsHostComposerTests: XCTestCase {
         model.stopTurn("A")
         model.stopTurn("A")
         model.stopTurn("B")
-        XCTAssertEqual(model.stoppingTasks, ["A", "B"])
-        for _ in 0..<200 where !model.stoppingTasks.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(model.stoppingTasks, [])
+        let ids = ["A", "B"].map(RemoteSidebarMirror.sessionID)
+        XCTAssertEqual(ids.map(model.presses.isStopping), [true, true])
+        for _ in 0..<200 where ids.contains(where: model.presses.isStopping) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(ids.map(model.presses.isStopping), [false, false])
+    }
+
+    func testAForkSaysWhereItEndsAndMovesNobodyWhoWentOn() async throws {
+        let model = host()
+        var answers: [Bool] = []
+        model.fork("A", turnID: nil) { answers.append($0.ok) }
+        model.fork("A", turnID: nil) { answers.append($0.ok) }
+        XCTAssertTrue(model.presses.holds(RemoteSidebarMirror.sessionID(for: "A")))
+        for _ in 0..<200 where answers.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(answers, [false])
+        XCTAssertFalse(model.presses.holds(RemoteSidebarMirror.sessionID(for: "A")))
+        XCTAssertNil(model.commandError)
     }
 }

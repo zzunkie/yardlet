@@ -44,14 +44,22 @@ extension RemoteHostModel {
         return response.ok ? response.commands ?? [] : nil
     }
 
-    func runComposerCommand(_ taskID: String, name: String, arguments: String?) async -> Bool {
+    func runComposerCommand(_ taskID: String, name: String, arguments: String?,
+                            open: (@MainActor (String) -> Void)? = nil) async -> Bool {
+        let asked = selection
         let response = await response(to: .runComposerCommand(taskID: taskID, command: name, arguments: arguments))
         guard response.ok else {
             commandError = Self.message(for: response.error, host: self.name)
             return false
         }
         commandError = nil
-        if let started = response.taskId { select(.task(started)) }
+        if let started = response.taskId {
+            if let open {
+                open(started)
+            } else if selection == asked {
+                select(.task(started))
+            }
+        }
         return true
     }
 
@@ -60,10 +68,13 @@ extension RemoteHostModel {
     }
 
     func stopTurn(_ taskID: String) {
-        guard stoppingTasks.insert(taskID).inserted else { return }
+        let id = RemoteSidebarMirror.sessionID(for: taskID)
+        guard let stop = presses.beginStop(id) else { return }
+        let quiet = askingLineWhenQuiet()
         request(.stopTurn(taskID: taskID)) { [weak self] response in
+            quiet.cancel()
             guard let self else { return }
-            stoppingTasks.remove(taskID)
+            presses.endStop(id, stop, stillRuns: response.ok)
             if !response.ok, response.error?.code != .notRunning {
                 commandError = Self.message(for: response.error, host: name)
             }
@@ -74,15 +85,18 @@ extension RemoteHostModel {
         await perform(.editMessage(taskID: taskID, turnID: turnID, text: text))
     }
 
-    func fork(_ taskID: String, turnID: String?) {
+    func fork(_ taskID: String, turnID: String?, done: (@MainActor (RemoteResponse) -> Void)? = nil) {
         let place = RemoteForkAsks.Place(taskID: taskID, turnID: turnID,
                                          activity: turnID == nil ? task(taskID)?.lastActivityAt : nil)
         guard let messageID = forkAsks.begin(place) else { return }
+        let end = presses.begin(RemoteSidebarMirror.sessionID(for: taskID)), asked = selection
         request(.forkTask(taskID: taskID, turnID: turnID, clientMessageID: messageID)) { [weak self] response in
             guard let self else { return }
             forkAsks.end(place, isAnswered: response.error != Self.notConnected)
+            end()
+            if let done { return done(response) }
             if response.ok, let forked = response.taskId {
-                select(.task(forked))
+                if selection == asked { select(.task(forked)) }
             } else if !response.ok {
                 commandError = Self.message(for: response.error, host: name)
             }

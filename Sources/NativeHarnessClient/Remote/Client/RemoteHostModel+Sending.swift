@@ -22,10 +22,7 @@ extension RemoteHostModel {
     func sendMessage(_ request: RemoteRequest, press: RemoteMessagePress = RemoteMessagePress(at: .now),
                      isUnchanged: @MainActor () -> Bool) async -> Bool {
         while true {
-            let quiet = Task { [weak self] in
-                try? await Task.sleep(for: RemoteMessagePress.quietLine)
-                if !Task.isCancelled { self?.askLine() }
-            }
+            let quiet = askingLineWhenQuiet()
             let answer = await response(to: request)
             quiet.cancel()
             if answer.ok { return true }
@@ -33,6 +30,13 @@ extension RemoteHostModel {
                 commandError = Self.message(for: answer.error, host: name)
                 return false
             }
+        }
+    }
+
+    func askingLineWhenQuiet() -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: RemoteMessagePress.quietLine)
+            if !Task.isCancelled { self?.askLine() }
         }
     }
 

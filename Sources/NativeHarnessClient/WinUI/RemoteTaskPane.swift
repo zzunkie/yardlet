@@ -9,6 +9,9 @@ import YardletRemote
 final class RemoteTaskPane {
     let view = Grid()
     var openTask: @MainActor (String) -> Void = { _ in }
+    var openStarted: @MainActor (String, _ from: String) -> Void = { _, _ in } {
+        didSet { composer.openStarted = openStarted }
+    }
     var openDetail: @MainActor (TaskSideDetail) -> Void = { _ in }
     var openLink = OpenLink()
     private let agentControls = TaskAgentControls()
@@ -285,8 +288,18 @@ final class RemoteTaskPane {
                 timeline.editMessage = { [weak self] turn in self?.beginEdit(turn) }
                 timeline.fork = { [weak self] turn in
                     guard let self, let taskID = self.taskID else { return }
-                    _ = WindowKeyboard.ask(lasting: .seconds(30))
-                    self.model.fork(taskID, turnID: turn.id)
+                    guard !self.model.presses.holds(RemoteSidebarMirror.sessionID(for: taskID)) else {
+                        return WindowsBeep.refuse()
+                    }
+                    let end = WindowKeyboard.ask(lasting: .seconds(30))
+                    self.model.fork(taskID, turnID: turn.id) { [weak self, model = self.model] response in
+                        defer { end() }
+                        if response.ok, let forked = response.taskId {
+                            self?.openStarted(forked, taskID)
+                        } else if !response.ok {
+                            model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                        }
+                    }
                 }
             } else {
                 timeline.editMessage = nil

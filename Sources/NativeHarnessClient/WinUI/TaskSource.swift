@@ -17,6 +17,13 @@ enum TaskSource {
         var isRestoring: Bool
     }
 
+    @MainActor var presses: TaskPresses {
+        switch self {
+        case let .local(model): model.presses
+        case let .remote(model): model.presses
+        }
+    }
+
     var computer: String? {
         if case let .remote(model) = self { model.name } else { nil }
     }

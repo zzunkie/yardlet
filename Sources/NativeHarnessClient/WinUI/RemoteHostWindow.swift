@@ -75,6 +75,7 @@ final class RemoteHostWindow {
         actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
         actions.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         actions.onOpenRemoteTask = { [weak self] in self?.show(.task(RemoteSidebarMirror.sessionID(for: $0))) }
+        actions.shownPlace = { [weak self] in self?.detail?.placeWords ?? "" }
         actions.onBackToConversation = { [weak self] in
             self?.show(.task($0))
             self?.detail?.returnToConversation()
