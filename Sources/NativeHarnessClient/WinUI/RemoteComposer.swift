@@ -702,7 +702,7 @@ final class RemoteComposer {
     }
 
     private var commandSource: ComposerCommandList.Source? {
-        guard queuedEdit == nil, commands.listed?.isEmpty == false else { return nil }
+        guard commands.listed?.isEmpty == false else { return nil }
         return ComposerCommandList.Source(commands: commands.rows)
     }
 
