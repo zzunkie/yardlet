@@ -72,6 +72,7 @@ final class WindowsUpdater {
     private(set) var downloaded: String?
     private(set) var download: AppUpdateDownload?
     private(set) var isWaiting = false
+    private(set) var leavesRestart = false
     private(set) var automaticChecks = 0
 
     var line: MenuBarMenu.UpdateLine? {
@@ -201,7 +202,11 @@ final class WindowsUpdater {
         isApplied = true
         checks?.cancel()
         waiting?.cancel()
-        guard let version = manager.applyPendingAfterExit(restart) else { return }
+        guard let version = manager.applyPendingAfterExit(restart) else {
+            leavesRestart = restart != .none
+            if leavesRestart { log("update: could not be handed over, so Yardlet opens again as it is") }
+            return
+        }
         log("update: applying \(version) once Yardlet quits")
     }
 

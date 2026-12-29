@@ -47,10 +47,11 @@ final class YardletApp: XamlApplication {
     override func shutDown(exitCode: Int32) {
         hangWatch?.stop()
         let (updater, tray, links) = (updater, tray, links)
-        MainActor.assumeIsolated {
+        let leavesRestart = MainActor.assumeIsolated {
             links?.remove()
             tray?.remove()
             updater?.applyOnExit()
+            return updater?.leavesRestart == true
         }
         self.links = nil
         let activeCounter = activeCounter
@@ -66,7 +67,7 @@ final class YardletApp: XamlApplication {
         workActivity = nil
         let quit = quit
         MainActor.assumeIsolated {
-            if quit?.reopens == true { QAEventLog.shared.write("quit: opening again: \(WindowsRelaunch.open())") }
+            if leavesRestart || quit?.reopens == true { QAEventLog.shared.write("quit: opening again: \(WindowsRelaunch.open())") }
         }
         self.quit = nil
         self.tray = nil

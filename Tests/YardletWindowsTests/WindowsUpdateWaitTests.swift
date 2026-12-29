@@ -57,6 +57,16 @@ final class WindowsUpdateWaitTests: XCTestCase {
         updater.applyOnExit()
         updater.applyOnExit()
         XCTAssertEqual(source.applied, [.whileWatched])
+        XCTAssertFalse(updater.leavesRestart)
+    }
+
+    func testARestartIsLeftToYardletWhenTheUpdateCannotBeHandedOver() {
+        for (restart, isLeft) in [(AppUpdateRestart.none, false), (.whileWatched, true), (.unattended, true)] {
+            let updater = WindowsUpdater(manager: SlowSource(told: []), log: { _ in })
+            updater.restart = restart
+            updater.applyOnExit()
+            XCTAssertEqual(updater.leavesRestart, isLeft)
+        }
     }
 
     private final class SlowSource: AppUpdateSource, @unchecked Sendable {
