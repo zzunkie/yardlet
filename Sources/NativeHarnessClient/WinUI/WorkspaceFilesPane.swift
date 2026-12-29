@@ -34,7 +34,8 @@ final class WorkspaceFilesPane {
     private let message = Border()
     private var generation = 0
     private var drawn: Drawn?
-    private var listedKey: ListedKey?
+    private let finder = WorkspaceFileFinder()
+    private var listedQuery: String?
     private var connected: Bool?
     private var indexTask: Task<Void, Never>?
     private var isStopped = false
@@ -63,12 +64,6 @@ final class WorkspaceFilesPane {
         let text: EditedFileView
         let find: FileFind
         let tasks: Border?
-    }
-
-    private struct ListedKey: Equatable {
-        let paths: [String]
-        let isLimited: Bool
-        let query: String
     }
 
     let openPage: (@MainActor (URL) -> Void)?
@@ -116,6 +111,7 @@ final class WorkspaceFilesPane {
         indexTask?.cancel()
         indexTask = nil
         fileTasks.show(nil)
+        finder.stop()
     }
 
     var workspace: URL {
@@ -134,6 +130,7 @@ final class WorkspaceFilesPane {
 
     func open(_ location: WorkspaceFileLocation) {
         wanted = location
+        finder.forgetPress()
         if hasIndexed { openWanted() }
     }
 
@@ -159,6 +156,7 @@ final class WorkspaceFilesPane {
     }
 
     private func open(_ path: String) {
+        finder.forgetPress()
         if let file = localFile(path) { return open(file) }
         keepEdits()
         state.open(WorkspaceFileLocation(relativePath: path), in: workspace)
@@ -208,6 +206,7 @@ final class WorkspaceFilesPane {
         try? Grid.setRow(problem, 2)
         view.children.append(problem)
         show(Edits())
+        finder.onAnswer = { [weak self] question, paths in self?.show(found: paths, for: question) }
         search.text = state.preferences.query
         search.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -218,8 +217,9 @@ final class WorkspaceFilesPane {
             guard let self, let args, args.key == .enter else { return }
             args.handled = true
             if self.state.preferences.query != self.search.text { self.state.preferences.query = self.search.text }
-            if let path = self.state.matches.first { self.open(path) }
+            self.finder.open(self.question) { [weak self] in self?.open($0) }
         }
+        search.lostFocus.addHandler { [weak self] _, _ in self?.finder.forgetPress() }
         view.children.append(searchRow)
 
         try? Grid.setRow(list.view, 3)
@@ -596,11 +596,19 @@ final class WorkspaceFilesPane {
     }
 
     private func drawList() {
-        let key = ListedKey(paths: state.index.paths, isLimited: state.index.isLimited, query: state.preferences.query)
-        guard key != listedKey else { return }
-        if search.focusState == .unfocused, search.text != key.query { search.text = key.query }
-        list.show(state.matches, isLimited: key.isLimited, fromTop: key.query != listedKey?.query)
-        listedKey = key
+        let question = question, isTyping = search.focusState != .unfocused
+        guard question != finder.asked else { return }
+        if !isTyping, search.text != question.query { search.text = question.query }
+        finder.ask(question, afterPause: isTyping && listedQuery != nil && listedQuery != question.query)
+    }
+
+    private var question: WorkspaceFileFinder.Question {
+        .init(paths: state.index.paths, isLimited: state.index.isLimited, query: state.preferences.query)
+    }
+
+    private func show(found paths: [String], for question: WorkspaceFileFinder.Question) {
+        list.show(paths, isLimited: question.isLimited, fromTop: question.query != listedQuery)
+        listedQuery = question.query
     }
 
     func takeListKeyboard() {

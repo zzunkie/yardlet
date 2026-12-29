@@ -276,7 +276,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and an edit of a saved one are kept with the task when the review is closed or the app ends (`UnsavedReviewComments`).
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with
   `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed
-  (`WinUI/FileListView.swift` reuses its rows), and the chosen file's text, with the Mac's notes for a large or not
+  (`WinUI/FileListView.swift` reuses its rows; in a large folder `WinUI/WorkspaceFileFinder.swift` looks away from the
+  window's thread, the old rows stay until the answer is there, and Enter waits for it), and the chosen file's text, with the Mac's notes for a large or not
   UTF-8 file. Unsaved edits whose file is gone or can't be read are shown with the reason; saving them doesn't make the
   file again. Up to 3,000 lines and 400,000 bytes, with no line over 20,000 bytes, it can be edited
   (`WinUI/FileEditor.swift`); longer files, up to the Mac's 20 MB, are read whole, their lines drawn as they come

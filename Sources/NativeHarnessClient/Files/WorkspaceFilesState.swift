@@ -162,9 +162,12 @@ final class WorkspaceFilesState {
         open(.init(relativePath: path), in: workspace, refresh: true)
     }
 
-    var matches: [String] {
-        let words = preferences.query.split(whereSeparator: \.isWhitespace).map(String.init)
-        return index.paths.filter { path in words.allSatisfy { path.localizedCaseInsensitiveContains($0) } }
+    var matches: [String] { Self.matches(preferences.query, in: index.paths) }
+
+    nonisolated static func matches(_ query: String, in paths: [String], isCancelled: () -> Bool = { false }) -> [String] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return paths }
+        return paths.filter { path in !isCancelled() && words.allSatisfy { path.localizedCaseInsensitiveContains($0) } }
     }
 
     func loadIndex(in workspace: URL, force: Bool = false) async {

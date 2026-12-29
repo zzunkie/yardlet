@@ -75,6 +75,8 @@ final class FileListView {
         }
         page.margin = Thickness(left: 4, top: 4, right: 4, bottom: 4)
         page.verticalAlignment = .top
+        none.visibility = .collapsed
+        limited.visibility = .collapsed
         limited.horizontalAlignment = .center
         scroller.content = page
         scroller.verticalScrollBarVisibility = .auto
