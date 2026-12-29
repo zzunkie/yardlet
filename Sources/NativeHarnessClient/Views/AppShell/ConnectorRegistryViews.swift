@@ -34,7 +34,7 @@ struct ConnectorRegistrySection: View {
             }
             Text(searching ? ConnectorProgramWords.searchCaption : ConnectorProgramWords.browseCaption)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if !entries.isEmpty {
                 LazyVStack(spacing: 0) {
@@ -56,7 +56,7 @@ struct ConnectorRegistrySection: View {
             }
             if case .failed(let message) = phase {
                 HStack(spacing: 8) {
-                    Text(message).font(.caption).foregroundStyle(.secondary)
+                    Text(message).font(.caption).foregroundStyle(.secondaryText)
                     Button(L10n.string("Try again")) {
                         Task {
                             if searching { await registry.search(query) } else { await registry.loadIfNeeded() }
@@ -68,7 +68,7 @@ struct ConnectorRegistrySection: View {
             } else if entries.isEmpty, phase == .loaded, searching {
                 Text(L10n.string("No registry server has that name."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
     }
@@ -85,21 +85,21 @@ struct ConnectorRegistrySection: View {
                         if entry.isPublishedByService(), let domain = entry.publisherDomain {
                             Text("· " + domain)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(1)
                         }
                     }
                     if !entry.summary.isEmpty {
                         Text(entry.summary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                             .help(entry.summary)
                     }
                     if let need = entry.need {
                         Text(need)
                             .font(.caption)
-                            .foregroundStyle(entry.isOutOfReach ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
+                            .foregroundStyle(entry.isOutOfReach ? AnyShapeStyle(.orange) : AnyShapeStyle.tertiaryText)
                             .lineLimit(1)
                             .help(need)
                     }
@@ -125,7 +125,7 @@ struct ConnectorRegistrySection: View {
     @ViewBuilder
     private func action(_ entry: MCPRegistryEntry, isOpen: Bool) -> some View {
         if entry.isAdded(at: center.addedAddresses) {
-            Text(L10n.string("Added")).font(.caption).foregroundStyle(.secondary)
+            Text(L10n.string("Added")).font(.caption).foregroundStyle(.secondaryText)
         } else if busy == entry.id {
             ProgressView().controlSize(.small)
         } else {
@@ -164,7 +164,7 @@ struct ConnectorRegistrySection: View {
             if !header.input.summary.isEmpty {
                 Text(header.input.summary)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let site = entry.website ?? entry.repository {
@@ -233,7 +233,7 @@ struct ConnectorProgramPage: View {
                     HStack(spacing: 8) {
                         Text(L10n.format("From %@", draft.origin))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if let repository = draft.repository {
@@ -252,7 +252,7 @@ struct ConnectorProgramPage: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.string("What runs")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(L10n.string("What runs")).font(.caption.weight(.semibold)).foregroundStyle(.secondaryText)
                 Text(draft.commandLine(values))
                     .font(.system(.callout, design: .monospaced)).fontDesign(nil)
                     .textSelection(.enabled)
@@ -264,18 +264,18 @@ struct ConnectorProgramPage: View {
             }
             if !draft.inputs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.string("Values it needs")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(L10n.string("Values it needs")).font(.caption.weight(.semibold)).foregroundStyle(.secondaryText)
                     ForEach(draft.inputs) { input in
                         inputField(input)
                     }
                     Text(ConnectorProgramWords.valuesKept)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             Text(ConnectorProgramWords.lifetime(draft.runtime))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 if let error {
@@ -331,7 +331,7 @@ struct ConnectorProgramPage: View {
             if !input.summary.isEmpty {
                 Text(input.summary)
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                     .lineLimit(2)
                     .padding(.leading, 198)
                     .help(input.summary)

@@ -58,14 +58,14 @@ struct SessionRailOutputsCard: View {
             Button { openURL(output.url) } label: {
                 HStack(spacing: ParitySpace.s8) {
                     Image(systemName: Self.symbol(output.url))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 16 * interfaceScale)
                     Text(output.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: ParitySpace.s8)
                     if let date = output.writtenAt {
                         Text(date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                             .lineLimit(1)
                     }
                 }
@@ -112,7 +112,7 @@ struct SessionRailLimitedList<Item: Identifiable, Row: View>: View {
             if !showsAll, items.count > limit {
                 Button(L10n.format("Show %lld more", Int64(items.count - limit))) { showsAll = true }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .font(.parity(.caption, scale: interfaceScale))
                     .parityPointer()
                     .padding(.top, 2)
@@ -132,7 +132,7 @@ struct SessionRailEnvironmentCard: View {
             SessionRailRow(systemName: environment.worktreeName == nil ? "laptopcomputer" : "arrow.triangle.branch",
                            title: environment.locationTitle) {
                 if let name = environment.worktreeName {
-                    Text(name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(name).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
             }
             if let folderURL = environment.folderURL {
@@ -152,7 +152,7 @@ struct SessionRailEnvironmentCard: View {
             }
             if !environment.additionalRoots.isEmpty {
                 SessionRailRow(systemName: "folder.badge.plus", title: L10n.string("Additional folders")) {
-                    Text(String(environment.additionalRoots.count)).foregroundStyle(.secondary)
+                    Text(String(environment.additionalRoots.count)).foregroundStyle(.secondaryText)
                 }
                 .help(environment.additionalRoots.joined(separator: "\n"))
             }
@@ -175,7 +175,7 @@ struct SessionRailEnvironmentCard: View {
             }
             instructionSources
             HarnessIdentityLabel(harness: environment.harness, size: 14)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.top, ParitySpace.s4)
         }
     }
@@ -186,7 +186,7 @@ struct SessionRailEnvironmentCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string(sources.origin == .provider ? "Applied instruction files" : "Instruction files present"))
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 ForEach(sources.paths.prefix(Self.visibleInstructionSourceLimit), id: \.self) { path in
                     Text(ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path)))
                         .font(.parity(.caption, scale: interfaceScale))
@@ -197,7 +197,7 @@ struct SessionRailEnvironmentCard: View {
                 if sources.paths.count > Self.visibleInstructionSourceLimit {
                     Text(L10n.format("%lld more", sources.paths.count - Self.visibleInstructionSourceLimit))
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             .padding(.top, ParitySpace.s4)
@@ -253,7 +253,7 @@ struct SessionRailSettingsCard: View {
                         .accessibilityLabel(L10n.string("Account"))
                         .accessibilityValue(account)
                     } else {
-                        Text(account).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(account).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                             .padding(.horizontal, 7)
                     }
                 }
@@ -264,7 +264,7 @@ struct SessionRailSettingsCard: View {
     private func row<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
         HStack(spacing: ParitySpace.s8) {
             Text(title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
             Spacer(minLength: ParitySpace.s4)
@@ -283,26 +283,26 @@ struct SessionRailUsageCard: View {
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
             Text(account.name)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
             ForEach(account.windows) { window in
                 let used = window.usedPercent ?? 0
                 VStack(alignment: .leading, spacing: ParitySpace.s4) {
                     HStack(spacing: ParitySpace.s8) {
-                        Text(window.name).foregroundStyle(.secondary).lineLimit(1)
+                        Text(window.name).foregroundStyle(.secondaryText).lineLimit(1)
                         Spacer(minLength: ParitySpace.s8)
                         Text(L10n.format("%.0f%% used", used))
                             .monospacedDigit()
                             .foregroundStyle(window.isNearlySpent ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                     }
                     SessionRailMeter(fraction: used / 100,
-                                     tint: window.isNearlySpent ? .orange : .secondary)
+                                     tint: window.isNearlySpent ? .orange : ParityTheme.text2)
                         .frame(height: 4)
                     if let resetsAt = window.resetsAt {
                         Text(L10n.format("Resets %@", ProviderNoticeText.resetTime(resetsAt)))
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -310,7 +310,7 @@ struct SessionRailUsageCard: View {
             if let checkedAt = account.checkedAt {
                 Text(L10n.format("Checked %@", checkedAt.formatted(.relative(presentation: .named))))
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
         }
     }
@@ -332,7 +332,7 @@ struct SessionRailConnectorsCard: View {
                     id: \.self) { note in
                 Text(note)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: ParitySpace.s16) {
@@ -344,7 +344,7 @@ struct SessionRailConnectorsCard: View {
                 }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .parityPointer()
             .padding(.top, ParitySpace.s4)
         }
@@ -369,7 +369,7 @@ struct SessionRailProgressCard: View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             if let explanation = progress.plan.explanation, !explanation.isEmpty {
                 Text(explanation)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -456,7 +456,7 @@ struct SessionRailBackgroundTasksCard: View {
             if stoppableCount > 1 {
                 Button(L10n.string("Stop all")) { stopAll.request() }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .font(.parity(.caption, scale: interfaceScale))
                     .parityPointer()
                     .padding(.top, 2)
@@ -482,7 +482,7 @@ struct SessionRailBackgroundTasksCard: View {
                 HStack(spacing: ParitySpace.s8) {
                     Image(systemName: "terminal")
                         .font(.system(size: 11 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Text(terminal.command.isEmpty ? L10n.string("Background terminal") : terminal.command)
                         .font(.system(size: ParityType.caption.size * interfaceScale, design: .monospaced)).fontDesign(nil)
                         .lineLimit(1)
@@ -498,14 +498,14 @@ struct SessionRailBackgroundTasksCard: View {
             if isStopping {
                 Text(L10n.string("Stopping…"))
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize()
             }
             if let terminalActions {
                 BackgroundTasksGhostButton(action: { terminalActions.stop(terminal) }) {
                     Image(systemName: "stop.circle")
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 22, height: 22)
                 }
                 .disabled(isStopping)
@@ -529,7 +529,7 @@ struct SessionJobRailRow: View {
             HStack(alignment: .top, spacing: ParitySpace.s8) {
                 Image(systemName: job.kind == .once ? "clock" : "arrow.clockwise")
                     .font(.system(size: 11 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 16 * interfaceScale)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 1) {
@@ -539,7 +539,7 @@ struct SessionJobRailRow: View {
                         .truncationMode(.tail)
                     Text(detail)
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -566,13 +566,13 @@ struct ScheduleRailRow: View {
                 HStack(alignment: .top, spacing: ParitySpace.s8) {
                     Image(systemName: schedule.trigger.isRecurring ? "arrow.clockwise" : "clock")
                         .font(.system(size: 11 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 16 * interfaceScale)
                         .padding(.top, 2)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(schedule.name)
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(schedule.isEnabled ? .primary : .secondary)
+                            .foregroundStyle(schedule.isEnabled ? AnyShapeStyle(.primary) : .secondaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s4) {
@@ -580,7 +580,7 @@ struct ScheduleRailRow: View {
                                 .centeredOnCapHeight(ofTextSize: 12 * interfaceScale)
                             Text(detail)
                                 .font(.parity(.caption, scale: interfaceScale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(2)
                         }
                     }
@@ -633,7 +633,7 @@ struct SessionRailPreviewCard: View {
             Circle().fill(Color.green).frame(width: 6, height: 6).accessibilityHidden(true)
             Text(preview.caption)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }

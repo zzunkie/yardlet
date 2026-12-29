@@ -164,7 +164,7 @@ struct TaskHeaderStatus: View {
             if showsHarness {
                 HarnessIdentityLabel(harness: session.harness, size: (compact ? 13 : 14) * interfaceScale, showsName: showsHarnessName)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize()
                     .overlay {
                         if dragsByHarness {
@@ -230,7 +230,7 @@ struct TaskHeaderMoreLabel: View {
             Image(systemName: "chevron.down")
                 .font(.system(size: (compact ? 8 : 8.5) * interfaceScale, weight: .semibold))
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .contentShape(Rectangle())
     }
 }
@@ -289,7 +289,7 @@ struct TaskServersLink: View {
                 .monospacedDigit()
                 .lineLimit(1)
         }
-        .foregroundStyle(isHovered ? .primary : .secondary)
+        .foregroundStyle(isHovered ? AnyShapeStyle(.primary) : .secondaryText)
         .contentShape(Rectangle())
     }
 }
@@ -307,7 +307,7 @@ struct TaskHeaderActivity: View {
         case .waitingForApproval, .failed:
             Image(systemName: status == .failed ? "exclamationmark.triangle" : "exclamationmark.shield")
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(status == .failed ? Color.red : Color.secondary)
+                .foregroundStyle(status == .failed ? Color.red : ParityTheme.text2)
                 .accessibilityLabel(status.displayName)
                 .help(status.displayName)
         case .ready, .completed:

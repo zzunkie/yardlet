@@ -444,7 +444,7 @@ struct WindowDragPreviewLayer: View {
                     if let harness = preview.harness {
                         HarnessIdentityIcon(harness: harness, size: 14)
                     } else if let systemName = preview.systemName {
-                        Image(systemName: systemName).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                        Image(systemName: systemName).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondaryText)
                     }
                     Text(preview.title)
                         .font(.system(size: 12.5))

@@ -49,7 +49,7 @@ struct VaultPickerView: View {
 
     private func searchField(_ rows: [VaultItem]) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
             TextField(L10n.string("Search passwords"), text: $query)
                 .textFieldStyle(.plain)
                 .focused($isSearchFocused)
@@ -58,7 +58,7 @@ struct VaultPickerView: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiaryText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.string("Clear search"))
@@ -91,7 +91,7 @@ struct VaultPickerView: View {
     private func header(_ text: String) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 8)
@@ -101,7 +101,7 @@ struct VaultPickerView: View {
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -125,7 +125,7 @@ struct VaultPickerView: View {
             HStack(spacing: 10) {
                 Image(systemName: item.symbolName(for: kind))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -136,14 +136,14 @@ struct VaultPickerView: View {
                         Spacer(minLength: 0)
                         Text(fills)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                             .fixedSize()
                     }
                     if !detail.isEmpty {
                         Text(detail)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }

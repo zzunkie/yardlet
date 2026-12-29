@@ -167,7 +167,7 @@ struct VaultSettingsView: View {
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
             TextField(L10n.string("Search passwords"), text: $query)
                 .textFieldStyle(.plain)
                 .accessibilityLabel(L10n.string("Search passwords"))
@@ -175,7 +175,7 @@ struct VaultSettingsView: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiaryText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(L10n.string("Clear search"))
@@ -205,7 +205,7 @@ struct VaultSettingsView: View {
                             if !detail.isEmpty {
                                 Text(detail)
                                     .font(SettingsMetrics.detailFont)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
@@ -259,7 +259,7 @@ struct VaultSettingsView: View {
                             if !item.username.isEmpty {
                                 Text(item.username)
                                     .font(SettingsMetrics.detailFont)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             }
@@ -324,7 +324,7 @@ struct VaultSettingsView: View {
             if shown.isEmpty {
                 Text(L10n.string(isSearching ? "No matching passwords" : "No saved passwords"))
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
         }
@@ -449,31 +449,31 @@ private struct VaultItemRow: View {
                         if !item.identity.isEmpty {
                             Text(item.identity)
                                 .font(SettingsMetrics.detailFont)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .lineLimit(1)
                                 .layoutPriority(1)
                         }
                     }
                     Text(detail)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: 8)
                 Text(item.policy.title)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .frame(width: 104, alignment: .leading)
                 Text(lastUsed)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .frame(width: 72, alignment: .trailing)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
             .padding(.vertical, ParitySpace.s12)
             .contentShape(Rectangle())
@@ -500,7 +500,7 @@ struct VaultSettingsIcon: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 14))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(width: 20)
             .accessibilityHidden(true)
     }

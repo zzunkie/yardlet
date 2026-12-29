@@ -19,12 +19,8 @@ enum ConversationDesign {
     static var primary: AnyShapeStyle {
         NewDesign.isOn ? AnyShapeStyle(ParityTheme.text) : AnyShapeStyle(HierarchicalShapeStyle.primary)
     }
-    static var secondary: AnyShapeStyle {
-        NewDesign.isOn ? AnyShapeStyle(ParityTheme.text2) : AnyShapeStyle(HierarchicalShapeStyle.secondary)
-    }
-    static var tertiary: AnyShapeStyle {
-        NewDesign.isOn ? AnyShapeStyle(ParityTheme.text2) : AnyShapeStyle(HierarchicalShapeStyle.tertiary)
-    }
+    static var secondary: AnyShapeStyle { .secondaryText }
+    static var tertiary: AnyShapeStyle { .tertiaryText }
 
     static func noticeInk(_ tint: Color) -> Color {
         guard NewDesign.isOn else { return tint }

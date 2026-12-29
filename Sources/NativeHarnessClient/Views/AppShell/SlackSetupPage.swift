@@ -55,7 +55,7 @@ struct SlackSetupPage: View {
             .parityCard(cornerRadius: 10)
             Text(L10n.string("Slack lets Yardlet's app stay signed in while it is used; after 30 days without use, sign in again. Only apps made in your workspace, or listed in Slack's Marketplace, can use Slack's MCP server."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -75,7 +75,7 @@ struct SlackSetupPage: View {
                 Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
                 Text(slack.oauthClientID ?? "")
                     .font(.caption.monospaced()).fontDesign(nil)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .textSelection(.enabled)
                 Spacer(minLength: 6)
                 Button(L10n.string("Change…")) { clientID = slack.oauthClientID ?? "" }
@@ -91,7 +91,7 @@ struct SlackSetupPage: View {
                 } label: {
                     Text(L10n.string("An app without PKCE also needs its client secret"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
             .controlSize(.small)
@@ -105,9 +105,9 @@ struct SlackSetupPage: View {
             if let slack {
                 let state = ConnectorSettingsState.make(slack, in: center)
                 Circle().fill(state.color).frame(width: 7, height: 7)
-                Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondaryText)
                 if case .connected(let tools) = state {
-                    Text(L10n.format("%lld tools", Int64(tools))).font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.format("%lld tools", Int64(tools))).font(.caption).foregroundStyle(.secondaryText)
                 }
             }
             if let error {
@@ -116,7 +116,7 @@ struct SlackSetupPage: View {
             if let slack, case .error(let reason) = ConnectorSettingsState.make(slack, in: center) {
                 Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
             } else if let slack, let note = ConnectorSettingsState.note(slack, in: center) {
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(note)
+                Text(note).font(.caption).foregroundStyle(.secondaryText).lineLimit(1).help(note)
             }
             Spacer(minLength: 6)
             if let slack, !busy { ConnectorManageButtons(center: center, record: slack) { error = nil } }

@@ -94,7 +94,7 @@ struct KeyboardShortcutsSettings: View {
                     || assignment.chord.displayText.localizedStandardContains(editor.query))
             }
             if commands.isEmpty && external.isEmpty {
-                Text(L10n.string("No matching commands")).foregroundStyle(.secondary)
+                Text(L10n.string("No matching commands")).foregroundStyle(.secondaryText)
                 Spacer()
             } else {
                 let groups = commands.map { $0.definition.scope }.reduce(into: [String]()) {
@@ -174,7 +174,7 @@ struct KeyboardShortcutsSettings: View {
 
     private var systemNotice: some View {
         Text(L10n.string("Set in macOS App Shortcuts.") + " " + L10n.string(Self.systemPath))
-            .foregroundStyle(.secondary).font(SettingsMetrics.detailFont).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.secondaryText).font(SettingsMetrics.detailFont).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func editing(_ command: MacShortcut, assigned: Bool) -> some View {
@@ -186,7 +186,7 @@ struct KeyboardShortcutsSettings: View {
                     editor.record(MacShortcutEvent(event), for: command, send: send)
                 }.id(editor.recordingID).frame(width: 1, height: 1))
             Text(L10n.string("macOS may keep ⌘Space (Spotlight), ⌃Space (input sources), and ⌘Tab (app switching). Input methods can also keep keys."))
-                .font(SettingsMetrics.detailFont).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             HStack {
                 if assigned { Button(L10n.string("Clear")) { editor.set(nil, for: command, send: send) } }
                 if preferences.snapshot.overrides[command.id] != nil {
@@ -206,7 +206,7 @@ struct KeyboardShortcutsSettings: View {
             }
         case let .refused(reason, systemMenu):
             Text(reason).fixedSize(horizontal: false, vertical: true)
-            if systemMenu { Text(L10n.string(Self.systemPath)).font(SettingsMetrics.detailFont).foregroundStyle(.secondary) }
+            if systemMenu { Text(L10n.string(Self.systemPath)).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText) }
             HStack {
                 Button(L10n.string("Try another key")) { editor.start(command) }
                 Button(L10n.string("Cancel")) { editor.cancel() }

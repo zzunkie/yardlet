@@ -125,7 +125,7 @@ struct NewTaskHomeLists: View {
                                 Text(layout.showsAllProjects ? L10n.string("Show less")
                                      : L10n.format("Show %lld more", layout.hiddenProjects))
                                     .font(.system(size: 12 * interfaceScale))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                             }
                         }
                     }
@@ -201,11 +201,11 @@ struct NewTaskHomeLists: View {
             HStack(spacing: 8) {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 12 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 16)
                 Text(L10n.string("Left for a while"))
                     .font(.parity(.body, weight: .semibold, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             .padding(.horizontal, 10)
@@ -232,7 +232,7 @@ struct NewTaskHomeLists: View {
                                action: { toggle(.idle) }) {
                     Text(idle.isExpanded ? L10n.string("Show less") : L10n.format("Show %lld more", idle.hidden))
                         .font(.system(size: 12 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.leading, 23)
                 }
             }
@@ -243,7 +243,7 @@ struct NewTaskHomeLists: View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: "folder")
                 .font(.system(size: 11 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 14)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 7) {
@@ -257,7 +257,7 @@ struct NewTaskHomeLists: View {
                 }
                 Text(idle.workLeft.joined(separator: " · "))
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -314,7 +314,7 @@ struct NewTaskHomeLists: View {
                                action: { toggle(section) }) {
                     Text(panel.isExpanded ? L10n.string("Show less") : L10n.format("Show %lld more", panel.hidden))
                         .font(.system(size: 12 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.leading, 23)
                 }
             }
@@ -325,7 +325,7 @@ struct NewTaskHomeLists: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: summary.project == nil ? "bubble.left" : "folder.fill")
                 .font(.parity(.caption, weight: .medium, scale: interfaceScale))
-                .foregroundStyle(isChosen ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isChosen ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle.secondaryText)
                 .frame(width: 16)
                 .centeredOnCapHeight(ofTextSize: ParityType.body.size * interfaceScale)
             Text(summary.name)
@@ -336,7 +336,7 @@ struct NewTaskHomeLists: View {
             if let facts = facts(summary, isChosen: isChosen) {
                 Text(facts)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -347,7 +347,7 @@ struct NewTaskHomeLists: View {
                 if summary.pullRequests.count > 1 {
                     Text(verbatim: "+\(summary.pullRequests.count - 1)")
                         .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize()
                         .help(summary.pullRequests.dropFirst().map { "#\($0.pullRequest.number) \($0.pill.title)" }
                             .joined(separator: "\n"))
@@ -385,7 +385,7 @@ struct NewTaskHomeLists: View {
             if let detail = row.status.homeDetail {
                 Text(detail)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             pullRequestNumber(row.session)
@@ -407,7 +407,7 @@ struct NewTaskHomeLists: View {
             if row.subtasks > 0 {
                 Text(row.subtasks == 1 ? L10n.string("1 subtask") : L10n.format("%lld subtasks", row.subtasks))
                     .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.horizontal, 6)
                     .frame(height: 18)
                     .background(Color.primary.opacity(0.06), in: Capsule())
@@ -432,7 +432,7 @@ struct NewTaskHomeLists: View {
             if let answer {
                 Text(answer)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.leading, 21)
@@ -447,7 +447,7 @@ struct NewTaskHomeLists: View {
         case let .schedule(schedule, nextRun):
             Image(systemName: "clock")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 14, height: 14)
             HarnessIdentityIcon(harness: schedule.destination.harness, size: 14)
                 .accessibilityLabel(schedule.destination.harness.displayName)
@@ -459,13 +459,13 @@ struct NewTaskHomeLists: View {
             Spacer(minLength: 8)
             Text(Layout.nextRunText(nextRun, now: activity.now))
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
         case let .suggestion(suggestion, task):
             Image(systemName: "lightbulb")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 14, height: 14)
             Text(suggestion.title)
                 .font(.system(size: 13 * interfaceScale))
@@ -474,7 +474,7 @@ struct NewTaskHomeLists: View {
                 .layoutPriority(1)
             Text(L10n.format("Suggested in %@", task.title))
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 8)
         }
@@ -495,7 +495,7 @@ struct NewTaskHomeLists: View {
         if let detail = row.detail {
             Text(detail)
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
         }
         Spacer(minLength: 8)
@@ -519,7 +519,7 @@ struct NewTaskHomeLists: View {
         if let pr = pullRequests?.pullRequest(for: session.id), pr.hasState {
             Text(verbatim: "#\(pr.number)")
                 .font(.system(size: 12 * interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize()
         }
     }
@@ -571,14 +571,14 @@ struct NewTaskHomeLists: View {
                     Button(L10n.string("Import conversation…"), action: onImportConversation)
                         .buttonStyle(.borderless)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .help(L10n.string("Continue a conversation started in another app or CLI."))
                 }
                 if let onImportFromOtherApps {
                     Button(L10n.string("Import Conversations from Other Apps…"), action: onImportFromOtherApps)
                         .buttonStyle(.borderless)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .help(L10n.string("Bring in the conversations open in the Claude and Codex apps."))
                 }
             }
@@ -657,7 +657,7 @@ private extension NewTaskFolderRow {
         case .waiting(_, .input): .orange
         case .runningHere: .orange
         case .failingChecks: .red
-        case .continueBranch, .resume: .secondary
+        case .continueBranch, .resume: ParityTheme.text2
         }
     }
 }
@@ -669,7 +669,7 @@ struct NewTaskHomeTime: View {
     var body: some View {
         Text(date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
             .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .lineLimit(1)
             .fixedSize()
     }
@@ -683,7 +683,7 @@ struct NewTaskHomeElapsed: View {
         TimelineView(.periodic(from: since, by: 60)) { context in
             Text(L10n.format("%@ so far", Self.duration(from: since, to: context.date)))
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -716,7 +716,7 @@ struct NewTaskHomeRow<Content: View>: View {
                     if showsChevron {
                         Image(systemName: symbol)
                             .font(.yardlet(.caption2, scale: interfaceScale).weight(.semibold))
-                            .foregroundStyle(isAnswering ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(isAnswering ? AnyShapeStyle(ParityTheme.accent) : AnyShapeStyle.secondaryText)
                             .opacity(revealsSymbol ? 1 : 0)
                             .animation(ParityMotion.easeOut(reduceMotion: reduceMotion, duration: 0.1), value: revealsSymbol)
                             .accessibilityHidden(true)
@@ -733,7 +733,7 @@ struct NewTaskHomeRow<Content: View>: View {
                 Button(action: markRead) {
                     Image(systemName: "xmark")
                         .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
@@ -785,16 +785,16 @@ private struct RecentTaskButton: View {
                             .fixedSize()
                     }
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 }
                 Spacer()
                 Text(session.status.displayName)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(session.status == .failed ? .red : .secondary)
+                    .foregroundStyle(session.status == .failed ? .red : ParityTheme.text2)
                     .fixedSize()
                 Image(systemName: "chevron.right")
                     .font(.yardlet(.caption2, scale: interfaceScale).weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

@@ -12,7 +12,7 @@ struct YardletAccountSettingsView: View {
                 Text(L10n.string("Account")).font(SettingsMetrics.titleFont)
                 Text(detail)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(service.accountError == nil ? Color.secondary : Color.orange)
+                    .foregroundStyle(service.accountError == nil ? ParityTheme.text2 : Color.orange)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let url = service.browserSignInURL {
@@ -22,7 +22,7 @@ struct YardletAccountSettingsView: View {
                         if copiedLink == url {
                             Text(L10n.string("Copied"))
                                 .font(SettingsMetrics.detailFont)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                     }
                     .padding(.top, ParitySpace.s4)
@@ -34,12 +34,12 @@ struct YardletAccountSettingsView: View {
                 if service.account != nil, service.isEnabled {
                     Text(L10n.string("Macs signed in to this account can connect to this Mac."))
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 if !service.isEnabled {
                     Text(L10n.string("Turn on remote connections to connect to this Mac from another device."))
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

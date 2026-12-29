@@ -66,7 +66,7 @@ struct GoogleSetupPage: View {
     private var sharedSetup: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization."))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Link(L10n.string("Enable APIs"), destination: ConnectorSetupAssistant.googleAPIs)
             Link(L10n.string("Create client"), destination: ConnectorSetupAssistant.googleClients)
@@ -148,7 +148,7 @@ struct GooglePersonalModeLink: View {
             .buttonStyle(.bordered)
             Text(L10n.string("Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

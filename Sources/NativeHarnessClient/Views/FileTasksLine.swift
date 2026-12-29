@@ -61,9 +61,9 @@ struct FileTasksLine: View {
         if let services, !tasks.isEmpty {
             HStack(spacing: 6) {
                 if !tasks.edited.isEmpty {
-                    Text(L10n.string("Edited in")).foregroundStyle(.secondary).fixedSize()
+                    Text(L10n.string("Edited in")).foregroundStyle(.secondaryText).fixedSize()
                     ForEach(Array(tasks.edited.prefix(FileTasks.lineLimit).enumerated()), id: \.element.id) { offset, item in
-                        if offset > 0 { Text(verbatim: "·").foregroundStyle(.tertiary) }
+                        if offset > 0 { Text(verbatim: "·").foregroundStyle(.tertiaryText) }
                         taskButton(item, services: services)
                     }
                 }
@@ -79,7 +79,7 @@ struct FileTasksLine: View {
         Button { services.open(item) } label: {
             HStack(spacing: 4) {
                 Text(item.name(in: services.currentTaskID)).foregroundStyle(ParityTheme.accentText).truncationMode(.tail)
-                Text(RelativeTime.day(item.at)).foregroundStyle(.secondary).fixedSize()
+                Text(RelativeTime.day(item.at)).foregroundStyle(.secondaryText).fixedSize()
             }
             .contentShape(Rectangle())
         }
@@ -106,7 +106,7 @@ struct FileTasksLine: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.visible)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .fixedSize()
         .parityPointer()
         .help(L10n.string("Tasks that edited or read this file"))

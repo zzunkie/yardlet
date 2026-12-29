@@ -22,7 +22,7 @@ struct ComposerProviderOptionMenu: View {
             }
             if !isEnabled {
                 Text(L10n.string("Resume the task to change live settings."))
-                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).padding(12)
+                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText).padding(12)
             }
         }
         .padding(.vertical, 6).background(ParityTheme.elevated)
@@ -39,7 +39,7 @@ struct ComposerOptionChoiceLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(choice.name).lineLimit(1)
                 if let description {
-                    Text(description).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
+                    Text(description).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

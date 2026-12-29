@@ -29,7 +29,7 @@ struct ArchivedTaskConversation: View {
             case .unsupported, .unavailable:
                 Text(unreadableMessage)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 380)
@@ -60,7 +60,7 @@ struct ArchivedTaskNote: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "archivebox")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
             Text(L10n.string("This task is archived. Unarchive it to keep working in it."))
                 .font(.callout)

@@ -107,7 +107,7 @@ struct CLIUpdateSettingsView: View {
                 SettingsGroup {
                     Text(L10n.string("No harness CLI is installed."))
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.vertical, SettingsMetrics.rowVerticalPadding)
                 }
             } else {
@@ -134,22 +134,22 @@ struct CLIUpdateSettingsView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.harness.displayName).font(SettingsMetrics.titleFont)
-                Text(row.method).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                Text(row.method).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                 Text(row.versions)
                     .font(SettingsMetrics.detailFont.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 if let status = row.status {
                     Text(status)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(row.isWarning ? Color.orange : Color.secondary)
+                        .foregroundStyle(row.isWarning ? Color.orange : ParityTheme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let newerVersion = row.newerVersion, let newerText = row.newerText {
                     HStack(spacing: ParitySpace.s8) {
                         Text(newerText)
                             .font(SettingsMetrics.detailFont)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         Button(L10n.string("Use This Version")) {
                             if let center, let runtimes {

@@ -43,7 +43,7 @@ struct BrowserStartPage: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("Frequently visited"))
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.leading, 10)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 72), spacing: 4), count: 4), spacing: 4) {
                 ForEach(sites) { site in
@@ -60,7 +60,7 @@ struct BrowserStartPage: View {
         VStack(spacing: 10) {
             Image(systemName: "globe")
                 .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(L10n.string("Enter an address to open a page"))
                 .font(.callout.weight(.semibold))
         }
@@ -86,7 +86,7 @@ private struct BrowserStartPageSiteTile: View {
                     } else {
                         Text(Self.initial(of: site.address))
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 .frame(width: 40, height: 40)

@@ -26,7 +26,7 @@ struct CommandPaletteView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "command")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 TextField(L10n.string("Search tasks and commands"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
@@ -53,7 +53,7 @@ struct CommandPaletteView: View {
                                 if let heading = item.heading(after: index == 0 ? nil : filteredItems[index - 1]) {
                                     Text(heading)
                                         .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.secondaryText)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.horizontal, 12)
                                         .padding(.top, index == 0 ? 2 : 10)
@@ -68,7 +68,7 @@ struct CommandPaletteView: View {
                                     HStack(spacing: 10) {
                                         Image(systemName: item.systemName)
                                             .frame(width: 22)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(.secondaryText)
                                         Text(item.title)
                                             .font(.callout.weight(.medium))
                                             .lineLimit(1)
@@ -77,13 +77,13 @@ struct CommandPaletteView: View {
                                         if item.isTask || item.isSetting {
                                             Text(item.subtitle)
                                                 .font(.callout)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(.secondaryText)
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
                                         } else if let keys = item.keys {
                                             Text(keys)
                                                 .font(.callout)
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(.secondaryText)
                                                 .fixedSize()
                                                 .accessibilityHidden(true)
                                         }

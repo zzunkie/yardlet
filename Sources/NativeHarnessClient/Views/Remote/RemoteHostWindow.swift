@@ -18,12 +18,12 @@ struct RemoteHostWindow: View {
                 VStack(spacing: 8) {
                     Image(systemName: "desktopcomputer.trianglebadge.exclamationmark")
                         .font(.system(size: 22))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                     Text(L10n.string("This Mac is no longer paired."))
                         .font(.callout.weight(.semibold))
                     Text(L10n.string("Pair it again from File › Connect to Mac…."))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(ParityTheme.canvas)
@@ -498,11 +498,11 @@ struct RemoteHostView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "desktopcomputer")
                         .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                     Text(model.hasSnapshot ? L10n.format("Choose a task on %@, or start a new one.", model.name)
                                            : L10n.format("Connecting to %@…", model.name))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     if model.hasSnapshot, model.newTask != nil {
                         Button(L10n.string("New task")) { model.select(.newTask) }
                             .controlSize(.small)
@@ -1084,25 +1084,25 @@ struct RemoteHostFooter: View {
             HStack(spacing: 0) {
                 Image(systemName: "desktopcomputer")
                     .font(.system(size: 13 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: SidebarMetrics.gutterWidth)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.name)
                         .font(.system(size: 13 * interfaceScale))
-                        .foregroundStyle(isHovering ? .primary : .secondary)
+                        .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                         .lineLimit(1)
                     let line = RemoteConnectionText.line(model.connection)
                     if !line.isEmpty {
                         Text(line)
                             .font(.system(size: 11 * interfaceScale))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.tertiaryText)
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
             .padding(.trailing, 10)
             .frame(height: 36 * interfaceScale)
@@ -1469,7 +1469,7 @@ struct RemoteTaskView: View {
                 if let name = model.files.reading {
                     Text(L10n.format("Reading %@ from %@…", name, model.name))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 RemoteComposer(model: model, taskID: conversation.taskID, draft: draft, queued: conversation.queued,
                                editing: $editing, queuedEdit: $queuedEdit)

@@ -105,7 +105,7 @@ private struct VaultCodeTimer: View {
             .frame(width: 12, height: 12)
             Text(verbatim: "\(remaining)")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16, alignment: .leading)
         }
         .accessibilityHidden(true)

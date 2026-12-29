@@ -926,7 +926,7 @@ struct MainWindow: View {
                             .lineLimit(1)
                         Text(L10n.string("Or choose a task in the sidebar"))
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                     }
                 }
@@ -2279,7 +2279,7 @@ struct MainWindow: View {
                                         .controlSize(.small)
                                     Text(L10n.string("Restoring tasks…"))
                                         .font(.callout)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.secondaryText)
                                 }
                                 .accessibilityElement(children: .combine)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -45,7 +45,7 @@ struct TaskPullRequestBadgeView: View {
 
     static func color(_ tone: TaskPullRequestBadge.Tone) -> Color {
         switch tone {
-        case .neutral: .secondary
+        case .neutral: ParityTheme.text2
         case .success: .green
         case .pending: .orange
         case .failure: .red

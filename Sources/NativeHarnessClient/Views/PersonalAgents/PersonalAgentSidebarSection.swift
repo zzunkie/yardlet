@@ -47,7 +47,7 @@ struct PersonalAgentSidebarSection: View {
                         Button(action: actions.refresh) {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 10 * scale, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                         .buttonStyle(.borderless)
                         .parityPointer()
@@ -78,7 +78,7 @@ struct PersonalAgentSidebarSection: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 7 * scale, weight: .semibold))
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(height: 20 * scale)
             .contentShape(Rectangle())
         }
@@ -124,11 +124,11 @@ private struct PersonalAgentSidebarHeading: View {
             HStack(spacing: 4) {
                 Text(L10n.string("Personal agents"))
                     .font(.system(size: SidebarMetrics.projectHeaderFontSize * scale))
-                    .foregroundStyle(isHovering ? .primary : .secondary)
+                    .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                     .lineLimit(1)
                     .fixedSize()
                 DisclosureCaret(isOpen: isExpanded, size: 8 * scale)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .opacity(!isExpanded || isHovering ? 1 : 0)
                 if !isExpanded, let watch { PersonalAgentUnreadMark(watch: watch).padding(.leading, 2) }
                 Spacer(minLength: 4)
@@ -157,7 +157,7 @@ private struct PersonalAgentSidebarNote<Action: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text)
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             action().padding(.leading, -6)
         }
@@ -196,9 +196,9 @@ private struct PersonalAgentSidebarRow: View {
                 if agent.connection == .offline {
                     Text(L10n.string("Offline")).font(.system(size: 11 * scale)).foregroundStyle(ParityTheme.warningText)
                 } else if paused {
-                    Text(L10n.string("Paused")).font(.system(size: 11 * scale)).foregroundStyle(.tertiary)
+                    Text(L10n.string("Paused")).font(.system(size: 11 * scale)).foregroundStyle(.tertiaryText)
                 } else if working {
-                    Text(L10n.string("Working")).font(.system(size: 11 * scale)).foregroundStyle(.secondary)
+                    Text(L10n.string("Working")).font(.system(size: 11 * scale)).foregroundStyle(.secondaryText)
                 }
                 if let watch { PersonalAgentUnreadMark(watch: watch, agent: agent.id).padding(.leading, 6) }
             }

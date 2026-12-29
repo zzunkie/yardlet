@@ -54,7 +54,7 @@ struct MicrosoftSetupPage: View {
             .parityCard(cornerRadius: 10)
             Text(L10n.string("A work or school organization may let only apps its administrator approved read mail, calendars, and chats. If Microsoft asks for an administrator's approval, ask them to grant it, or register this app in your organization."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if usesBuiltInApp {
                 Button(L10n.string("Use a Microsoft app of your own…")) {
@@ -122,7 +122,7 @@ struct MicrosoftSetupPage: View {
                 Text(L10n.string("Microsoft app saved")).font(.callout.weight(.medium))
                 Text([center.microsoftApp?.clientID, center.microsoftApp?.tenant].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption.monospaced()).fontDesign(nil)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
@@ -193,7 +193,7 @@ struct MicrosoftSetupPage: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(L10n.string("What Yardlet asks Microsoft for"))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             ForEach(LocalConnectorService.microsoft) { service in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(service.shortName)
@@ -203,11 +203,11 @@ struct MicrosoftSetupPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             }
             Text(L10n.string("With every account: offline_access and User.Read, to stay signed in and know whose account it is."))
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

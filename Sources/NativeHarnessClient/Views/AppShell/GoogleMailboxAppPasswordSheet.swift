@@ -19,7 +19,7 @@ struct GoogleMailboxAppPasswordSheet: View {
             Text(L10n.string("Show in Mail")).font(.headline)
             Text(L10n.string("Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 row(L10n.string("Email address")) {
@@ -61,7 +61,7 @@ struct GoogleMailboxAppPasswordSheet: View {
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 110, alignment: .leading)
+            Text(label).font(.caption).foregroundStyle(.secondaryText).frame(width: 110, alignment: .leading)
             content()
         }
     }

@@ -17,7 +17,7 @@ struct TaskAccountMoveLine: View {
     var body: some View {
         HStack(spacing: 8) {
             Label(notice.text, systemImage: "person.crop.circle")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Button(L10n.string("Cancel"), action: notice.cancel)

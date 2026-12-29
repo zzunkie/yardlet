@@ -86,7 +86,7 @@ struct HarnessSettingsSheet: View {
                     .font(.headline)
                 Text(verbatim: "\(session.title) · \(session.workspaceURL.lastPathComponent)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
             Spacer()
@@ -162,7 +162,7 @@ struct HarnessSettingsSheet: View {
                         }
                     }
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .padding(.top, 6)
                 }
             }
@@ -186,7 +186,7 @@ struct HarnessSettingsSheet: View {
                     if let note = content.switchNote, items.contains(where: { $0.switchState != nil }) {
                         Label(note, systemImage: "info.circle")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     LazyVStack(spacing: 0) {
@@ -211,7 +211,7 @@ struct HarnessSettingsSheet: View {
             }
             if let message = content.actionMessage {
                 Label(message, systemImage: "info.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
         }
         .font(.caption)
@@ -262,9 +262,9 @@ struct HarnessSettingsSheet: View {
                     }
                 }
                 if let description = item.description {
-                    Text(description).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                    Text(description).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
                 }
-                Text(item.detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
+                Text(item.detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 0)
             if let state = item.switchState {
@@ -283,7 +283,7 @@ struct HarnessSettingsSheet: View {
     private func statusBadge(_ badge: HarnessSettingsListItem.Badge) -> some View {
         let tint: Color = switch badge.tone {
         case .positive: .green
-        case .neutral: .secondary
+        case .neutral: ParityTheme.text2
         case .warning: .orange
         }
         return Text(badge.text)

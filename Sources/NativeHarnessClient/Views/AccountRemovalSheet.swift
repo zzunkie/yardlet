@@ -69,7 +69,7 @@ struct AccountRemovalSheet: View {
                     if request.tasks.working > 0 {
                         Text(L10n.format("%lld tasks are working now. They move when their turns end, and the account leaves the list once every task has moved.",
                                          Int64(request.tasks.working)))
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .font(.callout).padding(.leading, ParitySpace.s20)
@@ -92,7 +92,7 @@ struct AccountRemovalSheet: View {
     private func choice(_ title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(detail).font(.caption).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.bottom, 6)
     }

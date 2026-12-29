@@ -38,7 +38,7 @@ struct ScheduledTaskDetail: View {
                 Text(verbatim: ScheduledTaskDetailProjection.subtitle(schedule, nextRun: nextRun, isStarting: isStarting,
                                                                       now: now, calendar: calendar))
                     .font(.yardlet(.callout, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 12)
             Button {
@@ -81,7 +81,7 @@ struct ScheduledTaskDetail: View {
         guard let notice = ScheduledTaskDetailProjection.notice(for: schedule) else { return nil }
         switch notice.kind {
         case .stopped: return Notice(text: notice.text, systemImage: "exclamationmark.triangle.fill", tint: .orange)
-        case .imported: return Notice(text: notice.text, systemImage: "square.and.arrow.down", tint: .secondary)
+        case .imported: return Notice(text: notice.text, systemImage: "square.and.arrow.down", tint: ParityTheme.text2)
         }
     }
 
@@ -92,7 +92,7 @@ struct ScheduledTaskDetail: View {
             Image(systemName: notice.systemImage).foregroundStyle(notice.tint)
         }
         .font(.yardlet(.callout, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 10))
@@ -103,7 +103,7 @@ struct ScheduledTaskDetail: View {
             ForEach(Array(detailRows.enumerated()), id: \.offset) { index, row in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(row.0)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 120, alignment: .leading)
                     Text(row.1)
                         .textSelection(.enabled)
@@ -127,7 +127,7 @@ struct ScheduledTaskDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("Instructions"))
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(schedule.prompt)
                 .font(.yardlet(.callout, scale: interfaceScale))
                 .textSelection(.enabled)
@@ -143,16 +143,16 @@ struct ScheduledTaskDetail: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("Runs"))
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             if rows.isEmpty {
                 Text(L10n.string("No runs yet."))
                     .font(.yardlet(.callout, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             } else {
                 ForEach(ScheduledRunRow.groups(rows, now: now, calendar: calendar), id: \.title) { group in
                     Text(group.title)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                         .padding(.top, 4)
                         .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 0) {
@@ -190,7 +190,7 @@ struct ScheduledTaskDetail: View {
             if row.taskID != nil {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                     .centeredOnCapHeight(ofTextSize: capHeightSize)
             }
         }
@@ -214,7 +214,7 @@ struct ScheduledTaskDetail: View {
         switch state {
         case .failed, .cutOff, .notStarted: .red
         case .waiting: .orange
-        default: .secondary
+        default: ParityTheme.text2
         }
     }
 }
@@ -228,12 +228,12 @@ struct ScheduledTaskEmptyDetail: View {
         VStack(spacing: 14) {
             Image(systemName: "clock")
                 .font(.system(size: 30 * interfaceScale, weight: .light))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(L10n.string(hasSchedules ? "Choose a scheduled task." : "No scheduled tasks."))
                 .font(.yardlet(.title3, scale: interfaceScale).weight(.semibold))
             Text(L10n.string("Yardlet starts a scheduled task while it is open. A run missed while it was closed runs once when it opens again."))
                 .font(.yardlet(.callout, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             HStack(spacing: 10) {

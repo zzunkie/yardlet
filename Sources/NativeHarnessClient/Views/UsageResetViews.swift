@@ -95,7 +95,7 @@ struct UsageResetConfirmationContent: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(shown.heading).font(.headline)
                 Text(shown.title)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .font(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
             }
             if !shown.limits.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -106,7 +106,7 @@ struct UsageResetConfirmationContent: View {
             if let left = shown.left {
                 VStack(alignment: .leading, spacing: 3) {
                     if let next = shown.next { Text(next) }
-                    Text(left).foregroundStyle(.secondary)
+                    Text(left).foregroundStyle(.secondaryText)
                 }
                 .font(.callout)
             }
@@ -118,7 +118,7 @@ struct UsageResetConfirmationContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if shown.hasFailed {
                     Text(L10n.string("Trying again sends the same request, so no more than one reset is used."))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack(spacing: 8) {
@@ -141,7 +141,7 @@ struct UsageResetConfirmationContent: View {
         switch shown.state {
         case .using:
             ProgressView().controlSize(.small)
-            Text(L10n.string("Resetting your limits…")).font(.callout).foregroundStyle(.secondary)
+            Text(L10n.string("Resetting your limits…")).font(.callout).foregroundStyle(.secondaryText)
         case .answered?:
             Button(L10n.string("Done"), action: close).modalConfirm()
         case .failed?:

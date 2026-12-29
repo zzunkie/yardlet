@@ -82,7 +82,7 @@ struct BrowserLoginImportSheet: View {
     private var profileContent: some View {
         Text(request.scope.explanation)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
         TextField(L10n.string("Search sites"), text: $search)
             .textFieldStyle(.roundedBorder)
@@ -92,7 +92,7 @@ struct BrowserLoginImportSheet: View {
         if !chosen.isEmpty, let service = profile?.browser.keychainService {
             Text(L10n.format("When you import, macOS asks whether Yardlet may use “%@” in your keychain. Allow it to import.", service))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if offersHistory { historyChoice }
@@ -105,7 +105,7 @@ struct BrowserLoginImportSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text(L10n.format("Turn on %@ under Yardlet in Files & Folders, or turn on Yardlet in Full Disk Access. If its profiles don't appear here after that, quit and reopen Yardlet.", browser.name))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(L10n.string("Open Files & Folders…")) { NSWorkspace.shared.open(BrowserLoginImport.filesAndFoldersSettings) }
@@ -142,7 +142,7 @@ struct BrowserLoginImportSheet: View {
             Text(L10n.format("The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it.",
                              Int64(BrowserAddressHistory.keptDays), Int64(BrowserAddressHistory.maxPages)))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, 20)
         }
@@ -168,7 +168,7 @@ struct BrowserLoginImportSheet: View {
         } else if shown.isEmpty {
             Text(search.isEmpty ? L10n.string("This profile has no sites with cookies.") : L10n.string("No sites match."))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(maxWidth: .infinity, minHeight: 240)
         } else {
             List(shown) { site in
@@ -189,7 +189,7 @@ struct BrowserLoginImportSheet: View {
             } else if !chosen.isEmpty {
                 Text(chosen.count == 1 ? L10n.string("1 site chosen") : L10n.format("%lld sites chosen", Int64(chosen.count)))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 8)
             Button(L10n.string("Cancel"), role: .cancel, action: onDone)

@@ -185,7 +185,7 @@ struct VaultItemSheet: View {
                             Text(draft.holdsMoreThanCode ? L10n.string("Removed when you save")
                                  : L10n.string("This item has only its code. Delete it instead."))
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                             Button(L10n.string("Undo")) { draft.removesCode = false }
                         } else {
                             VaultLiveCode(vault: vault, secret: savedCode)
@@ -209,7 +209,7 @@ struct VaultItemSheet: View {
                     Text(verbatim: "")
                     Text(L10n.format("Passkey · made %@", original.createdAt.formatted(date: .abbreviated, time: .omitted)))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
         }
@@ -231,7 +231,7 @@ struct VaultItemSheet: View {
                         Spacer(minLength: 8)
                         Text(L10n.format("Replaced %@", previous.replacedAt.formatted(date: .abbreviated, time: .shortened)))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 Button(L10n.string("Hide")) { self.previousPasswords = nil }
@@ -240,7 +240,7 @@ struct VaultItemSheet: View {
             HStack(spacing: 6) {
                 Text(L10n.format("%lld kept", Int64(draft.previousCount)))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Button(L10n.string("Show a saved password"), action: showPreviousPasswords)
             }
         }
@@ -258,7 +258,7 @@ struct VaultItemSheet: View {
     private func label(_ text: String) -> some View {
         Text(text)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .gridColumnAlignment(.trailing)
     }
 
@@ -289,7 +289,7 @@ struct VaultItemSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(use.at.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 110, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text([use.taskTitle ?? "—", VaultSite.host(of: use.origin)].joined(separator: " · "))
@@ -299,7 +299,7 @@ struct VaultItemSheet: View {
             Spacer(minLength: 8)
             Text(use.outcome == .filled ? L10n.string("Filled") : L10n.string("Refused"))
                 .fontWeight(.medium)
-                .foregroundStyle(use.outcome == .filled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                .foregroundStyle(use.outcome == .filled ? AnyShapeStyle.secondaryText : AnyShapeStyle(.orange))
         }
         .font(.caption)
         .padding(.vertical, 6)

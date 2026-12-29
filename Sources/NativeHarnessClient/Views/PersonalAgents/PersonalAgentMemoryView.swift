@@ -27,12 +27,12 @@ struct PersonalAgentMemoryEditor: View {
         } label: {
             SessionRailRow(systemName: open == file.kind ? "chevron.down" : "chevron.right", title: file.kind.rawValue) {
                 if file.failure != nil {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondaryText).accessibilityHidden(true)
                 } else if edited {
-                    Text(L10n.string("Edited")).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondary)
+                    Text(L10n.string("Edited")).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondaryText)
                 } else if let limit = file.characterLimit {
                     Text(PersonalAgentMemoryLength(file.text, limit: limit).short)
-                        .font(.yardlet(.caption, scale: scale).monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
+                        .font(.yardlet(.caption, scale: scale).monospacedDigit()).foregroundStyle(.tertiaryText).lineLimit(1)
                 }
             }
             .padding(.horizontal, 6)
@@ -50,7 +50,7 @@ struct PersonalAgentMemoryEditor: View {
     private func editor(_ file: PersonalAgentMemoryFile) -> some View {
         if let failure = file.failure {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(failure.message).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondary)
+                Text(failure.message).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 PersonalAgentTextButton(title: L10n.string("Try again")) { Task { await center.revertMemory(file.kind) } }
@@ -87,13 +87,13 @@ struct PersonalAgentMemoryEditor: View {
                         .accessibilityHidden(true)
                     Text(length.words)
                         .font(.yardlet(.caption, scale: scale).monospacedDigit())
-                        .foregroundStyle(length.isOver ? .orange : .secondary)
+                        .foregroundStyle(length.isOver ? .orange : ParityTheme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
             }
             if let failure = details.memoryFailures[file.kind] ?? drafts[file.kind]?.problem(beside: file) {
-                Text(failure.message).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondary)
+                Text(failure.message).font(.yardlet(.caption, scale: scale)).foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 6) {

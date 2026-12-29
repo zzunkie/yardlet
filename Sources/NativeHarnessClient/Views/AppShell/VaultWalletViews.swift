@@ -95,13 +95,13 @@ struct VaultWalletSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(SettingsMetrics.titleFont).lineLimit(1)
                     if !detail.isEmpty {
-                        Text(detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
             .padding(.vertical, 12)
             .contentShape(Rectangle())
@@ -169,7 +169,7 @@ private struct VaultWalletSheetFrame<Fields: View>: View {
 }
 
 private func walletLabel(_ text: String) -> some View {
-    Text(text).font(.callout).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+    Text(text).font(.callout).foregroundStyle(.secondaryText).gridColumnAlignment(.trailing)
 }
 
 struct VaultAddressSheet: View {
@@ -267,7 +267,7 @@ struct VaultCardSheet: View {
                 walletLabel(L10n.string("Expires"))
                 HStack(spacing: 6) {
                     TextField(L10n.string("Month"), text: $draft.month, prompt: Text(verbatim: "MM")).frame(width: 56)
-                    Text(verbatim: "/").foregroundStyle(.secondary)
+                    Text(verbatim: "/").foregroundStyle(.secondaryText)
                     TextField(L10n.string("Year"), text: $draft.year, prompt: Text(verbatim: "YYYY")).frame(width: 72)
                 }
             }

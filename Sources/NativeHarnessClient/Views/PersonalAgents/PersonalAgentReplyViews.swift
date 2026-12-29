@@ -20,14 +20,14 @@ struct PersonalAgentReplyQuoteView: View {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 1).fill(ParityTheme.strongSeparator).frame(width: 2)
                 Image(systemName: "arrowshape.turn.up.left").font(.system(size: 10 * scale, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                 Text(quote.line)
                     .italic(quote == .deleted)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .font(.yardlet(.caption, scale: scale))
-            .foregroundStyle(isHovering ? .primary : .secondary)
+            .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 4)
             .padding(.leading, 6)
@@ -60,7 +60,7 @@ struct PersonalAgentReplyIndicator: View {
                     .font(.system(size: 10.5 * scale, weight: .medium))
                     .foregroundStyle(ParityTheme.accent)
                 Text(PersonalAgentReplyWords.title(count))
-                    .foregroundStyle(isHovering ? .primary : .secondary)
+                    .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
             }
             .font(.yardlet(.caption, scale: scale).weight(.medium))
             .padding(.horizontal, 9)
@@ -173,7 +173,7 @@ private struct PersonalAgentReplyPanel: View {
             HStack(spacing: 6) {
                 Image(systemName: "bubble.left.and.bubble.right")
                     .font(.system(size: 11 * scale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .accessibilityHidden(true)
                 Text(L10n.string("Replies")).font(.parity(.control, weight: .semibold, scale: scale))
                 Spacer()
@@ -197,7 +197,7 @@ private struct PersonalAgentReplyPanel: View {
                 messages: thread.messages,
                 earlier: showsEarlier ? .init(signature: earlierSignature, content: AnyView(earlier)) : nil,
                 showsEmpty: thread.messages.isEmpty && !showsEarlier,
-                empty: AnyView(Text(L10n.string("No replies loaded")).foregroundStyle(.secondary)
+                empty: AnyView(Text(L10n.string("No replies loaded")).foregroundStyle(.secondaryText)
                     .frame(maxWidth: .infinity).padding(.vertical, 12)),
                 rows: rows, state: table, readEarlierByItself: readEarlierByItself)
                 .frame(height: min(max(table.contentHeight, 44), maximumHeight))
@@ -244,7 +244,7 @@ private struct PersonalAgentReplyPanel: View {
             }
         }
         .font(.yardlet(.caption, scale: scale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .frame(maxWidth: .infinity)
         .frame(height: 28)
     }

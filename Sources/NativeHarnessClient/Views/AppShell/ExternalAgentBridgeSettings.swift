@@ -33,7 +33,7 @@ struct ExternalAgentBridgeSettings: View {
                         if let name {
                             Text(bridge.command(client: name))
                                 .font(.system(.caption, design: .monospaced)).fontDesign(nil)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {

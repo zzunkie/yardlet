@@ -66,7 +66,7 @@ struct OtherAppImportSheet: View {
                     .disabled(isImporting)
             }
             Text(L10n.string("Conversations from the Claude and Codex apps, Claude Code and Codex run elsewhere, and Antigravity CLI. Their history stays where it is."))
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondaryText)
             HStack(spacing: 12) {
                 Toggle(L10n.string("Select All"), isOn: selectAll)
                     .toggleStyle(.checkbox)
@@ -110,12 +110,12 @@ struct OtherAppImportSheet: View {
                     ProgressView().padding(24).frame(maxWidth: .infinity)
                 } else if listing.all.isEmpty {
                     Text(L10n.string("No conversations are open in the Claude or Codex app or Antigravity CLI."))
-                        .foregroundStyle(.secondary).padding(24).frame(maxWidth: .infinity)
+                        .foregroundStyle(.secondaryText).padding(24).frame(maxWidth: .infinity)
                 }
                 ForEach(groups) { group in
                     Text(group.destination.name)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.horizontal, 12)
                         .padding(.top, 10)
                         .padding(.bottom, 2)
@@ -159,7 +159,7 @@ struct OtherAppImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(conversation.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Text("\(folder) · \(updated)")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .font(.system(size: 11)).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 if let failure = failures[conversation.id] {
                     Text(failure).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2)
                 }
@@ -174,7 +174,7 @@ struct OtherAppImportSheet: View {
                 .font(.system(size: 11))
                 .disabled(isImporting)
             } else if conversation.isOpenElsewhere {
-                Text(L10n.string("Open in another app")).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(L10n.string("Open in another app")).font(.system(size: 11)).foregroundStyle(.secondaryText)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
@@ -201,13 +201,13 @@ struct OtherAppImportSheet: View {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                     .frame(width: 160)
                 Text(L10n.format("Importing %lld of %lld", Int64(progress.done), Int64(progress.total)))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondaryText)
             } else if !failures.isEmpty {
                 Text(L10n.format("%lld could not be imported", Int64(failures.count)))
                     .font(.callout).foregroundStyle(.orange)
             } else {
                 Text(L10n.format("%lld selected", Int64(selection.count)))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondaryText)
             }
             Spacer()
             Button(L10n.string("Import")) { Task { await importSelection() } }

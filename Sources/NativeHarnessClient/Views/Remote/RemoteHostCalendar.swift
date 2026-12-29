@@ -78,10 +78,10 @@ struct RemotePermissionNote: View {
         VStack(spacing: 10) {
             Image(systemName: "lock")
                 .font(.system(size: 20, weight: .regular))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
             Text(text)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }

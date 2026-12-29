@@ -30,7 +30,7 @@ struct ScheduleImportSheet: View {
                 Button(L10n.string("Done"), action: onDismiss)
             }
             Text(L10n.string("Scheduled tasks in the Claude app and Codex automations. Importing copies them; the originals stay as they are."))
-                .font(.yardlet(.callout, scale: interfaceScale)).foregroundStyle(.secondary)
+                .font(.yardlet(.callout, scale: interfaceScale)).foregroundStyle(.secondaryText)
             list
             if let importedCount { doneNote(importedCount) }
             footer
@@ -51,7 +51,7 @@ struct ScheduleImportSheet: View {
                 if let listing {
                     if listing.all.isEmpty {
                         Text(L10n.string("Neither the Claude app nor the Codex app has scheduled tasks on this Mac."))
-                            .foregroundStyle(.secondary).padding(24).frame(maxWidth: .infinity)
+                            .foregroundStyle(.secondaryText).padding(24).frame(maxWidth: .infinity)
                     }
                     section(L10n.string("Claude app"), listing.claude, listing: listing)
                     section(L10n.string("Codex app"), listing.codex, listing: listing)
@@ -83,7 +83,7 @@ struct ScheduleImportSheet: View {
         if !items.isEmpty {
             Text(title)
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .padding(.bottom, 2)
@@ -108,10 +108,10 @@ struct ScheduleImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(.system(size: 13 * interfaceScale, weight: .medium)).lineLimit(1)
                 Text(detail)
-                    .font(.system(size: 11 * interfaceScale)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .font(.system(size: 11 * interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 ForEach(notes, id: \.self) { note in
                     Text(note).font(.system(size: 11 * interfaceScale))
-                        .foregroundStyle(imported ? Color.secondary : Color.orange).lineLimit(2)
+                        .foregroundStyle(imported ? ParityTheme.text2 : Color.orange).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
@@ -144,7 +144,7 @@ struct ScheduleImportSheet: View {
         let chosen = listing?.chosen(selection) ?? []
         return HStack(spacing: 10) {
             Text(L10n.format("%lld selected", Int64(chosen.count)))
-                .font(.yardlet(.callout, scale: interfaceScale)).foregroundStyle(.secondary)
+                .font(.yardlet(.callout, scale: interfaceScale)).foregroundStyle(.secondaryText)
             Spacer()
             Button(L10n.string("Import")) {
                 importedCount = onImport(chosen)

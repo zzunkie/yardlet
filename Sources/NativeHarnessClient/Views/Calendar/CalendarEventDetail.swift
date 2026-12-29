@@ -53,7 +53,7 @@ struct CalendarEventDetail: View {
             }
             Text(CalendarText.when(event, calendar: calendar))
                 .font(.system(size: 13 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if let info {
                 HStack(spacing: 6) {
@@ -131,7 +131,7 @@ struct CalendarEventDetail: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: symbol)
                 .font(.system(size: 11 * scale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 16 * scale)
                 .centeredOnCapHeight(ofTextSize: 13 * scale)
                 .accessibilityHidden(true)
@@ -152,7 +152,7 @@ struct CalendarEventDetail: View {
                     Image(systemName: "arrow.up.forward").font(.system(size: 10 * scale, weight: .semibold))
                 }
                 .font(.system(size: 12 * scale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             }
             .buttonStyle(.plain)
             .parityPointer()

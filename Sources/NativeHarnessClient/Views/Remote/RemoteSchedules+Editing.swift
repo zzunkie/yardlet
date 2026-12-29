@@ -332,6 +332,6 @@ private struct RemoteScheduleDestination: View {
         }
     }
     private func label(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+        Text(text).font(.callout).foregroundStyle(.secondaryText).gridColumnAlignment(.trailing)
     }
 }

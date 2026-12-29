@@ -66,7 +66,7 @@ struct YardletInstructionsSettingsView: View {
                     Text(YardletSetting.yardletInstructions.title).font(SettingsMetrics.titleFont)
                     Text(YardletSetting.yardletInstructions.detail ?? "")
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -114,7 +114,7 @@ struct YardletInstructionsSettingsView: View {
             if !unsupported.isEmpty {
                 Text(L10n.format("Not supported: %@", unsupported.joined(separator: ", ")))
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -132,16 +132,16 @@ private struct RoutingEvaluationSettingsCard: View {
                 Text(YardletSetting.dailyEvaluation.title).font(SettingsMetrics.titleFont)
                 Text(YardletSetting.dailyEvaluation.detail ?? "")
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(YardletSetting.dailyEvaluation.note ?? "")
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 if isEnabled, let last = lastRunAt {
                     HStack(spacing: 6) {
                         Text(L10n.format("Last evaluation %@", last.formatted(date: .abbreviated, time: .shortened)))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                         if let report = reportURL {
                             Button(L10n.string("Open Report")) { NSWorkspace.shared.open(report) }
                                 .parityLinkButton()

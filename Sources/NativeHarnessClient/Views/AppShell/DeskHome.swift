@@ -51,7 +51,7 @@ struct DeskHeader<Trailing: View>: View {
                 if let summary {
                     Text(summary)
                         .font(.system(size: 13 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                 }
             }
@@ -270,11 +270,11 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                 HStack(spacing: 7) {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10.5 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .frame(width: 14, height: 14)
                     Text(L10n.string("Nothing is waiting on you"))
                         .font(.system(size: 13 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
@@ -342,7 +342,7 @@ struct DeskHome<Switch: View, Bottom: View>: View {
                         Text(showsAllFinished ? L10n.string("Show less")
                              : L10n.format("Show %lld more", desk.finished.count - DeskLines.finished))
                             .font(.system(size: 12 * interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .padding(.leading, 21)
                     }
                 }
@@ -503,7 +503,7 @@ struct DeskSectionTitle: View {
                 .accessibilityHidden(true)
             Text(title).font(.parity(.body, weight: .semibold, scale: interfaceScale))
             if let count {
-                Text(count).font(.parity(.caption, weight: .medium, scale: interfaceScale).monospacedDigit()).foregroundStyle(.secondary)
+                Text(count).font(.parity(.caption, weight: .medium, scale: interfaceScale).monospacedDigit()).foregroundStyle(.secondaryText)
             }
             Spacer(minLength: 0)
         }
@@ -597,7 +597,7 @@ struct DeskWaitingRow: View, @MainActor Equatable {
             if showsPlace {
                 Text(place)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -636,7 +636,7 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         } else {
             Text(detail.text)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(detailLines)
                 .truncationMode(.tail)
                 .multilineTextAlignment(.leading)
@@ -682,7 +682,7 @@ struct DeskFamilyView: View, @MainActor Equatable {
                     }
                     Text(([place] + family.facts).joined(separator: " · "))
                         .font(.system(size: 12 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .padding(.leading, 21)
                 }
@@ -723,7 +723,7 @@ struct DeskFamilyView: View, @MainActor Equatable {
                 } else {
                     Text(member.status.homeName)
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .frame(maxWidth: 120, alignment: .trailing)
                 }
@@ -774,7 +774,7 @@ struct DeskFinishedRow: View, @MainActor Equatable {
                 }
                 Text(([place] + [answerLine(session.id)].compactMap { $0 }).joined(separator: " · "))
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.leading, 21)
@@ -847,12 +847,12 @@ struct DeskTodayZone: View {
             timeText("")
             Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 14)
             Text(showsRecurring ? L10n.string("Fold recurring runs")
                  : L10n.format("%lld recurring runs left", recurring))
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -863,11 +863,11 @@ struct DeskTodayZone: View {
             timeText("")
             Image(systemName: "clock")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 14)
             Text(showsRan ? L10n.string("Show less") : L10n.format("%lld of today's runs already ran", ran))
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Spacer(minLength: 0)
         }
     }
@@ -897,13 +897,13 @@ struct DeskTodayZone: View {
             timeText(DeskDay.time(run.at))
             Image(systemName: "clock")
                 .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 14)
             titleText(run.schedule.name, isPast: isPast)
             Spacer(minLength: 6)
             Text(run.kind.note)
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(run.kind == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .foregroundStyle(run.kind == .failed ? AnyShapeStyle(.red) : AnyShapeStyle.secondaryText)
                 .fixedSize()
         }
     }
@@ -930,14 +930,14 @@ struct DeskTodayZone: View {
     private func noteText(_ note: String) -> some View {
         Text(note)
             .font(.system(size: 12 * interfaceScale))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .fixedSize()
     }
 
     private func timeText(_ time: String) -> some View {
         Text(time)
             .font(.system(size: 12 * interfaceScale).monospacedDigit())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .lineLimit(1)
             .frame(width: 44, alignment: .leading)
     }
@@ -945,7 +945,7 @@ struct DeskTodayZone: View {
     private func titleText(_ title: String, isPast: Bool) -> some View {
         Text(title)
             .font(.system(size: 13 * interfaceScale))
-            .foregroundStyle(isPast ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .foregroundStyle(isPast ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
             .lineLimit(1)
             .layoutPriority(1)
     }
@@ -955,10 +955,10 @@ struct DeskTodayZone: View {
             HStack(spacing: 6) {
                 Image(systemName: "envelope")
                     .font(.system(size: 11 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 14)
                 Text(L10n.string("Unread mail")).font(.system(size: 13 * interfaceScale, weight: .medium))
-                Text(verbatim: "\(mail.count)").font(.system(size: 13 * interfaceScale).monospacedDigit()).foregroundStyle(.secondary)
+                Text(verbatim: "\(mail.count)").font(.system(size: 13 * interfaceScale).monospacedDigit()).foregroundStyle(.secondaryText)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
@@ -975,7 +975,7 @@ struct DeskTodayZone: View {
                             .fixedSize()
                         Text(thread.subject)
                             .font(.system(size: 12 * interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }

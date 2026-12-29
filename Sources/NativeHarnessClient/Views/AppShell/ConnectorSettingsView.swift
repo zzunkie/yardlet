@@ -19,12 +19,12 @@ struct ConnectorSettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.string("Tools of the services you connect here work in every task, whichever harness or account it uses."))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 if let remoteNote {
                     Text(remoteNote)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -78,7 +78,7 @@ struct ConnectorSettingsView: View {
                     .parityCard()
                     Text(L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume."))
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
             }
 
@@ -113,7 +113,7 @@ struct ConnectorSettingsView: View {
         VStack(spacing: 10) {
             Image(systemName: "powerplug")
                 .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(L10n.string("No connectors yet"))
                 .font(SettingsMetrics.groupTitleFont)
             if !isRemote || onRemoteAdd != nil {
@@ -154,7 +154,7 @@ struct ConnectorSetupTiles: View {
             Text(L10n.string("Set up in one go")).font(.headline)
             Text(L10n.string("For services that need an app of your own."))
                 .font(SettingsMetrics.detailFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 ForEach(Array(ConnectorSetupTile.all(in: center).enumerated()), id: \.element.id) { index, tile in
@@ -174,12 +174,12 @@ struct ConnectorSetupTiles: View {
                           sources: tile.id == "gmail" ? .google : nil, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tile.name).font(SettingsMetrics.titleFont)
-                Text(tile.detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondary).lineLimit(1)
+                Text(tile.detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 8)
             HStack(spacing: 5) {
-                Circle().fill(tile.isDone ? Color.green : Color.secondary.opacity(0.5)).frame(width: 7, height: 7)
-                Text(tile.status).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+                Circle().fill(tile.isDone ? Color.green : ParityTheme.text2.opacity(0.5)).frame(width: 7, height: 7)
+                Text(tile.status).font(.caption.weight(.medium)).foregroundStyle(.secondaryText).lineLimit(1)
             }
             .fixedSize()
             Button(tile.action) {
@@ -203,7 +203,7 @@ extension ConnectorSettingsState {
         case .connecting, .waitingForBrowser: ParityTheme.accent
         case .needsSignIn: .orange
         case .error: .red
-        case .notConnected: .secondary
+        case .notConnected: ParityTheme.text2
         }
     }
 }
@@ -213,7 +213,7 @@ struct RedirectURIField: View {
         HStack(spacing: 6) {
             Text(L10n.string("Redirect URL"))
                 .font(SettingsMetrics.detailFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(ConnectorOAuth.registeredClientRedirectURI.absoluteString)
                 .font(SettingsMetrics.detailFont.monospaced()).fontDesign(nil)
                 .textSelection(.enabled)
@@ -254,7 +254,7 @@ private struct ConnectorRow: View {
                 if let detail {
                     Text(detail)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -267,7 +267,7 @@ private struct ConnectorRow: View {
                 } else if let note = ConnectorSettingsState.note(record, in: center) {
                     Text(note)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(note)
@@ -314,7 +314,7 @@ private struct ConnectorRow: View {
         HStack(spacing: 6) {
             Text(L10n.string("Paste this code on GitHub's page:"))
                 .font(SettingsMetrics.detailFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(code)
                 .font(.callout.monospaced().weight(.semibold)).fontDesign(nil)
                 .textSelection(.enabled)
@@ -352,7 +352,7 @@ private struct ConnectorRow: View {
         switch state {
         case .needsSignIn: AnyShapeStyle(.orange)
         case .error: AnyShapeStyle(.red)
-        default: AnyShapeStyle(.secondary)
+        default: AnyShapeStyle.secondaryText
         }
     }
 
@@ -500,16 +500,16 @@ struct ConnectorImportList: View {
             HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
                 Text(L10n.string("You use these elsewhere"))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Spacer(minLength: 8)
                 Button(L10n.string("Hide"), action: onDismiss)
                     .buttonStyle(.borderless)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             Text(L10n.string("Found in your other apps' and harnesses' settings. Connecting one here leaves those settings as they are."))
                 .font(SettingsMetrics.detailFont)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
@@ -534,7 +534,7 @@ struct ConnectorImportList: View {
                 Text(suggestion.name).font(.callout)
                 Text(suggestion.places)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

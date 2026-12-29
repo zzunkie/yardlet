@@ -11,7 +11,7 @@ struct MarkdownReviewView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !rows.contains(where: { if case .block = $0 { true } else { false } }) {
                     Text(L10n.string("The rendered document has no changed blocks."))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondaryText)
                         .padding(.horizontal, 14).padding(.vertical, 10)
                 }
                 ForEach(rows) { row in
@@ -38,7 +38,7 @@ struct MarkdownReviewView: View {
         Button { openedRuns.insert(id) } label: {
             Label(L10n.format("%d unchanged blocks", count), systemImage: "ellipsis")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .padding(.horizontal, 14).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(ParityTheme.subtleFill)
@@ -100,7 +100,7 @@ struct MarkdownReviewToggle: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .foregroundStyle(isOn ? .primary : .secondary)
+        .foregroundStyle(isOn ? AnyShapeStyle(.primary) : .secondaryText)
         .parityPointer()
         .help(L10n.string("Rendered preview"))
         .accessibilityLabel(L10n.string("Rendered preview"))

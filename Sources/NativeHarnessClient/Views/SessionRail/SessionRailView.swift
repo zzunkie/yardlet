@@ -240,7 +240,7 @@ struct SessionRailCard<HeaderMenu: View, Content: View>: View {
                     if let rollup {
                         Text(rollup)
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
@@ -252,13 +252,13 @@ struct SessionRailCard<HeaderMenu: View, Content: View>: View {
                 if isHovering {
                     Image(systemName: "line.3.horizontal")
                         .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.tertiaryText)
                         .help(L10n.format("Reorder %@", kind.title))
                         .accessibilityHidden(true)
                 }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                     .rotationEffect(.degrees(isFolded ? 0 : 90))
                     .accessibilityHidden(true)
             }
@@ -293,7 +293,7 @@ private struct SessionRailMoveActions: ViewModifier {
 
 struct SessionRailMeter: View {
     let fraction: Double
-    var tint: Color = .secondary
+    var tint: Color = ParityTheme.text2
 
     var body: some View {
         GeometryReader { proxy in
@@ -323,7 +323,7 @@ struct SessionRailRow<Trailing: View>: View {
         HStack(spacing: ParitySpace.s8) {
             if let systemName {
                 Image(systemName: systemName)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 16 * interfaceScale)
                     .accessibilityHidden(true)
             }

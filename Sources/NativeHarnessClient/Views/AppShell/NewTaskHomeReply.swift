@@ -95,7 +95,7 @@ struct NewTaskHomeReplyHeader: View {
                 .layoutPriority(1)
             Text(([place] + (status.map { [$0] } ?? [])).joined(separator: " · "))
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)

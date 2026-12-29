@@ -69,7 +69,7 @@ struct DiffFileContent: View {
                     MarkdownReviewView(rows: rows, documentFolder: markdownPreview.documentFolder)
                 case let .unavailable(message)?:
                     Label(message, systemImage: "doc.richtext")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondaryText)
                         .padding(ParitySpace.s8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(ParityTheme.subtleFill)
                     lines
@@ -98,7 +98,7 @@ struct DiffFileContent: View {
                 Text(L10n.string("Old")).frame(width: gutterWidth)
                 Text(L10n.string("New")).frame(width: gutterWidth)
                 Text(L10n.string("Changes")).padding(.leading, 10)
-            }.font(.caption).foregroundStyle(.secondary).padding(.vertical, 5)
+            }.font(.caption).foregroundStyle(.secondaryText).padding(.vertical, 5)
             Divider()
             GeometryReader { viewport in
                 ScrollView([.horizontal, .vertical]) {
@@ -205,7 +205,7 @@ struct DiffFileContent: View {
     private func lineNumber(_ number: Int?, width: CGFloat) -> some View {
         Text(number.map(String.init) ?? "")
             .font(codeFont.font(ofSize: codeFont.size(11, scale: interfaceScale))).fontDesign(nil)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.secondaryText)
             .frame(width: width - 6, alignment: .trailing).padding(.trailing, 6)
             .padding(.vertical, 3)
             .background(ParityTheme.subtleFill)
@@ -273,7 +273,7 @@ struct DiffFileContent: View {
 
     static func summary(_ file: DiffFile) -> some View {
         HStack(spacing: 5) {
-            Text(file.status).foregroundStyle(.secondary)
+            Text(file.status).foregroundStyle(.secondaryText)
             Text("+\(file.additionCount)").foregroundStyle(.green)
             Text("−\(file.deletionCount)").foregroundStyle(.red)
         }
@@ -294,7 +294,7 @@ struct DiffFileContent: View {
         case .deletion: .red
         case .hunkHeader: .blue
         case .fileHeader: .primary
-        case .context, .metadata: .secondary
+        case .context, .metadata: ParityTheme.text2
         }
     }
 

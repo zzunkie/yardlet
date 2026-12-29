@@ -74,7 +74,7 @@ struct BackgroundTasksBar: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -85,7 +85,7 @@ struct BackgroundTasksBar: View {
                 BackgroundTasksGhostButton(action: { stopAll.request() }) {
                     Text(L10n.string("Stop all"))
                         .font(.system(size: 13 * interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                 }
@@ -93,7 +93,7 @@ struct BackgroundTasksBar: View {
             BackgroundTasksGhostButton(action: { isExpanded = !expanded }) {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down")
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 22, height: 22)
             }
             .accessibilityLabel(L10n.string("Background tasks"))
@@ -133,14 +133,14 @@ struct BackgroundTaskRowView: View {
                     }
                 }
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .lineLimit(1)
                 .fixedSize()
                 if row.canStop, let stop = actions?.stop {
                     BackgroundTasksGhostButton(action: { stop(row.activity) }) {
                         Image(systemName: "stop.circle")
                             .font(.system(size: 12 * interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .frame(width: 22, height: 22)
                     }
                     .disabled(isStopping)
@@ -168,12 +168,12 @@ struct BackgroundTaskRowView: View {
             if row.depth > 0 {
                 Image(systemName: "arrow.turn.down.right")
                     .font(.system(size: 9 * interfaceScale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                     .accessibilityHidden(true)
             }
             Image(systemName: row.opensConversation ? "person.crop.circle" : "terminal")
                 .font(.system(size: 11 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(row.title)
                 .font(.system(size: 12 * interfaceScale))
                 .lineLimit(1)

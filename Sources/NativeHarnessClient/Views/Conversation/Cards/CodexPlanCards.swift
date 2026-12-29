@@ -24,11 +24,11 @@ struct CodexPlanCard: View {
         VStack(alignment: .leading, spacing: 7) {
             Label(L10n.string("Plan"), systemImage: "list.bullet.rectangle")
                 .font(.system(size: 11 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             if let explanation = plan.explanation, !explanation.isEmpty {
                 Text(explanation)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -74,7 +74,7 @@ struct CodexPlanCard: View {
 
     private func planTint(_ status: CodexPlanStepStatus) -> Color {
         switch status {
-        case .pending, .unknown: Color.secondary.opacity(0.55)
+        case .pending, .unknown: ParityTheme.text2.opacity(0.55)
         case .inProgress: ParityTheme.accent
         case .completed: .green
         }
@@ -94,7 +94,7 @@ struct CodexProposedPlanCard: View {
                     systemImage: "list.bullet.clipboard"
                 )
                 .font(.system(size: 11.5 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 if isWriting {
                     ProgressView().controlSize(.mini)
                 }

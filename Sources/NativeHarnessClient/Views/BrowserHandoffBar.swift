@@ -14,7 +14,7 @@ struct BrowserHandoffBar: View {
                     .font(.callout.weight(.semibold))
                 Text(reason)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
             }

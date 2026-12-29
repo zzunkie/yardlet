@@ -65,7 +65,7 @@ struct ComposerMenuList: View {
                 if let groupTitle = entry.groupTitle {
                     Text(groupTitle)
                         .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .padding(.horizontal, 8)
                         .padding(.top, 2)
                         .padding(.bottom, 3)
@@ -82,7 +82,7 @@ struct ComposerMenuList: View {
             ForEach(footnotes, id: \.self) { note in
                 Text(note)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8)
                     .padding(.top, 6)
@@ -146,7 +146,7 @@ struct ComposerMenuBackHeader: View {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .frame(width: 18)
                 Text(title)
                     .font(.yardlet(.callout, scale: interfaceScale).weight(.semibold))
@@ -229,7 +229,7 @@ struct ComposerMenuRow: View {
                 }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
             }
         }
         .contentShape(Rectangle())
@@ -240,7 +240,7 @@ struct ComposerMenuRow: View {
         case let .symbol(name)?:
             Image(systemName: name)
                 .font(.system(size: 13 * interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 18, height: 18)
         case let .connector(name, presetID, sources)?:
             ConnectorIcon(name: name, presetID: presetID, sources: sources, size: 20)
@@ -251,7 +251,7 @@ struct ComposerMenuRow: View {
 
     private var subtitleStyle: AnyShapeStyle {
         switch entry.subtitleTone {
-        case .secondary: AnyShapeStyle(.secondary)
+        case .secondary: AnyShapeStyle.secondaryText
         case .warning: AnyShapeStyle(.orange)
         case .error: AnyShapeStyle(.red)
         }

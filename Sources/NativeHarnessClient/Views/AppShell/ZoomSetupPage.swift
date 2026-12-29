@@ -61,7 +61,7 @@ struct ZoomSetupPage: View {
             .parityCard(cornerRadius: 10)
             Text(L10n.string("Each Zoom product needs its license on your account. A product your plan lacks connects but its tools answer with Zoom's reason."))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -104,7 +104,7 @@ struct ZoomSetupPage: View {
                 HStack(spacing: 6) {
                     Circle().fill(state.color).frame(width: 7, height: 7)
                     Text(record.name).font(.caption.weight(.medium))
-                    Text(state.word).font(.caption).foregroundStyle(.secondary)
+                    Text(state.word).font(.caption).foregroundStyle(.secondaryText)
                     if case .error(let reason) = state {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
                     }

@@ -46,7 +46,7 @@ struct RemoteHostBadge: View {
                 .frame(width: 6 * interfaceScale, height: 6 * interfaceScale)
         }
         .font(.parity(.caption, scale: interfaceScale))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
         .help(L10n.format("%@ · %@", name, connection.title))
         .accessibilityElement(children: .ignore)
@@ -181,10 +181,10 @@ private struct RemoteInlineNotice<Above: View>: View {
             above
             Image(systemName: "desktopcomputer")
                 .font(.system(size: 22, weight: .regular))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.tertiaryText)
             Text(text)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .padding(24)

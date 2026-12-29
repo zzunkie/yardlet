@@ -26,7 +26,7 @@ struct ConversationPlanDock: View, Equatable {
                     VStack(alignment: .leading, spacing: ParitySpace.s8) {
                         if let explanation = plan.explanation, !explanation.isEmpty {
                             Text(explanation)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         ForEach(plan.steps) { step in
@@ -58,17 +58,17 @@ struct ConversationPlanDock: View, Equatable {
         return Button { isExpanded.toggle() } label: {
             HStack(spacing: ParitySpace.s8) {
                 Image(systemName: "checklist")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Text(title)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(plan.completedCount)/\(plan.steps.count)")
                     .monospacedDigit()
                     .fixedSize()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                     .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .font(.parity(.control, scale: interfaceScale))
             .padding(.horizontal, ParitySpace.s12)
@@ -101,9 +101,9 @@ struct ConversationPlanStepRow: View {
                 .frame(width: 13 * interfaceScale)
                 .accessibilityHidden(true)
             Text(step.text)
-                .foregroundStyle(step.status == .completed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .foregroundStyle(step.status == .completed ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
                 .fontWeight(isCurrent ? .semibold : .regular)
-                .strikethrough(step.status == .completed, color: .secondary.opacity(0.5))
+                .strikethrough(step.status == .completed, color: ParityTheme.text2.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
@@ -122,6 +122,6 @@ struct ConversationPlanStepRow: View {
 
     private var tint: Color {
         if isCurrent { return ParityTheme.accent }
-        return step.status == .completed ? .green : .secondary
+        return step.status == .completed ? .green : ParityTheme.text2
     }
 }

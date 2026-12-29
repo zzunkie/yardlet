@@ -33,7 +33,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
                 if step.allowsMultipleSelections {
                     Text(L10n.string("Choose one or more"))
                         .font(.parity(.caption, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 if step.isFreeTextOnly {
                     answerField(step)
@@ -89,7 +89,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         if isAnswerable, number <= 9 {
             Text(verbatim: "\(number)")
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
         }
     }
@@ -103,7 +103,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
                 Image(systemName: Self.indicator(multiple: step.allowsMultipleSelections, isOn: isSelected))
                     .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(isSelected ? ParityTheme.accent : Color.secondary)
+                    .foregroundStyle(isSelected ? ParityTheme.accent : ParityTheme.text2)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.label)
@@ -112,7 +112,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
                     if let description = option.description, !description.isEmpty {
                         Text(description)
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .lineSpacing(1)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -144,7 +144,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
             } label: {
                 Image(systemName: Self.indicator(multiple: step.allowsMultipleSelections, isOn: isChosen))
                     .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(isChosen ? ParityTheme.accent : Color.secondary)
+                    .foregroundStyle(isChosen ? ParityTheme.accent : ParityTheme.text2)
             }
             .buttonStyle(.plain)
             .parityPointer()
@@ -296,10 +296,10 @@ struct ConversationQuestionBand: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 ConversationRequestBandTitle(symbol: "questionmark.bubble", title: title)
                 if let header = stepper.current?.header, !header.isEmpty {
-                    Text(verbatim: "·").foregroundStyle(.tertiary).accessibilityHidden(true)
+                    Text(verbatim: "·").foregroundStyle(.tertiaryText).accessibilityHidden(true)
                     Text(header)
                         .font(.parity(.control, scale: interfaceScale))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                 }
             }
@@ -313,7 +313,7 @@ struct ConversationQuestionBand: View {
                                 isEnabled: stepper.hasPrevious) { move(by: -1) }
                     Text(L10n.format("Question %lld of %lld", Int64(stepper.index + 1), Int64(steps.count)))
                         .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize()
                     pagerButton(systemImage: "chevron.right", label: L10n.string("Next question"),
                                 isEnabled: !stepper.isLast) { move(by: 1) }
@@ -338,7 +338,7 @@ struct ConversationQuestionBand: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(isEnabled ? Color.secondary : Color.secondary.opacity(0.35))
+        .foregroundStyle(isEnabled ? ParityTheme.text2 : ParityTheme.text2.opacity(0.35))
         .disabled(!isEnabled)
         .parityPointer()
         .help(label)
@@ -398,7 +398,7 @@ struct ConversationQuestionSummary: View {
             let question = step.text ?? step.header ?? L10n.string("Question")
             Text(question)
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .conversationSelectionText(question)
@@ -407,7 +407,7 @@ struct ConversationQuestionSummary: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: answer == nil ? "minus" : "checkmark")
                         .font(.parity(.caption, weight: .semibold, scale: interfaceScale))
-                        .foregroundStyle(answer == nil ? Color.secondary : ParityTheme.accent)
+                        .foregroundStyle(answer == nil ? ParityTheme.text2 : ParityTheme.accent)
                         .frame(width: 12 * interfaceScale)
                         .accessibilityHidden(true)
                     if let answer {
@@ -420,7 +420,7 @@ struct ConversationQuestionSummary: View {
                     } else {
                         Text(L10n.string("Not answered"))
                             .font(.parity(.control, scale: interfaceScale))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                             .conversationSelectionText(L10n.string("Not answered"))
                     }
                 }
@@ -456,7 +456,7 @@ struct ConversationQuestionPreview: View {
             } else {
                 Text(L10n.string("No preview"))
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.tertiaryText)
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
         }

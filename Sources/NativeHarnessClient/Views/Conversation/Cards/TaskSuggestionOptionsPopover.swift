@@ -19,7 +19,7 @@ struct TaskSuggestionOptionsPopover: View {
             if let parentLabel = menus.parentLabel {
                 Text(parentLabel)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             row(L10n.string("Harness")) { harnessMenu(menus) }
             if let account = menus.account {
@@ -85,7 +85,7 @@ struct TaskSuggestionOptionsPopover: View {
     private func row<Control: View>(_ name: String, @ViewBuilder control: () -> Control) -> some View {
         HStack(spacing: 12) {
             Text(name)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .frame(width: 92, alignment: .leading)
             HStack(spacing: 6) { control() }
             Spacer(minLength: 0)
@@ -251,7 +251,7 @@ struct TaskSuggestionOptionsPopover: View {
             }
         } label: {
             ParityComposerControl(title: slot.title, systemName: "checkmark.shield", showsChevron: true,
-                                  tint: slot.isElevated ? .orange : .secondary)
+                                  tint: slot.isElevated ? .orange : ParityTheme.text2)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
