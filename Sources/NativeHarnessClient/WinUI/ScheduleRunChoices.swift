@@ -166,7 +166,9 @@ final class ScheduleRunChoices: ScheduleRunRows {
         rows[1].visibility = controls.isEmpty ? .collapsed : .visible
         settings.fill(controls.compactMap { $0 as? FrameworkElement })
         question.visibility = next.question == nil ? .collapsed : .visible
-        question.child = next.question.map { Self.question($0) { [weak self] in self?.answer($0) } }
+        let isAsked = question.child == nil
+        question.child = next.question.map { Self.question($0) { [weak self] in self?.answer($0) }.view }
+        if isAsked, let asked = next.question { Self.say(asked, from: question) }
         rows[3].visibility = next.profiles.isEmpty ? .collapsed : .visible
         let chosen = Self.shownProfile(next.picks.browserProfile, among: next.profiles)?.value ?? ""
         offer(Choices(options: next.profiles, selected: chosen), in: profile,
@@ -188,7 +190,7 @@ final class ScheduleRunChoices: ScheduleRunRows {
     }
 
     static func question(_ confirmation: ComposerPermissionSlot.Confirmation,
-                         answer: @escaping @MainActor (Bool) -> Void) -> UIElement {
+                         answer: @escaping @MainActor (Bool) -> Void) -> (view: UIElement, cancel: Button) {
         let box = Border()
         box.background = WindowsTheme.subtleFill.brush
         box.cornerRadius = CornerRadius(topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
@@ -197,12 +199,16 @@ final class ScheduleRunChoices: ScheduleRunRows {
         stack.spacing = 8
         stack.children.append(SettingsGroup.text(confirmation.title, isTitle: true))
         stack.children.append(SettingsGroup.text(confirmation.message))
+        let cancel = SettingsGroup.button(L10n.string("Cancel")) { answer(false) }
         stack.children.append(ConversationStyle.row([
-            SettingsGroup.button(confirmation.confirm) { answer(true) },
-            SettingsGroup.button(L10n.string("Cancel")) { answer(false) },
+            SettingsGroup.button(confirmation.confirm) { answer(true) }, cancel,
         ], spacing: 8))
         box.child = stack
-        return box
+        return (box, cancel)
+    }
+
+    static func say(_ confirmation: ComposerPermissionSlot.Confirmation, from place: UIElement) {
+        ScreenReader.say("\(confirmation.title)\n\(confirmation.message)", from: place)
     }
 
     private func answer(_ accepts: Bool) {

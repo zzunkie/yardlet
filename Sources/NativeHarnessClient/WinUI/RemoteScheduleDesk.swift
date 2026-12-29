@@ -174,13 +174,15 @@ final class RemoteScheduleChoices: ScheduleRunRows {
         rows[1].visibility = options.shownSettings.isEmpty ? .collapsed : .visible
         settings.fill(controls)
         question.visibility = asked == nil ? .collapsed : .visible
+        let isAsked = question.child == nil
         question.child = asked.map { asked in
             ScheduleRunChoices.question(asked.confirmation) { [weak self] accepts in
                 self?.asked = nil
                 if accepts { asked.accept() }
                 self?.draw()
-            }
+            }.view
         }
+        if isAsked, let asked { ScheduleRunChoices.say(asked.confirmation, from: question) }
         WholeWords.show(options.problem ?? "", in: problem)
         problem.visibility = options.problem == nil ? .collapsed : .visible
     }

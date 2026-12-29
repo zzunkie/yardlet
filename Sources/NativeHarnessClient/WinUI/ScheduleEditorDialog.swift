@@ -30,6 +30,8 @@ final class ScheduleEditorDialog {
     private static let longestSave: Duration = .seconds(15)
     private var savingSince: ContinuousClock.Instant?
     private var isSaving: Bool { savingSince != nil }
+    private var mustWait: Bool { savingSince.map { .now - $0 < Self.longestSave } ?? false }
+    private var held: (keyboard: KeptKeyboard, promise: KeyboardPromise)?
     private var failure: String?
     private var offered: Offered?
 
@@ -68,8 +70,7 @@ final class ScheduleEditorDialog {
         leaving.goBack = { [weak self] in self?.check() }
         dialog.closing.addHandler { [weak self] _, args in
             guard let self else { return }
-            let isSaved = self.savingSince.map { .now - $0 >= Self.longestSave } ?? true
-            if !isSaved || !self.leaving.mayClose() { args?.cancel = true }
+            if self.mustWait || !self.leaving.mayClose() { args?.cancel = true }
         }
         desk.rows.onPick = { [weak self] picks in
             guard let self else { return }
@@ -130,10 +131,16 @@ final class ScheduleEditorDialog {
                 self.leaving.finish()
                 self.onSaved(id)
             case let .asks(confirmation):
-                self.ask(ScheduleRunChoices.question(confirmation) { [weak self] accepts in
+                let asked = ScheduleRunChoices.question(confirmation) { [weak self] accepts in
                     self?.ask(nil)
                     if accepts { self?.save(confirmed: true) }
-                })
+                }
+                self.ask(asked.view)
+                self.check()
+                try? self.question.updateLayout()
+                _ = try? asked.cancel.focus(.programmatic)
+                ScheduleRunChoices.say(confirmation, from: self.question)
+                return
             case let .failed(reason):
                 self.failure = reason
             }
@@ -472,7 +479,18 @@ final class ScheduleEditorDialog {
         return draft.problem(now: desk.now(), calendar: calendar)
     }
 
+    private func holdStill() {
+        let isOff = mustWait
+        guard scroller.isEnabled == isOff else { return }
+        if isOff { held = KeptKeyboard(in: scroller).map { ($0, WindowKeyboard.promise()) } }
+        scroller.isEnabled = !isOff
+        guard !isOff, let held else { return }
+        self.held = nil
+        if WindowKeyboard.holds(held.promise) { held.keyboard.restore(in: scroller) }
+    }
+
     private func check() {
+        holdStill()
         let now = desk.now()
         let issue = problemText() ?? failure ?? (isSaving ? L10n.string("Saving…") : nil)
         let words = SessionTitleProjection.provisionalTitle(from: draft.prompt)
