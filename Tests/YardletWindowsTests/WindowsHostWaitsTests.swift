@@ -94,6 +94,7 @@ final class WindowsHostWaitsTests: XCTestCase {
         var snapshots: [String] { ids { if case .snapshot = $0 { true } else { false } } }
         var rails: [String] { ids { if case .taskRail = $0 { true } else { false } } }
         var railActions: [String] { ids { if case .railAction = $0 { true } else { false } } }
+        var older: [String] { ids { if case .loadOlder = $0 { true } else { false } } }
 
         func answerRail(_ id: String, autoFix: Bool) {
             var response = RemoteResponse(re: id), facts = RemoteRailFacts()
@@ -109,6 +110,35 @@ final class WindowsHostWaitsTests: XCTestCase {
         }
 
         func refuse(_ id: String) { model.handle(.response(.failure(id, RemoteError(.notAllowed)))) }
+    }
+
+    private func turn(_ number: Int) -> RemoteItem {
+        var item = RemoteItem(id: "i\(number)", turnId: "t\(number)", kind: .assistant)
+        item.role = "answer"
+        item.text = "Answer \(number)"
+        return item
+    }
+
+    func testALateRefusalOfOlderTurnsLeavesTheNewerQuestionAlone() async throws {
+        let host = Host(), model = host.model
+        model.openConversation("A")
+        let conversation = try XCTUnwrap(model.conversations["A"])
+        conversation.load([turn(5)], cursor: "t:t5", hasOlder: true)
+        model.loadOlder("A")
+        try await settle { host.older.count == 1 }
+        conversation.load([turn(9)], cursor: "t:t9", hasOlder: true)
+        model.loadOlder("A")
+        try await settle { host.older.count == 2 }
+        model.handle(.response(.failure(host.older[0], RemoteError(.invalidCursor))))
+        XCTAssertTrue(conversation.isLoadingOlder, "the newer question still waits for its answer")
+        var answer = RemoteResponse(re: host.older[1])
+        answer.items = [turn(8)]
+        answer.cursor = "t:t8"
+        answer.hasOlder = true
+        model.handle(.response(answer))
+        XCTAssertFalse(conversation.isLoadingOlder)
+        XCTAssertEqual(conversation.presentation.turns.map(\.id), ["t8", "t9"])
+        XCTAssertEqual(host.older.count, 2)
     }
 
     private func settle(_ done: () -> Bool) async throws {

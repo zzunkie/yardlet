@@ -9,6 +9,14 @@ struct RemoteKeptRuns {
         runs.first { run in run.items.contains { $0.id == itemID } }
     }
 
+    func holds(suggestion id: String) -> Bool {
+        runs.contains { run in run.items.contains { $0.suggestionId == id } }
+    }
+
+    var holdsUnfinished: Bool {
+        runs.contains { run in run.items.contains { $0.status == "running" || $0.status == "pending" } }
+    }
+
     mutating func resume(_ held: [Run], before page: [RemoteItem], hasOlder: Bool) {
         runs += held
         giveWay(to: page, hasOlder: hasOlder)

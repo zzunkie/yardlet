@@ -151,8 +151,11 @@ final class RemoteSuggestionOptions: TaskSuggestionOptionsSource {
         for setting in settings where values[setting.id] == nil { values[setting.id] = setting.value }
         let asking = settings.filter { setting in setting.choices.first { $0.value == values[setting.id] }?.confirm != nil }
         let isConfirmed = !asking.isEmpty && asking.allSatisfy { confirmed[$0.id] == values[$0.id] }
-        host.send(.actOnSuggestion(taskID: taskID, suggestionID: suggestionID, action: .start, start: RemoteSuggestionStart(
-            harness: harness, settings: values, projectID: projectID, worktree: worktree, accountID: accountID,
-            confirmed: isConfirmed)))
+        let start = RemoteSuggestionStart(harness: harness, settings: values, projectID: projectID, worktree: worktree,
+                                          accountID: accountID, confirmed: isConfirmed)
+        Task { [host, taskID, suggestionID] in
+            _ = await host.perform(.actOnSuggestion(taskID: taskID, suggestionID: suggestionID, action: .start, start: start))
+            host.suggestionAnswered(suggestionID, in: taskID)
+        }
     }
 }

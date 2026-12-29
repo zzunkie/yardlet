@@ -50,4 +50,35 @@ final class WindowsHostPageTests: XCTestCase {
         XCTAssertFalse(kept.giveWay(to: [], hasOlder: false))
         XCTAssertTrue(kept.runs.isEmpty)
     }
+
+    func testAPressedSuggestionOfAHeldTurnIsReadAgain() {
+        let model = RemoteConversationModel(taskID: "a", harness: .codex, hostName: "Host")
+        var old = turns(1...30)
+        old[4].suggestionId = "s"
+        model.load(Array(old[0...19]), cursor: "t:t1", hasOlder: true)
+        model.load(Array(old[14...29]), cursor: "t:t15", hasOlder: true)
+        XCTAssertFalse(model.wantsKeptAgain(), "an open suggestion alone costs nothing")
+        model.pressed(suggestion: "s")
+        XCTAssertTrue(model.wantsKeptAgain())
+        XCTAssertTrue(model.prepend(Array(old[7...13]), cursor: "t:t8", hasOlder: true))
+        XCTAssertTrue(model.wantsKeptAgain(), "its turn wasn't among these")
+        old[4].suggestionState = "started"
+        XCTAssertTrue(model.prepend(Array(old[2...6]), cursor: "t:t3", hasOlder: true))
+        XCTAssertFalse(model.wantsKeptAgain())
+        XCTAssertEqual(model.suggestions["s"]?.suggestionState, "started")
+        XCTAssertEqual(model.presentation.turns.map(\.id), ids(1...30))
+    }
+
+    func testAHeldTurnThatWasStillWorkingIsReadAgain() {
+        let model = RemoteConversationModel(taskID: "a", harness: .codex, hostName: "Host")
+        var old = turns(1...30)
+        old[4].status = "running"
+        model.load(Array(old[0...19]), cursor: "t:t1", hasOlder: true)
+        XCTAssertFalse(model.wantsKeptAgain(), "the host tells its changes")
+        model.load(Array(old[14...29]), cursor: "t:t15", hasOlder: true)
+        XCTAssertTrue(model.wantsKeptAgain())
+        old[4].status = "completed"
+        model.prepend(Array(old[2...13]), cursor: "t:t3", hasOlder: true)
+        XCTAssertFalse(model.wantsKeptAgain())
+    }
 }

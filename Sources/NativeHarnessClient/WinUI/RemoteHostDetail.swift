@@ -251,7 +251,13 @@ final class RemoteHostDetail {
             return
         }
         guard selection != ownSelection else {
-            if leavesPlace, isShown { follow() }
+            guard isShown else { return }
+            if let taskID = selection.taskID, model.conversations[taskID] == nil {
+                watchOwnTask()
+                follow()
+            } else if leavesPlace {
+                follow()
+            }
             return
         }
         ownSelection = selection

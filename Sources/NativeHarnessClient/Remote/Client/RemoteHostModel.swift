@@ -399,6 +399,7 @@ final class RemoteHostModel: Identifiable {
             guard let taskID = event.taskId, let conversation = conversations[taskID] else { return }
             conversation.load(event.items ?? [], cursor: event.cursor, hasOlder: event.hasOlder == true)
             if !rest.resting.contains(taskID) { currentConversations.insert(taskID) }
+            readKeptAgain(taskID)
             readShown()
         case .conversationEnded:
             guard let taskID = event.taskId else { return }
@@ -787,6 +788,7 @@ final class RemoteHostModel: Identifiable {
                 }
                 conversation.load(page, cursor: response.cursor, hasOlder: response.hasOlder == true)
                 if self?.rest.resting.contains(taskID) == false { self?.currentConversations.insert(taskID) }
+                self?.readKeptAgain(taskID)
                 self?.readShown()
                 for itemID in conversation.takeMissedDetails() { self?.loadDetail(taskID, itemID: itemID) }
                 if afterRest { Task { _ = await self?.readComposerState(taskID) } }
@@ -798,16 +800,32 @@ final class RemoteHostModel: Identifiable {
     }
 
     func loadOlder(_ taskID: String) {
+        conversations[taskID]?.wantsOlder = true
+        readOlder(taskID)
+    }
+
+    func readKeptAgain(_ taskID: String) {
+        guard conversations[taskID]?.wantsKeptAgain() == true, !rest.resting.contains(taskID) else { return }
+        readOlder(taskID)
+    }
+
+    private func readOlder(_ taskID: String) {
         guard let conversation = conversations[taskID], conversation.hasOlder, !conversation.isLoadingOlder,
               let cursor = conversation.cursor else { return }
         conversation.setLoadingOlder(true)
         request(.loadOlder(taskID: taskID, cursor: cursor)) { [weak self] response in
-            guard let conversation = self?.conversations[taskID] else { return }
+            guard let conversation = self?.conversations[taskID], conversation.cursor == cursor else { return }
             if response.ok {
                 let wasHeld = conversation.prepend(response.items ?? [], cursor: response.cursor,
                                                    hasOlder: response.hasOlder == true)
-                if wasHeld { self?.loadOlder(taskID) }
+                if !wasHeld { conversation.wantsOlder = false }
+                if conversation.wantsOlder {
+                    self?.readOlder(taskID)
+                } else if response.items?.isEmpty == false {
+                    self?.readKeptAgain(taskID)
+                }
             } else {
+                conversation.wantsOlder = false
                 conversation.setLoadingOlder(false)
                 if response.error?.code == .invalidCursor, self?.rest.resting.contains(taskID) == false { self?.subscribe(taskID) }
             }

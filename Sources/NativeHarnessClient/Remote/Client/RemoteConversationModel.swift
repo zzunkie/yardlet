@@ -20,6 +20,8 @@ final class RemoteConversationModel {
     @ObservationIgnored private(set) var cursor: String?
     @ObservationIgnored private var items = RemoteConversationItems()
     @ObservationIgnored private var kept = RemoteKeptRuns()
+    @ObservationIgnored private var pressed: Set<String> = []
+    @ObservationIgnored var wantsOlder = false
     @ObservationIgnored private var projected: [ObjectIdentifier: Projected] = [:]
     @ObservationIgnored private var loadingDetails: Set<String> = []
     @ObservationIgnored private var missedDetails: Set<String> = []
@@ -43,7 +45,15 @@ final class RemoteConversationModel {
         self.hasOlder = hasOlder
         isLoaded = true
         isLoadingOlder = false
+        wantsOlder = false
         publish()
+    }
+
+    func pressed(suggestion id: String) { pressed.insert(id) }
+
+    func wantsKeptAgain() -> Bool {
+        pressed = pressed.filter { kept.holds(suggestion: $0) }
+        return !pressed.isEmpty || kept.holdsUnfinished
     }
 
     @discardableResult
