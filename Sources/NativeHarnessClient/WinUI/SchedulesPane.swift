@@ -46,7 +46,10 @@ final class SchedulesPane {
             guard let self else { return nil }
             return self.rows.control(of: self.selection) ?? (self.create.visibility == .visible ? self.create : nil)
         }
-        rows.onLostRow = { [weak self] in self?.list.focus() }
+        rows.onLostRow = { [weak self] in
+            guard let list = self?.list, !WindowKeyboard.waits(for: list.view, { [weak list] in list?.focus() }) else { return }
+            list.focus()
+        }
         makeActions()
     }
 

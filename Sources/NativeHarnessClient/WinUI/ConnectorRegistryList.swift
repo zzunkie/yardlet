@@ -279,10 +279,15 @@ final class ConnectorRegistryList {
         pressedRow = row
         follow()
         try? view.updateLayout()
-        _ = try? entryField?.focus(.programmatic)
-        try? (entryField as? PasswordBox)?.selectAll()
+        if let entryField { Self.enter(entryField) }
         pressedRow = nil
         entryField = nil
+    }
+
+    private static func enter(_ field: WinUI.Control) {
+        guard !WindowKeyboard.waits(for: field, { enter(field) }) else { return }
+        _ = try? field.focus(.programmatic)
+        try? (field as? PasswordBox)?.selectAll()
     }
 
     private func button(_ title: String, for entry: MCPRegistryEntry, action: @escaping @MainActor () -> Void) -> Button {

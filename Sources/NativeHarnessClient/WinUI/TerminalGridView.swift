@@ -110,7 +110,7 @@ final class TerminalGridView {
             guard let self else { return }
             self.followRoot()
             self.fit()
-            if self.focusesWhenLoaded { self.focus() }
+            if self.focusesWhenLoaded, !WindowKeyboard.waits(for: self.view, { [weak self] in self?.focus() }) { self.focus() }
         }
         handlePointer()
         view.contextFlyout = menu()

@@ -69,7 +69,7 @@ final class NewTaskAccountPicker {
 
     func takeFocus() {
         try? button.updateLayout()
-        _ = try? button.focus(.programmatic)
+        WindowKeyboard.give(to: button)
     }
 
     private func open() {

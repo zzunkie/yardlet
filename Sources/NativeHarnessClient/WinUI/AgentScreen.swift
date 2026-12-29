@@ -143,7 +143,9 @@ final class AgentScreen {
         heading.child = activity?.toolbar ?? pane.toolbar
         pane.isCovered = activity != nil
         ConnectorSetupParts.show(pane.view, when: activity == nil)
-        if hadActivity, activity == nil, isShown { pane.focus() }
+        if hadActivity, activity == nil, isShown, !WindowKeyboard.waits(for: view, { [weak self] in self?.focus() }) {
+            pane.focus()
+        }
     }
 
     private func toggleDetails() {

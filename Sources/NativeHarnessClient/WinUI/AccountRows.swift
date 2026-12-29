@@ -827,7 +827,9 @@ final class AccountListRows {
             showSelection(slots[index])
             if let focused {
                 try? view.updateLayout()
-                if !row.focus(focused) { focusNeighbour(of: index) }
+                let id = slots[index].place.id
+                if !WindowKeyboard.waits(for: view, { [weak self] in self?.giveKeyboard(to: id, focused, or: index) }),
+                   !row.focus(focused) { focusNeighbour(of: index) }
             }
             changed = true
         }
@@ -835,6 +837,7 @@ final class AccountListRows {
     }
 
     private func giveKeyboard(to id: String, _ control: Int, or old: Int) {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.giveKeyboard(to: id, control, or: old) }) else { return }
         try? view.updateLayout()
         let new = slots.firstIndex { $0.place.id == id }
         if let new, slots[new].row.focus(control) { return }

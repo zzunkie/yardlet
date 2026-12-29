@@ -173,7 +173,7 @@ final class AgentActivityPane {
         ConnectorSetupParts.show(notices, when: !wanted.isEmpty)
         if let held, let index = wanted.firstIndex(where: { $0.kind == held }) {
             try? notices.updateLayout()
-            _ = try? retryButtons[index].focus(.programmatic)
+            WindowKeyboard.give(to: retryButtons[index])
         }
         for notice in wanted where !notice.isWorking && !old.contains(notice) { ScreenReader.say(notice.words, from: view) }
     }

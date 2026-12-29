@@ -110,7 +110,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         savedID.text = saved ?? ""
         ConnectorSetupParts.show(calendarLine, when: center.googleBuiltInApp != nil)
         PressUnderWay.show(calendarWork.isBusy, on: calendar)
-        if !calendarWork.isBusy, calendarCancel.focusState != .unfocused { _ = try? calendar.focus(.programmatic) }
+        if !calendarWork.isBusy, calendarCancel.focusState != .unfocused { WindowKeyboard.give(to: calendar) }
         ConnectorSetupParts.show(calendarCancel, when: calendarWork.isBusy)
         ConnectorSetupParts.enable(save, shared.draft.valid, during: work, or: shared.id.input)
         ConnectorSetupParts.enable(remove, saved != nil, during: work, or: shared.id.input)

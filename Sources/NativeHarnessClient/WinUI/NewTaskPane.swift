@@ -615,7 +615,11 @@ final class NewTaskPane {
             if status != .awaitingApproval, status != .needsInput { Task { await model.store.markRead(ids: [old]) } }
         }
         placeReply(id)
-        if id == nil { takeKeyboard() } else { reply?.focus() }
+        if id == nil {
+            takeKeyboard()
+        } else if !WindowKeyboard.waits(for: view, { [weak self] in self?.focusShown() }) {
+            reply?.focus()
+        }
         redrawLists()
     }
 

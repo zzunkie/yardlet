@@ -343,7 +343,7 @@ final class ContextUsageRing {
         compact.visibility = next == nil ? .collapsed : .visible
         guard state != .unfocused, let compactButton else { return }
         try? compact.updateLayout()
-        _ = try? compactButton.focus(state)
+        WindowKeyboard.give(state, to: compactButton)
     }
 
     private func drawLimit() {
@@ -354,7 +354,7 @@ final class ContextUsageRing {
         limit.visibility = next == nil ? .collapsed : .visible
         guard state != .unfocused, let limitControl else { return }
         try? limit.updateLayout()
-        _ = try? limitControl.focus(state)
+        WindowKeyboard.give(state, to: limitControl)
     }
 
     private func drawCounts() {

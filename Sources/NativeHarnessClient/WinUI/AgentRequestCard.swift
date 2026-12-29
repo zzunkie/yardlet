@@ -116,7 +116,7 @@ final class AgentRequestCard {
         fill(next)
         guard hadKeyboard, next.phase == .answerable, let again = buttons.first(where: { $0.id == wanted }) else { return }
         try? view.updateLayout()
-        _ = try? again.button.focus(.programmatic)
+        WindowKeyboard.give(to: again.button)
     }
 
     private func fill(_ next: Reading) {

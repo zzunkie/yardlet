@@ -332,7 +332,7 @@ final class ComposerModelPicker {
     }
 
     private func land() {
-        guard flyout.isOpen else { return }
+        guard flyout.isOpen, !WindowKeyboard.waits(for: content, { [weak self] in self?.land() }) else { return }
         try? content.updateLayout()
         _ = try? firstPart?.focus(showsKeyboard ? .keyboard : .programmatic)
     }

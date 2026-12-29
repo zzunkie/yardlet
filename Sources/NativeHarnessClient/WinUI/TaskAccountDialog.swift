@@ -141,8 +141,13 @@ final class TaskAccountDialog {
         Self.show(state.empty, in: empty)
         list.show(state.sections)
         PressUnderWay.show(isChoosing, on: list.view)
-        if awaitsChoice, list.focusFirstChoice() { awaitsChoice = false }
+        takeChoice()
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
+    }
+
+    private func takeChoice() {
+        guard awaitsChoice, !WindowKeyboard.waits(for: list.view, { [weak self] in self?.takeChoice() }) else { return }
+        awaitsChoice = !list.focusFirstChoice()
     }
 
     private func tellProblem() {

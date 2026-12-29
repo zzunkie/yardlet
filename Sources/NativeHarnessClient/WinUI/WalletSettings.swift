@@ -133,7 +133,7 @@ final class WalletSettings {
         ConnectorSetupParts.show(nil, in: problem)
         refresh()
         try? view.updateLayout()
-        _ = try? (id.flatMap { rows[$0] } ?? button)?.focus(.programmatic)
+        if let part = id.flatMap({ rows[$0] }) ?? button { WindowKeyboard.give(to: part) }
     }
 
     private func askToDeleteAll() {

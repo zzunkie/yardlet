@@ -285,7 +285,7 @@ final class ComposerOptionChips {
         control.loaded.addHandler { [weak self] sender, _ in
             guard let self, self.focused == key, let control = sender as? Button else { return }
             self.focused = nil
-            _ = try? control.focus(.programmatic)
+            WindowKeyboard.give(to: control)
         }
     }
 

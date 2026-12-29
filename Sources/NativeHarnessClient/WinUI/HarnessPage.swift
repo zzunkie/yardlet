@@ -360,7 +360,7 @@ final class HarnessPage {
             view.child = contents.isEmpty ? nil : SettingsGroup(contents).view
             guard let focused, !controls.isEmpty else { return }
             try? view.updateLayout()
-            _ = try? controls[min(focused, controls.count - 1)].focus(.programmatic)
+            WindowKeyboard.give(to: controls[min(focused, controls.count - 1)])
         }
     }
 }

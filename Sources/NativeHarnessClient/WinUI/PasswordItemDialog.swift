@@ -116,7 +116,7 @@ final class PasswordItemDialog {
         drawPrevious()
         drawCode()
         changed()
-        if reading == .ready { _ = try? name.focus(.programmatic) }
+        if reading == .ready { WindowKeyboard.give(to: name) }
     }
 
     private func build() {

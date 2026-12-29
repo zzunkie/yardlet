@@ -144,9 +144,9 @@ final class ConversationAgentCard {
         try? Grid.setColumn(copy, 1)
         line.children.append(copy)
         head.child = line
-        if hadKeyboard {
+        if hadKeyboard, let toggle {
             try? head.updateLayout()
-            _ = try? toggle?.focus(.keyboard)
+            WindowKeyboard.give(.keyboard, to: toggle)
         }
         try? AutomationProperties.setName(view, "\(subagent.title), \(status)")
         drawDetails()

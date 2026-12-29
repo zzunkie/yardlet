@@ -96,7 +96,7 @@ final class AgentOptionQuestion {
         fill(next)
         guard hadKeyboard, next.isEnabled, let index = index ?? next.chosen, buttons.indices.contains(index) else { return }
         try? view.updateLayout()
-        _ = try? buttons[index].focus(.programmatic)
+        WindowKeyboard.give(to: buttons[index])
     }
 
     private func fill(_ next: Reading) {

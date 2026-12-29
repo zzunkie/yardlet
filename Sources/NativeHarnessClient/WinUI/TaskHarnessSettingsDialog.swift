@@ -184,7 +184,7 @@ final class TaskHarnessSettingsDialog {
 
     private func focus(_ option: HarnessSettingsSection) {
         try? sections.updateLayout()
-        _ = try? sectionButtons.first { $0.section == option }?.button.focus(.programmatic)
+        if let button = sectionButtons.first(where: { $0.section == option })?.button { WindowKeyboard.give(to: button) }
     }
 
     private func moveSection(by offset: Int) {

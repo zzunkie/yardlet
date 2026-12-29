@@ -48,8 +48,8 @@ final class ReviewCommentCard {
     }
 
     func focus() {
-        takesKeyboard = true
-        if (try? editor.focus(.programmatic)) == true { takesKeyboard = false }
+        takesKeyboard = !WindowKeyboard.waits(for: editor) { [weak self] in self?.focus() }
+        if takesKeyboard, (try? editor.focus(.programmatic)) == true { takesKeyboard = false }
     }
 
     private func make() {

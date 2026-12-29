@@ -36,6 +36,7 @@ final class KeyboardPlace {
     }
 
     func hold() {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.hold() }) else { return }
         view.isTabStop = true
         _ = try? view.focus(.programmatic)
     }

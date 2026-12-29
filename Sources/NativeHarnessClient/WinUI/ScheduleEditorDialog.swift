@@ -138,7 +138,7 @@ final class ScheduleEditorDialog {
                 self.ask(asked.view)
                 self.check()
                 try? self.question.updateLayout()
-                _ = try? asked.cancel.focus(.programmatic)
+                WindowKeyboard.give(to: asked.cancel)
                 ScheduleRunChoices.say(confirmation, from: self.question)
                 return
             case let .failed(reason):

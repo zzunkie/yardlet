@@ -135,7 +135,7 @@ final class ScheduleListRows {
         guard let control = controls[focused.key] else { return onLostRow() }
         if control !== focused.value, control.focusState == .unfocused {
             try? view.updateLayout()
-            _ = try? control.focus(.programmatic)
+            WindowKeyboard.give(to: control)
         }
     }
 

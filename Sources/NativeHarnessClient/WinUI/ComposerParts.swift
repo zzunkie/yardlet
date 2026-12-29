@@ -178,7 +178,7 @@ enum ComposerParts {
 
     static func enableSend(_ button: Button, _ enabled: Bool, beside field: TextBox? = nil) {
         guard button.isEnabled != enabled else { return }
-        if !enabled, button.focusState != .unfocused { _ = try? field?.focus(.programmatic) }
+        if !enabled, button.focusState != .unfocused, let field { WindowKeyboard.give(to: field) }
         button.isEnabled = enabled
         (button.content as? FontIcon)?.foreground
             = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
@@ -186,7 +186,7 @@ enum ComposerParts {
 
     static func enableStop(_ button: Button, _ enabled: Bool, beside field: TextBox) {
         guard button.isEnabled != enabled else { return }
-        if !enabled, button.focusState != .unfocused { _ = try? field.focus(.programmatic) }
+        if !enabled, button.focusState != .unfocused { WindowKeyboard.give(to: field) }
         button.isEnabled = enabled
         button.opacity = enabled ? 1 : 0.5
     }
@@ -455,7 +455,7 @@ final class ComposerCard {
     var heldControl: String? { controls.first { $0.focusState != .unfocused }.map(Self.key) }
 
     func giveKeyboard(to held: String?) {
-        guard let held else { return }
+        guard let held, !WindowKeyboard.waits(for: field, { [weak self] in self?.giveKeyboard(to: held) }) else { return }
         let same = controls.first { Self.key($0) == held && $0.visibility == .visible && $0.isEnabled }
         for control in [same, field].compactMap({ $0 }) {
             try? control.updateLayout()

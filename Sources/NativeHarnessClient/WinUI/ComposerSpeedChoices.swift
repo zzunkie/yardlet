@@ -39,6 +39,7 @@ final class ComposerSpeedChoices {
     private var heldPlace: Int? { controls.firstIndex(where: ComposerPickerParts.hasFocus) }
 
     private func focus(_ place: Int) {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.focus(place) }) else { return }
         try? view.updateLayout()
         let controls = controls
         _ = try? (controls.indices.contains(place) ? controls[place] : controls.first)?.focus(.programmatic)

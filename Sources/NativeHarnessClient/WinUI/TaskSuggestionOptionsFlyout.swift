@@ -61,7 +61,8 @@ final class TaskSuggestionOptionsFlyout {
     }
 
     private func focusStart() {
-        guard waitsForStart, flyout.isOpen, let startButton, startButton.isEnabled else { return }
+        guard waitsForStart, flyout.isOpen, let startButton, startButton.isEnabled,
+              !WindowKeyboard.waits(for: content, { [weak self] in self?.focusStart() }) else { return }
         waitsForStart = false
         try? content.updateLayout()
         _ = try? startButton.focus(.programmatic)

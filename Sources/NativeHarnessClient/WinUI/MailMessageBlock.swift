@@ -75,7 +75,7 @@ final class MailMessageBlock {
 
     private func focusHeader() {
         try? view.updateLayout()
-        _ = try? header.focus(.programmatic)
+        WindowKeyboard.give(to: header)
     }
 
     func close() {

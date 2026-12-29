@@ -343,14 +343,19 @@ final class AgentPane {
         guard next.root != old.root else { return }
         if next.root != nil {
             if old.root == nil { focusBeforeReplies = lastFocused }
-            composer.focus()
+            giveKeyboard(to: nil)
         } else {
             if returnsFocus, next.conversation == old.conversation {
-                if let before = focusBeforeReplies { _ = try? before.focus(.programmatic) } else { composer.focus() }
+                giveKeyboard(to: focusBeforeReplies)
             }
             focusBeforeReplies = nil
             returnsFocus = true
         }
+    }
+
+    private func giveKeyboard(to part: UIElement?) {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.giveKeyboard(to: part) }) else { return }
+        if let part { _ = try? part.focus(.programmatic) } else { composer.focus() }
     }
 
     private func ask(_ question: PersonalAgentConfirmation, then confirm: @escaping @MainActor () -> Void) {

@@ -256,7 +256,7 @@ final class SignInDetailsDialog {
             (keys.children.getAt(index) as? Button).map { $0.focusState != .unfocused } == true
         }
         keys.visibility = isShown ? .visible : .collapsed
-        if heldKeyboard { grid.focus() }
+        if heldKeyboard, !WindowKeyboard.waits(for: grid.view, { [weak self] in self?.grid.focus() }) { grid.focus() }
     }
 
     var isInWindow: Bool { dialog.xamlRoot?.content != nil }

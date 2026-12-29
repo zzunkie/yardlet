@@ -168,7 +168,7 @@ final class TokenUsageBreakdown {
         guard hadKeyboard, let shown = [more, less].first(where: { $0.visibility == .visible }),
               ![more, less].contains(where: { $0.visibility == .visible && $0.focusState != .unfocused }) else { return }
         try? view.updateLayout()
-        _ = try? shown.focus(.programmatic)
+        WindowKeyboard.give(to: shown)
     }
 
     private func showMore() {

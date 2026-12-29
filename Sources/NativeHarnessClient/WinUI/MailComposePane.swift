@@ -241,6 +241,7 @@ final class MailComposePane {
     }
 
     private func focusFirst() {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.focusFirst() }) else { return }
         guard let kind = window.composition?.kind else { return }
         let isAnswer = kind == .reply || kind == .replyAll
         let box = isAnswer ? body.box : entries[0].box
@@ -315,7 +316,7 @@ final class MailComposePane {
         for box in boxes { box.isEnabled = !next.isGoing }
         if next.isWaiting, old?.isWaiting != true, held != nil {
             try? view.updateLayout()
-            _ = try? undo.focus(.programmatic)
+            WindowKeyboard.give(to: undo)
         }
         saveLater(composition.content)
     }

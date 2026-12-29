@@ -64,7 +64,7 @@ final class ComposerQueueRows {
     private var task: String?
     private var drawn: [Drawn] = []
 
-    func show(_ rows: [Row], of task: String?, in panel: StackPanel, leave: @MainActor () -> Void) {
+    func show(_ rows: [Row], of task: String?, in panel: StackPanel, leave: @escaping @MainActor () -> Void) {
         let held = held
         let next = task == self.task ? held.flatMap { Self.next(after: $0.action, of: $0.key, in: rows) } : nil
         self.task = task
@@ -80,8 +80,11 @@ final class ComposerQueueRows {
         guard let button = drawn.first(where: { $0.row.key == held.key })?.buttons[next] else { return leave() }
         guard button.focusState == .unfocused else { return }
         try? button.updateLayout()
-        guard (try? button.focus(held.state)) == true else { return leave() }
-        if next != held.action { button.leaveOutQuickPress() }
+        let give: @MainActor () -> Void = {
+            guard (try? button.focus(held.state)) == true else { return leave() }
+            if next != held.action { button.leaveOutQuickPress() }
+        }
+        if !WindowKeyboard.waits(for: button, give) { give() }
     }
 
     nonisolated static func next(after action: Action, of key: String, in rows: [Row]) -> Action? {

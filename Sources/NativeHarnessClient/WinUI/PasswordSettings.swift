@@ -133,9 +133,14 @@ final class PasswordSettings {
         PasswordItemDialog(vault: vault, item: item).open(over: view) { [weak self] sites in
             guard let self else { return }
             self.refresh()
-            if let item, !self.items.focus(item.id) { _ = try? self.addButton.focus(.programmatic) }
+            if let item { self.giveKeyboard(to: item.id) }
             PasswordParts.tellPasskeySites(sites, over: self.view)
         }
+    }
+
+    private func giveKeyboard(to id: UUID) {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.giveKeyboard(to: id) }) else { return }
+        if !items.focus(id) { _ = try? addButton.focus(.programmatic) }
     }
 
     private func importFromBrowser() {

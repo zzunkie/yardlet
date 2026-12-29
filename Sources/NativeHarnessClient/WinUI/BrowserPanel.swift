@@ -758,6 +758,11 @@ extension BrowserPanel {
         }
     }
 
+    private func returnToPage() {
+        guard !isKeyboardElsewhere, !WindowKeyboard.waits(for: view, { [weak self] in self?.returnToPage() }) else { return }
+        focusPage()
+    }
+
     private func openFind() {
         guard tab != nil else { return }
         let wasOpen = findRow.view.visibility == .visible
@@ -966,8 +971,7 @@ extension BrowserPanel {
         wallet?.tell = { [weak self] in self?.showNotice($0) }
         wallet?.holdKeyboard = { [weak self] in self?.head.takeKeyboard() }
         wallet?.focusPage = { [weak self] in
-            guard let self, !self.isKeyboardElsewhere else { return }
-            self.focusPage()
+            self?.returnToPage()
         }
         if let wallet {
             passwords?.wallet = BrowserPanelWallet(said: { [weak wallet] fields, _ in _ = wallet?.take(fields) },

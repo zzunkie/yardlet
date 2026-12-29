@@ -303,7 +303,7 @@ final class ImportConversationPane {
         pickers.children.append(picker(L10n.string("Project"), value: folder?.name ?? L10n.string("Choose project"),
                                        menu: projectMenu, id: "ImportProject"))
         showAccounts(model.connections.importChoices(for: harness))
-        if let held { _ = try? pickerButtons[held]?.button.focus(.programmatic) }
+        if let button = held.flatMap({ pickerButtons[$0]?.button }) { WindowKeyboard.give(to: button) }
     }
 
     private func showAccounts(_ choices: [AccountChoice]) {
@@ -343,7 +343,7 @@ final class ImportConversationPane {
         let shown = pickersShown
         menu.closed.addHandler { [weak self] _, _ in
             guard let self, let current = self.pickerButtons[id], current.shown != shown else { return }
-            _ = try? current.button.focus(.programmatic)
+            WindowKeyboard.give(to: current.button)
         }
         pickerButtons[id] = (control, shown)
         try? AutomationProperties.setAutomationId(control, id)
@@ -367,7 +367,7 @@ final class ImportConversationPane {
             if !isShown || accountID != before {
                 let holdsKeyboard = pickerButtons["ImportAccount"].map { $0.button.focusState != .unfocused } == true
                 showAccounts(choices)
-                if holdsKeyboard { _ = try? pickerButtons["ImportAccount"]?.button.focus(.programmatic) }
+                if holdsKeyboard, let button = pickerButtons["ImportAccount"]?.button { WindowKeyboard.give(to: button) }
             }
             if accountID != before { load() }
         }

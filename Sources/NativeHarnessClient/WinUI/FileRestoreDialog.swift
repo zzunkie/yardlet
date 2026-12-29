@@ -223,7 +223,7 @@ final class FileRestoreDialog {
         let fromCancel = cancel.focusState != .unfocused && !(canRestore && isAsking)
         guard fromCancel || (restoreButton.focusState != .unfocused && !canRestore) else { return }
         let state = fromCancel ? cancel.focusState : restoreButton.focusState
-        _ = try? (canRestore ? restoreButton : previewButton).focus(state)
+        WindowKeyboard.give(state, to: canRestore ? restoreButton : previewButton)
     }
 
     private func describe(_ shown: HarnessFileRewindResult) {

@@ -242,7 +242,7 @@ extension RemoteConnectorDialog {
         let hadKeyboard = KeptKeyboard(in: page) != nil
         let form = ConnectorSetupParts.column(spacing: 12, setup(isKept: shape.isKept))
         if fields.isEmpty {
-            choice?.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
+            choice?.loaded.addHandler { sender, _ in if let choice = sender as? Button { WindowKeyboard.give(to: choice) } }
         }
         page.child = form
         guard hadKeyboard, fields.isEmpty, choice == nil else { return }
@@ -379,7 +379,7 @@ extension RemoteConnectorDialog {
         ScreenReader.say("\(confirmation.title)\n\(confirmation.message)", from: question)
         if stage.focusState != .unfocused {
             try? question.updateLayout()
-            _ = try? cancel.focus(.programmatic)
+            WindowKeyboard.give(to: cancel)
         }
         log.write("host connector setup: asks about \(QAEventLog.masked(confirmation.signInHost))")
     }
@@ -389,7 +389,7 @@ extension RemoteConnectorDialog {
         self.answer = nil
         let hasKeyboard = KeptKeyboard(in: question) != nil
         question.children.clear()
-        if hasKeyboard { _ = try? stage.focus(.programmatic) }
+        if hasKeyboard { WindowKeyboard.give(to: stage) }
         answer.reply.resume(returning: isAllowed)
     }
 }

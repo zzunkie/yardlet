@@ -248,6 +248,7 @@ final class TaskComposer {
     }
 
     private func takeKeyboard() {
+        guard !WindowKeyboard.waits(for: card.field, { [weak self] in self?.takeKeyboard() }) else { return }
         keyboardPlace.appear()
         _ = try? card.field.focus(.programmatic)
     }

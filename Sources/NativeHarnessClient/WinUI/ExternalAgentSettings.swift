@@ -61,9 +61,9 @@ final class ExternalAgentSettings {
             group.append(line)
         }
         view.children.append(group.view)
-        if hadKeyboard {
+        if hadKeyboard, let toggle {
             try? view.updateLayout()
-            _ = try? toggle?.focus(.programmatic)
+            WindowKeyboard.give(to: toggle)
         }
         log.write("settings external agents: \(isOn ? "on" : "off")\(problem == nil ? "" : ", with a problem")")
     }

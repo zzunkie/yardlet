@@ -159,7 +159,7 @@ final class ComposerConnectorsFlyout {
     private func returnKeyboard(_ held: (ids: [String], state: FocusState)) {
         try? list.updateLayout()
         let row = held.ids.lazy.compactMap { id in self.rows.first { $0.id == id } }.first
-        _ = try? (row?.stop ?? stops.first)?.focus(held.state)
+        if let stop = row?.stop ?? stops.first { WindowKeyboard.give(held.state, to: stop) }
     }
 
     static func title(_ list: ComposerConnectorList) -> String {
@@ -320,7 +320,7 @@ final class ComposerConnectorFlyoutRow {
         view.isTabStop = kind == .words
         guard hadKeyboard else { return }
         try? view.updateLayout()
-        _ = try? stop.focus(.programmatic)
+        WindowKeyboard.give(to: stop)
     }
 
     private func showSwitch() {
