@@ -58,5 +58,6 @@ final class InterfaceFonts {
         host.sizeChanged.addHandler { sender, _ in
             if let host = sender as? ContentControl { InterfaceScale.shared.fit(host) }
         }
+        FlyoutKeys.follow(flyout, in: host)
     }
 }

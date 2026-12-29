@@ -1131,7 +1131,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   asks before it takes a key from another command, and refuses keys Windows, a text box or a fixed key of the same place needs. The image viewer has no text
   box, so it also takes a key without Ctrl or Alt. The changes are kept on the PC under
   `YardletWindowsKeyboardShortcuts`; the Mac keeps its own. Two places may share a key by default, such as Ctrl+T in the
-  window and in a page.
+  window and in a page. A flyout stands outside the window's own tree, so a key of the window pressed in one closes it first
+  and then does its work (`WinUI/FlyoutKeys.swift`); in a flyout of a dialog it does nothing.
 - **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
   does (`WinUI/SettingsPane.swift`): General (Language, Show in notification area, Launch at login for an installed
   copy, Mailbox, Calendar, the version with Check for Updates and the automatic check, the
