@@ -205,10 +205,27 @@ final class ConversationArchiveTests: XCTestCase {
                 state: .completed
             )
         )
+        let failedEntry = TranscriptEntry(
+            createdAt: Date(timeIntervalSince1970: 1_750_200_006),
+            content: .activity(
+                HarnessActivity(
+                    id: "call-2",
+                    kind: "command",
+                    title: "bash",
+                    input: "{\"command\": \"swift build --product 빌드대상\", \"file_path\": \"/tmp/repo/Sources/Main.swift\", \"edits\": [{\"new\": \"내부편집\"}]}",
+                    output: "\nerror: no such module 모듈없음\nsecond line 둘째줄오류"
+                ),
+                state: .failed
+            )
+        )
+        let reasoningEntry = TranscriptEntry(
+            createdAt: Date(timeIntervalSince1970: 1_750_200_007),
+            content: .reasoning(text: "버린생각 about another approach", isStreaming: false)
+        )
 
         _ = try await store.syncItems(
             taskID: taskID,
-            items: ConversationArchiveProjection.records(from: [userEntry, toolEntry]),
+            items: ConversationArchiveProjection.records(from: [userEntry, toolEntry, failedEntry, reasoningEntry]),
             anchorKey: nil,
             droppedFromHead: 0,
             isFullSnapshot: true,
@@ -216,7 +233,7 @@ final class ConversationArchiveTests: XCTestCase {
         )
 
         let items = try await store.loadItems(for: taskID)
-        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items.count, 4)
 
         let storedUser = items[0]
         XCTAssertEqual(storedUser.kind, .userMessage)
@@ -249,10 +266,15 @@ final class ConversationArchiveTests: XCTestCase {
 
         let secretSearch = try await store.search(ConversationArchiveSearchQuery(query: secretToken, scope: .task(taskID)))
         XCTAssertTrue(secretSearch.isEmpty)
-        let headSearch = try await store.search(ConversationArchiveSearchQuery(query: "한국어시작", scope: .task(taskID)))
-        XCTAssertEqual(headSearch.count, 1)
-        let tailSearch = try await store.search(ConversationArchiveSearchQuery(query: "한국어끝", scope: .task(taskID)))
-        XCTAssertEqual(tailSearch.count, 1)
+        XCTAssertEqual(items[3].payload.text, "버린생각 about another approach")
+        for (query, kinds) in [
+            ("curl", [ConversationArchiveItemKind.toolCall]), ("capture.png", [.toolCall]), ("빌드대상", [.toolCall]),
+            ("Sources/Main.swift", [.toolCall]), ("모듈없음", [.toolCall]), ("한국어시작", []), ("한국어끝", []),
+            ("둘째줄오류", []), ("내부편집", []), ("버린생각", []), ("외주", [.userMessage, .toolCall])
+        ] {
+            let hits = try await store.search(ConversationArchiveSearchQuery(query: query, scope: .task(taskID)))
+            XCTAssertEqual(hits.map(\.kind), kinds, query)
+        }
     }
 
     func testEditAndRewindAppendRevisionsWithoutOverwritingPriorHistory() async throws {
@@ -496,12 +518,20 @@ final class ConversationArchiveTests: XCTestCase {
             } else {
                 "Assistant response #\(index): verified incremental SQLite storage behavior."
             }
+            let content: TranscriptEntryContent = if index % 10 == 9 {
+                .activity(HarnessActivity(id: "call-\(index)", kind: "command", title: "bash",
+                                          input: "grep -n tool_marker_\(index) Sources/File.swift",
+                                          output: String(repeating: "출력내용 output_body line \(index)\n", count: 300)),
+                          state: .completed)
+            } else if index.isMultiple(of: 2) {
+                .user(text: text)
+            } else {
+                .assistant(text: text, isStreaming: false)
+            }
             let entry = TranscriptEntry(
                 id: UUID(uuidString: key) ?? UUID(),
                 createdAt: baseDate.addingTimeInterval(Double(index)),
-                content: index.isMultiple(of: 2)
-                    ? .user(text: text)
-                    : .assistant(text: text, isStreaming: false)
+                content: content
             )
             initialBatch.append(ConversationArchiveProjection.record(from: entry))
         }
@@ -561,6 +591,10 @@ final class ConversationArchiveTests: XCTestCase {
         XCTAssertEqual(firstHits.count, 1)
         XCTAssertEqual(firstHits[0].position, 0)
         XCTAssertEqual(firstHits[0].itemKey, firstKey)
+        let toolHits = try await store.search(ConversationArchiveSearchQuery(query: "tool_marker_4999", scope: .task(taskID)))
+        XCTAssertEqual(toolHits.map(\.kind), [.toolCall])
+        let outputHits = try await store.search(ConversationArchiveSearchQuery(query: "output_body", scope: .task(taskID)))
+        XCTAssertTrue(outputHits.isEmpty)
 
         let reopened = SQLiteConversationArchiveStore(databaseURL: dbURL)
         let meta = try await reopened.taskMetadata(for: taskID)
@@ -677,9 +711,12 @@ final class ConversationArchiveTests: XCTestCase {
         XCTAssertEqual(fullSync.skippedUnchangedCount, 2)
         XCTAssertEqual(fullSync.revisionCount, 0)
 
-        let toolHits = try await store.search(ConversationArchiveSearchQuery(query: "금액을", scope: .task(taskID)))
-        XCTAssertEqual(toolHits.count, 1)
-        XCTAssertEqual(toolHits[0].kind, .toolCall)
+        let toolHits = try await store.search(ConversationArchiveSearchQuery(query: "ConversationArchiveTests", scope: .task(taskID)))
+        XCTAssertEqual(toolHits.map(\.kind), [.toolCall])
+        let outputHits = try await store.search(ConversationArchiveSearchQuery(query: "금액을", scope: .task(taskID)))
+        XCTAssertTrue(outputHits.isEmpty)
+        let stored = try await store.loadItems(for: taskID).first { $0.kind == .toolCall }
+        XCTAssertEqual(stored?.payload.toolCall?.output, "All tests passed with 금액을 verified")
     }
 
     func testPrependingEarlierHistoryMaintainsChronologicalOrderWithoutRewind() async throws {

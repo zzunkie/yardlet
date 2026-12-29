@@ -34,7 +34,8 @@ extension SQLiteConversationArchiveStore {
         let totalItems = try countScopedItemsLocked(taskIDs: allowedStrings)
         guard totalItems > 0 else { return [] }
 
-        let stats = try collectTermStatsLocked(terms: terms, taskIDs: allowedStrings, kinds: query.kinds)
+        let taskRefs = try taskRefsLocked(taskIDs: allowedStrings)
+        let stats = try collectTermStatsLocked(terms: terms, taskIDs: allowedStrings, taskRefs: taskRefs, kinds: query.kinds)
         let activeStats = stats.filter { $0.documentFrequency > 0 }
         guard !activeStats.isEmpty else { return [] }
 
@@ -44,6 +45,7 @@ extension SQLiteConversationArchiveStore {
         let rowsBySeq = try collectCandidateRowsLocked(
             activeStats: activeStats,
             taskIDs: allowedStrings,
+            taskRefs: taskRefs,
             kinds: query.kinds,
             limit: query.limit
         )
@@ -59,6 +61,7 @@ extension SQLiteConversationArchiveStore {
     private func collectTermStatsLocked(
         terms: [ConversationArchiveSearchTerm],
         taskIDs: [String],
+        taskRefs: [Int64],
         kinds: Set<ConversationArchiveItemKind>?
     ) throws -> [TermStats] {
         var stats: [TermStats] = []
@@ -72,7 +75,7 @@ extension SQLiteConversationArchiveStore {
                 counted.reserveCapacity(spec.lookupBigrams.count)
                 var minCount = Int.max
                 for gram in spec.lookupBigrams {
-                    let count = try countGramLocked(gram: gram, taskIDs: taskIDs, kinds: kinds)
+                    let count = try countGramLocked(gram: gram, taskRefs: taskRefs, kinds: kinds)
                     counted.append((gram, count))
                     minCount = min(minCount, count)
                     if count == 0 { break }
@@ -92,6 +95,7 @@ extension SQLiteConversationArchiveStore {
     private func collectCandidateRowsLocked(
         activeStats: [TermStats],
         taskIDs: [String],
+        taskRefs: [Int64],
         kinds: Set<ConversationArchiveItemKind>?,
         limit: Int
     ) throws -> [Int64: RawSearchRow] {
@@ -121,7 +125,7 @@ extension SQLiteConversationArchiveStore {
         if rarestPerTerm.count >= 2 {
             appendSeqs(try queryMultiTermOverlapLocked(
                 grams: rarestPerTerm,
-                taskIDs: taskIDs,
+                taskRefs: taskRefs,
                 kinds: kinds,
                 limit: max(limit * 8, 400)
             ))
@@ -131,14 +135,14 @@ extension SQLiteConversationArchiveStore {
             let termGrams = Array(stat.orderedGrams.prefix(4).map(\.gram))
             appendSeqs(try queryTermSequencesLocked(
                 grams: termGrams,
-                taskIDs: taskIDs,
+                taskRefs: taskRefs,
                 kinds: kinds,
                 limit: perTermCap
             ))
             if allowsUserMessages, kinds != [.userMessage], stat.documentFrequency > perTermCap {
                 appendSeqs(try queryTermSequencesLocked(
                     grams: termGrams,
-                    taskIDs: taskIDs,
+                    taskRefs: taskRefs,
                     kinds: [.userMessage],
                     limit: personBoostCap
                 ))
@@ -287,6 +291,19 @@ extension SQLiteConversationArchiveStore {
         }
     }
 
+    private func taskRefsLocked(taskIDs: [String]) throws -> [Int64] {
+        var refs: [Int64] = []
+        try forEachChunk(of: taskIDs) { chunk in
+            let statement = try prepareLocked(
+                "SELECT id FROM archive_tasks WHERE task_id IN (\(Self.placeholders(chunk.count))) ORDER BY id;"
+            )
+            defer { sqlite3_finalize(statement) }
+            for (index, id) in chunk.enumerated() { bindText(id, to: Int32(index + 1), in: statement) }
+            while try stepRowLocked(statement) { refs.append(sqlite3_column_int64(statement, 0)) }
+        }
+        return refs
+    }
+
     private func countScopedItemsLocked(taskIDs: [String]) throws -> Int {
         var total = 0
         try forEachChunk(of: taskIDs) { chunk in
@@ -303,24 +320,24 @@ extension SQLiteConversationArchiveStore {
 
     private func countGramLocked(
         gram: String,
-        taskIDs: [String],
+        taskRefs: [Int64],
         kinds: Set<ConversationArchiveItemKind>?
     ) throws -> Int {
         let sortedKinds = kinds.map { $0.map(\.rawValue).sorted() }
         let joinClause = sortedKinds?.isEmpty == false ? " JOIN archive_items i ON i.seq = g.item_seq" : ""
         let kindClause = Self.kindClause(for: sortedKinds, column: "i.kind")
         var total = 0
-        try forEachChunk(of: taskIDs) { chunk in
+        try forEachChunk(of: taskRefs) { chunk in
             let placeholders = Self.placeholders(chunk.count)
             let statement = try prepareLocked("""
                 SELECT COUNT(*) FROM archive_ngrams g\(joinClause)
-                WHERE g.gram = ? AND g.task_id IN (\(placeholders))\(kindClause);
+                WHERE g.gram = ? AND g.task_ref IN (\(placeholders))\(kindClause);
                 """)
             defer { sqlite3_finalize(statement) }
             var bindIndex: Int32 = 1
             bindText(gram, to: bindIndex, in: statement)
             bindIndex += 1
-            for id in chunk { bindText(id, to: bindIndex, in: statement); bindIndex += 1 }
+            for ref in chunk { sqlite3_bind_int64(statement, bindIndex, ref); bindIndex += 1 }
             if let sortedKinds {
                 for kindRaw in sortedKinds { bindText(kindRaw, to: bindIndex, in: statement); bindIndex += 1 }
             }
@@ -357,7 +374,7 @@ extension SQLiteConversationArchiveStore {
 
     private func queryMultiTermOverlapLocked(
         grams: [String],
-        taskIDs: [String],
+        taskRefs: [Int64],
         kinds: Set<ConversationArchiveItemKind>?,
         limit: Int
     ) throws -> [Int64] {
@@ -366,11 +383,11 @@ extension SQLiteConversationArchiveStore {
         let sortedKinds = kinds.map { $0.map(\.rawValue).sorted() }
         let joinClause = sortedKinds?.isEmpty == false ? " JOIN archive_items i ON i.seq = g.item_seq" : ""
         let kindClause = Self.kindClause(for: sortedKinds, column: "i.kind")
-        try forEachChunk(of: taskIDs) { chunk in
+        try forEachChunk(of: taskRefs) { chunk in
             let statement = try prepareLocked("""
                 SELECT g.item_seq, COUNT(*) AS overlap
                 FROM archive_ngrams g\(joinClause)
-                WHERE g.gram IN (\(gramPlaceholders)) AND g.task_id IN (\(Self.placeholders(chunk.count)))\(kindClause)
+                WHERE g.gram IN (\(gramPlaceholders)) AND g.task_ref IN (\(Self.placeholders(chunk.count)))\(kindClause)
                 GROUP BY g.item_seq
                 HAVING overlap >= 2
                 ORDER BY overlap DESC, g.item_seq DESC
@@ -379,7 +396,7 @@ extension SQLiteConversationArchiveStore {
             defer { sqlite3_finalize(statement) }
             var bindIndex: Int32 = 1
             for gram in grams { bindText(gram, to: bindIndex, in: statement); bindIndex += 1 }
-            for id in chunk { bindText(id, to: bindIndex, in: statement); bindIndex += 1 }
+            for ref in chunk { sqlite3_bind_int64(statement, bindIndex, ref); bindIndex += 1 }
             if let sortedKinds {
                 for kindRaw in sortedKinds { bindText(kindRaw, to: bindIndex, in: statement); bindIndex += 1 }
             }
@@ -398,7 +415,7 @@ extension SQLiteConversationArchiveStore {
 
     private func queryTermSequencesLocked(
         grams: [String],
-        taskIDs: [String],
+        taskRefs: [Int64],
         kinds: Set<ConversationArchiveItemKind>?,
         limit: Int
     ) throws -> [Int64] {
@@ -411,11 +428,11 @@ extension SQLiteConversationArchiveStore {
         let kindPredicate = Self.kindClause(for: sortedKinds, column: "i.kind")
         let groupClause = grams.count > 1 ? " GROUP BY g.item_seq HAVING COUNT(*) = ?" : ""
 
-        try forEachChunk(of: taskIDs) { chunk in
+        try forEachChunk(of: taskRefs) { chunk in
             let sql = """
                 SELECT g.item_seq
                 FROM archive_ngrams g\(joinClause)
-                WHERE \(gramPredicate) AND g.task_id IN (\(Self.placeholders(chunk.count)))\(kindPredicate)\(groupClause)
+                WHERE \(gramPredicate) AND g.task_ref IN (\(Self.placeholders(chunk.count)))\(kindPredicate)\(groupClause)
                 ORDER BY g.item_seq DESC
                 LIMIT ?;
                 """
@@ -423,7 +440,7 @@ extension SQLiteConversationArchiveStore {
             defer { sqlite3_finalize(statement) }
             var bindIndex: Int32 = 1
             for gram in grams { bindText(gram, to: bindIndex, in: statement); bindIndex += 1 }
-            for id in chunk { bindText(id, to: bindIndex, in: statement); bindIndex += 1 }
+            for ref in chunk { sqlite3_bind_int64(statement, bindIndex, ref); bindIndex += 1 }
             if let sortedKinds {
                 for kindRaw in sortedKinds { bindText(kindRaw, to: bindIndex, in: statement); bindIndex += 1 }
             }

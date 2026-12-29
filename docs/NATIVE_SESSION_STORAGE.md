@@ -209,6 +209,17 @@ read nothing in it, whatever mode the files inside have.
   key arguments, and outputs truncated to 16 KiB keeping head and tail; attachments store only file locations and
   metadata without copying bytes or inline data URLs. Edits and rewinds append revision records rather than silently
   overwriting or removing prior archived items. Writes run off the main thread in proportion to changed entries.
+  Search indexes only what it should find (`Store/ConversationArchiveIndexing.swift`): person messages, agent replies,
+  plans and notices in full; a tool call by its name, its key arguments (the first line of each top-level argument, or
+  of the arguments as text, such as a command or a file path), its attachment locations, and for a failed call the
+  first line of its error. Tool output and reasoning stay in the stored record but are not indexed, so abandoned
+  reasoning never comes back as a search hit. The bigram index refers to a task by its integer row in
+  `archive_tasks`. An archive written with the first schema is upgraded the first time it is opened, on the archive's
+  own queue rather than the main thread, while later writes wait in that queue (`ConversationArchiveMigration`): the
+  new file is built beside it (`conversation-archive.sqlite3.upgrading`), compared with the old one task by task and
+  item by item (order, payload, edit history and the index of what stays indexed), and moved over it only after the
+  comparison passes. An upgrade cut short or found unequal leaves the old file as it was and is begun again from the
+  start at the next launch.
   What could not be written, for example while another program holds the file on Windows, is written whole with the
   conversation's next message. Quitting waits only briefly for the archive and closes it. An archive of a newer schema
   version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new

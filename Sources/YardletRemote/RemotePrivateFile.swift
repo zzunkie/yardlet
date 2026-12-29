@@ -101,6 +101,22 @@ package enum KeptFile {
         #endif
     }
 
+    package static func move(_ source: URL, onto target: URL) throws {
+        #if os(Windows)
+        try patiently { try move(wide(source), onto: wide(target), for: target) }
+        #elseif canImport(Darwin) || canImport(Glibc)
+        guard rename(source.path(percentEncoded: false), target.path(percentEncoded: false)) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        #else
+        if exists(target) {
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: source, options: [.usingNewMetadataOnly])
+        } else {
+            try FileManager.default.moveItem(at: source, to: target)
+        }
+        #endif
+    }
+
     #if os(Windows)
     private static func stage(_ data: Data, at staged: [UInt16], for file: URL) throws {
         guard let handle = CreateFileW(staged, DWORD(GENERIC_WRITE), DWORD(FILE_SHARE_READ), nil, DWORD(CREATE_ALWAYS),

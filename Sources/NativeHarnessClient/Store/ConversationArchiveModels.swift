@@ -204,14 +204,14 @@ struct ConversationArchiveRecordInput: Equatable, Sendable {
         timestamp: Date,
         isFinal: Bool,
         payload: ConversationArchivePayload,
-        searchableText: String
+        searchableText: String = ""
     ) {
         self.itemKey = itemKey
         self.kind = kind
         self.timestamp = timestamp
         self.isFinal = isFinal
         self.payload = payload
-        self.searchableText = searchableText
+        self.searchableText = ConversationArchiveIndexing.searchableText(kind: kind, payload: payload, text: searchableText)
         self.contentHash = Self.digest(kind: kind, payload: payload)
     }
 
@@ -335,7 +335,7 @@ enum ConversationArchiveTruncation {
         return Result(text: combined, truncated: true, originalBytes: totalBytes)
     }
 
-    private static func prefixUTF8(_ text: String, maxBytes: Int) -> String {
+    static func prefixUTF8(_ text: String, maxBytes: Int) -> String {
         guard maxBytes > 0 else { return "" }
         var used = 0
         var end = text.startIndex
@@ -460,7 +460,7 @@ enum ConversationArchiveProjection {
             let attached = YardletContextEnvelope.parse(scrubbed)
             if let attached { metadata[YardletContextEnvelope.tag] = attached.envelope.source }
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments, metadata: metadata)
-            let searchable = joinSearchable([attached?.message ?? scrubbed] + attachmentSearchableParts(attachments))
+            let searchable = ConversationArchiveIndexing.join([attached?.message ?? scrubbed] + ConversationArchiveIndexing.attachmentParts(attachments))
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,
@@ -491,8 +491,7 @@ enum ConversationArchiveProjection {
                 kind: .reasoning,
                 timestamp: timestamp,
                 isFinal: !isStreaming,
-                payload: payload,
-                searchableText: scrubbed
+                payload: payload
             )
 
         case let .activity(activity, state):
@@ -523,16 +522,12 @@ enum ConversationArchiveProjection {
                 toolCall: toolCall,
                 metadata: metadata
             )
-            let searchable = joinSearchable(
-                [toolName, boundedArgs, boundedOutput?.text] + attachmentSearchableParts(attachments)
-            )
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: state != .running,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .permission(request, state):
@@ -696,7 +691,7 @@ enum ConversationArchiveProjection {
             let attached = YardletContextEnvelope.parse(scrubbed)
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments,
                                                      metadata: attached.map { [YardletContextEnvelope.tag: $0.envelope.source] })
-            let searchable = joinSearchable([attached?.message ?? scrubbed] + attachmentSearchableParts(attachments))
+            let searchable = ConversationArchiveIndexing.join([attached?.message ?? scrubbed] + ConversationArchiveIndexing.attachmentParts(attachments))
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,
@@ -742,8 +737,7 @@ enum ConversationArchiveProjection {
                 kind: .reasoning,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: ConversationArchivePayload(text: scrubbed),
-                searchableText: scrubbed
+                payload: ConversationArchivePayload(text: scrubbed)
             )
 
         case let .commandExecution(command):
@@ -768,14 +762,12 @@ enum ConversationArchiveProjection {
             var metadata: [String: String] = [:]
             if let exitCode = command.exitCode { metadata["exitCode"] = String(exitCode) }
             let payload = ConversationArchivePayload(toolCall: toolCall, metadata: metadata)
-            let searchable = joinSearchable(["commandExecution", args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .fileChange(change):
@@ -798,14 +790,12 @@ enum ConversationArchiveProjection {
                 status: change.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable(["fileChange", args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .mcpToolCall(mcp):
@@ -828,14 +818,12 @@ enum ConversationArchiveProjection {
                 status: mcp.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable([name, args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .dynamicToolCall(dynamic):
@@ -858,14 +846,12 @@ enum ConversationArchiveProjection {
                 status: dynamic.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable([name, args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .collaboration(collab):
@@ -881,14 +867,12 @@ enum ConversationArchiveProjection {
                 status: collab.status
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable([name, args])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .webSearch(query, _, results):
@@ -909,14 +893,12 @@ enum ConversationArchiveProjection {
                 status: isFinal ? "completed" : "running"
             )
             let payload = ConversationArchivePayload(toolCall: toolCall)
-            let searchable = joinSearchable(["webSearch", args, outputRes?.text])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .imageView(path):
@@ -928,14 +910,12 @@ enum ConversationArchiveProjection {
                 status: "completed"
             )
             let payload = ConversationArchivePayload(attachments: [attachment], toolCall: toolCall)
-            let searchable = joinSearchable(["imageView", attachment.location, attachment.name])
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: true,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case let .imageGeneration(generation):
@@ -956,14 +936,12 @@ enum ConversationArchiveProjection {
                 status: generation.status
             )
             let payload = ConversationArchivePayload(attachments: attachments, toolCall: toolCall)
-            let searchable = joinSearchable(["imageGeneration", args, failureText?.text] + attachmentSearchableParts(attachments))
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .toolCall,
                 timestamp: timestamp,
                 isFinal: isFinal,
-                payload: payload,
-                searchableText: searchable
+                payload: payload
             )
 
         case .contextCompaction:
@@ -1033,18 +1011,6 @@ enum ConversationArchiveProjection {
             parts.append(detail)
         }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
-    }
-
-    private static func attachmentSearchableParts(_ attachments: [ConversationArchiveAttachment]?) -> [String?] {
-        guard let attachments else { return [] }
-        return attachments.flatMap { [$0.name, $0.location] }
-    }
-
-    private static func joinSearchable(_ parts: [String?]) -> String {
-        parts
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
     }
 
     private static func encodeJSON(_ value: JSONValue) -> String? {
