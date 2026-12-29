@@ -1,0 +1,58 @@
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsListRowStepsTests: XCTestCase {
+    private func grown(_ steps: inout ListRowSteps, _ rows: [Int], made: Set<Int> = [], atOnce: Int = 15) -> [[Int]] {
+        var made = made, passes: [[Int]] = []
+        repeat {
+            passes.append(steps.pass(rows, made: made, atOnce: atOnce))
+            made = Set(passes[passes.count - 1])
+        } while made.count < rows.count
+        return passes
+    }
+
+    func testAThousandRowsAreShownInStepsAndMadeAFewAtATime() {
+        var steps = ListRowSteps()
+        XCTAssertTrue(steps.hidesSome(of: 1_000))
+        XCTAssertFalse(steps.hidesSome(of: 60))
+        XCTAssertEqual(grown(&steps, Array(0..<steps.limit)).map(\.count), [15, 30, 45, 60])
+        steps.showMore()
+        XCTAssertEqual(steps.limit, 120)
+        let next = grown(&steps, Array(0..<120), made: Set(0..<60))
+        XCTAssertEqual(next.map(\.count), [75, 90, 105, 120])
+        XCTAssertEqual(next.first, Array(0..<75))
+    }
+
+    func testAFewRowsAreMadeAtOnce() {
+        var steps = ListRowSteps()
+        XCTAssertEqual(steps.pass(Array(0..<15), made: [], atOnce: 15), Array(0..<15))
+        XCTAssertEqual(steps.pass([], made: [1], atOnce: 15), [])
+    }
+
+    func testWhatIsMadeStaysWhenNewRowsComeInAbove() {
+        var steps = ListRowSteps()
+        let rows = Array(100..<120) + Array(0..<200)
+        steps.keep(Set(0..<60), in: rows)
+        XCTAssertEqual(steps.limit, 80)
+        let first = steps.pass(Array(rows.prefix(steps.limit)), made: Set(0..<60), atOnce: 15)
+        XCTAssertEqual(first, Array(100..<115) + Array(0..<60))
+    }
+
+    func testAChosenRowIsReached() {
+        var steps = ListRowSteps()
+        steps.keep([], chosen: 130, in: Array(0..<200))
+        XCTAssertEqual(steps.limit, 131)
+        steps.keep([], chosen: 500, in: Array(0..<200))
+        steps.keep([], chosen: 3, in: Array(0..<200))
+        XCTAssertEqual(steps.limit, 131)
+    }
+
+    func testTheEndIsMadeFirstWhenItIsAskedFor() {
+        var steps = ListRowSteps()
+        steps.reachEnd(of: 200)
+        XCTAssertFalse(steps.hidesSome(of: 200))
+        XCTAssertEqual(steps.pass(Array(0..<200), made: Set(0..<60), atOnce: 15), Array(0..<60) + Array(185..<200))
+        XCTAssertEqual(grown(&steps, Array(0..<200), made: Set(0..<60)).last, Array(0..<200))
+        XCTAssertFalse(steps.startsAtEnd)
+    }
+}

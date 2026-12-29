@@ -24,6 +24,7 @@ final class MailListPane {
         var note: String?
         var failure: String?
         var rows: [MailThreadRow.State]
+        var count: Int
         var selection: MailThreadKey?
         var empty: String?
         var hasMore: Bool
@@ -31,7 +32,13 @@ final class MailListPane {
         var canWrite: Bool
     }
 
+    private struct Listed: Equatable {
+        var mailbox: MailboxSelection
+        var search: String
+    }
+
     private static let headingButton: Double = 22
+    private static let rowsAtOnce = 15
 
     let view = Grid()
     private let center: MailboxCenter
@@ -58,6 +65,11 @@ final class MailListPane {
     private let googleWords = SidebarStyle.label("", size: 11)
     private var rows: [MailThreadKey: MailThreadRow] = [:]
     private var keys: [String: MailThreadKey] = [:]
+    private var times: [MailThreadKey: (date: Date, words: String)] = [:]
+    private var timesDay = Date.distantPast
+    private var steps = ListRowSteps()
+    private var listed: Listed?
+    private var growing: Task<Void, Never>?
     private var typed = ""
     private var waiting: Task<Void, Never>?
     private var drawn: Drawing?
@@ -84,12 +96,15 @@ final class MailListPane {
         guard isStopped else { return }
         isStopped = false
         drawn = nil
+        times = [:]
         follow()
     }
 
     func stop() {
         isStopped = true
         generation += 1
+        growing?.cancel()
+        growing = nil
     }
 
     func focusSearch() {
@@ -207,6 +222,11 @@ final class MailListPane {
             guard let self, let thread = self.keys[key] else { return }
             self.window.select(thread, in: self.center)
         }
+        list.view.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .end, !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown
+            else { return }
+            if self.goToEnd() { args.handled = true }
+        }
         scroller.viewChanged.addHandler { [weak self] _, _ in self?.loadMoreAtEnd() }
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.loadMoreAtEnd() }
     }
@@ -238,10 +258,26 @@ final class MailListPane {
     }
 
     private func loadMoreAtEnd() {
-        guard !isStopped, drawn?.hasMore == true, scroller.actualHeight > 0,
+        guard !isStopped, let drawn, drawn.folders == nil, growing == nil, scroller.actualHeight > 0,
               scroller.verticalOffset >= scroller.scrollableHeight - 240 else { return }
+        guard drawn.rows.count == drawn.count else {
+            steps.showMore()
+            return follow()
+        }
+        guard drawn.hasMore else { return }
         let center = center, mailbox = window.mailbox
         Task { await center.loadMore(mailbox) }
+    }
+
+    private func goToEnd() -> Bool {
+        guard !isStopped, let drawn, drawn.folders == nil, list.keys.count < drawn.count else { return false }
+        steps.reachEnd(of: drawn.count)
+        follow()
+        if let last = self.drawn?.rows.last, rows[last.thread.id] == nil { growRows() }
+        try? scroller.updateLayout()
+        _ = try? scroller.changeView(nil, scroller.scrollableHeight, nil, true)
+        list.step(to: list.keys.count - 1)
+        return true
     }
 
     private func follow() {
@@ -266,7 +302,8 @@ final class MailListPane {
         let isSetAside = folder?.role.isSetAside == true
         var listed: Set<MailThreadKey> = []
         let threads = showsFolders ? [] : window.rows(in: center).filter { listed.insert($0.id).inserted }
-        let owner = mailbox.accountID.flatMap(center.account)
+        let owner = mailbox.accountID.flatMap(center.account), selection = window.selection
+        let shown = showsFolders ? threads : reached(threads, chosen: selection)
         return Drawing(
             search: window.searchText, folders: showsFolders ? MailFolderList.entries(in: center, window: window) : nil,
             isBusy: center.isLoading || window.isSearching || center.loadingFolders.contains(mailbox),
@@ -277,16 +314,41 @@ final class MailListPane {
             note: results == nil && isSetAside
                 ? owner.map { MailListText.note(on: folder?.role ?? .trash, provider: $0.provider) } : nil,
             failure: MailListText.failure(in: center, window: window),
-            rows: threads.map { thread in
+            rows: shown.map { thread in
                 let account = center.account(thread.id.accountID)
                 return MailThreadRow.State(thread: thread, me: account?.address, account: showsAccount ? account : nil,
-                                           isSetAside: isSetAside, time: MailText.listTime(thread.date))
+                                           isSetAside: isSetAside, time: time(of: thread))
             },
-            selection: window.selection,
+            count: threads.count, selection: selection,
             empty: showsFolders ? nil
                 : threads.isEmpty ? MailListText.empty(in: center, window: window) : MailListText.ending(in: center, window: window),
             hasMore: !threads.isEmpty && results == nil && window.searchText.isEmpty && center.hasMore(mailbox),
             google: doors.googleAccounts(), canWrite: !window.isLeaving)
+    }
+
+    private func reached(_ threads: [MailThreadSummary], chosen: MailThreadKey?) -> [MailThreadSummary] {
+        let place = Listed(mailbox: window.mailbox, search: window.searchText)
+        if place == listed {
+            if steps.hidesSome(of: threads.count) { steps.keep(Set(rows.keys), chosen: chosen, in: threads.map(\.id)) }
+        } else {
+            listed = place
+            times = [:]
+            steps = ListRowSteps()
+            steps.keep([], chosen: chosen, in: threads.map(\.id))
+        }
+        return Array(threads.prefix(steps.limit))
+    }
+
+    private func time(of thread: MailThreadSummary) -> String {
+        let day = Calendar.current.startOfDay(for: .now)
+        if day != timesDay {
+            timesDay = day
+            times = [:]
+        }
+        if let known = times[thread.id], known.date == thread.date { return known.words }
+        let words = MailText.listTime(thread.date)
+        times[thread.id] = (thread.date, words)
+        return words
     }
 
     private func draw(_ next: Drawing) {
@@ -311,7 +373,7 @@ final class MailListPane {
         account.text = next.account ?? ""
         ConnectorSetupParts.show(next.note, in: note)
         ConnectorSetupParts.show(next.failure, in: failure)
-        ConnectorSetupParts.show(next.empty, in: empty)
+        ConnectorSetupParts.show(next.rows.count < next.count ? nil : next.empty, in: empty)
         ConnectorSetupParts.show(more, when: next.hasMore)
         moreRing.isActive = next.hasMore && next.isBusy
         ConnectorSetupParts.show(google, when: !next.google.isEmpty)
@@ -321,7 +383,7 @@ final class MailListPane {
         }
         if next.folders == nil { drawRows(next) }
         if let held { hold(held) }
-        guard next.hasMore else { return }
+        guard next.hasMore || next.rows.count < next.count, growing == nil else { return }
         try? scroller.updateLayout()
         loadMoreAtEnd()
     }
@@ -350,9 +412,10 @@ final class MailListPane {
     }
 
     private func drawRows(_ next: Drawing) {
+        let made = Set(steps.pass(next.rows.map(\.thread.id), made: Set(rows.keys), atOnce: Self.rowsAtOnce))
         var kept: [MailThreadKey: MailThreadRow] = [:]
         keys = [:]
-        let filled = next.rows.map { state in
+        let filled = next.rows.filter { made.contains($0.thread.id) }.map { state in
             let id = state.thread.id, row = rows[id] ?? MailThreadRow()
             row.show(state)
             kept[id] = row
@@ -362,9 +425,32 @@ final class MailListPane {
         }
         rows = kept
         let held = SidebarHeldRow(in: [list])
+        let focused = held == nil ? nil : list.listed.first { $0.view.focusState != .unfocused }
+        if !list.keys.isEmpty, !list.keys.contains(where: { keys[$0] != nil }) { list.empty() }
         list.take(filled)
-        list.choose(next.selection.map(Self.key))
-        if let held { threads.holdStill { _ = held.restore(in: [list]) } }
+        list.choose(window.selection.map(Self.key))
+        if let held, focused?.view.focusState == .unfocused { threads.holdStill { _ = held.restore(in: [list]) } }
+        growSoon(isDone: made.count == next.rows.count)
+    }
+
+    private func growSoon(isDone: Bool) {
+        growing?.cancel()
+        growing = isDone || isStopped ? nil : Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled, let self else { return }
+            self.growing = nil
+            self.growRows()
+            guard self.growing == nil else { return }
+            try? self.scroller.updateLayout()
+            self.loadMoreAtEnd()
+        }
+    }
+
+    private func growRows() {
+        guard !isStopped, let drawn, drawn.folders == nil else { return }
+        let held = heldRow(in: drawn)
+        drawRows(drawn)
+        if let held { hold(held) }
     }
 
     private static func key(_ id: MailThreadKey) -> String { "\(id.accountID.uuidString)/\(id.threadID)" }
