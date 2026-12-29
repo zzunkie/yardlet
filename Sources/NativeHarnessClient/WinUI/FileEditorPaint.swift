@@ -99,12 +99,16 @@ final class FileEditorPaint {
         guard !box.isReadOnly else { return }
         let before = read()
         defer { if !read().isSameText(as: before) { stepped = read() } }
-        while canStep(back: back), read().isSameText(as: before) { move(back: back) }
+        var left = Self.undoLimit
+        while left > 0, read().isSameText(as: before), move(back: back) { left -= 1 }
         guard !back else { return }
         let reached = read()
-        while !reached.isSameText(as: before), canStep(back: false) {
-            move(back: false)
-            if !read().isSameText(as: reached) { return move(back: true) }
+        while left > 0, !reached.isSameText(as: before), move(back: false) {
+            left -= 1
+            guard read().isSameText(as: reached) else {
+                _ = move(back: true)
+                return
+            }
         }
     }
 
@@ -126,8 +130,9 @@ final class FileEditorPaint {
         (try? back ? box.document.canUndo() : box.document.canRedo()) ?? false
     }
 
-    private func move(back: Bool) {
-        if back { try? box.document.undo() } else { try? box.document.redo() }
+    private func move(back: Bool) -> Bool {
+        guard canStep(back: back) else { return false }
+        return (try? back ? box.document.undo() : box.document.redo()) != nil
     }
 
     private func appeared() {
