@@ -422,6 +422,7 @@ final class MailListPane {
         try? scroller.updateLayout()
         guard let top = top(of: held.row), abs(top - held.top) > 1 else { return }
         _ = try? scroller.changeView(nil, max(0, scroller.verticalOffset + top - held.top), nil, true)
+        try? scroller.updateLayout()
     }
 
     private func drawRows(_ next: Drawing) {

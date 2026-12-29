@@ -386,6 +386,7 @@ final class ConversationTimeline {
         let inside = Point(x: 0, y: Float(target.actualHeight * (place?.fraction ?? 0)))
         guard let top = try? target.transformToVisual(stack)?.transformPoint(inside).y else { return }
         hold.scroll(to: max(0, Double(top) - history.viewportHeight / 2), animated: !hasLeapt)
+        if hasLeapt { try? view.updateLayout() }
     }
 
     func show(_ presentation: ConversationPresentation?, conversationID: String?, placeholder: String? = nil,
@@ -821,6 +822,7 @@ final class ConversationTimeline {
         try? view.updateLayout()
         guard let top = top(of: turnID) else { return }
         hold.scroll(to: max(0, top - ConversationStyle.topPadding), animated: animated && !hasLeapt)
+        if hasLeapt { try? view.updateLayout() }
     }
 
     private func showLatest() {

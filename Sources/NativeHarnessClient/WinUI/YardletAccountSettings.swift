@@ -163,7 +163,11 @@ final class YardletAccountSettings {
             ring.height = 16
             accessory.children.append(ring)
         }
-        accountRow.columnSpacing = accessory.children.size == 0 ? 0 : accountSpacing
+        if accessory.children.size == 0 {
+            accountRow.columnSpacing = 0
+        } else if (try? Grid.getRow(accessory)) != 1 {
+            accountRow.columnSpacing = accountSpacing
+        }
         if let held, !held.returns(to: accessory) { KeyboardRest.take(in: accessory) }
         (copiedWords.parent as? StackPanel)?.children.clear()
         notes.children.clear()

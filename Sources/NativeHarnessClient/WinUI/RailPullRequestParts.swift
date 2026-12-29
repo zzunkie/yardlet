@@ -120,6 +120,7 @@ final class RailPullRequestParts {
         for log in logs.values where log.offset > 0 {
             try? log.scroller.updateLayout()
             _ = try? log.scroller.changeView(nil, log.offset, nil, true)
+            try? log.scroller.updateLayout()
         }
         guard let held else { return false }
         for place in [held, .link] {

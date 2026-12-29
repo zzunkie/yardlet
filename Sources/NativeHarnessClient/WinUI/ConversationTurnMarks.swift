@@ -130,6 +130,8 @@ final class ConversationTurnMarks {
             line.background = (isFocused ? Self.focusedColor : Self.restingColor).brush
         }
         guard let current else { return }
+        let height = Double(marks.count) * Self.markHeight
+        if height > scroller.viewportHeight, abs(height - scroller.extentHeight) > 1 { try? scroller.updateLayout() }
         let middle = (Double(current) + 0.5) * Self.markHeight - scroller.viewportHeight / 2
         if scroller.scrollableHeight > 0 || marks.count > 20 { _ = try? scroller.changeView(nil, max(0, middle), nil, true) }
     }

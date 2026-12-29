@@ -43,7 +43,9 @@ final class WindowsDesignRequestTests: XCTestCase {
         let shown = ConversationRequestControls(responses)
         let grouped = shown.denials + shown.widerAllows + [shown.primary].compactMap(\.self) + shown.others
         XCTAssertEqual(grouped.count, responses.count)
-        for response in responses { XCTAssertTrue(grouped.contains(response), response.title) }
+        for response in responses {
+            XCTAssertEqual(grouped.filter { $0 == response }.count, responses.filter { $0 == response }.count, response.title)
+        }
     }
 
     func testALastingAnswerSaysWhatItReachesWithoutNamingAMac() {

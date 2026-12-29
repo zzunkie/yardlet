@@ -68,6 +68,7 @@ final class ShellCommandRow {
     private var shown: Reading?
     private var generation = 0
     private var isAtEnd = true
+    private var goesToEnd = false
 
     init(_ message: ClaudeBashMessage, entryID: UUID, run: (@MainActor (UUID) -> ClaudeShellCommandRun?)?,
          links: ConversationLinks, keepEnd: @escaping @MainActor (() -> Void) -> Void) {
@@ -142,7 +143,7 @@ final class ShellCommandRow {
         guard reading != shown else { return }
         if reading.command != shown?.command { drawCommand(reading.command) }
         if reading.shown != shown?.shown {
-            isAtEnd = shown == nil || scroller.scrollableHeight - scroller.verticalOffset < 8
+            isAtEnd = shown == nil || goesToEnd || scroller.scrollableHeight - scroller.verticalOffset < 8
             outputText.text = reading.shown
         }
         outputText.foreground = (reading.tone == .failure ? ConversationStyle.red.solid : WindowsTheme.secondaryText).brush
@@ -182,8 +183,11 @@ final class ShellCommandRow {
         outputText.fontFamily = ConversationStyle.codeFont()
         outputText.sizeChanged.addHandler { [weak self] _, _ in
             guard let self, self.isAtEnd else { return }
+            self.goesToEnd = true
             Task { @MainActor in
                 _ = try? self.scroller.changeView(nil, self.scroller.scrollableHeight, nil, true)
+                try? self.scroller.updateLayout()
+                self.goesToEnd = false
             }
         }
         scroller.maxHeight = Self.outputHeight

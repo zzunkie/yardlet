@@ -216,6 +216,7 @@ final class DiffLinesView {
             cards = [:]
             if let unsaved, unsaved.workspaceRoot == root { write(unsaved) }
             _ = try? view.changeView(0, 0, nil, true)
+            try? view.updateLayout()
         }
         if let newComment {
             selection = next.selection(showing: newComment)

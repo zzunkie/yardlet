@@ -145,7 +145,7 @@ final class ComposerMentionList {
         line.columnSpacing = 7
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
         let mark = ConversationStyle.icon(match.isDirectory ? "\u{E8B7}" : "\u{E8A5}", size: 12)
-        mark.width = 16
+        mark.minWidth = 16
         mark.verticalAlignment = .center
         line.children.append(mark)
         let name = SettingsGroup.text(match.name, isTitle: true)

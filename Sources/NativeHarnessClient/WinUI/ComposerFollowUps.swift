@@ -22,7 +22,7 @@ enum ComposerFollowUps {
         }
         let icon = ComposerParts.glyph(message.isFromTask && !failed ? ComposerParts.Glyph.fromTask : glyph(chip), size: 11,
                                        color: tint)
-        icon.width = 14
+        icon.minWidth = 14
         row.children.append(icon)
         let words = ComposerParts.label(title, size: 12, color: failed ? ComposerParts.red : WindowsTheme.text, weight: 400)
         try? Grid.setColumn(words, 1)

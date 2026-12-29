@@ -126,6 +126,7 @@ final class PageHold<Line> {
         }
         guard looksLeft <= 0 else { return true }
         reading.quiets()
+        if !reading.isMoving { take() }
         looking = nil
         return false
     }

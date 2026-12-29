@@ -287,6 +287,19 @@ final class WindowsReadingPlaceTests: XCTestCase {
         XCTAssertTrue(reading.needsLine(at: 1_100, of: 2_400))
     }
 
+    func testALineIsTakenOnlyWhereTheAppsOwnMoveHasArrived() {
+        var reading = ReadingPlace<Double>()
+        _ = reading.stands(at: 100, of: 2_000)
+        XCTAssertEqual(reading.goes(to: 900, from: 100, of: 2_000), 900)
+        XCTAssertFalse(reading.needsLine(at: 100, of: 2_000), "a line taken before the move is applied would undo it")
+        XCTAssertFalse(reading.stands(at: 900, of: 2_000, isMoving: false))
+        XCTAssertTrue(reading.needsLine(at: 900, of: 2_000))
+        _ = reading.goes(to: 1_500, from: 900, of: 2_000)
+        XCTAssertFalse(reading.needsLine(at: 900, of: 2_000))
+        reading.quiets()
+        XCTAssertTrue(reading.needsLine(at: 900, of: 2_000), "a move that never came is forgotten")
+    }
+
     func testAPageThatBecomesTooShortForItsLineRestsAtItsEnd() {
         var reading = ReadingPlace<Double>()
         _ = reading.stands(at: 0, of: 2_000)

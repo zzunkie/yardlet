@@ -1011,7 +1011,7 @@ final class ConversationTurnElement {
         case .pending, .unknown: (ConversationStyle.Glyph.circle, WindowsTheme.secondaryText, 0.55, "Pending")
         }
         let icon = ConversationStyle.icon(glyph, size: 11, brush: color.brush)
-        icon.width = 14
+        icon.minWidth = 14
         icon.opacity = opacity
         let words = ConversationStyle.prose(step.text, size: ConversationStyle.calloutSize)
         try? AutomationProperties.setItemStatus(words, L10n.string(state))

@@ -420,7 +420,7 @@ struct RailCards {
             let isDone = step.status == .completed
             let mark = ConversationStyle.icon(glyph, size: 10, brush: (isCurrent ? WindowsTheme.accent
                 : isDone ? SidebarStyle.green : WindowsTheme.secondaryText).brush)
-            mark.width = 13
+            mark.minWidth = 13
             mark.verticalAlignment = .top
             mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
             let words = ConversationStyle.prose(step.text, size: Self.textSize, tone: isDone ? .secondary : .primary,

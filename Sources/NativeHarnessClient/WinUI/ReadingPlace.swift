@@ -63,7 +63,9 @@ struct ReadingPlace<Line> {
     var yieldsEnd: Bool { isMoving && isResting && readersEnd != nil }
     var needsLine: Bool { line == nil && !isResting && !isRefitting }
 
-    func needsLine(at offset: Double, of height: Double) -> Bool { needsLine && !isUnderway(at: offset, of: height) }
+    func needsLine(at offset: Double, of height: Double) -> Bool {
+        needsLine && asks.last?.isReached(at: offset, of: height) ?? true
+    }
 
     mutating func begins() {
         line = nil

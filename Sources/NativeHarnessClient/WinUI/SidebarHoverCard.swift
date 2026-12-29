@@ -19,6 +19,7 @@ final class SidebarHoverCard {
     private static let radius: Double = 10
     private nonisolated static let standardWidth = Double(SidebarHoverCardMetrics.width) + 20
     private nonisolated static let minimumWidth: Double = 220
+    private static let besideWords: Double = 44
 
     nonisolated static func place(besideRowEndingAt rowEnd: Double, windowWidth: Double) -> (left: Double, width: Double) {
         let left = rowEnd + Double(SidebarHoverCardMetrics.gap), margin = Double(SidebarHoverCardMetrics.margin)
@@ -103,9 +104,10 @@ final class SidebarHoverCard {
 
     private func draw(_ shown: SidebarHoverCardState.Card?) {
         guard let shown, let root = root() else { return remove() }
-        if drawn != shown.content {
+        let place = Self.place(besideRowEndingAt: Double(shown.rowFrame.maxX), windowWidth: root.actualWidth)
+        if drawn != shown.content || card.width != place.width {
             drawn = shown.content
-            fill(shown.content)
+            fill(shown.content, width: place.width)
             QAEventLog.shared.write("hover card: \(QAEventLog.masked(shown.content.title)), \(lines.children.size) lines")
         }
         if !isPlaced {
@@ -115,7 +117,6 @@ final class SidebarHoverCard {
             root.children.append(card)
             moves = card.layoutUpdated.addHandler { [weak self] _, _ in self?.followRow() }
         }
-        let place = Self.place(besideRowEndingAt: Double(shown.rowFrame.maxX), windowWidth: root.actualWidth)
         card.width = place.width
         try? card.measure(Size(width: Float(card.width), height: .infinity))
         let margin = Double(SidebarHoverCardMetrics.margin)
@@ -134,13 +135,13 @@ final class SidebarHoverCard {
         if let root = root(), root.children.indexOf(card, &index) { root.children.removeAt(index) }
     }
 
-    private func fill(_ content: SidebarHoverCardContent) {
+    private func fill(_ content: SidebarHoverCardContent, width: Double) {
         lines.children.clear()
         let title = words(content.title, tone: WindowsTheme.text, wraps: 3)
         title.fontWeight = UWP.FontWeight(weight: 500)
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 2)
         lines.children.append(title)
-        lines.children.append(line(icon(ComposerParts.Glyph.folder), place(content)))
+        lines.children.append(line(icon(ComposerParts.Glyph.folder), place(content, in: width - Self.besideWords)))
         if let worktree = content.worktree {
             lines.children.append(line(icon(ConversationStyle.Glyph.branch), stack([
                 MiddleLabel(L10n.format("Worktree %@", worktree), color: WindowsTheme.text, weight: 400).view
@@ -161,13 +162,13 @@ final class SidebarHoverCard {
         if let pullRequest = content.pullRequest { lines.children.append(link(pullRequest)) }
     }
 
-    private func place(_ content: SidebarHoverCardContent) -> FrameworkElement {
+    private func place(_ content: SidebarHoverCardContent, in room: Double) -> FrameworkElement {
         let name = words(content.projectName ?? L10n.string("Chats"))
         guard content.worktree == nil, let shown = content.folder else { return name }
         let row = Grid()
         row.columnSpacing = 6
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
-        name.maxWidth = Double(SidebarHoverCardMetrics.width) * 0.8
+        name.maxWidth = min(Double(SidebarHoverCardMetrics.width) * 0.8, max(0, room))
         row.children.append(name)
         let folder = MiddleLabel(shown, weight: 400).view
         try? Grid.setColumn(folder, 1)

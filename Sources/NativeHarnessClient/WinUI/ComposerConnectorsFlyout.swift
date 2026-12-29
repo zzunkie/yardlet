@@ -197,7 +197,7 @@ final class ComposerConnectorsFlyout {
         for (words, glyph, adding) in [("Manage connectors", "\u{E90F}", false), ("Add connectors", ComposerParts.Glyph.plus, true)] {
             let name = L10n.string(words)
             let icon = ComposerParts.glyph(glyph, size: 13)
-            icon.width = 20
+            icon.minWidth = 20
             let line = ConnectorIcon.leading(icon, ComposerParts.label(name, color: WindowsTheme.text, weight: 400), spacing: 8)
             doors.children.append(SidePanelParts.row(line, name: name, isSelected: false) { [weak self] in
                 guard let self, self.isListening else { return }

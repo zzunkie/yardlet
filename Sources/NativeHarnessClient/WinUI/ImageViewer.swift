@@ -60,6 +60,7 @@ final class ImageViewer {
     private var isSaving = false
     private var size: CGSize?
     private var zoom: ImageZoom?
+    private var asked: Asked?
     private var fitsWindow = true
     private var loading: Task<Void, Never>?
     private var drag: (x: Double, y: Double)?
@@ -361,6 +362,7 @@ final class ImageViewer {
         data = nil
         size = nil
         zoom = nil
+        asked = nil
         fitsWindow = true
         image.source = nil
         image.visibility = .collapsed
@@ -402,7 +404,27 @@ final class ImageViewer {
         QAEventLog.shared.write("image preview: \(QAEventLog.masked(item.name)), \(shown.width)x\(shown.height)")
     }
 
-    private var shownZoom: Double { Double(scroller.zoomFactor) * (zoom?.fit ?? 1) }
+    private struct Asked {
+        let zoom: Double
+        let place: CGPoint?
+        let from: Float
+    }
+
+    private var drawnZoom: Double { Double(scroller.zoomFactor) * (zoom?.fit ?? 1) }
+    private var shownZoom: Double { underWay?.zoom ?? drawnZoom }
+    private var underWay: Asked? {
+        asked.flatMap { $0.from == scroller.zoomFactor && abs(drawnZoom - $0.zoom) > 0.0001 ? $0 : nil }
+    }
+
+    private func ask(for new: Double, in zoom: ImageZoom, at place: CGPoint? = nil) {
+        let new = min(max(new, zoom.smallest), zoom.largest)
+        let isAsked = try? scroller.changeView(place.map { Double($0.x) }, place.map { Double($0.y) }, Float(new / zoom.fit), true)
+        if isAsked == true {
+            asked = Asked(zoom: new, place: place, from: scroller.zoomFactor)
+        } else if abs((asked?.zoom ?? 0) - new) > 0.0001 {
+            asked = nil
+        }
+    }
 
     private func fit() {
         guard let size, scroller.actualWidth > 0, scroller.actualHeight > 0 else { return }
@@ -413,22 +435,23 @@ final class ImageViewer {
         image.height = Double(size.height) * zoom.fit
         scroller.minZoomFactor = Float(zoom.smallest / zoom.fit)
         scroller.maxZoomFactor = Float(zoom.largest / zoom.fit)
-        _ = try? scroller.changeView(nil, nil, Float((fitsWindow ? zoom.fit : shown) / zoom.fit), true)
+        ask(for: fitsWindow ? zoom.fit : shown, in: zoom)
         update()
     }
 
     private func step(_ step: ImageZoom.Step, around point: CGPoint? = nil) {
         guard let zoom else { return }
         let old = shownZoom, new = zoom.next(step, from: old)
-        let place = zoom.offset(from: CGPoint(x: scroller.horizontalOffset, y: scroller.verticalOffset), zoom: old, to: new,
-                                around: point)
+        let start = underWay?.place ?? CGPoint(x: scroller.horizontalOffset, y: scroller.verticalOffset)
+        let place = zoom.offset(from: start, zoom: old, to: new, around: point)
         fitsWindow = zoom.isFit(new)
-        _ = try? scroller.changeView(Double(place.x), Double(place.y), Float(new / zoom.fit), true)
+        ask(for: new, in: zoom, at: place)
         update()
     }
 
     private func report() {
         guard let zoom else { return }
+        if underWay == nil { asked = nil }
         fitsWindow = zoom.isFit(shownZoom)
         update()
     }

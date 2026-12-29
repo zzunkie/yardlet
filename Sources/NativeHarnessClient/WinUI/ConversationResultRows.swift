@@ -32,7 +32,7 @@ final class ConversationResultRow {
         button.verticalAlignment = .center
         button.click.addHandler { _, _ in open() }
         let mark = ConversationStyle.icon(glyph, size: 14)
-        mark.width = 18
+        mark.minWidth = 18
         let row = Grid()
         row.columnSpacing = 10
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])

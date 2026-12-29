@@ -129,5 +129,7 @@ final class WindowsDesignRoomTests: XCTestCase {
         NewDesign.isOn = false
         XCTAssertTrue(Set(YardletAccentPreference.newDesignCases).isDisjoint(with: YardletAccentPreference.allCases))
         XCTAssertEqual(ColorTheme.read(data, legacy: .system).preset, .system)
+        NewDesign.isOn = true
+        XCTAssertEqual(ColorTheme.read(data, legacy: .system).preset, .moss)
     }
 }

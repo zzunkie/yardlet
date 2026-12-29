@@ -179,7 +179,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         let more = ConnectorSetupParts.more(L10n.string("More for the Microsoft app"))
         ConnectorSetupParts.shorten(savedWords)
         let mark = ConnectorSetupParts.seal()
-        mark.width = 18
+        mark.minWidth = 18
         savedApp = ConnectorIcon.leading(mark, ConnectorSetupParts.ending(ConnectorSetupParts.column(spacing: 1, [
             SettingsGroup.text(L10n.string("Microsoft app saved"), isTitle: true), savedWords
         ]), [showSteps, change, more]))
