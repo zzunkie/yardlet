@@ -1396,6 +1396,8 @@
 "Close" = "閉じる";
 "Enter an address to open a page" = "アドレスを入力してページを開く";
 "Page unavailable" = "ページを利用できません";
+"Proceed to %@ (unsafe)" = "%@ にアクセス（安全ではありません）";
+"This server couldn't prove that it is %@. Somebody may be reading or changing what you send." = "このサーバーが %@ であることを確認できませんでした。送信する内容を第三者が見たり変えたりする可能性があります。";
 "The browser has too many tabs open. Close a tab in this or another task, then try again." = "ブラウザで開いているタブが多すぎます。このタスクまたは別のタスクのタブを閉じてから、もう一度お試しください。";
 "This tab could not open: %@" = "このタブを開けませんでした: %@";
 "%@ of %@" = "%@ / %@";

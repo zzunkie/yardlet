@@ -19,6 +19,8 @@ protocol WebPageOwner: AnyObject {
     func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int
     func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?)
     func signInsChanged()
+    func allows(_ certificate: WebPageCertificate) -> Bool
+    func allow(_ certificate: WebPageCertificate)
     func browserEnded(_ reason: String)
 }
 
@@ -58,6 +60,8 @@ final class WebPage {
     private var otherNavigations: Set<UInt64> = []
     private var appNavigation: (id: UInt64, address: String, gesture: Bool)?
     private var isErrorPage = false
+    private var refusedCertificate: WebPageCertificate?
+    private var isReload = false
     private var heldAddress: String?
     private var openedShares: Set<String> = []
     private var isLoading = false
@@ -140,20 +144,25 @@ final class WebPage {
             self.onUse(.pressed)
         }
         view.pointerWheelChanged.addHandler { [weak self] _, args in
-            guard let self, let args, TaskKeys.isControlDown,
+            guard let self, let args, Self.holdsControl(args) || TaskKeys.isControlDown,
                   let turn = (try? args.getCurrentPoint(self.view))?.properties, !turn.isHorizontalMouseWheel else { return }
             self.wheel.turned(by: Int(turn.mouseWheelDelta))
         }
     }
 
+    private static func holdsControl(_ args: PointerRoutedEventArgs) -> Bool {
+        args.keyModifiers.rawValue & VirtualKeyModifiers.control.rawValue != 0
+    }
+
     var address: String { core.flatMap { try? WebViewCalls.source(of: $0) } ?? "" }
 
     var viewport: BrowserViewport {
-        let scale = DisplayScale.atLeastOne(Double(view.xamlRoot?.rasterizationScale ?? 1))
+        let text = TextScale.shared.value.factor
+        let scale = DisplayScale.atLeastOne(Double(view.xamlRoot?.rasterizationScale ?? 1)) * text
         guard !isParked, view.actualWidth > 0, view.actualHeight > 0 else {
             return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: scale)
         }
-        return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: scale)
+        return BrowserViewport(width: view.actualWidth / text, height: view.actualHeight / text, scale: scale)
     }
 
     func takeShares(of opener: WebPage) { openedShares = opener.openedShares }
@@ -169,7 +178,8 @@ final class WebPage {
     func park(in grid: Grid) {
         onUse = { _ in }
         if !isParked, holder != nil, view.actualWidth > 0, view.actualHeight > 0 {
-            parkedSize = (view.actualWidth, view.actualHeight)
+            let shown = viewport
+            parkedSize = (shown.width, shown.height)
         }
         move(to: grid)
         isParked = true
@@ -237,8 +247,9 @@ final class WebPage {
     }
 
     private func applyParkedSize() {
-        view.width = max(1, parkedSize.width)
-        view.height = max(1, parkedSize.height)
+        let text = TextScale.shared.value.factor
+        view.width = max(1, parkedSize.width * text)
+        view.height = max(1, parkedSize.height * text)
     }
 
     func prepare(in environment: CoreWebView2Environment) async throws {
@@ -406,11 +417,15 @@ final class WebPage {
         let page10: WebViewABI.ICoreWebView2_10 = try WebViewCalls.interface(of: core)
         let page11: WebViewABI.ICoreWebView2_11 = try WebViewCalls.interface(of: core)
         let page12: WebViewABI.ICoreWebView2_12 = try WebViewCalls.interface(of: core)
+        let page14: WebViewABI.ICoreWebView2_14 = try WebViewCalls.interface(of: core)
         let page15: WebViewABI.ICoreWebView2_15 = try WebViewCalls.interface(of: core)
         let page18: WebViewABI.ICoreWebView2_18 = try WebViewCalls.interface(of: core)
         let page27: WebViewABI.ICoreWebView2_27 = try WebViewCalls.interface(of: core)
         _ = try page.add_ProcessFailed { [weak self] _, args in
             if let args { self?.processFailed(args) }
+        }
+        _ = try page14.add_ServerCertificateErrorDetected { [weak self] _, args in
+            if let args { self?.certificateRefused(args) }
         }
         try frames.follow(core)
         _ = try page11.add_ContextMenuRequested { [menu] _, args in
@@ -492,6 +507,7 @@ final class WebPage {
 extension WebPage {
     private func navigate(_ core: CoreWebView2, to address: String) {
         guard BrowserURLPolicy.isAllowed(address) else { return tell(.navigationBlocked(tab: tab, url: address)) }
+        isReload = false
         dismissDialog()
         forgetSignIns()
         noteOpened(address)
@@ -502,7 +518,30 @@ extension WebPage {
         }
     }
 
+    private func certificateRefused(_ args: CoreWebView2ServerCertificateErrorDetectedEventArgs) {
+        guard let owner, args.errorStatus != .certificateRevoked,
+              let pem = try? args.serverCertificate?.toPemEncoding(), !pem.isEmpty else { return }
+        let certificate = WebPageCertificate(profile: WebPageRules.profileName(of: profile),
+                                             site: WebPageRules.signInSite(args.requestUri), pem: pem)
+        if owner.allows(certificate) {
+            args.action = .alwaysAllow
+        } else if certificate.site == WebPageRules.signInSite(navigationAddress) {
+            refusedCertificate = certificate
+        }
+    }
+
+    var unsafeSite: String? {
+        refusedCertificate?.site
+    }
+
+    func openUnsafeSite() {
+        guard let core, let refusedCertificate else { return }
+        owner?.allow(refusedCertificate)
+        navigate(core, to: navigationAddress)
+    }
+
     private func navigate(_ core: CoreWebView2, _ action: BrowserNavigationAction) {
+        isReload = action == .reload || action == .reloadIgnoringCache
         dismissDialog()
         forgetSignIns()
         switch action {
@@ -522,6 +561,7 @@ extension WebPage {
 
     private func requestClose(_ core: CoreWebView2) {
         isCloseAsked = true
+        isReload = false
         Task { _ = try? await core.callDevToolsProtocolMethodAsync("Page.close", "{}")?.get() }
     }
 
@@ -551,6 +591,8 @@ extension WebPage {
             }
             navigation = args.navigationId
             navigationAddress = address
+            refusedCertificate = nil
+            isReload = false
             startsWithPost = !args.isRedirected && (try? args.requestHeaders?.contains("Content-Type")) == true
             isErrorPage = false
             isLoading = true
@@ -761,12 +803,13 @@ extension WebPage {
         }
         dialog = (id, args, try? args.getDeferral())
         tell(.javaScriptDialog(tab: tab, dialog: BrowserJavaScriptDialog(
-            id: id, kind: kind, message: args.message, defaultPrompt: args.defaultText, origin: args.uri, isReload: false)))
+            id: id, kind: kind, message: args.message, defaultPrompt: args.defaultText, origin: args.uri, isReload: isReload)))
     }
 
     private func answerDialog(_ id: Int, accepted: Bool, text: String?) {
         guard let dialog, dialog.id == id else { return }
         self.dialog = nil
+        isReload = false
         if accepted { try? WebViewCalls.accept(dialog.args, text: text) }
         try? dialog.deferral?.complete()
     }
@@ -1021,8 +1064,9 @@ extension WebPage {
 
     private var seen: WebPageShot.Seen? {
         guard isInSight, let root = view.xamlRoot else { return nil }
-        return WebPageShot.Seen(width: view.actualWidth, height: view.actualHeight, displayScale: Double(root.rasterizationScale),
-                                zoomPercent: zoomPercent, emulation: emulation)
+        let text = TextScale.shared.value.factor
+        return WebPageShot.Seen(width: view.actualWidth / text, height: view.actualHeight / text,
+                                displayScale: Double(root.rasterizationScale) * text, zoomPercent: zoomPercent, emulation: emulation)
     }
 
     private func capture(_ core: CoreWebView2, _ request: WebPageRules.DevToolsRequest) {
@@ -1298,7 +1342,12 @@ extension WebPage {
         }
     }
 
-    private func sizeChanged() {
+    func textSizeChanged() {
+        if isParked { applyParkedSize() }
+        sizeChanged()
+    }
+
+    func sizeChanged() {
         cover.lift()
         if zoomPercent != 100, view.actualWidth > 0, view.actualHeight > 0 { applyZoom() }
     }

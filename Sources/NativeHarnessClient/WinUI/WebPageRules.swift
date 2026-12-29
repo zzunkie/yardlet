@@ -22,6 +22,12 @@ struct WebPageSignIn: Equatable, Sendable {
     var refusedName: String?
 }
 
+struct WebPageCertificate: Hashable, Sendable {
+    let profile: String
+    let site: String
+    let pem: String
+}
+
 struct WebPageSignInWords: Equatable, Sendable {
     var name = ""
     var password = ""
@@ -345,8 +351,10 @@ struct WebPageStage: Equatable {
     var right = 0.0
     var bottom = 0.0
     var scale = 1.0
+    private var textScale = 1.0
 
-    init(emulation: BrowserViewportEmulation?, width: Double, height: Double, interfaceScale: Double) {
+    init(emulation: BrowserViewportEmulation?, width: Double, height: Double, interfaceScale: Double, textScale: Double = 1) {
+        self.textScale = textScale
         scale = 1 / interfaceScale
         guard let emulation else {
             right = ScaledLength.margin(width, at: scale)
@@ -357,21 +365,21 @@ struct WebPageStage: Equatable {
         let frame = BrowserViewportEmulation.pageFrame(
             for: CGSize(width: pageWidth, height: pageHeight),
             in: CGSize(width: width * interfaceScale, height: height * interfaceScale))
-        size = (pageWidth, pageHeight)
-        scale = Double(frame.scale) / interfaceScale
+        size = (pageWidth * textScale, pageHeight * textScale)
+        scale = Double(frame.scale) / interfaceScale / textScale
         left = Double(frame.origin.x) / interfaceScale
-        right = width - left - pageWidth
-        bottom = height - pageHeight
+        right = width - left - pageWidth * textScale
+        bottom = height - pageHeight * textScale
     }
 
     func point(x: Double, y: Double, zoomPercent: Int) -> (x: Double, y: Double) {
-        let zoom = size == nil ? Double(zoomPercent) / 100 : 1
+        let zoom = (size == nil ? Double(zoomPercent) / 100 : 1) * textScale
         return (left + x * zoom * scale, y * zoom * scale)
     }
 
     static func == (one: WebPageStage, other: WebPageStage) -> Bool {
         one.size?.width == other.size?.width && one.size?.height == other.size?.height && one.left == other.left
-            && one.right == other.right && one.bottom == other.bottom && one.scale == other.scale
+            && one.right == other.right && one.bottom == other.bottom && one.scale == other.scale && one.textScale == other.textScale
     }
 }
 

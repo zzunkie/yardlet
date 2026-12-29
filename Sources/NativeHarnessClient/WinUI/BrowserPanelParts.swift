@@ -98,7 +98,8 @@ enum BrowserPanelParts {
         return button
     }
 
-    static func error(title: String, message: String, action: String, _ perform: @escaping @MainActor () -> Void) -> UIElement {
+    static func error(title: String, message: String, action: String, unsafeSite: (name: String, open: @MainActor () -> Void)? = nil,
+                      _ perform: @escaping @MainActor () -> Void) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 9
         stack.verticalAlignment = .center
@@ -112,9 +113,14 @@ enum BrowserPanelParts {
         let words = ConversationStyle.prose(message, size: ConversationStyle.captionSize, tone: .secondary)
         words.textAlignment = .center
         stack.children.append(words)
-        let button = ConversationStyle.grayButton(action, action: perform)
-        button.horizontalAlignment = .center
-        stack.children.append(button)
+        var buttons = [ConversationStyle.grayButton(action, action: perform)]
+        if let unsafeSite {
+            buttons.append(ConversationStyle.grayButton(L10n.format("Proceed to %@ (unsafe)", unsafeSite.name), action: unsafeSite.open))
+        }
+        for button in buttons {
+            button.horizontalAlignment = .center
+            stack.children.append(button)
+        }
         return covering(stack)
     }
 

@@ -287,6 +287,18 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(free.point(x: 100, y: 50, zoomPercent: 200).y, 100)
     }
 
+    func testAPageKeepsItsPlaceWhenWindowsEnlargesText() {
+        let phone = WebPageStage(emulation: BrowserViewportEmulation(BrowserViewportEmulation.mobile, owner: .person),
+                                 width: 500, height: 900, interfaceScale: 1, textScale: 1.5)
+        XCTAssertEqual(phone.size?.width, 562.5)
+        XCTAssertEqual([phone.left, phone.right], [63, 500 - 63 - 562.5])
+        XCTAssertEqual(phone.scale, 1 / 1.5, accuracy: 0.001)
+        XCTAssertEqual(phone.point(x: 100, y: 50, zoomPercent: 100).x, 163, accuracy: 0.001)
+        let free = WebPageStage(emulation: nil, width: 500, height: 700, interfaceScale: 1, textScale: 1.5)
+        XCTAssertEqual([free.right, free.scale], [0, 1])
+        XCTAssertEqual(free.point(x: 100, y: 50, zoomPercent: 200).y, 150)
+    }
+
     func testABrowserWindowOpensOverItsTask() {
         let area = DesktopWindowPlacement.Frame(x: 0, y: 0, width: 1920, height: 1040)
         let task = DesktopWindowPlacement.Frame(x: 100, y: 100, width: 1400, height: 900)

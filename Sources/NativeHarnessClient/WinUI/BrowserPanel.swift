@@ -13,7 +13,7 @@ final class BrowserPanel {
     private enum Cover: Equatable {
         case elsewhere
         case start(pages: [WorkSurfaceTab], sites: [BrowserStartPageView.Site])
-        case failure(title: String, message: String, action: String)
+        case failure(title: String, message: String, action: String, unsafeSite: String? = nil)
         case noRuntime
     }
 
@@ -146,6 +146,7 @@ final class BrowserPanel {
             self?.record(download, of: tab)
         }
         followScale()
+        TextScale.shared.follow(self) { [weak self] in self?.fitStage() }
         Self.all = Self.all.filter { $0.panel != nil } + [Reference(panel: self)]
     }
 
@@ -302,10 +303,10 @@ final class BrowserPanel {
 
     private var viewport: BrowserViewport {
         guard page.actualWidth > 0, page.actualHeight > 0 else { return .offscreenDefault }
-        let scale = InterfaceScale.shared.value
+        let text = TextScale.shared.value.factor, scale = InterfaceScale.shared.value / text
         return BrowserViewport(width: (page.actualWidth * scale).rounded(.up),
                                height: (page.actualHeight * scale).rounded(.up),
-                               scale: DisplayScale.atLeastOne(Double(page.xamlRoot?.rasterizationScale ?? 1)))
+                               scale: DisplayScale.atLeastOne(Double(page.xamlRoot?.rasterizationScale ?? 1)) * text)
     }
 
     private func open() {
@@ -701,6 +702,13 @@ extension BrowserPanel {
         draw()
     }
 
+    private func openUnsafeSite() {
+        guard let tab else { return }
+        clearError()
+        AppBrowser.shared.host?.openUnsafeSite(in: tab.id)
+        draw()
+    }
+
     private func reopen(_ tab: BrowserTab, at url: String? = nil) {
         let address = url ?? tab.lastPageURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? "about:blank"
         do {
@@ -1087,7 +1095,7 @@ extension BrowserPanel {
 
     private var stageFit: WebPageStage {
         WebPageStage(emulation: tab?.emulation, width: page.actualWidth, height: page.actualHeight,
-                     interfaceScale: InterfaceScale.shared.value)
+                     interfaceScale: InterfaceScale.shared.value, textScale: TextScale.shared.value.factor)
     }
 
     private func fitStage() {
@@ -1393,7 +1401,10 @@ extension BrowserPanel {
         }
         if errorMessage != nil, !AppBrowser.isAvailable { return .noRuntime }
         if let errorMessage {
-            return .failure(title: L10n.string("Page unavailable"), message: errorMessage, action: L10n.string("Try again"))
+            let site = tab.flatMap { AppBrowser.shared.host?.unsafeSite(of: $0.id) }
+            let warning = site.map { "\n" + L10n.format("This server couldn't prove that it is %@. Somebody may be reading or changing what you send.", $0) }
+            return .failure(title: L10n.string("Page unavailable"), message: errorMessage + (warning ?? ""),
+                            action: L10n.string("Try again"), unsafeSite: site)
         }
         guard isBlankPage else { return nil }
         let history = client.addressHistory
@@ -1425,8 +1436,12 @@ extension BrowserPanel {
                     self?.draw()
                 }))
             log.write("browser cover: start, \(pages.count) pages, \(sites.count) sites")
-        case let .failure(title, message, action)?:
-            cover.child = BrowserPanelParts.error(title: title, message: message, action: action) { [weak self] in self?.retry() }
+        case let .failure(title, message, action, site)?:
+            let open: @MainActor () -> Void = { [weak self] in self?.openUnsafeSite() }
+            let proceed = site.map { (name: $0, open: open) }
+            cover.child = BrowserPanelParts.error(title: title, message: message, action: action, unsafeSite: proceed) { [weak self] in
+                self?.retry()
+            }
             log.write("browser cover: \(title)")
         case .noRuntime?:
             cover.child = BrowserPanelParts.covering(BrowserPanelParts.missingRuntime { [weak self] in self?.retry() })

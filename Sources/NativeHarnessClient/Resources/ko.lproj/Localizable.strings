@@ -1396,6 +1396,8 @@
 "Close" = "닫기";
 "Enter an address to open a page" = "주소를 입력하면 페이지를 엽니다";
 "Page unavailable" = "페이지를 열 수 없음";
+"Proceed to %@ (unsafe)" = "%@(으)로 이동(안전하지 않음)";
+"This server couldn't prove that it is %@. Somebody may be reading or changing what you send." = "이 서버가 %@이(가) 맞는지 확인되지 않았습니다. 다른 사람이 보내는 내용을 보거나 바꿀 수 있습니다.";
 "The browser has too many tabs open. Close a tab in this or another task, then try again." = "브라우저에 탭이 너무 많이 열려 있습니다. 이 작업이나 다른 작업의 탭을 닫고 다시 시도하세요.";
 "This tab could not open: %@" = "이 탭을 열지 못했습니다: %@";
 "%@ of %@" = "%@ / %@";

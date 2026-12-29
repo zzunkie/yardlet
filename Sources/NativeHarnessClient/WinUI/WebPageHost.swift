@@ -35,6 +35,7 @@ final class WebPageHost: BrowserHostConnection {
     private var opening: [(page: WebPage, address: String)] = []
     private var pages: [BrowserTabID: WebPage] = [:]
     private var zooms: [String: Int] = [:]
+    private var certificates: Set<WebPageCertificate> = []
     private var watched: Set<BrowserTabID> = []
     private var lastID = 0
     private var lastPopup: BrowserTabID = 1 << 30
@@ -49,6 +50,7 @@ final class WebPageHost: BrowserHostConnection {
         self.choices = choices
         downloadFolder = downloads?.nativePath
         WindowsTheme.onChange = { [weak self] in self?.themeChanged() }
+        TextScale.shared.follow(self) { [weak self] in self?.pages.values.forEach { $0.textSizeChanged() } }
         WindowsSight.shared.follow(self, repeatedly: true) { [weak self] in self?.pages.values.forEach { $0.fitSight() } }
         Task { await makeEnvironment() }
     }
@@ -62,6 +64,10 @@ final class WebPageHost: BrowserHostConnection {
     func show(_ tab: BrowserTabID, in panel: WinUI.Panel, use: @escaping (WebPage.Use) -> Void) {
         pages[tab]?.show(in: panel, use: use)
     }
+
+    func unsafeSite(of tab: BrowserTabID) -> String? { pages[tab]?.unsafeSite }
+
+    func openUnsafeSite(in tab: BrowserTabID) { pages[tab]?.openUnsafeSite() }
 
     func signIn(of tab: BrowserTabID) -> WebPageSignIn? { pages[tab]?.signIn }
 
@@ -97,6 +103,7 @@ final class WebPageHost: BrowserHostConnection {
               !pages.values.contains(where: { WebPageRules.profileName(of: $0.profile) == name }) else { return }
         choices.forget(profile: name)
         forgetZoom(of: name)
+        certificates = certificates.filter { $0.profile != name }
     }
 
     func park(_ tab: BrowserTabID, from panel: WinUI.Panel) {
@@ -276,6 +283,10 @@ extension WebPageHost: WebPageOwner {
         lastID += 1
         return lastID
     }
+
+    func allows(_ certificate: WebPageCertificate) -> Bool { certificates.contains(certificate) }
+
+    func allow(_ certificate: WebPageCertificate) { certificates.insert(certificate) }
 
     func holdsLayout(_ tab: BrowserTabID) -> Bool { isLayoutHeld(tab) }
 

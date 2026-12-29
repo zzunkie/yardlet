@@ -1447,6 +1447,8 @@
 "Close" = "Close";
 "Enter an address to open a page" = "Enter an address to open a page";
 "Page unavailable" = "Page unavailable";
+"Proceed to %@ (unsafe)" = "Proceed to %@ (unsafe)";
+"This server couldn't prove that it is %@. Somebody may be reading or changing what you send." = "This server couldn't prove that it is %@. Somebody may be reading or changing what you send.";
 "The browser has too many tabs open. Close a tab in this or another task, then try again." = "The browser has too many tabs open. Close a tab in this or another task, then try again.";
 "This tab could not open: %@" = "This tab could not open: %@";
 "%@ of %@" = "%@ of %@";
