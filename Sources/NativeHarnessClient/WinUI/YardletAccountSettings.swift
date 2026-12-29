@@ -272,7 +272,8 @@ final class YardletAccountSettings {
         let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh"), size: 13,
                                                foreground: WindowsTheme.text, fill: nil, radius: 6)
         refresh.click.addHandler { [weak self] _, _ in Task { await self?.loadMacs() } }
-        refresh.isEnabled = !isLoadingMacs && connectingRoom == nil
+        refresh.isEnabled = connectingRoom == nil
+        PressUnderWay.show(isLoadingMacs, on: refresh)
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         macsPanel.children.append(header)

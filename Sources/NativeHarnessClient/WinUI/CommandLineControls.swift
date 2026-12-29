@@ -38,11 +38,15 @@ final class CommandLineControls {
         self.agents = agents
         background = !canMove ? nil : agents.runInBackground.map { run in
             ConversationWorkLines.markButton(ConversationWorkLines.mark(ConversationStyle.Glyph.compact),
-                                             title: L10n.string("Run in background")) { run(activity) }
+                                             title: L10n.string("Run in background")) {
+                if !Self.isBusy(activity.id, agents) { run(activity) }
+            }
         }
         stop = agents.stopSubtask.map { stop in
             ConversationWorkLines.markButton(ConversationWorkLines.mark(ComposerParts.Glyph.stop),
-                                             title: L10n.string("Stop task")) { stop(activity) }
+                                             title: L10n.string("Stop task")) {
+                if !Self.isBusy(activity.id, agents) { stop(activity) }
+            }
         }
         buttons = [background, stop].compactMap { $0 }
         show(read())
@@ -56,6 +60,11 @@ final class CommandLineControls {
         stack.loaded.addHandler { _, _ in self.follow() }
         stack.onLeavingPage { self.generation += 1 }
         return stack
+    }
+
+    private static func isBusy(_ id: String, _ agents: ConversationAgentActions) -> Bool {
+        let state = agents.state()
+        return state.movingToBackground.contains(id) || state.stopping.contains(id)
     }
 
     private func read() -> State {
@@ -91,9 +100,8 @@ final class CommandLineControls {
 
     private func update(_ button: Button, title: String, _ state: State, isBusy: Bool) {
         let title = L10n.string(title)
+        PressUnderWay.show(isBusy, on: button)
         button.visibility = state.isOffered ? .visible : .collapsed
-        button.isEnabled = !isBusy
-        button.opacity = isBusy ? 0.5 : 1
         try? AutomationProperties.setName(button, title)
         try? ToolTipService.setToolTip(button, title)
     }

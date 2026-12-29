@@ -161,13 +161,13 @@ final class HarnessSettings {
     private func lookAgain() {
         guard !isRefreshing else { return }
         isRefreshing = true
-        refresh.isEnabled = false
+        PressUnderWay.show(true, on: refresh)
         Task {
             if host == nil { await runtimeSelections.findNewest() }
             await connections.check(savedOf: [], policy: .refresh, rechecksSubscription: true,
                                     runtimeSelections: runtimeSelections)
             isRefreshing = false
-            refresh.isEnabled = true
+            PressUnderWay.show(false, on: refresh)
         }
     }
 

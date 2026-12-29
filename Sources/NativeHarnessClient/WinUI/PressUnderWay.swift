@@ -14,6 +14,8 @@ enum PressUnderWay {
         }
     }
 
+    static func isUnderWay(_ area: UIElement) -> Bool { !area.isHitTestVisible }
+
     nonisolated static func status(_ status: String, _ words: String, isUnderWay: Bool) -> String {
         let ending = ", " + words
         let own = status == words ? "" : status.hasSuffix(ending) ? String(status.dropLast(ending.count)) : status

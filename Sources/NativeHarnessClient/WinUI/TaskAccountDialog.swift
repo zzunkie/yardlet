@@ -71,7 +71,9 @@ final class TaskAccountDialog {
         title.textTrimming = .characterEllipsis
         title.verticalAlignment = .center
         header.children.append(title)
-        refresh.click.addHandler { [weak self] _, _ in self?.check(.refresh) }
+        refresh.click.addHandler { [weak self] _, _ in
+            if let self, !PressUnderWay.isUnderWay(self.refresh) { self.check(.refresh) }
+        }
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         problem.foreground = ComposerParts.orange.brush
@@ -129,7 +131,7 @@ final class TaskAccountDialog {
                 self.follow()
             }
         }
-        refresh.isEnabled = !state.isChecking
+        PressUnderWay.show(state.isChecking, on: refresh)
         ConnectorSetupParts.show(loading, when: state.isLoading)
         move.show(state.move)
         Self.show(state.problem, in: problem)

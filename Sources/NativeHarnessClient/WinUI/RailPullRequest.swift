@@ -285,7 +285,7 @@ struct RailPullRequest {
         if failed.contains(where: { $0.runID != nil }) {
             let rerun = ConversationStyle.grayButton(L10n.string("Re-run failed")) { actions.rerunFailed(failed) }
             RailCards.shrink(rerun)
-            rerun.isEnabled = !isBusy
+            PressUnderWay.show(isBusy, on: rerun)
             try? ToolTipService.setToolTip(rerun, L10n.string("Re-run failed checks"))
             buttons.append(parts.keep(rerun, at: .rerun))
         }

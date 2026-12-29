@@ -320,7 +320,7 @@ final class ScheduleDetailHeader {
         more.height = 26
         more.flyout = menu
         run.click.addHandler { [weak self] _, _ in
-            if let id = self?.pressed?.id { doors.run(id) }
+            if let self, !PressUnderWay.isUnderWay(self.run), let id = self.pressed?.id { doors.run(id) }
         }
         pause.click.addHandler { [weak self] _, _ in
             if let shown = self?.pressed { doors.setEnabled(shown.id, !shown.isEnabled) }
@@ -348,7 +348,7 @@ final class ScheduleDetailHeader {
         set(name, schedule.name)
         set(subtitle, state.older.map(OlderHostSchedule.subtitle) ?? ScheduledTaskDetailProjection.subtitle(
             schedule, nextRun: state.nextRun, isStarting: state.isStarting, now: state.now, calendar: state.calendar))
-        run.isEnabled = !state.isStarting
+        PressUnderWay.show(state.isStarting, on: run)
         pause.content = L10n.string(schedule.isEnabled ? "Pause" : "Resume")
         pause.visibility = schedule.isEnabled || schedule.canResume ? .visible : .collapsed
         edit.visibility = state.canEdit ? .visible : .collapsed

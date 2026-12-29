@@ -130,7 +130,9 @@ final class HarnessAccountSettings {
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         header.children.append(SearchRow.style(search, words: L10n.string("Search accounts")))
         search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
-        refresh.click.addHandler { [weak self] _, _ in self?.check(.refresh) }
+        refresh.click.addHandler { [weak self] _, _ in
+            if let self, !PressUnderWay.isUnderWay(self.refresh) { self.check(.refresh) }
+        }
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         guard computer != nil else { return header }
@@ -253,7 +255,7 @@ final class HarnessAccountSettings {
 
     private func draw(_ state: State) {
         drawFilters(state.filters)
-        refresh.isEnabled = !state.isChecking
+        PressUnderWay.show(state.isChecking, on: refresh)
         add.isEnabled = canAdd
         Self.show(state.note, in: note)
         Self.show(state.problem, in: problem)

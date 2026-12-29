@@ -211,11 +211,17 @@ final class CLIUpdateEntry {
                 useButton, L10n.format("Use %1$@ %2$@", harness.displayName, state.newerVersion ?? ""))
         }
         ConnectorSetupParts.show(progress, when: state.isWorking)
-        useButton.isEnabled = !state.isWorking && isEditable
-        checkButton.isEnabled = !state.isWorking && isEditable
+        for button in [useButton, checkButton] {
+            button.isEnabled = isEditable
+            PressUnderWay.show(state.isWorking, on: button)
+        }
     }
 
     private static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        SettingsGroup.button(title, action: action)
+        let button = SettingsGroup.button(title) {}
+        button.click.addHandler { sender, _ in
+            if let button = sender as? Button, !PressUnderWay.isUnderWay(button) { action() }
+        }
+        return button
     }
 }

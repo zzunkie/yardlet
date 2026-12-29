@@ -165,7 +165,7 @@ final class NewTaskAccountPicker {
                 self.follow()
             }
         }
-        refresh.isEnabled = !state.isChecking && !isRefreshing
+        PressUnderWay.show(state.isChecking || isRefreshing, on: refresh)
         Self.show(state.problem, in: problem)
         report.visibility = problem.visibility
         Self.show(state.empty, in: empty)
@@ -187,7 +187,7 @@ final class NewTaskAccountPicker {
     }
 
     private func refreshUsage() {
-        guard !isRefreshing else { return }
+        guard !isRefreshing, !PressUnderWay.isUnderWay(refresh) else { return }
         isRefreshing = true
         follow()
         log.write("new task accounts: refresh")

@@ -114,12 +114,12 @@ final class ChildConversationPane {
         guard !isClosed, case let .saved(_, read) = source else { return }
         guard turns.ask(at: ContinuousClock.now, byHand: byHand) != .wait else { return }
         work?.cancel()
-        refreshButton.isEnabled = false
+        PressUnderWay.show(true, on: refreshButton)
         work = Task { [weak self] in
             let result: Result<Reading, any Error>
             do { result = .success(try await read()) } catch { result = .failure(error) }
             guard !Task.isCancelled, let self, !self.isClosed else { return }
-            self.refreshButton.isEnabled = true
+            PressUnderWay.show(false, on: self.refreshButton)
             defer { self.readAgain() }
             switch result {
             case let .success(reading): self.show(reading)
