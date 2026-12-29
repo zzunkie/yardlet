@@ -148,14 +148,16 @@ final class HarnessSignIn {
         }
     }
 
+    private var showsDetails: Bool { details?.isInWindow == true }
+
     private func showDetails(_ choice: AccountChoice, in root: XamlRoot?) {
-        guard details == nil, let root, let session = sessions[choice.id] else { return }
+        guard !showsDetails, let root, root.content != nil, let session = sessions[choice.id] else { return }
         let dialog = SignInDetailsDialog(signIn: self, choice: choice, session: session, root: root)
         details = dialog
         log.write("sign-in details: shown")
         Task {
             await dialog.show()
-            details = nil
+            if details === dialog { details = nil }
             if case let .inside(progress)? = phases[choice.id] { show(progress, of: choice) }
         }
     }
@@ -166,7 +168,7 @@ final class HarnessSignIn {
         let id = choice.id
         guard !cancelled.contains(id) else { return }
         if phases[id] != .inside(progress) { phases[id] = .inside(progress) }
-        guard progress.asksForTyping, details == nil, asked.insert(id).inserted, WindowKeyboard.holds(keyboards[id]) else { return }
+        guard progress.asksForTyping, !showsDetails, asked.insert(id).inserted, WindowKeyboard.holds(keyboards[id]) else { return }
         showDetails(choice, in: roots[id])
     }
 

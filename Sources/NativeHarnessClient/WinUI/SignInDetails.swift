@@ -141,6 +141,8 @@ final class SignInDetailsDialog {
         dialog.place(over: root)
     }
 
+    var isInWindow: Bool { dialog.xamlRoot?.content != nil }
+
     func show() async {
         grid.attach()
         follow()
