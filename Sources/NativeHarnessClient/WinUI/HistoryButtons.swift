@@ -14,6 +14,7 @@ final class HistoryButtons {
     let view = StackPanel()
     var goBack: @MainActor () -> Void = {}
     var goForward: @MainActor () -> Void = {}
+    var isCovered: @MainActor () -> Bool = { false }
     private let back = HistoryButtons.button("\u{E72B}", L10n.string("Back"))
     private let forward = HistoryButtons.button("\u{E72A}", L10n.string("Forward"))
     private var state: State?
@@ -41,6 +42,7 @@ final class HistoryButtons {
             guard let self, let args, let buttons = try? args.getCurrentPoint(sender as? UIElement)?.properties,
                   buttons.isXButton1Pressed || buttons.isXButton2Pressed else { return }
             args.handled = true
+            guard !self.isCovered() else { return }
             if buttons.isXButton1Pressed { self.goBack() } else { self.goForward() }
         }
     }

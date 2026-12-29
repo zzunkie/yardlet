@@ -219,6 +219,7 @@ final class RemoteHostWindow {
             self?.chrome?.show(tabs: row)
             self?.header?.isBelowTabs = row != nil
         }
+        tabs.history.isCovered = { [weak self] in self?.palette.isShown == true }
         tabs.history.takeMouseButtons(on: root)
     }
 

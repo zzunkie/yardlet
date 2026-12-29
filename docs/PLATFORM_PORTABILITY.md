@@ -665,15 +665,16 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   message being written there.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
-  `SplitStore`'s history. On a page such as Settings, back returns to the task.
+  `SplitStore`'s history. On a page such as Settings, back returns to the task. While the command palette is open, a
+  mouse's buttons do nothing.
 - **Task Resource Usage.** The account menu and the command palette open a window (`WinUI/TaskResourceWindow.swift`) with
   the Mac's rows (`TaskResourceMonitor`, which reads every 3 seconds, every 10 on Windows while nothing runs and no shell is
   open, and every minute while besides no window can be seen). A column's head sorts by it, a second press turns the order around, and a new
   column of numbers starts with the largest, as in Windows' Task Manager. While the pointer is over the list or the
   keyboard is in it, the numbers go on changing but the rows keep their order, and a new task comes last.
 - **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
-  (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content
-  (`WinUI/InterfaceScale.swift`). A flyout with content of its own, such as the composer's choices, grows and shrinks
+  (`InterfaceZoom`), also while the command palette is open, and Settings › Appearance has the Mac's interface size.
+  Both scale the window's whole content (`WinUI/InterfaceScale.swift`). A flyout with content of its own, such as the composer's choices, grows and shrinks
   with it as far as WinUI's widest flyout allows (`InterfaceFonts.fill`); menus, tooltips and dialogs keep their size.
 - **Terminal.** Ctrl+J, Ctrl+` or the title bar's button opens a task's terminal below its conversation and side panel
   (`WinUI/TaskTerminalPanel.swift`), with the Mac's tabs, split, saved tabs, notice about another folder and questions

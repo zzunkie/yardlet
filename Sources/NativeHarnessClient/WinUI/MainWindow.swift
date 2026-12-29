@@ -630,6 +630,7 @@ final class MainWindow {
     private func connectHistory() {
         history.goBack = { [weak self] in self?.goBack() }
         history.goForward = { [weak self] in self?.goForward() }
+        history.isCovered = { [weak self] in self?.palette.isShown == true }
         history.takeMouseButtons(on: root)
     }
 

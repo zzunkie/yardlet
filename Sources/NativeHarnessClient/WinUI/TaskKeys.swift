@@ -89,7 +89,12 @@ final class TaskKeys {
                 recorder.record(WindowsKeyChord(press))
                 return
             }
-            guard let press, !self.isCovered() else { return }
+            guard let press else { return }
+            guard !self.isCovered() else {
+                guard let zoom = Self.zoom(for: press) else { return }
+                args.handled = true
+                return zoom()
+            }
             let focused = args.originalSource as? Control
             if WebPageKeys.takeInPanel(press, isHeld: args.keyStatus.wasKeyDown) {
                 args.handled = true
@@ -135,6 +140,19 @@ final class TaskKeys {
         return true
     }
 
+    private static func zoom(for press: TerminalKeys.Press) -> (@MainActor () -> Void)? {
+        WindowsShortcutPreferences.shared.table.commands(for: WindowsKeyChord(press), in: .window).lazy.compactMap(zoom).first
+    }
+
+    private static func zoom(_ command: WindowsShortcut) -> (@MainActor () -> Void)? {
+        switch command {
+        case .zoomIn: { InterfaceScale.shared.zoomIn() }
+        case .zoomOut: { InterfaceScale.shared.zoomOut() }
+        case .actualSize: { InterfaceScale.shared.actualSize() }
+        default: nil
+        }
+    }
+
     private func action(for press: TerminalKeys.Press, typing: Bool, focused: Control?) -> (@MainActor () -> Void)? {
         let chord = WindowsKeyChord(press)
         if chord.isPlain, press.key == UWP.VirtualKey.goBack.rawValue { return goBack }
@@ -176,9 +194,7 @@ final class TaskKeys {
         case .togglePinTab: togglePinTab
         case .nextTab: tabAction(1)
         case .previousTab: tabAction(-1)
-        case .zoomIn: { InterfaceScale.shared.zoomIn() }
-        case .zoomOut: { InterfaceScale.shared.zoomOut() }
-        case .actualSize: { InterfaceScale.shared.actualSize() }
+        case .zoomIn, .zoomOut, .actualSize: Self.zoom(command)
         case .toggleSessionRail: toggleRail
         case .toggleSidePanel: panelAction { $0.toggle() }
         case .surfaceChat: panelAction(toMessage: true) { $0.closeForMessage() }
