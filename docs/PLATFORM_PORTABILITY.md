@@ -323,7 +323,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   comes forward other than by a click if that happened behind another program.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
   the question before and after, and in the open model picker Left and Right step the reasoning effort, and 1 to 9
-  choose a model in its list (`WinUI/QuestionKeys.swift`); both rows of numbers can be changed in Settings, as on the Mac. A press that comes within a double click of a new question, page
+  choose a model in its list (`WinUI/QuestionKeys.swift`); both rows of numbers can be changed in Settings, as on the Mac. In a list that scrolls, Up and Down move the keyboard from row to row (`ListKeys.moveRows` in `WinUI/ListKeys.swift`); WinUI's scroll area would take them and only scroll until its end is reached. A press that comes within a double click of a new question, page
   permission, page dialog or confirmation appearing isn't taken, as it was meant for what stood there before, and neither
   is an Enter that comes as soon after the keyboard moved to the message box, unless something was typed there first
   (`NewPlace` in `WinUI/PressOnce.swift`). The same holds in Settings for the Cancel that takes the place of Connect, for
@@ -1091,7 +1091,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   a task started or opened from New task opens in the window that showed it. A host's task that ends while it is shown in
   the window in front is marked read, one that ended behind other windows when its window comes forward. While Mail,
   Calendar, Scheduled tasks or Settings covers the task it stays unread and notifies as usual, and its notification
-  brings the task back in the host's window. After a reconnect the turns already loaded stay, so the place in a long conversation is kept. An older page is asked for two screens before the top (`TranscriptTopLoading.reach(ahead:)`), and at the top a ring in the free space above the first turn shows while one is on its way. A host stops sending a conversation that no window has shown for 30 seconds, or whose windows were all covered, minimized or behind the lock (`WinUI/RemoteHostSight.swift` looks every 10 seconds); it catches up the same way when it can be seen again. A project's New task on hover is hidden while its host is offline or cannot
+  brings the task back in the host's window. After a reconnect the turns already loaded stay, so the place in a long conversation is kept. An older page is asked for two screens before the top (`TranscriptTopLoading.reach(ahead:)`), once for each stroke of the wheel, a key or the scroll bar, and at the top a ring in the free space above the first turn shows while one is on its way. A host stops sending a conversation that no window has shown for 30 seconds, or whose windows were all covered, minimized or behind the lock (`WinUI/RemoteHostSight.swift` looks every 10 seconds); it catches up the same way when it can be seen again. A project's New task on hover is hidden while its host is offline or cannot
   start one. When the host drops, the task stays open under the reconnecting banner with its unsent
   words and queue. A message whose answer was lost with the connection is asked for again with its ID once the host is
   back (`RemoteHostModel.sendMessage`), within a minute of the press, sleep counted, while its words are as they were and
