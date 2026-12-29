@@ -1421,9 +1421,11 @@ extension BrowserPanel {
         }
         if errorMessage != nil, !AppBrowser.isAvailable { return .noRuntime }
         if let errorMessage {
-            let site = tab.flatMap { AppBrowser.shared.host?.unsafeSite(of: $0.id) }
+            let host = AppBrowser.shared.host, site = tab.flatMap { host?.unsafeSite(of: $0.id) }
             let warning = site.map { "\n" + L10n.format("This server couldn't prove that it is %@. Somebody may be reading or changing what you send.", $0) }
-            return .failure(title: L10n.string("Page unavailable"), message: errorMessage + (warning ?? ""),
+            let refusal = tab.map { host?.needsTrust($0.id) == true } == true
+                ? "\n" + L10n.string("This site can't be opened while its certificate isn't trusted.") : ""
+            return .failure(title: L10n.string("Page unavailable"), message: errorMessage + (warning ?? refusal),
                             action: L10n.string("Try again"), unsafeSite: site)
         }
         guard isBlankPage else { return nil }

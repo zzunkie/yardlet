@@ -1398,6 +1398,7 @@
 "Page unavailable" = "页面不可用";
 "Proceed to %@ (unsafe)" = "继续前往 %@（不安全）";
 "This server couldn't prove that it is %@. Somebody may be reading or changing what you send." = "无法确认此服务器就是 %@。可能有人正在查看或篡改你发送的内容。";
+"This site can't be opened while its certificate isn't trusted." = "只有在证书受信任时才能打开此网站。";
 "The browser has too many tabs open. Close a tab in this or another task, then try again." = "浏览器打开的标签页过多。请关闭此任务或其他任务中的一个标签页，然后重试。";
 "This tab could not open: %@" = "无法打开此标签页：%@";
 "%@ of %@" = "%@ / %@";

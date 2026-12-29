@@ -161,7 +161,9 @@ stays. When the last page is closed, the runtime ends its browser process too.
 A site whose certificate Windows doesn't trust shows the failure card with "Proceed to … (unsafe)", as Chromium's own page
 does on the Mac; WebView2 shows none here, since its error pages are off. Only a person can press it. It holds for that
 host, that very certificate and that profile until Yardlet quits (`WebPageCertificate`; WebView2 itself keeps it for the host
-and the certificate, so for its other ports too); another certificate asks again, and a revoked one can't be let through.
+and the certificate, so for its other ports too); another certificate asks again, and a revoked one can't be let through. A site that asks for
+trusted connections only (HSTS) stays closed also after the press, and WebView2 tells that only then: the card comes again,
+without the button and with the reason.
 
 WinUI's control multiplies its scale by Windows' text size, so a page is that much smaller in its own pixels than the
 control. A `BrowserViewport` is in the page's own pixels, so `BrowserPanel`, `WebPage` and `WebPageStage` divide by

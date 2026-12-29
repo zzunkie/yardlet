@@ -21,6 +21,7 @@ protocol WebPageOwner: AnyObject {
     func signInsChanged()
     func allows(_ certificate: WebPageCertificate) -> Bool
     func allow(_ certificate: WebPageCertificate)
+    func hasAllowed(_ site: String, in profile: String) -> Bool
     func browserEnded(_ reason: String)
 }
 
@@ -62,6 +63,7 @@ final class WebPage {
     private var appNavigation: (id: UInt64, address: String, gesture: Bool)?
     private var isErrorPage = false
     private var refusedCertificate: WebPageCertificate?
+    private(set) var needsTrust = false
     private var isReload = false
     private var heldAddress: String?
     private var openedShares: Set<String> = []
@@ -540,9 +542,10 @@ extension WebPage {
               let pem = try? args.serverCertificate?.toPemEncoding(), !pem.isEmpty else { return }
         let certificate = WebPageCertificate(profile: WebPageRules.profileName(of: profile),
                                              site: WebPageRules.signInSite(args.requestUri), pem: pem)
+        let isOfPage = certificate.site == WebPageRules.signInSite(navigationAddress)
         if owner.allows(certificate) {
             args.action = .alwaysAllow
-        } else if certificate.site == WebPageRules.signInSite(navigationAddress) {
+        } else if isOfPage {
             refusedCertificate = certificate
         }
     }
@@ -609,6 +612,7 @@ extension WebPage {
             navigation = args.navigationId
             navigationAddress = address
             refusedCertificate = nil
+            needsTrust = false
             isReload = false
             startsWithPost = !args.isRedirected && (try? args.requestHeaders?.contains("Content-Type")) == true
             isErrorPage = false
@@ -674,6 +678,8 @@ extension WebPage {
                 tell(.loadEnd(tab: tab, url: navigationAddress, status: 401))
             } else {
                 let error = WebPageRules.loadError(args.webErrorStatus, httpStatus: status)
+                needsTrust = refusedCertificate == nil && WebPageRules.isCertificateError(args.webErrorStatus)
+                    && owner?.hasAllowed(WebPageRules.signInSite(navigationAddress), in: WebPageRules.profileName(of: profile)) == true
                 QAEventLog.shared.write("web page: \(error.name), status \(args.webErrorStatus.rawValue)")
                 tell(.loadError(tab: tab, url: navigationAddress, code: error.code, message: error.name))
             }

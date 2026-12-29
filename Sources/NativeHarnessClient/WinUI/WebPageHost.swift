@@ -69,6 +69,8 @@ final class WebPageHost: BrowserHostConnection {
 
     func openUnsafeSite(in tab: BrowserTabID) { pages[tab]?.openUnsafeSite() }
 
+    func needsTrust(_ tab: BrowserTabID) -> Bool { pages[tab]?.needsTrust == true }
+
     func signIn(of tab: BrowserTabID) -> WebPageSignIn? { pages[tab]?.signIn }
 
     func signInWords(for id: Int) -> WebPageSignInWords {
@@ -287,6 +289,10 @@ extension WebPageHost: WebPageOwner {
     func allows(_ certificate: WebPageCertificate) -> Bool { certificates.contains(certificate) }
 
     func allow(_ certificate: WebPageCertificate) { certificates.insert(certificate) }
+
+    func hasAllowed(_ site: String, in profile: String) -> Bool {
+        certificates.contains { $0.site == site && $0.profile == profile }
+    }
 
     func holdsLayout(_ tab: BrowserTabID) -> Bool { isLayoutHeld(tab) }
 

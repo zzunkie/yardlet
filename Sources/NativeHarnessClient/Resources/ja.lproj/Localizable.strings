@@ -1398,6 +1398,7 @@
 "Page unavailable" = "ページを利用できません";
 "Proceed to %@ (unsafe)" = "%@ にアクセス（安全ではありません）";
 "This server couldn't prove that it is %@. Somebody may be reading or changing what you send." = "このサーバーが %@ であることを確認できませんでした。送信する内容を第三者が見たり変えたりする可能性があります。";
+"This site can't be opened while its certificate isn't trusted." = "このサイトは、証明書が信頼できる場合にのみ開けます。";
 "The browser has too many tabs open. Close a tab in this or another task, then try again." = "ブラウザで開いているタブが多すぎます。このタスクまたは別のタスクのタブを閉じてから、もう一度お試しください。";
 "This tab could not open: %@" = "このタブを開けませんでした: %@";
 "%@ of %@" = "%@ / %@";
