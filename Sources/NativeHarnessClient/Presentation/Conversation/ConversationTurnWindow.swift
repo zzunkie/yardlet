@@ -3,6 +3,8 @@ import Foundation
 struct ConversationTurnWindow: Equatable, Sendable {
     static let initialTurnCount = 10
     static let step = 10
+    static let fewest = 3
+    static let heaviest = 20_000
 
     var turnCount: Int = Self.initialTurnCount
     var earliestTurnID: String? = nil
@@ -27,7 +29,25 @@ struct ConversationTurnWindow: Equatable, Sendable {
     }
 
     func widened(in presentation: ConversationPresentation) -> ConversationTurnWindow {
-        ConversationTurnWindow(turnCount: apply(to: presentation).turns.count + Self.step)
+        let shown = apply(to: presentation).turns.count
+        let hidden = presentation.turns.dropLast(shown).suffix(Self.step).reversed()
+        var added = 0, weight = 0
+        for turn in hidden {
+            weight += Self.weight(of: turn)
+            if added >= Self.fewest, weight > Self.heaviest { break }
+            added += 1
+        }
+        return ConversationTurnWindow(turnCount: shown + (added == hidden.count ? Self.step : added))
+    }
+
+    private static func weight(of turn: ConversationTurn) -> Int {
+        (turn.prompt + turn.answers).reduce(0) { total, item in
+            switch item.kind {
+            case let .userMessage(text, _), let .answer(text, _):
+                total + min(text.utf8.count, TranscriptRenderWindow.messageCharacterLimit)
+            default: total
+            }
+        }
     }
 
     func hides(_ turnID: String, in presentation: ConversationPresentation) -> Bool {

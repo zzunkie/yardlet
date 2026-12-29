@@ -71,6 +71,32 @@ final class WindowsConversationPartsTests: XCTestCase {
         XCTAssertEqual(wider.suffix(held.count).map(\.id), held.map(\.id))
     }
 
+    func testHeavyTurnsComeFewerAtATimeAndLightOnesAsBefore() {
+        func answered(_ length: Int) -> ConversationPresentation {
+            ConversationPresentation(harness: .codex, turns: (0..<60).map { index in
+                var turn = turn("\(index)", messages: 0, status: .completed)
+                turn.answers = [ConversationItem(id: "\(index)-answer", kind: .answer(text: String(repeating: "a", count: length),
+                                                                                     isStreaming: false),
+                                                 phase: .completed, source: .transcript(TranscriptEntry(content: .plan("a"))))]
+                return turn
+            })
+        }
+        func added(_ length: Int) -> Int {
+            let page = answered(length), window = ConversationTurnWindow()
+            return window.widened(in: page).apply(to: page).turns.count - window.apply(to: page).turns.count
+        }
+        XCTAssertEqual(added(200), ConversationTurnWindow.step)
+        XCTAssertEqual(added(4_900), 4)
+        XCTAssertEqual(added(500_000), 3, "a long answer is folded, so it weighs no more than its first part")
+        let page = answered(500_000)
+        var window = ConversationTurnWindow(), passes = 0
+        while window.apply(to: page).turns.count < 60, passes < 60 {
+            window = window.widened(in: page)
+            passes += 1
+        }
+        XCTAssertEqual(window.apply(to: page).turns.count, 60)
+    }
+
     func testASavedPlaceIsFoundAgainAfterARestart() throws {
         let page = rows(turn("one", messages: 2)).presentation
         let kept = ConversationPlaces.Place(turnID: "one", offset: 150)
