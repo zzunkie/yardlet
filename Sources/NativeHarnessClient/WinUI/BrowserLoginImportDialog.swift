@@ -245,7 +245,11 @@ final class BrowserLoginImportDialog {
             }
             isImporting = false
             changed()
-            if imported != nil { try? dialog.hide() }
+            if imported != nil {
+                try? dialog.hide()
+            } else if WindowKeyboard.mayMove(in: search) {
+                _ = try? search.focus(.programmatic)
+            }
         }
     }
 }

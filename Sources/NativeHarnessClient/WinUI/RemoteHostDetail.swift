@@ -188,6 +188,8 @@ final class RemoteHostDetail {
             view.rowDefinitions.append(row)
         }
         view.children.append(banner.view)
+        KeyboardRest.prepare(body)
+        banner.giveKeyboard = { [weak self] in self?.takeKeyboardFromBanner() }
         try? Grid.setRow(body, 1)
         view.children.append(body)
         makePlaceholders()
@@ -297,6 +299,10 @@ final class RemoteHostDetail {
     }
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { pane.emphasize(emphasis) }
+
+    private func takeKeyboardFromBanner() {
+        if showing == .task { pane.holdKeyboard() } else { KeyboardRest.take(in: body) }
+    }
 
     func holdKeyboard() {
         if showing == .task { pane.holdKeyboard() }

@@ -145,7 +145,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
     private func fit(_ width: Double) {
         guard width > 0, isNarrow != (width < BrowserPanelParts.narrowBar) else { return }
         isNarrow.toggle()
-        if !drawn.kinds.isEmpty { drawn.draw(for: self) }
+        if !drawn.kinds.isEmpty { drawn.draw(for: self, after: drawn) }
     }
 
     private func togglePicker() {
@@ -165,8 +165,9 @@ final class BrowserPanelVault: BrowserVaultPanel {
             }
         }
         if next != drawn {
+            let old = drawn
             drawn = next
-            next.draw(for: self)
+            next.draw(for: self, after: old)
         }
         if isPickerShown { picker.open(over: key) } else { picker.close() }
         indicator.visibility = isFilling ? .visible : .collapsed

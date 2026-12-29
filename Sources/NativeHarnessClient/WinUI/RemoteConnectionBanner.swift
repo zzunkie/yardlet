@@ -8,6 +8,7 @@ import YardletRemote
 final class RemoteConnectionBanner {
     let view = Border()
     var onRemove: () -> Void = {}
+    var giveKeyboard: @MainActor () -> Void = {}
     private let model: RemoteHostModel
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
@@ -78,6 +79,7 @@ final class RemoteConnectionBanner {
         let text = Self.text(connection, reason: reason, host: model.name) ?? (isBehind ? model.behindLine : nil)
         guard text != shown else { return }
         shown = text
+        if text == nil || connection == .removed && !removes, action.focusState != .unfocused { giveKeyboard() }
         view.visibility = text == nil ? .collapsed : .visible
         guard let text else { return }
         removes = connection == .removed

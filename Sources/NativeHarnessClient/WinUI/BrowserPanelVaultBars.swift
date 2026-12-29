@@ -33,16 +33,27 @@ extension BrowserPanelVaultBars {
     private static let person = "\u{E77B}"
     private static let pictureCode = "\u{ED14}"
 
-    func draw(for panel: BrowserPanelVault) {
-        let stack = panel.bars
+    func draw(for panel: BrowserPanelVault, after old: BrowserPanelVaultBars) {
+        let stack = panel.bars, held = KeptKeyboard(in: panel.bars)
         stack.children.clear()
-        if let save { stack.children.append(Self.save(save, panel)) }
-        if let setup { stack.children.append(Self.setup(setup, panel)) }
-        if let code { stack.children.append(Self.code(code, panel)) }
-        if let password { stack.children.append(Self.password(password, panel)) }
-        if let signIn { stack.children.append(Self.signIn(signIn, panel)) }
-        if let link { stack.children.append(Self.link(link, panel)) }
+        let bars: [(bar: Border?, isSame: Bool)] = [
+            (save.map { Self.save($0, panel) }, save == old.save),
+            (setup.map { Self.setup($0, panel) }, setup == old.setup),
+            (code.map { Self.code($0, panel) }, code == old.code),
+            (password.map { Self.password($0, panel) }, password == old.password),
+            (signIn.map { Self.signIn($0, panel) }, signIn == old.signIn),
+            (link.map { Self.link($0, panel) }, link == old.link)
+        ]
+        for (place, shown) in bars.enumerated() {
+            guard let bar = shown.bar else { continue }
+            for (index, control) in KeptKeyboard.controls(in: bar).enumerated() {
+                KeptKeyboard.name(control, "password bar \(place) \(index)")
+            }
+            stack.children.append(bar)
+        }
         panel.log.write("browser password bars: \(kinds)")
+        guard let held, WindowKeyboard.mayMove(in: stack) else { return }
+        if !bars.contains(where: { $0.isSame && held.returns(to: $0.bar) }) { panel.focusPage() }
     }
 
     private static func save(_ offer: BrowserVaultSaveOffer, _ panel: BrowserPanelVault) -> Border {
