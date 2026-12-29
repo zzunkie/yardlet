@@ -8,6 +8,7 @@ final class WindowsAgentToolService {
 
     let broker: AgentToolBroker
     private let tabs: BrowserAgentTabs
+    private let browserTools: BrowserAgentTools
     let connectors: ConnectorCenter
     let vault: VaultCenter?
     private(set) var externalAgents: ExternalAgentBridge?
@@ -38,6 +39,7 @@ final class WindowsAgentToolService {
         tools.marksPicture = WindowsScreenshotMarks.marked
         tools.clipboardIsConcealed = { WindowsClipboard.holdsConcealed }
         tools.setupsPictured = { OneTimeCodeSetup.setups(in: await VaultQRCodeReader.messages(in: $0)).setups }
+        browserTools = tools
         broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
         broker.showsWidgets = AppBrowser.isAvailable
@@ -82,6 +84,8 @@ final class WindowsAgentToolService {
         sharesTerminal = shares
         broker.toolsMayHaveChanged()
     }
+
+    func takeUnneededUploads() -> [URL] { browserTools.givenFiles.takeUnneeded() }
 
     func browserStarted() {
         guard !broker.showsWidgets else { return }

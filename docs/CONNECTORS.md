@@ -843,8 +843,8 @@ attachments. Repeat the call with the selected `attachmentId` to save the file. 
 reader. Each download uses a fresh task-specific directory in the host's temporary folder. The connector chooses
 the destination, discards directory components in the file name, and limits each file to 25 MiB. Downloading uses
 the same approval as reading the message. macOS empties the temporary folder by itself; on Windows Yardlet deletes, a
-minute after its start, such a directory once nothing in it was read or changed for three days, unless it holds
-anything besides the one file (`WindowsLeftMailFiles`).
+minute after its start and once a day, such a directory once nothing in it was read or changed for three days, unless
+it holds anything besides the one file or a draft, an unsent message or a schedule names it (`WindowsLeftMailFiles`).
 
 Gmail first reads the message through Google's Workspace MCP server. For attachments Google lists, Yardlet looks
 up sizes and retrieves the selected MIME part through the Gmail REST API with the same account's agent grant.

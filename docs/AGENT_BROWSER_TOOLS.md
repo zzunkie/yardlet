@@ -911,7 +911,8 @@ cannot report the configuration, Yardlet leaves the plan setting alone. This als
   caller's process comes from `GetNamedPipeClientProcessId`, and `yardlet-mcp.exe` checks with
   `GetNamedPipeServerProcessId` that the pipe it opened is held by the process `YARDLET_TOOLS_APP_PID` names before it
   sends the token; it opens the pipe at the identification level, so the app cannot act as its caller. The app's
-  private folder is `%TEMP%\Yardlet-tools-<pid>`; folders of runs that ended are removed at start, as on the Mac. A
+  private folder is `%TEMP%\Yardlet-tools-<pid>`; folders of runs that ended are removed at start, as on the Mac, and
+  once a day the copies of uploaded files that are a day old and whose tab is closed (`BrowserGivenFiles`). A
   process runs under a task's harness when its parents, read from a process snapshot, reach that harness's process,
   each parent started before its child (`WindowsProcessAncestry`), so a parent ID Windows has given to a newer process
   does not count.

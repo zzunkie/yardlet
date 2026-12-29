@@ -69,6 +69,7 @@ final class BrowserAgentTools {
     private var openedOutsideFolders: [UUID: Set<String>] = [:]
     var uploadFolder = FileManager.default.temporaryDirectory
         .appending(path: "Yardlet-uploads-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
+    var givenFiles = BrowserGivenFiles()
     private let usesMacEditingCommands: Bool
     var pollInterval: Duration = .milliseconds(200)
     var commandTimeout: Duration = .seconds(15)
@@ -2085,6 +2086,9 @@ final class BrowserAgentTools {
             paths = try await Task.detached(priority: .userInitiated) {
                 try checked.map { try BrowserAgentWorkspaceFile.privateCopy(of: $0, roots: roots, in: folder) }
             }.value
+#if os(Windows)
+            givenFiles.note(paths, isClosed: page.isClosed)
+#endif
             guard page.fileDialog?.id == chooser.id else {
                 throw BrowserAgentToolError("The file chooser closed while the files were being read.")
             }
