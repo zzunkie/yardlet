@@ -801,12 +801,15 @@ final class AccountListRows {
         let entries = sections.flatMap { $0 }
         view.visibility = entries.isEmpty ? .collapsed : .visible
         guard places == slots.map(\.place) else {
+            let old = slots.firstIndex { $0.row.focused != nil }
+            let held = old.flatMap { index in slots[index].row.focused.map { (id: slots[index].place.id, control: $0) } }
             let rows = entries.map(makeRow)
             let holders = style == .settings ? group(rows, places) : cards(rows, places)
             slots = entries.indices.map {
                 Slot(place: places[$0], entry: entries[$0], holder: holders[$0], row: rows[$0])
             }
             slots.forEach(showSelection)
+            if let old, let held { giveKeyboard(to: held.id, held.control, or: old) }
             onDrawn(entries)
             return
         }
@@ -825,6 +828,14 @@ final class AccountListRows {
             changed = true
         }
         if changed { onDrawn(entries) }
+    }
+
+    private func giveKeyboard(to id: String, _ control: Int, or old: Int) {
+        try? view.updateLayout()
+        let new = slots.firstIndex { $0.place.id == id }
+        if let new, slots[new].row.focus(control) { return }
+        let start = new ?? min(old, slots.count)
+        _ = (slots[start...] + slots[..<start].reversed()).first { $0.row.focus(0) }
     }
 
     private func focusNeighbour(of index: Int) {
