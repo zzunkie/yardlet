@@ -209,7 +209,7 @@ enum ComposerKeys {
     }
 
     static func canSend(_ text: String) -> Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        text.hasWords
     }
 
     static var isControlDown: Bool { isDown(VK_CONTROL) }

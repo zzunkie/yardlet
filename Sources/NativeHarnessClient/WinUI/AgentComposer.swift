@@ -239,11 +239,13 @@ final class AgentComposer {
         return AgentParts.notice(failure.message, buttons: next.allowsFiles ? [retryUpload] : [])
     }
 
-    private var hasMessage: Bool { ComposerKeys.canSend(card.field.text) || shown?.files.isEmpty == false }
+    private func hasMessage(_ typed: String? = nil) -> Bool {
+        shown?.files.isEmpty == false || ComposerKeys.canSend(typed ?? card.text)
+    }
 
-    private func showSendable() {
+    private func showSendable(_ typed: String? = nil) {
         guard let shown else { return }
-        ComposerParts.enableSend(sendButton, !shown.isLocked && !shown.isAddingFiles && !shown.storageFailed && hasMessage,
+        ComposerParts.enableSend(sendButton, !shown.isLocked && !shown.isAddingFiles && !shown.storageFailed && hasMessage(typed),
                                  beside: card.field)
     }
 
@@ -254,7 +256,7 @@ final class AgentComposer {
             draft.editor.text = text
             keyboardPlace.wasUsed()
         }
-        showSendable()
+        showSendable(text)
     }
 
     private func enter() {
@@ -264,7 +266,7 @@ final class AgentComposer {
     private func send() {
         typed()
         guard let draft, !draft.isSending, !draft.isAddingFiles, !draft.storageFailed,
-              hasMessage || draft.pending != nil else { return }
+              hasMessage() || draft.pending != nil else { return }
         log.write("agent message: sending")
         Task { await center.send() }
     }

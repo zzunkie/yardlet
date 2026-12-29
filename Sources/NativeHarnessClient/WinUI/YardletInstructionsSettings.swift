@@ -52,7 +52,7 @@ final class YardletInstructionsSettings {
     }
 
     static func normalizedNewlines(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        TypedText.withNewlines(text)
     }
 
     static func replaces(_ typed: String, heard: String, with shown: String) -> Bool {

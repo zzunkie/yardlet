@@ -546,9 +546,9 @@ final class RemoteNewTaskPane {
         return ComposerCommandList.Source(commands: form.commandRows, isLoading: isReadingCommands && form.commands.isEmpty)
     }
 
-    private func showCommands() {
+    private func showCommands(_ typed: String? = nil) {
         let wasOpen = commandList.query != nil
-        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        commandList.show(typed ?? card.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
         if !wasOpen, commandList.query != nil { readListedCommands() }
     }
@@ -566,8 +566,9 @@ final class RemoteNewTaskPane {
     }
 
     @discardableResult
-    private func keepTyped() -> Bool {
-        let text = card.text
+    private func keepTyped() -> Bool { keep(card.text) }
+
+    private func keep(_ text: String) -> Bool {
         guard textInDraft != nil, text != textInDraft else { return false }
         textInDraft = text
         drafts.newTask.text = text
@@ -575,11 +576,12 @@ final class RemoteNewTaskPane {
     }
 
     private func textChanged() {
+        let typed = card.text
         defer {
-            showCommands()
-            mentionList.update()
+            showCommands(typed)
+            mentionList.update(typed)
         }
-        guard keepTyped() else { return }
+        guard keep(typed) else { return }
         autosave?.cancel()
         autosave = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))

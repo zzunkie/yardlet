@@ -838,17 +838,19 @@ final class NewTaskPane {
         ComposerParts.enableSend(sendButton, usable.canStart && draft.canCreate(runtimeURL: runtimeURL), beside: card.field)
     }
 
-    private func keepTyped() {
-        let text = card.text
+    private func keepTyped() { keep(card.text) }
+
+    private func keep(_ text: String) {
         guard textInDraft != nil, text != textInDraft else { return }
         textInDraft = text
         draft.text = text
     }
 
     private func textChanged() {
-        keepTyped()
-        showCommands()
-        mentionList.update()
+        let typed = card.text
+        keep(typed)
+        showCommands(typed)
+        mentionList.update(typed)
         showSendable()
     }
 
@@ -871,9 +873,9 @@ final class NewTaskPane {
         return readCommands.source
     }
 
-    private func showCommands() {
+    private func showCommands(_ typed: String? = nil) {
         let wasOpen = commandList.query != nil
-        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        commandList.show(typed ?? card.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
         if commandList.query != nil { readListedCommands(isOpening: !wasOpen) }
     }
@@ -897,7 +899,7 @@ final class NewTaskPane {
     private func finishReading(_ source: ComposerCommandList.Source, at place: CommandPlace) {
         guard source.isLoading || readCommands?.place == place else { return }
         readCommands = (place, source)
-        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        commandList.show(card.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
     }
 

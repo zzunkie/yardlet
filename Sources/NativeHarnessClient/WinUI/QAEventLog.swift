@@ -8,6 +8,7 @@ final class QAEventLog {
         || ProcessInfo.processInfo.environment["YARDLET_QA_LOG_CONTENTS"] == "1"
 
     private let handle: FileHandle?
+    var isOn: Bool { handle != nil }
 
     private init() {
         guard let path = ProcessInfo.processInfo.environment["YARDLET_QA_EVENT_LOG"], !path.isEmpty else {

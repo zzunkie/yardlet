@@ -6,7 +6,7 @@ import Observation
 final class TaskComposerDraft {
     var text = "" {
         didSet {
-            if !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
+            if savedSelection != nil, !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             guard text != oldValue else { return }
             unansweredMessageID = nil
             if !text.isEmpty { nextMessageSuggestion = nil }

@@ -6,8 +6,8 @@ import Observation
 final class NewTaskDraft {
     var text = "" {
         didSet {
-            if !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
-            if suggestion != nil, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { suggestion = nil }
+            if savedSelection != nil, !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
+            if suggestion != nil, !text.hasWords { suggestion = nil }
             if text != oldValue { wasRestored = false; onChange?() }
         }
     }
@@ -242,7 +242,7 @@ final class NewTaskDraft {
 
     func canCreate(runtimeURL: URL?) -> Bool {
         (workspaceURL != nil || startsChat) && harness != nil && runtimeURL != nil
-            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isCreating
+            && text.hasWords && !isCreating
     }
 
     func beginSubmission(

@@ -17,10 +17,12 @@ struct ComposerPrompt: Equatable {
 }
 
 enum ComposerSuggestionKey {
-    static func takes(_ chord: WindowsKeyChord, text: String, isHeld: Bool, isComposing: Bool,
+    static func takes(_ chord: WindowsKeyChord, text: @autoclosure () -> String, isHeld: Bool, isComposing: Bool,
                       table: WindowsShortcutTable = .standard) -> Bool {
-        guard text.isEmpty, !isHeld, !isComposing else { return false }
-        return table.commands(for: chord, in: .composer).contains { $0 == .complete || $0 == .acceptSuggestion }
+        guard !isHeld, !isComposing,
+              table.commands(for: chord, in: .composer).contains(where: { $0 == .complete || $0 == .acceptSuggestion })
+        else { return false }
+        return text().isEmpty
     }
 }
 

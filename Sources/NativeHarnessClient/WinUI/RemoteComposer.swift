@@ -420,21 +420,25 @@ final class RemoteComposer {
         }
     }
 
-    private var hasMessage: Bool {
+    private func hasMessage(_ typed: String) -> Bool {
         guard let taskID else { return false }
         let draft = drafts.draft(for: taskID)
-        return ComposerKeys.canSend(card.field.text) || !draft.attachments.isEmpty || !draft.hostMentions.isEmpty
+        return ComposerKeys.canSend(typed) || !draft.attachments.isEmpty || !draft.hostMentions.isEmpty
     }
 
-    private var canSend: Bool { shown?.isConnected == true && !isSending && (queuedEdit == nil ? hasMessage : canSaveQueued) }
+    private func canSend(_ typed: String? = nil) -> Bool {
+        guard shown?.isConnected == true, !isSending else { return false }
+        let typed = typed ?? card.text
+        return queuedEdit == nil ? hasMessage(typed) : canSaveQueued(typed)
+    }
 
-    private var canSaveQueued: Bool {
+    private func canSaveQueued(_ typed: String) -> Bool {
         guard let taskID else { return false }
-        return ComposerKeys.canSend(card.field.text) && drafts.draft(for: taskID).attachments.isEmpty
+        return ComposerKeys.canSend(typed) && drafts.draft(for: taskID).attachments.isEmpty
     }
 
-    private func showSendable() {
-        ComposerParts.enableSend(sendButton, canSend, beside: card.field)
+    private func showSendable(_ typed: String? = nil) {
+        ComposerParts.enableSend(sendButton, canSend(typed), beside: card.field)
     }
 
     private func redrawQueue() {
@@ -514,8 +518,9 @@ final class RemoteComposer {
     }
 
     @discardableResult
-    private func keepTyped() -> Bool {
-        let text = card.text
+    private func keepTyped() -> Bool { keep(card.text) }
+
+    private func keep(_ text: String) -> Bool {
         guard let taskID, textInDraft != nil, text != textInDraft else { return false }
         textInDraft = text
         drafts.draft(for: taskID).text = text
@@ -524,7 +529,8 @@ final class RemoteComposer {
     }
 
     private func textChanged() {
-        if keepTyped() {
+        let typed = card.text
+        if keep(typed) {
             autosave?.cancel()
             autosave = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1))
@@ -532,9 +538,9 @@ final class RemoteComposer {
                 self?.drafts.save()
             }
         }
-        showCommands()
-        mentionList.update()
-        showSendable()
+        showCommands(typed)
+        mentionList.update(typed)
+        showSendable(typed)
     }
 
     private func takeSuggestion() -> Bool {
@@ -576,7 +582,7 @@ final class RemoteComposer {
         guard let taskID, let shown else { return }
         let draft = drafts.draft(for: taskID)
         settle(draft)
-        guard canSend else { return }
+        guard canSend() else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let queuedEdit {
             let mentions = draft.hostMentions
@@ -696,9 +702,9 @@ final class RemoteComposer {
         return ComposerCommandList.Source(commands: commands.rows)
     }
 
-    private func showCommands() {
+    private func showCommands(_ typed: String? = nil) {
         let wasOpen = commandList.query != nil
-        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        commandList.show(typed ?? card.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
         if !wasOpen, commandList.query != nil { readCommands() }
     }

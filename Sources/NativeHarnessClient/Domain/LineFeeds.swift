@@ -10,3 +10,7 @@ extension StringProtocol {
         return text.utf8.last == 0x0D ? String(decoding: text.utf8.dropLast(), as: UTF8.self) : text
     }
 }
+
+extension String {
+    var hasWords: Bool { unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) } }
+}

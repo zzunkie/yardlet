@@ -117,12 +117,12 @@ final class TaskComposer {
         }
         field.textCompositionStarted.addHandler { [weak self] _, _ in self?.log.write("composition started") }
         field.textCompositionChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.log.write("composition changed: \(QAEventLog.masked(self.card.field.text))")
+            guard let self, self.log.isOn else { return }
+            self.log.write("composition changed: \(TypedText.logged(self.card.field.text))")
         }
         field.textCompositionEnded.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.log.write("composition ended: \(QAEventLog.masked(self.card.field.text))")
+            guard let self, self.log.isOn else { return }
+            self.log.write("composition ended: \(TypedText.logged(self.card.field.text))")
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         typing.keep = { [weak self] in self?.keepTyped() }
@@ -156,7 +156,7 @@ final class TaskComposer {
             self.model.composerDrafts.tasks.draft(for: task).diffComments.removeAll { $0.id == id }
         }
         attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
-        attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.source = { [weak self] in self?.commandSource() }
         attachments.commandSearch.prepare = { [weak self] in self?.prepareListedCommands() }
         attachments.commandSearch.choose = { [weak self] in self?.insert($0) }
         attachments.onStartCommand = { [weak self] in self?.startCommand() }
@@ -362,8 +362,9 @@ final class TaskComposer {
         }
         if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
         readGitFolder()
-        showCommands()
-        showSendable()
+        let typed = card.text
+        showCommands(typed)
+        showSendable(typed)
     }
 
     private func read(_ id: SessionRecord.ID) -> Shown? {
@@ -559,12 +560,12 @@ final class TaskComposer {
         }
     }
 
-    private func showSendable() {
+    private func showSendable(_ typed: String) {
         let held = shown?.isHeld ?? true
         let draft = sessionID.map { model.composerDrafts.tasks.draft(for: $0) }
         let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false
         ComposerParts.enableSend(sendButton, sessionID != nil && !held && draft?.isCheckingFiles != true
-            && (ComposerKeys.canSend(card.field.text) || carries), beside: card.field)
+            && (ComposerKeys.canSend(typed) || carries), beside: card.field)
     }
 
     private var personQueue: [QueuedFollowUp] {
@@ -608,8 +609,9 @@ final class TaskComposer {
     }
 
     @discardableResult
-    func keepTyped() -> TaskComposerDraft? {
-        let text = card.text
+    func keepTyped() -> TaskComposerDraft? { keep(card.text) }
+
+    private func keep(_ text: String) -> TaskComposerDraft? {
         guard let sessionID, textInDraft != nil, text != textInDraft else { return nil }
         let draft = model.composerDrafts.tasks.draft(for: sessionID)
         textInDraft = text
@@ -619,24 +621,24 @@ final class TaskComposer {
     }
 
     private func textChanged() {
-        let previous = textInDraft ?? ""
-        if let draft = keepTyped(), shown?.id == sessionID, shown?.options.bashMode == true,
+        let previous = textInDraft ?? "", typed = card.text
+        if let draft = keep(typed), shown?.id == sessionID, shown?.options.bashMode == true,
            draft.enterBashModeIfTyped(after: previous) {
             log.write("shell mode: on")
             return write(draft.text)
         }
-        showCommands()
-        mentionList.update()
-        showSendable()
+        showCommands(typed)
+        mentionList.update(typed)
+        showSendable(typed)
     }
 
     private static let commandsLeftOutInHome = Set([CodexComposerCommand.rename, .status, .fork, .newChat].map(\.name))
 
-    private var commandSource: ComposerCommandList.Source? {
+    private func commandSource(_ typed: String? = nil) -> ComposerCommandList.Source? {
         guard let shown, !shown.isShellMode, let options = shown.options.commands else { return nil }
         let commands: [ProviderComposerCommand] = switch options.source {
         case .codexCatalog:
-            commandContext.map(CodexComposerCommands.catalog)?.filter {
+            commandContext(typed).map(CodexComposerCommands.catalog)?.filter {
                 place != .home || !Self.commandsLeftOutInHome.contains($0.name)
             } ?? []
         case let .provider(listed):
@@ -646,12 +648,11 @@ final class TaskComposer {
                                           neverText: options.source == .codexCatalog ? CodexComposerCommands.neverText : [])
     }
 
-    private var commandContext: CodexComposerCommandContext? {
+    private func commandContext(_ typed: String? = nil) -> CodexComposerCommandContext? {
         guard let sessionID, var context = shown?.codexCommands else { return nil }
-        let text = card.field.text.trimmingCharacters(in: .whitespacesAndNewlines)
         context.isGitRepository = gitFolder?.isRepository ?? false
         context.hasDraftContent = model.composerDrafts.tasks.draft(for: sessionID).editState != nil
-            || (!text.isEmpty && ComposerCommands.query(in: text) == nil)
+            || TypedText.isMessage(typed ?? card.text)
         return context
     }
 
@@ -669,9 +670,9 @@ final class TaskComposer {
         }
     }
 
-    private func showCommands() {
-        let before = commandList.query
-        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+    private func showCommands(_ typed: String? = nil) {
+        let before = commandList.query, typed = typed ?? card.text
+        commandList.show(typed, source: commandSource(typed), isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
         guard let query = commandList.query, query != before else { return }
         if before == nil {
@@ -733,7 +734,7 @@ final class TaskComposer {
             onShowHarnessSettings(session.id, section)
             return
         }
-        if commands.selection == .runCodexCommand, let context = commandContext,
+        if commands.selection == .runCodexCommand, let context = commandContext(),
            let codexCommand = CodexComposerCommands.command(for: command, in: context) {
             clearTypedCommand()
             run(codexCommand, in: session)

@@ -14,10 +14,11 @@ struct ProviderComposerCommand: Codable, Equatable, Identifiable, Sendable {
     var displayTitle: String { title ?? invocation }
 
     static func isValidName(_ name: String) -> Bool {
-        !name.isEmpty && !name.contains("/")
+        !name.isEmpty
             && !name.unicodeScalars.contains {
                 CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
             }
+            && !name.contains("/")
     }
 }
 

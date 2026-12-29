@@ -103,7 +103,7 @@ final class RemoteNewTaskForm {
 
     var canStart: Bool {
         model.isConnected && !isStarting
-            && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.hostMentions.isEmpty)
+            && (draft.text.hasWords || !draft.hostMentions.isEmpty)
     }
 
     var sessionOptions: ComposerSessionOptions {

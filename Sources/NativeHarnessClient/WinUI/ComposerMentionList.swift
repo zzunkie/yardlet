@@ -43,10 +43,10 @@ final class ComposerMentionList {
         follow()
     }
 
-    func update() {
-        let text = text
+    func update(_ typed: String? = nil) {
+        let source = field.focusState == .unfocused || isCovered() ? nil : source()
+        let text = source == nil && dismissedText == nil ? "" : typed ?? text
         if dismissedText != text { dismissedText = nil }
-        let source = source()
         let caret = ComposerCaret(text: text, selection: NSRange(location: Int(field.selectionStart),
                                                                  length: Int(field.selectionLength)))
         let next = source.flatMap { source in
