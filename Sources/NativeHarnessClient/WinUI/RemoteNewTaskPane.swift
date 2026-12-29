@@ -259,6 +259,16 @@ final class RemoteNewTaskPane {
         log.write("remote new task")
         follow()
         tick()
+        takeKeyboard()
+    }
+
+    func take(projectID: String?) {
+        guard let form else { return show(projectID: projectID) }
+        if let projectID { _ = form.take(chosenProjectID: projectID) }
+        takeKeyboard()
+    }
+
+    private func takeKeyboard() {
         if !SidebarRowSteps.holdsKeyboard, mayTakeKeyboard(), WindowKeyboard.mayMove(in: card.field) { focus() }
     }
 
@@ -326,6 +336,8 @@ final class RemoteNewTaskPane {
         if reading.controls != shownControls {
             shownControls = reading.controls
             showControls()
+            showCommands()
+            mentionList.update(card.text)
         }
         attachments.redraw(reading.carried, mentions: reading.mentions)
         ComposerParts.enableSend(sendButton, reading.canStart, beside: card.field)

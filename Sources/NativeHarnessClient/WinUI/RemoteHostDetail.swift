@@ -466,8 +466,7 @@ final class RemoteHostDetail {
 
     func showNewTask(projectID: String?) {
         if showing == .newTask, selection == .newTask {
-            newTask.hide()
-            newTask.show(projectID: projectID)
+            newTask.take(projectID: projectID)
         } else {
             pendingProjectID = projectID
             choose(.newTask)
