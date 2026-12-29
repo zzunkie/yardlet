@@ -180,6 +180,8 @@ struct ConversationTimeline: View {
                 ConversationRequestDock(requests: dockedRequests, actions: actions,
                                         maximumHeight: conversationHeight * ConversationRequestDock.heightShare)
                     .clearOfFloatingPanel()
+                    .preference(key: DockedRequestWaitsKey.self,
+                                value: placement == .task && NewDesign.isOn ? dockedRequests.map(DockedRequestWait.init) : [])
             } else if let plan, let planTurnID {
                 ConversationPlanDock(plan: plan)
                     .equatable()

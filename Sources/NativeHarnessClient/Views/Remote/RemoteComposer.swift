@@ -68,7 +68,7 @@ struct RemoteComposer: View {
             commands: editorCommands, isCommandMenuOpen: menu == .commands, isMenuOpen: showsFollowUpMenu || menu != nil,
             showsChips: !draft.hostMentions.isEmpty,
             isFocused: $isFocused,
-            onSubmit: { send(isRunning ? returnMode : nil) },
+            onSubmit: { send(isRunning ? policy.returnFollowUp(preferred: preferred) : nil) },
             onAlternateSubmit: isRunning && policy.steers ? { send(preferred.other) } : nil,
             takeSuggestion: takeSuggestion,
             suggestion: !isRunning && draft.text.isEmpty ? draft.nextMessageSuggestion : nil,

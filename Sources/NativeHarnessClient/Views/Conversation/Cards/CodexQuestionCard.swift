@@ -38,9 +38,35 @@ struct CodexQuestionCard: View {
     }
 
     var body: some View {
+        if NewDesign.isOn { designBody } else { legacyBody }
+    }
+
+    private var designBody: some View {
         let steps = steps
-        ConversationQuestionStepsView(steps: steps, input: $input, index: $index, isAnswerable: isAnswerable,
-                                      submit: send) {
+        let current = ConversationQuestionStepper(steps: steps, index: index).current?.text
+        let title = current.flatMap { $0.isEmpty ? nil : $0 }
+            ?? L10n.string(questions.count > 1 ? "Questions" : "Question")
+        return DesignRequestPanel(symbol: "questionmark.bubble", title: title, floats: false) {
+            ConversationQuestionStepsView(steps: steps, input: $input, index: $index, isAnswerable: isAnswerable,
+                                          submit: send) {
+                Button { send() } label: { DesignKeyLabel(L10n.string("Send"), key: "↩") }
+                    .designButton(.primary)
+                    .disabled(!canSend)
+                    .help(ConversationQuestionStepper(steps: steps, index: index).blocker(input) ?? "")
+                    .accessibilityLabel(L10n.string("Send"))
+            }
+            .environment(\.designQuestionInHeader, true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .onAppear(perform: preselect)
+        .onChange(of: isAnswerable) { _, _ in preselect() }
+    }
+
+    private var legacyBody: some View {
+        let steps = steps
+        return ConversationQuestionStepsView(steps: steps, input: $input, index: $index, isAnswerable: isAnswerable,
+                                             submit: send) {
             Button(L10n.string("Send")) { send() }
                 .parityPrimaryActionButton()
                 .parityPointer()

@@ -91,7 +91,6 @@ struct ModelPickerHarnessButton: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .focusable(false)
         .parityPointer()
         .onHover { isHovering = $0 }
         .accessibilityAddTraits(row.isSelected ? .isSelected : [])
@@ -163,7 +162,6 @@ struct ModelPickerManageRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .focusable(false)
         .parityPointer()
         .onHover { isHovering = $0 }
     }

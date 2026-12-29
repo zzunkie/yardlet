@@ -98,7 +98,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         if isAnswerable, number <= 9 {
             Text(verbatim: "\(number)")
                 .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NewDesign.isOn ? AnyShapeStyle(ParityTheme.text2) : AnyShapeStyle(.secondary))
                 .accessibilityHidden(true)
         }
     }

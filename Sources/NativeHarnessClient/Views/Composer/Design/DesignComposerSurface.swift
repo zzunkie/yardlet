@@ -22,14 +22,14 @@ struct DesignComposerSurface: ViewModifier {
 
 struct DesignApprovalWaitHint: View, Equatable {
     let hasText: Bool
-    let send: () -> ApprovalWaitSend?
+    let wait: ApprovalWaitSend
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.hasText == rhs.hasText }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.hasText == rhs.hasText && lhs.wait == rhs.wait }
 
     var body: some View {
-        if hasText, let wait = send() {
+        if hasText {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: wait == .mustAnswerFirst ? "hand.raised" : "arrow.uturn.left")
                     .accessibilityHidden(true)
@@ -56,5 +56,13 @@ struct DesignApprovalWaitHint: View, Equatable {
         case .mustAnswerFirst:
             L10n.string("This message doesn’t answer the waiting request. Answer it above.")
         }
+    }
+}
+
+struct DockedRequestWaitsKey: PreferenceKey {
+    static let defaultValue: [DockedRequestWait] = []
+
+    static func reduce(value: inout [DockedRequestWait], nextValue: () -> [DockedRequestWait]) {
+        value += nextValue()
     }
 }

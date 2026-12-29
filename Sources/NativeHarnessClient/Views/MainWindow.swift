@@ -1856,12 +1856,7 @@ struct MainWindow: View {
             },
             connectorViews: model.connectorViewHost(for: session.id),
             planProceed: .offered(by: session.harness),
-            proceedPlan: { requestID, mode in
-                Task {
-                    await model.setProviderOption(ClaudeLaunchOption.permissionMode, value: mode, for: session)
-                    await model.respond(to: requestID, decision: .allow, in: session)
-                }
-            },
+            proceedPlan: { requestID, mode in Task { await model.proceedWithPlan(requestID, mode: mode, in: session) } },
             takesDenialReasons: ConversationRequestControls.takesDenialReasons(session.harness)
         )
     }
@@ -1915,11 +1910,7 @@ struct MainWindow: View {
             showHarnessSettings: { presentHarnessSettings(session, section: $0) },
             prepareCodexCommands: { await model.prepareCodexComposerCommands(for: session) },
             answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) },
-            approvalWaitSend: {
-                guard let current = model.store.sessions.first(where: { $0.id == session.id }),
-                      current.status == .waitingForApproval else { return nil }
-                return model.approvalWaitSend(for: current)
-            }
+            isBoundForm: { model.sessionTools.isBoundForm($0) }
         )
         actions.planLimit = { model.planLimit(for: session, action: $0) }
         actions.switchAccount = {

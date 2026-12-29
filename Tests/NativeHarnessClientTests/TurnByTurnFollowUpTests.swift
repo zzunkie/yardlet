@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+import YardletRemote
 
 @MainActor final class TurnByTurnFollowUpTests: XCTestCase {
     private func makeFixture(
@@ -94,9 +95,16 @@ import XCTest
             .init(id: "reject_always", label: "Never", decision: .deny, kind: "reject_always")
         ])
         let plain = PermissionRequest(id: "ask", title: "Run", detail: nil, command: "make site")
-        for (name, request, action) in [("Declines", plain, CodexComposerAction.automatic), ("Queue", plain, .queue),
-                                         ("Permanent", permanent, .automatic)] {
-            let (adapter, _, model, task) = try await makeFixture("WaitSend\(name)")
+        let remoteReturn = AppModelRemoteBridge.composerAction(
+            followUp: FollowUpPolicy.afterTurn.returnFollowUp(preferred: .queue)
+                .flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }, status: .waitingForApproval)
+        let remoteQueue = AppModelRemoteBridge.composerAction(followUp: .queue, status: .waitingForApproval)
+        for (name, request, action, fromRemote) in [
+            ("Declines", plain, CodexComposerAction.automatic, false), ("Queue", plain, .queue, false),
+            ("Permanent", permanent, .automatic, false), ("Declines", plain, remoteReturn, true),
+            ("Queue", plain, remoteQueue, true)
+        ] {
+            let (adapter, _, model, task) = try await makeFixture("WaitSend\(name)\(fromRemote)")
             await model.send(HarnessUserInput(text: "Build the site"), to: task)
             await adapter.emit(.sessionStatusChanged(.running))
             await adapter.emit(.permissionRequested(request))
@@ -105,7 +113,8 @@ import XCTest
             XCTAssertEqual(model.approvalWaitSend(for: current),
                            name == "Permanent" ? .mustAnswerFirst : .declinesAndStopsTurn, name)
 
-            await model.sendPersonsMessage(HarnessUserInput(text: "Use the staging server"), action: action, to: current)
+            await model.sendPersonsMessage(HarnessUserInput(text: "Use the staging server"), action: action, to: current,
+                                           fromRemote: fromRemote)
             XCTAssertEqual(model.followUps.queue(for: task.id).map(\.draft.text), ["Use the staging server"], name)
             let answers = await adapter.answers
             let interrupts = await adapter.interrupts

@@ -15,6 +15,7 @@ struct ModelPickerPanel: View {
     @State private var search = ""
     @State private var highlighted: String?
     @FocusState private var isFocused: Bool
+    @FocusState private var isSearching: Bool
 
     private static let harnessWidth: CGFloat = 222
     private static let maxMiddleHeight: CGFloat = 320
@@ -37,8 +38,8 @@ struct ModelPickerPanel: View {
                     harnessColumn(layout).frame(width: Self.harnessWidth * interfaceScale)
                     DesignRule(isVertical: true)
                 }
-                ModelPickerModelColumn(layout: layout, search: $search, highlighted: highlighted, onChoose: chooseModel,
-                                       onRetry: onRetry)
+                ModelPickerModelColumn(layout: layout, search: $search, highlighted: highlighted, searchFocus: $isSearching,
+                                       onChoose: chooseModel, onRetry: onRetry)
             }
             .frame(height: middleHeight(layout))
             if layout.showsBottom || hasAccount {
@@ -190,7 +191,7 @@ struct ModelPickerPanel: View {
             highlighted = value
             return true
         default:
-            guard let effort = layout.effort,
+            guard !isSearching, let effort = layout.effort,
                   let value = ModelPickerLayout.step(effort, by: key == .leftArrow ? -1 : 1) else { return false }
             onSetOption(effort.selectorID, value)
             return true

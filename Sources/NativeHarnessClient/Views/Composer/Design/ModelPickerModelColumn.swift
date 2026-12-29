@@ -4,6 +4,7 @@ struct ModelPickerModelColumn: View {
     let layout: ModelPickerLayout
     @Binding var search: String
     var highlighted: String?
+    var searchFocus: FocusState<Bool>.Binding?
     let onChoose: (String) -> Void
     var onRetry: (() -> Void)?
 
@@ -14,7 +15,7 @@ struct ModelPickerModelColumn: View {
             switch layout.area {
             case .rows:
                 if layout.showsSearch {
-                    DesignField(label: L10n.string("Search models"), text: $search, kind: .search)
+                    DesignField(label: L10n.string("Search models"), text: $search, kind: .search, focus: searchFocus)
                         .padding([.horizontal, .top], 8)
                         .padding(.bottom, 4)
                 }

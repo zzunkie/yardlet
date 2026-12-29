@@ -165,7 +165,7 @@ final class NewRequestRenderTests: XCTestCase {
             ForEach([ApprovalWaitSend.declinesAndSteers, .declinesAndDeliversNextStep, .declinesAndStopsTurn,
                      .mustAnswerFirst], id: \.self) { wait in
                 VStack(alignment: .leading, spacing: 0) {
-                    DesignApprovalWaitHint(hasText: true, send: { wait })
+                    DesignApprovalWaitHint(hasText: true, wait: wait)
                     Text(verbatim: "Use the other folder instead")
                         .padding(.horizontal, 15)
                         .padding(.vertical, 10)

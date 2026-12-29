@@ -538,11 +538,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             }
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             if let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
-            let action: CodexComposerAction = if let followUp, session.status == .running || session.status == .waitingForApproval {
-                followUp == .steer ? .steer : .queue
-            } else {
-                .automatic
-            }
+            let action = Self.composerAction(followUp: followUp, status: session.status)
             if let limit = model.planLimit(for: session, action: action) {
                 return RemoteError(.notAllowed, limit.message, reason: .failed)
             }
@@ -1543,5 +1539,12 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
               let state = model.codexPresentationBySessionID[session.id], state.thread?.turns.isEmpty == false else { return nil }
         return state
+    }
+}
+
+extension AppModelRemoteBridge {
+    static func composerAction(followUp: RemoteFollowUpMode?, status: SessionStatus) -> CodexComposerAction {
+        guard let followUp, status == .running || status == .waitingForApproval else { return .automatic }
+        return followUp == .steer ? .steer : .queue
     }
 }

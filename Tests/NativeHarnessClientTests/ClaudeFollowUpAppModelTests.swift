@@ -515,14 +515,9 @@ import XCTest
             XCTAssertEqual(answer["message"]?.stringValue, PersonsMessageAnswer.denial)
             XCTAssertEqual(answer["interrupt"]?.boolValue, false, "the turn goes on")
             let written = sent.lastIndex { $0["message"]?["content"]?.stringValue == "What does this delete?" }
-            if mode == .steer {
-                let message = try XCTUnwrap(written)
-                XCTAssertLessThan(message, denial, "Claude Code holds the message before the request is answered")
-                XCTAssertEqual(sent[message]["priority"]?.stringValue, "next")
-            } else {
-                XCTAssertNil(written)
-                XCTAssertEqual(model.followUps.queue(for: task.id).last?.draft.text, "What does this delete?")
-            }
+            let message = try XCTUnwrap(written, "\(mode): a message that declines a request is delivered, not queued")
+            XCTAssertLessThan(message, denial, "Claude Code holds the message before the request is answered")
+            XCTAssertEqual(sent[message]["priority"]?.stringValue, "next")
             XCTAssertTrue(model.pendingApprovals(in: try XCTUnwrap(model.store.sessions.first)).isEmpty, "\(mode)")
             XCTAssertTrue((model.transcriptBySessionID[task.id] ?? []).contains { entry in
                 if case let .permission(request, .denied) = entry.content { request.id == "perm-1" } else { false }

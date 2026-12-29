@@ -124,7 +124,7 @@ extension AppModel {
         }
     }
 
-    private func isDeclinedByMessage(_ request: NotificationApprovalProjection.PendingRequest) -> Bool {
+    func isDeclinedByMessage(_ request: NotificationApprovalProjection.PendingRequest) -> Bool {
         request.declinedByMessage != nil || sessionTools.isBoundForm(request.id)
     }
 

@@ -38,6 +38,7 @@ struct PromptComposer: View {
     let codexTokenUsage: CodexThreadTokenUsage?
     let canOpenSideChat: Bool
     let workspaceURL: URL?
+    let approvalWait: ApprovalWaitSend?
     let actions: ComposerActions
     private let options: ComposerSessionOptions
 
@@ -66,6 +67,7 @@ struct PromptComposer: View {
         codexTokenUsage: CodexThreadTokenUsage? = nil,
         canOpenSideChat: Bool = false,
         workspaceURL: URL? = nil,
+        approvalWait: ApprovalWaitSend? = nil,
         actions: ComposerActions = ComposerActions()
     ) {
         _composerDraft = Bindable(composerDraft)
@@ -86,6 +88,7 @@ struct PromptComposer: View {
         self.codexTokenUsage = codexTokenUsage
         self.canOpenSideChat = canOpenSideChat
         self.workspaceURL = workspaceURL
+        self.approvalWait = approvalWait
         self.actions = actions
         var codex = CodexCapabilityState()
         codex.modelCatalog = modelCatalog
@@ -314,8 +317,8 @@ struct PromptComposer: View {
                     sendOnce(action, limit)
                 }
             }
-            if NewDesign.isOn, isRunning, !isBashMode, let approvalWaitSend = actions.approvalWaitSend {
-                DesignApprovalWaitHint(hasText: !currentDraft.isEmpty, send: approvalWaitSend)
+            if NewDesign.isOn, isRunning, !isBashMode, let approvalWait {
+                DesignApprovalWaitHint(hasText: !currentDraft.isEmpty, wait: approvalWait)
                     .equatable()
             }
             if showsPausedCodexQueue {
@@ -779,7 +782,8 @@ extension PromptComposer: @MainActor Equatable {
             && lhs.codexQueue == rhs.codexQueue && lhs.isCodexQueuePaused == rhs.isCodexQueuePaused
             && lhs.mentionRoots == rhs.mentionRoots && lhs.codexHasThread == rhs.codexHasThread
             && lhs.codexTokenUsage == rhs.codexTokenUsage && lhs.canOpenSideChat == rhs.canOpenSideChat
-            && lhs.workspaceURL == rhs.workspaceURL && lhs.actions.shape == rhs.actions.shape
+            && lhs.workspaceURL == rhs.workspaceURL && lhs.approvalWait == rhs.approvalWait
+            && lhs.actions.shape == rhs.actions.shape
     }
 }
 

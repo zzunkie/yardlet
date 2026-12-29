@@ -329,11 +329,35 @@ final class CodexApprovalParityTests: XCTestCase {
     }
 
     @MainActor
+    func testTheComposerSaysAQuestionOrFormIsDeclinedFromTheDockedRequests() throws {
+        for (method, kind) in [("item/tool/requestUserInput", CodexServerRequestKind.toolUserInput),
+                               ("mcpServer/elicitation/request", .mcpElicitation)] {
+            let turn = CodexTurnState(id: "t", status: .inProgress, startedAt: nil, completedAt: nil,
+                durationMilliseconds: nil, itemsView: .full, items: [], itemsNextCursor: nil, plan: nil, tokenUsage: nil,
+                error: nil, raw: .object([:]))
+            let state = CodexTaskState(
+                thread: CodexThreadState(id: "thread", sessionID: "thread", name: nil, preview: "", workspacePath: nil,
+                    cliVersion: nil, modelProvider: nil, parentThreadID: nil, forkedFromID: nil, status: .idle,
+                    canAcceptDirectInput: true, createdAt: nil, updatedAt: nil, turns: [turn], turnsNextCursor: nil,
+                    turnsBackwardsCursor: nil, itemsBackwardsCursor: nil, raw: .object([:])),
+                serverRequestsByID: ["r": CodexServerRequestState(id: "r", method: method, kind: kind, threadID: "thread",
+                    turnID: "t", itemID: nil, params: nil, resolution: .pending)])
+            let docked = CodexConversationProjection.pendingRequests(in: state).map(DockedRequestWait.init)
+            XCTAssertEqual(docked.map(\.id), ["r"], method)
+            XCTAssertEqual(ApprovalWaitSend(harness: .codex, docked: docked, isBoundForm: { _ in false }),
+                           .declinesAndSteers, method)
+        }
+        XCTAssertNil(ApprovalWaitSend(harness: .codex, docked: [], isBoundForm: { _ in true }))
+    }
+
+    @MainActor
     func testThePersonsMessageSteersIntoTheTurnAndThenDeclinesWhatWaits() async throws {
-        for routed in [false, true] {
+        for (routed, mode) in [(false, FollowUpMode.steer), (true, .steer), (false, .queue)] {
             let fixture = try CommandFixture(routed: routed)
             defer { fixture.cleanup() }
             let model = fixture.model, transport = fixture.transport, id = fixture.session.id
+            model.preferences.set(mode.rawValue, forKey: FollowUpMode.preferenceKey)
+            defer { model.preferences.removeObject(forKey: FollowUpMode.preferenceKey) }
             await transport.enqueue(method: "turn/steer", result: .object(["turnId": .string("turn-1")]))
             await model.submitCodex(CodexComposerDraft(inputs: [.text("Clean the build")]), action: .automatic,
                                     to: fixture.session)
