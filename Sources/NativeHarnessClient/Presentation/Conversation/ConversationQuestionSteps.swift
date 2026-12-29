@@ -9,6 +9,8 @@ struct ConversationQuestionStep: Identifiable, Equatable, Sendable {
     let allowsCustomAnswer: Bool
     let canSkip: Bool
     let isSecret: Bool
+    var hint: String? = nil
+    var recommendedOption: String? = nil
 
     var isFreeTextOnly: Bool { options.isEmpty }
 

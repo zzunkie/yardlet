@@ -550,7 +550,7 @@ final class RemoteComposer {
 
     private func enter() {
         guard keyboardPlace.takesPress else { return }
-        send(shown?.isRunning == true ? shown?.returnMode : nil)
+        send(nil)
     }
 
     private func alternate() -> Bool {

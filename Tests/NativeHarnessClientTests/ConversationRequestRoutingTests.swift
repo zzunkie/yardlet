@@ -170,6 +170,18 @@ final class ConversationRequestRoutingTests: XCTestCase {
         ])
         XCTAssertEqual(withOptions.offeredResponses(canChooseOption: false, canAnswer: true).map(\.route),
                        [.decision(.deny), .decision(.allow)])
+        let controls = ConversationRequestControls(withOptions.responses)
+        XCTAssertEqual(controls.denials.map(\.title), ["Reject"])
+        XCTAssertEqual(controls.widerAllows.map(\.title), ["Always allow"])
+        XCTAssertEqual(controls.primaryTitle, L10n.string("Allow once"))
+        XCTAssertNil(withOptions.closure)
+        var closed = withOptions
+        closed.state = .expired(message: nil)
+        XCTAssertEqual(closed.closure, .handledElsewhere)
+        closed.state = .expired(message: "Request timed out")
+        XCTAssertEqual(closed.closure, .timedOut)
+        closed.state = .expired(message: "Runtime restarted")
+        XCTAssertEqual(closed.closure, .runtimeStopped("Runtime restarted"))
 
         let question = PermissionQuestion(
             question: "Which tests?", header: "Tests",
@@ -196,6 +208,8 @@ final class ConversationRequestRoutingTests: XCTestCase {
         XCTAssertEqual(plan.route(for: keep, input: ConversationRequestFormInput(reason: "  Split step 2 ")),
                        .answer(.denial(reason: "Split step 2")))
         XCTAssertEqual(plan.route(for: plan.responses[1], input: ConversationRequestFormInput()), .decision(.allow))
+        XCTAssertEqual(ConversationPlanProceed.claude.modes.map(\.value),
+                       ClaudePermissionMode.selectable.filter { $0 != ClaudePermissionMode.plan })
     }
 
     func testEveryRouteReachesItsOneAction() {

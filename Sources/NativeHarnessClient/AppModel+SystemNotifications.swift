@@ -105,25 +105,51 @@ extension AppModel {
         case .claudeCode where ClaudeComposerCommands.isResetCandidate(command): return nil
         default: break
         }
-        let requests = pendingApprovals(in: session).filter { $0.declinedByMessage != nil || sessionTools.isBoundForm($0.id) }
+        let requests = conversationRequests(in: session).filter(isDeclinedByMessage)
         return requests.isEmpty && browserHandoffWaits[sessionID]?.isEmpty != false
             && simulatorTools.handoffs.waiting(for: sessionID) == nil ? nil : requests
     }
 
-    func answerWaits(_ requests: [NotificationApprovalProjection.PendingRequest], forPersonsMessageIn sessionID: UUID) async {
+    func approvalWaitSend(for session: SessionRecord) -> ApprovalWaitSend? {
+        guard isRunning(session.id), isAttached(session.id),
+              let policy = FollowUpPolicy(harness: session.harness) else { return nil }
+        return ApprovalWaitSend(policy: policy, declinedByMessage: conversationRequests(in: session).map(isDeclinedByMessage))
+    }
+
+    private func conversationRequests(in session: SessionRecord) -> [NotificationApprovalProjection.PendingRequest] {
+        let subagents = Set(sessionTools.runs(hostedBy: session.id).flatMap(\.pendingRequests).map(\.id))
+        let codex = codexPresentationBySessionID[session.id]
+        return pendingApprovals(in: session).filter {
+            !subagents.contains($0.id) && !NotificationApprovalProjection.isRaisedBySubagent($0.id, codex: codex)
+        }
+    }
+
+    func isDeclinedByMessage(_ request: NotificationApprovalProjection.PendingRequest) -> Bool {
+        request.declinedByMessage != nil || sessionTools.isBoundForm(request.id)
+    }
+
+    @discardableResult
+    func answerWaits(_ requests: [NotificationApprovalProjection.PendingRequest], forPersonsMessageIn sessionID: UUID) async
+        -> Bool {
         endBrowserWaitsForPersonsMessage(in: sessionID)
         simulatorTools.handoffs.answer(.personSentMessage, for: sessionID)
+        var answered = false
         for request in requests {
             guard let current = store.sessions.first(where: { $0.id == sessionID }),
                   pendingApproval(request.id, in: current) != nil else { continue }
-            if sessionTools.dismissBoundForm(request.id) { continue }
+            if sessionTools.dismissBoundForm(request.id) {
+                answered = true
+                continue
+            }
             guard let route = request.declinedByMessage else { continue }
             if route.isPlainDenial, readsDenialNote(request.id, in: current) {
                 await respond(to: request.id, answer: .denial(reason: PersonsMessageAnswer.denial), in: current)
+                answered = true
             } else {
-                _ = await answer(request.id, with: route, in: current)
+                answered = await answer(request.id, with: route, in: current) || answered
             }
         }
+        return answered
     }
 
     func readsDenialNote(_ requestID: String, in session: SessionRecord) -> Bool {

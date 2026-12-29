@@ -9,6 +9,11 @@ enum NotificationApprovalProjection {
         var declinedByMessage: ConversationRequestRoute? = nil
     }
 
+    static func isRaisedBySubagent(_ requestID: String, codex: CodexTaskState?) -> Bool {
+        guard let thread = codex?.serverRequestsByID[requestID]?.threadID, let main = codex?.thread?.id else { return false }
+        return thread != main
+    }
+
     static func asksQuestion(_ request: PermissionRequest) -> Bool {
         request.structured?.takesAnswer == true
     }

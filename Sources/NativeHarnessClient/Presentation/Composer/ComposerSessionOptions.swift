@@ -260,6 +260,7 @@ struct ComposerPermissionSlot: Equatable {
     var apply: ComposerApplyPath
     var isElevated = false
     var hasPendingRequest = false
+    var appliesNextTurn = false
     var explanation: Explanation?
     var accessibilityHint: String
     var help: String?
@@ -399,7 +400,7 @@ enum ComposerSessionOptionsProjection {
                     message: L10n.string("Codex will follow the permissions in config.toml, which may allow running commands, using the internet, or editing files without asking."),
                     confirm: L10n.string("Confirm"))
             ],
-            canChoose: true, apply: .codexRunLocation, isElevated: location.isElevated,
+            canChoose: true, apply: .codexRunLocation, isElevated: location.isElevated, appliesNextTurn: true,
             accessibilityHint: L10n.string("Change permissions"))
     }
 
@@ -426,7 +427,7 @@ enum ComposerSessionOptionsProjection {
         let choiceCount = selector?.choices.count ?? 0
         var slot = ComposerPermissionSlot(
             title: title, selector: selector,
-            confirmations: permissionConfirmations(for: harness),
+            confirmations: permissionConfirmations(for: harness, selector: selector),
             canChoose: isAttached,
             preparesBeforeOpening: !isAttached && choiceCount > 1, apply: .providerOption,
             isElevated: selector.map(isElevated) ?? false,
@@ -489,6 +490,19 @@ enum ComposerSessionOptionsProjection {
         case .antigravityCLI: antigravityPermissionConfirmations
         default: [:]
         }
+    }
+
+    static func permissionConfirmations(for harness: HarnessKind,
+                                        selector: ProviderCapabilitySelector?) -> [String: ComposerPermissionSlot.Confirmation] {
+        let known = permissionConfirmations(for: harness)
+        guard known.isEmpty, let selector else { return known }
+        let widest = selector.choices.filter { ConversationSessionStatusProjection.isElevatedPermission($0.name) }
+        return Dictionary(widest.map { choice in
+            (choice.value, ComposerPermissionSlot.Confirmation(
+                title: L10n.string("Bypass permission checks?"),
+                message: L10n.format("%@ will change files and run commands without asking.", harness.displayName),
+                confirm: L10n.format("Use “%@”", choice.name)))
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     static var permissionModeConfirmations: [String: ComposerPermissionSlot.Confirmation] {

@@ -38,6 +38,7 @@ struct PromptComposer: View {
     let codexTokenUsage: CodexThreadTokenUsage?
     let canOpenSideChat: Bool
     let workspaceURL: URL?
+    let approvalWait: ApprovalWaitSend?
     let actions: ComposerActions
     private let options: ComposerSessionOptions
 
@@ -66,6 +67,7 @@ struct PromptComposer: View {
         codexTokenUsage: CodexThreadTokenUsage? = nil,
         canOpenSideChat: Bool = false,
         workspaceURL: URL? = nil,
+        approvalWait: ApprovalWaitSend? = nil,
         actions: ComposerActions = ComposerActions()
     ) {
         _composerDraft = Bindable(composerDraft)
@@ -86,6 +88,7 @@ struct PromptComposer: View {
         self.codexTokenUsage = codexTokenUsage
         self.canOpenSideChat = canOpenSideChat
         self.workspaceURL = workspaceURL
+        self.approvalWait = approvalWait
         self.actions = actions
         var codex = CodexCapabilityState()
         codex.modelCatalog = modelCatalog
@@ -313,6 +316,10 @@ struct PromptComposer: View {
                 PlanLimitBanner(limit: limit, switchAccount: actions.switchAccount?()) {
                     sendOnce(action, limit)
                 }
+            }
+            if NewDesign.isOn, isRunning, !isBashMode, let approvalWait {
+                DesignApprovalWaitHint(hasText: !currentDraft.isEmpty, wait: approvalWait)
+                    .equatable()
             }
             if showsPausedCodexQueue {
                 ComposerQueuePausedRow(resume: actions.resumeQueue)
@@ -548,12 +555,21 @@ struct PromptComposer: View {
                 Button {
                     if isShellCommandRunning { shellCommands?.stop() } else { actions.interrupt() }
                 } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 11 * interfaceScale, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(.red, in: Circle())
-                        .contentShape(Circle())
+                    if NewDesign.isOn {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 10.5 * interfaceScale, weight: .bold))
+                            .foregroundStyle(ParityTheme.primaryActionForeground)
+                            .frame(width: 30, height: 30)
+                            .background(ParityTheme.primaryActionFill, in: Circle())
+                            .contentShape(Circle())
+                    } else {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 11 * interfaceScale, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(.red, in: Circle())
+                            .contentShape(Circle())
+                    }
                 }
                 .buttonStyle(.borderless)
                 .parityPointer()
@@ -766,7 +782,8 @@ extension PromptComposer: @MainActor Equatable {
             && lhs.codexQueue == rhs.codexQueue && lhs.isCodexQueuePaused == rhs.isCodexQueuePaused
             && lhs.mentionRoots == rhs.mentionRoots && lhs.codexHasThread == rhs.codexHasThread
             && lhs.codexTokenUsage == rhs.codexTokenUsage && lhs.canOpenSideChat == rhs.canOpenSideChat
-            && lhs.workspaceURL == rhs.workspaceURL && lhs.actions.shape == rhs.actions.shape
+            && lhs.workspaceURL == rhs.workspaceURL && lhs.approvalWait == rhs.approvalWait
+            && lhs.actions.shape == rhs.actions.shape
     }
 }
 

@@ -1509,6 +1509,31 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAPlanProceedsOnlyOnceItsModeIsSet() async throws {
+        let session = SessionRecord(
+            harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/plan-proceed"),
+            runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Plan", providerSessionID: "claude-session")
+        let adapter = FakeHarnessAdapter(kind: .claudeCode)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let model = AppModel(
+            store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+            registry: HarnessRegistry { _, _ in adapter },
+            restoresIndexOnLaunch: false)
+        await model.resume(session)
+        await adapter.refuseOption(ClaudeLaunchOption.permissionMode)
+        await model.proceedWithPlan("plan-1", mode: ClaudePermissionMode.acceptEdits, in: session)
+        var decisions = await adapter.permissionDecisions
+        XCTAssertNil(decisions["plan-1"], "A mode that failed to switch must not let the plan run")
+        await adapter.refuseOption(ClaudeLaunchOption.permissionMode, false)
+        await model.proceedWithPlan("plan-1", mode: ClaudePermissionMode.acceptEdits, in: session)
+        decisions = await adapter.permissionDecisions
+        XCTAssertEqual(decisions["plan-1"], .allow)
+        let selected = await adapter.providerOptionSelections
+        XCTAssertEqual(selected[ClaudeLaunchOption.permissionMode], ClaudePermissionMode.acceptEdits)
+        await model.shutdown()
+    }
+
     func testHeadlessLiveCapabilitiesDoNotBlockTaskCreateAndSend() async throws {
         for harness in [HarnessKind.cursorAgent, .antigravityCLI] {
             let adapter = FakeHarnessAdapter(kind: harness)
@@ -4395,6 +4420,10 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
     private(set) var providerOptionSelections: [String: String] = [:]
     private var offeredModels: [String]?
     func offerModels(_ models: [String]) { offeredModels = models }
+    private var refusedOptionIDs: Set<String> = []
+    func refuseOption(_ id: String, _ refuses: Bool = true) {
+        if refuses { refusedOptionIDs.insert(id) } else { refusedOptionIDs.remove(id) }
+    }
     private(set) var accountPluginList: [HarnessAccountPlugin] = []
     private(set) var accountPluginSwitches: [String] = []
     private var accountPluginRefusal: String?
@@ -4949,6 +4978,7 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
         if id == StructuredHeadlessOptionID.model, let offeredModels, !offeredModels.contains(value) {
             throw HarnessAdapterError.capabilityUnavailable("\(value) is not offered")
         }
+        if refusedOptionIDs.contains(id) { throw HarnessAdapterError.capabilityUnavailable("\(id) refused") }
         providerOptionSelections[id] = value
         return try await providerCapabilities(for: session)
     }

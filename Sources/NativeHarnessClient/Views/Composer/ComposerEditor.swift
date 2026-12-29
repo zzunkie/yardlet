@@ -192,21 +192,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
 
             footer
         }
-        .background {
-            let shape = RoundedRectangle(cornerRadius: ParityTheme.composerCornerRadius, style: .continuous)
-            if paneEmphasis == .unfocused {
-                shape.fill(ParityTheme.canvas).overlay(shape.fill(ParityTheme.subtleFill))
-            } else {
-                shape.fill(ParityTheme.input)
-            }
-        }
-        .parityElevatedSurface(
-            cornerRadius: ParityTheme.composerCornerRadius,
-            isFocused: isFocused.wrappedValue,
-            accentBorder: isBashMode,
-            showsFocusRing: true,
-            emphasis: paneEmphasis.composer
-        )
+        .modifier(ComposerEditorSurface(isFocused: isFocused.wrappedValue, isBashMode: isBashMode, emphasis: paneEmphasis))
         .overlay {
             if let receive = externalInput {
                 ComposerExternalInputTarget(
@@ -664,8 +650,15 @@ struct ComposerInputChip: View {
         case let .thumbnail(url, name):
             ComposerImageChip(url: url, name: name, onMarkup: markup(url), onRemove: onRemove)
         case let .label(symbol, text):
-            ComposerLabelChip(symbol: symbol, label: text, onRemove: onRemove)
+            ComposerLabelChip(symbol: symbol, label: text,
+                              note: NewDesign.isOn && Self.goesAsPath(input) ? L10n.string("Sent as a path") : nil,
+                              onRemove: onRemove)
         }
+    }
+
+    static func goesAsPath(_ input: CodexUserInput) -> Bool {
+        guard case let .mention(_, url) = input else { return false }
+        return url.pathExtension.lowercased() == "pdf" || CodexUserInput.localAttachmentKind(for: url) != .unsupported
     }
 
     private func markup(_ url: URL) -> (() -> Void)? {
@@ -678,6 +671,7 @@ struct ComposerLabelChip: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let symbol: String
     let label: String
+    var note: String?
     let onRemove: () -> Void
 
     var body: some View {
@@ -685,6 +679,12 @@ struct ComposerLabelChip: View {
             Image(systemName: symbol)
             Text(label)
                 .lineLimit(1)
+            if let note {
+                Text(verbatim: "· " + note)
+                    .foregroundStyle(ParityTheme.text2)
+                    .lineLimit(1)
+                    .help(L10n.string("The harness gets this file's path and reads the file itself."))
+            }
             Button(action: onRemove) {
                 Image(systemName: "xmark")
                     .font(.system(size: 8 * interfaceScale, weight: .bold))
@@ -787,5 +787,35 @@ struct ComposerImageChip: View {
     private var preview: TranscriptImageThumbnails.Preview? {
         if let loaded, loaded.url == url { return loaded.preview }
         return TranscriptImageThumbnails.shared.cachedPreview(for: url)
+    }
+}
+
+private struct ComposerEditorSurface: ViewModifier {
+    let isFocused: Bool
+    let isBashMode: Bool
+    let emphasis: SplitPaneEmphasis
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if NewDesign.isOn {
+            content.modifier(DesignComposerSurface(isFocused: isFocused, accentBorder: isBashMode))
+        } else {
+            content
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: ParityTheme.composerCornerRadius, style: .continuous)
+                    if emphasis == .unfocused {
+                        shape.fill(ParityTheme.canvas).overlay(shape.fill(ParityTheme.subtleFill))
+                    } else {
+                        shape.fill(ParityTheme.input)
+                    }
+                }
+                .parityElevatedSurface(
+                    cornerRadius: ParityTheme.composerCornerRadius,
+                    isFocused: isFocused,
+                    accentBorder: isBashMode,
+                    showsFocusRing: true,
+                    emphasis: emphasis.composer
+                )
+        }
     }
 }

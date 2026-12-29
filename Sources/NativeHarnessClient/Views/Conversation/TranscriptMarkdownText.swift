@@ -256,6 +256,9 @@ struct TranscriptMarkdownBlockView: View {
         case let .reviewComments(comments):
             CodexReviewCommentsCard(comments: comments)
 
+        case let .questions(questions):
+            CodexQuestionCard(questions: questions)
+
         case let .visualization(visualization):
             CodexVisualizationView(visualization: visualization,
                                    key: "codex-visualization:\(itemID ?? String(fullSource.hashValue)):\(path):\(visualization.file)")

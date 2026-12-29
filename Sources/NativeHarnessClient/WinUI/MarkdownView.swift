@@ -234,6 +234,8 @@ enum MarkdownView {
             return EmbeddedPageBlock.visualization(visualization, links: place.links)
         case let .suggestedTask(task):
             return CodexAnswerCards.suggestedTask(task, links: place.links)
+        case let .questions(questions):
+            return CodexAnswerCards.questions(questions)
         case let .reviewComments(comments):
             let folds = place.folds, path = place.path
             return CodexAnswerCards.reviewComments(comments, links: place.links, isOpen: folds.isOpen[path] ?? false) {

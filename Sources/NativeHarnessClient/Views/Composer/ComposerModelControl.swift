@@ -9,6 +9,7 @@ struct ComposerModelControl: View {
     var openRequest: CodexModelPickerRequest? = nil
     var isDisabled = false
     var registersTaskFocus = true
+    var design: ModelPickerSource? = nil
 
     @Environment(\.taskKeyboardFocus) private var taskFocus
     @State private var isPresented = false
@@ -18,7 +19,13 @@ struct ComposerModelControl: View {
 
     var body: some View {
         Button { open(atModels: false) } label: {
-            ParityComposerControl(title: menu.triggerTitle, detail: menu.triggerDetail, showsChevron: true, isActive: isPresented)
+            if NewDesign.isOn, let design {
+                ModelPickerChip(harness: design.harness, model: menu.model.map(ProviderCapabilityAccessibility.selectedChoiceName(for:))
+                                    ?? (design.isNewTask ? L10n.string("Default model") : nil),
+                                effort: menu.effort.map(ProviderCapabilityAccessibility.selectedChoiceName(for:)), isActive: isPresented)
+            } else {
+                ParityComposerControl(title: menu.triggerTitle, detail: menu.triggerDetail, showsChevron: true, isActive: isPresented)
+            }
         }
         .buttonStyle(.borderless)
         .parityPointer()
@@ -30,25 +37,13 @@ struct ComposerModelControl: View {
         .help(ShortcutHelp.text(L10n.string("Select model"),
                                 registersTaskFocus ? MacShortcut.openModelMenu.binding : nil))
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            Group {
-                if menu.canChoose, !menu.isEmpty {
-                    HarnessIntelligencePicker(
-                        modelSelector: menu.model, reasoningSelector: menu.effort, isAttached: true,
-                        onSetOption: onSetOption, onDismiss: { isPresented = false },
-                        speedSelector: menu.speed, opensModelList: opensModelList
-                    )
-                } else if isLoading {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(16)
-                } else {
-                    VStack(spacing: 8) {
-                        Text(L10n.string("Models unavailable")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
-                        Button(L10n.string("Retry")) { Task { await load() } }.parityPointer()
-                    }
-                    .frame(maxWidth: .infinity).padding(12)
-                }
+            if NewDesign.isOn, let design {
+                ModelPickerPanel(source: design, menu: menu, isLoading: isLoading, onSetOption: onSetOption,
+                                 onRetry: { Task { await load() } })
+                    .onMacShortcutExit { isPresented = false }
+            } else {
+                legacyPanel
             }
-            .frame(width: 284)
-            .onMacShortcutExit { isPresented = false }
         }
         .onChange(of: isPresented) { _, shown in
             guard !shown, ParityInteraction.currentEventIsKeyboard else { return }
@@ -64,6 +59,28 @@ struct ComposerModelControl: View {
             guard !Task.isCancelled, taskFocus?.consume(request) == true else { return }
             open(atModels: false)
         }
+    }
+
+    private var legacyPanel: some View {
+        Group {
+            if menu.canChoose, !menu.isEmpty {
+                HarnessIntelligencePicker(
+                    modelSelector: menu.model, reasoningSelector: menu.effort, isAttached: true,
+                    onSetOption: onSetOption, onDismiss: { isPresented = false },
+                    speedSelector: menu.speed, opensModelList: opensModelList
+                )
+            } else if isLoading {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(16)
+            } else {
+                VStack(spacing: 8) {
+                    Text(L10n.string("Models unavailable")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondaryText)
+                    Button(L10n.string("Retry")) { Task { await load() } }.parityPointer()
+                }
+                .frame(maxWidth: .infinity).padding(12)
+            }
+        }
+        .frame(width: 284)
+        .onMacShortcutExit { isPresented = false }
     }
 
     private func open(atModels: Bool) {

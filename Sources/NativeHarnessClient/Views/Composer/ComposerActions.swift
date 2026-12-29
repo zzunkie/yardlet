@@ -31,6 +31,7 @@ struct ComposerActions {
     var prepareCodexCommands: () async -> Void = {}
 
     var answerApproval: ((_ allowing: Bool) -> Bool)? = nil
+    var isBoundForm: (String) -> Bool = { _ in false }
 
     var escape: (() -> Void)? = nil
     var tab: (() -> Bool)? = nil

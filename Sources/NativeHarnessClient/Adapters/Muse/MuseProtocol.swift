@@ -1,5 +1,12 @@
 import Foundation
 
+enum MuseApprovalMode {
+    static let optionID = "approvalMode"
+    static let onRequest = "onRequest"
+    static let promptUnmatched = "promptUnmatched"
+    static let denyUnmatched = "denyUnmatched"
+}
+
 enum MuseProtocol {
     static func initialize(id: Int64) -> JSONValue {
         return request(

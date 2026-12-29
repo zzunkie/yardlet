@@ -193,9 +193,19 @@ struct CodexQuestionOptions: View {
 
 struct CodexImplementPlanPrompt: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.answerCodexQuestion) private var sendMessage
     let onImplement: () -> Void
 
     var body: some View {
+        if NewDesign.isOn {
+            DesignPlanCard(plan: nil, floats: false, onProceed: { _ in onImplement() },
+                           onRequestChanges: sendMessage.map { send in { send($0) } })
+        } else {
+            prompt
+        }
+    }
+
+    private var prompt: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
             Text(L10n.string("Implement this plan?"))
                 .font(.parity(.control, weight: .medium, scale: interfaceScale))

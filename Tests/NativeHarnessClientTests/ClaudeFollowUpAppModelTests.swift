@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor final class ClaudeFollowUpAppModelTests: XCTestCase {
@@ -486,7 +487,10 @@ import XCTest
     }
 
     func testThePersonsMessageGoesFirstAndDeclinesWhatClaudeWaitsOn() async throws {
-        for (mode, fromDraft) in [(CodexFollowUpMode.steer, false), (.queue, false), (.steer, true)] {
+        let remoteReturn = AppModelRemoteBridge.composerAction(followUp: nil, status: .waitingForApproval)
+        let remoteQueue = AppModelRemoteBridge.composerAction(followUp: .queue, status: .waitingForApproval)
+        for (mode, fromDraft, remote) in [(CodexFollowUpMode.steer, false, CodexComposerAction?.none), (.queue, false, nil),
+                                          (.steer, true, nil), (.queue, false, remoteReturn), (.queue, false, remoteQueue)] {
             let fixture = try await makeFixture(followUps: mode)
             let model = fixture.model, task = fixture.task, transport = fixture.transport
             await transport.emit(try json(toolUse))
@@ -505,24 +509,29 @@ import XCTest
                 draft.text = "What does this delete?"
                 await model.sendDraft(of: try XCTUnwrap(model.store.sessions.first))?.value
                 XCTAssertEqual(draft.text, "")
+            } else if let remote {
+                await model.sendPersonsMessage(HarnessUserInput(text: "What does this delete?"), action: remote,
+                                               to: try XCTUnwrap(model.store.sessions.first), fromRemote: true)
             } else {
                 await model.sendPersonsMessage(HarnessUserInput(text: "What does this delete?"), to: task)
             }
             let sent = await transport.sentValues
+            if remote == .queue {
+                XCTAssertFalse(sent.contains { $0["response"]?["request_id"]?.stringValue == "perm-1" },
+                               "Send when finished leaves the request waiting")
+                XCTAssertEqual(model.followUps.queue(for: task.id).last?.draft.text, "What does this delete?")
+                await model.shutdown()
+                continue
+            }
             let denial = try XCTUnwrap(sent.lastIndex { $0["response"]?["request_id"]?.stringValue == "perm-1" }, "\(mode)")
             let answer = try XCTUnwrap(sent[denial]["response"]?["response"])
             XCTAssertEqual(answer["behavior"]?.stringValue, "deny")
             XCTAssertEqual(answer["message"]?.stringValue, PersonsMessageAnswer.denial)
             XCTAssertEqual(answer["interrupt"]?.boolValue, false, "the turn goes on")
             let written = sent.lastIndex { $0["message"]?["content"]?.stringValue == "What does this delete?" }
-            if mode == .steer {
-                let message = try XCTUnwrap(written)
-                XCTAssertLessThan(message, denial, "Claude Code holds the message before the request is answered")
-                XCTAssertEqual(sent[message]["priority"]?.stringValue, "next")
-            } else {
-                XCTAssertNil(written)
-                XCTAssertEqual(model.followUps.queue(for: task.id).last?.draft.text, "What does this delete?")
-            }
+            let message = try XCTUnwrap(written, "\(mode): a message that declines a request is delivered, not queued")
+            XCTAssertLessThan(message, denial, "Claude Code holds the message before the request is answered")
+            XCTAssertEqual(sent[message]["priority"]?.stringValue, "next")
             XCTAssertTrue(model.pendingApprovals(in: try XCTUnwrap(model.store.sessions.first)).isEmpty, "\(mode)")
             XCTAssertTrue((model.transcriptBySessionID[task.id] ?? []).contains { entry in
                 if case let .permission(request, .denied) = entry.content { request.id == "perm-1" } else { false }

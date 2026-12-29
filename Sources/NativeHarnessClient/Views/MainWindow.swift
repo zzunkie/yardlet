@@ -1618,6 +1618,10 @@ struct MainWindow: View {
         splitToArchive = split
     }
 
+    private var modelPickerHistory: ModelPickerHistory? {
+        NewDesign.isOn ? ModelPickerHistory { [store = model.store] in store.sessions } : nil
+    }
+
     private func harnessModelNames(for session: SessionRecord) -> HarnessModelNames {
         HarnessModelNames(
             harness: session.harness,
@@ -1685,6 +1689,7 @@ struct MainWindow: View {
         .environment(\.harnessModelNames, harnessModelNames(for: session))
         .environment(\.composerConnectors, composerConnectors(for: session))
         .environment(\.sessionRail, conversationOnly ? nil : sessionRailServices(for: session))
+        .environment(\.modelPickerHistory, modelPickerHistory)
         .environment(\.simulatorPanel, conversationOnly ? nil : simulatorPanelServices)
         .task(id: "\(session.id)|\(model.isAttached(session.id))|\(session.workspaceURL.path)") {
             await model.followDetachedConversation(for: session)
@@ -1725,6 +1730,16 @@ struct MainWindow: View {
             openLinkedTask(link, url: url, from: session, conversationOnly: conversationOnly, place: place, sidePanelOwnerID: filePanelOwnerID ?? session.id)
         }))
         .environment(\.startSuggestedTask, { prompt in startSuggestedTask(prompt, from: session) })
+        .environment(\.answerCodexQuestion, { answer in
+            Task {
+                if ComposerSessionOptionsProjection.wiring(for: session.harness).submission == .codexDraft {
+                    await model.sendPersonsCodexDraft(CodexComposerDraft(inputs: [.text(answer)]), action: .automatic,
+                                                      to: session)
+                } else {
+                    await model.sendPersonsMessage(HarnessUserInput(text: answer), to: session)
+                }
+            }
+        })
         .environment(\.taskSuggestionActions, model.taskSuggestionActions(
             for: session, askForFolder: { $0(NewTaskDestination.askForFolder()) }, openTask: { activateTask($0) }))
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)
@@ -1870,7 +1885,10 @@ struct MainWindow: View {
             backgroundSubtask: { activity in
                 try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
             },
-            connectorViews: model.connectorViewHost(for: session.id)
+            connectorViews: model.connectorViewHost(for: session.id),
+            planProceed: .offered(by: session.harness),
+            proceedPlan: { requestID, mode in Task { await model.proceedWithPlan(requestID, mode: mode, in: session) } },
+            takesDenialReasons: ConversationRequestControls.takesDenialReasons(session.harness)
         )
     }
 
@@ -1922,7 +1940,8 @@ struct MainWindow: View {
             refreshConnectors: { await model.refreshMCPServers(for: session) },
             showHarnessSettings: { presentHarnessSettings(session, section: $0) },
             prepareCodexCommands: { await model.prepareCodexComposerCommands(for: session) },
-            answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) }
+            answerApproval: { allowing in model.answerOldestApproval(in: session.id, allowing: allowing) },
+            isBoundForm: { model.sessionTools.isBoundForm($0) }
         )
         actions.planLimit = { model.planLimit(for: session, action: $0) }
         actions.switchAccount = {
@@ -2028,6 +2047,7 @@ struct MainWindow: View {
         )
         .environment(model.pullRequests)
         .environment(\.taskKeyboardFocus, homeKeyboardFocus)
+        .environment(\.modelPickerHistory, modelPickerHistory)
         .task(id: model.tokenUsage.isEnabled) {
             await model.checkUsageAccounts()
             while model.tokenUsage.isEnabled, !Task.isCancelled {

@@ -435,6 +435,7 @@ enum CodexMessageBlock: Equatable, Sendable {
     case details(summary: String, isOpen: Bool, body: String)
     case reviewComments([CodexReviewComment])
     case visualization(CodexVisualization)
+    case questions([CodexUserQuestion])
 }
 
 enum CodexMessageDirectives {
@@ -445,9 +446,10 @@ enum CodexMessageDirectives {
     static let details = "github-details"
     static let inlineVisualization = "codex-inline-vis"
     static let liveVisualization = "codex-live-vis"
+    static let question = "question_for_user"
 
     static let lineNames: Set<String> = [codeComment, suggestedTask, details, inlineVisualization]
-    static let containerNames: Set<String> = [suggestedTask, details]
+    static let containerNames: Set<String> = [suggestedTask, details, question]
     static let inlineNames: Set<String> = [fileCitation, followUp]
 
     static func mayHoldDirectives(_ text: String) -> Bool {
@@ -490,8 +492,20 @@ enum CodexMessageDirectives {
             }
             if let directive = CodexDirectiveSyntax.wholeLine(line, colons: 3), containerNames.contains(directive.name),
                let close = containerClose(after: index, in: lines) {
-                flush()
                 let body = lines[(index + 1)..<close].joined(separator: "\n")
+                if directive.name == question {
+                    let asked = CodexUserQuestion(body: body, attributes: directive.attributes).map { [$0] } ?? []
+                    let between = pending.allSatisfy { $0.allSatisfy(\.isWhitespace) }
+                    flush()
+                    if between, case let .questions(earlier)? = blocks.last?.block {
+                        blocks[blocks.count - 1].block = .questions(earlier + asked)
+                    } else if !asked.isEmpty {
+                        blocks.append((.questions(asked), index))
+                    }
+                    index = close + 1
+                    continue
+                }
+                flush()
                 blocks.append((container(directive, body: body), index + 1))
                 index = close + 1
                 continue
@@ -603,7 +617,11 @@ enum CodexMessageDirectives {
         guard mayHoldDirectives(text) else { return text }
         var lines: [String] = []
         var fence: Fence?
-        for line in CodexVisualization.separatingReferences(text).components(separatedBy: "\n") {
+        let source = CodexVisualization.separatingReferences(text).components(separatedBy: "\n")
+        var index = 0
+        while index < source.count {
+            let line = source[index]
+            index += 1
             if let open = fence {
                 if open.closes(line) { fence = nil }
                 lines.append(line)
@@ -612,6 +630,15 @@ enum CodexMessageDirectives {
             if let opened = Fence(opening: line) {
                 fence = opened
                 lines.append(line)
+                continue
+            }
+            if let directive = CodexDirectiveSyntax.wholeLine(line, colons: 3), directive.name == question,
+               let close = containerClose(after: index - 1, in: source) {
+                let body = source[index..<close].joined(separator: "\n")
+                if let asked = CodexUserQuestion(body: body, attributes: directive.attributes) {
+                    lines.append(asked.copyText)
+                }
+                index = close + 1
                 continue
             }
             if CodexVisualization(referenceLine: line) != nil { continue }

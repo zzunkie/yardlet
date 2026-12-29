@@ -281,9 +281,14 @@ means the Mac accepted the command; what happens next arrives as events.
   declined once (an approval or a plan review is denied, a Codex question or form goes back unanswered,
   a Claude Code question is declined), and a tab handed to the person (§15.25) ends its wait, its tool
   call telling the agent the person sent a message instead. Claude Code is told in the denial that the
-  person sent a message and did not refuse. A request only the Mac's card answers keeps waiting. The
-  message goes first, so a turn that takes a message while it runs reads it with that answer; one that
-  does not (Antigravity) has it when the turn ends.
+  person sent a message and did not refuse. A request only the Mac's card answers keeps waiting, and so
+  does one whose only refusal is a lasting one ("always" or for the session) and one a `run_agent`
+  subagent or a Codex subagent thread raised. The message goes first, so a turn that takes a message
+  while it runs reads it with that answer; where the harness takes no message during a turn
+  (`FollowUpPolicy.afterTurn`), a request declined this way also stops the turn as Stop and send does,
+  and the message starts the next one. On the Mac, Send when this turn ends (`CodexComposerAction.queue`)
+  declines nothing and ends no handoff; the composer reads what sending would do from
+  `AppModel.approvalWaitSend(for:)` (`ApprovalWaitSend`).
 - `text`: trimmed; 1–32,000 characters. Plain text only, no attachments.
 - `clientMessageId` (optional, at most 64 bytes): an ID the phone makes for the message, the same each time it sends
   that message again. A Mac whose snapshot carries `clientMessageIds: true` sends a message once per device, task and

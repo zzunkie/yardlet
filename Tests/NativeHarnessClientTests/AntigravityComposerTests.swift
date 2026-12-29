@@ -57,6 +57,12 @@ final class AntigravityComposerTests: XCTestCase {
 
         XCTAssertEqual(Array(ComposerSessionOptionsProjection.permissionConfirmations(for: .claudeCode).keys), ["bypassPermissions"])
         XCTAssertTrue(ComposerSessionOptionsProjection.permissionConfirmations(for: .cursorAgent).isEmpty)
+        let modes = ProviderCapabilitySelector(
+            id: "mode", name: "Mode", description: nil, category: "mode", currentValue: "ask",
+            choices: [.init(value: "ask", name: "Ask", description: nil),
+                      .init(value: "full", name: "Full access", description: nil)])
+        XCTAssertEqual(Array(ComposerSessionOptionsProjection.permissionConfirmations(for: .openCode, selector: modes).keys),
+                       ["full"])
     }
 
     func testTheHarnessSettingsSheetAsksBeforeTheAntigravityBypassToo() throws {

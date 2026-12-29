@@ -508,7 +508,13 @@ new task's depth is where it is placed (**Limits** below). The parent sentence o
 The permission a child or subagent starts with: left empty, on the calling task's harness its own, and on
 another harness the same level in that harness's terms (`AppModel.permissionOptions`): Claude Code's
 `bypassPermissions` and Codex's Full access (`dangerFullAccess`) run without asking, `plan` and Codex's Read-only read
-only, anything else is the harness's default (Codex's Ask for approval). `permissionMode` names it in the harness's own
+only, anything else is the harness's default (Codex's Ask for approval). Running without asking comes from the
+four-stage table that moving a task to another harness also uses (`PermissionStage`: asks, edits allowed, asks when
+risky, never asks), where a stage a harness lacks becomes the next narrower one: Claude Code `manual`, `acceptEdits`,
+`auto`, `bypassPermissions`; Codex `askForApproval`, then Ask for approval again, `approveForMe`, `dangerFullAccess`;
+Antigravity `default`, `accept-edits`, `auto`, `bypass`; Muse Code `onRequest` throughout, since `muse serve` takes no
+approval flag and refuses an approval mode above the one it started with. Cursor Agent and Pi ask for nothing and
+read as never asks. `permissionMode` names it in the harness's own
 values, one property whose values are each harness's: Claude Code's `default` (Manual), `plan`, `acceptEdits`, `auto`,
 `dontAsk` and `bypassPermissions`; Codex's `askForApproval`, `approveForMe`, `dangerFullAccess`, `custom` and
 `readOnly`, the choices of a Codex task's permission control, which are the Codex app's ("Codex permissions" below).

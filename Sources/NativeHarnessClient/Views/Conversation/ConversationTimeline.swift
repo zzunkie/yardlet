@@ -77,7 +77,8 @@ struct ConversationTimeline: View {
                 rowIDs: rowIDs, part: loaded.rows.part(of:), row: { index in
                     let turn = turns[index]
                     return ConversationTurnHost(turn: turn, part: loaded.rows.part(of: turn.id), context: context,
-                                         handlers: handlers(for: turn, turnID: loaded.rows.turnID(of: turn.id)),
+                                         handlers: handlers(for: turn, turnID: loaded.rows.turnID(of: turn.id),
+                                                            isLatest: turn.id == loaded.whole.turns.last?.id),
                                          renderState: rendering)
                 },
                 renderState: rendering, scrollState: $scrollState, latestRequestID: latestRequestID,
@@ -179,6 +180,8 @@ struct ConversationTimeline: View {
                 ConversationRequestDock(requests: dockedRequests, actions: actions,
                                         maximumHeight: conversationHeight * ConversationRequestDock.heightShare)
                     .clearOfFloatingPanel()
+                    .preference(key: DockedRequestWaitsKey.self,
+                                value: placement == .task && NewDesign.isOn ? dockedRequests.map(DockedRequestWait.init) : [])
             } else if let plan, let planTurnID {
                 ConversationPlanDock(plan: plan)
                     .equatable()
@@ -331,8 +334,9 @@ struct ConversationTimeline: View {
         return transcriptWorkspaceURL ?? URL(filePath: "/")
     }
 
-    private func handlers(for turn: ConversationTurn, turnID: String) -> ConversationTurnHandlers {
+    private func handlers(for turn: ConversationTurn, turnID: String, isLatest: Bool) -> ConversationTurnHandlers {
         var handlers = ConversationTurnHandlers(loadMoreItems: { actions.loadMoreCodexItems(turnID) })
+        handlers.answersQuestionsInAnswer = isLatest && turn.status.isTerminal
         if turn.actions.canRetry, let retry = actions.retryTurn {
             handlers.retry = { retry(turnID) }
         }

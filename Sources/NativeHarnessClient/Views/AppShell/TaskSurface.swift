@@ -45,6 +45,7 @@ struct TaskDetail: View {
     @State private var backgroundingSubtaskIDs: Set<String> = []
     @State private var subtaskErrors: [String: String] = [:]
     @State private var stoppingTerminalIDs: Set<String> = []
+    @State private var dockedWaits: [DockedRequestWait] = []
 
     private var entries: [TranscriptEntry] { transcript.read().entries }
 
@@ -219,6 +220,7 @@ struct TaskDetail: View {
                     isReadingSavedConversation: isReadingSavedConversation,
                     renderState: workspaceState.conversationRender
                 )
+                .onPreferenceChange(DockedRequestWaitsKey.self) { dockedWaits = $0 }
                 .onChange(of: Self.runningSubtasks(
                     stoppingSubtaskIDs.union(backgroundingSubtaskIDs).union(subtaskErrors.keys), in: transcript
                 )) { before, running in
@@ -324,6 +326,10 @@ struct TaskDetail: View {
                     codexTokenUsage: shownCodexTokenUsage,
                     canOpenSideChat: onOpenSideChat != nil,
                     workspaceURL: session.workspaceURL,
+                    approvalWait: isProviderAttached
+                        ? ApprovalWaitSend(harness: session.harness, docked: dockedWaits,
+                                           isBoundForm: composerActions.isBoundForm)
+                        : nil,
                     actions: promptActions
                 )
                 .equatable()

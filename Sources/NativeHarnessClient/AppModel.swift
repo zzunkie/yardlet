@@ -1169,8 +1169,9 @@ final class AppModel {
         }
     }
 
-    func sendPersonsMessage(_ input: HarnessUserInput, action: CodexComposerAction = .automatic,
+    func sendPersonsMessage(_ input: HarnessUserInput, action requested: CodexComposerAction = .automatic,
                             to session: SessionRecord, allowing approval: PlanLimit? = nil, fromRemote: Bool = false) async {
+        let (action, waits) = sendingWhileWaiting(requested, text: input.text, in: session)
         noteConversationOpened(session.id)
         if action != .queue || fromRemote, let limit = planLimit(for: session, action: action), limit != approval {
             if fromRemote {
@@ -1182,7 +1183,7 @@ final class AppModel {
         }
         let marked = startsAskingForSuggestions.insert(session.id).inserted
         defer { if marked { startsAskingForSuggestions.remove(session.id) } }
-        let waits = waitsForPersonsMessage(input.text, in: session.id)
+        let queued = Set(followUps.queue(for: session.id).map(\.id))
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
         let place: UnsentMessagePlace = fromRemote ? .queue : .composer
@@ -1191,17 +1192,38 @@ final class AppModel {
         } else {
             await submitFollowUp(input, action: action, to: session, allowing: approval, returning: place)
         }
-        if isTaken, let waits { await answerWaits(waits, forPersonsMessageIn: session.id) }
+        if isTaken, let waits, await answerWaits(waits, forPersonsMessageIn: session.id) {
+            await stopTurnForDeclinedWait(of: session, after: queued)
+        }
     }
 
-    func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord,
+    private func sendingWhileWaiting(_ action: CodexComposerAction, text: String, in session: SessionRecord)
+        -> (CodexComposerAction, [NotificationApprovalProjection.PendingRequest]?) {
+        guard action != .queue, let waits = waitsForPersonsMessage(text, in: session.id) else {
+            return (action, nil)
+        }
+        guard action == .automatic else { return (action, waits) }
+        guard continuations.accountSwitchesAfterTurn[session.id] == nil else { return (action, nil) }
+        let steers = FollowUpPolicy(harness: session.harness)?.steers ?? false
+        return (steers ? .steer : .queue, waits)
+    }
+
+    private func stopTurnForDeclinedWait(of session: SessionRecord, after queued: Set<UUID>) async {
+        guard FollowUpPolicy(harness: session.harness) == .afterTurn,
+              let message = followUps.queue(for: session.id).last(where: {
+                  !queued.contains($0.id) && !$0.isNotFromPerson && $0.state == .pending
+              }) else { return }
+        await stopAndSendQueued(message.id, for: session)
+    }
+
+    func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action requested: CodexComposerAction, to session: SessionRecord,
                                allowing approval: PlanLimit? = nil) async {
         noteConversationOpened(session.id)
+        let (action, waits) = draft.isEmpty ? (requested, nil) : sendingWhileWaiting(requested, text: draft.text, in: session)
         if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
             keepAtLimit(draft, limit, action: action, place: .composer, in: session.id)
             return
         }
-        let waits = draft.isEmpty ? nil : waitsForPersonsMessage(draft.text, in: session.id)
         let markedPerson = await preparePendingTurnReportForPersonMessage(action: action, in: session)
         defer { if markedPerson { personMessageLeft(session.id) } }
         let isTaken = await submitCodex(draft, action: action, to: session, allowing: approval, returning: .composer)
@@ -5855,22 +5877,23 @@ final class AppModel {
         }
     }
 
-    func setProviderOption(_ id: String, value: String, for session: SessionRecord) async {
+    @discardableResult
+    func setProviderOption(_ id: String, value: String, for session: SessionRecord) async -> Bool {
         if session.harness == .claudeCode, id == ClaudeLaunchOption.contextLimit {
             await continuations.chooseContextLimit(value, for: session)
-            return
+            return true
         }
         if session.harness == .claudeCode, !isAttached(session.id),
            id == ClaudeLaunchOption.model || id == ClaudeLaunchOption.effort {
             await chooseClaudeModelBeforeAttach(id, value: value, for: session)
-            guard await isAttachedOnceStarted(session.id) else { return }
+            guard await isAttachedOnceStarted(session.id) else { return true }
         }
         do {
             let (_, provider, handle) = try await providerCapabilityProvider(for: session)
             let nextState = try await provider.setProviderOption(
                 id: id, value: value, in: handle
             )
-            guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             let applied = nextState.selectors.first(where: { $0.id == id })?.currentValue ?? value
             try await store.updateProviderOption(id: session.id, optionID: id, value: applied)
             let effortID: String? = switch session.harness {
@@ -5891,7 +5914,7 @@ final class AppModel {
                store.sessions.first(where: { $0.id == session.id })?.providerOptions[StructuredHeadlessOptionID.reasoningEffort] != effort {
                 try await store.updateProviderOption(id: session.id, optionID: StructuredHeadlessOptionID.reasoningEffort, value: effort)
             }
-            guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             providerCapabilitiesBySessionID[session.id] = keepingNegotiatedImageInput(
                 nextState,
                 for: session.id
@@ -5899,7 +5922,16 @@ final class AppModel {
             if id == ClaudeLaunchOption.model, modelRestoreErrors.removeValue(forKey: session.id) != nil {
                 errorBySessionID.removeValue(forKey: session.id)
             }
-        } catch { updateProviderActionError(error, for: session.id) }
+        } catch {
+            updateProviderActionError(error, for: session.id)
+            return false
+        }
+        return true
+    }
+
+    func proceedWithPlan(_ requestID: String, mode: String, in session: SessionRecord) async {
+        guard await setProviderOption(ClaudeLaunchOption.permissionMode, value: mode, for: session) else { return }
+        await respond(to: requestID, decision: .allow, in: session)
     }
 
     func composerProviderCapabilities(for session: SessionRecord) -> ProviderCapabilityState? {

@@ -50,6 +50,12 @@ final class NewTaskDraft {
         parentTask = ParentTask(id: parent.id, title: parent.title)
     }
     var harness: HarnessKind? { didSet { if harness != oldValue { onChange?() } } }
+
+    func switchHarness(to next: HarnessKind) -> Bool {
+        guard harness != next else { return false }
+        harness = next
+        return true
+    }
     var connectionSelection: [HarnessKind: String] = [:] {
         didSet { if connectionSelection != oldValue { onChange?() } }
     }

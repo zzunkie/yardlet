@@ -75,7 +75,8 @@ struct ComposerSessionControls: View {
         if let model = options.model {
             ComposerModelControl(menu: model.menu, onPrepare: onPrepare, prepareModels: prepareModels, onSetOption: { id, value in
                 if let choice = model.apply.choice(id: id, value: value) { onChoose(choice) }
-            }, openRequest: modelOpenRequest, isDisabled: isDisabled, registersTaskFocus: registersTaskFocus)
+            }, openRequest: modelOpenRequest, isDisabled: isDisabled, registersTaskFocus: registersTaskFocus,
+               design: NewDesign.isOn ? .task(harness: options.input.harness, slot: model, onChoose: onChoose) : nil)
             .fixedSize(horizontal: !shortensModelToFit, vertical: true)
         }
     }
@@ -279,6 +280,14 @@ struct ComposerPermissionMenu: View {
                     .focused(focusedChoice, equals: choice.value)
                 }
                 if !slot.canChoose { ComposerDetachedNotice() }
+                if NewDesign.isOn, slot.appliesNextTurn, slot.canChoose {
+                    Text(L10n.string("Changes apply from the next turn"))
+                        .font(.yardlet(.caption, scale: interfaceScale))
+                        .foregroundStyle(ParityTheme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                }
             } else if let explanation = slot.explanation {
                 Label {
                     Text(explanation.text)

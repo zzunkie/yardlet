@@ -3093,8 +3093,9 @@ final class RemoteBridgeTests: XCTestCase {
         }
         let instead = await bridge.perform(.sendMessage(taskID: taskID, text: "Clean only the test products", followUp: .queue))
         XCTAssertNil(instead)
-        try await waitUntilAsync { await adapter.permissionDecisions["bash-4"] == .deny }
         try await waitUntil { model.followUps.queue(for: session.id).last?.draft.text == "Clean only the test products" }
+        let stillWaiting = await adapter.permissionDecisions["bash-4"]
+        XCTAssertNil(stillWaiting, "Send when finished declines nothing")
 
         await adapter.emit(.sessionStatusChanged(.running), for: session.id, sequence: 3)
         try await waitUntil { model.store.sessions.first?.status == .running }

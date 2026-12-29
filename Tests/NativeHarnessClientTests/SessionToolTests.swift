@@ -1567,6 +1567,37 @@ final class SessionToolTests: XCTestCase {
                        [CodexRunLocation.storageKey: CodexRunLocation.readOnly.rawValue])
         XCTAssertEqual(AppModel.permissionOptions(for: .antigravityCLI, level: .elevated),
                        [AntigravityPermissionMode.optionID: AntigravityPermissionMode.bypass])
+        let stages: [(HarnessKind, [PermissionStage: [String: String]])] = [
+            (.claudeCode, [.asks: [ClaudeLaunchOption.permissionMode: "manual"],
+                           .editsAllowed: [ClaudeLaunchOption.permissionMode: "acceptEdits"],
+                           .asksWhenRisky: [ClaudeLaunchOption.permissionMode: "auto"],
+                           .neverAsks: [ClaudeLaunchOption.permissionMode: "bypassPermissions"]]),
+            (.codex, [.asks: [CodexRunLocation.storageKey: "askForApproval"],
+                      .editsAllowed: [CodexRunLocation.storageKey: "askForApproval"],
+                      .asksWhenRisky: [CodexRunLocation.storageKey: "approveForMe"],
+                      .neverAsks: [CodexRunLocation.storageKey: "dangerFullAccess"]]),
+            (.antigravityCLI, [.asks: [AntigravityPermissionMode.optionID: "default"],
+                               .editsAllowed: [AntigravityPermissionMode.optionID: "accept-edits"],
+                               .asksWhenRisky: [AntigravityPermissionMode.optionID: "auto"],
+                               .neverAsks: [AntigravityPermissionMode.optionID: "bypass"]]),
+            (.museCode, Dictionary(uniqueKeysWithValues: PermissionStage.allCases.map {
+                ($0, [MuseApprovalMode.optionID: "onRequest"])
+            }))
+        ]
+        for (harness, table) in stages {
+            for stage in PermissionStage.allCases {
+                let options = stage.options(for: harness)
+                XCTAssertEqual(options, table[stage], "\(harness) \(stage)")
+                XCTAssertEqual(PermissionStage.stage(harness: harness, options: options), stage.offered(by: harness),
+                               "\(harness) \(stage)")
+            }
+        }
+        XCTAssertEqual(PermissionStage.stage(harness: .codex, options: [CodexRunLocation.storageKey: "custom"]), nil)
+        for harness in [HarnessKind.cursorAgent, .pi] {
+            XCTAssertEqual(PermissionStage.stage(harness: harness, options: [:]), .neverAsks)
+            XCTAssertEqual(PermissionStage.asks.options(for: harness), [:])
+        }
+        XCTAssertNil(PermissionStage.stage(harness: .openCode, options: [:]))
         for harness in [HarnessKind.claudeCode, .codex, .antigravityCLI] {
             for level in [TaskPermissionLevel.readOnly, .standard, .elevated] {
                 let session = SessionRecord(harness: harness, workspaceURL: URL(filePath: "/tmp"),
@@ -2246,6 +2277,32 @@ final class SessionToolTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(500))
         let told = await fixture.adapter.prompts(for: fixture.caller.id).compactMap(TaskMessage.parse)
         XCTAssertTrue(told.isEmpty)
+        await model.shutdown()
+    }
+
+    func testThePersonsMessageLeavesASubagentsRequestWaiting() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        await model.send(HarnessUserInput(text: "Start"), to: fixture.caller)
+        await fixture.adapter.emit(.sessionStatusChanged(.running), for: fixture.caller.id)
+        try await waitUntil { model.isRunning(fixture.caller.id) && model.isAttached(fixture.caller.id) }
+        _ = await call(model, "run_agent", ["harness": "claude-code", "prompt": "Long job", "background": true], from: fixture.caller)
+        let run = try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first)
+        try await waitUntil { await fixture.adapter.prompts(for: run.id).count == 1 }
+        await fixture.adapter.emit(.permissionRequested(PermissionRequest(id: "perm-1", title: "Run swift build",
+                                                                         detail: nil, command: "swift build")), for: run.id)
+        try await waitUntil { run.state == .waitingForApproval }
+        let caller = try XCTUnwrap(model.store.sessions.first { $0.id == fixture.caller.id })
+        let held = AgentRun.requestID("perm-1", of: run.id)
+        XCTAssertTrue(model.pendingApprovals(in: caller).contains { $0.id == held })
+        XCTAssertNil(model.approvalWaitSend(for: caller))
+
+        await model.sendPersonsMessage(HarnessUserInput(text: "Go on"), to: caller)
+        let decisions = await fixture.adapter.decisions
+        XCTAssertNil(decisions["perm-1"])
+        XCTAssertEqual(run.state, .waitingForApproval)
+        XCTAssertTrue(model.sessionToolRequests(in: caller.id).contains { $0.id == held })
         await model.shutdown()
     }
 

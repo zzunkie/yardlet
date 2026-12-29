@@ -37,6 +37,36 @@ enum CodexAnswerCards {
         return card
     }
 
+    static func questions(_ questions: [CodexUserQuestion]) -> FrameworkElement {
+        let stack = StackPanel()
+        stack.spacing = 12
+        for question in questions {
+            let block = StackPanel()
+            block.spacing = 6
+            if !question.heading.isEmpty {
+                block.children.append(ConversationStyle.text(question.heading, semibold: true))
+            }
+            if let hint = question.hint {
+                block.children.append(ConversationStyle.text(hint, size: ConversationStyle.calloutSize, tone: .secondary))
+            }
+            for (number, option) in question.options.enumerated() {
+                var label = "\(number + 1). \(option.label)"
+                if number == question.recommendedIndex { label += " · " + L10n.string("Recommended") }
+                block.children.append(ConversationStyle.text(label, size: ConversationStyle.calloutSize))
+                if let detail = option.detail {
+                    let words = ConversationStyle.text(detail, size: ConversationStyle.calloutSize, tone: .secondary)
+                    words.margin = Thickness(left: 18, top: 0, right: 0, bottom: 0)
+                    block.children.append(words)
+                }
+            }
+            stack.children.append(block)
+        }
+        let card = card(stack, edge: WindowsTheme.strongSeparator)
+        card.padding = Thickness(left: 16, top: 12, right: 16, bottom: 12)
+        try? AutomationProperties.setName(card, L10n.string(questions.count > 1 ? "Questions" : "Question"))
+        return card
+    }
+
     static func details(_ summary: UIElement, name: String, isOpen: Bool, body: FrameworkElement,
                         onToggle: @escaping @MainActor (Bool) -> Void) -> (card: FrameworkElement, open: @MainActor () -> Void) {
         let caret = ConversationStyle.caret(isOpen: isOpen, size: 9)

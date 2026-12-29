@@ -40,6 +40,9 @@ struct ConversationActions {
     var subtaskControls: HarnessActivityActions? = nil
     var loadLineDetail: ((String) -> Void)? = nil
     var connectorViews: ConnectorViewHost? = nil
+    var planProceed: ConversationPlanProceed? = nil
+    var proceedPlan: ((String, String) -> Void)? = nil
+    var takesDenialReasons = false
 
     var readOnlyChild: ConversationActions {
         ConversationActions(providerNotices: providerNotices)
