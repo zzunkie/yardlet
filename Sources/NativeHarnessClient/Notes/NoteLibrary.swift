@@ -63,11 +63,10 @@ struct NoteLibrary: Sendable {
         return WorkspaceFileReplacement.digest(data)
     }
 
-    func create(_ text: String) throws -> NoteFile {
+    func create(_ text: String, avoiding reserved: Set<String> = []) throws -> NoteFile {
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        guard isFolderSafe(fileManager) else { throw NoteLibraryError.notANote }
-        let taken = Set((try? fileManager.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
+        try makeFolder(fileManager)
+        let taken = Set((try? fileManager.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []).union(reserved)
         let data = Data(text.utf8)
         var name = NoteTitle.fileName(for: NoteTitle.title(of: text), taken: taken)
         var attempt = taken
@@ -98,18 +97,18 @@ struct NoteLibrary: Sendable {
         return try read(name)
     }
 
-    func replace(_ name: String, with text: String) throws -> NoteFile {
+    func replace(_ name: String, with text: String, avoiding reserved: Set<String> = []) throws -> NoteFile {
         guard let current = digest(of: name) else {
-            return try create(text)
+            return try create(text, avoiding: reserved)
         }
         return try save(name, text: text, expectedDigest: current)
     }
 
-    func rename(_ name: String, toTitle title: String) throws -> String {
+    func rename(_ name: String, toTitle title: String, avoiding reserved: Set<String> = []) throws -> String {
         let source = try fileURL(name)
         guard regularFileDate(name) != nil else { throw NoteLibraryError.missing }
         let fileManager = FileManager.default
-        let taken = Set((try? fileManager.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
+        let taken = Set((try? fileManager.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []).union(reserved)
         let next = NoteTitle.fileName(for: title, taken: taken, keeping: name)
         guard next != name else { return name }
         let target = try fileURL(next)
@@ -141,12 +140,12 @@ struct NoteLibrary: Sendable {
         let fileExtension = source.pathExtension.lowercased()
         guard Self.imageExtensions.contains(fileExtension) else { throw NoteLibraryError.notANote }
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try makeFolder(fileManager)
         let images = folder.appending(path: Self.imageFolder, directoryHint: .isDirectory)
-        try fileManager.createDirectory(at: images, withIntermediateDirectories: true)
-        guard isFolderSafe(fileManager), NoteFolder.itemType(at: images, fileManager: fileManager) == .typeDirectory else {
-            throw NoteLibraryError.notANote
+        if NoteFolder.itemType(at: images, fileManager: fileManager) == nil {
+            try fileManager.createDirectory(at: images, withIntermediateDirectories: false)
         }
+        guard NoteFolder.itemType(at: images, fileManager: fileManager) == .typeDirectory else { throw NoteLibraryError.notANote }
         let taken = Set(((try? fileManager.contentsOfDirectory(atPath: images.path(percentEncoded: false))) ?? []).map(NoteTitle.folded))
         let stem = NoteTitle.fileStem(for: source.deletingPathExtension().lastPathComponent)
         var number = 1
@@ -188,6 +187,13 @@ struct NoteLibrary: Sendable {
         guard url.deletingLastPathComponent().standardizedFileURL.path(percentEncoded: false)
                 == folder.standardizedFileURL.path(percentEncoded: false) else { throw NoteLibraryError.notANote }
         return url
+    }
+
+    private func makeFolder(_ fileManager: FileManager) throws {
+        if NoteFolder.itemType(at: folder, fileManager: fileManager) == nil {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        guard isFolderSafe(fileManager) else { throw NoteLibraryError.notANote }
     }
 
     private func isFolderSafe(_ fileManager: FileManager) -> Bool {

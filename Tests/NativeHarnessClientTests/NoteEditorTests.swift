@@ -16,6 +16,7 @@ final class NoteEditorTests: XCTestCase {
         view.string = text
         coordinator.isApplying = false
         view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        coordinator.focus.selection = view.selectedRange()
         return (book, coordinator, view)
     }
 
@@ -59,6 +60,44 @@ final class NoteEditorTests: XCTestCase {
         XCTAssertFalse(view.hasMarkedText())
         XCTAssertEqual(view.string, "# - [x] 한글")
         XCTAssertEqual(book.text, view.string)
+    }
+
+    func testActionsDuringCompositionKeepTheLastSyllable() throws {
+        let marked = NSRange(location: NSNotFound, length: 0)
+        let (book, coordinator, view) = try makeEditor("회의")
+        view.setMarkedText("록", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        XCTAssertEqual(book.text, "회의")
+        let picture = book.library.folder.deletingLastPathComponent().appending(path: "picture.png")
+        try Data([0]).write(to: picture)
+        book.insertImage(from: picture, at: NSRange(location: 3, length: 0))
+        XCTAssertNil(book.failure)
+        XCTAssertEqual(book.pendingEdit?.range, NSRange(location: 2, length: 0), "A selection past the text is kept inside it")
+        book.commitTyping()
+        XCTAssertFalse(view.hasMarkedText())
+        XCTAssertEqual(book.text, "회의록")
+        XCTAssertEqual(coordinator.focus.selection, NSRange(location: 3, length: 0))
+        let change = try XCTUnwrap(NoteMarkdown.applying(.heading1, to: book.text, selection: coordinator.focus.selection))
+        book.apply(change.range, replacement: change.replacement, selecting: change.selection)
+        coordinator.apply(try XCTUnwrap(book.pendingEdit), in: view)
+        XCTAssertEqual(view.string, "# 회의록")
+        XCTAssertEqual(book.text, "# 회의록")
+
+        view.setSelectedRange(NSRange(location: 5, length: 0))
+        view.setMarkedText("끝", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        book.flush()
+        XCTAssertEqual(try String(contentsOf: book.library.folder.appending(path: try XCTUnwrap(book.selection)), encoding: .utf8),
+                       "# 회의록끝")
+        view.setMarkedText("요", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        XCTAssertTrue(book.handoff("Summarize").contains("# 회의록끝요"))
+        view.setMarkedText("약", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        let shown = try XCTUnwrap(book.selection)
+        book.create()
+        book.open(shown)
+        XCTAssertEqual(book.text, "# 회의록끝요약", "Leaving the note keeps the syllable being composed")
+
+        view.setMarkedText("ㅂ", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        view.viewWillMove(toWindow: nil)
+        XCTAssertFalse(view.hasMarkedText())
     }
 
     func testRangesFromTheInputMethodOutsideTheTextAreIgnored() throws {

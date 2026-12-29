@@ -75,7 +75,9 @@ struct NoteEditor: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var book: NoteBook
+        var book: NoteBook {
+            didSet { if book !== oldValue { connect() } }
+        }
         let focus: NoteEditorFocus
         var loadID: UUID?
         var appliedEdit: UUID?
@@ -87,6 +89,17 @@ struct NoteEditor: NSViewRepresentable {
         init(book: NoteBook, focus: NoteEditorFocus) {
             self.book = book
             self.focus = focus
+            super.init()
+            connect()
+        }
+
+        private func connect() {
+            book.commitEditing = { [weak self] in
+                guard let self, let view = self.focus.textView else { return }
+                view.commitComposition()
+                self.sync(view)
+                if self.focus.selection != view.selectedRange() { self.focus.selection = view.selectedRange() }
+            }
         }
 
         func attach(_ view: NoteTextView) {

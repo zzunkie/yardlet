@@ -67,6 +67,7 @@ struct NotesWorkspace: View {
     }
 
     private func send() {
+        book.commitTyping()
         if focus.selection.length > 0 {
             revise(instruction: request)
         } else if request.hasWords {
@@ -76,6 +77,7 @@ struct NotesWorkspace: View {
     }
 
     private func revise(instruction: String) {
+        book.commitTyping()
         guard focus.selection.length > 0 else { return }
         book.revise(focus.selection, instruction: instruction, using: reviser)
         request = ""
@@ -135,6 +137,7 @@ private struct NoteTitleRow: View {
     }
 
     private func apply(_ format: NoteFormat) {
+        book.commitTyping()
         guard let change = NoteMarkdown.applying(format, to: book.text, selection: focus.selection) else { return }
         book.apply(change.range, replacement: change.replacement, selecting: change.selection)
         focus.focus()
@@ -145,6 +148,7 @@ private struct NoteTitleRow: View {
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
+        book.commitTyping()
         let range = focus.selection
         guard panel.runModal() == .OK, let url = panel.url else { return }
         book.insertImage(from: url, at: range)

@@ -11,7 +11,6 @@ final class NoteBook {
     struct Unresolved {
         let text: String
         let digest: String?
-        let conflict: Conflict
         let modified: Date
     }
 
@@ -49,6 +48,7 @@ final class NoteBook {
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var folderDate: Date?
     @ObservationIgnored private var unresolved: [String: Unresolved] = [:]
+    @ObservationIgnored var commitEditing: (() -> Void)?
 
     init(defaults: UserDefaults, projectRoots: @escaping @MainActor () -> [URL] = { [] }) {
         self.defaults = defaults
@@ -68,8 +68,10 @@ final class NoteBook {
     func refresh() {
         let library = library
         var listed = library.list()
+        var held = unresolved.mapValues { (text: $0.text, modified: $0.modified) }
+        if let selection, isDirty, conflict != nil { held[selection] = (text, Date()) }
         let present = Set(listed.map(\.name))
-        for (name, kept) in unresolved where !present.contains(name) {
+        for (name, kept) in held where !present.contains(name) {
             listed.append(NoteSummary(name: name, title: NoteTitle.shownTitle(of: kept.text), excerpt: NoteTitle.excerpt(of: kept.text),
                                       modified: kept.modified, searchText: kept.text))
         }
@@ -97,7 +99,7 @@ final class NoteBook {
         leave()
         do {
             let library = library
-            let file = try library.create("")
+            let file = try library.create("", avoiding: Set(unresolved.keys))
             NoteFolder.remember(library.folder, in: defaults)
             refresh()
             show(file)
@@ -109,16 +111,18 @@ final class NoteBook {
     func open(_ name: String) {
         guard name != selection else { return }
         leave()
-        if let kept = unresolved[name] {
+        if let kept = unresolved.removeValue(forKey: name) {
+            let current = library.digest(of: name)
             selection = name
             text = kept.text
             digest = kept.digest
             isDirty = true
-            conflict = kept.conflict
+            conflict = current == nil ? .missing : current == kept.digest ? nil : .changed
             status = .edited
             clearRevision()
             loadID = UUID()
             defaults.set(name, forKey: Self.shownKey)
+            if conflict == nil { scheduleSave() }
             return
         }
         do {
@@ -144,8 +148,8 @@ final class NoteBook {
 
     private func leave() {
         flush()
-        guard let name = selection, let conflict, isDirty else { return }
-        unresolved[name] = Unresolved(text: text, digest: digest, conflict: conflict, modified: Date())
+        guard let name = selection, conflict != nil, isDirty else { return }
+        unresolved[name] = Unresolved(text: text, digest: digest, modified: Date())
     }
 
     private func show(_ file: NoteFile) {
@@ -189,7 +193,12 @@ final class NoteBook {
         }
     }
 
+    func commitTyping() {
+        commitEditing?()
+    }
+
     func flush() {
+        commitTyping()
         saveTask?.cancel()
         saveTask = nil
         if isDirty { save() }
@@ -218,7 +227,8 @@ final class NoteBook {
     }
 
     private func followTitle(of name: String, in library: NoteLibrary) {
-        guard let next = try? library.rename(name, toTitle: NoteTitle.title(of: text)), next != name else { return }
+        guard let next = try? library.rename(name, toTitle: NoteTitle.title(of: text), avoiding: Set(unresolved.keys)), next != name
+        else { return }
         NotePins.rename(name, to: next, in: defaults)
         selection = next
         defaults.set(next, forKey: Self.shownKey)
@@ -228,7 +238,7 @@ final class NoteBook {
         guard let name = selection else { return }
         let library = library
         do {
-            let saved = try library.replace(name, with: text)
+            let saved = try library.replace(name, with: text, avoiding: Set(unresolved.keys))
             unresolved[name] = nil
             if saved.name != name { NotePins.rename(name, to: saved.name, in: defaults) }
             selection = saved.name
@@ -283,6 +293,8 @@ final class NoteBook {
             let reference = try library.addImage(from: source)
             NoteFolder.remember(library.folder, in: defaults)
             let string = text as NSString
+            let location = min(max(0, range.location), string.length)
+            let range = NSRange(location: location, length: min(max(0, range.length), string.length - location))
             let before = range.location > 0 && string.character(at: range.location - 1) != 10 ? "\n" : ""
             apply(range, replacement: before + NoteMarkdown.imageReference(to: reference) + "\n")
         } catch {
@@ -377,6 +389,7 @@ final class NoteBook {
     }
 
     private static func date(of folder: URL) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: folder.path(percentEncoded: false)))?[.modificationDate] as? Date
+        guard NoteFolder.itemType(at: folder) == .typeDirectory else { return nil }
+        return (try? FileManager.default.attributesOfItem(atPath: folder.path(percentEncoded: false)))?[.modificationDate] as? Date
     }
 }

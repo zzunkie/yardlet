@@ -191,13 +191,19 @@ final class NoteTextView: NSTextView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil, hasMarkedText() { unmarkText() }
+        if newWindow == nil { commitComposition() }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func resignFirstResponder() -> Bool {
-        if hasMarkedText() { unmarkText() }
+        commitComposition()
         return super.resignFirstResponder()
+    }
+
+    func commitComposition() {
+        guard hasMarkedText() else { return }
+        unmarkText()
+        inputContext?.discardMarkedText()
     }
 
     func discardComposition() {

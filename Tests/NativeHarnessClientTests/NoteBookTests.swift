@@ -151,6 +151,43 @@ final class NoteBookTests: XCTestCase {
         XCTAssertNil(book.conflict, "A resolved note opens from its file")
     }
 
+    func testANoteHoldingEditsKeepsItsNameAndPlaceUntilResolved() throws {
+        let book = makeBook()
+        book.create()
+        book.edit("Plan\nfirst")
+        book.flush()
+        let file = folder.appending(path: "Plan.md")
+        try FileManager.default.removeItem(at: file)
+        book.edit("Plan\nmine")
+        book.check()
+        XCTAssertEqual(book.conflict, .missing)
+        book.refresh()
+        XCTAssertTrue(book.notes.contains { $0.name == "Plan.md" }, "The open note stays listed after its file is deleted")
+
+        book.create()
+        XCTAssertNotEqual(book.selection, "Plan.md")
+        book.edit("Plan\nanother")
+        book.flush()
+        XCTAssertEqual(book.selection, "Plan 2.md", "A new note does not take the name of one holding edits")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        book.open("Plan.md")
+        XCTAssertEqual(book.text, "Plan\nmine")
+        XCTAssertEqual(book.conflict, .missing)
+        book.open("Plan 2.md")
+        XCTAssertEqual(book.text, "Plan\nanother", "The new note keeps its own text")
+
+        try Data("Plan\nrecreated".utf8).write(to: file)
+        book.open("Plan.md")
+        XCTAssertEqual(book.conflict, .changed, "A file made again elsewhere offers both versions")
+        XCTAssertEqual(book.text, "Plan\nmine")
+        book.open("Plan 2.md")
+        try Data("Plan\nfirst".utf8).write(to: file)
+        book.open("Plan.md")
+        XCTAssertNil(book.conflict, "The same file as before needs no choice")
+        book.flush()
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Plan\nmine")
+    }
+
     func testDeletingANoteMovesItToTheTrash() throws {
         let book = makeBook()
         book.create()
@@ -198,6 +235,16 @@ final class NoteBookTests: XCTestCase {
         XCTAssertNil(library.imageURL("Images/far.png"))
         XCTAssertThrowsError(try library.addImage(from: picture), "An image folder that links elsewhere takes nothing")
         XCTAssertFalse(FileManager.default.fileExists(atPath: elsewhere.appending(path: "outside.png").path(percentEncoded: false)))
+
+        let target = folder.deletingLastPathComponent().appending(path: "Target", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let pointing = folder.deletingLastPathComponent().appending(path: "Pointing", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(atPath: String(pointing.path(percentEncoded: false).dropLast()),
+                                                   withDestinationPath: target.path(percentEncoded: false))
+        XCTAssertThrowsError(try NoteLibrary(folder: pointing).addImage(from: picture))
+        XCTAssertThrowsError(try NoteLibrary(folder: pointing).create("Plan"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path(percentEncoded: false)), [],
+                       "Nothing is made inside the folder a link points to")
 
         let linked = folder.deletingLastPathComponent().appending(path: "Linked", directoryHint: .isDirectory)
         try FileManager.default.createSymbolicLink(atPath: String(linked.path(percentEncoded: false).dropLast()),
