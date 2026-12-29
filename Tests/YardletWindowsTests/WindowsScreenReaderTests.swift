@@ -89,6 +89,25 @@ final class WindowsScreenReaderTests: XCTestCase {
         XCTAssertNotNil(state.card)
     }
 
+    func testACardFollowsItsOwnRow() {
+        func content(_ title: String) -> SidebarHoverCardContent {
+            let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                        runtimeExecutableURL: URL(filePath: "C:/codex.exe"), title: title)
+            return SidebarHoverCardContent(session: session, projectName: nil, status: nil, isScheduledRun: false,
+                                           cpuPercent: nil, pullRequest: nil)
+        }
+        let row = CGRect(x: 4, y: 100, width: 240, height: 30), moved = row.offsetBy(dx: 0, dy: 31)
+        XCTAssertTrue(SidebarHoverCard.hasMoved(from: row, to: moved))
+        XCTAssertFalse(SidebarHoverCard.hasMoved(from: row, to: row.offsetBy(dx: 0, dy: 0.2)))
+        XCTAssertFalse(SidebarHoverCard.hasMoved(from: row, to: .zero))
+        let state = SidebarHoverCardState(pointerLocation: { .zero }), shown = content("Shown")
+        state.rowFocused(shown, frame: row)
+        state.rowMoved(content("Other").taskID, to: moved)
+        XCTAssertEqual(state.card?.rowFrame, row)
+        state.rowMoved(shown.taskID, to: moved)
+        XCTAssertEqual(state.card?.rowFrame, moved)
+    }
+
     func testTheTerminalReadsOnlyWhatCameAfterEnter() {
         var speech = TerminalSpeech()
         XCTAssertNil(speech.rows(upTo: 5, isBlank: false))

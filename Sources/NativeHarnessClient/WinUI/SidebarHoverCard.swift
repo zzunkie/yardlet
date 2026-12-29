@@ -14,6 +14,7 @@ final class SidebarHoverCard {
     private let shadow = CardShadow(cornerRadius: SidebarHoverCard.radius, fill: WindowsTheme.elevated)
     private var drawn: SidebarHoverCardContent?
     private var isPlaced = false
+    private var row: (task: Foundation.UUID, view: FrameworkElement)?
     private static let radius: Double = 10
     private nonisolated static let standardWidth = Double(SidebarHoverCardMetrics.width) + 20
     private nonisolated static let minimumWidth: Double = 220
@@ -43,15 +44,31 @@ final class SidebarHoverCard {
         card.verticalAlignment = .top
         card.pointerEntered.addHandler { [weak self] _, _ in self?.state.cardHovered(true) }
         card.pointerExited.addHandler { [weak self] _, _ in self?.state.cardHovered(false) }
+        card.layoutUpdated.addHandler { [weak self] _, _ in self?.followRow() }
         follow()
     }
 
     func pointed(at row: FrameworkElement, content: SidebarHoverCardContent, atEnd: Bool) {
-        if let frame = frame(of: row) { state.rowHovered(content, frame: frame, atEnd: atEnd) }
+        guard let frame = frame(of: row) else { return }
+        self.row = (content.taskID, row)
+        state.rowHovered(content, frame: frame, atEnd: atEnd)
     }
 
     func focused(_ row: FrameworkElement, content: SidebarHoverCardContent) {
-        if let frame = frame(of: row) { state.rowFocused(content, frame: frame) }
+        guard let frame = frame(of: row) else { return }
+        self.row = (content.taskID, row)
+        state.rowFocused(content, frame: frame)
+    }
+
+    private func followRow() {
+        guard isPlaced, let shown = state.card, let row, row.task == shown.content.taskID, let now = frame(of: row.view),
+              Self.hasMoved(from: shown.rowFrame, to: now) else { return }
+        state.rowMoved(row.task, to: now)
+    }
+
+    nonisolated static func hasMoved(from old: CGRect, to new: CGRect) -> Bool {
+        guard new.width > 0, new.height > 0 else { return false }
+        return abs(new.minY - old.minY) >= 0.5 || abs(new.maxX - old.maxX) >= 0.5
     }
 
     private func frame(of row: FrameworkElement) -> CGRect? {
