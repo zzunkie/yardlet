@@ -125,6 +125,30 @@ final class WindowsConnectorSignInTests: XCTestCase {
         XCTAssertEqual(try ConnectorOAuth.code(fromCallback: received, expectedState: "xyz"), "abc")
     }
 
+    func testAConnectionWithoutWordsDoesNotHoldTheRedirectUp() async throws {
+        let loopback = try WindowsOAuthLoopback.start(state: "xyz")
+        defer { loopback.stop() }
+        let port = try XCTUnwrap(loopback.redirectURI.port)
+        let silent = socket(AF_INET, SOCK_STREAM, 0)
+        defer { closesocket(silent) }
+        var address = sockaddr_in()
+        address.sin_family = ADDRESS_FAMILY(AF_INET)
+        address.sin_port = UInt16(port).bigEndian
+        XCTAssertEqual(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr), 1)
+        let connected = withUnsafePointer(to: address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(silent, $0, Int32(MemoryLayout<sockaddr_in>.size)) }
+        }
+        XCTAssertEqual(connected, 0)
+        let redirect = try XCTUnwrap(URL(string: loopback.redirectURI.absoluteString + "?code=abc&state=xyz"))
+        let began = ContinuousClock.now
+        let (_, response) = try await URLSession(configuration: .ephemeral).data(from: redirect)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(4))
+        _ = try await loopback.callback()
+        loopback.stop()
+        try WindowsOAuthLoopback.start(port: UInt16(port), state: "next").stop()
+    }
+
     func testAFixedPortIsTakenOnlyOnce() throws {
         let first = try WindowsOAuthLoopback.start(state: "a")
         defer { first.stop() }

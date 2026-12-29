@@ -57,6 +57,8 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     private let onCallback: @MainActor @Sendable () -> Void
     private let lock = NSLock()
     private let finished = DispatchSemaphore(value: 0)
+    private let answers = DispatchGroup()
+    private let free = DispatchSemaphore(value: 16)
     private var stopping = false
     private var outcome: Result<URL, Error>?
     private var waiters: [Foundation.UUID: CheckedContinuation<URL, Error>] = [:]
@@ -176,6 +178,7 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     private func serve() {
         defer {
             closesocket(listening)
+            answers.wait()
             Self.held.withLock { _ = $0.remove(port) }
             finished.signal()
         }
@@ -193,8 +196,19 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
                 closesocket(connection)
                 continue
             }
-            answer(connection)
-            closesocket(connection)
+            guard free.wait(timeout: .now()) == .success else {
+                closesocket(connection)
+                continue
+            }
+            answers.enter()
+            let thread = Thread { [self] in
+                answer(connection)
+                closesocket(connection)
+                free.signal()
+                answers.leave()
+            }
+            thread.name = "Yardlet connector sign-in answer"
+            thread.start()
         }
     }
 
