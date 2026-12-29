@@ -330,17 +330,16 @@ final class SettingsNavigation {
                             isTall: Bool = false) -> SidebarItem {
         let grid = Grid()
         grid.minHeight = SettingsStyle.listRowHeight
-        SidebarStyle.columns(grid, [
-            SidebarStyle.pixels(SettingsStyle.listRowInset + SettingsStyle.iconWidth + SettingsStyle.iconSpacing),
-            SidebarStyle.star])
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star])
         let item = ListViewItem()
         let plate = SidebarList.shape(item, around: grid, cornerRadius: SettingsStyle.rowCornerRadius, isOutlined: false)
         item.margin = Thickness(left: SettingsStyle.listInset, top: 0, right: SettingsStyle.listInset,
                                 bottom: SettingsStyle.listRowSpacing)
         let mark = SidebarStyle.glyph(SettingsStyle.glyph(section), size: SettingsStyle.iconSize,
                                       color: WindowsTheme.secondaryText)
-        mark.width = SettingsStyle.iconWidth
-        mark.margin = Thickness(left: SettingsStyle.listRowInset, top: isTall ? 10 : 0, right: 0, bottom: 0)
+        mark.minWidth = SettingsStyle.iconWidth
+        mark.margin = Thickness(left: SettingsStyle.listRowInset, top: isTall ? 10 : 0,
+                                right: SettingsStyle.iconSpacing, bottom: 0)
         mark.horizontalAlignment = .left
         mark.verticalAlignment = isTall ? .top : .center
         grid.children.append(mark)

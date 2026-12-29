@@ -9,9 +9,7 @@ enum BrowserPanelParts {
 
     static func tool(_ glyph: String, _ name: String) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 13, foreground: WindowsTheme.text, fill: nil,
-                                              radius: toolSize / 2)
-        button.width = toolSize
-        button.height = toolSize
+                                              radius: toolSize / 2, side: toolSize)
         return button
     }
 
@@ -101,9 +99,7 @@ enum BrowserPanelParts {
 
     static func closeButton(_ action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close"), size: 10,
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        button.width = 24
-        button.height = 24
+                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 24)
         button.click.addHandler { _, _ in action() }
         return button
     }

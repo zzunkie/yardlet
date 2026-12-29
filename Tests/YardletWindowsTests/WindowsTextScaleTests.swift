@@ -40,6 +40,16 @@ final class WindowsTextScaleTests: XCTestCase {
         XCTAssertEqual(scale(.nan, 400, 300, in: (760, 620)), 1)
     }
 
+    func testASignsCellGrowsOnlyWhenTheSignNeedsTheRoom() {
+        for (side, points) in [(14.0, 10.0), (14, 11), (16, 12), (18, 13), (18, 9), (20, 11), (9, 8)] {
+            XCTAssertEqual(WindowsTextScale().room(side, holding: points), side)
+            let scale = WindowsTextScale(factor: 2.25)
+            XCTAssertEqual(scale.room(side, holding: points), scale.size(points))
+        }
+        XCTAssertEqual(WindowsTextScale(factor: 1.25).room(14, holding: 10), 14)
+        XCTAssertEqual(WindowsTextScale(factor: 2.25).room(28, holding: 14), 28)
+    }
+
     func testABoxGrowsOnlyWhenItsLineNeedsTheRoom() {
         XCTAssertEqual(WindowsTextScale(factor: 1.1).height(30, holding: 13), 30)
         let height = WindowsTextScale(factor: 2.25).height(30, holding: 13)

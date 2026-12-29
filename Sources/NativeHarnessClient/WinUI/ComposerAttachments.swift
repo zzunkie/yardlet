@@ -353,9 +353,7 @@ final class ComposerAttachments {
                                      action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: name,
                                               size: 8, foreground: color, fill: fill,
-                                              radius: size / 2)
-        button.width = size
-        button.height = size
+                                              radius: size / 2, side: size)
         try? AutomationProperties.setHelpText(button, attachment)
         button.click.addHandler { _, _ in PressOnce.act(action) }
         return button

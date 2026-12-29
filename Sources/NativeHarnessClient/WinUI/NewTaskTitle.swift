@@ -100,9 +100,7 @@ final class NewTaskTitle {
         try? Grid.setColumn(words, 1)
         row.children.append(words)
         let clear = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Clear parent task"), size: 9,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 8)
-        clear.width = 18
-        clear.height = 18
+                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 8, side: 18)
         clear.click.addHandler { _, _ in onClear() }
         try? Grid.setColumn(clear, 2)
         row.children.append(clear)
@@ -115,7 +113,7 @@ final class NewTaskTitle {
         let room = min(width - 2 * Double(NewTaskHomeLayout.inset), Double(NewTaskHomeLayout.composerWidth))
         let form = NewTaskTitleForm.fitting(large: widths.large, small: widths.small, in: room)
         resize(form.size)
-        let clearRoom = clear.map { $0.width + $0.margin.left } ?? 0
+        let clearRoom = clear.map { TextScale.shared.value.room($0.minWidth, holding: 11) + $0.margin.left } ?? 0
         place(before, row: 0, column: form == .two || form == .three ? nil : 1, room: room)
         place(project?.view, row: form == .two || form == .three ? 1 : 0, column: form == .three ? nil : 2, room: room)
         project?.words.maxWidth = max(0, form == .three ? room : room - clearRoom)
@@ -138,8 +136,8 @@ final class NewTaskTitle {
         for text in [before, after].compactMap({ $0 }) where text.fontSize != size { text.fontSize = size }
         project?.resize(size)
         let side: Double = size == NewTaskTitleForm.large.size ? 20 : 18
-        clear?.width = side
-        clear?.height = side
+        clear?.minWidth = side
+        clear?.minHeight = side
     }
 
     private func measured(_ form: NewTaskTitleForm) -> NewTaskTitleForm.Widths {
@@ -149,7 +147,7 @@ final class NewTaskTitle {
             return text.map(HomeRows.width) ?? 0
         }
         return .init(before: width(before), project: width(project?.words), after: width(after),
-                     clear: clear.map { $0.width + $0.margin.left } ?? 0)
+                     clear: clear.map { TextScale.shared.value.room($0.minWidth, holding: 11) + $0.margin.left } ?? 0)
     }
 
     private static func clearButton(_ clear: @escaping @MainActor () -> Void) -> Button {

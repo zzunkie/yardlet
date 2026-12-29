@@ -1277,8 +1277,9 @@ final class SidebarTaskBody {
         _ = add.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
         _ = add.resources?.insert("ButtonBackgroundPressed", SidebarStyle.clear)
         add.horizontalAlignment = .right
-        add.width = 22
-        add.height = 22
+        add.verticalAlignment = .center
+        add.minWidth = 22
+        add.minHeight = 22
         add.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         add.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
         let plus = SidebarStyle.glyph("\u{E710}", size: 10, color: WindowsTheme.secondaryText)

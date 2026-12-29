@@ -324,9 +324,8 @@ final class ScheduleEditorDialog {
         line.children.append(timeField(timeRow.time) { [weak self] in self?.draft.setTime($0, of: timeRow.id) })
         guard draft.timeRows.count > 1 else { return line }
         let remove = ComposerParts.iconButton("\u{ECC9}", name: L10n.string("Remove time"), size: 13,
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        remove.width = ComposerParts.controlHeight
-        remove.height = ComposerParts.controlHeight
+                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6,
+                                              side: ComposerParts.controlHeight)
         remove.click.addHandler { [weak self] _, _ in
             guard let self, PressOnce.takes() else { return }
             self.draft.removeTime(timeRow.id)

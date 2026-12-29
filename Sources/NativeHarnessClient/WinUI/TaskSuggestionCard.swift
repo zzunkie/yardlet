@@ -279,9 +279,7 @@ final class TaskSuggestionCard {
         if let actions {
             let label = L10n.format("Dismiss suggestion %@", name)
             let dismiss = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: label, size: 10,
-                                                   foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            dismiss.width = 22
-            dismiss.height = 22
+                                                   foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 22)
             dismiss.verticalAlignment = .top
             dismiss.click.addHandler { _, _ in PressOnce.act { actions.dismiss(suggestion.id) } }
             try? Grid.setColumn(dismiss, 1)

@@ -105,7 +105,7 @@ final class WindowTabRow {
         view.height = TitleBarRow(tabHeight: height).height
         scroller.height = height
         for end in ends { end.height = height }
-        add.margin = Thickness(left: 4, top: 0, right: 0, bottom: (height - add.height) / 2)
+        add.margin = Thickness(left: 4, top: 0, right: 0, bottom: (height - ComposerParts.buttonSize) / 2)
         for element in elements.values { element.show(height: height) }
     }
 
@@ -387,7 +387,7 @@ private final class WindowTabElement {
     private let line = WindowTabShape.line()
     private let status = Border()
     private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close tab"), size: 9,
-                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 9)
+                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 9, side: 18)
     private let makeMenu: @MainActor () -> MenuFlyout?
     private var menuTitle: SplitTitle?
     private var ground: WindowTabGround?
@@ -411,12 +411,8 @@ private final class WindowTabElement {
         divider.isHitTestVisible = false
         view.children.append(divider)
 
-        mark.width = 16
-        mark.height = 16
-        mark.verticalAlignment = .center
-        status.width = 14
-        status.height = 14
-        status.verticalAlignment = .center
+        SidebarStyle.leastSquare(16, of: mark)
+        SidebarStyle.leastSquare(14, of: status)
         SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         content.columnSpacing = Self.spacing
         content.children.append(mark)
@@ -433,8 +429,6 @@ private final class WindowTabElement {
         button.click.addHandler { [weak self] _, _ in self?.onSelect() }
         view.children.append(button)
 
-        close.width = 18
-        close.height = 18
         close.horizontalAlignment = .right
         close.margin = Thickness(left: 0, top: 0, right: 5, bottom: 0)
         close.isTabStop = false
@@ -508,9 +502,9 @@ private final class WindowTabElement {
             return false
         }
         if menuTitle == nil, let menu = makeMenu() {
-            let made = SplitTitle(menu: menu)
-            made.view.margin = Thickness(left: Self.leading + 16 + Self.spacing - made.view.padding.left, top: 0, right: 24,
-                                         bottom: 0)
+            let made = SplitTitle(menu: menu), scale = TextScale.shared.value
+            made.view.margin = Thickness(left: Self.leading + scale.room(16, holding: 12) + Self.spacing - made.view.padding.left,
+                                         top: 0, right: scale.room(18, holding: 9) + 6, bottom: 0)
             view.children.append(made.view)
             menuTitle = made
         }
@@ -520,11 +514,12 @@ private final class WindowTabElement {
 
     private func drawPlate() {
         guard let state = drawn else { return }
+        let closeRoom = TextScale.shared.value.room(18, holding: 9) + 8
         let showsClose = !state.tab.isPinned && state.showsTitle && (isHovering || state.isSelected)
         close.visibility = showsClose ? .visible : .collapsed
         status.visibility = state.showsTitle && !showsClose && state.tab.status != nil ? .visible : .collapsed
         button.padding = state.showsTitle
-            ? Thickness(left: Self.leading, top: 0, right: showsClose ? 26 : 7, bottom: 0)
+            ? Thickness(left: Self.leading, top: 0, right: showsClose ? closeRoom : 7, bottom: 0)
             : Thickness(left: 0, top: 0, right: 0, bottom: 0)
         divider.visibility = state.showsDivider && !isHovering ? .visible : .collapsed
         ground?.view.visibility = state.isSelected ? .visible : .collapsed

@@ -294,7 +294,7 @@ final class ScheduleDetailHeader {
     private var isBelow = false
 
     init(doors: ScheduleDetailPage.Doors) {
-        more = MailParts.iconButton("\u{E712}", name: L10n.string("More"), size: 12) {}
+        more = MailParts.iconButton("\u{E712}", name: L10n.string("More"), size: 12, side: 26) {}
         view.columnSpacing = 12
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto])
@@ -315,8 +315,6 @@ final class ScheduleDetailHeader {
         menu.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in
             if let id = self?.shown?.id { doors.delete(id) }
         })
-        more.width = 26
-        more.height = 26
         more.flyout = menu
         run.click.addHandler { [weak self] _, _ in
             if let self, !PressUnderWay.isUnderWay(self.run), let id = self.pressed?.id { doors.run(id) }

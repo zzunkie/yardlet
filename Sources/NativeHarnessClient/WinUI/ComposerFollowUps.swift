@@ -41,9 +41,7 @@ enum ComposerFollowUps {
             made[action] = button
         }
         func button(_ code: String, _ name: String, _ action: ComposerQueueRows.Action, once: Bool = false) {
-            let button = ComposerParts.iconButton(code, name: name, size: 10, foreground: tint, fill: nil, radius: 6)
-            button.width = 24
-            button.height = 24
+            let button = ComposerParts.iconButton(code, name: name, size: 10, foreground: tint, fill: nil, radius: 6, side: 24)
             place(button, action, once: once)
         }
         let menu = MenuFlyout()
@@ -183,8 +181,6 @@ final class ComposerFollowUpButton {
         count.visibility = .collapsed
         content.children.append(count)
         button.content = content
-        button.minWidth = ComposerParts.buttonSize
-        button.width = .nan
         button.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         button.visibility = .collapsed
     }

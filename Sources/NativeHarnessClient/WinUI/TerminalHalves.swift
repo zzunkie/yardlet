@@ -65,9 +65,7 @@ final class TerminalHalves {
         let glyph = ComposerParts.glyph(TaskTerminalPanel.glyph, size: 11)
         let words = ComposerParts.label("", size: 11.5, color: WindowsTheme.text, weight: 400)
         let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close tab"), size: 9,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        close.width = 22
-        close.height = 22
+                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 22)
         close.click.addHandler { [weak self] _, _ in self?.onClose(id) }
         for (index, part) in ([glyph, words, close] as [FrameworkElement]).enumerated() {
             try? Grid.setColumn(part, Int32(index))

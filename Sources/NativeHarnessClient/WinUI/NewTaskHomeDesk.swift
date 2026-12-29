@@ -307,7 +307,7 @@ final class NewTaskHomeDesk {
         guide.width = 1
         guide.horizontalAlignment = .left
         guide.background = WindowsTheme.separator.brush
-        guide.margin = Thickness(left: 17, top: 0, right: 0, bottom: 12)
+        guide.margin = Thickness(left: HomeRows.padding + HomeRows.markWidth / 2, top: 0, right: 0, bottom: 12)
         guide.isHitTestVisible = false
         let below = Grid()
         below.children.append(members)
@@ -321,7 +321,7 @@ final class NewTaskHomeDesk {
     private func memberRow(_ member: DeskReading.FamilyRow.Member) -> FrameworkElement {
         let button = button("\(member.id)")
         SidebarStyle.least(24, of: button)
-        button.padding = Thickness(left: 31, top: 0, right: HomeRows.padding, bottom: 0)
+        button.padding = Thickness(left: HomeRows.padding + HomeRows.detailInset, top: 0, right: HomeRows.padding, bottom: 0)
         let note = Self.time(member.note ?? "")
         note.maxWidth = 120
         button.content = HomeRows.line(

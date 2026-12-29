@@ -10,6 +10,8 @@ struct WindowsTextScale: Equatable, Sendable {
 
     func ratio(_ points: Double) -> Double { points > 0 ? size(points) / points : 1 }
 
+    func room(_ side: Double, holding points: Double) -> Double { max(side, size(points)) }
+
     func height(_ height: Double, holding points: Double, around: Double = 4) -> Double {
         guard factor > 1 else { return height }
         return max(height, (size(points) * 4 / 3 + around).rounded(.up))

@@ -167,9 +167,7 @@ final class ConversationFindBar {
 
     private static func button(_ glyph: String, name: String, keys: String? = nil) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: 6)
-        button.width = 24
-        button.height = 24
+                                              fill: nil, radius: 6, side: 24)
         if let keys { try? ToolTipService.setToolTip(button, "\(name) (\(keys))") }
         return button
     }

@@ -28,9 +28,8 @@ final class ConversationTurnMarks {
 
     init() {
         more = ComposerParts.iconButton("\u{E70E}", name: L10n.string("Load more history"), size: 7,
-                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        more.width = Self.width
-        more.height = 20
+                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 20)
+        more.minWidth = Self.width
         more.click.addHandler { [weak self] _, _ in self?.onMore() }
         view.width = Self.width
         view.horizontalAlignment = .left

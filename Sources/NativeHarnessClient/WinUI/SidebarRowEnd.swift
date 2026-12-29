@@ -174,9 +174,8 @@ final class SidebarRowEnd {
 
     private static func button(_ glyph: String, name: String) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 10, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: 6)
-        button.width = 21
-        button.height = 22
+                                              fill: nil, radius: 6, side: 22)
+        button.minWidth = 21
         button.isTabStop = false
         return button
     }
@@ -245,10 +244,9 @@ final class SidebarRowEnd {
     private static func place(_ mark: FrameworkElement) -> FrameworkElement {
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .center
-        let cell = Border()
-        cell.width = Self.cell
-        cell.height = Self.cell
-        cell.child = mark
-        return cell
+        let frame = Border()
+        SidebarStyle.leastSquare(cell, of: frame)
+        frame.child = mark
+        return frame
     }
 }

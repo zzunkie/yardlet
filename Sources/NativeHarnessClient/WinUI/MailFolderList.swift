@@ -62,7 +62,7 @@ final class MailFolderList {
             if isChosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
             let row = Grid()
             row.columnSpacing = 7
-            SidebarStyle.columns(row, [SidebarStyle.pixels(18), SidebarStyle.star, SidebarStyle.auto])
+            SidebarStyle.columns(row, [SidebarStyle.sign(18, size: 13), SidebarStyle.star, SidebarStyle.auto])
             let mark = SidebarStyle.glyph(glyph, size: 13,
                                           color: role?.isSetAside == true ? SidebarStyle.red : WindowsTheme.secondaryText)
             mark.horizontalAlignment = .center
@@ -84,7 +84,7 @@ final class MailFolderList {
             let button = Self.button(leading: 6 + Double(depth) * 14, height: SidebarStyle.headerHeight)
             let row = Grid()
             row.columnSpacing = 5
-            SidebarStyle.columns(row, [SidebarStyle.pixels(12), SidebarStyle.star])
+            SidebarStyle.columns(row, [SidebarStyle.sign(12, size: 8), SidebarStyle.star])
             row.children.append(SidebarStyle.glyph(isFolded ? "\u{E76C}" : "\u{E70D}", size: 8, color: WindowsTheme.secondaryText))
             let words = MiddleLabel(title, size: SidebarStyle.labelFontSize, weight: 600, offersWhole: false).view
             try? Grid.setColumn(words, 1)

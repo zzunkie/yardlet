@@ -81,11 +81,11 @@ final class MailListPane {
         self.window = window
         self.doors = doors
         folders = MailFolderList(center: center, window: window, openConnectors: doors.openConnectors)
-        refresh = MailParts.iconButton(MailParts.Glyph.refresh, name: L10n.string("Refresh mail"), size: 11) {}
-        write = MailParts.iconButton(MailParts.Glyph.write, name: L10n.string("New message"), size: 11, action: doors.newMessage)
+        refresh = MailParts.iconButton(MailParts.Glyph.refresh, name: L10n.string("Refresh mail"), size: 11,
+                                        side: Self.headingButton) {}
+        write = MailParts.iconButton(MailParts.Glyph.write, name: L10n.string("New message"), size: 11, side: Self.headingButton,
+                                      action: doors.newMessage)
         for button in [refresh, write] {
-            button.width = Self.headingButton
-            button.height = Self.headingButton
             (button.content as? FontIcon)?.foreground = WindowsTheme.secondaryText.brush
         }
         layOut()
@@ -175,7 +175,7 @@ final class MailListPane {
                                                   SidebarStyle.label(L10n.string("Mailboxes"), semibold: true)]),
             name: L10n.string("Mailboxes")) { [weak self] in self?.showFolders() }
         back.height = Self.headingButton
-        busy.width = Self.headingButton
+        busy.minWidth = Self.headingButton
         busyRing.horizontalAlignment = .center
         busy.child = busyRing
         busy.isHitTestVisible = false

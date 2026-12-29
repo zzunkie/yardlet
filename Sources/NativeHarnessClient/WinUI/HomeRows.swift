@@ -15,9 +15,9 @@ enum HomeRows {
     }
 
     static let padding: Double = 10
-    static let markWidth: Double = 14
+    static var markWidth: Double { TextScale.shared.value.room(14, holding: 11) }
     static let markSpacing: Double = 7
-    static let detailInset = markWidth + markSpacing
+    static var detailInset: Double { markWidth + markSpacing }
 
     @MainActor
     enum Words {
@@ -51,9 +51,7 @@ enum HomeRows {
 
     static func mark(_ content: FrameworkElement?) -> Grid {
         let mark = Grid()
-        mark.width = markWidth
-        mark.height = markWidth
-        mark.verticalAlignment = .center
+        SidebarStyle.leastSquare(markWidth, of: mark)
         if let content { mark.children.append(content) }
         return mark
     }
@@ -81,8 +79,8 @@ enum HomeRows {
         container.children.append(row)
         let dismiss = Button()
         ComposerParts.styleFlat(dismiss, radius: 4)
-        dismiss.width = 20
-        dismiss.height = 20
+        dismiss.minWidth = 20
+        dismiss.minHeight = 20
         dismiss.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         dismiss.horizontalAlignment = .right
         dismiss.verticalAlignment = .center

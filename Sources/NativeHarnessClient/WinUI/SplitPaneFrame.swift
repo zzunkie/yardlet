@@ -29,7 +29,7 @@ final class SplitPaneFrame {
                                                     foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close pane"), size: 9,
                                                  foreground: WindowsTheme.secondaryText, fill: nil,
-                                                 radius: SplitPaneFrame.closeSize / 2)
+                                                 radius: SplitPaneFrame.closeSize / 2, side: SplitPaneFrame.closeSize)
     private let barRow = RowDefinition()
     private var drawing: Drawing?
     private var placed: UIElement?
@@ -159,8 +159,6 @@ final class SplitPaneFrame {
         buttons.spacing = 4
         buttons.verticalAlignment = .center
         buttons.margin = Thickness(left: 0, top: 0, right: Self.inset, bottom: 0)
-        close.width = Self.closeSize
-        close.height = Self.closeSize
         WindowsShortcutPreferences.follow { [weak self] in
             self?.describeKeys()
             return self != nil

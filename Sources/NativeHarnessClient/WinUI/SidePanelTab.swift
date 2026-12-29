@@ -18,6 +18,7 @@ final class SidePanelTabView {
     private let mute: Button
     private let close: Button
     private let icon = Border()
+    private let marked = Grid()
     private let title = MiddleLabel(weight: 400, offersWhole: false)
     private let waits = SidePanelTabMark.dot()
     private let agent = SidePanelTabMark.sparkles()
@@ -29,8 +30,8 @@ final class SidePanelTabView {
     private static let line: Double = 1
     private static let side: Double = 8
     private static let gap: Double = 8
-    private static let iconSize: Double = 16
-    private static let smallButton: Double = 20
+    private static var iconSize: Double { TextScale.shared.value.room(16, holding: 12) }
+    private static var smallButton: Double { TextScale.shared.value.room(20, holding: 11) }
     private static let end: Double = 3
     private static let pixelRounding: Double = 2
 
@@ -45,11 +46,8 @@ final class SidePanelTabView {
         let words = Grid()
         words.columnSpacing = Self.gap
         SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.star])
-        icon.width = Self.iconSize
-        icon.height = Self.iconSize
-        let marked = Grid()
-        marked.width = Self.iconSize + 8
-        marked.height = Self.iconSize + 8
+        SidebarStyle.leastSquare(16, of: icon)
+        fitSigns()
         marked.margin = Thickness(left: -4, top: -4, right: -4, bottom: -4)
         for part in [icon, waits, agent] as [FrameworkElement] { marked.children.append(part) }
         for (column, part) in ([marked, title.view] as [FrameworkElement]).enumerated() {
@@ -82,6 +80,15 @@ final class SidePanelTabView {
     }
 
     var handle: ButtonBase { button }
+
+    private func fitSigns() {
+        SidebarStyle.leastSquare(Self.iconSize + 8, of: marked)
+        for button in [mute, close] {
+            button.minWidth = Self.smallButton
+            button.minHeight = Self.smallButton
+        }
+        SidePanelTabMark.fitSparkles(agent)
+    }
 
     func focus() {
         _ = try? button.focus(.programmatic)
@@ -209,9 +216,7 @@ final class SidePanelTabView {
 
     private static func button(_ glyph: String, _ name: String, size: Double) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.secondaryText, fill: nil,
-                                              radius: smallButton / 2)
-        button.width = smallButton
-        button.height = smallButton
+                                              radius: smallButton / 2, side: smallButton)
         button.horizontalAlignment = .right
         return button
     }
@@ -255,16 +260,22 @@ private enum SidePanelTabMark {
         return ringed(dot, size: 7, at: .top)
     }
 
-    static func sparkles() -> FrameworkElement {
+    static func sparkles() -> Border {
         let mark = ComposerParts.glyph("\u{E945}", size: 8, color: WindowsTheme.accent)
         return ringed(mark, size: 9, at: .bottom)
     }
 
-    private static func ringed(_ mark: FrameworkElement, size: Double, at edge: VerticalAlignment) -> FrameworkElement {
-        let ring = Border()
+    static func fitSparkles(_ ring: Border) { fit(ring, size: TextScale.shared.value.room(9, holding: 8)) }
+
+    private static func fit(_ ring: Border, size: Double) {
         ring.width = size + 3
         ring.height = size + 3
         ring.cornerRadius = ComposerParts.corners((size + 3) / 2)
+    }
+
+    private static func ringed(_ mark: FrameworkElement, size: Double, at edge: VerticalAlignment) -> Border {
+        let ring = Border()
+        fit(ring, size: size)
         ring.background = WindowsTheme.canvasShade.brush
         ring.padding = Thickness(left: 1.5, top: 1.5, right: 1.5, bottom: 1.5)
         ring.horizontalAlignment = .right

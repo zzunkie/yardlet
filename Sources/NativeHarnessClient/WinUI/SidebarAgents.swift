@@ -60,7 +60,7 @@ final class SidebarAgents {
         self.watch = watch
         self.doors = doors
         refresh = ComposerParts.iconButton("\u{E72C}", name: L10n.string("Refresh personal agents"), size: 10,
-                                           foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+                                           foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 24)
         layOut()
         fitAccount()
         TextScale.shared.follow(self) { [weak self] in self?.fitAccount() }
@@ -115,8 +115,6 @@ final class SidebarAgents {
         try? Grid.setColumn(account, 1)
         header.children.append(account)
 
-        refresh.width = 24
-        refresh.height = 24
         try? ToolTipService.setToolTip(refresh, L10n.string("Refresh"))
         refresh.click.addHandler { [weak self] _, _ in self?.agents.reconnect() }
         ring.margin = Thickness(left: 6, top: 0, right: 6, bottom: 0)

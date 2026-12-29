@@ -96,9 +96,7 @@ final class TaskHeader {
         try? Grid.setColumn(harness, 1)
         line.children.append(harness)
 
-        activity.width = 16
-        activity.height = 16
-        activity.verticalAlignment = .center
+        SidebarStyle.leastSquare(16, of: activity)
         try? Grid.setColumn(activity, 4)
         activity.visibility = .collapsed
         line.children.append(activity)

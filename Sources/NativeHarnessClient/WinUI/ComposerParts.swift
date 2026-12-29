@@ -151,12 +151,13 @@ enum ComposerParts {
     }
 
     static func iconButton(_ code: String, name: String, size: Double = 12, foreground: ThemeColor,
-                           fill: ThemeColor?, disabledFill: ThemeColor? = nil, radius: Double) -> Button {
+                           fill: ThemeColor?, disabledFill: ThemeColor? = nil, radius: Double,
+                           side: Double = buttonSize) -> Button {
         let button = Button()
         styleFlat(button, rest: fill?.brush, pointerOver: fill == nil ? nil : fill?.brush,
                   pressed: fill == nil ? nil : fill?.brush, disabled: disabledFill?.brush, radius: radius)
-        button.width = buttonSize
-        button.height = buttonSize
+        button.minWidth = side
+        button.minHeight = side
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.verticalAlignment = .center
         button.content = glyph(code, size: size, color: foreground)

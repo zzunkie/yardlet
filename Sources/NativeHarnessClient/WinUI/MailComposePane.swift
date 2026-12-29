@@ -366,11 +366,9 @@ final class MailComposePane {
             let size = DiskLook.isQuick(url) ? (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize : nil
             let line = MailParts.attachment(url.lastPathComponent, size: size)
             let name = L10n.format("Remove %@", url.lastPathComponent)
-            let remove = MailParts.iconButton("\u{E711}", name: name, size: 9) { [weak self] in
+            let remove = MailParts.iconButton("\u{E711}", name: name, size: 9, side: 20) { [weak self] in
                 self?.window.composition?.attachments.removeAll { $0 == url }
             }
-            remove.width = 20
-            remove.height = 20
             removers.append(remove)
             line.children.append(remove)
             attachments.children.append(line)

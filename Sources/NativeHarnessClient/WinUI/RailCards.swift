@@ -31,7 +31,7 @@ struct RailCards {
     }
 
     static let textSize: Double = 12
-    static let iconWidth: Double = 16
+    static var iconWidth: Double { TextScale.shared.value.room(16, holding: 12) }
     static let narrowest: Double = 228
     private static let instructionSourceLimit = 6
 
@@ -128,7 +128,7 @@ struct RailCards {
 
     static func icon(_ glyph: String) -> FontIcon {
         let icon = ComposerParts.glyph(glyph, size: 12)
-        icon.width = iconWidth
+        icon.minWidth = 16
         return icon
     }
 
@@ -162,9 +162,7 @@ struct RailCards {
 
     static func iconButton(_ glyph: String, name: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: 6)
-        button.width = 22
-        button.height = 22
+                                              fill: nil, radius: 6, side: 22)
         button.click.addHandler { _, _ in action() }
         return button
     }
@@ -227,7 +225,8 @@ struct RailCards {
                                minHeight: 15)
         harness.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         if let icon = HarnessIcon.element(for: environment.harness, size: 14) {
-            icon.width = Self.iconWidth
+            icon.width = 16
+            harness.columnDefinitions.getAt(0)?.minWidth = Self.iconWidth
             harness.children.append(icon)
         }
         list.children.append(harness)

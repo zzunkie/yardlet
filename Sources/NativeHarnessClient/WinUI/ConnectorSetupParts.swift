@@ -148,9 +148,7 @@ enum ConnectorSetupParts {
 
     static func copyButton(named name: String, _ words: @escaping @MainActor () -> String?) -> Button {
         let button = ComposerParts.iconButton(ConversationStyle.Glyph.copy, name: name, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: 6)
-        button.width = 24
-        button.height = 24
+                                              fill: nil, radius: 6, side: 24)
         let mark = ComposerParts.glyph(ConversationStyle.Glyph.copy)
         button.content = mark
         let feedback = CopyFeedback(name, mark: mark)

@@ -64,12 +64,10 @@ enum MailParts {
         return circle
     }
 
-    static func iconButton(_ glyph: String, name: String, size: Double = 13,
+    static func iconButton(_ glyph: String, name: String, size: Double = 13, side: Double = 30,
                            action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.text,
-                                              fill: nil, radius: 15)
-        button.width = 30
-        button.height = 30
+                                              fill: nil, radius: 15, side: side)
         button.click.addHandler { _, _ in action() }
         return button
     }

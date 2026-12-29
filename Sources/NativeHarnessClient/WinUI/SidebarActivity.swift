@@ -72,9 +72,7 @@ final class SidebarActivityList {
         header.children.append(SidebarStyle.label(L10n.string("Priority"), size: SidebarStyle.sectionFontSize, semibold: true))
         let title = L10n.string("Activity view options")
         let options = ComposerParts.iconButton("\u{E712}", name: title, size: 11, foreground: WindowsTheme.secondaryText,
-                                               fill: nil, radius: 6)
-        options.width = 22
-        options.height = 22
+                                               fill: nil, radius: 6, side: 22)
         let menu = MenuFlyout()
         fill(menu)
         menu.opening.addHandler { [weak self] sender, _ in
@@ -184,9 +182,7 @@ final class ActivityButton {
         self.splitter = splitter
         self.needsAttention = needsAttention
         view = ComposerParts.iconButton("\u{EA8F}", name: ActivityViewToggle.title(isShown: false), size: 14,
-                                        foreground: WindowsTheme.text, fill: nil, radius: 15)
-        view.width = 30
-        view.height = 30
+                                        foreground: WindowsTheme.text, fill: nil, radius: 15, side: 30)
         try? AutomationProperties.setHelpText(view, L10n.string("See chats that are unread, active, or awaiting a response"))
         let mark = Grid(), bell = view.content as? FrameworkElement
         view.content = nil

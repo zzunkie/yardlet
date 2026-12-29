@@ -25,9 +25,7 @@ enum SearchRow {
 
     static func offerClear(of field: TextBox, in row: Grid) {
         let clear = ComposerParts.iconButton("\u{E894}", name: L10n.string("Clear search"), size: 11,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        clear.width = 24
-        clear.height = 24
+                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 24)
         clear.margin = Thickness(left: 0, top: 0, right: 3, bottom: 0)
         clear.horizontalAlignment = .right
         clear.visibility = .collapsed

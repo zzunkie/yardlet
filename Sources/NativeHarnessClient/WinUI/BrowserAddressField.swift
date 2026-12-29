@@ -211,9 +211,7 @@ final class BrowserAddressField {
         line.children.append(words)
         if row.isFromHistory {
             let remove = ComposerParts.iconButton("\u{E711}", name: L10n.string("Remove suggestion"), size: 9,
-                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            remove.width = 22
-            remove.height = 22
+                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 22)
             remove.isTabStop = false
             remove.allowFocusOnInteraction = false
             remove.opacity = isSelected ? 1 : 0

@@ -62,9 +62,7 @@ final class ProjectFolderList {
         }
         if row.canRemove {
             let remove = ComposerParts.iconButton("\u{ECC9}", name: L10n.string("Remove folder"),
-                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            remove.width = 24
-            remove.height = 24
+                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 24)
             remove.click.addHandler { [weak self] _, _ in PressOnce.act { self?.onChange(.remove(folder)) } }
             controls.append(remove)
         }

@@ -223,14 +223,15 @@ enum ConversationWorkLines {
             hand.fontSize = 12
             hand.foreground = ConversationStyle.orange.solid.brush
             hand.verticalAlignment = .center
+            let room = SidebarStyle.words(14, size: 12).value
+            hand.maxWidth = room
+            hand.maxHeight = room
             element = hand
         case .reconnecting:
             element = ConversationStyle.icon(ConversationStyle.Glyph.sync, size: 12)
         }
         let frame = Border()
-        frame.width = 14
-        frame.height = 14
-        frame.verticalAlignment = .center
+        SidebarStyle.leastSquare(14, of: frame)
         element.horizontalAlignment = .center
         frame.child = element
         return frame

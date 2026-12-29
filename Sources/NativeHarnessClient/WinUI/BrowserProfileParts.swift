@@ -111,9 +111,7 @@ final class BrowserProfileSettings {
             control: create).row)
         for profile in profiles.namedProfiles {
             let more = ComposerParts.iconButton("\u{E712}", name: L10n.format("More for %@", profile.name), size: 14,
-                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-            more.width = 32
-            more.height = 32
+                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 7, side: 32)
             more.flyout = menu(profile)
             group.append(SettingsGroup.row(title: profile.name, description: profiles.usage(of: profile), control: more).row)
         }

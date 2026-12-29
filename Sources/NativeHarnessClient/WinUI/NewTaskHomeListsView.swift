@@ -508,7 +508,7 @@ final class NewTaskHomeListsView {
         let button = self.row("project \(panel.id)")
         let row = Grid()
         row.columnSpacing = 8
-        SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
+        SidebarStyle.columns(row, [SidebarStyle.sign(16, size: 12), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
                                    SidebarStyle.auto])
         let tint = panel.isChosen ? WindowsTheme.accent : WindowsTheme.secondaryText
         let mark = ComposerParts.glyph(panel.isChat ? ComposerParts.Glyph.fromTask : ComposerParts.Glyph.folder,
@@ -558,7 +558,7 @@ final class NewTaskHomeListsView {
         let button = self.row("task \(task.id)", vertical: task.answer == nil ? 0 : 5, isAnswering: task.isAnswering)
         let row = Grid()
         row.columnSpacing = 7
-        SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.pixels(HomeRows.markWidth), SidebarStyle.star, SidebarStyle.auto])
         row.children.append(HomeRows.mark(task.status.map(SidebarStatusMark.view)))
 
         let words = StackPanel()
@@ -652,7 +652,8 @@ final class NewTaskHomeListsView {
         let button = self.row("suggestion \(id)")
         let row = Grid()
         row.columnSpacing = 7
-        SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.pixels(HomeRows.markWidth), SidebarStyle.auto, SidebarStyle.star,
+                                   SidebarStyle.auto])
         let mark = HomeRows.smallGlyph(HomeRows.Glyph.lightbulb)
         row.children.append(mark)
         let name = ComposerParts.label(title, size: 13, color: WindowsTheme.text, weight: 400)
@@ -677,8 +678,8 @@ final class NewTaskHomeListsView {
         let button = self.row(schedule.id)
         let row = Grid()
         row.columnSpacing = 7
-        SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
-                                   SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.pixels(HomeRows.markWidth), SidebarStyle.auto, SidebarStyle.star,
+                                   SidebarStyle.auto, SidebarStyle.auto])
         row.children.append(HomeRows.smallGlyph(ComposerParts.Glyph.clock))
         if let icon = HarnessIcon.element(for: schedule.harness, size: 14) {
             try? Grid.setColumn(icon, 1)
@@ -706,7 +707,7 @@ final class NewTaskHomeListsView {
     private func toggleRow(_ words: String, section: NewTaskHomeSection) -> FrameworkElement {
         let button = row("toggle \(section)")
         let label = ComposerParts.label(words, size: 12, weight: 400)
-        label.margin = Thickness(left: 23, top: 0, right: 0, bottom: 0)
+        label.margin = Thickness(left: HomeRows.detailInset + 2, top: 0, right: 0, bottom: 0)
         button.content = label
         button.click.addHandler { [weak self] _, _ in self?.toggle(section) }
         return button
@@ -717,7 +718,7 @@ final class NewTaskHomeListsView {
         title.columnSpacing = 8
         title.minHeight = 32
         title.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
-        SidebarStyle.columns(title, [SidebarStyle.pixels(16), SidebarStyle.star])
+        SidebarStyle.columns(title, [SidebarStyle.sign(16, size: 12), SidebarStyle.star])
         let clock = ComposerParts.glyph(HomeRows.Glyph.recurring, size: 12)
         clock.horizontalAlignment = .center
         title.children.append(clock)
@@ -732,7 +733,7 @@ final class NewTaskHomeListsView {
         let button = self.row("idle \(project.id)", vertical: 5)
         let row = Grid()
         row.columnSpacing = 7
-        SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.pixels(HomeRows.markWidth), SidebarStyle.star, SidebarStyle.auto])
         let mark = ComposerParts.glyph(ComposerParts.Glyph.folder, size: 11)
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .top

@@ -98,6 +98,12 @@ enum SidebarStyle {
         if element.verticalAlignment == .stretch { element.verticalAlignment = .center }
     }
 
+    static func leastSquare(_ side: Double, of element: FrameworkElement) {
+        least(side, of: element)
+        element.minWidth = side
+        if element.horizontalAlignment == .stretch { element.horizontalAlignment = .center }
+    }
+
     static func splitGlyph(isVertical: Bool) -> String { isVertical ? "\u{E78A}" : "\u{E89F}" }
 
     static func glyph(_ code: String, size: Double = 12, color: ThemeColor = WindowsTheme.text) -> FontIcon {
@@ -136,6 +142,7 @@ enum SidebarStyle {
     static let auto = GridLength(value: 0, gridUnitType: .auto)
     static let star = GridLength(value: 1, gridUnitType: .star)
     static func pixels(_ value: Double) -> GridLength { GridLength(value: value, gridUnitType: .pixel) }
+    static func sign(_ side: Double, size: Double) -> GridLength { pixels(TextScale.shared.value.room(side, holding: size)) }
     static func words(_ value: Double, size: Double) -> GridLength { pixels((value * TextScale.shared.value.ratio(size)).rounded(.up)) }
 }
 
@@ -786,9 +793,7 @@ final class SidebarFamilySummaryRow {
         words.margin = Thickness(left: SidebarStyle.familyIndent + (SidebarStyle.gutterWidth - 16) / 2, top: 0,
                                  right: 4, bottom: 0)
         grid.children.append(words)
-        end.width = 14
-        end.height = 14
-        end.verticalAlignment = .center
+        SidebarStyle.leastSquare(14, of: end)
         try? Grid.setColumn(end, 1)
         grid.children.append(end)
         item.content = grid

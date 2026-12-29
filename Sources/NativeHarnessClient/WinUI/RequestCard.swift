@@ -465,8 +465,7 @@ final class RequestCard {
         let mark = ConversationStyle.icon(glyph, size: 10, brush: WindowsTheme.secondaryText.brush)
         mark.horizontalAlignment = .center
         let frame = Border()
-        frame.width = 20
-        frame.height = 20
+        SidebarStyle.leastSquare(20, of: frame)
         frame.child = mark
         let button = ConversationStyle.plainButton(frame, name: label) {}
         button.click.addHandler { sender, _ in action(KeptKeyboard.pressed(sender)) }
