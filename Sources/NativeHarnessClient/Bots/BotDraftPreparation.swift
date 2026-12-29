@@ -73,19 +73,11 @@ struct BotDraftLocalFiles: BotDraftFileReading {
 
     static func checked(_ location: String) throws -> URL {
         let rules = PathRules.current
-        guard rules.isAbsolute(location), !rules.names(location).contains(where: { $0.hasPrefix(".") }) else {
-            throw BotDraftRefusal.attachmentUnreadable(location)
-        }
-        var chain: [URL] = []
-        var item = URL(filePath: location)
-        while item.pathComponents.count > 1 {
-            chain.insert(item, at: 0)
-            item = item.deletingLastPathComponent()
-        }
-        let roots = rules.isWindows ? (rules.isNetworkOrDevice(location) || location.hasPrefix("\\\\") ? 2 : 1) : 0
-        for (index, item) in chain.enumerated() where index >= roots {
+        guard let chain = ancestry(location, rules: rules) else { throw BotDraftRefusal.attachmentUnreadable(location) }
+        for (index, item) in chain.enumerated() {
+            let url = URL(filePath: rules.nativePath(item))
             let systemLink = !rules.isWindows && index == 0 && index < chain.count - 1
-            guard BotFiles.exists(item), systemLink || !BotFiles.isLink(item) else {
+            guard BotFiles.exists(url), systemLink || !BotFiles.isLink(url) else {
                 throw BotDraftRefusal.attachmentUnreadable(location)
             }
         }
@@ -95,5 +87,23 @@ struct BotDraftLocalFiles: BotDraftFileReading {
             throw BotDraftRefusal.attachmentUnreadable(location)
         }
         return URL(filePath: resolved)
+    }
+
+    static func ancestry(_ location: String, rules: PathRules) -> [String]? {
+        guard rules.isAbsolute(location) else { return nil }
+        let names = rules.names(location)
+        guard !names.contains(where: { $0.hasPrefix(".") }) else { return nil }
+        if rules.isWindows {
+            let drive = { (name: String) in name.count == 2 && name.first?.isLetter == true && name.last == ":" }
+            guard !names.contains(where: { PathRules.isReadAsAnotherNameOnWindows($0) || ($0.contains(":") && !drive($0)) })
+            else { return nil }
+        }
+        var chain: [String] = []
+        var step = location
+        while let parent = rules.parent(of: step) {
+            chain.insert(step, at: 0)
+            step = parent
+        }
+        return chain.isEmpty ? nil : chain
     }
 }

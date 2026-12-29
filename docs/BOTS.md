@@ -313,7 +313,9 @@ until those are wired to this gate.
 - **The exact draft.** Recipients, Cc and Bcc are kept apart, and a mail or invitation address list is split into
   one address per entry; an entry whose addresses cannot all be read is refused. An attachment is an absolute
   path to a plain file, written without `.` or `..` parts, with no link, junction or hidden folder on the way (a
-  folder link directly under the root, such as `/var` on macOS, is allowed). Yardlet reads it itself and keeps its size and SHA-256 digest. A draft's
+  folder link directly under the root, such as `/var` on macOS, is allowed). On Windows a name Windows would read
+  as another (a trailing dot or space, a device name) or one naming a stream is refused too, and a network share
+  keeps its server name. Yardlet reads it itself and keeps its size and SHA-256 digest. A draft's
   fingerprint covers its kind, account, every recipient list, subject, body and each attachment's location, name,
   size and digest. Approval names the fingerprint the person saw. If one character differs when the person
   approves, or a stored field differs when the undo window ends, nothing is sent and the draft is shown again. An

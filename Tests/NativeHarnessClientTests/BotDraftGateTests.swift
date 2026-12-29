@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 final class BotDraftGateTests: XCTestCase {
@@ -210,6 +211,18 @@ final class BotDraftGateTests: XCTestCase {
             XCTAssertThrowsError(try BotDraftLocalFiles.checked(base + bad), bad)
         }
         XCTAssertThrowsError(try BotDraftLocalFiles.checked("plan.txt"))
+
+        let windows = PathRules.windows
+        XCTAssertEqual(BotDraftLocalFiles.ancestry(#"\\server\share\export\keys.txt"#, rules: windows)?.count, 2)
+        XCTAssertEqual(BotDraftLocalFiles.ancestry(#"\\server\share\link.txt"#, rules: windows)?.count, 1)
+        XCTAssertEqual(BotDraftLocalFiles.ancestry(#"\\?\C:\export\keys.txt"#, rules: windows)?.count, 2)
+        XCTAssertEqual(BotDraftLocalFiles.ancestry(#"C:\work\export\keys.txt"#, rules: windows)?.count, 3)
+        for bad in [#"C:\work\export.\keys.txt"#, #"C:\work\export \keys.txt"#, #"C:\work\file.txt:ads"#,
+                    #"C:\work\NUL\keys.txt"#, #"C:\work\..\keys.txt"#, #"work\keys.txt"#] {
+            XCTAssertNil(BotDraftLocalFiles.ancestry(bad, rules: windows), bad)
+        }
+        XCTAssertEqual(BotDraftLocalFiles.ancestry("/var/folders/plan.txt", rules: .posix),
+                       ["/var", "/var/folders", "/var/folders/plan.txt"])
     }
 
     func testSendByWordIsNeverTurnedOnFromADraftThatCannotBeSent() async throws {
