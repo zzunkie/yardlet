@@ -15,6 +15,7 @@ struct YardletTaskCommandSet: Equatable {
     @CommandAction var archive: (UUID) -> Void = { _ in }
     @OfferedCommandAction var showArchivedTasks: (() -> Void)? = {}
     @OfferedCommandAction var newTask: (() -> Void)? = nil
+    @OfferedCommandAction var newNote: (() -> Void)? = nil
     var sessionRail: SessionRailWindowState? = nil
     var shownTaskID: UUID? = nil
     var sessionRailTitle: String? = nil
@@ -120,6 +121,11 @@ struct YardletTaskCommands: Commands {
             Button(L10n.string("New task")) { task?.newTask?() }
                 .keyboardShortcut(MacShortcut.newTask.menuBinding)
                 .disabled(task?.newTask == nil)
+            if NewDesign.isOn {
+                Button(L10n.string("New note")) { task?.newNote?() }
+                    .keyboardShortcut(NoteShortcut.newNote)
+                    .disabled(task?.newNote == nil)
+            }
             Button(L10n.string("New Window")) { openWindow(id: "main") }
         }
         CommandGroup(replacing: .sidebar) {
