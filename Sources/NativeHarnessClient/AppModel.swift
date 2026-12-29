@@ -5611,7 +5611,11 @@ final class AppModel {
         guard let session = matchingSession(source), session.status != .running, session.status != .waitingForApproval,
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), followUps.queue(for: session.id).isEmpty,
               composerDrafts.tasks.draft(for: session.id).editState == nil,
-              beginConversationChange(of: session.id) else { return }
+              beginConversationChange(of: session.id) else {
+            composerDrafts.tasks.existingDraft(for: source.id)?.notice = L10n.string(
+                "Use this command with an empty composer while the chat is idle.")
+            return
+        }
         defer { endConversationChange(of: session.id) }
         do {
             let (_, provider, handle) = try await codexProvider(for: session)
