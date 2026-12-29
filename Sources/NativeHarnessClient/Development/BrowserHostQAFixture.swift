@@ -159,6 +159,15 @@ private final class BrowserHostQARunner {
             }
             return await finish()
         }
+        if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "certificate" {
+            if let controller = await openPanel(label: "certificate", address: base + "compat") {
+                _ = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
+                await exerciseCertificate(controller)
+                await closePanel()
+                client.closeTabs(forSession: session)
+            }
+            return await finish()
+        }
         if BrowserHostQAFixture.argument("ui-fixture-browser-check-only") == "print" {
             if let controller = await openPanel(label: "print", address: base + "compat") {
                 _ = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
@@ -2420,6 +2429,49 @@ private final class BrowserHostQARunner {
               outcome(0) == "resolved" && windows(0) == 0 && outcome(1) != "resolved", lines.joined(separator: "; "))
         check("a passkey on this Mac for another account or site is left out of the request",
               outcome(2) != "resolved" && outcome(3) != "resolved", lines.joined(separator: "; "))
+    }
+
+    private func exerciseCertificate(_ controller: BrowserHostPaneController) async {
+        func go(_ address: String, until isThere: @escaping @MainActor () -> Bool) async -> Bool {
+            controller.addressInput = address
+            controller.submitAddress()
+            return await waitUntil(.seconds(15)) { isThere() && !controller.isLoading }
+        }
+        func certificate(of tab: BrowserTab?) async -> String {
+            guard let tab else { return "no tab" }
+            let read = await VaultPageCertificate.read(tab.devTools, timeout: .seconds(5))
+            return read.map { "\($0)" } ?? "unread"
+        }
+        let tlsOrigin = (try? await evaluate(controller, "window.qa.tls")) ?? ""
+        let warned = await go(tlsOrigin + "/compat") { controller.title != "Compat" && !controller.title.isEmpty }
+        let warning = await certificate(of: controller.tab)
+        _ = try? await evaluate(controller, """
+            (() => { document.getElementById('details-button')?.click();
+                     document.getElementById('proceed-link')?.click(); return 'clicked' })()
+            """, userGesture: true)
+        let proceeded = await waitUntil(.seconds(10)) { controller.title == "Compat" && !controller.isLoading }
+        let selfSigned = await certificate(of: controller.tab), again = await certificate(of: controller.tab)
+        check("certificate: a site opened in spite of its certificate is told as untrusted, each time it is asked",
+              warned && proceeded && selfSigned == "untrusted" && again == "untrusted",
+              "warning page \(warning), after Proceed \(proceeded) \(selfSigned), again \(again)")
+        let address = "https://example.com/"
+        let loaded = await go(address) { controller.tab?.currentURL == address && controller.title == "Example Domain" }
+        let trusted = await certificate(of: controller.tab)
+        var origin = "none"
+        if let tab = controller.tab, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(5)) {
+            origin = frame.origin
+        }
+        check("certificate: an ordinary https site is told as trusted", loaded && trusted == "trusted" && origin == "https://example.com",
+              "loaded \(loaded), \(trusted), origin \(origin)")
+        let tabs = Set(client.tabs(forSession: session).map(\.id))
+        let popup: @MainActor () -> BrowserTab? = { [client, session] in
+            client.tabs(forSession: session).first { !tabs.contains($0.id) }
+        }
+        _ = try? await evaluate(controller, "window.open('https://example.com/?popup', '_blank', 'width=500,height=400'); 'ok'",
+                                userGesture: true)
+        let opened = await waitUntil(.seconds(15)) { popup()?.title == "Example Domain" }
+        let inPopup = await certificate(of: popup())
+        check("certificate: a page's own window is told as trusted", opened && inPopup == "trusted", "opened \(opened), \(inPopup)")
     }
 
     private func exerciseCompat(_ controller: BrowserHostPaneController, _ view: BrowserHostView) async throws {

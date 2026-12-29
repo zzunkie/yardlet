@@ -674,6 +674,10 @@ QA="$TMPDIR/browser-host-qa"; mkdir -p "$QA"
 ./scripts/browser-host-qa/cleanup-qa.sh "$QA/Yardlet Browser QA.app" "Yardlet QA builds $(date +%F)"
 ```
 
+`--ui-fixture-browser-check-only=certificate` checks what the browser says of a page's certificate, which the vault asks
+before each use ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md) section 6.2): a self-signed site let through, an ordinary
+https site and a window it opens (`https://example.com`, so it needs the network).
+
 `--ui-fixture-browser-check-only=devtools-popout` (`BrowserHostDevToolsQA`, QA path `/devtools`) checks the DevTools
 window and the browser window: the ⋯ menu's item opens one DevTools window for the tab (a window of the host that
 `CGWindowListCopyWindowInfo` counts) that the agent tools do not take for a dialog, the front end loads and titles it
