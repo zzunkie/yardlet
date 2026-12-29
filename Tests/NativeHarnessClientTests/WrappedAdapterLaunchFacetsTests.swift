@@ -28,6 +28,35 @@ final class WrappedAdapterLaunchFacetsTests: XCTestCase {
         }
     }
 
+    func testBothWrappersKeepABotInsideItsLimitsOrTheBotDoesNotStart() async throws {
+        let fence = HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true)
+        let claude = LaunchRecordingAdapter(kind: .claudeCode)
+        let codex = LaunchRecordingAdapter(kind: .codex)
+        let wrappers: [(LaunchRecordingAdapter, any HarnessAdapter)] = [
+            (claude, YHPProviderCompatibilityAdapter(adapter: claude, manifest: HarnessProtocolCompatibilityManifest.claude())),
+            (codex, YHPCodexCompatibilityAdapter(adapter: codex, manifest: HarnessProtocolCompatibilityManifest.codex()))
+        ]
+        for (wrapped, wrapper) in wrappers {
+            let id = UUID()
+            let fenced = try await XCTUnwrap(wrapper as? any HarnessBotSessionConfiguring).setBotSessionPolicy(fence, for: id)
+            XCTAssertTrue(fenced, "\(wrapped.kind)")
+            let policies = await wrapped.policies[id]
+            XCTAssertEqual(policies, fence, "\(wrapped.kind)")
+        }
+        let unfenced = await WrappedAdapterLaunchFacets(wrapping: BareAdapter()).setBotSessionPolicy(fence, for: UUID())
+        XCTAssertFalse(unfenced)
+
+        let runner = HarnessBotRunner(adapterSource: { _, _ in BareAdapter() })
+        let launch = BotRunnerLaunch(botID: "bot", workingFolder: FileManager.default.temporaryDirectory,
+                                     harnessID: HarnessKind.claudeCode.rawValue, accountID: nil, instructions: nil, policy: fence)
+        do {
+            _ = try await runner.start(launch)
+            XCTFail("a bot started without its limits")
+        } catch {
+            XCTAssertTrue(error is BotRunnerError, "\(error)")
+        }
+    }
+
     func testAFacetTheWrappedAdapterLacksIsSkipped() async {
         let facets = WrappedAdapterLaunchFacets(wrapping: BareAdapter())
         let id = UUID()
@@ -40,8 +69,9 @@ final class WrappedAdapterLaunchFacetsTests: XCTestCase {
 }
 
 private actor LaunchRecordingAdapter: HarnessAdapter, HarnessLaunchOptionConfiguring, HarnessWorkspaceRootsConfiguring,
-    HarnessInstructionSourceReporting, HarnessAgentToolConfiguring {
+    HarnessInstructionSourceReporting, HarnessAgentToolConfiguring, HarnessBotSessionConfiguring {
     nonisolated let kind: HarnessKind
+    private(set) var policies: [UUID: HarnessBotSessionPolicy] = [:]
     private(set) var launchOptions: [UUID: [String: String]] = [:]
     private(set) var roots: [UUID: [URL]] = [:]
     private(set) var servers: [UUID: AgentToolServerLaunch?] = [:]
@@ -52,6 +82,10 @@ private actor LaunchRecordingAdapter: HarnessAdapter, HarnessLaunchOptionConfigu
     func setAdditionalWorkspaceRoots(_ roots: [URL], for localSessionID: UUID) { self.roots[localSessionID] = roots }
     func setAgentToolServer(_ server: AgentToolServerLaunch?, for localSessionID: UUID) { servers[localSessionID] = .some(server) }
     func instructionSources(for localSessionID: UUID) -> [String]? { ["/tmp/AGENTS.md"] }
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        policies[localSessionID] = policy
+        return true
+    }
 
     func probeRuntime() async throws -> HarnessRuntimeDescriptor { throw HarnessAdapterError.capabilityUnavailable("fixture") }
     func createSession(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {

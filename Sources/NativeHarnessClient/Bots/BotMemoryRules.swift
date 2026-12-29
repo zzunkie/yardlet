@@ -32,7 +32,7 @@ enum BotMemorySimilarity {
 
     static func similar(to text: String, among memories: [BotMemory], excluding id: String? = nil,
                         limit: Int = BotLimits.similarMemoriesShown) -> [BotMemory] {
-        memories.filter { $0.status != .forgotten && $0.id != id }
+        memories.filter { $0.status == .active && $0.id != id }
             .map { ($0, score(text, $0.text)) }
             .filter { $0.1 >= BotLimits.similarMemoryScore }
             .sorted { $0.1 > $1.1 }

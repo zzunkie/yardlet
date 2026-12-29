@@ -3,7 +3,8 @@ import Foundation
 extension BotRuntime {
     func perform(_ work: BotWork) async -> BotTurnReport? {
         if let firingID = work.promiseFiringID {
-            guard let firing = try? store.promiseFiring(firingID), firing.deliveredAt == nil, !firing.abandoned else {
+            guard let firing = try? store.promiseFiring(firingID), firing.deliveredAt == nil, !firing.abandoned,
+                  (try? store.promise(firing.promiseID))?.status == .open else {
                 return nil
             }
         }

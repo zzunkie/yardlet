@@ -166,6 +166,9 @@ connectors and tools. A runtime never sends a mail or calendar bot's turn to a h
 off, whether the bot started there, gained that access in a later definition, or is being moved there.
 When a definition change alters the policy a session needs, such as a plain bot gaining mail access, the
 runtime closes the session and resumes it under the new policy before the next turn.
+`HarnessBotRunner` refuses to start or resume a session whose policy is not unrestricted when the adapter, or the
+adapter it wraps, cannot take the policy (`HarnessBotSessionConfiguring`), so a missing fence stops the bot
+instead of passing silently.
 
 | Harness | Memory and connectors off | Shell and web blocked (mail or calendar bots) |
 | --- | --- | --- |
@@ -223,8 +226,9 @@ A bot changes its memories and promises only through two tools of Yardlet's own 
 `setAgentToolServer` route a task uses (docs/AGENT_BROWSER_TOOLS.md, "Injection per harness"), and
 `AgentToolBroker.agentToolServer(forBot:localSessionID:)` issues it: that session's tool list holds these two tools
 and nothing else, and any other Yardlet tool it calls is refused. An ordinary task never lists them, and a bot
-session's token stops working when the session closes. Claude Code allows the two by name, so the bot session's
-denial of every permission request does not reach them. Where the bot's connectors are off, Claude Code's
+session's token stops working when the session closes. Claude Code allows the two by name, and Antigravity's
+permission card for them is answered by Yardlet like its other own tools, so the bot session's denial of every
+permission request does not reach them. A connector tool that takes either name is not listed. Where the bot's connectors are off, Claude Code's
 `--strict-mcp-config` loads only this server, and Codex keeps it while turning the person's servers off.
 
 ### Memory
@@ -236,15 +240,19 @@ the turn it was written in (`BotTurnContexts`), never by the bot:
 | --- | --- | --- | --- |
 | The person's own message | `person` | Active at once | A "Remembered · Undo" notice that reverts exactly that write |
 | A promise or finished work | `botInference` | Active | Nothing |
-| A turn that read mail, the web or an event | `external` | Waiting for confirmation, not delivered to the bot | A notice asking to confirm |
+| A turn that read mail, the web or an event | `external` | Waiting for confirmation, hidden from every bot | A notice asking to confirm |
 
+A waiting line is not delivered, listed, shown as similar, updated or forgotten through `bot_memory`, for the bot
+that wrote it or any other bot in the workspace. Only the person's confirmation makes it active; adding the same
+text again, even in the person's own turn, does not.
 A turn counts as having read outside content when its work says so or when a tool that reads it calls
 `BotRuntime.noteExternalContent()`; a call that arrives outside any turn counts the same way. Each line keeps the
 conversation and the archive position of the turn it came from.
 
 - **Similar lines.** Adding a line similar to one already kept (two-character overlap, `BotMemorySimilarity`) saves
   nothing and returns those lines with their IDs, so the bot updates one with merged text or adds again with
-  `anyway`. The same line, compared without case or punctuation, is not added twice.
+  `anyway`. The same line, compared without case or punctuation, is not added twice, and a line with no letters
+  or digits is refused as empty.
 - **Budget.** The lines a bot sees, `aboutMe` and its own `currentState` together, waiting lines included, hold about
   3,000 tokens (`BotMemoryBudget`: four ASCII characters or one other character count as a token). A write that
   would go over is refused with a message telling the bot to merge, shorten or forget lines first.
@@ -253,6 +261,8 @@ conversation and the archive position of the turn it came from.
 - **Secrets.** A line or a promise that the browser tools' credential rules would hide (keys, tokens, private
   keys, `name=value` secrets), that holds an authenticator setup address, that names a password or a verification
   code next to its value, or that carries a value from Yardlet's password manager is refused.
+- **Undo.** Undoing a new line deletes it, and every open session of the bots that saw it, all bots in the
+  workspace for `aboutMe`, gets its whole memory again on its next turn.
 - **Forgetting.** A forgotten line stays as a tombstone across restarts and sessions. The same text, or one nearly
   the same, is refused from the bot and from outside content; only the person's own turn may keep it again. The
   notice says the line is gone from the bot's memory but stays in Yardlet's conversation history and the AI
@@ -274,7 +284,10 @@ conversation as a `promise` turn in the work queue, never to a new task.
 - **Delivered.** A claimed time counts as delivered only when its turn completes. A turn cut off by quitting is
   handed to the bot again after the next launch, through whatever session the bot has then; a turn that was
   already delivered is dropped from the queue. A failed turn is tried again, and after three failures the promise
-  pauses.
+  pauses. Overlapping looks hand a time over once: it is marked as handed over before the turn is queued.
+- **Cancelled or paused.** When a promise stops being open, its times not yet delivered are abandoned in the same
+  write, and a turn for it that is already queued is dropped when it comes up, also after a restart. Opening the
+  promise again does not bring an abandoned time back.
 - **Missed.** A promise more than seven days past, which the app was closed for, is closed as missed without a
   turn.
 

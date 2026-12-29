@@ -23,7 +23,8 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertEqual(try store.memories(forBot: "b").map(\.text), ["I drink no coffee.", "Invoice due Friday"])
         XCTAssertEqual(try store.memories(forBot: "c").map(\.text), [])
         XCTAssertEqual(try store.remember("i drink NO coffee", scope: .aboutMe, botID: "b", provenance: .person).id, fact.id)
-        XCTAssertEqual(try store.remember("Invoice due Friday!", scope: .currentState, botID: "b", provenance: .person).status, .active)
+        XCTAssertEqual(try store.remember("Invoice due Friday!", scope: .currentState, botID: "b", provenance: .person).status,
+                       .pendingConfirmation)
         XCTAssertEqual(try store.memory(fact.id)?.provenance, .person)
     }
 

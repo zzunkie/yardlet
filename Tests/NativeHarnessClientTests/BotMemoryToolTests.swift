@@ -225,6 +225,71 @@ final class BotMemoryToolTests: XCTestCase {
         }
     }
 
+    func testALineWaitingForConfirmationStaysOutOfEveryBotsTools() async throws {
+        let store = try makeStore()
+        try store.registerBot("other", workspaceID: "home")
+        let turns = BotTurnContexts()
+        let service = BotToolService(store: store, turns: turns)
+        guard case let .saved(pending, _, _) = try BotMemoryEditor(store: store, botID: "bot").add(
+            "Won the lottery prize", scope: .aboutMe, provenance: .external, source: nil) else { return XCTFail() }
+        XCTAssertEqual(pending.status, .pendingConfirmation)
+        func tool(_ botID: String, _ arguments: [String: String]) async -> AgentToolResult {
+            await service.callBotTool(named: BotToolCatalog.memory, arguments: .object(arguments.mapValues(ToolJSON.string)),
+                                      botID: botID)
+        }
+        for botID in ["bot", "other"] {
+            turns.begin(.person("I won the lottery prize"), botID: botID, source: nil)
+            let listed = await tool(botID, ["action": "list"])
+            XCTAssertFalse(listed.text.contains("lottery"), listed.text)
+            XCTAssertEqual(BotMemorySimilarity.similar(to: "Won the lottery prize!",
+                                                       among: try store.memories(forBot: botID, includingForgotten: true)), [])
+            let same = await tool(botID, ["action": "add", "text": "won the LOTTERY prize", "section": "about_me"])
+            XCTAssertFalse(same.text.contains(pending.id), same.text)
+            for arguments in [["action": "update", "id": pending.id, "text": "Won a car"], ["action": "forget", "id": pending.id]] {
+                let changed = await tool(botID, arguments)
+                XCTAssertTrue(changed.isError || changed.text.hasPrefix("No memory line"), changed.text)
+            }
+            XCTAssertEqual(try store.memory(pending.id)?.status, .pendingConfirmation)
+            XCTAssertEqual(try store.memory(pending.id)?.text, "Won the lottery prize")
+            _ = turns.end(botID: botID)
+        }
+        XCTAssertEqual(try BotMemoryEditor(store: store, botID: "bot").confirm(pending.id).status, .active)
+        XCTAssertEqual(try BotMemoryEditor(store: store, botID: "bot").add("!!! ... ?", scope: .aboutMe,
+                                                                         provenance: .person, source: nil),
+                       .refused(.empty))
+    }
+
+    func testUndoingANewLineSendsTheNextTurnTheWholeMemoryWithoutIt() async throws {
+        let store = try makeStore()
+        let turns = BotTurnContexts()
+        let service = BotToolService(store: store, turns: turns)
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        runner.duringTurn = { text in
+            guard YardletContextEnvelope.personText(text).contains("peanuts") else { return }
+            _ = await service.callBotTool(named: BotToolCatalog.memory, arguments: .object([
+                "action": .string("add"), "text": .string("Allergic to peanuts"), "section": .string("about_me")
+            ]), botID: "bot")
+        }
+        let runtime = BotRuntime(botID: "bot", store: store, runner: runner,
+                                 log: BotArchiveConversationLog(conversationID: UUID(),
+                                                                store: SQLiteConversationArchiveStore(inMemory: true)),
+                                 workingFolder: FileManager.default.temporaryDirectory, target: BotTarget(harnessID: "agent"),
+                                 turns: turns)
+        await runtime.enqueue(.person("Hello"))
+        await runtime.untilIdle()
+        await runtime.enqueue(.person("I am allergic to peanuts"))
+        await runtime.untilIdle()
+        let reports = await runtime.reports
+        let notice = try XCTUnwrap(reports.last?.notices.first)
+        try BotMemoryEditor(store: store, botID: "bot").undo(notice)
+        await runtime.enqueue(.person("What should I cook?"))
+        await runtime.untilIdle()
+        let last = try XCTUnwrap(runner.sent.last?.text)
+        XCTAssertTrue(last.contains("] Memories\n"), last)
+        XCTAssertFalse(last.contains("peanuts"), last)
+        await runtime.stop()
+    }
+
     private func makeStore() throws -> BotStateStore {
         let store = try BotStateStore(url: nil)
         try store.registerBot("bot", workspaceID: "home")

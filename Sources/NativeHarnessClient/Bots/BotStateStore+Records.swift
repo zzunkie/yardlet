@@ -38,6 +38,10 @@ extension BotStateStore {
         let assignments = Self.promiseColumns.split(separator: ",").dropFirst()
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) + " = ?" }.joined(separator: ", ")
         try database.run("UPDATE promises SET \(assignments) WHERE id = ?;", Array(values(promise).dropFirst()) + [.text(id)])
+        if original.status == .open, promise.status != .open {
+            try database.run("UPDATE promise_firings SET abandoned = 1 WHERE promise_id = ? AND delivered_at IS NULL;",
+                             [.text(id)])
+        }
         return promise
     }
 

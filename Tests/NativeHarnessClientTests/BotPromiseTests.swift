@@ -21,7 +21,12 @@ final class BotPromiseTests: XCTestCase {
         var service: BotToolService
     }
 
+    private final class Handed: @unchecked Sendable {
+        var works: [BotWork] = []
+    }
+
     private let clock = Clock()
+    private let handed = Handed()
     private var url: URL!
     private let archive = SQLiteConversationArchiveStore(inMemory: true)
     private let conversation = UUID()
@@ -136,6 +141,58 @@ final class BotPromiseTests: XCTestCase {
         app.store.close()
     }
 
+    func testACancelledOrPausedPromiseNeverReachesTheBotOnceClaimed() async throws {
+        var app = try launch(registering: true, delivers: false)
+        let moment = clock.now.addingTimeInterval(60)
+        let cancelled = try app.store.addPromise(botID: "bot", title: "Call", task: "Call the bank", whenSpec: "",
+                                                 trigger: .once(moment))
+        let paused = try app.store.addPromise(botID: "bot", title: "Pay", task: "Pay the rent", whenSpec: "",
+                                              trigger: .once(moment))
+        clock.advance(120)
+        await app.center.checkDue()
+        let queued = handed.works.filter { $0.message.contains("Pay the rent") }
+        XCTAssertEqual(queued.count, 1)
+        let cancel = await app.service.callBotTool(named: BotToolCatalog.promise, arguments: .object([
+            "action": .string("cancel"), "id": .string(cancelled.id)
+        ]), botID: "bot")
+        XCTAssertFalse(cancel.isError, cancel.text)
+        try app.store.updatePromise(paused.id) { $0.status = .paused }
+        XCTAssertEqual(try app.store.unsettledPromiseFirings(), [])
+        await app.runtime.enqueue(queued[0])
+        await app.runtime.untilIdle()
+        XCTAssertEqual(turns(app.runner, saying: "Pay the rent"), 0, "a paused promise ran from the queue")
+        await app.runtime.stop()
+        app.store.close()
+
+        app = try launch()
+        try app.store.updatePromise(paused.id) { $0.status = .open }
+        clock.advance(86_400)
+        for _ in 0..<2 {
+            await app.center.checkDue()
+            await app.runtime.untilIdle()
+        }
+        XCTAssertEqual(turns(app.runner, saying: "Call the bank"), 0, "a cancelled promise came after a restart")
+        XCTAssertEqual(turns(app.runner, saying: "Pay the rent"), 0, "an abandoned time came back after a resume")
+        await app.runtime.stop()
+        app.store.close()
+    }
+
+    func testChecksThatOverlapHandEachTimeOverOnce() async throws {
+        var app = try launch(registering: true, delivers: false)
+        try app.store.addPromise(botID: "bot", title: "Stretch", task: "Tell me to stretch", whenSpec: "",
+                                 trigger: .once(clock.now.addingTimeInterval(60)))
+        clock.advance(120)
+        await overlap(app.center)
+        XCTAssertEqual(handed.works.count, 1)
+        app.store.close()
+
+        handed.works = []
+        app = try launch(delivers: false)
+        await overlap(app.center)
+        XCTAssertEqual(handed.works.count, 1, "an unsettled time was handed over twice after a relaunch")
+        app.store.close()
+    }
+
     private func launch(registering: Bool = false, delivers: Bool = true) throws -> App {
         let clock = clock
         let store = try BotStateStore(url: url, now: { clock.now })
@@ -152,7 +209,10 @@ final class BotPromiseTests: XCTestCase {
                                  target: BotTarget(harnessID: "agent"), now: { clock.now }, turns: turns)
         let center = ScheduledTaskCenter()
         center.now = { clock.now }
+        let handed = handed
         let schedule = BotPromiseSchedule(store: store) { _, work in
+            handed.works.append(work)
+            await Task.yield()
             guard delivers else { return true }
             await runtime.enqueue(work)
             return true
@@ -161,6 +221,13 @@ final class BotPromiseTests: XCTestCase {
         let service = BotToolService(store: store, turns: turns, now: { clock.now }, calendar: { .current },
                                      promisesChanged: { Task { @MainActor in center.dueSourceChanged() } })
         return App(store: store, runner: runner, runtime: runtime, center: center, schedule: schedule, service: service)
+    }
+
+    private func overlap(_ center: ScheduledTaskCenter) async {
+        let first = Task { await center.checkDue() }
+        let second = Task { await center.checkDue() }
+        await first.value
+        await second.value
     }
 
     private func say(_ text: String, to app: App) async {

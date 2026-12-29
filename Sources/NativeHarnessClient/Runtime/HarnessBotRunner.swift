@@ -134,8 +134,9 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         if let instructions = launch.instructions, let configuring = adapter as? any HarnessYardletInstructionsConfiguring {
             await configuring.setYardletInstructions(YardletInstructionsDelivery(text: instructions), for: localID)
         }
-        if let configuring = adapter as? any HarnessBotSessionConfiguring {
-            _ = await configuring.setBotSessionPolicy(launch.policy, for: localID)
+        let fenced = await (adapter as? any HarnessBotSessionConfiguring)?.setBotSessionPolicy(launch.policy, for: localID)
+        if launch.policy != .unrestricted, fenced != true {
+            throw BotRunnerError.startFailed("this agent cannot keep a bot inside its limits")
         }
         if let toolServer, let configuring = adapter as? any HarnessAgentToolConfiguring,
            AgentToolInjectionRoute.route(for: kind) != nil {

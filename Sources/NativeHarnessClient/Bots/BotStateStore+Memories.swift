@@ -20,12 +20,6 @@ extension BotStateStore {
                 WHERE workspace_id = ? AND scope = ? AND bot_id IS ? AND normalized_key = ?
                 ORDER BY status = 'forgotten' DESC LIMIT 1
                 """, [.text(workspaceID), .text(scope.rawValue), BotSQLValue(owner), .text(key)]).first {
-                if existing.status == .pendingConfirmation, provenance == .person {
-                    return try changeMemory(existing, batchID: batchID) {
-                        $0.provenance = provenance
-                        $0.status = .active
-                    }
-                }
                 guard existing.status == .forgotten else { return existing }
                 guard overridingForgotten, provenance == .person else { throw BotStateStoreError.forgotten(existing.id) }
                 return try changeMemory(existing, batchID: batchID) {
@@ -149,6 +143,13 @@ extension BotStateStore {
                 """, [BotSQLValue(revision)]).first, let memoryID = row[0].text else { continue }
             if row[1].int == 0 {
                 _ = try bump("memory")
+                if let memory = try memoryRows("WHERE id = ?", [.text(memoryID)]).first {
+                    try database.run("""
+                        UPDATE session_links SET needs_full_delivery = 1, updated_at = ? WHERE retired_at IS NULL
+                        AND bot_id IN (SELECT bot_id FROM bots WHERE (? = 'aboutMe' AND workspace_id = ?) OR bot_id = ?);
+                        """, [BotSQLValue(now()), .text(memory.scope.rawValue), .text(memory.workspaceID),
+                              BotSQLValue(memory.botID)])
+                }
                 try database.run("DELETE FROM memories WHERE id = ?;", [.text(memoryID)])
                 continue
             }

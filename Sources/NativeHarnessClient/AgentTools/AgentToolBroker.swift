@@ -708,6 +708,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             ComputerUseToolCatalog.tools,
             ConnectorGatewayToolCatalog.staticTools,
             CodeModeToolCatalog.tools,
+            BotToolCatalog.tools,
             [VaultToolCatalog.tool, TerminalToolCatalog.tool, WidgetToolCatalog.tool]
         ]
         for catalog in catalogs {

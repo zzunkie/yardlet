@@ -49,7 +49,10 @@ final class BotPromiseSchedule: ScheduleDueSource {
     }
 
     private func hand(_ firing: BotPromiseFiring) async {
-        guard let promise = try? store.promise(firing.promiseID) else { return }
-        if await deliver(firing.botID, .promise(promise, firing: firing)) { handedOver[firing.id] = firing.attempts }
+        guard handedOver[firing.id] != firing.attempts, let promise = try? store.promise(firing.promiseID),
+              promise.status == .open else { return }
+        let earlier = handedOver.updateValue(firing.attempts, forKey: firing.id)
+        if await deliver(firing.botID, .promise(promise, firing: firing)) { return }
+        if handedOver[firing.id] == firing.attempts { handedOver[firing.id] = earlier }
     }
 }

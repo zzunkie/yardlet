@@ -39,6 +39,7 @@ extension BotStateStore {
         try lock.withLock {
             try firingRows("""
                 WHERE delivered_at IS NULL AND abandoned = 0 AND (? IS NULL OR bot_id = ?)
+                AND promise_id IN (SELECT id FROM promises WHERE status = 'open')
                 ORDER BY slot, claimed_at
                 """, [BotSQLValue(botID), BotSQLValue(botID)])
         }

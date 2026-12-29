@@ -9,6 +9,7 @@ struct WrappedAdapterLaunchFacets: Sendable {
     private let cleanLaunch: (any HarnessCleanLaunchConfiguring)?
     private let history: (any HarnessHistoryFreeSessionConfiguring)?
     private let sight: (any HarnessTaskSightReceiving)?
+    private let bot: (any HarnessBotSessionConfiguring)?
 
     init(wrapping adapter: any HarnessAdapter) {
         launchOptions = adapter as? any HarnessLaunchOptionConfiguring
@@ -19,6 +20,11 @@ struct WrappedAdapterLaunchFacets: Sendable {
         cleanLaunch = adapter as? any HarnessCleanLaunchConfiguring
         history = adapter as? any HarnessHistoryFreeSessionConfiguring
         sight = adapter as? any HarnessTaskSightReceiving
+        bot = adapter as? any HarnessBotSessionConfiguring
+    }
+
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) async -> Bool {
+        await bot?.setBotSessionPolicy(policy, for: localSessionID) ?? false
     }
 
     func setUnseen(since date: Date?, for localSessionID: UUID) async {
@@ -62,7 +68,8 @@ protocol WrappedAdapterLaunchForwarding:
     HarnessYardletInstructionsConfiguring,
     HarnessCleanLaunchConfiguring,
     HarnessHistoryFreeSessionConfiguring,
-    HarnessTaskSightReceiving
+    HarnessTaskSightReceiving,
+    HarnessBotSessionConfiguring
 {
     nonisolated var launchFacets: WrappedAdapterLaunchFacets { get }
 }
@@ -98,5 +105,9 @@ extension WrappedAdapterLaunchForwarding {
 
     func setUnseen(since date: Date?, for localSessionID: UUID) async {
         await launchFacets.setUnseen(since: date, for: localSessionID)
+    }
+
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) async -> Bool {
+        await launchFacets.setBotSessionPolicy(policy, for: localSessionID)
     }
 }

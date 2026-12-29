@@ -20,6 +20,7 @@ enum BotMemoryRefusal: Equatable, Sendable {
     case forgotten(BotMemory)
     case notFound(String)
     case notFromThisTurn
+    case awaitingConfirmation
 }
 
 enum BotMemoryWrite: Equatable, Sendable {
@@ -37,15 +38,18 @@ struct BotMemoryEditor: Sendable {
         try store.memories(forBot: botID, includingForgotten: true)
     }
 
+    func active() throws -> [BotMemory] {
+        try store.memories(forBot: botID).filter { $0.status == .active }
+    }
+
     func add(_ text: String, scope: BotMemoryScope, provenance: BotMemoryProvenance, source: BotSourceRef?,
              anyway: Bool = false) throws -> BotMemoryWrite {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let refusal = check(text) { return .refused(refusal) }
         let memories = try visible()
         let key = BotMemoryText.normalizedKey(text)
-        if let same = memories.first(where: { $0.status != .forgotten && $0.normalizedKey == key && $0.scope == scope }),
-           !(same.status == .pendingConfirmation && provenance == .person) {
-            return .unchanged(same)
+        if let same = memories.first(where: { $0.status != .forgotten && $0.normalizedKey == key && $0.scope == scope }) {
+            return same.status == .active ? .unchanged(same) : .refused(.awaitingConfirmation)
         }
         let overriding = anyway && provenance == .person
         if !overriding, let forgotten = BotMemorySimilarity.forgottenMatch(for: text, among: memories) {
@@ -75,7 +79,7 @@ struct BotMemoryEditor: Sendable {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let refusal = check(text) { return .refused(refusal) }
         let memories = try visible()
-        guard let memory = memories.first(where: { $0.id == id && $0.status != .forgotten }) else {
+        guard let memory = memories.first(where: { $0.id == id && $0.status == .active }) else {
             return .refused(.notFound(id))
         }
         guard mayChange(memory, provenance: provenance) else { return .refused(.notFromThisTurn) }
@@ -99,7 +103,7 @@ struct BotMemoryEditor: Sendable {
     }
 
     func forget(_ id: String, provenance: BotMemoryProvenance) throws -> BotMemoryWrite {
-        guard let memory = try visible().first(where: { $0.id == id && $0.status != .forgotten }) else {
+        guard let memory = try active().first(where: { $0.id == id }) else {
             return .refused(.notFound(id))
         }
         guard mayChange(memory, provenance: provenance) else { return .refused(.notFromThisTurn) }
@@ -119,7 +123,7 @@ struct BotMemoryEditor: Sendable {
     }
 
     private func check(_ text: String) -> BotMemoryRefusal? {
-        if text.isEmpty { return .empty }
+        if text.isEmpty || BotMemoryText.normalizedKey(text).isEmpty { return .empty }
         if text.count > BotLimits.memoryLineCharacters { return .tooLong }
         return BotMemorySecrets.holdsSecret(text) ? .secret : nil
     }
