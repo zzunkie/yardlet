@@ -99,6 +99,9 @@ final class RemoteHostWindow {
         footer.onConnectAnother = { [weak self] in self?.onConnectAnother?() }
         let sidebar = TaskSidebar(source: .remote(model), actions: actions, footer: footer.view)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
+        sidebar.onPressHome = { [weak self] in
+            if let self, self.model.newTask != nil { self.detail?.focus() }
+        }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         self.sidebar = sidebar
         let column = SidebarColumn(sidebar)
@@ -399,6 +402,7 @@ final class RemoteHostWindow {
     private func showNewTask(in folder: URL) {
         guard model.newTask != nil else { return }
         detail?.showNewTask(projectID: model.sidebar.projectIDs[folder.standardizedFileURL])
+        detail?.focus()
     }
 
     private func markSelection(_ shown: RemoteHostDetail.Shown) {

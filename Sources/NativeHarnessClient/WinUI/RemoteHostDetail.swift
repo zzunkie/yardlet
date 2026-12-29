@@ -135,6 +135,7 @@ final class RemoteHostDetail {
         pane.windowHandle = windowHandle
         pane.mayTakeKeyboard = { [weak self] in WindowKeyboard.holds(self?.keyboard) }
         newTask.windowHandle = windowHandle
+        newTask.mayTakeKeyboard = { [weak self] in WindowKeyboard.holds(self?.keyboard) }
         newTask.onStarted = { [weak self] taskID in self?.go(to: .task(taskID)) }
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
         newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }

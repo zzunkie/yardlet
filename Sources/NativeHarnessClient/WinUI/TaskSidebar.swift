@@ -69,6 +69,7 @@ enum SidebarRowKey {
 final class TaskSidebar {
     let view = Grid()
     var onChoose: (SidebarPlace) -> Void = { _ in }
+    var onPressHome: () -> Void = {}
     var onNewTaskInProject: (URL) -> Void = { _ in }
     var onAddProject: () -> Void = {}
     var hostEvents = SidebarHostEvents()
@@ -308,6 +309,11 @@ final class TaskSidebar {
                      PlaceRow(key: "schedules", place: .schedules, item: schedules),
                      PlaceRow(key: "mail", place: .mail, item: mailRow.entry),
                      PlaceRow(key: "calendar", place: .calendar, item: calendar)]
+        home.view.tapped.addHandler { [weak self] _, _ in
+            Task { @MainActor in
+                if let self, self.chosen == .home { self.onPressHome() }
+            }
+        }
         places.stepsPast = ["schedules"]
         places.onPick = { [weak self] key in
             guard let self, let row = self.placeRows.first(where: { $0.key == key }) else { return }

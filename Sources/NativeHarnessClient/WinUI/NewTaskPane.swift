@@ -252,6 +252,10 @@ final class NewTaskPane {
         _ = try? card.field.focus(.programmatic)
     }
 
+    func focusShown() {
+        if replyTaskID == nil { focus() } else { reply?.focus() }
+    }
+
     func show() {
         isShown = true
         keepTyped()

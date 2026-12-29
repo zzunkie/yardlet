@@ -14,6 +14,7 @@ final class RemoteNewTaskPane {
     var onOpenEvent: ((CalendarEvent) -> Void)?
     var onManageAccounts: ((HarnessKind) -> Void)?
     var onOpenUsage: @MainActor () -> Void = {}
+    var mayTakeKeyboard: @MainActor () -> Bool = { true }
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -246,7 +247,7 @@ final class RemoteNewTaskPane {
         log.write("remote new task")
         follow()
         tick()
-        _ = try? card.field.focus(.programmatic)
+        if !SidebarRowSteps.holdsKeyboard, mayTakeKeyboard(), WindowKeyboard.mayMove(in: card.field) { focus() }
     }
 
     func hide() {
