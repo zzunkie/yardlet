@@ -147,6 +147,7 @@ final class SidebarList {
     var onPick: (String) -> Void = { _ in }
     var isQuiet = false
     var stepsPast: Set<String> = []
+    var makeMore: (_ atEnd: Bool) -> Bool = { _ in false }
     private var chosenKey: String?
 
     init() {
@@ -253,6 +254,7 @@ final class SidebarList {
 
     func step(to index: Int) {
         guard rows.indices.contains(index) else { return }
+        if !rows[index].view.isLoaded { try? view.updateLayout() }
         SidebarRowSteps.step(to: rows[index].view)
         if !stepsPast.contains(keys[index]) { view.selectedIndex = Int32(index) }
     }

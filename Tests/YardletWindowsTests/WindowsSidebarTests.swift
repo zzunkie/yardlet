@@ -439,6 +439,23 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertNil(SidebarRowSteps.target(from: .init(list: 0, row: 0), by: 1, in: [["family:a"]]))
     }
 
+    func testAStepRoundTheEndIsKnownSoThatRowsNotMadeYetAreReached() {
+        func wraps(_ from: Int, _ offset: Int, rows: Int) -> Bool {
+            let lists = [(0..<rows).map { "task:\($0)" }], start = SidebarRowSteps.Place(list: 0, row: from)
+            guard let target = SidebarRowSteps.target(from: start, by: offset, in: lists) else { return false }
+            return SidebarRowSteps.wraps(from: start, to: target, by: offset)
+        }
+        XCTAssertTrue(wraps(59, 1, rows: 60))
+        XCTAssertTrue(wraps(0, -1, rows: 60))
+        XCTAssertFalse(wraps(59, 1, rows: 75))
+        XCTAssertFalse(wraps(1, -1, rows: 60))
+        var steps = ListRowSteps()
+        steps.keep(Set(0..<60), chosen: 200, in: Array(0..<500))
+        XCTAssertFalse(steps.hidesSome(of: 201), "an entry chosen elsewhere is reached")
+        steps.reachEnd(of: 500)
+        XCTAssertEqual(steps.pass(Array(0..<500), made: Set(0..<60), atOnce: 15).last, 499)
+    }
+
     func testTheListMovesOnlyAsFarAsTheShownTaskNeeds() {
         func offset(_ top: Double, from offset: Double) -> Double? {
             SidebarReveal.offset(showing: top, height: 30, in: 300, from: offset)

@@ -51,11 +51,16 @@ final class SidebarActivityList {
     private var remoteRows: [String: SidebarTaskRow] = [:]
     private var drawn: [Row] = []
     private var drawnRemote: [RemoteRow] = []
+    private weak var actions: TaskActions?
+    private var steps = ListRowSteps()
+    private var growing: Task<Void, Never>?
+    private static let rowsAtOnce = 15
+    var onGrown: (_ isFromEnd: Bool) -> Void = { _ in }
 
     var unread: [UUID] { drawn.filter(\.state.isUnread).map(\.id) }
     var unreadRemote: [RemoteRow] { drawnRemote.filter(\.state.isUnread) }
 
-    func holds(_ key: String) -> Bool { remoteRows[key] != nil }
+    func holds(_ key: String) -> Bool { drawnRemote.contains { $0.key == key } }
 
     func setPaused(_ paused: Bool) {
         for row in Array(rows.values) + Array(remoteRows.values) { row.setPaused(paused) }
@@ -83,6 +88,7 @@ final class SidebarActivityList {
         empty.margin = Thickness(left: SidebarStyle.labelLeading, top: 6, right: SidebarStyle.labelLeading, bottom: 6)
         view.children.append(empty)
         view.visibility = .collapsed
+        list.makeMore = { [weak self] atEnd in self?.makeMore(atEnd: atEnd) ?? false }
     }
 
     private func fill(_ menu: MenuFlyout) {
@@ -92,31 +98,72 @@ final class SidebarActivityList {
         menu.items.append(item)
     }
 
-    func show(_ drawing: Drawing?, isSearching: Bool, actions: TaskActions) {
+    func show(_ drawing: Drawing?, isSearching: Bool, chosen: String?, actions: TaskActions) {
         view.visibility = drawing == nil ? .collapsed : .visible
         drawn = drawing?.rows ?? []
         drawnRemote = drawing?.remote ?? []
+        self.actions = actions
         empty.text = L10n.string(isSearching ? "No matching tasks." : "Nothing needs attention")
         empty.opacity = isSearching ? 1 : 0.7
         empty.visibility = drawn.isEmpty && drawnRemote.isEmpty ? .visible : .collapsed
-        var items = drawn.map { shown -> (key: String, item: SidebarItem) in
+        if drawing == nil { steps = ListRowSteps() } else { steps.keep(made, chosen: chosen, in: keys) }
+        drawRows()
+    }
+
+    private var keys: [String] { drawn.map { SidebarRowKey.task($0.id) } + drawnRemote.map(\.key) }
+
+    private var made: Set<String> { Set(rows.keys.map(SidebarRowKey.task)).union(remoteRows.keys) }
+
+    func showMore() {
+        guard growing == nil, steps.hidesSome(of: drawn.count + drawnRemote.count) else { return }
+        steps.showMore()
+        drawRows()
+        onGrown(false)
+    }
+
+    private func makeMore(atEnd: Bool) -> Bool {
+        let count = drawn.count + drawnRemote.count
+        guard rows.count + remoteRows.count < count else { return false }
+        if atEnd { steps.reachEnd(of: count) } else if growing == nil { steps.showMore() }
+        drawRows()
+        onGrown(false)
+        return true
+    }
+
+    func stop() {
+        growing?.cancel()
+        growing = nil
+    }
+
+    private func drawRows() {
+        stop()
+        let wanted = Array(keys.prefix(steps.limit)), isFromEnd = steps.startsAtEnd
+        let next = Set(steps.pass(wanted, made: made, atOnce: Self.rowsAtOnce))
+        var kept: [UUID: SidebarTaskRow] = [:], keptRemote: [String: SidebarTaskRow] = [:]
+        var items: [SidebarList.Row] = []
+        for shown in drawn where next.contains(SidebarRowKey.task(shown.id)) {
             let row = rows[shown.id] ?? SidebarTaskRow(id: shown.id, actions: actions) { nil }
-            rows[shown.id] = row
+            kept[shown.id] = row
             row.show(shown.state)
-            return (key: SidebarRowKey.task(shown.id), item: row.entry)
+            items.append((key: SidebarRowKey.task(shown.id), item: row.entry))
         }
-        items += drawnRemote.map { shown -> (key: String, item: SidebarItem) in
+        for shown in drawnRemote where next.contains(shown.key) {
             let row = remoteRows[shown.key] ?? SidebarTaskRow(id: shown.id, actions: nil) { nil }
-            remoteRows[shown.key] = row
+            keptRemote[shown.key] = row
             row.offerMenu(shown.actions, id: shown.id)
             row.show(shown.state)
-            return (key: shown.key, item: row.entry)
+            items.append((key: shown.key, item: row.entry))
         }
         list.take(items)
-        let kept = Set(drawn.map(\.id))
-        rows = rows.filter { kept.contains($0.key) }
-        let keptRemote = Set(drawnRemote.map(\.key))
-        remoteRows = remoteRows.filter { keptRemote.contains($0.key) }
+        rows = kept
+        remoteRows = keptRemote
+        guard !ListRowSteps.holdsAll(wanted, made: next) else { return }
+        growing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(8))
+            guard !Task.isCancelled, let self else { return }
+            self.drawRows()
+            self.onGrown(isFromEnd)
+        }
     }
 }
 

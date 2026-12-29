@@ -354,6 +354,7 @@ final class TaskSidebar {
         lists.children.append(connectAnother)
         activityList.list.onPick = { [weak self] key in self?.pickRow(key) }
         activityList.onMarkAllRead = { [weak self] in self?.markActivityRead() }
+        activityList.onGrown = { [weak self] isFromEnd in self?.activityGrown(isFromEnd: isFromEnd) }
         pinned.onPick = { [weak self] key in self?.pickRow(key) }
         local.onPick = { [weak self] item in
             if let place = SidebarPlace(item) { self?.pick(place) }
@@ -393,14 +394,34 @@ final class TaskSidebar {
             event.addHandler { [weak self] _, _ in self?.pointerIsOverList(isOver) }
         }
         scroller.unloaded.addHandler { [weak self] _, _ in self?.pointerIsOverList(false) }
-        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.pullRequests?.rowsChanged() }
+        scroller.sizeChanged.addHandler { [weak self] _, _ in
+            self?.pullRequests?.rowsChanged()
+            self?.showMoreAtEnd()
+        }
+        lists.sizeChanged.addHandler { [weak self] _, _ in self?.showMoreAtEnd() }
         scroller.viewChanged.addHandler { [weak self] _, args in
+            self?.showMoreAtEnd()
             self?.actions.hoverCard?.scrolled()
             if args?.isIntermediate == false { self?.pullRequests?.rowsChanged() }
             guard let self, self.isListAtTop != (self.scroller.verticalOffset <= 1) else { return }
             self.isListAtTop.toggle()
             self.holdOrder()
         }
+    }
+
+    private static let nearEnd = 600.0
+
+    private func showMoreAtEnd() {
+        guard isShowingActivity, column?.page == nil, scroller.viewportHeight > 0,
+              scroller.verticalOffset > scroller.scrollableHeight - Self.nearEnd else { return }
+        activityList.showMore()
+    }
+
+    private func activityGrown(isFromEnd: Bool) {
+        if unseen.isPaused { activityList.setPaused(true) }
+        activityList.list.choose(chosenKey)
+        if isFromEnd { reveal.start() } else { reveal.rowsChanged() }
+        pullRequests?.rowsDrawn(visibleLists.map(\.keys))
     }
 
     private func pointerIsOverList(_ isOver: Bool) {
@@ -605,6 +626,7 @@ final class TaskSidebar {
     func end() {
         isEnded = true
         generation += 1
+        activityList.stop()
         pullRequests?.end()
         agents?.fitMotion()
     }
@@ -802,7 +824,7 @@ final class TaskSidebar {
         unfiltered = drawing.unfiltered
         showPlaces(drawing)
         let isSearching = query != nil
-        activityList.show(drawing.activity, isSearching: isSearching, actions: actions)
+        activityList.show(drawing.activity, isSearching: isSearching, chosen: chosenKey, actions: actions)
         groupingButton.isAvailable = !showsActivity
         groupingButton.showValue()
 

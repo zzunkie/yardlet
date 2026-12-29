@@ -18,6 +18,10 @@ enum SidebarRowSteps {
         return rows[(next + rows.count) % rows.count]
     }
 
+    static func wraps(from place: Place, to target: Place, by offset: Int) -> Bool {
+        offset > 0 ? (target.list, target.row) <= (place.list, place.row) : (target.list, target.row) >= (place.list, place.row)
+    }
+
     @MainActor private static var stepped: ListViewItem?
     @MainActor private static var steppedAt: ContinuousClock.Instant?
 
@@ -38,19 +42,26 @@ enum SidebarRowSteps {
     static func follow(_ panel: UIElement, takesEnter: @escaping @MainActor () -> Bool = { true },
                        lists: @escaping @MainActor () -> [SidebarList]) {
         panel.previewKeyDown.addHandler { _, args in
-            guard let args, args.key == .up || args.key == .down || args.key == .enter,
+            guard let args, [.up, .down, .enter, .end].contains(args.key),
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown,
                   let row = args.originalSource as? ListViewItem else { return }
             let lists = lists()
             for (index, list) in lists.enumerated() {
                 guard let place = list.index(of: row) else { continue }
+                guard args.key != .end else {
+                    if index == lists.count - 1, list.makeMore(true) { try? list.view.updateLayout() }
+                    return
+                }
                 guard args.key != .enter else {
                     args.handled = true
                     if !args.keyStatus.wasKeyDown, takesEnter() { list.onPick(list.keys[place]) }
                     return
                 }
-                guard let target = target(from: Place(list: index, row: place), by: args.key == .down ? 1 : -1,
-                                          in: lists.map(\.keys)) else { return }
+                let start = Place(list: index, row: place), offset = args.key == .down ? 1 : -1
+                guard var target = target(from: start, by: offset, in: lists.map(\.keys)) else { return }
+                if wraps(from: start, to: target, by: offset), lists.last?.makeMore(offset < 0) == true {
+                    target = self.target(from: start, by: offset, in: lists.map(\.keys)) ?? target
+                }
                 args.handled = true
                 lists[target.list].step(to: target.row)
                 return
