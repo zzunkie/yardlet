@@ -43,6 +43,16 @@ final class ImportConversationPane {
     private var lookedForRuntimes = false
     private var search = ""
     private var place = NewPlace()
+    private var rows: [String: Row] = [:]
+    private var drawn: [UIElement] = []
+    private var steps = ListRowSteps()
+    private var growing: Task<Void, Never>?
+    private static let rowsAtOnce = 25
+
+    private struct Row {
+        let button: Button
+        let content: Grid
+    }
 
     private struct Folder {
         let name: String
@@ -81,6 +91,8 @@ final class ImportConversationPane {
         loadMoreButton.horizontalAlignment = .center
         loadMoreButton.margin = Thickness(left: 0, top: 10, right: 0, bottom: 10)
         loadMoreButton.click.addHandler { [weak self] _, _ in self?.loadMore() }
+        scroller.viewChanged.addHandler { [weak self] _, _ in self?.showMoreAtEnd() }
+        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.showMoreAtEnd() }
         showProblem(nil)
         stack.children.append(status)
         stack.children.append(openNote)
@@ -153,6 +165,8 @@ final class ImportConversationPane {
             guard let self else { return }
             self.dialog?.content = nil
             self.dialog = nil
+            self.growing?.cancel()
+            self.growing = nil
             self.log.write("import closed")
         }
         self.dialog = dialog
@@ -360,6 +374,7 @@ final class ImportConversationPane {
         loadMoreButton.isEnabled = true
         arrival.startAgain()
         page = ImportableConversationPage(conversations: [])
+        steps = ListRowSteps()
         showProblem(nil)
         guard let folder else {
             isLoading = false
@@ -410,6 +425,7 @@ final class ImportConversationPane {
                                                                    connection: connection, searchTerm: search, cursor: cursor)
                 guard generation == listGeneration else { return }
                 page = page.appending(next)
+                steps.reach(page.conversations.count - 1)
                 showRows()
                 place.appear()
             } catch {
@@ -424,19 +440,59 @@ final class ImportConversationPane {
     }
 
     private func showRows() {
-        list.children.clear()
+        var next: [UIElement] = []
         if isLoading {
-            list.children.append(ImportListParts.loading())
+            next.append(ImportListParts.loading())
         } else if folder != nil, page.conversations.isEmpty, status.text.isEmpty {
-            list.children.append(ImportListParts.empty(L10n.string(search.isEmpty ? "No conversations in this folder."
-                                                                       : "No matching Codex history")))
+            next.append(ImportListParts.empty(L10n.string(search.isEmpty ? "No conversations in this folder."
+                                                              : "No matching Codex history")))
         }
-        let now = Date()
-        for conversation in page.conversations { list.children.append(row(conversation, now: now)) }
-        if page.nextCursor != nil, !isLoading { list.children.append(loadMoreButton) }
+        let now = Date(), listed = page.conversations.prefix(steps.limit)
+        let made = Set(steps.pass(listed.map(\.id), made: Set(rows.keys), atOnce: Self.rowsAtOnce))
+        var kept: [String: Row] = [:]
+        for conversation in listed where made.contains(conversation.id) && kept[conversation.id] == nil {
+            let row = rows[conversation.id] ?? row(conversation, now: now)
+            if row.button.isEnabled != (importingID == nil) { row.button.isEnabled = importingID == nil }
+            kept[conversation.id] = row
+            next.append(row.button)
+        }
+        rows = kept
+        let isWhole = listed.allSatisfy { made.contains($0.id) }
+        if page.nextCursor != nil, !isLoading, isWhole, listed.count == page.conversations.count { next.append(loadMoreButton) }
+        list.keepChildren(next, shown: drawn)
+        drawn = next
+        growSoon(isDone: isWhole)
     }
 
-    private func row(_ conversation: ImportableConversation, now: Date) -> Button {
+    private func growSoon(isDone: Bool) {
+        growing?.cancel()
+        growing = isDone ? nil : Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled, let self else { return }
+            self.growing = nil
+            self.showRows()
+            guard self.growing == nil else { return }
+            try? self.scroller.updateLayout()
+            self.showMoreAtEnd()
+        }
+    }
+
+    private func showMoreAtEnd() {
+        guard growing == nil, steps.hidesSome(of: page.conversations.count), scroller.actualHeight > 0,
+              scroller.verticalOffset >= scroller.scrollableHeight - 240 else { return }
+        steps.showMore()
+        showRows()
+    }
+
+    private func showMark(on conversation: ImportableConversation) {
+        guard let content = rows[conversation.id]?.content else { return }
+        while content.children.size > 1 { content.children.removeAtEnd() }
+        guard let mark = mark(on: conversation) else { return }
+        try? Grid.setColumn(mark, 1)
+        content.children.append(mark)
+    }
+
+    private func row(_ conversation: ImportableConversation, now: Date) -> Row {
         let words = StackPanel()
         words.spacing = 2
         words.children.append(ComposerParts.label(conversation.title, color: WindowsTheme.text))
@@ -466,7 +522,7 @@ final class ImportConversationPane {
             title: conversation.title, snippet: conversation.snippet, updatedLabel: updated))
         try? ToolTipService.setToolTip(button, conversation.title)
         button.click.addHandler { [weak self] _, _ in self?.importConversation(conversation) }
-        return button
+        return Row(button: button, content: content)
     }
 
     private func mark(on conversation: ImportableConversation) -> FrameworkElement? {
@@ -497,6 +553,7 @@ final class ImportConversationPane {
         importingID = conversation.id
         arrival.startInPlace()
         showProblem(nil)
+        showMark(on: conversation)
         showRows()
         let connection = account?.connection
         let selection = search.isEmpty ? nil : CodexHistorySearchSelection(
@@ -514,6 +571,7 @@ final class ImportConversationPane {
                 showProblem(failure)
                 log.write("import failed: \(QAEventLog.masked(failure))")
             }
+            showMark(on: conversation)
             showRows()
             arrival.finish()
         }
