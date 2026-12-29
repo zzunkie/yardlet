@@ -145,6 +145,15 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertFalse(answer.mayBeRefused(at: "about:blank"))
     }
 
+    func testCameraAndMicrophoneAreOneQuestionWhenAskedTogether() {
+        XCTAssertTrue(WebPageRules.asksTogether(["camera"], "microphone", after: .milliseconds(20)))
+        XCTAssertTrue(WebPageRules.asksTogether(["microphone"], "camera", after: .milliseconds(20)))
+        XCTAssertFalse(WebPageRules.asksTogether(["camera"], "microphone", after: .seconds(2)))
+        XCTAssertFalse(WebPageRules.asksTogether(["camera"], "camera", after: .milliseconds(20)))
+        XCTAssertFalse(WebPageRules.asksTogether(["camera"], "geolocation", after: .milliseconds(20)))
+        XCTAssertFalse(WebPageRules.asksTogether(["geolocation"], "camera", after: .milliseconds(20)))
+    }
+
     func testAPageWithABadCertificateSaysWhy() {
         for status in [CoreWebView2WebErrorStatus.certificateCommonNameIsIncorrect, .certificateExpired, .certificateRevoked,
                        .certificateIsInvalid] {

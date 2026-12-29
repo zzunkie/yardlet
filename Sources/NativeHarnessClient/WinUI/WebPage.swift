@@ -69,8 +69,20 @@ final class WebPage {
     private var toldLoading: (loading: Bool, back: Bool, forward: Bool)?
 
     private var dialog: (id: Int, args: CoreWebView2ScriptDialogOpeningEventArgs, deferral: Deferral?)?
-    private var permissions: [(prompt: BrowserPermissionPrompt, args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?,
-                               isAgents: Bool)] = []
+    private struct AskedPermission {
+        var prompt: BrowserPermissionPrompt
+        let isAgents: Bool
+        let asked = ContinuousClock.now
+        var requests: [(args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?)]
+
+        @MainActor func answer(_ state: CoreWebView2PermissionState) {
+            for request in requests {
+                try? WebViewCalls.answer(state, request.args)
+                try? request.deferral?.complete()
+            }
+        }
+    }
+    private var permissions: [AskedPermission] = []
     private var signIns: [(question: WebPageSignIn, place: String, args: CoreWebView2BasicAuthenticationRequestedEventArgs,
                            deferral: Deferral)] = [] {
         didSet { if signIns.first?.question.id != oldValue.first?.question.id { signInWords = WebPageSignInWords() } }
@@ -791,8 +803,7 @@ extension WebPage {
         let asked = permissions
         permissions = []
         for (index, permission) in asked.enumerated() {
-            try? WebViewCalls.answer(.deny, permission.args)
-            try? permission.deferral?.complete()
+            permission.answer(.deny)
             if index == 0 { tell(.permissionPromptDismissed(tab: tab, prompt: permission.prompt.id)) }
         }
     }
@@ -829,20 +840,32 @@ extension WebPage {
             if kept { noteCapture([name]) }
             return
         }
+        let request = (args: args, deferral: try? args.getDeferral())
+        if let last = permissions.last, last.prompt.origin == args.uri, last.isAgents == isDrivenByAgent,
+           WebPageRules.asksTogether(last.prompt.permissions, name, after: last.asked.duration(to: .now)) {
+            let prompt = BrowserPermissionPrompt(id: owner.nextID(), origin: args.uri,
+                                                 permissions: (last.prompt.permissions + [name]).sorted())
+            permissions[permissions.count - 1].prompt = prompt
+            permissions[permissions.count - 1].requests.append(request)
+            QAEventLog.shared.write("browser: one question for \(prompt.permissions.joined(separator: " and "))")
+            if permissions.count == 1 { tell(.permissionPrompt(tab: tab, prompt: prompt)) }
+            return
+        }
         let prompt = BrowserPermissionPrompt(id: owner.nextID(), origin: args.uri, permissions: [name])
-        permissions.append((prompt, args, try? args.getDeferral(), isDrivenByAgent))
+        permissions.append(AskedPermission(prompt: prompt, isAgents: isDrivenByAgent, requests: [request]))
         if permissions.count == 1 { tell(.permissionPrompt(tab: tab, prompt: prompt)) }
     }
 
     private func answerPermission(_ id: Int, _ result: BrowserPermissionResult) {
         guard let asked = permissions.first, asked.prompt.id == id else { return }
         permissions.removeFirst()
-        try? WebViewCalls.answer(result == .allow ? .allow : .deny, asked.args)
         if result == .allow { noteCapture(asked.prompt.permissions) }
-        if result == .block || result == .allow && !asked.isAgents, let name = asked.prompt.permissions.first {
-            owner?.choices.setPermission(name, allowed: result == .allow, of: asked.prompt.origin, profile: profile)
+        if result == .block || result == .allow && !asked.isAgents {
+            for name in asked.prompt.permissions {
+                owner?.choices.setPermission(name, allowed: result == .allow, of: asked.prompt.origin, profile: profile)
+            }
         }
-        try? asked.deferral?.complete()
+        asked.answer(result == .allow ? .allow : .deny)
         guard let next = permissions.first?.prompt else { return }
         Task { [weak self] in
             guard let self, self.permissions.first?.prompt.id == next.id else { return }

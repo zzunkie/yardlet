@@ -235,6 +235,11 @@ enum WebPageRules {
         }
     }
 
+    static func asksTogether(_ asked: [String], _ name: String, after time: Duration) -> Bool {
+        let capture: Set = ["camera", "microphone"]
+        return time < .milliseconds(500) && capture.contains(name) && !asked.contains(name) && capture.isSuperset(of: asked)
+    }
+
     static func endsPage(_ kind: CoreWebView2ProcessFailedKind?) -> Bool {
         switch kind {
         case .browserProcessExited?, .renderProcessExited?, .frameRenderProcessExited?: true
