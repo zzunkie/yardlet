@@ -79,6 +79,8 @@ Yardlet applied, which is kept as a revision in the state database rather than i
   the person's approval when it adds access, turns on a schedule or event (a new or changed enabled item,
   or one switched from `enabled: false`), changes `agent` or `device`, turns on `send_by_word`, or adds or
   changes a key Yardlet does not know. A bot folder Yardlet has not registered also waits.
+- Removing mail and calendars from a bot that keeps `web` also waits, since it opens the web tools ("Mail,
+  calendars and the web").
 - Anything else applies at once: narrowing access, turning off or removing schedules and events, and
   editing the name, look, instructions, `speaks_first` or `memory_cleanup`.
 - Who changed the file does not matter. An edit through the app, a proposal in conversation and an agent
@@ -153,11 +155,11 @@ it; everything else is off and the runtime uses the fallback.
 | Separate instructions | The bot's role goes at the start of the first message instead |
 | Compaction detection | Every turn carries the full memories and open promises |
 | Built-in memory off per session | "About this bot" notes that the harness may keep its own memory |
-| Connectors off | The harness cannot run a bot with mail or calendar access |
-| Shell and web blocked | The harness cannot run a bot with mail or calendar access |
+| Connectors off | The harness cannot run a bot with mail, calendar or web access |
+| Shell and web blocked | The harness cannot run a bot with mail, calendar or web access |
 
 `BotAgentFit.reasons` names which of the last two a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
-screen can say why a harness cannot be chosen for a bot that reads mail or calendars.
+screen can say why a harness cannot be chosen for a bot that reads mail, calendars or the web.
 
 | Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked |
 | --- | --- | --- | --- | --- | --- |
@@ -168,15 +170,16 @@ screen can say why a harness cannot be chosen for a bot that reads mail or calen
 | Others | no | no | no | no | no |
 
 The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
-connectors and tools. A runtime never sends a mail or calendar bot's turn to a harness that cannot fence it
-off, whether the bot started there, gained that access in a later definition, or is being moved there.
-When a definition change alters the policy a session needs, such as a plain bot gaining mail access, the
-runtime closes the session and resumes it under the new policy before the next turn.
+connectors and tools. On a harness that can, every bot session runs with its connectors off and its shell and web
+blocked, whatever its access, so the only way a bot reaches mail, calendars or the web is Yardlet's own tools. A
+runtime never sends a turn of a bot with mail, calendar or web access to a harness that cannot fence it off,
+whether the bot started there, gained that access in a later definition, or is being moved there. When the policy a
+session needs changes, the runtime closes the session and resumes it under the new policy before the next turn.
 `HarnessBotRunner` refuses to start or resume a session whose policy is not unrestricted when the adapter, or the
 adapter it wraps, cannot take the policy (`HarnessBotSessionConfiguring`), so a missing fence stops the bot
 instead of passing silently.
 
-| Harness | Memory and connectors off | Shell and web blocked (mail or calendar bots) |
+| Harness | Memory and connectors off | Shell and web blocked |
 | --- | --- | --- |
 | Claude Code | Auto memory, claude.ai connectors and artifacts off; `--strict-mcp-config` | `--restricted` (no code-running tools, no user, project or local settings or hooks, file tools kept to the working folder) without the permission-skipping flag, `--no-chrome`, and shell, web, remote trigger, subagent and workflow tools disallowed |
 | Codex | Memories, apps, plugins and tool suggestions off; every MCP server of the person's disabled by name, Yardlet's own kept | Shell and command tools, code mode, runtime config tools, browser, computer use, hooks, subagents (both multi-agent features and `agents`), image generation and image viewing off; web search disabled; no network in the workspace sandbox |
@@ -376,8 +379,8 @@ that is not listed is not there: no tool, no account in a list, no name in an er
 | `access` | What the bot's session gets |
 | --- | --- |
 | `mail` | The reading tools of the mail accounts it names (Gmail, Outlook, Mail over IMAP), and `bot_draft` for mail from them |
-| `calendar` | The reading tools of the calendar accounts it names (Google, Outlook, the Mac's calendars), and `bot_draft` for invitations from them |
-| `web` | Yardlet's browser for reading: open, read, scroll, wait, screenshot and the tab list. Only for a bot that reads neither mail nor calendars, since a page address is a way out |
+| `calendar` | The reading tools of the calendar accounts it names (Google, Outlook, the Mac's calendars), and `bot_draft` for invitations from the Google and Outlook ones; the Mac's calendars cannot send invitations |
+| `web` | Yardlet's browser for reading: open, read, scroll, wait, screenshot and the tab list. Only for a bot that reads neither mail nor calendars, since a page address is a way out. A change that opens these tools, such as dropping mail from a bot that has `web`, waits for the person's approval |
 | `projects` | Nothing yet: no project or task tool reaches a bot |
 
 - **Names.** A name in `mail` or `calendar` matches an account's address or its name in Connectors, ignoring case;
@@ -389,15 +392,26 @@ that is not listed is not there: no tool, no account in a list, no name in an er
 - **Nothing goes out but a draft.** Sending, replying, forwarding, saving drafts, changing labels and making events are
   not listed for a bot, and a call to one is refused like an unknown tool. `bot_draft` takes the kind (`mail` or
   `invite`), the account, the recipients, subject, body, attachments and, for an invitation, its start, end and place.
-  Yardlet checks the account against the bot's access before the draft is made.
+  Yardlet checks the account against the bot's access before the draft is made, again when the person approves it
+  and again before it goes out (`BotDraftGate`'s channel check): a draft whose account the bot lost in between, or
+  whose connector was turned off, fails without being sent.
+- **A browser of its own.** A bot's pages open in a temporary profile, never the person's shared or named profiles,
+  so no saved sign-in, cookie or password reaches it (`BrowserTaskProfiles.alwaysTemporary`). It opens only `http`
+  and `https` pages on the internet and `about:blank`: this Mac, private and link-local addresses, single-label and
+  local names (`.local`, `.internal`, `.lan` and the like), `file:` and other schemes are refused, redirects
+  included (`BotWebRules`).
 - **Reading marks the turn.** Every call to a mail, calendar or web reading tool marks the bot's turn as having read
   outside content before it runs (see "Outside content").
 - **Only fenced harnesses.** These tools reach a bot only on a harness that can turn off its own connectors and block
   its shell and web ("What each harness can do"); the runtime refuses the turn otherwise, even when `bot.yaml` was
-  edited on disk.
+  edited on disk. For Claude Code, the session's allowed tools are the ones listed for the bot, after Yardlet has
+  waited for a Google account's first tool list, so no write tool is allowed by name.
 - **Sending.** `BotDraftSender` is the channel for mail and invitations. For mail it copies each attachment into a
   folder of the app's own, checks the copy's size and SHA-256 digest against the approved draft, and sends the copy
   through the account's mail transport (`MailAccountTransport`: save the draft, then send it), so a file changed after
   approval never goes out. A send that fails before the mail server took it is reported as not sent; one whose answer
-  is lost is uncertain. Invitations go through a calendar's `BotInviteSending`; Google Calendar's
-  (`GoogleCalendarInviter`) adds the event with updates sent to everyone invited.
+  is lost is uncertain. Invitations go through a calendar's `BotInviteSending`: Google Calendar's
+  (`GoogleCalendarInviter`) adds the event with updates sent to everyone invited, and Outlook's
+  (`OutlookCalendarInviter`) adds it to the account's calendar, which invites the attendees. A sign-in that ran out,
+  an ID the service does not take, or a request the service refused (HTTP 4xx other than 408) is not sent; any other
+  failure is uncertain.

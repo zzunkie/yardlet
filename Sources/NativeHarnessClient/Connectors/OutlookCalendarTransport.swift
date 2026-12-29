@@ -140,3 +140,27 @@ struct OutlookCalendarTransport: CalendarAccountTransport {
         CalendarTime.parse(CalendarTime.dateString(instant, in: OutlookCalendarAPI.utc), in: zone)?.date ?? instant
     }
 }
+
+struct OutlookCalendarInviter: BotInviteSending {
+    let api: OutlookCalendarAPI
+
+    func invite(_ invitation: BotInvitation) async throws -> String? {
+        let format = ISO8601DateFormatter()
+        format.timeZone = OutlookCalendarAPI.utc
+        format.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withDashSeparatorInDate]
+        func moment(_ date: Date) -> ToolJSON {
+            .object(["dateTime": .string(format.string(from: date)), "timeZone": .string("UTC")])
+        }
+        var event: [String: ToolJSON] = [
+            "subject": .string(invitation.title),
+            "body": .object(["contentType": .string("text"), "content": .string(invitation.notes)]),
+            "start": moment(invitation.start),
+            "end": moment(invitation.end),
+            "attendees": .array(invitation.attendees.map {
+                .object(["emailAddress": .object(["address": .string(BotDraftContent.address($0))]), "type": .string("required")])
+            })
+        ]
+        if let location = invitation.location { event["location"] = .object(["displayName": .string(location)]) }
+        return try await api.graph.post(["me", "events"], .object(event))["id"]?.stringValue
+    }
+}

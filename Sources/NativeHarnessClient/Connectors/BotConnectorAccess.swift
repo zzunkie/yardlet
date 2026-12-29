@@ -5,6 +5,7 @@ struct BotConnectorAccess: Equatable, Sendable {
 
     static let mailServices: Set<LocalConnectorService> = [.gmail, .outlookMail, .imapMail]
     static let calendarServices: Set<LocalConnectorService> = [.googleCalendar, .outlookCalendar, .appleCalendar]
+    static let inviteServices: Set<LocalConnectorService> = [.googleCalendar, .outlookCalendar]
 
     static func kind(of service: LocalConnectorService?) -> BotAccessKind? {
         guard let service else { return nil }
@@ -22,13 +23,19 @@ struct BotConnectorAccess: Equatable, Sendable {
 }
 
 extension ConnectorCenter {
-    func botAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] {
+    func waitForBotTools(for context: ConnectorToolContext) async {
+        guard let taskID = context.taskID, let scope = context.scope, scope.bot != nil else { return }
+        await waitForInitialWorkspaceTools(for: taskID, scope: scope)
+    }
+
+    func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] {
         guard let bot = context.scope?.bot else { return [] }
         var seen: Set<String> = []
         return connectors.compactMap { record in
             let account = record.account ?? record.name
             guard record.googleAgentDisabled != true, record.status == .connected,
                   BotConnectorAccess.kind(of: record.localService) == kind, bot.allows(record),
+                  kind != .calendar || record.localService.map(BotConnectorAccess.inviteServices.contains) == true,
                   state(of: record, inTask: context.taskID, scope: context.scope) == .on,
                   seen.insert(account.lowercased()).inserted else { return nil }
             return account

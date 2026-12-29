@@ -39,6 +39,10 @@ struct BotAccess: Equatable, Sendable {
 
     var readsMailOrCalendar: Bool { allows(.mail) || allows(.calendar) }
 
+    var readsOutsideContent: Bool { readsMailOrCalendar || allows(.web) }
+
+    var opensWebTools: Bool { allows(.web) && !readsMailOrCalendar }
+
     func allows(_ kind: BotAccessKind, named candidates: [String?]) -> Bool {
         let grant = grant(kind)
         if grant.isAll { return true }

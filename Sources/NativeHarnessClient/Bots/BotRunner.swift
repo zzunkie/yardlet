@@ -68,19 +68,15 @@ enum BotAgentFitReason: String, CaseIterable, Equatable, Sendable {
 }
 
 enum BotAgentFit {
-    static func readsMailOrCalendar(_ definition: BotDefinition) -> Bool {
-        BotAccess(definition).readsMailOrCalendar
-    }
-
     static func canRun(_ definition: BotDefinition, on profile: BotAgentProfile) -> Bool {
         reasons(definition, on: profile).isEmpty
     }
 
     static func reasons(_ definition: BotDefinition, on profile: BotAgentProfile) -> [BotAgentFitReason] {
-        readsMailOrCalendar(definition) ? reasons(forMailOrCalendarOn: profile) : []
+        BotAccess(definition).readsOutsideContent ? reasons(forOutsideContentOn: profile) : []
     }
 
-    static func reasons(forMailOrCalendarOn profile: BotAgentProfile) -> [BotAgentFitReason] {
+    static func reasons(forOutsideContentOn profile: BotAgentProfile) -> [BotAgentFitReason] {
         var reasons: [BotAgentFitReason] = []
         if !profile.capabilities.turnsOffConnectors { reasons.append(.connectorsStayOn) }
         if !profile.capabilities.blocksShellAndWebExfiltration { reasons.append(.shellAndWebStayOpen) }
@@ -92,14 +88,13 @@ enum BotAgentFit {
         if !profile.capabilities.separateInstructions { notes.append(.instructionsInFirstMessage) }
         if !profile.capabilities.detectsCompaction { notes.append(.contextOnEveryTurn) }
         if !profile.capabilities.turnsOffMemoryPerSession { notes.append(.builtInMemoryStaysOn) }
-        if !reasons(forMailOrCalendarOn: profile).isEmpty { notes.append(.cannotReadMailOrCalendar) }
+        if !reasons(forOutsideContentOn: profile).isEmpty { notes.append(.cannotReadMailOrCalendar) }
         return notes
     }
 
     static func policy(for definition: BotDefinition, on profile: BotAgentProfile) -> HarnessBotSessionPolicy {
-        let guarded = readsMailOrCalendar(definition)
-        return HarnessBotSessionPolicy(turnsOffMemory: profile.capabilities.turnsOffMemoryPerSession,
-                                       turnsOffConnectors: profile.capabilities.turnsOffConnectors,
-                                       blocksShellAndWeb: guarded && profile.capabilities.blocksShellAndWebExfiltration)
+        HarnessBotSessionPolicy(turnsOffMemory: profile.capabilities.turnsOffMemoryPerSession,
+                                turnsOffConnectors: profile.capabilities.turnsOffConnectors,
+                                blocksShellAndWeb: profile.capabilities.blocksShellAndWebExfiltration)
     }
 }

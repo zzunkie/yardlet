@@ -152,4 +152,5 @@ enum BotDraftRefusal: Error, Equatable, Sendable {
     case notFound(String)
     case notOpen(BotDraftStatus)
     case needsCheck
+    case channelUnavailable
 }

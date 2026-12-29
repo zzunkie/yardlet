@@ -110,6 +110,7 @@ enum BotToolText {
         case let .notFound(id): "No open draft has the id \"\(id)\". Call list to see them."
         case let .notOpen(status): "That draft is \(status.rawValue) and can no longer change."
         case .needsCheck: "Yardlet does not know whether that draft went out; the person was asked to check."
+        case .channelUnavailable: "That account is not available to this bot, so nothing will be sent from it."
         }
     }
 }

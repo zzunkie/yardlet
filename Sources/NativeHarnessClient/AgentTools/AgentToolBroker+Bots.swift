@@ -11,13 +11,28 @@ extension AgentToolBroker {
         bots?.access(botID: botID) ?? .nothing
     }
 
-    func botConnectorContext(_ sessionID: UUID, access: BotAccess) -> ConnectorToolContext {
-        var scope = connectorScopes[sessionID] ?? ConnectorTaskScope(harness: .claudeCode)
-        scope.nativeServerURLs = []
-        scope.nativeServers = []
-        scope.nativePrograms = []
+    func botConnectorContext(_ sessionID: UUID?, access: BotAccess) -> ConnectorToolContext {
+        let harness = sessionID.flatMap { connectorScopes[$0]?.harness } ?? HarnessKind(rawValue: "")
+        var scope = ConnectorTaskScope(harness: harness)
         scope.bot = BotConnectorAccess(access: access)
         return ConnectorToolContext(taskID: sessionID, scope: scope)
+    }
+
+    func botDraftAccounts(botID: String, kind: BotDraftKind, sessionID: UUID? = nil) -> [String] {
+        let access = botAccess(botID)
+        let context = botConnectorContext(sessionID, access: access)
+        return switch kind {
+        case .mail where access.allows(.mail): connectors?.botDraftAccounts(for: context, kind: .mail) ?? []
+        case .invite where access.allows(.calendar): connectors?.botDraftAccounts(for: context, kind: .calendar) ?? []
+        default: []
+        }
+    }
+
+    func botDraftChannelCheck(botID: String) -> @Sendable (BotDraftContent) async -> Bool {
+        { [weak self] content in
+            await self?.botDraftAccounts(botID: botID, kind: content.kind)
+                .contains { $0.caseInsensitiveCompare(content.channel) == .orderedSame } ?? false
+        }
     }
 
     func botTools(for sessionID: UUID, botID: String) async -> [ToolJSON] {
@@ -35,14 +50,12 @@ extension AgentToolBroker {
         return tools
     }
 
-    func botAllowedToolNames(botID: String, sessionID: UUID) -> [String] {
+    func botAllowedToolNames(botID: String, sessionID: UUID) async -> [String] {
         let access = botAccess(botID)
-        var names = BotToolCatalog.names + botWebDefinitions(access).map(\.name)
-        if access.readsMailOrCalendar, let connectors {
-            let context = botConnectorContext(sessionID, access: access)
-            names += connectors.readOnlyToolNames(for: context) + connectors.googleWorkspaceToolNames(for: context)
+        if access.readsMailOrCalendar {
+            await connectors?.waitForBotTools(for: botConnectorContext(sessionID, access: access))
         }
-        return names
+        return await botTools(for: sessionID, botID: botID).compactMap { $0["name"]?.stringValue }
     }
 
     func runBotSessionTool(_ call: AgentToolCall, botID: String, sessionID: UUID) async -> AgentToolResult {
@@ -92,14 +105,9 @@ extension AgentToolBroker {
         typealias Key = BotToolCatalog.Key
         let action = BotToolCatalog.DraftAction(rawValue: arguments[Key.action]?.stringValue ?? "")
         guard action == .propose || action == .revise else { return .success(arguments) }
-        let access = botAccess(botID)
-        let context = botConnectorContext(sessionID, access: access)
         let kind = BotToolCatalog.DraftKind(rawValue: arguments[Key.kind]?.stringValue ?? "")
-        let accounts = switch kind {
-        case .mail?: access.allows(.mail) ? connectors?.botAccounts(for: context, kind: .mail) ?? [] : []
-        case .invite?: access.allows(.calendar) ? connectors?.botAccounts(for: context, kind: .calendar) ?? [] : []
-        case nil: [String]()
-        }
+        let accounts = kind.flatMap { BotDraftKind(rawValue: $0.rawValue) }
+            .map { botDraftAccounts(botID: botID, kind: $0, sessionID: sessionID) } ?? []
         guard kind != nil else {
             return .failure(BotToolRefusal(result: .failure("kind is missing; use mail or invite.", .invalidArguments,
                                                             retry: .withChanges)))
@@ -122,7 +130,7 @@ extension AgentToolBroker {
         var accounts: [String] = []
         for (kind, draft) in [(BotAccessKind.mail, BotToolCatalog.DraftKind.mail), (.calendar, .invite)]
         where access.allows(kind) {
-            let found = connectors?.botAccounts(for: context, kind: kind) ?? []
+            let found = connectors?.botDraftAccounts(for: context, kind: kind) ?? []
             guard !found.isEmpty else { continue }
             kinds.append(draft)
             accounts += found.filter { name in !accounts.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }
@@ -131,7 +139,7 @@ extension AgentToolBroker {
     }
 
     private func botWebDefinitions(_ access: BotAccess) -> [AgentToolDefinition] {
-        guard access.allows(.web), !access.readsMailOrCalendar, environment.isEnabled() else { return [] }
+        guard access.opensWebTools, environment.isEnabled() else { return [] }
         return Self.botWebTools.compactMap(AgentToolCatalog.definition(named:))
     }
 

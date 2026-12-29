@@ -11,7 +11,8 @@ struct ConnectorToolContext: Equatable, Sendable {
 protocol ConnectorToolProviding: AnyObject {
     var offersTools: Bool { get }
     func connectorTools(for context: ConnectorToolContext) async -> [ToolJSON]
-    func botAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String]
+    func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String]
+    func waitForBotTools(for context: ConnectorToolContext) async
     func callConnectorTool(named name: String, arguments: ToolJSON, for context: ConnectorToolContext) async -> AgentToolResult?
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String]
     func readOnlyToolNames(for context: ConnectorToolContext) -> [String]
@@ -28,7 +29,8 @@ struct ConnectorToolFacts: Equatable, Sendable {
 }
 
 extension ConnectorToolProviding {
-    func botAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] { [] }
+    func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] { [] }
+    func waitForBotTools(for context: ConnectorToolContext) async {}
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func readOnlyToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func serviceNames(for context: ConnectorToolContext) -> [String] { [] }
@@ -240,7 +242,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     }
 
     func agentToolServer(forBot botID: String, localSessionID: UUID,
-                         harness: HarnessKind = .claudeCode) -> AgentToolServerLaunch? {
+                         harness: HarnessKind = .claudeCode) async -> AgentToolServerLaunch? {
         guard bots != nil, let executable = environment.executableURL, ExecutableLookup.current.isProgram(executable)
         else { return nil }
         do {
@@ -251,7 +253,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let token = tokens[localSessionID] ?? Self.newToken()
         tokens[localSessionID] = token
         botSessions[localSessionID] = botID
+        BrowserTaskProfiles.alwaysTemporary.insert(localSessionID)
         connectorScopes[localSessionID] = ConnectorTaskScope(harness: harness)
+        let allowed = await botAllowedToolNames(botID: botID, sessionID: localSessionID)
+        guard botSessions[localSessionID] == botID else { return nil }
         return AgentToolServerLaunch(
             command: executable.nativePath,
             environment: [
@@ -261,7 +266,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                 AgentToolEnvironment.appProcess: String(ProcessInfo.processInfo.processIdentifier)
             ],
             privateDirectory: environment.privateDirectory,
-            additionalClaudeAllowedToolNames: botAllowedToolNames(botID: botID, sessionID: localSessionID)
+            additionalClaudeAllowedToolNames: allowed
         )
     }
 
@@ -292,6 +297,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
         workspaceRoots.removeValue(forKey: localSessionID)
         botSessions.removeValue(forKey: localSessionID)
+        BrowserTaskProfiles.alwaysTemporary.remove(localSessionID)
         browserToolsByTask.removeValue(forKey: localSessionID)
         simulatorToolsByTask.removeValue(forKey: localSessionID)
         computerUseByTask.removeValue(forKey: localSessionID)

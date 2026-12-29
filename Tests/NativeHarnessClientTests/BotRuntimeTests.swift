@@ -224,6 +224,8 @@ final class BotRuntimeTests: XCTestCase {
         calendar.access["calendar"] = .all
         var mail = BotDefinition(name: "Mail")
         mail.access["mail"] = BotAccessGrant(isAll: false, names: ["Personal"])
+        var web = BotDefinition(name: "Web")
+        web.access["web"] = .all
         var refused: [String] = []
         for descriptor in HarnessCatalog.builtIns {
             let profile = try XCTUnwrap(profiles[descriptor.id.rawValue])
@@ -231,7 +233,7 @@ final class BotRuntimeTests: XCTestCase {
             var expected: [BotAgentFitReason] = []
             if !descriptor.bot.turnsOffConnectors { expected.append(.connectorsStayOn) }
             if !descriptor.bot.blocksShellAndWebExfiltration { expected.append(.shellAndWebStayOpen) }
-            for definition in [mail, calendar] {
+            for definition in [mail, calendar, web] {
                 XCTAssertEqual(BotAgentFit.canRun(definition, on: profile), fenced, descriptor.displayName)
                 XCTAssertEqual(BotAgentFit.reasons(definition, on: profile), expected, descriptor.displayName)
             }
@@ -246,13 +248,15 @@ final class BotRuntimeTests: XCTestCase {
 
         let runner = FakeBotRunner(profiles)
         for harnessID in refused {
-            let store = try makeStore()
-            try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
-                                    botID: "bot", summary: "edited on disk")
-            let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: harnessID))
-            await say("check my inbox", to: runtime)
-            let outcome = await runtime.reports.last?.result.outcome
-            XCTAssertEqual(outcome, .failed("\(BotRuntimeError.agentCannotReadMailOrCalendar(harnessID))"), harnessID)
+            for text in [Self.mailDefinition, "version: 1\nname: Day\naccess:\n  web: true\n"] {
+                let store = try makeStore()
+                try store.applyRevision(BotDefinitionSnapshot(definitionText: text, instructions: "Read for me."),
+                                        botID: "bot", summary: "edited on disk")
+                let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: harnessID))
+                await say("check it", to: runtime)
+                let outcome = await runtime.reports.last?.result.outcome
+                XCTAssertEqual(outcome, .failed("\(BotRuntimeError.agentCannotReadMailOrCalendar(harnessID))"), harnessID)
+            }
         }
         XCTAssertTrue(runner.launches.isEmpty)
         XCTAssertTrue(runner.sent.isEmpty)
@@ -314,22 +318,35 @@ final class BotRuntimeTests: XCTestCase {
         XCTAssertEqual(runner.sent.last.map { YardletContextEnvelope.personText($0.text) }, "in flight")
     }
 
-    func testGainingMailAccessReopensTheSameSessionFencedOff() async throws {
+    func testEveryBotIsFencedFromItsFirstTurnSoGainingMailNeedsNoNewPolicy() async throws {
         let store = try makeStore()
         let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
         let runtime = makeRuntime(store, runner)
         await say("hello", to: runtime)
         let original = try XCTUnwrap(runner.sent.last?.session)
-        XCTAssertEqual(runner.launches.last?.policy.blocksShellAndWeb, false)
+        XCTAssertEqual(runner.launches.last?.policy,
+                       HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true))
         try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
                                 botID: "bot", summary: "mail")
         await say("check my inbox", to: runtime)
-        XCTAssertEqual(runner.stopped, [original])
-        XCTAssertEqual(runner.resumes, [original])
-        XCTAssertEqual(runner.launches.last?.policy.blocksShellAndWeb, true)
         XCTAssertEqual(runner.sent.last?.session, original)
-        await say("again", to: runtime)
-        XCTAssertEqual(runner.resumes, [original])
+        XCTAssertTrue(runner.stopped.isEmpty)
+        XCTAssertEqual(runner.launches.count, 1)
+    }
+
+    func testDroppingMailFromAWebBotWaitsForApprovalBecauseItOpensTheWebTools() throws {
+        func definition(_ access: [String: BotAccessGrant]) -> BotDefinition {
+            var definition = BotDefinition(name: "Day")
+            definition.access = access
+            return definition
+        }
+        let reading = definition(["mail": .all, "web": .all])
+        let browsing = definition(["web": .all])
+        XCTAssertFalse(BotAccess(reading).opensWebTools)
+        XCTAssertTrue(BotAccess(browsing).opensWebTools)
+        XCTAssertEqual(BotDefinitionChangeClassifier.classify(from: reading, to: browsing).widenings, [.access("web")])
+        XCTAssertEqual(BotDefinitionChangeClassifier.classify(from: browsing, to: reading).widenings, [.access("mail")])
+        XCTAssertEqual(BotDefinitionChangeClassifier.classify(from: definition([:]), to: browsing).widenings, [.access("web")])
     }
 
     func testStoppingWhileTheRuntimeWaitsOnTheAgentNeverStartsAnotherSessionOrDropsWork() async throws {

@@ -10,13 +10,14 @@ final class BotMailCalendarAccessTests: XCTestCase {
     private static let boss = "boss@company.test"
 
     func testABotSeesOnlyTheAccountsItsDefinitionListsAndUnlistedOnesDoNotExist() async throws {
-        let (broker, center) = try makeBroker(access: "  mail: [Personal]\n  calendar: [\(Self.personal)]\n")
+        let (broker, center) = try makeBroker(access: "  mail: [Personal, \(Self.personal)]\n  calendar: [\(Self.personal), Apple Calendar]\n")
         let regularID = UUID()
         let regular = try XCTUnwrap(broker.agentToolServer(for: regularID, workspaceRoots: []))
         let regularBefore = try await tools(broker, regular, regularID)
 
         let botID = UUID()
-        let bot = try XCTUnwrap(broker.agentToolServer(forBot: "bot", localSessionID: botID))
+        let botServer = await broker.agentToolServer(forBot: "bot", localSessionID: botID)
+        let bot = try XCTUnwrap(botServer)
         let listed = try await tools(broker, bot, botID)
         let names = listed.compactMap { $0["name"]?.stringValue }
         XCTAssertEqual(Array(names.prefix(3)), BotToolCatalog.names)
@@ -24,15 +25,19 @@ final class BotMailCalendarAccessTests: XCTestCase {
         XCTAssertFalse(connectorTools.isEmpty)
         for tool in connectorTools {
             XCTAssertEqual(tool["annotations"]?["readOnlyHint"], .bool(true), tool["name"]?.stringValue ?? "")
-            XCTAssertEqual(tool["inputSchema"]?["properties"]?["account"]?["enum"], .array([.string(Self.personal)]),
-                           tool["name"]?.stringValue ?? "")
+            guard let accounts = tool["inputSchema"]?["properties"]?["account"]?["enum"] else { continue }
+            XCTAssertEqual(accounts, .array([.string(Self.personal)]), tool["name"]?.stringValue ?? "")
         }
         let draft = try XCTUnwrap(listed.first { $0["name"]?.stringValue == BotToolCatalog.draft })
         XCTAssertEqual(draft["inputSchema"]?["properties"]?["kind"]?["enum"], .array([.string("mail"), .string("invite")]))
         let everything = String(decoding: try JSONEncoder().encode(ToolJSON.array(listed)), as: UTF8.self).lowercased()
         for hidden in [Self.work, Self.boss, "company.test"] { XCTAssertFalse(everything.contains(hidden), hidden) }
         XCTAssertFalse(names.contains { $0.hasPrefix(AgentToolCatalog.browserToolPrefix) })
-        XCTAssertTrue(bot.additionalClaudeAllowedToolNames.allSatisfy(names.contains), "\(bot.additionalClaudeAllowedToolNames)")
+        XCTAssertEqual(bot.additionalClaudeAllowedToolNames, names)
+        XCTAssertTrue(names.contains("gmail_search_threads"), "\(names)")
+        XCTAssertFalse(names.contains("gmail_send_message"))
+        XCTAssertEqual(draft["inputSchema"]?["properties"]?["account"]?["enum"], .array([.string(Self.personal)]))
+        XCTAssertTrue(names.contains { $0.hasPrefix("apple_calendar_") }, "\(names)")
 
         let search = try XCTUnwrap(names.first { $0.hasSuffix("search_messages") })
         let unlisted = await broker.handle(call(bot, botID, search, ["account": .string(Self.work)]))
@@ -69,7 +74,8 @@ final class BotMailCalendarAccessTests: XCTestCase {
         for (access, web) in cases {
             let (broker, _) = try makeBroker(access: access)
             let id = UUID()
-            let bot = try XCTUnwrap(broker.agentToolServer(forBot: "bot", localSessionID: id))
+            let botServer = await broker.agentToolServer(forBot: "bot", localSessionID: id)
+        let bot = try XCTUnwrap(botServer)
             let names = try await tools(broker, bot, id).compactMap { $0["name"]?.stringValue }
             XCTAssertEqual(names.contains(BotToolCatalog.draft), access.contains("mail"), access)
             XCTAssertEqual(names.contains(AgentToolCatalog.navigate), web, access)
@@ -79,6 +85,50 @@ final class BotMailCalendarAccessTests: XCTestCase {
             let clicked = await broker.handle(call(bot, id, AgentToolCatalog.click, [:]))
             XCTAssertTrue(clicked.isError && clicked.text.contains("has no tool named"), clicked.text)
         }
+    }
+
+    func testABotBrowsesInATemporaryProfileAndNeverOpensThisMacOrTheLocalNetwork() async throws {
+        let (broker, _) = try makeBroker(access: "  web: true\n")
+        let root = FileManager.default.temporaryDirectory.appending(path: "bot-profiles-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profiles = BrowserTaskProfiles(root: root, profileFolders: { _ in [] })
+        let id = UUID()
+        let taskID = UUID()
+        let server = await broker.agentToolServer(forBot: "bot", localSessionID: id)
+        XCTAssertNotNil(server)
+        XCTAssertNotNil(broker.agentToolServer(for: taskID, workspaceRoots: []))
+        XCTAssertEqual(profiles.choice(for: id), .temporary)
+        XCTAssertEqual(profiles.opening(for: id)?.kind, .ephemeral)
+        XCTAssertFalse(profiles.choose(.shared, for: id))
+        XCTAssertEqual(profiles.choice(for: taskID), .shared)
+        for address in ["http://127.0.0.1:8080/", "http://localhost:3000", "http://[::1]/", "http://192.168.0.1/",
+                        "http://10.1.2.3/", "http://169.254.169.254/latest", "http://printer/", "http://nas.local/",
+                        "https://wiki.internal/", "http://[fd00::1]/", "file:///etc/hosts", "chrome://settings",
+                        "javascript:alert(1)"] {
+            let allowed = await broker.allowsNavigation(to: address, redirectedFrom: nil, sessionID: id)
+            XCTAssertFalse(allowed, address)
+        }
+        for address in ["https://example.com/news", "http://example.org", "about:blank"] {
+            let allowed = await broker.allowsNavigation(to: address, redirectedFrom: nil, sessionID: id)
+            XCTAssertTrue(allowed, address)
+        }
+        let redirected = await broker.allowsNavigation(to: "http://127.0.0.1/", redirectedFrom: "https://example.com",
+                                                       sessionID: id)
+        XCTAssertFalse(redirected)
+        let task = await broker.allowsNavigation(to: "http://localhost:3000", redirectedFrom: nil, sessionID: taskID)
+        XCTAssertTrue(task)
+        broker.releaseAgentTools(for: id)
+        XCTAssertEqual(profiles.choice(for: id), .shared)
+    }
+
+    func testOnlyCalendarsThatCanSendInvitationsTakeAnInviteDraft() throws {
+        let center = Self.center()
+        var definition = BotDefinition(name: "Day")
+        definition.access["calendar"] = .all
+        let context = ConnectorToolContext(taskID: UUID(), scope: ConnectorTaskScope(
+            harness: .codex, bot: BotConnectorAccess(access: BotAccess(definition))))
+        XCTAssertEqual(center.botDraftAccounts(for: context, kind: .calendar), [Self.personal, Self.boss])
+        XCTAssertEqual(center.botDraftAccounts(for: context, kind: .mail), [])
     }
 
     private func makeBroker(access: String) throws -> (AgentToolBroker, ConnectorCenter) {
@@ -108,7 +158,23 @@ final class BotMailCalendarAccessTests: XCTestCase {
                             serverURL: URL(string: "https://graph.microsoft.test/\(address)")!, authorization: .oauth,
                             status: .connected, localService: .outlookCalendar, account: address)
         }
-        let records = [mail("Personal", personal), mail("Work", work), calendar(personal), calendar(boss)]
+        func gmail(_ address: String) -> ConnectorRecord {
+            let endpoint = LocalConnectorService.gmail.workspaceEndpoints[0]
+            let tools = [ConnectorToolSchema.tool("search_threads", "Search threads", "Finds threads.", properties: [:],
+                                                  readOnly: true),
+                         ConnectorToolSchema.tool("send_message", "Send message", "Sends mail.", properties: [:],
+                                                  readOnly: false)]
+            var record = ConnectorRecord(name: "Gmail", slug: "gmail", serverURL: endpoint.url, authorization: .oauth,
+                                         status: .connected, tools: tools, toolsUpdatedAt: .now, localService: .gmail,
+                                         account: address)
+            record.workspaceToolEndpoints = ["search_threads": endpoint, "send_message": endpoint]
+            return record
+        }
+        let apple = ConnectorRecord(name: "Apple Calendar", slug: "apple_calendar",
+                                    serverURL: LocalConnectorService.appleCalendar.address, status: .connected,
+                                    presetID: "apple-calendar", localService: .appleCalendar)
+        let records = [mail("Personal", personal), mail("Work", work), calendar(personal), calendar(boss),
+                       gmail(personal), gmail(work), apple]
         let environment = ConnectorCenter.Environment(
             repository: InMemoryConnectorRepository(records: records), credentials: InMemoryConnectorCredentialStore(),
             http: FakeGoogle(), userAgent: FakeUserAgent(), sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9")

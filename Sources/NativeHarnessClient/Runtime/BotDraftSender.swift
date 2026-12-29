@@ -75,7 +75,18 @@ struct BotDraftSender: BotDraftSending {
         let invitation = BotInvitation(title: content.subject, notes: content.body, start: start, end: end,
                                        location: content.details[BotDraftDetail.location], attendees: content.recipients)
         do { return .sent(reference: try await channel.invite(invitation)) } catch {
-            return .unknown(error.localizedDescription)
+            return Self.refusedBeforeSending(error) ? .notSent(error.localizedDescription) : .unknown(error.localizedDescription)
+        }
+    }
+
+    static func refusedBeforeSending(_ error: Error) -> Bool {
+        func refused(_ status: Int) -> Bool { (400..<500).contains(status) && status != 408 }
+        switch error {
+        case OAuthAPISession.Failure.signInRequired, GoogleREST.Failure.invalidID, GraphAPI.Failure.invalidID: return true
+        case let GoogleREST.Failure.http(status, _): return refused(status)
+        case let GraphAPI.Failure.http(status, _): return refused(status)
+        case let failure as CalendarFailure: return failure.kind == .signInRequired
+        default: return false
         }
     }
 

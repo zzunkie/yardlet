@@ -14,8 +14,9 @@ final class BotMemoryToolTests: XCTestCase {
 
         broker.bots = BotToolService(store: store, turns: BotTurnContexts())
         let botID = UUID()
-        let bot = try XCTUnwrap(broker.agentToolServer(forBot: "bot", localSessionID: botID))
-        XCTAssertEqual(bot.additionalClaudeAllowedToolNames, BotToolCatalog.names)
+        let server = await broker.agentToolServer(forBot: "bot", localSessionID: botID)
+        let bot = try XCTUnwrap(server)
+        XCTAssertEqual(bot.additionalClaudeAllowedToolNames, [BotToolCatalog.memory, BotToolCatalog.promise])
         let botTools = try await listed(broker, bot, botID)
         XCTAssertEqual(botTools, [BotToolCatalog.memory, BotToolCatalog.promise])
         XCTAssertLessThanOrEqual(BotToolCatalog.tools.count, 3)
@@ -45,7 +46,7 @@ final class BotMemoryToolTests: XCTestCase {
         let runner = HarnessBotRunner(
             adapterSource: { _, _ in adapter },
             toolServer: { botID, id, harness in
-                await MainActor.run { broker.agentToolServer(forBot: botID, localSessionID: id, harness: harness) }
+                await broker.agentToolServer(forBot: botID, localSessionID: id, harness: harness)
             },
             releaseTools: { id in await MainActor.run { broker.releaseAgentTools(for: id) } })
         let session = try await runner.start(BotRunnerLaunch(
@@ -53,7 +54,7 @@ final class BotMemoryToolTests: XCTestCase {
             accountID: nil, instructions: nil, policy: .unrestricted))
         let given = await adapter.given
         XCTAssertEqual(given.count, 1)
-        XCTAssertEqual(given.first?.1?.additionalClaudeAllowedToolNames, BotToolCatalog.names)
+        XCTAssertEqual(given.first?.1?.additionalClaudeAllowedToolNames, [BotToolCatalog.memory, BotToolCatalog.promise])
         XCTAssertEqual(Array(broker.botSessions.values), ["bot"])
         await runner.stop(session)
         XCTAssertTrue(broker.botSessions.isEmpty)
