@@ -24,12 +24,16 @@ final class ConnectorRegistryList {
     private var total = 0
     private var drawn: [Row] = []
     private var expanded: String?
-    private var busy: String?
+    private var busy: String? {
+        didSet { offerConnects() }
+    }
     private var failure: (row: String, message: String)?
     private var key = ""
     private var pressedRow: String?
     private var entryField: WinUI.Control?
     private var keyField: PasswordBox?
+    private var keyButton: Button?
+    private var connects: [String: Button] = [:]
     private var search: Task<Void, Never>?
     private var generation = 0
     private var isClosed = false
@@ -162,6 +166,8 @@ final class ConnectorRegistryList {
         while rows.children.size > UInt32(wanted.count) { rows.children.removeAtEnd() }
         if drawn.count != wanted.count { log.write("connector registry: \(wanted.count) of \(total)") }
         drawn = wanted
+        let ids = Set(wanted.map(\.entry.id))
+        connects = connects.filter { ids.contains($0.key) }
         ConnectorSetupParts.show(card, when: !wanted.isEmpty)
         ConnectorSetupParts.show(more, when: query.isEmpty && shown.phase == .loading)
         var words = ""
@@ -228,11 +234,16 @@ final class ConnectorRegistryList {
         if row.isBusy { return ConnectorSetupParts.ring() }
         switch entry.reach {
         case .signIn(let url):
-            return button(L10n.string("Connect"), for: entry) { [weak self] in self?.add(entry, url: url) }
+            let connect = button(L10n.string("Connect"), for: entry) { [weak self] in self?.add(entry, url: url) }
+            ConnectorSetupParts.enable(connect, busy == nil)
+            connects[entry.id] = connect
+            return connect
         case .key:
             let toggle = button(row.isOpen ? L10n.string("Cancel") : L10n.string("Connect"), for: entry) { [weak self] in
                 self?.toggle(entry.id)
             }
+            ConnectorSetupParts.enable(toggle, busy == nil)
+            connects[entry.id] = toggle
             if pressedRow == entry.id { entryField = toggle }
             return toggle
         case .local(let package):
@@ -242,6 +253,16 @@ final class ConnectorRegistryList {
         case .unavailable:
             return nil
         }
+    }
+
+    private func offerConnects() {
+        for button in connects.values { ConnectorSetupParts.enable(button, busy == nil) }
+        offerKey()
+    }
+
+    private func offerKey() {
+        guard let keyButton else { return }
+        ConnectorSetupParts.enable(keyButton, busy == nil && ConnectorSettings.trimmed(key) != nil)
     }
 
     private func toggle(_ row: String) {
@@ -277,6 +298,7 @@ final class ConnectorRegistryList {
         field.passwordChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? PasswordBox else { return }
             self?.key = field.password
+            self?.offerKey()
         }
         field.keyDown.addHandler { [weak self] sender, args in
             guard let args, args.key == .enter, let field = sender as? PasswordBox else { return }
@@ -289,10 +311,8 @@ final class ConnectorRegistryList {
         }
         if pressedRow == entry.id { entryField = field }
         keyField = field
-        ConnectorSetupParts.enable(connect, ConnectorSettings.trimmed(key) != nil)
-        field.passwordChanged.addHandler { sender, _ in
-            ConnectorSetupParts.enable(connect, ConnectorSettings.trimmed((sender as? PasswordBox)?.password) != nil)
-        }
+        keyButton = connect
+        offerKey()
         let panel = ConnectorSetupParts.column([ConnectorSetupParts.ending(field, [connect])])
         if !header.input.summary.isEmpty { panel.children.append(SettingsGroup.text(header.input.summary)) }
         if let site = entry.website ?? entry.repository {

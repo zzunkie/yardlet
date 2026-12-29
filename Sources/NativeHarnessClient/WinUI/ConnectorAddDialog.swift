@@ -428,6 +428,7 @@ final class ConnectorAddDialog {
         guard !ConnectorSettingsProjection.isAdded(preset, in: center) else { return SettingsGroup.text(L10n.string("Connector added")) }
         let button = SettingsGroup.button(title, action: action)
         try? AutomationProperties.setName(button, "\(preset.name), \(title)")
+        ConnectorSetupParts.enable(button, busy == nil)
         if pressedRow == preset.id { entryField = button }
         return button
     }
@@ -489,7 +490,7 @@ final class ConnectorAddDialog {
         try? AutomationProperties.setName(field, field.placeholderText)
         field.password = typed[key] ?? ""
         let connect = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self] in self?.addWithKey(preset) }
-        let isBusy = busy == preset.id
+        let isBusy = busy != nil
         ConnectorSetupParts.enable(connect, !isBusy && ConnectorSettings.trimmed(typed[key]) != nil)
         field.passwordChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? PasswordBox else { return }
@@ -553,7 +554,7 @@ final class ConnectorAddDialog {
         problem.verticalAlignment = .center
         let add = ConversationStyle.prominentButton(L10n.string("Add and connect")) { [weak self] in self?.addCustom() }
         let offer: @MainActor () -> Void = { [weak self] in
-            ConnectorSetupParts.enable(add, ConnectorSettings.trimmed(self?.typed["url"]) != nil)
+            ConnectorSetupParts.enable(add, self?.busy == nil && ConnectorSettings.trimmed(self?.typed["url"]) != nil)
         }
         url.onChange = { [weak self, weak url] in
             self?.typed["url"] = url?.text ?? ""
