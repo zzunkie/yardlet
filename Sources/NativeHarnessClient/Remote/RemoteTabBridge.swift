@@ -179,7 +179,7 @@ final class RemoteTabBridge {
     private func showsAllowedPage(_ address: String, taskID: String, in tab: BrowserTab? = nil) async -> Bool {
         if let tab, tab.isAgentOpenedFile(address) { return true }
         guard let path = URL(string: address)?.path(percentEncoded: false), let scope = await fileScope(taskID) else { return false }
-        return await RemoteFileReader.perform { RemoteFileReader.allowsPage(path, in: scope) }
+        return await RemoteFileReader.perform(in: scope) { RemoteFileReader.allowsPage(path, in: scope) }
     }
 
     func setWatched(_ watches: Set<RemoteTabWatch>) {

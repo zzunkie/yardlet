@@ -15,6 +15,11 @@ public struct RemoteFileScope: Equatable, Sendable {
         self.outputs = outputs
         self.named = named
     }
+
+    var place: String {
+        let rules = RemoteFileReader.rules
+        return rules.key(rules.names(rules.path(of: folder)).filter { !$0.isEmpty }.joined(separator: "/"))
+    }
 }
 
 public struct RemoteNamedFiles: Equatable, Sendable {
@@ -113,11 +118,15 @@ public enum RemoteFileReader {
 
     static func refused() -> RemoteError { RemoteError(.notFound, "No such file, or not one of the task's files") }
 
-    private static let queue = DispatchQueue(label: "yardlet.remote.files", qos: .userInitiated)
+    private static let line = RemoteFileLine()
 
-    public static func perform<Value: Sendable>(_ work: @escaping @Sendable () -> Value) async -> Value {
+    public static func perform<Value: Sendable>(in scope: RemoteFileScope, _ work: @escaping @Sendable () -> Value) async -> Value {
+        await perform(at: scope.place, work)
+    }
+
+    static func perform<Value: Sendable>(at place: String, _ work: @escaping @Sendable () -> Value) async -> Value {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: work()) }
+            line.add(place) { continuation.resume(returning: work()) }
         }
     }
 

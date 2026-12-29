@@ -6,7 +6,7 @@ extension AppModelRemoteBridge {
                    permit: RemoteFileWritePermit) async -> RemoteError? {
         guard let session = session(taskID) else { return RemoteError(.notFound) }
         let scope = RemoteFileScope(folder: session.workspaceURL)
-        return await RemoteFileReader.perform {
+        return await RemoteFileReader.perform(in: scope) {
             Self.writeWorkspaceFile(path, data: data, sha256: sha256, in: scope, permit: permit)
         }
     }

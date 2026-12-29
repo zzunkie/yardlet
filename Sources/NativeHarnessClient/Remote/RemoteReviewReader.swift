@@ -22,7 +22,7 @@ enum RemoteReviewReader {
             if query.operation == .text, query.revision == nil {
                 guard let path = query.path else { return .failure(RemoteError(.badRequest)) }
                 let file = query.repository != nil && PathRules.current.isRelative(path) ? shown(selected.appending(path: path)) : path
-                let part = await RemoteFileReader.perform { RemoteFileReader.read(file, offset: 0, in: scope) }
+                let part = await RemoteFileReader.perform(in: scope) { RemoteFileReader.read(file, offset: 0, in: scope) }
                 let read = try part.get()
                 guard read.size <= 2 * 1024 * 1024 else { return .failure(RemoteError(.tooLarge)) }
                 result.text = String(decoding: read.data, as: UTF8.self)

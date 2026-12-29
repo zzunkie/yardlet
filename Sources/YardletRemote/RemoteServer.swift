@@ -1779,7 +1779,7 @@ public actor RemoteServer {
             case let .success(outputs):
                 let listed = Array(outputs.prefix(RemoteProtocol.maxOutputs))
                 var response = RemoteResponse(re: envelope.id)
-                response.outputs = await RemoteFileReader.perform { RemoteFileReader.sized(listed) }
+                response.outputs = await RemoteFileReader.perform(at: taskID) { RemoteFileReader.sized(listed) }
                 respond(response, to: id)
             case let .failure(error):
                 respond(.failure(envelope.id, error), to: id)
@@ -1810,7 +1810,7 @@ public actor RemoteServer {
         case let .projectWorkspaceFiles(projectID):
             switch await bridge.projectFileScope(projectID: projectID) {
             case let .success(scope):
-                let result = await RemoteFileReader.perform { RemoteFileReader.index(in: scope) }
+                let result = await RemoteFileReader.perform(in: scope) { RemoteFileReader.index(in: scope) }
                 switch result {
                 case let .success(index):
                     var response = RemoteResponse(re: envelope.id)
@@ -1825,7 +1825,7 @@ public actor RemoteServer {
         case let .workspaceFiles(taskID):
             switch await bridge.fileScope(taskID: taskID) {
             case let .success(scope):
-                let result = await RemoteFileReader.perform { RemoteFileReader.index(in: scope) }
+                let result = await RemoteFileReader.perform(in: scope) { RemoteFileReader.index(in: scope) }
                 switch result {
                 case let .success(index):
                     var response = RemoteResponse(re: envelope.id)
@@ -2457,7 +2457,7 @@ public actor RemoteServer {
             respond(.failure(requestID, error), to: id)
             return
         }
-        let result = await RemoteFileReader.perform { RemoteFileReader.read(path, offset: offset, in: scope) }
+        let result = await RemoteFileReader.perform(in: scope) { RemoteFileReader.read(path, offset: offset, in: scope) }
         switch result {
         case let .success(part):
             let goesOn = connections[id]?.fileRead == FileRead(taskID: taskID, path: part.path, next: offset)
