@@ -245,6 +245,8 @@ final class AccountEntryView {
         return (try? control.focus(.programmatic)) == true
     }
 
+    func focusEnd() -> Bool { focus(controls.count - 1) }
+
     private func fit() {
         guard view.actualWidth > 0, let title = titleLine, let trailing = trailingColumn else { return }
         func width(_ element: UIElement) -> Double {
@@ -339,8 +341,10 @@ final class AccountEntryView {
         }
         placeUsage(end, leading: AccountListStyle.markWidth + AccountListStyle.columnSpacing)
 
-        if state.phase?.canCancel == true {
-            place(button(L10n.string("Cancel")) { perform(.cancelSignIn, choice) }, column: 2)
+        if let phase = state.phase, phase.canCancel || phase.isBeingCancelled {
+            let cancel = button(L10n.string("Cancel")) { if phase.canCancel { perform(.cancelSignIn, choice) } }
+            PressUnderWay.show(phase.isBeingCancelled, on: cancel)
+            place(cancel, column: 2)
         } else if state.connects, !state.isSigningIn {
             let title = choice.needsProvider ? "Choose provider"
                 : AccountConnectionPresentation.usesProviderLanguage(choice.harness) ? "Connect" : "Sign in"
@@ -835,11 +839,11 @@ final class AccountListRows {
         let new = slots.firstIndex { $0.place.id == id }
         if let new, slots[new].row.focus(control) { return }
         let start = new ?? min(old, slots.count)
-        _ = (slots[start...] + slots[..<start].reversed()).first { $0.row.focus(0) }
+        _ = (slots[start...] + slots[..<start].reversed()).first { $0.row.focusEnd() }
     }
 
     private func focusNeighbour(of index: Int) {
-        _ = (slots[(index + 1)...] + slots[..<index].reversed()).first { $0.row.focus(0) }
+        _ = (slots[(index + 1)...] + slots[..<index].reversed()).first { $0.row.focusEnd() }
     }
 
     private func showSelection(_ slot: Slot) {

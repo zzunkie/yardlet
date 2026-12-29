@@ -262,11 +262,11 @@ enum ConversationMessages {
         if let unarchive {
             let button = ConversationStyle.grayButton(L10n.string("Unarchive")) {}
             button.click.addHandler { sender, _ in
-                guard let button = sender as? Button else { return }
-                button.isEnabled = false
+                guard let button = sender as? Button, !PressUnderWay.isUnderWay(button) else { return }
+                PressUnderWay.show(true, on: button)
                 Task { @MainActor in
                     await unarchive()
-                    button.isEnabled = true
+                    PressUnderWay.show(false, on: button)
                 }
             }
             buttons.append(button)

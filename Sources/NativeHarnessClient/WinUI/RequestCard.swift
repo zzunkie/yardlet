@@ -59,10 +59,18 @@ final class RequestCard {
         self.respond = respond
         guard request != self.request || note != self.note || canRespondChanged
                 || composerKeys != self.composerKeys else { return }
+        let held = request.id == self.request.id ? heldFocus : nil
         self.composerKeys = composerKeys
         self.request = request
         self.note = note
         draw()
+        giveBack(held)
+    }
+
+    private func giveBack(_ held: HeldFocus?) {
+        guard let held else { return }
+        try? view.updateLayout()
+        held.restore()
     }
 
     func place(in panel: StackPanel) {
@@ -74,7 +82,7 @@ final class RequestCard {
         return view
     }
 
-    var heldFocus: HeldFocus? { HeldFocus(fields) }
+    var heldFocus: HeldFocus? { HeldFocus(fields) { [weak self] in self?.fields ?? [] } }
 
     var openAnswer: OpenAnswers.Draft? {
         guard request.state == .pending else { return nil }
@@ -758,7 +766,7 @@ final class RequestCard {
     private func send(_ response: ConversationRequestResponse) {
         typing.take()
         mcpFields?.takeTyped()
-        guard respond != nil, let route = request.route(for: response, input: input) else { return }
+        guard answering == nil, respond != nil, let route = request.route(for: response, input: input) else { return }
         let recordsForm = response.route == .structured && request.form?.questionSteps.isEmpty == false
         var answer = response
         answer.route = route
@@ -771,12 +779,10 @@ final class RequestCard {
     }
 
     private func carryOut(_ answer: ConversationRequestResponse, recordsForm: Bool) {
-        guard let respond else { return }
+        guard answering == nil, let respond else { return }
         if recordsForm { sent = input }
         view.isHitTestVisible = false
         content.opacity = 0.6
-        respond(request, answer)
-        answering?.cancel()
         answering = Task { @MainActor [weak self, request, isTaken] in
             if let isTaken, await !isTaken(request) {
                 if !Task.isCancelled { self?.takesAnswers() }
@@ -785,6 +791,7 @@ final class RequestCard {
             try? await Task.sleep(for: Self.longestAnswer)
             if !Task.isCancelled { self?.takesAnswers() }
         }
+        respond(request, answer)
     }
 
     private func takesAnswers() {
@@ -949,6 +956,7 @@ final class CodexQuestionCard {
         let canAnswerChanged = (self.onAnswer == nil) != (onAnswer == nil)
         self.onAnswer = onAnswer
         guard questions != self.questions || answers != self.answers || canAnswerChanged else { return }
+        let held = questions == self.questions ? heldFocus : nil
         if questions != self.questions {
             self.questions = questions
             sent = nil
@@ -959,6 +967,13 @@ final class CodexQuestionCard {
         }
         self.answers = answers
         draw()
+        giveBack(held)
+    }
+
+    private func giveBack(_ held: HeldFocus?) {
+        guard let held else { return }
+        try? view.updateLayout()
+        held.restore()
     }
 
     func place(in panel: StackPanel) {
@@ -970,7 +985,7 @@ final class CodexQuestionCard {
         return view
     }
 
-    var heldFocus: HeldFocus? { HeldFocus(fields) }
+    var heldFocus: HeldFocus? { HeldFocus(fields) { [weak self] in self?.fields ?? [] } }
 
     var isSent: Bool { sent != nil }
 

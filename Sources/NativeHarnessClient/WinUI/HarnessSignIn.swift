@@ -39,6 +39,10 @@ final class HarnessSignIn {
             }
         }
 
+        var isBeingCancelled: Bool {
+            if case let .inside(progress) = self { progress.phase == .cancelled } else { false }
+        }
+
         var takesKeys: Bool {
             if case let .inside(progress) = self { progress.phase != .cancelled } else { false }
         }
@@ -622,8 +626,11 @@ final class SignInRow {
         } else {
             start = ConversationStyle.prominentButton(titles.start) {}
             cancel = ConversationStyle.grayButton(titles.cancel) {}
-            view = words
+            let holder = Border()
+            holder.child = words
+            view = holder
         }
+        KeyboardRest.prepare(view)
         start.click.addHandler { [weak self] _, _ in
             if let self, let account = self.account { self.signIn.start(account, in: self.view.xamlRoot) }
         }
@@ -739,7 +746,7 @@ final class SignInRow {
     }
 
     private func draw(_ text: String = "", _ step: Step? = nil, isShown: Bool = true) {
-        let hadKeyboard = [start, cancel].contains { $0.focusState != .unfocused }
+        let hadKeyboard = [start, cancel].contains { $0.focusState != .unfocused } || KeyboardRest.has(view)
         let pressed = steps.first { $0.button.focusState != .unfocused }?.button
         self.isShown = isShown
         WholeWords.show(text, in: words)
@@ -756,6 +763,11 @@ final class SignInRow {
         }
         other.visibility = isShown && otherAccount != nil ? .visible : .collapsed
         alternative?.visibility = isShown ? .collapsed : .visible
-        if hadKeyboard || pressed?.visibility == .collapsed, let step { _ = try? (step == .start ? start : cancel).focus(.programmatic) }
+        guard hadKeyboard || pressed?.visibility == .collapsed else { return }
+        if let step {
+            _ = try? (step == .start ? start : cancel).focus(.programmatic)
+        } else if view.visibility == .visible, !KeyboardRest.has(view) {
+            KeyboardRest.take(in: view)
+        }
     }
 }

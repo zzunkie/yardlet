@@ -52,17 +52,22 @@ private final class LastNearness {
 
 @MainActor
 struct HeldFocus {
-    private let field: Control
+    private let find: @MainActor () -> Control?
     private let selection: (start: Int32, length: Int32)?
 
-    init?(_ fields: [Control]) {
-        guard let field = fields.first(where: { $0.focusState != .unfocused }) else { return nil }
-        self.field = field
+    init?(_ fields: [Control], redrawn: (@MainActor () -> [Control])? = nil) {
+        guard let index = fields.firstIndex(where: { $0.focusState != .unfocused }) else { return nil }
+        let field = fields[index], count = fields.count
+        find = {
+            guard let redrawn else { return field }
+            let next = redrawn()
+            return next.count == count ? next[index] : nil
+        }
         selection = (field as? TextBox).map { ($0.selectionStart, $0.selectionLength) }
     }
 
     func restore() {
-        guard field.focusState == .unfocused, field.xamlRoot != nil else { return }
+        guard let field = find(), field.focusState == .unfocused, field.xamlRoot != nil else { return }
         _ = try? field.focus(.programmatic)
         guard let box = field as? TextBox, let selection else { return }
         box.selectionStart = selection.start
