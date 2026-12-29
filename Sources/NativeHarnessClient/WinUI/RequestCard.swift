@@ -6,7 +6,12 @@ import WinUI
 final class RequestCard {
     let view = Border()
     private let content = StackPanel()
-    private(set) var texts: FindableTexts?
+    private(set) var texts: FindableTexts? {
+        didSet { texts?.menu?.selection = selection }
+    }
+    weak var selection: ConversationTextSelection? {
+        didSet { texts?.menu?.selection = selection }
+    }
     private(set) var request: ConversationRequest
     private var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirm: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
@@ -914,7 +919,12 @@ private final class RequestTyping {
 final class CodexQuestionCard {
     let view = Border()
     private let content = StackPanel()
-    private(set) var texts: FindableTexts?
+    private(set) var texts: FindableTexts? {
+        didSet { texts?.menu?.selection = selection }
+    }
+    weak var selection: ConversationTextSelection? {
+        didSet { texts?.menu?.selection = selection }
+    }
     private let cardID = UUID().uuidString
     private var questions: [CodexAsyncQuestion]
     private var answers: [String: ConversationQuestionAnswer]?

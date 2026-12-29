@@ -421,19 +421,15 @@ final class ConversationTurnElement {
 
     private func place(_ card: CodexQuestionCard) {
         if let held = card.heldFocus { heldFocus.append(held) }
-        if let texts = card.texts {
-            texts.menu?.selection = context.selection
-            selectable.append { [texts] }
-        }
+        card.selection = context.selection
+        selectable.append { [weak card] in [card?.texts].compactMap(\.self) }
         put(card.claimed(by: view))
     }
 
     private func place(_ card: RequestCard) {
         if let held = card.heldFocus { heldFocus.append(held) }
-        if let texts = card.texts {
-            texts.menu?.selection = context.selection
-            selectable.append { [texts] }
-        }
+        card.selection = context.selection
+        selectable.append { [weak card] in [card?.texts].compactMap(\.self) }
         put(card.claimed(by: view))
     }
 
