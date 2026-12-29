@@ -2538,7 +2538,8 @@ final class AppModel {
         guard beginConversationChange(of: session.id) else { return }
         defer { endConversationChange(of: session.id) }
         do {
-            let (adapter, _, handle) = try await codexProvider(for: session)
+            let (adapter, _, handle) = try await codexProviderLookingStarted(for: session)
+            await endStartLook(of: session.id, hasStarted: false)
             guard canRetryCodexTurn(turnID, in: session, allowingMutation: true) else { return }
             guard let recovery = adapter as? any CodexTurnRecovering else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("Retry is unavailable for this Codex runtime."))
@@ -2617,10 +2618,8 @@ final class AppModel {
             return false
         }
         do {
-            let (_, provider, handle) = try await codexProvider(for: session)
-            guard matchingSession(session, allowingInitialAttachment: true) != nil else { return false }
-            try checkPlanLimit(session, allowing: approval)
-            try await provider.compactConversation(in: handle)
+            guard try await startLookingStarted(session, allowing: approval, { try await $0.compactConversation(in: $1) })
+            else { return false }
             if matchingSession(session, allowingInitialAttachment: true) != nil, draft.snapshot == snapshot,
                snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) == command { draft.clear() }
             return true
@@ -2647,10 +2646,7 @@ final class AppModel {
             }
             defer { endConversationChange(of: session.id) }
             do {
-                let (_, provider, handle) = try await codexProvider(for: session)
-                guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
-                try checkPlanLimit(session)
-                try await provider.compactConversation(in: handle)
+                _ = try await startLookingStarted(session) { try await $0.compactConversation(in: $1) }
             } catch {
                 if matchingSession(session, allowingInitialAttachment: true) != nil { draft.notice = error.localizedDescription }
             }
@@ -5632,10 +5628,7 @@ final class AppModel {
         }
         defer { endConversationChange(of: session.id) }
         do {
-            let (_, provider, handle) = try await codexProvider(for: session)
-            guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
-            try checkPlanLimit(session)
-            try await provider.startReview(target, in: handle)
+            guard try await startLookingStarted(session, { try await $0.startReview(target, in: $1) }) else { return }
             guard matchingSession(session, allowingInitialAttachment: true) != nil else { return }
             if let submittedDraft, composerDrafts.tasks.draft(for: session.id).snapshot == submittedDraft {
                 composerDrafts.tasks.draft(for: session.id).clear()
@@ -8444,6 +8437,41 @@ final class AppModel {
             )
         }
         return (adapter, provider, handle)
+    }
+
+    private func codexProviderLookingStarted(
+        for session: SessionRecord
+    ) async throws -> (any HarnessAdapter, any CodexCapabilityProviding, HarnessSessionHandle) {
+        guard handlesBySessionID[session.id] == nil, await beginStartLook(of: session.id) else {
+            return try await codexProvider(for: session)
+        }
+        do {
+            return try await codexProvider(for: session)
+        } catch {
+            await endStartLook(of: session.id, hasStarted: false)
+            throw error
+        }
+    }
+
+    private func startLookingStarted(
+        _ session: SessionRecord, allowing approval: PlanLimit? = nil,
+        _ start: (any CodexCapabilityProviding, HarnessSessionHandle) async throws -> Void
+    ) async throws -> Bool {
+        let (_, provider, handle) = try await codexProviderLookingStarted(for: session)
+        do {
+            guard matchingSession(session, allowingInitialAttachment: true) != nil else {
+                await endStartLook(of: session.id, hasStarted: false)
+                return false
+            }
+            try checkPlanLimit(session, allowing: approval)
+            await showStartLook(of: session.id)
+            try await start(provider, handle)
+        } catch {
+            await endStartLook(of: session.id, hasStarted: false)
+            throw error
+        }
+        await endStartLook(of: session.id, hasStarted: true)
+        return true
     }
 
     private func updateCodexActionError(_ error: Error, for sessionID: UUID) {

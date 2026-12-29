@@ -261,6 +261,30 @@ final class CodexComposerCommandTests: XCTestCase {
         }
     }
 
+    func testAStartLookIsTakenBackAsTheTaskWas() async throws {
+        let fixture = try CommandFixture(routed: false)
+        defer { fixture.cleanup() }
+        let model = fixture.model, id = fixture.session.id, submitted = Date(timeIntervalSince1970: 5)
+        try await model.store.updateSession(id: id, status: .ready, completionState: .completed)
+        model.submissionStartedAt[id] = submitted
+        let before = try current(model, fixture.session)
+
+        let began = await model.beginStartLook(of: id)
+        XCTAssertTrue(began)
+        XCTAssertEqual(try current(model, fixture.session).status, .running)
+        let beganAgain = await model.beginStartLook(of: id)
+        XCTAssertFalse(beganAgain)
+        XCTAssertFalse(model.tasksContinuingAfterRestart().contains(id), "Nothing was asked of the agent yet")
+        await model.endStartLook(of: id, hasStarted: false)
+        let after = try current(model, fixture.session)
+        XCTAssertEqual(after.status, .ready)
+        XCTAssertEqual(after.completionState, .completed)
+        XCTAssertEqual(after.hasUnreadUpdate, before.hasUnreadUpdate)
+        XCTAssertEqual(after.updatedAt, before.updatedAt)
+        XCTAssertEqual(model.submissionStartedAt[id], submitted)
+        await model.shutdown()
+    }
+
     func testPlanModeFromTheInstalledServersModellessPresetsRunsOnTheChatsModel() async throws {
         let recorded = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
             {"data": [{"name": "Plan", "mode": "plan", "model": null, "reasoning_effort": "medium"},

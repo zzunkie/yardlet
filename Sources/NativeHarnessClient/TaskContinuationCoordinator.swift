@@ -27,6 +27,7 @@ final class TaskContinuationCoordinator {
     @ObservationIgnored var restartRecordDelay: Duration = .seconds(1)
     @ObservationIgnored private(set) var sessionJobRelaunches = Set<UUID>()
     @ObservationIgnored var retryingSessionIDs = Set<UUID>()
+    @ObservationIgnored var startLooks = TaskStartLooks()
     @ObservationIgnored private var sessionJobScan: Task<[UUID], Never>?
     private(set) var restartQuestions: [UUID: ConversationRequest] = [:]
     private(set) var isNetworkAvailable = true
@@ -455,7 +456,7 @@ final class TaskContinuationCoordinator {
     private func restartResumeEntries(now: Date, leavingOut: Set<UUID> = []) -> [RestartResumeRecord.Entry] {
         guard let model else { return [] }
         let candidates = model.store.sessions.filter {
-            !leavingOut.contains($0.id) && !startingShellOutput.contains($0.id)
+            !leavingOut.contains($0.id) && !startingShellOutput.contains($0.id) && !startLooks.contains($0.id)
         }.map { session in
             let holdsTurn = session.status == .running || session.status == .waitingForApproval
             return RestartResumePolicy.Candidate(
