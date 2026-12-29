@@ -409,7 +409,10 @@ enum ConversationWorkLines {
                     let title = diffs.first { $0.row.id == row.id }?.path ?? row.displayPath
                     return FileChangeView.diffBox(row, title: title, links: context.links)
                 }
-                if isLoading { stack.children.append(loadingMark()) }
+                if isLoading {
+                    loadDetail?(item.id)
+                    stack.children.append(loadingMark())
+                }
                 return stack
             }
         }

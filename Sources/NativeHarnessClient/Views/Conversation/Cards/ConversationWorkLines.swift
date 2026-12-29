@@ -558,6 +558,7 @@ struct ConversationWorkLine: View, Equatable {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityLabel(L10n.string("Loading"))
+                        .onAppear { loadDetail?(item.id) }
                 }
             }
     }
