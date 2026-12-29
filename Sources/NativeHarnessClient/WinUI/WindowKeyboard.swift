@@ -86,6 +86,23 @@ enum WindowKeyboard {
         return false
     }
 
+    static func waits(for part: UIElement, _ later: @escaping @MainActor () -> Void) -> Bool {
+        guard let window = TaskKeys.window(of: part), isInAnotherWindow(than: window) else { return false }
+        waiting.updateValue(later, forKey: window)
+        return true
+    }
+
+    @discardableResult
+    static func give(_ state: FocusState = .programmatic, to part: UIElement) -> Bool {
+        waits(for: part) { give(state, to: part) } || (try? part.focus(state)) == true
+    }
+
+    static func forget(_ window: UInt64) {
+        waiting[window] = nil
+        behind.remove(window)
+        leftAlone[window] = nil
+    }
+
     static func comesBehind(_ window: UInt64) {
         if !QABackground.isOn { behind.insert(window) }
     }

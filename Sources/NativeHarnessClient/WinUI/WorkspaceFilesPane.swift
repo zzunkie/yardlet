@@ -246,8 +246,9 @@ final class WorkspaceFilesPane {
         fileBar.save.click.addHandler { [weak self] sender, _ in
             if KeptKeyboard.pressed(sender) {
                 Task {
-                    self?.editor?.box.leaveOutQuickPress()
-                    self?.takeKeyboard()
+                    guard let box = self?.editor?.box else { self?.takeKeyboard(); return }
+                    box.leaveOutQuickPress()
+                    WindowKeyboard.give(to: box)
                 }
             }
             self?.save()

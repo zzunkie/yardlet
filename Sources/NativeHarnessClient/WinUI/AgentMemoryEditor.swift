@@ -219,7 +219,10 @@ private final class AgentMemoryRow {
         try? AutomationProperties.setName(revert, title)
         PressUnderWay.show(isSaving, on: save)
         guard !isSaving else { return }
-        if !isEdited { KeptKeyboard.handOn(from: save, to: field) }
+        if !isEdited, save.focusState != .unfocused {
+            field.leaveOutQuickPress()
+            KeptKeyboard.handOn(from: save, to: field)
+        }
         save.isEnabled = isEdited
     }
 

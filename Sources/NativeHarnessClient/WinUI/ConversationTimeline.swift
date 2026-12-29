@@ -1093,6 +1093,7 @@ final class ConversationTimeline {
     }
 
     func holdKeyboard() {
+        guard !WindowKeyboard.waits(for: history, { [weak self] in self?.holdKeyboard() }) else { return }
         history.isTabStop = true
         _ = try? history.focus(.programmatic)
     }

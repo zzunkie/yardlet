@@ -108,7 +108,7 @@ final class TaskSuggestionCard {
         if held?.returns(to: content) == true { return }
         let words = KeptKeyboard.controls(in: content).first { KeptKeyboard.id($0).hasPrefix("read ") }
         try? words?.updateLayout()
-        if (try? words?.focus(.programmatic)) != true { KeyboardRest.take(in: view) }
+        if words.map({ WindowKeyboard.give(to: $0) }) != true { KeyboardRest.take(in: view) }
     }
 
     private func band(_ rows: [Row]) -> UIElement {

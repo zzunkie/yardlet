@@ -765,7 +765,7 @@ final class SignInRow {
         alternative?.visibility = isShown ? .collapsed : .visible
         guard hadKeyboard || pressed?.visibility == .collapsed else { return }
         if let step {
-            _ = try? (step == .start ? start : cancel).focus(.programmatic)
+            WindowKeyboard.give(to: step == .start ? start : cancel)
         } else if view.visibility == .visible, !KeyboardRest.has(view) {
             KeyboardRest.take(in: view)
         }

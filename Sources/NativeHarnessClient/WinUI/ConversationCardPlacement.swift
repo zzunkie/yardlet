@@ -67,7 +67,8 @@ struct HeldFocus {
     }
 
     func restore() {
-        guard let field = find(), field.focusState == .unfocused, field.xamlRoot != nil else { return }
+        guard let field = find(), field.focusState == .unfocused, field.xamlRoot != nil,
+              !WindowKeyboard.waits(for: field, { restore() }) else { return }
         _ = try? field.focus(.programmatic)
         guard let box = field as? TextBox, let selection else { return }
         box.selectionStart = selection.start
@@ -94,7 +95,7 @@ struct MovedFocus {
     }
 
     func restore() {
-        guard element.focusState == .unfocused else { return }
+        guard element.focusState == .unfocused, !WindowKeyboard.waits(for: element, { restore() }) else { return }
         element.focusInPlace(state)
         if let box = element as? TextBox, let typed {
             box.selectionStart = typed.start
@@ -110,6 +111,7 @@ struct MovedFocus {
 @MainActor
 extension UIElement {
     func focusInPlace(_ state: FocusState) {
+        guard !WindowKeyboard.waits(for: self, { self.focusInPlace(state) }) else { return }
         holdStill { _ = try? focus(state) }
     }
 

@@ -92,7 +92,7 @@ struct SidebarHeldRow {
         let row = (rows.first { $0.key == key } ?? (rows.indices.contains(index) ? rows[index] : last)).view
         guard row.focusState == .unfocused else { return nil }
         try? row.updateLayout()
-        return (try? row.focus(state)) == true ? row : nil
+        return WindowKeyboard.give(state, to: row) ? row : nil
     }
 }
 

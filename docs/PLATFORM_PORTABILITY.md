@@ -648,7 +648,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Mac. The arrow keys show each task they step to and leave the keyboard on the row.
 - WinUI brings a window forward when anything in it gets the keyboard's focus. So a window that shows another task while
   the person is in another Yardlet window leaves the keyboard alone, and its message box gets it once that window comes
-  forward other than by a click (`WinUI/WindowKeyboard.swift`).
+  forward other than by a click (`WinUI/WindowKeyboard.swift`). The same holds for work that ends in a window behind and
+  draws its buttons anew: what gives the keyboard back asks `WindowKeyboard.waits` or `WindowKeyboard.give` first.
 - **Who gets the keyboard late.** What a press asked for may be ready seconds later: a side chat, a fork, a file, a web
   page, a paired computer's task. It takes the keyboard only if the person has pressed no other key or button in Yardlet
   since (`KeyboardPromise`); a modifier alone, a held key's repeats and the second press of a double click don't count.

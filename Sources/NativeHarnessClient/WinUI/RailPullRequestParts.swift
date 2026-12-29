@@ -125,7 +125,7 @@ final class RailPullRequestParts {
         for place in [held, .link] {
             guard let control = places[place], control.isEnabled else { continue }
             try? control.updateLayout()
-            if (try? control.focus(.programmatic)) == true { return true }
+            if WindowKeyboard.give(to: control) { return true }
         }
         return false
     }

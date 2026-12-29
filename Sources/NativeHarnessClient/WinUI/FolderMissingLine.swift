@@ -38,7 +38,7 @@ final class FolderMissingLine {
 
     func show(_ notice: TaskFolderMissingNotice?) {
         self.notice = notice
-        if notice == nil, view.visibility == .visible, KeptKeyboard(in: row.view) != nil { giveKeyboard?() }
+        if notice == nil, view.visibility == .visible, KeptKeyboard(in: row.view) != nil { handOnKeyboard() }
         view.visibility = notice == nil ? .collapsed : .visible
         guard let notice else { return }
         WholeWords.show(notice.detail, in: detail)
@@ -55,7 +55,11 @@ final class FolderMissingLine {
             button.isEnabled = !notice.isRecreating || isKept
             button.opacity = isKept ? 0.5 : 1
         }
-        if let held, !held.returns(to: row.view) { giveKeyboard?() }
+        if let held, !held.returns(to: row.view) { handOnKeyboard() }
+    }
+
+    private func handOnKeyboard() {
+        if let giveKeyboard, !WindowKeyboard.waits(for: view, giveKeyboard) { giveKeyboard() }
     }
 
     private func run(_ index: Int) {

@@ -152,7 +152,11 @@ final class WindowChrome {
         window.content = scaled.view
         try? window.setTitleBar(bar)
         pointerSource = try? InputNonClientPointerSource.getForWindowId(window.appWindow.id)
-        window.closed.addHandler { [weak self] _, _ in self?.isClosed = true }
+        let handle = window.appWindow.id.value
+        window.closed.addHandler { [weak self] _, _ in
+            self?.isClosed = true
+            WindowKeyboard.forget(handle)
+        }
         root.layoutUpdated.addHandler { [weak self] _, _ in self?.placeRegions() }
         root.loaded.addHandler { [weak self] sender, _ in
             guard let host = (sender as? UIElement)?.xamlRoot else { return }

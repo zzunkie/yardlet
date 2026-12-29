@@ -114,6 +114,7 @@ final class MailListPane {
     }
 
     func focusChosen() {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.focusChosen() }) else { return }
         guard let row = window.selection.flatMap({ rows[$0] }), (try? row.entry.view.focus(.programmatic)) == true else {
             return focusSearch()
         }

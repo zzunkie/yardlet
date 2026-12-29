@@ -10,6 +10,7 @@ enum KeyboardRest {
     }
 
     static func take(in part: FrameworkElement) {
+        guard !WindowKeyboard.waits(for: part, { take(in: part) }) else { return }
         part.isTabStop = true
         _ = try? part.focus(.programmatic)
     }

@@ -166,7 +166,7 @@ final class UsageResetButton {
         guard held != nil || rests else { return }
         if shown.isAnswered, let done = KeptKeyboard.controls(in: actions).first {
             done.leaveOutQuickPress()
-            _ = try? done.focus(.programmatic)
+            WindowKeyboard.give(to: done)
         } else if held?.returns(to: last) != true {
             KeyboardRest.take(in: card)
         }

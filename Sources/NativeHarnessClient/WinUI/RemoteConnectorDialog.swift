@@ -175,7 +175,7 @@ final class RemoteConnectorDialog {
         guard stage.isTabStop else { return }
         if stage.focusState != .unfocused {
             let first: WinUI.Control? = fields.first?.input ?? choice
-            if let first { _ = try? first.focus(.programmatic) } else { KeyboardRest.take(in: page) }
+            if let first { WindowKeyboard.give(to: first) } else { KeyboardRest.take(in: page) }
         }
         stage.isTabStop = false
     }

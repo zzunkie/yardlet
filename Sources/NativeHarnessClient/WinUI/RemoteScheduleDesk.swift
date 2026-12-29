@@ -216,8 +216,8 @@ final class RemoteScheduleChoices: ScheduleRunRows {
         question.child = next.map { ScheduleRunChoices.question($0) { [weak self] in self?.answer($0) }.view }
         if isAsked, let next { ScheduleRunChoices.say(next, from: question) }
         guard next == nil else { return }
-        if hadKeyboard, asker?.returns(to: settings.view) != true {
-            _ = try? KeptKeyboard.controls(in: account).first?.focus(.programmatic)
+        if hadKeyboard, asker?.returns(to: settings.view) != true, let first = KeptKeyboard.controls(in: account).first {
+            WindowKeyboard.give(to: first)
         }
         asker = nil
     }

@@ -20,14 +20,15 @@ struct KeptKeyboard {
     func restore(in part: UIElement?, or fallback: WinUI.Control? = nil) {
         guard !returns(to: part) else { return }
         let next = fallback ?? earlier.lazy.compactMap(Self.enabled(in: part)).first
-        try? next?.updateLayout()
-        _ = try? next?.focus(state)
+        guard let next else { return }
+        try? next.updateLayout()
+        WindowKeyboard.give(state, to: next)
     }
 
     func returns(to part: UIElement?) -> Bool {
         guard let control = key.flatMap(Self.enabled(in: part)) else { return false }
         try? control.updateLayout()
-        return (try? control.focus(state)) == true
+        return WindowKeyboard.waits(for: control) { _ = returns(to: part) } || (try? control.focus(state)) == true
     }
 
     private static func enabled(in part: UIElement?) -> (String) -> WinUI.Control? {
@@ -43,7 +44,7 @@ struct KeptKeyboard {
     static func handOn(from part: UIElement?, to next: WinUI.Control?) {
         guard let next, let held = controls(in: part).first(where: { $0.focusState != .unfocused }) else { return }
         try? next.updateLayout()
-        _ = try? next.focus(held.focusState)
+        WindowKeyboard.give(held.focusState, to: next)
     }
 
     static func pressed(_ sender: Any?) -> Bool {

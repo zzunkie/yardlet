@@ -632,7 +632,7 @@ private final class AgentCard<Value: Equatable> {
         guard let row, row.isEnabled else { return false }
         row.leaveOutQuickPress()
         try? row.updateLayout()
-        _ = try? row.focus(.programmatic)
+        WindowKeyboard.give(to: row)
         return true
     }
 }

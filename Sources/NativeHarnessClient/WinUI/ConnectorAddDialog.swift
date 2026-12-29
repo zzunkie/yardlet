@@ -79,7 +79,9 @@ final class ConnectorAddDialog {
             self?.searchStandsIn = false
             self?.draw()
         }
-        search.lostFocus.addHandler { [weak self] _, _ in self?.searchStandsIn = false }
+        search.lostFocus.addHandler { [weak self] sender, _ in
+            if (sender as? TextBox)?.focusState == .unfocused { self?.searchStandsIn = false }
+        }
         search.loaded.addHandler { [weak self] sender, _ in
             _ = try? (sender as? TextBox)?.focus(.programmatic)
             if self?.expanded != nil { Task { try? self?.entryField?.startBringIntoView() } }
