@@ -27,6 +27,7 @@ final class RemoteTaskPane {
     private let refusal = TextBlock()
     private let reading = ConversationStyle.prose("", size: 12, tone: .secondary)
     private var taskID: String?
+    private var ruleQuestion: ContentDialog?
     private var generation = 0
     private lazy var pace = RedrawPace { [view] in WindowCover.shared.isBehind(view) }
     private var shownNotices: RemoteTaskNotices??
@@ -162,6 +163,7 @@ final class RemoteTaskPane {
     func show(_ taskID: String?) {
         guard taskID != self.taskID else { return }
         self.taskID = taskID
+        try? ruleQuestion?.hide()
         shownNotices = nil
         composer.show(taskID)
         follow()
@@ -454,6 +456,8 @@ final class RemoteTaskPane {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.place(over: view.xamlRoot)
+        ruleQuestion = dialog
+        defer { if ruleQuestion == dialog { ruleQuestion = nil } }
         let result = try? await dialog.showAsync()?.get()
         return result == .primary
     }
