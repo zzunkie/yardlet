@@ -201,10 +201,13 @@ final class BotDraftGateTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: root.appending(path: "plan-link.txt"),
                                                    withDestinationURL: root.appending(path: "plan.txt"))
 
-        XCTAssertNoThrow(try BotDraftLocalFiles.checked(root.appending(path: "plan.txt").path(percentEncoded: false)))
-        for bad in [secret.appending(path: "id_ed25519"), root.appending(path: "export/id_ed25519"),
-                    root.appending(path: "plan-link.txt")] {
-            XCTAssertThrowsError(try BotDraftLocalFiles.checked(bad.path(percentEncoded: false)), bad.path)
+        try FileManager.default.createDirectory(at: root.appending(path: "sub"), withIntermediateDirectories: true)
+        let base = root.path(percentEncoded: false).hasSuffix("/") ? root.path(percentEncoded: false)
+            : root.path(percentEncoded: false) + "/"
+        XCTAssertNoThrow(try BotDraftLocalFiles.checked(base + "plan.txt"))
+        for bad in [".ssh/id_ed25519", "export/id_ed25519", "plan-link.txt", "sub/../plan.txt", "export/../plan.txt",
+                    "./plan.txt", "missing/../plan.txt"] {
+            XCTAssertThrowsError(try BotDraftLocalFiles.checked(base + bad), bad)
         }
         XCTAssertThrowsError(try BotDraftLocalFiles.checked("plan.txt"))
     }
@@ -241,6 +244,9 @@ final class BotDraftGateTests: XCTestCase {
                                    now: { [clock] in clock.now })
         let theirs = try await foreign.propose(Self.mail)
         cases.append((theirs.id, .notFound(theirs.id)))
+        let declined = try await gate.propose(Self.mail)
+        try await gate.discard(declined.id)
+        cases.append((declined.id, .notOpen(.discarded)))
         for (id, refusal) in cases {
             let shown = try XCTUnwrap(try store.draft(id)).content.fingerprint
             do {

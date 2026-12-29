@@ -72,18 +72,25 @@ struct BotDraftLocalFiles: BotDraftFileReading {
     }
 
     static func checked(_ location: String) throws -> URL {
-        guard PathRules.current.isAbsolute(location) else { throw BotDraftRefusal.attachmentUnreadable(location) }
-        let components = URL(filePath: location).standardizedFileURL.pathComponents
-        var prefix = URL(filePath: components.first ?? "/", directoryHint: .isDirectory)
-        for (index, component) in components.enumerated().dropFirst() {
-            prefix = prefix.appending(path: component)
-            let link = (try? prefix.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
-            guard !component.hasPrefix("."), !link || index == 1 else {
+        let rules = PathRules.current
+        guard rules.isAbsolute(location), !rules.names(location).contains(where: { $0.hasPrefix(".") }) else {
+            throw BotDraftRefusal.attachmentUnreadable(location)
+        }
+        var chain: [URL] = []
+        var item = URL(filePath: location)
+        while item.pathComponents.count > 1 {
+            chain.insert(item, at: 0)
+            item = item.deletingLastPathComponent()
+        }
+        let roots = rules.isWindows ? (rules.isNetworkOrDevice(location) || location.hasPrefix("\\\\") ? 2 : 1) : 0
+        for (index, item) in chain.enumerated() where index >= roots {
+            let systemLink = !rules.isWindows && index == 0 && index < chain.count - 1
+            guard BotFiles.exists(item), systemLink || !BotFiles.isLink(item) else {
                 throw BotDraftRefusal.attachmentUnreadable(location)
             }
         }
         guard let resolved = CanonicalPath.resolve(location),
-              !URL(filePath: resolved).pathComponents.contains(where: { $0.hasPrefix(".") && $0 != "." }),
+              !rules.names(resolved).contains(where: { $0.hasPrefix(".") }),
               (try? URL(filePath: resolved).resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
             throw BotDraftRefusal.attachmentUnreadable(location)
         }

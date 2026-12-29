@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum BotDraftApprovalCard {
     static func request(_ draft: BotDraft, offerSendByWord: Bool) -> PermissionRequest {
@@ -24,7 +25,8 @@ enum BotDraftApprovalCard {
             to: people(content.recipients), cc: people(content.cc), bcc: people(content.bcc),
             subject: content.subject.isEmpty ? nil : content.subject, body: content.body,
             attachments: content.attachments.map {
-                GmailAttachmentFiles.File(name: $0.name, size: $0.size, place: $0.location)
+                GmailAttachmentFiles.File(name: RemoteFileDownload.visible($0.name), size: $0.size,
+                                          place: RemoteFileDownload.visible($0.location))
             })
         let lines = riskLines(draft.risk) + [L10n.format("Account: %@", content.channel)]
         return lines.joined(separator: "\n") + "\n\n"
