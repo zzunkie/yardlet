@@ -589,6 +589,7 @@ final class AgentPane {
     }
 
     private func showFileNotice(_ state: AgentFiles.State) {
+        webFailed = false
         switch state {
         case .opened: fileNotice.child = nil
         case .reading:
