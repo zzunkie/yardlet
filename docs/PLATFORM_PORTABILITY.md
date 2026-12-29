@@ -892,7 +892,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   theme (`Platform/Windows/WindowsTrayMark.swift`); the whole icon where no mark can be cut out. It is drawn at the
   small icon size for the scale of the taskbar's monitor, and again when the colors or that scale change or Explorer
   starts again. A click brings the main window forward as it was left, and marks its task read if it finished while
-  hidden; a right click opens a Win32 menu built from the same projection
+  hidden; a right click opens a Win32 menu, dark when Windows' apps are (`WindowsColorMode`, with the two unnamed
+  functions of `uxtheme.dll` other programs use for it, as Windows has no documented way), built from the same projection
   as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
   usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. Where the
   Mac's row has a mark for the task's state, this one has its words before the project, unless the section's title says it

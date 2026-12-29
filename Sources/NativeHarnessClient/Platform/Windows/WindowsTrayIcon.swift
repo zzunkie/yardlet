@@ -328,8 +328,9 @@ final class WindowsTrayIcon {
         lookReading?.cancel()
         lookReading = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let self, drawnLook != .current else { return }
-            redrawIcon()
+            guard !Task.isCancelled, let self else { return }
+            WindowsColorMode.menusFollowApps()
+            if drawnLook != .current { redrawIcon() }
         }
     }
 
@@ -380,6 +381,7 @@ final class WindowsTrayIcon {
     }
 
     private func showMenu(x: Int32, y: Int32) {
+        WindowsColorMode.menusFollowApps()
         guard let window, let menu = CreatePopupMenu() else { return }
         defer { DestroyMenu(menu) }
         commands = [:]

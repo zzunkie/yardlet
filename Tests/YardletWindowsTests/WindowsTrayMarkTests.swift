@@ -41,6 +41,13 @@ final class WindowsTrayMarkTests: XCTestCase {
         XCTAssertNil(WindowsTrayMark.coverage(bgra: [], side: 32, target: 16))
     }
 
+    func testMenusCanBeDarkAndUsualAgain() {
+        WindowsColorMode.useDarkMenus(false)
+        XCTAssertEqual(WindowsColorMode.useDarkMenus(true), false)
+        XCTAssertEqual(WindowsColorMode.useDarkMenus(false), true)
+        XCTAssertEqual(WindowsColorMode.useDarkMenus(false), false)
+    }
+
     func testTheMarkTakesTheTextColorOfAContrastTheme() {
         let yellow = ThemeTone(red: 1, green: 1, blue: 0)
         let contrast = WindowsContrastColors(window: .black, text: yellow, disabledText: .white, link: .white,
