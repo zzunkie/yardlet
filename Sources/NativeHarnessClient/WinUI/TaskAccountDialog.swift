@@ -146,8 +146,13 @@ final class TaskAccountDialog {
     }
 
     private func takeChoice() {
-        guard awaitsChoice, !WindowKeyboard.waits(for: list.view, { [weak self] in self?.takeChoice() }) else { return }
-        awaitsChoice = !list.focusFirstChoice()
+        guard awaitsChoice else { return }
+        awaitsChoice = false
+        let take: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            self.awaitsChoice = !self.list.focusFirstChoice()
+        }
+        if !WindowKeyboard.waits(for: list.view, take) { take() }
     }
 
     private func tellProblem() {

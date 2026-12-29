@@ -52,8 +52,11 @@ extension BrowserPanelVaultBars {
             stack.children.append(bar)
         }
         panel.log.write("browser password bars: \(kinds)")
-        guard let held, WindowKeyboard.mayMove(in: stack) else { return }
-        if !bars.contains(where: { $0.isSame && held.returns(to: $0.bar) }) { panel.focusPage() }
+        guard let held else { return }
+        let give: @MainActor () -> Void = { [weak panel] in
+            if !bars.contains(where: { $0.isSame && held.returns(to: $0.bar) }) { panel?.focusPage() }
+        }
+        if WindowKeyboard.mayMove(in: stack, later: give) { give() }
     }
 
     private static func save(_ offer: BrowserVaultSaveOffer, _ panel: BrowserPanelVault) -> Border {

@@ -3,8 +3,13 @@ import WinUI
 
 @MainActor
 enum WindowKeyboard {
+    private struct Wish {
+        var later: (@MainActor () -> Void)?
+        var givesPage = false
+    }
+
     private static let settling = Duration.seconds(1)
-    private static var waiting: [UInt64: (@MainActor () -> Void)?] = [:]
+    private static var waiting: [UInt64: Wish] = [:]
     private static var behind: Set<UInt64> = []
     private static var leftAlone: [UInt64: ContinuousClock.Instant] = [:]
     private static var presses = PersonPresses()
@@ -43,7 +48,7 @@ enum WindowKeyboard {
     static func keeps(_ promise: KeyboardPromise?, in part: UIElement?, later: (@MainActor () -> Void)? = nil) -> Bool {
         guard holds(promise) else { return false }
         guard let window = TaskKeys.window(of: part), isInAnotherWindow(than: window) else { return true }
-        if let later { waiting.updateValue(later, forKey: window) }
+        if let later { waiting[window, default: Wish()].later = later }
         return false
     }
 
@@ -82,13 +87,17 @@ enum WindowKeyboard {
         guard let window = TaskKeys.window(of: part) else { return true }
         guard !isLeftAlone(window) else { return false }
         guard isInAnotherWindow(than: window) else { return true }
-        if later != nil || waiting[window] == nil { waiting.updateValue(later, forKey: window) }
+        if let later {
+            waiting[window, default: Wish()].later = later
+        } else {
+            waiting[window, default: Wish()].givesPage = true
+        }
         return false
     }
 
     static func waits(for part: UIElement, _ later: @escaping @MainActor () -> Void) -> Bool {
         guard let window = TaskKeys.window(of: part), isInAnotherWindow(than: window) else { return false }
-        waiting.updateValue(later, forKey: window)
+        waiting[window, default: Wish()].later = later
         return true
     }
 
@@ -110,11 +119,9 @@ enum WindowKeyboard {
     static func comesTo(_ window: UInt64, by activation: WindowActivationState?) -> Bool {
         guard let activation, activation != .deactivated else { return false }
         behind.remove(window)
-        guard let later = waiting.removeValue(forKey: window),
-              activation == .codeActivated else { return false }
-        guard let later else { return true }
-        Task { @MainActor in later() }
-        return false
+        guard let wish = waiting.removeValue(forKey: window), activation == .codeActivated else { return false }
+        if let later = wish.later { Task { @MainActor in later() } }
+        return wish.givesPage
     }
 
     static func isIn(_ window: UInt64) -> Bool { frontWindow == window }

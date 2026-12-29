@@ -244,12 +244,12 @@ final class BrowserDialogCard {
         view.children.append(raised)
         guard takesKeyboard else { return }
         try? view.updateLayout()
-        if let field {
-            _ = try? field.focus(.programmatic)
-            try? field.selectAll()
-        } else {
-            _ = try? accept.focus(.programmatic)
-        }
+        focus()
+        try? field?.selectAll()
+    }
+
+    func focus() {
+        _ = try? (field ?? accept as WinUI.Control?)?.focus(.programmatic)
     }
 
     static func raise(_ card: StackPanel) -> (view: Grid, shadow: CardShadow) {

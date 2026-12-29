@@ -83,7 +83,12 @@ final class BrowserSignInCard {
         view.children.append(raised)
         guard takesKeyboard else { return }
         try? view.updateLayout()
-        _ = try? (shown.name.isEmpty ? name as WinUI.Control : password).focus(.programmatic)
+        focus()
+    }
+
+    func focus() {
+        guard let name, let password else { return }
+        _ = try? (name.text.isEmpty ? name as WinUI.Control : password).focus(.programmatic)
     }
 
     private var isTyping: Bool {

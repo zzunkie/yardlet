@@ -157,7 +157,7 @@ final class BrowserPanel {
     func takeKeyboard() {
         follow()
         isNewBlankPage = false
-        if isBlankPage { address.focus() } else { focusPage() }
+        if isBlankPage { address.focus() } else { focusShown() }
     }
 
     func focusAddress() {
@@ -751,6 +751,10 @@ extension BrowserPanel {
     }
 
     private func focusShown() {
+        if let drawnDialog, drawnDialog == pageHere?.javaScriptDialog { return dialogCard.focus() }
+        if let drawnSignIn, drawnSignIn == pageHere.flatMap({ AppBrowser.shared.host?.signIn(of: $0.id) }) {
+            return signInCard.focus()
+        }
         switch nextCover() {
         case nil: focusPage()
         case .elsewhere?: return
@@ -760,7 +764,7 @@ extension BrowserPanel {
 
     private func returnToPage() {
         guard !isKeyboardElsewhere, !WindowKeyboard.waits(for: view, { [weak self] in self?.returnToPage() }) else { return }
-        focusPage()
+        focusShown()
     }
 
     private func openFind() {
@@ -793,7 +797,7 @@ extension BrowserPanel {
         findResult = nil
         guard let tab, tab.panel === self else { return }
         tab.send(.stopFinding(tab: tab.id, clearSelection: true))
-        if focusingPage { focusPage() }
+        if focusingPage { focusShown() }
     }
 
     private func answerDialog(_ accept: Bool, _ text: String?) {
@@ -942,7 +946,7 @@ extension BrowserPanel {
             try? self.popupMenu().showAt(self.popups)
         }
         address.open = { [weak self] destination, text in self?.go(to: destination, typed: text) }
-        address.leave = { [weak self] in self?.focusPage() }
+        address.leave = { [weak self] in self?.focusShown() }
         address.onChange = { [weak self] in self?.drawSubmit() }
         submit.click.addHandler { [weak self] _, _ in self?.address.submit() }
         address.currentAddress = { [weak self] in
@@ -953,7 +957,7 @@ extension BrowserPanel {
         findRow.step = { [weak self] backward in self?.findAgain(backward: backward) }
         findRow.close = { [weak self] in self?.closeFind() }
         downloads.cancel = { [client] in client.send(.cancelDownload(tab: $1, download: $0)) }
-        downloads.onLeave = { [weak self] in self?.focusPage() }
+        downloads.onLeave = { [weak self] in self?.focusShown() }
         hold.takeControl = { [weak self] in
             guard let self, let tab = self.tab, tab.isAgentHolding else { return }
             tab.takeControl()

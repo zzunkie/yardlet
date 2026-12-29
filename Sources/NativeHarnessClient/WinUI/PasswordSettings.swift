@@ -133,7 +133,7 @@ final class PasswordSettings {
         PasswordItemDialog(vault: vault, item: item).open(over: view) { [weak self] sites in
             guard let self else { return }
             self.refresh()
-            if let item { self.giveKeyboard(to: item.id) }
+            if let item, sites.isEmpty || !WindowKeyboard.isInAnotherWindow(than: self.view) { self.giveKeyboard(to: item.id) }
             PasswordParts.tellPasskeySites(sites, over: self.view)
         }
     }
