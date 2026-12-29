@@ -794,7 +794,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   task does not have it.
 - **Token usage.** Settings › Usage (`WinUI/TokenUsageSettings.swift`) is the Mac's page (docs/TOKEN_USAGE.md), its
   texts, scales and colors shared in `Presentation/TokenUsagePresentation.swift`, and today's line stands in the
-  sidebar's account menu and the notification area menu. Counting starts with the app, reads the same transcripts and
+  sidebar's account menu and the notification area menu. "Where it went" adds sixty rows with each press of Show more,
+  where the Mac shows all of them, and Show less goes back to six. Counting starts with the app, reads the same transcripts and
   keeps its counts in the app's data folder. For FSEvents there is `Platform/Windows/WindowsFolderWatcher.swift`: one
   thread waits on `ReadDirectoryChangesW` for every folder and reports the changed files two seconds later. Windows
   records a change to a file only once the program writing it closes it (seen on a PC), and Codex keeps its rollout

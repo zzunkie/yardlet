@@ -128,7 +128,7 @@ extension UIElement {
     }
 }
 
-extension StackPanel {
+extension WinUI.Panel {
     func keepChildren(_ next: [UIElement], shown: [UIElement]) {
         var wanted = Set<ObjectIdentifier>()
         let next = next.filter { wanted.insert(ObjectIdentifier($0)).inserted }

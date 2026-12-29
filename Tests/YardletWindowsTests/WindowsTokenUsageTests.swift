@@ -53,6 +53,38 @@ final class WindowsTokenUsageTests: XCTestCase {
         await ledger.start { _ in }
     }
 
+    func testALongTableIsMadeAFewRowsAtATime() {
+        var steps = TokenUsageRowSteps(), made: Set<String> = [], passes: [Int] = []
+        let ids = (0..<300).map(String.init)
+        func fill(_ ids: [String]) {
+            passes = []
+            repeat {
+                let shown = steps.shown(of: ids, made: made)
+                made.formUnion(ids.prefix(shown))
+                passes.append(shown)
+            } while passes.last ?? 0 < min(steps.limit, ids.count)
+            made.formIntersection(ids.prefix(steps.limit))
+        }
+        fill(ids)
+        XCTAssertEqual(passes, [6])
+        XCTAssertFalse(steps.isLong)
+        XCTAssertEqual(steps.next(of: 300), 60)
+        XCTAssertEqual(steps.next(of: 20), 14)
+        steps.showMore()
+        fill(ids)
+        XCTAssertEqual(passes, [16, 26, 36, 46, 56, 66])
+        fill(ids)
+        XCTAssertEqual(passes, [66])
+        fill(["new"] + ids)
+        XCTAssertEqual(passes, [66])
+        fill(ids.reversed())
+        XCTAssertEqual(passes, [10, 20, 30, 40, 50, 60, 66])
+        XCTAssertEqual(steps.next(of: 66), 0)
+        steps.showLess()
+        fill(ids)
+        XCTAssertEqual(passes, [6])
+    }
+
     func testAFileTheWatcherNamesWithBackslashesIsTheOneFoundAtTheStart() async throws {
         let file = rollout("one"), first = ledger("one")
         try write(lines(1...3), to: file)

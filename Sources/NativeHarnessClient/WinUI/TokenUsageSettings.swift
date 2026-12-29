@@ -6,9 +6,6 @@ import WinUI
 @MainActor
 final class TokenUsageSettings {
     let view = StackPanel()
-    private static let shortList = 6
-    private static let barWidth: Double = 96
-    private static let leastWidthWithBars: Double = 380
     private static let dayBarHeight: Double = 92
     private static let leastDayGap: Double = 2
     private let source: Source
@@ -23,12 +20,10 @@ final class TokenUsageSettings {
     private let days = StackPanel()
     private let kinds = StackPanel()
     private let groupings = Border()
-    private let breakdown = StackPanel()
+    private let breakdown: TokenUsageBreakdown
     private var range = TokenUsageRange.week
     private var grouping = TokenUsageGrouping.project
-    private var showsAllRows = false
     private var shown: State?
-    private var shownRows: [TokenUsageRow]?
     private var isShown = false
     private var generation = 0
 
@@ -58,6 +53,7 @@ final class TokenUsageSettings {
     init(source: Source, rows: SettingRowSource, log: QAEventLog) {
         self.source = source
         self.log = log
+        breakdown = TokenUsageBreakdown(log: log)
         counting = SettingsGroup.text(source.countingWords())
         setting = CatalogSettingRows([.tokenUsage], log: log, group: SettingsGroup(isCard: false), source: rows)
         view.spacing = SettingsStyle.groupSpacing
@@ -67,13 +63,13 @@ final class TokenUsageSettings {
         tokens.spacing = 20
         tokens.children.append(Self.heading(L10n.string("Token usage"), trailing: ranges))
         stats.view.spacing = 12
-        for part in [kinds, breakdown] { part.spacing = 8 }
+        kinds.spacing = 8
         days.spacing = 4
         for part in [stats.view, days, kinds] { tokens.children.append(part) }
         let places = StackPanel()
         places.spacing = 8
         places.children.append(Self.heading(L10n.string("Where it went"), trailing: groupings, isCaption: true))
-        places.children.append(breakdown)
+        places.children.append(breakdown.view)
         tokens.children.append(places)
         tokens.children.append(SettingsGroup.text(TokenUsagePrices.footnote))
         for part in [limits, divider, counting, tokens, setting.view] { view.children.append(part) }
@@ -90,13 +86,13 @@ final class TokenUsageSettings {
         guard !isShown else { return }
         isShown = true
         shown = nil
-        shownRows = nil
         follow()
     }
 
     private func disappear() {
         isShown = false
         generation += 1
+        breakdown.stop()
     }
 
     private func follow() {
@@ -169,7 +165,7 @@ final class TokenUsageSettings {
         drawStats(amount)
         drawDays(state.days)
         drawKinds(amount)
-        drawBreakdown(overview.rows(range, grouping))
+        breakdown.show(overview.rows(range, grouping))
     }
 
     private func drawStats(_ amount: TokenUsageAmount) {
@@ -285,51 +281,7 @@ final class TokenUsageSettings {
         kinds.children.append(table)
     }
 
-    private func drawBreakdown(_ rows: [TokenUsageRow]) {
-        guard rows != shownRows || breakdown.children.size == 0 else { return }
-        shownRows = rows
-        breakdown.children.clear()
-        let bars = TokenUsageBreakdownBars(rows)
-        let table = Grid()
-        table.columnSpacing = 12
-        table.rowSpacing = 8
-        SidebarStyle.columns(table, [SidebarStyle.star, SidebarStyle.pixels(Self.barWidth), SidebarStyle.auto, SidebarStyle.auto])
-        table.sizeChanged.addHandler { sender, _ in
-            guard let table = sender as? Grid, let bars = table.columnDefinitions.getAt(1) else { return }
-            let width = table.actualWidth < Self.leastWidthWithBars ? 0 : Self.barWidth
-            if bars.width.value != width { bars.width = SidebarStyle.pixels(width) }
-        }
-        for (index, row) in rows.prefix(showsAllRows ? rows.count : Self.shortList).enumerated() {
-            Self.place(Self.name(row.title, detail: row.detail, harness: row.harness), row: index, column: 0, in: table)
-            if let share = bars.share(row) {
-                let bar = Border()
-                bar.height = 5
-                bar.width = max(2, Self.barWidth * share)
-                bar.horizontalAlignment = .left
-                bar.cornerRadius = ConversationStyle.corners(2.5)
-                bar.background = WindowsTheme.accent.brush
-                Self.place(bar, row: index, column: 1, in: table)
-            }
-            for (column, words) in [TokenUsageFormat.tokens(row.amount.total), TokenUsageFormat.cost(row.amount.cost)].enumerated() {
-                let value = Self.value(words)
-                value.horizontalAlignment = .right
-                Self.place(value, row: index, column: column + 2, in: table)
-            }
-        }
-        breakdown.children.append(table)
-        guard rows.count > Self.shortList else { return }
-        let title = showsAllRows ? L10n.string("Show less") : L10n.format("Show %lld more", rows.count - Self.shortList)
-        let more = ConversationStyle.plainButton(SettingsGroup.text(title), name: title) { [weak self] in
-            guard let self else { return }
-            self.showsAllRows.toggle()
-            self.shownRows = nil
-            self.drawTokens()
-        }
-        more.horizontalAlignment = .left
-        breakdown.children.append(more)
-    }
-
-    private static func name(_ words: String, detail: String?, harness: HarnessKind?, logoSize: Double = 13,
+    static func name(_ words: String, detail: String?, harness: HarnessKind?, logoSize: Double = 13,
                              weight: UInt16 = 400) -> Grid {
         let logo = harness.flatMap { HarnessIcon.element(for: $0, size: logoSize) }
         logo?.verticalAlignment = .center
@@ -392,7 +344,7 @@ final class TokenUsageSettings {
         return block
     }
 
-    private static func value(_ words: String) -> TextBlock {
+    static func value(_ words: String) -> TextBlock {
         let block = SettingsGroup.text(words)
         block.foreground = WindowsTheme.text.brush
         block.textWrapping = .noWrap
