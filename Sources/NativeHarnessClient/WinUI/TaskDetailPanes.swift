@@ -38,6 +38,13 @@ struct TaskDetailPanes {
         return nil
     }
 
+    private static func projected(
+        _ project: @escaping @Sendable () -> ConversationPresentation
+    ) async -> ConversationPresentation? {
+        guard !Task.isCancelled else { return nil }
+        return await Task.detached(priority: .userInitiated, operation: project).value
+    }
+
     private static func gone() -> HarnessAdapterError {
         .capabilityUnavailable(L10n.string("This task is no longer available."))
     }
@@ -55,9 +62,12 @@ struct TaskDetailPanes {
                     guard let session = Self.session(id, in: model) else { throw Self.gone() }
                     let transcript = try await model.readClaudeSubtask(activityID: activityID, from: session)
                     let isRunning = Self.activity(activityID, of: id, in: model)?.isRunning == true
-                    return .init(presentation: TranscriptConversationProjection.presentation(
-                        from: transcript.entries, harness: session.harness, status: isRunning ? .running : .ready,
-                        latestTurnIsComplete: !isRunning), isTruncated: transcript.isTruncated)
+                    let presentation = await Self.projected {
+                        TranscriptConversationProjection.presentation(
+                            from: transcript.entries, harness: session.harness, status: isRunning ? .running : .ready,
+                            latestTurnIsComplete: !isRunning)
+                    }
+                    return .init(presentation: presentation, isTruncated: transcript.isTruncated)
                 }))
     }
 
@@ -115,8 +125,9 @@ struct TaskDetailPanes {
                 read: {
                     guard let session = Self.session(id, in: model) else { throw Self.gone() }
                     let state = try await model.readCodexChildThread(threadID, of: session)
-                    return .init(presentation: CodexConversationProjection.presentation(state, workspaceURL: folder,
-                                                                                       historySelection: nil))
+                    return .init(presentation: await Self.projected {
+                        CodexConversationProjection.presentation(state, workspaceURL: folder, historySelection: nil)
+                    })
                 }))
     }
 
@@ -129,8 +140,10 @@ struct TaskDetailPanes {
                 read: {
                     guard let session = Self.session(id, in: model) else { throw Self.gone() }
                     let transcript = try await model.readAntigravitySubagent(conversationID, of: session)
-                    return .init(presentation: TranscriptConversationProjection.presentation(
-                        from: transcript.entries, harness: session.harness, status: .ready, latestTurnIsComplete: true))
+                    return .init(presentation: await Self.projected {
+                        TranscriptConversationProjection.presentation(
+                            from: transcript.entries, harness: session.harness, status: .ready, latestTurnIsComplete: true)
+                    })
                 }))
     }
 

@@ -32,6 +32,9 @@ final class ChildConversationPane {
     private var savedChanges: String?
     private var stop: (@MainActor () -> Void)?
     private var hasShown = false
+    private var isClosed = false
+    private var turns = ChildReadingTurns()
+    private var pace = ChildConversationPane.pause
     private var isPaused = false
 
     init(id: String, workspaceURL: URL?, links: ConversationLinks, source: Source) {
@@ -51,7 +54,7 @@ final class ChildConversationPane {
         view.children.append(slot)
         stopButton.visibility = .collapsed
         stopButton.click.addHandler { [weak self] _, _ in self?.stop?() }
-        refreshButton.click.addHandler { [weak self] _, _ in self?.refresh() }
+        refreshButton.click.addHandler { [weak self] _, _ in self?.refresh(byHand: true) }
         if case .live = source { refreshButton.visibility = .collapsed }
         slot.child = SidePanelParts.loading(L10n.string("Loading…"))
         follow()
@@ -61,6 +64,7 @@ final class ChildConversationPane {
     var searched: ConversationTimeline? { hasShown ? timeline : nil }
 
     func close() {
+        isClosed = true
         generation += 1
         work?.cancel()
         work = nil
@@ -74,11 +78,12 @@ final class ChildConversationPane {
     }
 
     private func follow() {
+        guard !isClosed else { return }
         generation += 1
-        let current = generation
+        let current = generation, pace = pace
         let changed: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in
-                try? await Task.sleep(for: Self.pause)
+                try? await Task.sleep(for: pace)
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
@@ -94,15 +99,17 @@ final class ChildConversationPane {
         }
     }
 
-    private func refresh() {
-        guard case let .saved(_, read) = source else { return }
+    private func refresh(byHand: Bool = false) {
+        guard !isClosed, case let .saved(_, read) = source else { return }
+        guard turns.ask(at: ContinuousClock.now, byHand: byHand) != .wait else { return }
         work?.cancel()
         refreshButton.isEnabled = false
         work = Task { [weak self] in
             let result: Result<Reading, any Error>
             do { result = .success(try await read()) } catch { result = .failure(error) }
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, !self.isClosed else { return }
             self.refreshButton.isEnabled = true
+            defer { self.readAgain() }
             switch result {
             case let .success(reading): self.show(reading)
             case let .failure(error):
@@ -113,7 +120,22 @@ final class ChildConversationPane {
         }
     }
 
+    private func readAgain() {
+        guard turns.finish() else { return }
+        savedChanges = nil
+        guard !isPaused else { return }
+        generation += 1
+        let current = generation, pace = pace
+        Task { [weak self] in
+            try? await Task.sleep(for: pace)
+            guard let self, self.generation == current else { return }
+            self.follow()
+        }
+    }
+
     private func show(_ reading: Reading) {
+        let began = ContinuousClock.now
+        defer { pace = RedrawPace.pause(after: ContinuousClock.now - began, from: Self.pause) }
         stop = reading.stop
         stopButton.visibility = reading.stop == nil ? .collapsed : .visible
         showNote(reading.isTruncated ? L10n.string("Showing recent conversation") : nil)
