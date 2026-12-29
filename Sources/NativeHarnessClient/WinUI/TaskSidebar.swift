@@ -226,7 +226,10 @@ final class TaskSidebar {
         guard place != chosen else { return take(place) }
         take(place)
         guard chosenKey != nil else { return reveal.stop() }
-        if chosenRow == nil { follow() }
+        if chosenRow == nil {
+            follow()
+            unfold(for: place)
+        }
         reveal.start()
     }
 
@@ -253,13 +256,17 @@ final class TaskSidebar {
         }
         markChosen()
         guard isNew else { return }
+        unfold(for: place)
+        notePin()
+    }
+
+    private func unfold(for place: SidebarPlace?) {
         switch place {
-        case let .task(id): local.reveal(.session(id))
-        case let .split(id): local.reveal(.split(id))
+        case let .task(id): local.reveal(.session(id), in: unfiltered)
+        case let .split(id): local.reveal(.split(id), in: unfiltered)
         case let .remoteTask(hostID, id): hostSections[hostID]?.body.reveal(.session(id))
         default: break
         }
-        notePin()
     }
 
     func focusSearch() {
@@ -1227,8 +1234,8 @@ final class SidebarTaskBody {
 
     var projectsTitleRow: FrameworkElement? { projectsTitle.visibility == .visible ? projectsTitle : nil }
 
-    func reveal(_ item: WindowItem) {
-        if let key = SidebarProjection.disclosureKey(holding: item, in: layout), disclosure.isCollapsed(key) {
+    func reveal(_ item: WindowItem, in unfiltered: SidebarProjection.Layout? = nil) {
+        if let key = SidebarProjection.disclosureKey(holding: item, in: unfiltered ?? layout), disclosure.isCollapsed(key) {
             disclosure.expand(key)
         }
     }
