@@ -4896,11 +4896,10 @@ final class AppModel {
     }
 
     func existingTask(for conversation: ImportableConversation, connection: ProviderConnection?) -> SessionRecord? {
-        store.sessions.first {
-            $0.harness == conversation.harness && $0.environmentScope == .native
-                && $0.providerSessionID?.lowercased() == conversation.providerSessionID.lowercased()
-                && ($0.connection == connection
-                    || (conversation.harness == .claudeCode && ClaudeConversationStorage.isShared($0.connection, connection)))
+        let id = conversation.providerSessionID.lowercased()
+        return store.sessions.first {
+            $0.harness == conversation.harness && $0.providerSessionID?.lowercased() == id
+                && ImportedTaskIndex.holds($0, on: connection)
         }
     }
 
@@ -5281,12 +5280,10 @@ final class AppModel {
         let attached = handlesBySessionID.dictionary.values.map {
             SessionListFollow.IndexedSession(harness: $0.harness, providerSessionID: $0.providerSessionID)
         }
+        let imported = ImportedTaskIndex(store.sessions)
         let plan = SessionListFollow.plan(entries, state: SessionListFollow.State(
             tasks: store.sessions, indexed: indexed.union(attached),
-            task: { [unowned self] conversation in
-                self.existingTask(for: conversation,
-                                  connection: conversation.harness == .claudeCode ? claudeConnection : nil)
-            },
+            task: { imported.task(for: $0, connection: $0.harness == .claudeCode ? claudeConnection : nil) },
             isBusy: { [unowned self] in self.sessionListFollowKeepsListed($0) },
             keptListed: keptListed, skipsFolder: sessionListFollowSkipsFolder, now: now))
         guard !plan.isEmpty else {
