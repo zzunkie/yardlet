@@ -510,7 +510,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   What needs them sooner (opening Find, Home, Page Up, a scroll near the top) draws the rest at once. Nothing is
   drawn ahead while the page is unseen. A jump to a turn that is not drawn (a Find match, a history result, a link to a call,
   a turn's mark, the place a task was left at) draws that turn first and what fills the view below it, not every turn down to
-  the end: the drawn turns then have a lower edge (`ConversationOpening.last`), two views of turns are kept ready below the
+  the end; above a Find match, also what fills half the view, so that it stands in the middle as on the Mac. The drawn
+  turns then have a lower edge (`ConversationOpening.last`), two views of turns are kept ready below the
   reader as they scroll, and up to five turns above join as at an opening. A page with a lower edge never counts as being at
   its end, so an answer that is being written moves nothing; Latest response and End draw the last turns at once, and Find
   searches all loaded turns whether they are drawn or not. A jump to one of the three turns beside the drawn ones keeps those. While the pointer

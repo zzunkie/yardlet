@@ -340,7 +340,7 @@ final class ConversationTimeline {
 
     private func fill(to line: () -> Double?) {
         var added = 0
-        while opening.isCut, added < ConversationOpening.mostBelowAtOnce {
+        while opening.isCut, added < ConversationOpening.mostAtOnce {
             var count = 1
             try? view.updateLayout()
             if history.viewportHeight < 60 {
@@ -349,11 +349,29 @@ final class ConversationTimeline {
                 guard let line = line(), let last = order.last.flatMap({ drawn[$0]?.view }), let top = top(of: last) else { return }
                 let missing = line + history.viewportHeight - top - last.actualHeight
                 guard missing > 0 else { return }
-                count = ConversationOpening.below(missing: missing, lastRow: last.actualHeight, added: added)
+                count = ConversationOpening.more(missing: missing, edgeRow: last.actualHeight, added: added)
             }
             guard opening.lower(in: openingRows, by: count) else { return }
             added += count
             showAgain()
+        }
+    }
+
+    private func fillAbove(_ line: () -> Double?) {
+        var added = 0
+        while opening.isUnderway, history.viewportHeight >= 60, added < ConversationOpening.mostAtOnce {
+            guard let line = line(), let first = order.first.flatMap({ drawn[$0]?.view }) else { return }
+            let missing = history.viewportHeight / 2 - line
+            guard missing > 0 else { return }
+            guard opening.hidden(in: openingRows).isEmpty else {
+                joinOlder()
+                continue
+            }
+            let count = ConversationOpening.more(missing: missing, edgeRow: first.actualHeight, added: added)
+            guard opening.raise(in: openingRows, by: count) else { return }
+            added += count
+            showAgain()
+            try? view.updateLayout()
         }
     }
 
@@ -383,9 +401,10 @@ final class ConversationTimeline {
         let place = element.place(of: match)
         try? view.updateLayout()
         let target: FrameworkElement = place?.block ?? element.view
-        let inside = Point(x: 0, y: Float(target.actualHeight * (place?.fraction ?? 0)))
-        guard let top = try? target.transformToVisual(stack)?.transformPoint(inside).y else { return }
-        hold.scroll(to: max(0, Double(top) - history.viewportHeight / 2), animated: !hasLeapt)
+        let inside = target.actualHeight * (place?.fraction ?? 0)
+        fillAbove { top(of: target).map { $0 + inside } }
+        guard let top = top(of: target).map({ $0 + inside }) else { return }
+        hold.scroll(to: max(0, top - history.viewportHeight / 2), animated: !hasLeapt)
         if hasLeapt { try? view.updateLayout() }
     }
 

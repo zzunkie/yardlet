@@ -119,6 +119,20 @@ final class WindowsConversationOpeningTests: XCTestCase {
         XCTAssertFalse(opening.isUnderway)
     }
 
+    func testRowsAboveAFoundRowAreThereAtOnce() {
+        let window = Array(long[15...])
+        var opening = ConversationOpening()
+        opening.begin(at: "turn-20", in: window)
+        XCTAssertTrue(opening.raise(in: window, by: 2))
+        XCTAssertEqual(Array(opening.drawn(of: window)), Array(long[18...20]))
+        XCTAssertTrue(opening.hidden(in: window).isEmpty)
+        XCTAssertTrue(opening.raise(in: window, by: 9))
+        XCTAssertEqual(Array(opening.drawn(of: window)), Array(long[15...20]))
+        XCTAssertFalse(opening.isUnderway)
+        XCTAssertFalse(opening.raise(in: window, by: 1))
+        XCTAssertTrue(opening.isCut)
+    }
+
     func testRowsBelowComeWhileThePageMovesAndTheOnesAboveWait() {
         var opening = ConversationOpening()
         opening.begin(at: "three", in: rows)
@@ -138,15 +152,15 @@ final class WindowsConversationOpeningTests: XCTestCase {
     func testShortRowsBelowAJumpComeSeveralAtATime() {
         var added = 0, passes = 0, missing = 900.0
         while missing > 0 {
-            let count = ConversationOpening.below(missing: missing, lastRow: 60, added: added)
+            let count = ConversationOpening.more(missing: missing, edgeRow: 60, added: added)
             added += count
             passes += 1
             missing -= Double(count) * 60
         }
         XCTAssertEqual(added, 15)
         XCTAssertEqual(passes, 5)
-        XCTAssertEqual(ConversationOpening.below(missing: 100, lastRow: 700, added: 8), 1)
-        XCTAssertEqual(ConversationOpening.below(missing: 5000, lastRow: 0, added: 28), 2)
+        XCTAssertEqual(ConversationOpening.more(missing: 100, edgeRow: 700, added: 8), 1)
+        XCTAssertEqual(ConversationOpening.more(missing: 5000, edgeRow: 0, added: 28), 2)
     }
 
     func testTheLowerEdgeMovesSeveralRowsButNotPastTheEnd() {

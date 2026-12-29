@@ -22,7 +22,7 @@ struct ConversationOpening: Equatable {
 
     static let rowsAbove = 5
     static let nearby = 3
-    static let mostBelowAtOnce = 30
+    static let mostAtOnce = 30
     private static let shortestRow: Double = 40
 
     var isUnderway: Bool { first != nil }
@@ -91,15 +91,22 @@ struct ConversationOpening: Equatable {
         join(in: rows)
     }
 
+    mutating func raise(in rows: [String], by count: Int) -> Bool {
+        let start = start(in: rows)
+        guard isUnderway, start > 0 else { return false }
+        raise(to: rows[max(0, start - max(count, 1))], in: rows)
+        return true
+    }
+
     mutating func lower(in rows: [String], by count: Int = 1) -> Bool {
         guard let place = last.flatMap(rows.firstIndex(of:)), place + 1 < rows.count else { return false }
         cut(after: rows[min(place + max(count, 1), rows.count - 1)], in: rows)
         return true
     }
 
-    static func below(missing: Double, lastRow: Double, added: Int) -> Int {
-        let wanted = Int((missing / max(lastRow, shortestRow)).rounded(.up))
-        return max(min(wanted, added, mostBelowAtOnce - added), 1)
+    static func more(missing: Double, edgeRow: Double, added: Int) -> Int {
+        let wanted = Int((missing / max(edgeRow, shortestRow)).rounded(.up))
+        return max(min(wanted, added, mostAtOnce - added), 1)
     }
 
     mutating func join(in rows: [String]) {
