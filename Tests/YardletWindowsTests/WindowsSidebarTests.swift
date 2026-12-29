@@ -223,6 +223,40 @@ final class WindowsSidebarTests: XCTestCase {
         MultiHostSidebarProjection.section(for: host, collapsed: [:]).layout.rows.map(\.id)
     }
 
+    func testAPinnedTaskOfAnotherComputerKeepsItsSubtasksBeneathIt() throws {
+        let top = UUID(), nested = UUID(), folds = SidebarDisclosureStore(defaults: nil)
+        func task(_ id: UUID, _ title: String, under parent: UUID? = nil) -> RemoteTask {
+            var task = RemoteTask(id: id.uuidString, title: title, harness: "codex", harnessName: "Codex", projectId: nil,
+                                  attention: .idle, unread: false, pinned: true, lastActivityAt: 1_800_000_000_000)
+            task.parentTaskId = parent?.uuidString
+            return task
+        }
+        func entries(_ connection: DesktopHostConnectionState = .connected) -> [SidebarTaskBody.Entry] {
+            var remote = MultiHostSidebarProjection.RemoteHost(
+                id: "studio", name: "Studio", connection: connection, capabilities: DesktopHostCapabilities(canStartTasks: true),
+                sidebar: RemoteSidebarMirror(hostID: "studio", projects: [], tasks: [task(top, "Top"), task(nested, "Nested", under: top)]))
+            remote.disclosure = folds.disclosure
+            return SidebarTaskBody.pinnedEntries(of: MultiHostSidebarProjection.section(for: remote, collapsed: [:]), details: [:],
+                                                 folds: folds, place: { remote.sidebar.place(of: $0) })
+        }
+        func states(_ entries: [SidebarTaskBody.Entry]) -> [SidebarTaskRow.State] {
+            entries.compactMap { if case let .task(_, state) = $0 { state } else { nil } }
+        }
+        let open = states(entries())
+        XCTAssertEqual(open.map(\.title), ["Top", "Nested"])
+        XCTAssertEqual(open.map(\.isFamilyFolded), [false, nil])
+        XCTAssertEqual(open.map { $0.place?.depth ?? 0 }, [0, 1])
+        XCTAssertEqual(open.map(\.subtitle), ["Studio · " + L10n.string("Chats"), nil])
+        XCTAssertEqual(states(entries(.offline)).map(\.isOffline), [true, true])
+        let key = SidebarRowKey.remoteFamily("studio", top), found = try XCTUnwrap(SidebarRowKey.remoteFamily(key))
+        XCTAssertEqual(found, RemoteTaskRef(hostID: "studio", taskID: top))
+        XCTAssertNil(SidebarRowKey.item(key))
+        XCTAssertNil(SidebarRowKey.remoteFamily(SidebarProjection.familyKey(for: top)))
+        folds.toggle(SidebarProjection.familyKey(for: found.taskID))
+        XCTAssertEqual(states(entries()).map(\.isFamilyFolded), [true])
+        XCTAssertEqual(entries().count, 2, "A line says what the fold holds")
+    }
+
     func testTheTasksOfAnotherComputerStayUnderThePointer() {
         let holds = SidebarHostHolds(), a = UUID(), b = UUID(), new = UUID()
         let before = host([(a, "app", 2), (b, "web", 1)], projects: ["app", "web"])

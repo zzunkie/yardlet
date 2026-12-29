@@ -49,6 +49,12 @@ enum SidebarRowKey {
     static func task(_ id: UUID) -> String { "task:" + id.uuidString }
     static func split(_ id: UUID) -> String { "split:" + id.uuidString }
     static func remote(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
+    static func remoteFamily(_ hostID: String, _ top: UUID) -> String { "family:" + remote(hostID, top) }
+
+    static func remoteFamily(_ key: String) -> RemoteTaskRef? {
+        guard key.hasPrefix("family:"), case let .remoteTask(top)? = item(String(key.dropFirst(7))) else { return nil }
+        return top
+    }
 
     static func item(_ key: String) -> WindowItem? {
         if key.hasPrefix("task:") { return UUID(uuidString: String(key.dropFirst(5))).map(WindowItem.session) }
@@ -550,7 +556,11 @@ final class TaskSidebar {
     private func pickRow(_ key: String) {
         if key.hasPrefix("family:") {
             PressOnce.unfolds()
-            disclosure.toggle(key)
+            if let top = SidebarRowKey.remoteFamily(key) {
+                folds.projects(of: top.hostID).toggle(SidebarProjection.familyKey(for: top.taskID))
+            } else {
+                disclosure.toggle(key)
+            }
             markChosen()
             return
         }
@@ -623,7 +633,7 @@ final class TaskSidebar {
         var hasUnseenMail = false
         var localHost: SidebarHostHeader.State?
         var remoteHosts: [RemoteHostDrawing] = []
-        var remotePinned: [(key: String, host: String, id: UUID, state: SidebarTaskRow.State)] = []
+        var remotePinned: [(host: String, entry: SidebarTaskBody.Entry)] = []
         var activity: SidebarActivityList.Drawing?
 
         var showsHosts: Bool { localHost != nil }
@@ -809,18 +819,10 @@ final class TaskSidebar {
             }
         }
         let mirrors = Dictionary(remotes.map { ($0.id, $0.sidebar) }, uniquingKeysWith: { first, _ in first })
-        drawing.remotePinned = []
-        for row in multi.pinnedRows {
-            guard case let .remote(hostID) = row.key.host else { continue }
-            let place = [row.hostBadge, mirrors[hostID]?.place(of: row.session)].compactMap(\.self).joined(separator: " · ")
-            let state = SidebarTaskRow.State(
-                title: row.session.title, subtitle: place, mark: .harness(row.session.harness),
-                isUnread: row.session.hasUnreadUpdate,
-                status: SidebarTaskIndicatorProjection.status(of: row.session, detail: details[hostID]?[row.session.id],
-                                                              isShellBusy: false),
-                idleStatus: row.session.status.displayName, isOffline: row.isOffline)
-            drawing.remotePinned.append((key: SidebarRowKey.remote(hostID, row.session.id), host: hostID, id: row.session.id,
-                                         state: state))
+        drawing.remotePinned = multi.sections.flatMap { section -> [(host: String, entry: SidebarTaskBody.Entry)] in
+            guard case let .remote(hostID) = section.host else { return [] }
+            return SidebarTaskBody.pinnedEntries(of: section, details: details[hostID] ?? [:], folds: folds.projects(of: hostID),
+                                                 place: { mirrors[hostID]?.place(of: $0) }).map { (host: hostID, entry: $0) }
         }
     }
 
@@ -856,13 +858,24 @@ final class TaskSidebar {
                 return (key: key, item: line.entry)
             }
         }
-        for remote in drawing.remotePinned {
-            listedPinned.insert(remote.key)
-            let row = pinnedRows[remote.key] ?? SidebarTaskRow(id: remote.id, actions: nil) { nil }
-            pinnedRows[remote.key] = row
-            row.offerMenu(hosts?.actions(remote.host), id: remote.id)
-            row.show(remote.state)
-            pinnedItems.append((key: remote.key, item: row.entry))
+        for (host, entry) in drawing.remotePinned {
+            switch entry {
+            case let .task(id, state), let .split(id, state):
+                let key = SidebarRowKey.remote(host, id)
+                listedPinned.insert(key)
+                let family: @MainActor () -> TaskActions.Family? = { [weak self] in self?.hostSections[host]?.body.family(of: id) }
+                let row = pinnedRows[key] ?? SidebarTaskRow(id: id, actions: nil, family: family)
+                pinnedRows[key] = row
+                row.offerMenu(hosts?.actions(host), id: id, family: family)
+                row.show(state)
+                pinnedItems.append((key: key, item: row.entry))
+            case let .familySummary(top, state):
+                summarized.insert(top)
+                let line = summaries[top] ?? SidebarFamilySummaryRow()
+                summaries[top] = line
+                line.show(state)
+                pinnedItems.append((key: SidebarRowKey.remoteFamily(host, top), item: line.entry))
+            }
         }
         pinned.take(pinnedItems)
         if !isSearching { numberedPins = pinned.keys }
@@ -1312,6 +1325,18 @@ final class SidebarTaskBody {
                     showsMore: !family.children.isEmpty)))
             }
             return entries
+        }
+    }
+
+    static func pinnedEntries(of section: MultiHostSidebarProjection.Section, details: [UUID: TaskAttentionDetail],
+                              folds: SidebarDisclosureStore?, place: (SessionRecord) -> String?) -> [Entry] {
+        entries(section.layout.pinned, details: details, shellBusy: [], folds: folds, subtitle: { row in
+            guard case let .session(session) = row.content else { return section.hostBadge }
+            return [section.hostBadge, place(session)].compactMap(\.self).joined(separator: " · ")
+        }, title: \.title).map { entry in
+            guard section.connection == .offline, case .task(let id, var state) = entry else { return entry }
+            state.isOffline = true
+            return .task(id, state)
         }
     }
 
