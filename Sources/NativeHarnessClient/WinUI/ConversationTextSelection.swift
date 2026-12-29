@@ -94,7 +94,7 @@ final class ConversationTextSelection {
         return ConversationTextSpan.joined(parts.compactMap { part in
             part.piece.texts.words(at: part.piece.key).map {
                 ConversationTextPart(message: part.piece.message, key: part.piece.key, text: $0.text, marker: $0.marker,
-                                     range: part.range)
+                                     range: part.piece.isLine ? NSRange(location: 0, length: $0.text.utf16.count) : part.range)
             }
         })
     }

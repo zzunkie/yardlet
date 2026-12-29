@@ -154,10 +154,9 @@ enum ConversationWorkLines {
         }
     }
 
-    static func groupHead(_ face: GroupFace) -> ConversationWorkFold.Head {
+    static func groupHead(_ face: GroupFace, texts: FindableTexts) -> ConversationWorkFold.Head {
         let spinner = face.phase == .running ? WorkingRing.view() : nil
         let caret = ConversationStyle.caret(isOpen: false)
-        let texts = FindableTexts()
         let (labels, subjects) = labels([face.title], phase: face.phase, size: ConversationStyle.statusLineSize,
                                         trailing: [spinner].compactMap(\.self), caret: caret, texts: texts)
         let thumbnails = ConversationImages.thumbnails(face.pictures)

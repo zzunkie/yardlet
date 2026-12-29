@@ -93,6 +93,19 @@ extension MiddleLabel {
         blocks.first?.text = cut.start
         blocks.last?.text = cut.end
         dress(view)
+        mark(blocks, like: whole)
+    }
+
+    private static func mark(_ blocks: [TextBlock], like whole: TextBlock) {
+        guard let marks = whole.textHighlighters, marks.size > 0, let mark = marks.getAt(0) else { return }
+        for block in blocks {
+            let own = TextHighlighter()
+            own.background = mark.background
+            own.foreground = mark.foreground
+            own.ranges.append(TextRange(startIndex: 0, length: Int32(block.text.utf16.count)))
+            block.textHighlighters?.clear()
+            block.textHighlighters?.append(own)
+        }
     }
 
     private static func width(of words: String, like whole: TextBlock) -> Double {

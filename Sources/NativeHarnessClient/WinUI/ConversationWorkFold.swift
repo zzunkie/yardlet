@@ -45,7 +45,7 @@ final class ConversationWorkFold {
 
     let view = StackPanel()
     var texts: [FindableTexts] { [headTexts].compactMap(\.self) + (isOpen ? cells.map(\.texts) : []) }
-    private var headTexts: FindableTexts?
+    private(set) var headTexts: FindableTexts?
     var onToggle: @MainActor (Bool) -> Void = { _ in }
     var onLines: @MainActor (Int) -> Void = { _ in }
     var linesArrived: @MainActor () -> Void = {}
@@ -237,7 +237,7 @@ final class ConversationWorkFold {
             cells[index] = Cell(item: item, frame: cell.frame, toggle: cell.toggle, output: cell.output, texts: cell.texts)
             return true
         }
-        let next = make(item)
+        let next = make(item, texts: cell.texts.renewed())
         switch (cell.frame, next.line) {
         case let (frame?, line?):
             let focus = cell.toggle?.focusState ?? .unfocused
@@ -253,9 +253,9 @@ final class ConversationWorkFold {
         return true
     }
 
-    private func make(_ item: ConversationItem)
+    private func make(_ item: ConversationItem, texts: FindableTexts = FindableTexts())
         -> (line: UIElement?, toggle: ToggleButton?, output: CommandOutputBox, texts: FindableTexts) {
-        let output = CommandOutputBox(item), made = MadeToggle(), texts = FindableTexts()
+        let output = CommandOutputBox(item), made = MadeToggle()
         var context = context
         context.output = output
         context.made = made

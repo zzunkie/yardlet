@@ -381,7 +381,7 @@ final class ConversationTurnElement {
     }
 
     private func put<Source: Equatable>(line id: String, from source: Source, make: (FindableTexts) -> UIElement?) {
-        guard let piece = pieces.element(id, from: source, make: make) else { return }
+        guard let piece = pieces.element(id, from: source, keepsTexts: true, make: make) else { return }
         selectable.append { [piece.texts] }
         put(piece.element)
     }
@@ -578,7 +578,9 @@ final class ConversationTurnElement {
             if !fold.shows(items, opensItself: opensItself) {
                 let face = ConversationWorkLines.GroupFace(items, context: context)
                 fold.show(items, context: context, source: face, opensItself: opensItself,
-                          startsOpen: startsOpen(choices.choice(key))) { ConversationWorkLines.groupHead(face) }
+                          startsOpen: startsOpen(choices.choice(key))) {
+                    ConversationWorkLines.groupHead(face, texts: fold.headTexts?.renewed() ?? FindableTexts())
+                }
             }
             put(fold)
         case .suggestions:

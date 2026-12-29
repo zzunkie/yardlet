@@ -57,6 +57,13 @@ final class FindableTexts {
     func add(line element: FrameworkElement, at key: ConversationFindSegmentKey, showing words: String,
              blocks: @escaping @MainActor () -> [TextBlock]) {
         lines[key] = Line(element: element, words: words, blocks: blocks)
+        if selected[key] != nil { draw(key) }
+    }
+
+    func renewed() -> FindableTexts {
+        guard entries.isEmpty else { return FindableTexts() }
+        lines = [:]
+        return self
     }
 
     func change(_ shown: ShownText, on block: TextBlock, to words: String, by step: () -> [ConversationLinks.Placed]) {
