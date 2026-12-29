@@ -23,7 +23,13 @@ struct RemoteTaskRail: View {
     let revealInFinder: (URL) -> Void
 
     var body: some View {
-        SessionRailView(content: content, folds: $folds, preferences: preferences, actions: actions)
+        Group {
+            if NewDesign.isOn {
+                SessionRailInfoView(content: content, preferences: preferences, actions: actions)
+            } else {
+                SessionRailView(content: content, folds: $folds, preferences: preferences, actions: actions)
+            }
+        }
             .environment(\.openURL, OpenURLAction { url in
                 open(url)
                 return .handled

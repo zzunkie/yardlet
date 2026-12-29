@@ -47,13 +47,14 @@ struct DesignSolidSurface<S: InsettableShape>: View {
     }
 }
 
-struct DesignSidePlate: ViewModifier {
+struct DesignFloatingPlate: ViewModifier {
+    var radius: CGFloat = DesignMetrics.floatingRadius
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: DesignMetrics.sidebarRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let isGlass = DesignGlass.isDrawn(reduceTransparency: reduceTransparency)
         let isDark = colorScheme == .dark
         content
@@ -75,7 +76,11 @@ struct DesignSidePlate: ViewModifier {
 
 extension View {
     func designSidePlate() -> some View {
-        modifier(DesignSidePlate())
+        modifier(DesignFloatingPlate(radius: DesignMetrics.sidebarRadius))
+    }
+
+    func designFloatingPlate(_ radius: CGFloat = DesignMetrics.floatingRadius) -> some View {
+        modifier(DesignFloatingPlate(radius: radius))
     }
 
     func designFloating(_ radius: CGFloat = ParityRadius.composer) -> some View {

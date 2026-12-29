@@ -166,7 +166,9 @@ struct TaskDetail: View {
         )
         .overlay(alignment: .topTrailing) {
             if let railServices, railServices.window.isRaised(session.id) {
-                SessionRailRaisedLayer(onDismiss: railServices.window.dismissRaised) { railHost(isRaised: true) }
+                SessionRailRaisedLayer(drawsSurface: !NewDesign.isOn, onDismiss: railServices.window.dismissRaised) {
+                    railHost(isRaised: true)
+                }
                     .padding(.top, areaHeader?.height ?? 0)
             }
         }

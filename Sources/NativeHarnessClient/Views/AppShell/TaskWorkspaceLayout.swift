@@ -206,7 +206,7 @@ struct TaskWorkspaceLayout<Chat: View, Rail: View, Trailing: View, Bottom: View>
                                         WorkSurfaceHeaderRow(height: $0.height, isTitleBar: $0.isTitleBar)
                                     } : nil)
                                     .frame(width: metrics.railWidth, height: metrics.upperHeight + (railInRow ? headerHeight : 0))
-                                    .clipped()
+                                    .modifier(TaskRailClip(clips: !NewDesign.isOn))
                             }
                         }
                         .padding(.top, railInRow ? 0 : headerHeight)
@@ -388,6 +388,14 @@ private struct FloatingSurface: ViewModifier {
                         .shadow(color: .black.opacity(dark ? 0.45 : 0.14), radius: 18, y: 8)
                 }
             }
+    }
+}
+
+private struct TaskRailClip: ViewModifier {
+    let clips: Bool
+
+    func body(content: Content) -> some View {
+        if clips { content.clipped() } else { content.zIndex(1) }
     }
 }
 

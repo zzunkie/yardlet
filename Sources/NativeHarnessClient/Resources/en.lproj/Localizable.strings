@@ -5269,8 +5269,6 @@
 "The reply was cut off because the turn reached its request limit." = "The reply was cut off because the turn reached its request limit.";
 "The reply was cut off because the model refused to continue." = "The reply was cut off because the model refused to continue.";
 "conversation.thinking" = "Thinking";
-"Running together" = "Running together";
-"Where it runs" = "Where it runs";
 "Found instruction files" = "Found instruction files";
 "Last reported" = "Last reported";
 "Reported cost" = "Reported cost";

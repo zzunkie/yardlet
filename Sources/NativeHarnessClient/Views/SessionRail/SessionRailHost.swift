@@ -246,6 +246,7 @@ struct SessionRailStorage: View {
 }
 
 struct SessionRailRaisedLayer<Rail: View>: View {
+    var drawsSurface = true
     let onDismiss: () -> Void
     @ViewBuilder let rail: () -> Rail
 
@@ -255,11 +256,16 @@ struct SessionRailRaisedLayer<Rail: View>: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
                 .accessibilityHidden(true)
-            rail()
-                .frame(maxHeight: .infinity, alignment: .top)
-                .floatingSurface()
-                .onMacShortcutExit(perform: onDismiss)
-                .padding([.top, .trailing, .bottom], SidePanelWidth.floatingInset)
+            if drawsSurface {
+                rail()
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .floatingSurface()
+                    .onMacShortcutExit(perform: onDismiss)
+                    .padding([.top, .trailing, .bottom], SidePanelWidth.floatingInset)
+            } else {
+                rail()
+                    .onMacShortcutExit(perform: onDismiss)
+            }
         }
     }
 }

@@ -1,104 +1,68 @@
 import SwiftUI
 
-struct SessionRailInfoGroupView<Menu: View, Content: View>: View {
-    let group: SessionRailInfoGroup
-    var trailing: String?
-    let isFolded: Bool
-    let onToggle: () -> Void
-    @ViewBuilder let menu: () -> Menu
-    @ViewBuilder let content: () -> Content
-
-    @State private var isHovering = false
-    @Environment(\.yardletInterfaceScale) private var interfaceScale
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Button(action: onToggle) {
-                HStack(spacing: 5) {
-                    Text(group.title).font(.parity(.caption, weight: .medium, scale: interfaceScale))
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 8 * interfaceScale, weight: .bold))
-                        .rotationEffect(.degrees(isFolded ? 0 : 90))
-                        .opacity(isHovering || isFolded ? 1 : 0)
-                        .accessibilityHidden(true)
-                    Spacer(minLength: ParitySpace.s8)
-                    if let trailing {
-                        Text(trailing).font(.parity(.caption, scale: interfaceScale)).monospacedDigit().lineLimit(1)
-                    }
-                }
-                .foregroundStyle(ParityTheme.text2)
-                .padding(.horizontal, ParitySpace.s12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .parityPointer()
-            .onHover { isHovering = $0 }
-            .contextMenu { menu() }
-            .accessibilityLabel(group.title)
-            .accessibilityValue(isFolded ? [L10n.string("Collapsed"), trailing].compactMap { $0 }.joined(separator: ", ")
-                                         : L10n.string("Expanded"))
-            .accessibilityHint(L10n.string("Option-click folds or opens every card"))
-            if !isFolded {
-                VStack(alignment: .leading, spacing: 0) { content() }
-                    .font(.parity(.control, scale: interfaceScale))
-                    .foregroundStyle(ParityTheme.text)
-                    .padding(.vertical, ParitySpace.s4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .designPlate(ParityRadius.surface)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(group.title)
-    }
-}
-
 struct SessionRailInfoRow<Trailing: View>: View {
     var systemName: String?
     let title: String
-    var opens = false
+    var isStrong = false
     var action: (() -> Void)?
     var help: String?
     @ViewBuilder var trailing: () -> Trailing
 
     @State private var isHovering = false
-    @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
         if let action {
-            Button(action: action) { face.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .parityPointer()
-                .onHover { isHovering = $0 }
-                .help(help ?? title)
+            Button(action: action) {
+                SessionRailInfoFace(isHovering: isHovering) { icon } title: { titleText } trailing: { trailing() }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .parityPointer()
+            .onHover { isHovering = $0 }
+            .help(help ?? title)
         } else {
-            face.help(help ?? "")
+            SessionRailInfoFace(isHovering: false) { icon } title: { titleText } trailing: { trailing() }
+                .help(help ?? "")
         }
     }
 
-    private var face: some View {
-        HStack(spacing: 9) {
-            if let systemName {
-                Image(systemName: systemName)
-                    .font(.system(size: 12.5 * interfaceScale, weight: .medium))
-                    .foregroundStyle(ParityTheme.text2)
-                    .frame(width: 17 * interfaceScale)
-                    .accessibilityHidden(true)
-            }
-            Text(title).lineLimit(1).truncationMode(.middle).foregroundStyle(ParityTheme.text)
-                .fixedSize(horizontal: systemName == nil, vertical: false)
-            Spacer(minLength: 0)
-            trailing().layoutPriority(systemName == nil ? 1 : 0)
-            if opens {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9 * interfaceScale, weight: .bold))
-                    .foregroundStyle(ParityTheme.text2)
-                    .accessibilityHidden(true)
-            }
+    @ViewBuilder private var icon: some View {
+        if let systemName { SessionRailInfoSymbol(systemName: systemName) }
+    }
+
+    private var titleText: some View {
+        Text(title).fontWeight(isStrong ? .semibold : .regular)
+    }
+}
+
+extension SessionRailInfoRow where Trailing == EmptyView {
+    init(systemName: String?, title: String, isStrong: Bool = false, action: (() -> Void)? = nil, help: String? = nil) {
+        self.init(systemName: systemName, title: title, isStrong: isStrong, action: action, help: help) { EmptyView() }
+    }
+}
+
+struct SessionRailInfoFace<Icon: View, Title: View, Trailing: View>: View {
+    var isHovering = false
+    @ViewBuilder let icon: () -> Icon
+    @ViewBuilder let title: () -> Title
+    @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Color.clear.frame(width: 18 * interfaceScale, height: 1).overlay { icon() }
+            title()
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(ParityTheme.text)
+            Spacer(minLength: 6)
+            trailing()
         }
+        .font(.parity(.body, scale: interfaceScale))
         .padding(.horizontal, ParitySpace.s12)
         .frame(minHeight: DesignMetrics.infoLine * interfaceScale)
         .background {
-            if isHovering, action != nil {
+            if isHovering {
                 RoundedRectangle(cornerRadius: ParityRadius.row, style: .continuous)
                     .fill(ParityTheme.hoverFill).padding(.horizontal, ParitySpace.s4)
             }
@@ -106,9 +70,38 @@ struct SessionRailInfoRow<Trailing: View>: View {
     }
 }
 
-extension SessionRailInfoRow where Trailing == EmptyView {
-    init(systemName: String?, title: String, opens: Bool = false, action: (() -> Void)? = nil, help: String? = nil) {
-        self.init(systemName: systemName, title: title, opens: opens, action: action, help: help) { EmptyView() }
+struct SessionRailInfoSymbol: View {
+    let systemName: String
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 13.5 * interfaceScale, weight: .medium))
+            .foregroundStyle(ParityTheme.text2)
+            .accessibilityHidden(true)
+    }
+}
+
+struct SessionRailInfoMenuRow<Icon: View, Trailing: View, Items: View>: View {
+    let title: String
+    var help: String?
+    @ViewBuilder var icon: () -> Icon
+    @ViewBuilder var items: () -> Items
+    @ViewBuilder var trailing: () -> Trailing
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Menu(content: items) {
+            SessionRailInfoFace(isHovering: isHovering, icon: icon, title: { Text(title) }, trailing: trailing)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .parityPointer()
+        .onHover { isHovering = $0 }
+        .help(help ?? title)
     }
 }
 
@@ -123,10 +116,11 @@ struct SessionRailInfoValue: View {
             Text(text).lineLimit(1).truncationMode(.middle)
             if picks {
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8.5 * interfaceScale, weight: .semibold))
+                    .font(.system(size: 9 * interfaceScale, weight: .semibold))
                     .accessibilityHidden(true)
             }
         }
+        .font(.parity(.caption, scale: interfaceScale))
         .monospacedDigit()
         .foregroundStyle(tint)
     }
@@ -146,27 +140,70 @@ struct SessionRailInfoChange: View {
     }
 }
 
-struct SessionRailInfoMeterRow: View {
-    let title: String
-    let value: String
-    var fraction: Double?
+struct SessionRailInfoLabel: View {
+    let text: String
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: ParitySpace.s8) {
-                Text(title).lineLimit(1).foregroundStyle(ParityTheme.text)
-                Spacer(minLength: ParitySpace.s8)
-                Text(value)
-                    .font(.parity(.caption, scale: interfaceScale))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .foregroundStyle((fraction ?? 0) >= 0.8 ? ParityTheme.statusWarning : ParityTheme.text2)
-            }
-            if let fraction { DesignMeter(label: title, value: fraction) }
+        Text(text)
+            .font(.parity(.caption, weight: .medium, scale: interfaceScale))
+            .foregroundStyle(ParityTheme.text2)
+            .lineLimit(1)
+            .padding(.horizontal, ParitySpace.s12)
+            .frame(maxWidth: .infinity, minHeight: 24 * interfaceScale, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct SessionRailInfoSplit: View {
+    var body: some View {
+        DesignRule()
+            .padding(.vertical, 10)
+            .padding(.horizontal, ParitySpace.s12)
+    }
+}
+
+struct SessionRailInfoLimit: View {
+    let title: String
+    let fraction: Double
+    var help: String?
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+
+    var body: some View {
+        let isHigh = fraction >= 0.8
+        HStack(spacing: 10) {
+            Text(title)
+                .foregroundStyle(ParityTheme.text2)
+                .lineLimit(1)
+                .fixedSize()
+            DesignMeter(label: title, value: fraction)
+            Text(verbatim: "\(Int((fraction * 100).rounded()))%")
+                .fontWeight(isHigh ? .semibold : .regular)
+                .monospacedDigit()
+                .foregroundStyle(isHigh ? ParityTheme.statusWarning : ParityTheme.text)
+                .frame(minWidth: 34 * interfaceScale, alignment: .trailing)
         }
-        .padding(.horizontal, ParitySpace.s12)
-        .padding(.vertical, ParitySpace.s8)
+        .font(.parity(.control, scale: interfaceScale))
+        .padding(.leading, 40 * interfaceScale)
+        .padding(.trailing, ParitySpace.s12)
+        .frame(minHeight: 26 * interfaceScale)
+        .help(help ?? "")
         .accessibilityElement(children: .combine)
     }
+}
+
+private struct SessionRailInfoInset: ViewModifier {
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+
+    func body(content: Content) -> some View {
+        content
+            .font(.parity(.caption, scale: interfaceScale))
+            .padding(.horizontal, ParitySpace.s12)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    func sessionRailInfoInset() -> some View { modifier(SessionRailInfoInset()) }
 }

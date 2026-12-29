@@ -1,55 +1,69 @@
 import Foundation
 
 enum SessionRailInfoGroup: String, CaseIterable, Identifiable, Sendable {
-    case changes
-    case progress
+    case previews
+    case work
     case running
-    case suggestions
     case outputs
-    case place
-    case settings
-    case usage
+    case suggestions
+    case harness
 
     var id: String { rawValue }
 
     var kinds: [SessionRailCardKind] {
         switch self {
-        case .changes: [.changes]
-        case .progress: [.progress]
+        case .previews: [.preview]
+        case .work: [.progress, .environment, .changes]
         case .running: [.agents, .backgroundTasks]
+        case .outputs: [.outputs]
         case .suggestions: [.suggestions]
-        case .outputs: [.preview, .outputs]
-        case .place: [.environment]
-        case .settings: [.settings, .connectors]
-        case .usage: [.context, .usage]
+        case .harness: [.settings, .connectors, .usage, .context]
         }
     }
 
     var title: String {
         switch self {
-        case .changes: L10n.string("Changes")
-        case .progress: L10n.string("Progress")
-        case .running: L10n.string("Running together")
-        case .suggestions: L10n.string("Suggested tasks")
+        case .previews: L10n.string("Preview")
+        case .work: L10n.string("Changes")
+        case .running: L10n.string("Background tasks")
         case .outputs: L10n.string("Outputs")
-        case .place: L10n.string("Where it runs")
-        case .settings: L10n.string("Settings")
-        case .usage: L10n.string("Usage")
+        case .suggestions: L10n.string("Suggested tasks")
+        case .harness: L10n.string("Usage")
         }
+    }
+
+    var showsTitle: Bool { self == .running || self == .outputs }
+
+    var canHide: Bool { kinds.allSatisfy(\.canHide) }
+
+    static func ordered(_ preferences: SessionRailPreferences) -> [SessionRailInfoGroup] {
+        let order = preferences.resolvedOrder
+        guard order != SessionRailCardKind.defaultOrder else { return allCases }
+        func rank(_ group: SessionRailInfoGroup) -> Int {
+            group.kinds.compactMap { order.firstIndex(of: $0) }.min() ?? order.count
+        }
+        return allCases.enumerated().sorted { a, b in
+            let x = rank(a.element), y = rank(b.element)
+            return x != y ? x < y : a.offset < b.offset
+        }.map(\.element)
     }
 }
 
-struct SessionRailInfoFolds: Equatable, Sendable {
-    private var folded: Set<SessionRailInfoGroup> = []
+extension SessionRailPreferences {
+    func isHidden(_ group: SessionRailInfoGroup) -> Bool { group.canHide && group.kinds.allSatisfy(isHidden) }
 
-    func isFolded(_ group: SessionRailInfoGroup) -> Bool { folded.contains(group) }
-
-    mutating func toggle(_ group: SessionRailInfoGroup) {
-        if folded.remove(group) == nil { folded.insert(group) }
+    mutating func setHidden(_ group: SessionRailInfoGroup, _ isHidden: Bool) {
+        group.kinds.forEach { setHidden($0, isHidden) }
     }
 
-    mutating func setAll(folded isFolded: Bool) {
-        folded = isFolded ? Set(SessionRailInfoGroup.allCases) : []
+    mutating func move(_ group: SessionRailInfoGroup, by offset: Int, among shown: [SessionRailInfoGroup]) {
+        guard offset != 0, let index = shown.firstIndex(of: group), shown.indices.contains(index + offset) else { return }
+        let neighbor = shown[index + offset]
+        var groups = SessionRailInfoGroup.ordered(self).filter { $0 != group }
+        guard let at = groups.firstIndex(of: neighbor) else { return }
+        groups.insert(group, at: offset < 0 ? at : at + 1)
+        let kinds = groups.flatMap(\.kinds)
+        for kind in kinds + resolvedOrder.filter({ !kinds.contains($0) }) { move(kind, before: nil) }
     }
 }
 
@@ -105,41 +119,34 @@ extension SessionRailContent {
 
     var switchesAccountMidTask: Bool { TaskAccountSwitch.supports(environment.harness) }
 
-    var hasInfoSettings: Bool {
-        guard let settings else { return false }
-        if case .selector? = settings.mode { return true }
-        return settings.model != nil || settings.permission != nil || settings.accountName != nil
-    }
-
     var showsConnectorsInfo: Bool { connectors != nil && receivesYardletTools }
 
     var infoUsage: SessionRailInfoUsage { SessionRailInfoUsage.make(self) }
 
     func hasInfo(_ group: SessionRailInfoGroup) -> Bool {
         switch group {
-        case .settings: hasInfoSettings || showsConnectorsInfo
-        case .usage: !infoUsage.isEmpty
+        case .work, .harness: true
         default: group.kinds.contains { has($0) }
         }
     }
 
     func infoGroups(_ preferences: SessionRailPreferences) -> [SessionRailInfoGroup] {
-        SessionRailInfoGroup.allCases.filter { group in
-            hasInfo(group) && !group.kinds.allSatisfy(preferences.isHidden)
+        SessionRailInfoGroup.ordered(preferences).filter { hasInfo($0) && !preferences.isHidden($0) }
+    }
+}
+
+enum SessionRailAccountLabel {
+    static func short(_ name: String, among names: [String]) -> String {
+        guard let at = name.firstIndex(of: "@"), at != name.startIndex else { return name }
+        let local = name[..<at]
+        let shared = names.contains { other in
+            guard other != name, let otherAt = other.firstIndex(of: "@") else { return false }
+            return other[..<otherAt] == local
         }
+        return shared ? name : String(local)
     }
 
-    func infoTrailing(_ group: SessionRailInfoGroup) -> String? {
-        switch group {
-        case .progress: progress?.summary
-        case .running:
-            infoRunningCount > 0 ? String(infoRunningCount) : nil
-        default: nil
-        }
-    }
-
-    var infoRunningCount: Int {
-        (agents?.agents.count ?? 0) + (backgroundTasks?.rows.count ?? 0) + backgroundTerminals.count
-            + sessionJobs.count + schedules.count
+    static func names(_ connections: [ProviderConnection], of kind: HarnessKind) -> [String] {
+        connections.filter { $0.harness == kind }.map(\.name)
     }
 }
