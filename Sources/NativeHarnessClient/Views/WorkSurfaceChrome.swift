@@ -189,6 +189,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                         tabStrip(navigation)
                     }
                 }
+                .workSurfaceTabTrack()
                 .layoutPriority(1)
                 if let newTab = navigation.newTab {
                     ParityHeaderButton(systemName: "plus", help: newTab.help, action: newTab.action)
@@ -211,8 +212,8 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                 WorkSurfacePanelControls(kind: navigation?.kind, onClose: navigation?.closePanel ?? onClose)
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: row?.height ?? 42)
+        .padding(.horizontal, WorkSurfaceDesign.headerInset)
+        .frame(height: row?.height ?? WorkSurfaceDesign.headerHeight)
         .environment(\.parityHeaderControls, true)
         .background(ParityTheme.canvas)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -299,7 +300,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                     .foregroundStyle(.secondaryText)
                     .allowsHitTesting(false)
                 Text(title)
-                    .font(.parity(.control, weight: .medium, scale: interfaceScale))
+                    .font(.parity(.control, weight: NewDesign.isOn ? .semibold : .medium, scale: interfaceScale))
                     .lineLimit(1).truncationMode(.middle)
                     .allowsHitTesting(false)
                     .accessibilityValue(workspaceURL.map { $0.isFileURL ? $0.lastPathComponent : "" } ?? "")
@@ -311,8 +312,8 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                                      accessibilityLabel: L10n.format("Close tab %@", title), action: onClose)
                     .disabled(navigation?.tabs.first(where: { $0.id == navigation?.activeID })?.isClosable == false)
             }
-            .padding(.leading, 9).padding(.trailing, 3)
-            .frame(height: ParityHeader.controlSize)
+            .padding(.leading, NewDesign.isOn ? 12 : 9).padding(.trailing, 3)
+            .frame(height: WorkSurfaceDesign.tabHeight)
         }
         .background { TabDragHandle().help(workspaceURL.map { $0.isFileURL ? $0.path(percentEncoded: false) : "" } ?? "") }
         .background { ParityTabBackground(isSelected: true) }
@@ -406,7 +407,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
                     }
             }
             .foregroundStyle(.secondaryText)
-            .frame(height: ParityHeader.controlSize)
+            .frame(height: WorkSurfaceDesign.tabHeight)
             .overlay { if !showsTitle { icon.foregroundStyle(.secondaryText) } }
             .contentShape(Rectangle())
         }

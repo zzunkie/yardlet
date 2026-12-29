@@ -146,8 +146,15 @@ struct SessionRailHost: View {
     }
 
     var body: some View {
-        SessionRailView(content: content, folds: $folds, preferences: services.preferences,
-                        actions: actions, isRaised: isRaised)
+        Group {
+            if NewDesign.isOn {
+                SessionRailInfoView(content: content, preferences: services.preferences, actions: actions,
+                                    isRaised: isRaised)
+            } else {
+                SessionRailView(content: content, folds: $folds, preferences: services.preferences,
+                                actions: actions, isRaised: isRaised)
+            }
+        }
             .task(id: gitKey) { await refreshGit() }
             .onChange(of: session.connection) { account = services.account() }
             .task(id: terminalsKey) { await followBackgroundTerminals() }

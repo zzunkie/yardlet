@@ -342,7 +342,7 @@ final class SessionRailWindowState {
 enum SessionRailPlacement {
     static var width: CGFloat { NewDesign.isOn ? DesignMetrics.info : 280 }
     static let cardSpacing: CGFloat = 10
-    static let minimumAloneWidth: CGFloat = 611
+    static var minimumAloneWidth: CGFloat { NewDesign.isOn ? width + NarrowWindowLayout.conversationMinimum : 611 }
     static var minimumBesidePanelWidth: CGFloat { width + TaskWorkspaceSizes.minimumConversationWidth }
 
     static func fits(sessionWidth: CGFloat, panelOpen: Bool) -> Bool {

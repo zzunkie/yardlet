@@ -22,6 +22,7 @@ struct SessionRailActions {
     var revealInFinder: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     var pullRequest: SessionRailPullRequestActions? = nil
     var otherPullRequest: ((TaskPullRequest) -> SessionRailPullRequestActions?)? = nil
+    var toggleInfo: (() -> Void)? = nil
 
     func acting(on other: TaskPullRequest) -> SessionRailActions {
         var actions = self

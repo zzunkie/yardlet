@@ -30,6 +30,7 @@ private struct RemoteSettingsRequest: Identifiable {
 struct MainWindow: View {
     @Bindable var model: AppModel
     @State private var isSidebarVisible = true
+    @State private var keepsSidebarInNarrowWindow = false
     @State private var sidebarSection: ShellSection = .tasks
     @State private var mailWindow = MailWindowState()
     @State private var calendarWindow = CalendarWindowState()
@@ -241,7 +242,7 @@ struct MainWindow: View {
     }
 
     private var isActivityShown: Bool {
-        isSidebarVisible && sidebarSection == .tasks && isShowingActivity && !isShowingArchivedTasks
+        showsSidebar && sidebarSection == .tasks && isShowingActivity && !isShowingArchivedTasks
     }
 
     private func toggleActivity() {
@@ -257,7 +258,7 @@ struct MainWindow: View {
                     kept: isShowingActivity ? activityPlaces : [:])
                 closeArchivedTasks()
                 closeStandIns()
-                isSidebarVisible = true
+                revealSidebar()
                 isShowingActivity = true
             }
         }
@@ -435,7 +436,7 @@ struct MainWindow: View {
 
     private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String? = nil) {
         if let accountChoiceID { agentsWindow.choose(account: accountChoiceID) }
-        isSidebarVisible = true
+        revealSidebar()
         if NSApp.currentEvent?.modifierFlags.contains(.command) == true,
            [.leftMouseDown, .leftMouseUp].contains(NSApp.currentEvent?.type) {
             return openInNewTab(.personalAgent(identity))
@@ -502,7 +503,7 @@ struct MainWindow: View {
         closeStandIns()
         closeArchivedTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            isSidebarVisible = true
+            revealSidebar()
             sidebarSection = .notes
         }
     }
@@ -553,7 +554,7 @@ struct MainWindow: View {
         closeStandIns()
         closeArchivedTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            isSidebarVisible = true
+            revealSidebar()
             sidebarSection = .calendar
         }
     }
@@ -567,7 +568,7 @@ struct MainWindow: View {
         closeStandIns()
         closeArchivedTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            isSidebarVisible = true
+            revealSidebar()
             sidebarSection = .mail
         }
         model.mailbox.noteShown()
@@ -603,7 +604,7 @@ struct MainWindow: View {
             closeArchivedTasks()
             isShowingActivity = false
             activityPlaces = [:]
-            isSidebarVisible = true
+            revealSidebar()
             if schedulesWindow.selection.flatMap(model.scheduledTasks.schedule(id:)) == nil {
                 schedulesWindow.selection = model.scheduledTasks.schedules.first?.id
             }
@@ -792,7 +793,7 @@ struct MainWindow: View {
     private var windowTabBar: some View {
         WindowTabBar(
             tabs: titleBarTabs,
-            windowLead: isSidebarVisible ? nil : AnyView(TitleBarSidebarPart(
+            windowLead: showsSidebar ? nil : AnyView(TitleBarSidebarPart(
                 isSidebarVisible: false, width: TitleBarSidebarPart.collapsedWidth,
                 onToggleSidebar: toggleSidebar, onNewTask: showNewTask, height: ParityTheme.windowTabBarHeight)),
             history: titleBarHistory
@@ -824,7 +825,7 @@ struct MainWindow: View {
         let isMaximized = model.splits.maximizedPane?.id == pane.id
         let isAtWindowTop = !showsWindowTabBar && (isMaximized || frame?.y == 0)
         let isWindowTopLeft = isAtWindowTop && (isMaximized || frame?.x == 0)
-        let leadsWindow = isWindowTopLeft && !isSidebarVisible
+        let leadsWindow = isWindowTopLeft && !showsSidebar
         let history = isWindowTopLeft ? titleBarHistory : nil
         let chromeWidth = (leadsWindow ? TitleBarSidebarPart.collapsedWidth(scale: interfaceScale) + SplitPaneHeader<EmptyView, EmptyView>.divider : 0)
             + (history != nil ? SplitPaneHeader<EmptyView, EmptyView>.historyWidth(scale: interfaceScale) : 0)
@@ -942,6 +943,7 @@ struct MainWindow: View {
                         isFolded: isFolded,
                         registersShortcuts: isFocused,
                         onActivate: { focusPane(pane) },
+                        railCarriesItsToggle: true,
                         find: workspace.conversationFind
                     )
                     .environment(\.taskKeyboardFocus, workspace.keyboardFocus)
@@ -1149,7 +1151,7 @@ struct MainWindow: View {
 
     private func remoteTitleBar(hostID: String) -> RemoteTitleBarContext {
         RemoteTitleBarContext(
-            isSidebarVisible: isSidebarVisible, toggleSidebar: toggleSidebar, newTask: showNewTask,
+            isSidebarVisible: showsSidebar, toggleSidebar: toggleSidebar, newTask: showNewTask,
             banner: AnyView(EmptyView()), tabs: showsWindowTabBar ? titleBarTabs : nil, history: titleBarHistory,
             openInNewTab: { item in
                 if case let .session(id) = item { openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id))) }
@@ -1447,15 +1449,46 @@ struct MainWindow: View {
 
     private func toggleSidebar() {
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            isSidebarVisible.toggle()
+            if NewDesign.isOn {
+                let shows = !showsSidebar
+                isSidebarVisible = shows
+                keepsSidebarInNarrowWindow = shows && NarrowWindowLayout.crowdsConversation(narrowWindowRoom)
+            } else {
+                isSidebarVisible.toggle()
+            }
         }
+    }
+
+    private func revealSidebar() {
+        isSidebarVisible = true
+        if NewDesign.isOn, NarrowWindowLayout.crowdsConversation(narrowWindowRoom) { keepsSidebarInNarrowWindow = true }
+    }
+
+    private var showsSidebar: Bool {
+        NewDesign.isOn ? NarrowWindowLayout.resolve(narrowWindowRoom, wantsSidebar: isSidebarVisible,
+                                                    keepsSidebar: keepsSidebarInNarrowWindow).showsSidebar
+            : isSidebarVisible
+    }
+
+    private var narrowWindowRoom: NarrowWindowLayout.Room {
+        let width = windowSize.width
+        let info = commandTaskID.flatMap { sessionRail.isShown($0) ? SessionRailPlacement.width : nil }
+        let panel = panelOwnerID.flatMap { id -> CGFloat? in
+            let workspace = panelWorkspace(id)
+            guard workspace.panels.trailingSurfaceID != nil else { return nil }
+            return SidePanelWidth.resolve(workspace.layout, areaWidth: width, windowHeight: windowSize.height,
+                                          keepsRail: info != nil) + SidePanelWidth.divider
+        }
+        return NarrowWindowLayout.Room(windowWidth: width,
+                                       sidebarWidth: sidebarWidth.shown(inWindowWidth: knownWindowWidth) + 1,
+                                       infoWidth: info, panelWidth: panel)
     }
 
     private func showArchivedTasks() {
         sidebarSection = .tasks
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
             closeStandIns()
-            isSidebarVisible = true
+            revealSidebar()
             isShowingArchivedTasks = true
         }
     }
@@ -1501,7 +1534,7 @@ struct MainWindow: View {
         var commands = YardletTaskCommandSet(
             owner: windowID,
             targets: targets,
-            isSidebarVisible: isSidebarVisible,
+            isSidebarVisible: showsSidebar,
             activate: activateRow,
             toggleSidebar: toggleSidebar,
             isActivityShown: isActivityShown,
@@ -2104,7 +2137,7 @@ struct MainWindow: View {
 
     private func windowContent(_ lists: SidebarLists) -> some View {
         HStack(spacing: 0) {
-                if isSidebarVisible, schedulesWindow.isShowing {
+                if showsSidebar, schedulesWindow.isShowing {
                     SidebarColumn(state: sidebarWidth, windowWidth: knownWindowWidth) {
                         VStack(spacing: 0) {
                             sidebarTitleBar
@@ -2112,7 +2145,7 @@ struct MainWindow: View {
                                                   actions: scheduleActions)
                         }
                     }
-                } else if isSidebarVisible, isShowingArchivedTasks {
+                } else if showsSidebar, isShowingArchivedTasks {
                     SidebarColumn(state: sidebarWidth, windowWidth: knownWindowWidth) {
                     VStack(spacing: 0) {
                     sidebarTitleBar
@@ -2130,7 +2163,7 @@ struct MainWindow: View {
                     .task { await model.loadArchivedTasks() }
                     }
                     }
-                } else if isSidebarVisible {
+                } else if showsSidebar {
                     SidebarColumn(state: sidebarWidth, windowWidth: knownWindowWidth) {
                     VStack(spacing: 0) {
                     sidebarTitleBar
@@ -2332,7 +2365,7 @@ struct MainWindow: View {
         .focusSection()
         .coordinateSpace(.named(SidebarHoverCardMetrics.space))
         .overlay(alignment: .topLeading) {
-            if isSidebarVisible, !schedulesWindow.isShowing, !isShowingArchivedTasks {
+            if showsSidebar, !schedulesWindow.isShowing, !isShowingArchivedTasks {
                 SidebarHoverCardLayer(state: sidebarHoverCard)
             }
         }
@@ -2435,7 +2468,7 @@ struct MainWindow: View {
         }
         return IntegratedTitleBar(
             session: session,
-            isSidebarVisible: isSidebarVisible,
+            isSidebarVisible: showsSidebar,
             isAttached: session.map { model.isAttached($0.id) } ?? false,
             showsSessionRail: false,
             onToggleSessionRail: { sessionRail.toggle(for: session?.id ?? model.store.selectedSessionID) },
@@ -2655,6 +2688,9 @@ struct MainWindow: View {
             ?? homeKeyboardFocus)
         .frame(minWidth: 760, minHeight: 560)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+        .onChange(of: NewDesign.isOn && NarrowWindowLayout.crowdsConversation(narrowWindowRoom)) { _, crowds in
+            if !crowds { keepsSidebarInNarrowWindow = false }
+        }
         .background(ParityTheme.canvas)
         .background(WindowInitialFocusReset().allowsHitTesting(false))
         .background(MouseNavigationMonitor(goBack: hasPresentedModal ? nil : goBack,
@@ -3216,7 +3252,7 @@ struct MainWindow: View {
             ),
             CommandPaletteItem(
                 id: "toggle-sidebar",
-                title: isSidebarVisible
+                title: showsSidebar
                     ? L10n.string("Hide sidebar")
                     : L10n.string("Show sidebar"),
                 subtitle: L10n.string("Change the task navigation layout."),

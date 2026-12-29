@@ -2,10 +2,10 @@ import Foundation
 
 enum SidePanelWidth {
     static let minimum: CGFloat = 320
-    static let conversationShare: CGFloat = TaskWorkspaceSizes.minimumConversationWidth
+    static var conversationShare: CGFloat { TaskWorkspaceSizes.minimumConversationWidth }
     static let divider: CGFloat = 6
     static let closingWidth: CGFloat = 160
-    static let besideConversation: CGFloat = minimum + divider + conversationShare
+    static var besideConversation: CGFloat { minimum + divider + conversationShare }
     static let conversationInView: CGFloat = minimum + 352 + divider
     static let floatingInset: CGFloat = 8
     static let sheetPeek: CGFloat = 48

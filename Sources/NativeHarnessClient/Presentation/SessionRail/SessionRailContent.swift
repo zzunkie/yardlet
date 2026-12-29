@@ -133,6 +133,7 @@ struct SessionRailContent: Equatable {
     var schedules: [ScheduledTask] = []
     var preview: SessionRailPreview?
     var outputs: [Output] = []
+    var isWorking = false
 
     struct Output: Identifiable, Equatable {
         let url: URL
@@ -227,7 +228,8 @@ struct SessionRailContent: Equatable {
             preview: preview,
             outputs: outputs(entries: entries, codexChanges: codexChanges,
                              generatedFiles: generatedFiles + generatedImages(in: codexState),
-                             workspaceURL: session.workspaceURL))
+                             workspaceURL: session.workspaceURL),
+            isWorking: session.status == .running || session.status == .waitingForApproval)
     }
 
     static func reads(_ entry: TranscriptEntry) -> Bool {

@@ -53,8 +53,10 @@ struct DiffPane: View {
                 .disabled(isLoading)
             }
 
-            if !isNotRepository || effectiveLastTurn.isOffered { scopeBar }
-            Divider()
+            if !isNotRepository || effectiveLastTurn.isOffered {
+                if NewDesign.isOn { designScopeBar } else { scopeBar }
+            }
+            if !NewDesign.isOn { Divider() }
             if let mutationError {
                 Label(mutationError, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondaryText)
@@ -89,7 +91,7 @@ struct DiffPane: View {
                     diffContent
                 }
             }
-            .background(Color(ThemeSurface.review))
+            .background(NewDesign.isOn ? ParityTheme.canvas : Color(ThemeSurface.review))
         }
         .sheet(item: $discardRequest) { request in
             GitDiscardReviewSheet(request: request, onCancel: { discardRequest = nil }, onDiscard: {
@@ -120,58 +122,85 @@ struct DiffPane: View {
 
     private var scopeBar: some View {
         HStack {
-            if repositories.count > 1, review.scope != .lastTurn {
-                Picker(L10n.string("Repository"), selection: Binding(
-                    get: { selectedRepository?.path(percentEncoded: false) ?? "" },
-                    set: { review.repositoryPath = $0 }
-                )) {
-                    ForEach(repositories, id: \.self) { repository in
-                        Text(repository.lastPathComponent).tag(repository.path(percentEncoded: false))
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                .help(selectedRepository?.path(percentEncoded: false) ?? "")
-            }
+            repositoryPicker
             Picker(L10n.string("Review scope"), selection: $review.scope) {
-                ForEach(GitDiffScope.offered(includingLastTurn: effectiveLastTurn.isOffered), id: \.self) { scope in
+                ForEach(offeredScopes, id: \.self) { scope in
                     Text(scope.displayName).tag(scope)
                 }
             }
             .labelsHidden()
             .pickerStyle(.menu)
             .fixedSize()
-            if review.scope == .commit, let commit = selectedCommit {
-                Picker(L10n.string("Commit"), selection: Binding(
-                    get: { commit.id }, set: { review.commit = $0 }
-                )) {
-                    ForEach(commits) { item in
-                        Text(verbatim: "\(item.shortID)  \(item.subject)  ·  "
-                            + item.date.formatted(date: .abbreviated, time: .omitted))
-                            .tag(item.id)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(commit.subject)
-            }
+            commitPicker
             Spacer(minLength: 0)
-            if review.scope == .unstaged, mutationIsAvailable {
-                Button(L10n.string("Stage all")) { perform(.stage) }
-                    .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
-                Button(L10n.string("Discard changes")) {
-                    if let loadedRepository { discardRequest = .init(workspaceURL: loadedRepository, snapshot: snapshot) }
-                }
-                .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
-            } else if review.scope == .staged, mutationIsAvailable {
-                Button(L10n.string("Unstage all")) { perform(.unstage) }
-                    .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
-            }
+            mutationButtons
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+    }
+
+    private var designScopeBar: some View {
+        DiffDesignScopeBar(files: snapshot.files, scopes: offeredScopes, scope: $review.scope,
+                           showsSecondRow: showsRepositoryPicker || showsCommitPicker || showsMutationButtons) {
+            repositoryPicker
+            commitPicker
+        } actions: {
+            mutationButtons.buttonStyle(DesignButtonStyle(kind: .secondary, height: DesignMetrics.small))
+        }
+    }
+
+    private var offeredScopes: [GitDiffScope] { GitDiffScope.offered(includingLastTurn: effectiveLastTurn.isOffered) }
+    private var showsRepositoryPicker: Bool { repositories.count > 1 && review.scope != .lastTurn }
+    private var showsCommitPicker: Bool { review.scope == .commit && selectedCommit != nil }
+    private var showsMutationButtons: Bool { (review.scope == .unstaged || review.scope == .staged) && mutationIsAvailable }
+
+    @ViewBuilder private var repositoryPicker: some View {
+        if repositories.count > 1, review.scope != .lastTurn {
+            Picker(L10n.string("Repository"), selection: Binding(
+                get: { selectedRepository?.path(percentEncoded: false) ?? "" },
+                set: { review.repositoryPath = $0 }
+            )) {
+                ForEach(repositories, id: \.self) { repository in
+                    Text(repository.lastPathComponent).tag(repository.path(percentEncoded: false))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .help(selectedRepository?.path(percentEncoded: false) ?? "")
+        }
+    }
+
+    @ViewBuilder private var commitPicker: some View {
+        if review.scope == .commit, let commit = selectedCommit {
+            Picker(L10n.string("Commit"), selection: Binding(
+                get: { commit.id }, set: { review.commit = $0 }
+            )) {
+                ForEach(commits) { item in
+                    Text(verbatim: "\(item.shortID)  \(item.subject)  ·  "
+                        + item.date.formatted(date: .abbreviated, time: .omitted))
+                        .tag(item.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(commit.subject)
+        }
+    }
+
+    @ViewBuilder private var mutationButtons: some View {
+        if review.scope == .unstaged, mutationIsAvailable {
+            Button(L10n.string("Stage all")) { perform(.stage) }
+                .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
+            Button(L10n.string("Discard changes")) {
+                if let loadedRepository { discardRequest = .init(workspaceURL: loadedRepository, snapshot: snapshot) }
+            }
+            .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
+        } else if review.scope == .staged, mutationIsAvailable {
+            Button(L10n.string("Unstage all")) { perform(.unstage) }
+                .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
+        }
     }
 
     private struct LoadKey: Equatable {
@@ -256,6 +285,7 @@ struct DiffPane: View {
                 }
             }
         }
+        .modifier(DiffDesignCard())
         .loadsFileTasks(for: isLoading || reading.isRemote ? nil : selectedFileURL, refresh: requestID.uuidString, into: $fileTasks)
     }
 
