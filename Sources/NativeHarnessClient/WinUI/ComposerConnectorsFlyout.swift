@@ -24,6 +24,7 @@ struct ConnectorRowOrder: Equatable {
 @MainActor
 final class ComposerConnectorsFlyout {
     private static let width: Double = 320
+    private static let widest: Double = 420
     private static let listHeight: Double = 340
     private static let edge = Thickness(left: -6, top: -5, right: -6, bottom: -7)
 
@@ -58,7 +59,6 @@ final class ComposerConnectorsFlyout {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         for part in [title, doors, notes, scroller] as [FrameworkElement] { content.children.append(part) }
-        content.width = Self.width
         content.margin = Self.edge
         content.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .up || args.key == .down else { return }
@@ -76,6 +76,7 @@ final class ComposerConnectorsFlyout {
         guard !flyout.isOpen, let list = source() else { return }
         forget()
         makeDoors()
+        content.width = min(Self.width * TextScale.shared.value.ratio(13), Self.widest).rounded()
         isListening = true
         follow()
         _ = try? scroller.changeView(nil, 0, nil, true)

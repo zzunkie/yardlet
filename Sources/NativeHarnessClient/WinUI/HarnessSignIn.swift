@@ -580,7 +580,7 @@ final class SignInRow {
             let content = StackPanel()
             content.spacing = 8
             content.children.append(ConversationStyle.row([words, start, cancel], shortening: 0, spacing: 10))
-            content.children.append(ConversationStyle.row(steps.map(\.button), spacing: 8))
+            content.children.append(WrappingRow(spacing: 8, steps.map(\.button)).view)
             view = content
         } else {
             start = ConversationStyle.prominentButton(titles.start) {}
