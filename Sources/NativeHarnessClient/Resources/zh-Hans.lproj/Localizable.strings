@@ -4423,9 +4423,7 @@
 "Ember" = "余烬";
 "Tidepool" = "潮池";
 "Select model %lld" = "选择模型 %lld";
-"Select model 1–9" = "选择模型 1–9";
 "Select option %lld" = "选择选项 %lld";
-"Select option 1–9" = "选择选项 1–9";
 "Open pinned item %lld" = "打开置顶项目 %lld";
 "Last browser tab" = "最后一个浏览器标签页";
 "Browser tab %lld" = "浏览器标签页 %lld";

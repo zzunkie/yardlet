@@ -4423,9 +4423,7 @@
 "Ember" = "잿불";
 "Tidepool" = "조수 웅덩이";
 "Select model %lld" = "모델 %lld 선택";
-"Select model 1–9" = "모델 1~9 선택";
 "Select option %lld" = "선택지 %lld 선택";
-"Select option 1–9" = "선택지 1~9 선택";
 "Open pinned item %lld" = "고정 항목 %lld 열기";
 "Last browser tab" = "마지막 브라우저 탭";
 "Browser tab %lld" = "브라우저 탭 %lld";

@@ -100,10 +100,34 @@ final class WindowsShortcutTests: XCTestCase {
             XCTAssertEqual(WindowsFixedKey.paletteRun.chords.map { ComposerListKey($0, in: scope) }, [.choose])
             XCTAssertEqual(WindowsFixedKey.paletteClose.chords.map { ComposerListKey($0, in: scope) }, [.dismiss])
         }
-        for key in [WindowsFixedKey.selectModel, .selectOption] {
-            XCTAssertEqual(key.chords.map(\.choice), (1...9).map { $0 })
-            XCTAssertEqual(key.keys(), "1–9")
+    }
+
+    func testTheNumbersOfAListCanBeChanged() {
+        let table = WindowsShortcutTable.standard
+        for scope in [WindowsShortcut.Scope.models, .question] {
+            XCTAssertEqual((1...9).map { table.number(Chord(0x30 + $0), in: scope) }, (1...9).map { $0 })
+            XCTAssertEqual(table.number(Chord(0x69), in: scope), 9)
+            XCTAssertNil(table.number(Chord(0x31, control: true), in: scope))
         }
+        XCTAssertEqual(table.proposal(Chord(0x32), for: .modelOption(1), send: .return), .conflicts([.modelOption(2)]))
+        XCTAssertEqual(table.proposal(Chord(0x31), for: .modelOption(1), send: .return), .ready)
+        XCTAssertEqual(table.proposal(.letter("K"), for: .answerOption(1), send: .return), .conflicts([.palette]))
+        let key = Chord(0x51, alt: true)
+        XCTAssertEqual(table.proposal(key, for: .modelOption(1), send: .return), .ready)
+        let moved = table.assigning(key, to: .modelOption(1), send: .return)
+        XCTAssertEqual(moved.number(key, in: .models), 1)
+        XCTAssertNil(moved.number(Chord(0x31), in: .models))
+        XCTAssertNil(moved.number(key, in: .question))
+        XCTAssertEqual(moved.number(Chord(0x31), in: .question), 1)
+        XCTAssertEqual(moved.proposal(key, for: .answerOption(3), send: .return), .ready)
+        let both = moved.assigning(key, to: .answerOption(3), send: .return)
+        XCTAssertEqual([both.number(key, in: .models), both.number(key, in: .question)], [1, 3])
+        let swapped = table.assigning(Chord(0x32), to: .modelOption(1), send: .return, replacing: [.modelOption(2)])
+        XCTAssertEqual([swapped.number(Chord(0x32), in: .models), swapped.number(Chord(0x32), in: .question)], [1, 2])
+        let viewer = table.assigning(Chord(0x31), to: .imageFit, send: .return)
+        XCTAssertEqual(table.proposal(Chord(0x31), for: .imageFit, send: .return), .ready)
+        XCTAssertEqual([viewer.number(Chord(0x31), in: .models), viewer.number(Chord(0x31), in: .question)], [1, 1])
+        XCTAssertEqual(viewer.chords(for: .imageFit), [Chord(0x31)])
     }
 
     func testEveryKeyTheTerminalKeepsForItselfIsListed() {

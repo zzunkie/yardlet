@@ -4423,9 +4423,7 @@
 "Ember" = "エンバー";
 "Tidepool" = "タイドプール";
 "Select model %lld" = "モデル %lld を選択";
-"Select model 1–9" = "モデル 1〜9 を選択";
 "Select option %lld" = "オプション %lld を選択";
-"Select option 1–9" = "オプション 1〜9 を選択";
 "Open pinned item %lld" = "ピン留め項目 %lld を開く";
 "Last browser tab" = "最後のブラウザタブ";
 "Browser tab %lld" = "ブラウザタブ %lld";

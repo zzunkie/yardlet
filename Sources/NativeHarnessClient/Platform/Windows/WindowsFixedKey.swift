@@ -7,7 +7,6 @@ enum WindowsFixedKey: String, CaseIterable, Sendable {
     case findNext, findClose, paletteRun, paletteClose
     case previousItem, nextItem, openItem, moveLeft, moveRight, homeGroups
     case addressNext, addressPrevious, addressRemove
-    case selectModel, selectOption
     case confirm, dismiss
 
     struct Definition {
@@ -18,8 +17,6 @@ enum WindowsFixedKey: String, CaseIterable, Sendable {
         var yieldsTo: Set<WindowsShortcut.Scope> = []
     }
 
-    static let numbers: ClosedRange<Int32> = 1...9
-
     var id: String { "fixed.\(rawValue)" }
     var chords: [WindowsKeyChord] { definition.chords }
     var name: String { L10n.string(definition.place) + " · " + L10n.string(definition.title) }
@@ -27,7 +24,6 @@ enum WindowsFixedKey: String, CaseIterable, Sendable {
     var searchWords: [String] { [definition.place, definition.title, L10n.string("Fixed keys"), "Fixed keys"] }
 
     func keys(in table: WindowsShortcutTable = .standard) -> String? {
-        if self == .selectModel || self == .selectOption { return "\(Self.numbers.lowerBound)–\(Self.numbers.upperBound)" }
         let places = definition.yieldsTo
         let shown = chords.filter { chord in
             !places.contains { table.commands(for: chord, in: $0).contains(where: table.isCustomized) }
@@ -75,10 +71,6 @@ enum WindowsFixedKey: String, CaseIterable, Sendable {
         case .addressPrevious:
             .init(place: "Address field", title: "Previous suggestion", chords: [up, Chord(Chord.tab, shift: true)])
         case .addressRemove: .init(place: "Address field", title: "Remove suggestion", chords: [Chord(0x2E, shift: true)])
-        case .selectModel:
-            .init(place: "Select model", title: "Select model 1–9", chords: Self.numbers.map { Chord(0x30 + $0) })
-        case .selectOption:
-            .init(place: "Question", title: "Select option 1–9", chords: Self.numbers.map { Chord(0x30 + $0) })
         case .confirm: .init(place: "Dialog", title: "Confirm", chords: [enter])
         case .dismiss: .init(place: "Dialog or menu", title: "Dismiss", chords: [escape])
         }

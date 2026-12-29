@@ -114,7 +114,9 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     case browserZoomIn, browserZoomOut, browserReset, browserPrint, browserDevTools
     case imageCopy, imagePrevious, imageNext, imageZoomIn, imageZoomOut, imageFit, markupUndo
     case sendMail, previousFindMatch, palettePrevious, paletteNext
-    case pinnedRow(Int), browserTab(Int)
+    case pinnedRow(Int), browserTab(Int), modelOption(Int), answerOption(Int)
+
+    static let numbers = 1...9
 
     enum Scope: String, CaseIterable, Sendable {
         case window = "Window"
@@ -125,9 +127,13 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case mail = "Mail"
         case findBar = "Find bar"
         case palette = "Command palette"
+        case models = "Select model"
+        case question = "Question"
 
         var title: String { L10n.string(rawValue) }
-        var hasTextBoxes: Bool { self != .images }
+        var hasTextBoxes: Bool { ![.images, .models, .question].contains(self) }
+
+        func meets(_ other: Self) -> Bool { self == other || ![self, other].allSatisfy([.models, .question, .images].contains) }
     }
 
     struct Definition {
@@ -158,12 +164,14 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     ] + (1...9).map { .browserTab($0) } + [
         .imageCopy, .imagePrevious, .imageNext, .imageZoomIn, .imageZoomOut, .imageFit, .markupUndo, .sendMail,
         .previousFindMatch, .palettePrevious, .paletteNext
-    ]
+    ] + numbers.map { .modelOption($0) } + numbers.map { .answerOption($0) }
 
     var id: String {
         switch self {
         case let .pinnedRow(number): "pinnedRow.\(number)"
         case let .browserTab(number): "browserTab.\(number)"
+        case let .modelOption(number): "modelOption.\(number)"
+        case let .answerOption(number): "answerOption.\(number)"
         default: String(describing: self)
         }
     }
@@ -274,6 +282,10 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .previousFindMatch: .init(.findBar, "Previous result", Chord(Chord.enter, shift: true))
         case .palettePrevious: .init(.palette, "Previous command", Chord(0x26))
         case .paletteNext: .init(.palette, "Next command", Chord(0x28))
+        case let .modelOption(number):
+            .init(.models, L10n.format("Select model %lld", Int64(number)), Chord(0x30 + Int32(number)))
+        case let .answerOption(number):
+            .init(.question, L10n.format("Select option %lld", Int64(number)), Chord(0x30 + Int32(number)))
         }
     }
 }
@@ -298,15 +310,16 @@ struct WindowsShortcutTable: Equatable, Sendable {
     static let standard = Self()
 
     let overrides: [String: String]
-    private let holders: [WindowsKeyChord: WindowsShortcut]
+    private let holders: [WindowsKeyChord: [WindowsShortcut]]
     private let commands: [WindowsKeyChord: [WindowsShortcut]]
 
     init(overrides: [String: String] = [:]) {
         self.overrides = overrides
-        var holders: [WindowsKeyChord: WindowsShortcut] = [:]
+        var holders: [WindowsKeyChord: [WindowsShortcut]] = [:]
         for command in WindowsShortcut.all {
-            guard let chord = overrides[command.id].flatMap(WindowsKeyChord.init(notation:)), holders[chord] == nil else { continue }
-            holders[chord] = command
+            guard let chord = overrides[command.id].flatMap(WindowsKeyChord.init(notation:)),
+                  holders[chord]?.contains(where: { $0.scope.meets(command.scope) }) != true else { continue }
+            holders[chord, default: []].append(command)
         }
         self.holders = holders
         var commands: [WindowsKeyChord: [WindowsShortcut]] = [:]
@@ -319,12 +332,13 @@ struct WindowsShortcutTable: Equatable, Sendable {
     }
 
     private static func chords(for command: WindowsShortcut, overrides: [String: String],
-                               holders: [WindowsKeyChord: WindowsShortcut], send: SendShortcut) -> [WindowsKeyChord] {
+                               holders: [WindowsKeyChord: [WindowsShortcut]], send: SendShortcut) -> [WindowsKeyChord] {
         let defaults = command.defaults(send: send)
         let chords = overrides[command.id].map { [WindowsKeyChord(notation: $0)].compactMap(\.self) } ?? defaults
         guard !holders.isEmpty, command.scope != .composer || overrides[command.id] != nil else { return chords }
         return chords.filter { chord in
-            guard let holder = holders[chord], holder != command else { return true }
+            guard let holder = holders[chord]?.first(where: { $0.scope.meets(command.scope) }), holder != command
+            else { return true }
             return defaults.contains(chord) && holder.defaults(send: send).contains(chord)
         }
     }
@@ -337,6 +351,16 @@ struct WindowsShortcutTable: Equatable, Sendable {
 
     func commands(for chord: WindowsKeyChord, in scope: WindowsShortcut.Scope) -> [WindowsShortcut] {
         commands[chord]?.filter { $0.scope == scope } ?? []
+    }
+
+    func number(_ chord: WindowsKeyChord, in scope: WindowsShortcut.Scope) -> Int? {
+        let chord = chord.choice.map { WindowsKeyChord(0x30 + Int32($0)) } ?? chord
+        return commands(for: chord, in: scope).lazy.compactMap { command in
+            switch command {
+            case let .modelOption(number), let .answerOption(number): number
+            default: nil
+            }
+        }.first
     }
 
     func actsOnce(_ chord: WindowsKeyChord) -> Bool {
@@ -365,7 +389,8 @@ struct WindowsShortcutTable: Equatable, Sendable {
             return .refused(L10n.format("%1$@ is a fixed key: %2$@.", chord.displayText, fixed.name))
         }
         let conflicts = WindowsShortcut.all.filter { other in
-            other != command && (!isOwnDefault || isCustomized(other)) && chords(for: other, send: send).contains(chord)
+            other != command && other.scope.meets(command.scope) && (!isOwnDefault || isCustomized(other))
+                && chords(for: other, send: send).contains(chord)
         }
         return conflicts.isEmpty ? .ready : .conflicts(conflicts)
     }

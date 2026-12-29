@@ -349,6 +349,10 @@ final class ComposerModelPicker {
 
     private func take(_ args: KeyRoutedEventArgs) {
         showsKeyboard = true
+        if showsModels, let number = NumberKeys.number(args, in: .models), drawnModels.indices.contains(number - 1) {
+            args.handled = true
+            return pickModel(drawnModels[number - 1].value)
+        }
         guard !ComposerKeys.isControlDown, !ComposerKeys.isAltDown else { return }
         switch args.key {
         case .left, .right:
@@ -366,10 +370,7 @@ final class ComposerModelPicker {
             guard !(args.originalSource is Button) else { return }
             args.handled = true
             try? flyout.hide()
-        default:
-            guard showsModels, let number = NumberKeys.number(args), drawnModels.indices.contains(number - 1) else { return }
-            args.handled = true
-            pickModel(drawnModels[number - 1].value)
+        default: break
         }
     }
 

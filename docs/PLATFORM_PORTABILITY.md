@@ -324,7 +324,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   comes forward other than by a click if that happened behind another program.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
   the question before and after, and in the open model picker Left and Right step the reasoning effort, and 1 to 9
-  choose a model in its list (`WinUI/QuestionKeys.swift`). A press that comes within a double click of a new question, page
+  choose a model in its list (`WinUI/QuestionKeys.swift`); both rows of numbers can be changed in Settings, as on the Mac. A press that comes within a double click of a new question, page
   permission, page dialog or confirmation appearing isn't taken, as it was meant for what stood there before, and neither
   is an Enter that comes as soon after the keyboard moved to the message box, unless something was typed there first
   (`NewPlace` in `WinUI/PressOnce.swift`). The same holds in Settings for the Cancel that takes the place of Connect, for

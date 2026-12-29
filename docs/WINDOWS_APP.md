@@ -127,6 +127,7 @@ are refused. These are the defaults:
 | Browser: tab 1 to 8 · last tab | Ctrl+1 to Ctrl+8 · Ctrl+9 |
 | Browser: print · developer tools | Ctrl+P · F12 or Ctrl+Shift+I |
 | Mail: send | Ctrl+Enter |
+| Open model list: model 1 to 9 · agent's question: option 1 to 9 | 1 to 9 · 1 to 9 |
 
 The nearest place takes a key first: with the keyboard in a page Ctrl+T opens a browser tab, in a message box Ctrl+B
 is bold, and in the terminal Ctrl with a letter goes to the shell, except the key that shows the terminal. Settings ›

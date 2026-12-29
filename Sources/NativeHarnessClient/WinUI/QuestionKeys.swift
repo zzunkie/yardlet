@@ -4,10 +4,10 @@ import WinUI
 
 @MainActor
 enum NumberKeys {
-    static let last = Int(WindowsFixedKey.numbers.upperBound)
+    static let last = WindowsShortcut.numbers.upperBound
 
-    static func number(_ args: KeyRoutedEventArgs) -> Int? {
-        TaskKeys.terminalPress(args.key.rawValue).flatMap { WindowsKeyChord($0).choice }
+    static func number(_ args: KeyRoutedEventArgs, in scope: WindowsShortcut.Scope) -> Int? {
+        TaskKeys.chord(args.key).flatMap { WindowsShortcutPreferences.shared.table.number($0, in: scope) }
     }
 }
 
@@ -58,18 +58,19 @@ final class QuestionKeys {
             guard let self, let args else { return }
             let isHeld = args.keyStatus.wasKeyDown
             if !isHeld, args.key != .enter { self.place.wasUsed() }
-            if isStepped, let offset = self.offset(args) {
-                args.handled = true
-                if !isHeld { move(offset) }
-                return
-            }
-            guard !(args.originalSource is TextBox), !(args.originalSource is PasswordBox) else { return }
-            if let number = NumberKeys.number(args) {
+            let isTyping = args.originalSource is TextBox || args.originalSource is PasswordBox
+            if !isTyping, let number = NumberKeys.number(args, in: .question) {
                 guard self.choices.indices.contains(number - 1) else { return }
                 args.handled = true
                 if !isHeld { self.choices[number - 1].pick() }
                 return
             }
+            if isStepped, let offset = self.offset(args) {
+                args.handled = true
+                if !isHeld { move(offset) }
+                return
+            }
+            guard !isTyping else { return }
             guard args.key == .enter, args.originalSource is RadioButton || args.originalSource is CheckBox,
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown else { return }
             args.handled = true
