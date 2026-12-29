@@ -35,6 +35,7 @@ final class NewTaskAccountPicker {
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let problem = SettingsGroup.prose()
+    private lazy var report = FeedbackDialog.link { [weak self] _ in self?.reportProblem() }
     private let empty = SettingsGroup.text("")
     private let automatic = Border()
     private var automaticButton: Button?
@@ -93,6 +94,7 @@ final class NewTaskAccountPicker {
         content.children.append(header())
         problem.foreground = ComposerParts.orange.brush
         content.children.append(problem)
+        content.children.append(report)
         content.children.append(empty)
         automatic.visibility = .collapsed
         let rows = StackPanel()
@@ -163,6 +165,7 @@ final class NewTaskAccountPicker {
         }
         refresh.isEnabled = !state.isChecking && !isRefreshing
         Self.show(state.problem, in: problem)
+        report.visibility = problem.visibility
         Self.show(state.empty, in: empty)
         showAutomatic(state.automatic)
         list.show(state.sections)
@@ -171,6 +174,13 @@ final class NewTaskAccountPicker {
     private static func show(_ words: String?, in block: TextBlock) {
         WholeWords.show(words ?? "", in: block)
         block.visibility = words == nil ? .collapsed : .visible
+    }
+
+    private func reportProblem() {
+        let message = WholeWords.plain(problem.text)
+        try? flyout.hide()
+        FeedbackDialog.open(.problem(surface: .home, harness: nil, failure: .init(kind: "accountCheck"), message: message),
+                            from: button)
     }
 
     private func refreshUsage() {
