@@ -80,6 +80,7 @@ final class EmbeddedPage {
     private var limit: Task<Void, Never>?
     private var isDark = WindowsTheme.isDark
     private var isPressed = false
+    private var menuItems: [CoreWebView2ContextMenuItem] = []
     private var heights = EmbeddedPageHeights()
     private var nextHeight: Double?
     private var settling: Task<Void, Never>?
@@ -294,6 +295,7 @@ final class EmbeddedPage {
 
     fileprivate func fill(_ menu: CoreWebView2ContextMenuRequestedEventArgs, in environment: CoreWebView2Environment) {
         QuietWebPage.keep(Self.menuNames, in: menu)
+        menuItems = []
         guard let items = menu.menuItems else { return }
         let actions = doors.menu() + [MenuAction(title: L10n.string("Reload")) { [weak self] in self?.reload() }]
         if items.size > 0, let line = try? environment.createContextMenuItem("", nil, .separator) { items.append(line) }
@@ -301,6 +303,7 @@ final class EmbeddedPage {
             guard let item = try? environment.createContextMenuItem(action.title, nil, .command) else { continue }
             item.customItemSelected.addHandler { _, _ in action.action() }
             items.append(item)
+            menuItems.append(item)
         }
     }
 }

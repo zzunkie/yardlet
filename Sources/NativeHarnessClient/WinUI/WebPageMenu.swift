@@ -28,8 +28,10 @@ final class WebPageMenu {
 
     nonisolated static let ownLinkName = "openLinkInNewWindow"
     var offers: (BrowserContextMenu) -> [Offer] = { _ in [] }
+    private var held: [CoreWebView2ContextMenuItem] = []
 
     func fill(_ args: CoreWebView2ContextMenuRequestedEventArgs, in environment: CoreWebView2Environment) {
+        held = []
         guard let items = args.menuItems, let target = args.contextMenuTarget else { return }
         let offers = self.offers(BrowserContextMenu(target))
         guard !offers.isEmpty else { return }
@@ -41,7 +43,7 @@ final class WebPageMenu {
             return Entry(name: item?.name ?? "", isLine: item?.kind == .separator)
         }
         for (place, spot) in Self.spots(in: entries).reversed() {
-            var added = offers.filter { $0.place == place }.compactMap { Self.item($0, in: environment) }
+            var added = offers.filter { $0.place == place }.compactMap { item($0, in: environment) }
             guard !added.isEmpty else { continue }
             if place == .last, let line = try? environment.createContextMenuItem("", nil, .separator) {
                 if spot == entries.count { added.insert(line, at: 0) } else { added.append(line) }
@@ -57,11 +59,12 @@ final class WebPageMenu {
         return [(.first, 0), (.afterEditing, min(copy == nil ? 0 : line ?? end, end)), (.last, end)]
     }
 
-    private static func item(_ offer: Offer, in environment: CoreWebView2Environment) -> CoreWebView2ContextMenuItem? {
+    private func item(_ offer: Offer, in environment: CoreWebView2Environment) -> CoreWebView2ContextMenuItem? {
         let kind: CoreWebView2ContextMenuItemKind = offer.children.isEmpty ? .command : .submenu
         guard let item = try? environment.createContextMenuItem(offer.label, nil, kind) else { return nil }
-        for child in offer.children.compactMap({ Self.item($0, in: environment) }) { item.children.append(child) }
+        for child in offer.children.compactMap({ self.item($0, in: environment) }) { item.children.append(child) }
         if offer.children.isEmpty { item.customItemSelected.addHandler { _, _ in offer.choose() } }
+        held.append(item)
         return item
     }
 }
