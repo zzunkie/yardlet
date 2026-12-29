@@ -20,7 +20,7 @@ struct DiffLineRows {
         var rows: [Row] = [], start = 0
         func lines(to end: Int) {
             while start < end {
-                let next = min(end, start + blockLength)
+                let next = min(end, (start / blockLength + 1) * blockLength)
                 rows.append(.lines(start..<next))
                 start = next
             }
@@ -84,6 +84,7 @@ final class DiffLinesView {
         let view = Grid()
         let chosen = Border()
         var text: TextBlock?
+        var isConnected = false
 
         init(_ lines: Range<Int>) { self.lines = lines }
     }
@@ -113,6 +114,8 @@ final class DiffLinesView {
     private var url: URL?
     private var root: String?
     private var lines: [DiffLine] = []
+    private var places: [Int: Int] = [:]
+    private var longest = 0
     private var blocks: [Block] = []
     private var placed: [Placed] = []
     private var comments: [DiffComment] = []
@@ -180,7 +183,7 @@ final class DiffLinesView {
             guard let self else { return }
             let top = self.topLine
             self.measureGutter()
-            self.layOut(at: top)
+            self.layOut(at: top, anew: true)
         }
     }
 
@@ -224,12 +227,14 @@ final class DiffLinesView {
         file = next
         let old = lines, top = isSame ? topLine : nil
         lines = next.shownLines
+        places = Dictionary(uniqueKeysWithValues: lines.enumerated().map { ($1.id, $0) })
         guard step == nil else { return }
+        longest = lines.reduce(0) { max($0, DiffLineRows.columns(of: $1.text)) }
         try? AutomationProperties.setName(view, next.path)
         measureGutter()
         layOut(at: top.flatMap { top in
             DiffLineRows.index(of: top.line, in: old, among: lines).map { TopLine(line: $0, into: top.into) }
-        })
+        }, anew: true)
     }
 
     private var topLine: TopLine? {
@@ -287,12 +292,11 @@ final class DiffLinesView {
         if file != nil { layOut(at: topLine) }
     }
 
-    private func layOut(at top: TopLine?) {
+    private func layOut(at top: TopLine?, anew: Bool = false) {
         guard let file else { return }
         pointed = nil
         let typing = ([newCard] + cards.values.map(Optional.some)).compactMap { $0 }.first(where: \.isTyping)
         let shown = root.map { file.lineIDs(showing: comments, under: $0) } ?? [:]
-        let places = Dictionary(uniqueKeysWithValues: lines.enumerated().map { ($1.id, $0) })
         var after: [Int: [ReviewCommentCard]] = [:]
         for (line, comments) in shown {
             guard let place = places[line] else { continue }
@@ -307,33 +311,30 @@ final class DiffLinesView {
         if !known.isEmpty { keptEdits = keptEdits.filter { known.contains($0.key) } }
 
         removePlus()
-        stack.children.clear()
+        let made = anew ? [:] : Dictionary(uniqueKeysWithValues: blocks.map { ($0.lines, $0) })
+        let before = placed.map(\.element)
         blocks = []
         placed = []
         for row in DiffLineRows.rows(count: lines.count, cardsAfter: Set(after.keys)) {
             switch row {
             case let .lines(range):
-                let index = blocks.count, block = Block(range)
+                let block = made[range] ?? newBlock(range)
+                placed.append(Placed(element: block.view, block: blocks.count))
                 blocks.append(block)
-                connect(block, at: index)
-                stack.children.append(block.view)
-                placed.append(Placed(element: block.view, block: index))
             case let .cards(line):
-                for card in after[line] ?? [] {
-                    stack.children.append(card.view)
-                    placed.append(Placed(element: card.view, block: nil))
-                }
+                for card in after[line] ?? [] { placed.append(Placed(element: card.view, block: nil)) }
             }
         }
+        stack.keepChildren(placed.map(\.element), shown: before)
         fitWidths()
         stay(at: top)
+        for block in blocks where block.text != nil { drawChosen(block) }
         drawVisible()
-        typing?.focus()
+        if let typing, !typing.isTyping { typing.focus() }
     }
 
     private func fitWidths() {
         let viewport = Double(view.viewportWidth)
-        let longest = lines.reduce(0) { max($0, DiffLineRows.columns(of: $1.text)) }
         stack.minWidth = max(viewport, 2 * gutter + 24 + Double(longest + 1) * CodeFont.shared.characterWidth(12))
         let width = max(240, min(640, viewport - 2 * gutter - 24))
         for place in placed where place.block == nil {
@@ -411,20 +412,28 @@ final class DiffLinesView {
         onTyped()
     }
 
-    private func connect(_ block: Block, at index: Int) {
-        block.view.height = Double(block.lines.count) * Self.lineHeight
+    private func newBlock(_ lines: Range<Int>) -> Block {
+        let block = Block(lines)
+        block.view.height = Double(lines.count) * Self.lineHeight
         block.view.background = Self.clear
+        return block
+    }
+
+    private func connect(_ block: Block) {
+        guard !block.isConnected else { return }
+        block.isConnected = true
+        let lines = block.lines
         SidebarStyle.columns(block.view, [SidebarStyle.pixels(gutter), SidebarStyle.pixels(gutter), SidebarStyle.star])
         block.view.pointerMoved.addHandler { [weak self] sender, args in
             guard let self, let place = sender as? UIElement, let point = try? args?.getCurrentPoint(place) else { return }
-            self.point(at: self.line(in: index, y: Double(point.position.y)), in: index)
+            self.point(at: Self.line(in: lines, y: Double(point.position.y)), in: lines)
         }
-        block.view.pointerExited.addHandler { [weak self] _, _ in self?.point(at: nil, in: index) }
+        block.view.pointerExited.addHandler { [weak self] _, _ in self?.point(at: nil, in: lines) }
         block.view.pointerPressed.addHandler { [weak self] sender, args in
             guard let self, let args, let place = sender as? UIElement,
                   let point = try? args.getCurrentPoint(place) else { return }
             _ = try? self.view.focus(.pointer)
-            let line = self.line(in: index, y: Double(point.position.y))
+            let line = Self.line(in: lines, y: Double(point.position.y))
             self.pointed = line
             guard let line, point.properties?.isLeftButtonPressed == true,
                   Double(point.position.x) < 2 * self.gutter else { return }
@@ -434,14 +443,13 @@ final class DiffLinesView {
         block.view.contextFlyout = menu
     }
 
-    private func line(in block: Int, y: Double) -> Int? {
-        guard blocks.indices.contains(block) else { return nil }
-        let range = blocks[block].lines, line = range.lowerBound + Int(max(0, y) / Self.lineHeight)
+    private static func line(in range: Range<Int>, y: Double) -> Int? {
+        let line = range.lowerBound + Int(max(0, y) / lineHeight)
         return range.contains(line) ? line : nil
     }
 
-    private func point(at line: Int?, in block: Int) {
-        guard blocks.indices.contains(block) else { return }
+    private func point(at line: Int?, in range: Range<Int>) {
+        guard let block = blocks.firstIndex(where: { $0.lines == range }) else { return }
         pointed = line
         let next = line.flatMap { notes != nil && newCard == nil && lines[$0].commentAnchor != nil ? $0 : nil }
         guard next != plusPlace?.line else { return }
@@ -478,6 +486,7 @@ final class DiffLinesView {
     }
 
     private func draw(_ block: Block) {
+        connect(block)
         let numbers = Border()
         numbers.background = WindowsTheme.subtleFill.brush
         try? Grid.setColumnSpan(numbers, 2)

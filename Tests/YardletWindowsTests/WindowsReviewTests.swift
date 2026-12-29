@@ -776,9 +776,21 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(Rows.rows(count: 0, cardsAfter: [0]), [])
         XCTAssertEqual(Rows.rows(count: 130, cardsAfter: []), [.lines(0..<60), .lines(60..<120), .lines(120..<130)])
         XCTAssertEqual(Rows.rows(count: 70, cardsAfter: [69, 2, 70]),
-                       [.lines(0..<3), .cards(after: 2), .lines(3..<63), .lines(63..<70), .cards(after: 69)])
+                       [.lines(0..<3), .cards(after: 2), .lines(3..<60), .lines(60..<70), .cards(after: 69)])
         XCTAssertEqual(Rows.rows(count: 2, cardsAfter: [-1]), [.cards(after: -1), .lines(0..<2)])
         XCTAssertEqual(Rows.rows(count: 0, cardsAfter: [-1]), [.cards(after: -1)])
+    }
+
+    func testACommentSplitsOnlyTheBlockOfItsLine() {
+        func blocks(_ cards: Set<Int>) -> Set<Range<Int>> {
+            Set(DiffLineRows.rows(count: 20_000, cardsAfter: cards).compactMap { if case let .lines(range) = $0 { range } else { nil } })
+        }
+        let plain = blocks([])
+        XCTAssertEqual(plain.count, 334)
+        XCTAssertEqual(blocks([10_000]).subtracting(plain), [9_960..<10_001, 10_001..<10_020])
+        XCTAssertEqual(plain.subtracting(blocks([10_000])), [9_960..<10_020])
+        XCTAssertEqual(blocks([10_019]), plain)
+        XCTAssertEqual(blocks([5, 10_000]).subtracting(blocks([10_000])), [0..<6, 6..<60])
     }
 
     func testALongPathLosesItsMiddleAndKeepsItsFile() {
