@@ -5,6 +5,13 @@ enum NewTitleBarMetrics {
     static let trafficLights: CGFloat = 78
     static let historyLead: CGFloat = ParitySpace.s12
     static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
+    static let plateTrailing: CGFloat = 10
+    static func plateRowHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
+        max(height - DesignMetrics.sidebarInset * 2, DesignMetrics.button * scale + 6)
+    }
+    static func plateHeaderHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
+        max(height - DesignMetrics.sidebarInset, plateRowHeight(height, scale: scale) + ParitySpace.s8)
+    }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
         trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
     }
@@ -41,9 +48,9 @@ struct NewTitleBarSidebarPart: View {
                     newTaskTool
                     sidebarTool
                 }
-                .padding(.trailing, ParitySpace.s8)
-                .frame(width: part.width, height: part.height - DesignMetrics.sidebarInset * 2)
-                .frame(height: part.height - DesignMetrics.sidebarInset, alignment: .top)
+                .padding(.trailing, NewTitleBarMetrics.plateTrailing)
+                .frame(width: part.width, height: NewTitleBarMetrics.plateRowHeight(part.height, scale: interfaceScale))
+                .frame(height: NewTitleBarMetrics.plateHeaderHeight(part.height, scale: interfaceScale), alignment: .top)
             } else {
                 HStack(spacing: 0) {
                     HStack(spacing: ParitySpace.s8) {

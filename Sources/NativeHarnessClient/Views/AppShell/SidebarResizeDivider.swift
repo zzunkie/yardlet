@@ -82,6 +82,11 @@ extension View {
     }
 
     @ViewBuilder
+    func plateWindowBackground() -> some View {
+        if NewDesign.isOn { background(ParityTheme.canvas) } else { self }
+    }
+
+    @ViewBuilder
     func innerRailSurface() -> some View {
         if NewDesign.isOn { self } else { background(ParityTheme.innerRail) }
     }

@@ -53,7 +53,7 @@ private struct SidebarTabButton: View {
                             Circle()
                                 .fill(ParityTheme.accent)
                                 .frame(width: 6, height: 6)
-                                .overlay { Circle().stroke(ParityTheme.sidebar, lineWidth: 1.5) }
+                                .overlay { Circle().stroke(ParityTheme.selectedFill, lineWidth: 1.5) }
                                 .offset(x: 4, y: -2)
                         }
                     }

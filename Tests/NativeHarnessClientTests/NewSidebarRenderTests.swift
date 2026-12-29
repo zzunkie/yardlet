@@ -89,6 +89,43 @@ final class NewSidebarRenderTests: XCTestCase {
         XCTAssertFalse(mailbox.threads(for: spam).isEmpty, "The remembered folder is read once its account's folders arrive")
     }
 
+    func testTheSidebarToolsStayOnTheFloatingPlateAtEveryScale() throws {
+        NewDesign.isOn = true
+        ThemeResolution.invalidate()
+        let root = try folder()
+        let sessions = marked(in: root.appending(path: "Yardlet"))
+        let size = NSSize(width: 1280, height: 720)
+        for scale in [1.0, 1.25] as [CGFloat] {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NewSidebarPlate")))
+            let model = model(sessions, defaults: defaults, root: root)
+            let host = WindowlessRender.Host(
+                YardletWindowPreferences(usesVisualFixture: false) {
+                    MainWindow(model: model)
+                        .frame(width: size.width, height: size.height)
+                        .environment(\.yardletInterfaceScale, scale)
+                        .environment(\._accessibilityReduceMotion, true)
+                }.defaultAppStorage(defaults), size: size, appearance: .light, alpha: 0)
+            defer { host.close() }
+            host.settle(passes: 14)
+            let inset = DesignMetrics.sidebarInset
+            let plate = CGRect(x: inset, y: inset, width: SidebarWidth.fitting(SidebarWidth.stored(), windowWidth: size.width),
+                               height: size.height - inset * 2)
+            let shape = CGPath(roundedRect: plate, cornerWidth: DesignMetrics.sidebarRadius,
+                               cornerHeight: DesignMetrics.sidebarRadius, transform: nil)
+            for label in [L10n.string("Hide sidebar"), L10n.string("New task")] {
+                let frame = try XCTUnwrap(host.frames(labelled: label).first { plate.contains(CGPoint(x: $0.midX, y: $0.midY)) },
+                                          "\(label) at \(scale)x")
+                XCTAssertEqual(frame.height, DesignMetrics.button * scale, accuracy: 0.5, "\(label) at \(scale)x")
+                for step in 0..<24 {
+                    let angle = Double(step) / 24 * 2 * .pi
+                    let point = CGPoint(x: frame.midX + cos(angle) * (frame.width / 2 + 1),
+                                        y: frame.midY + sin(angle) * (frame.height / 2 + 1))
+                    XCTAssertTrue(shape.contains(point), "\(label) at \(scale)x leaves the plate at \(point)")
+                }
+            }
+        }
+    }
+
     func testTheNewSidebarDraws() throws {
         guard let output = ProcessInfo.processInfo.environment["YARDLET_DESIGN_SHOTS"].map({ URL(filePath: $0) }) else {
             throw XCTSkip("Set YARDLET_DESIGN_SHOTS to a folder to draw the sidebar")

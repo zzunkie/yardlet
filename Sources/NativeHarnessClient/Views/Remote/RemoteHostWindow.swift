@@ -235,6 +235,7 @@ struct RemoteHostView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ParityTheme.canvas)
         }
+        .plateWindowBackground()
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             windowSize = $0
             windowWidth = $0.width
