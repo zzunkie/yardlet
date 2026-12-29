@@ -1329,6 +1329,7 @@ final class MainWindow {
         guard let reveal, isFront else { return }
         model.personalAgentReveal = nil
         agents?.choose(account: reveal.accountChoiceID)
+        splitter?.show()
         show(.personalAgent(reveal.agent))
     }
 
