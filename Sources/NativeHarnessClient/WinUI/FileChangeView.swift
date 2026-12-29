@@ -61,6 +61,14 @@ private final class PreviewLines {
             frames[block].child = stack
         }
     }
+
+    func nameRest() {
+        for block in frames.indices where !drawn.contains(block) {
+            let rest = Border()
+            try? AutomationProperties.setName(rest, L10n.format("%lld more lines", Int64(blocks.lines(of: block).count)))
+            frames[block].child = rest
+        }
+    }
 }
 
 @MainActor
@@ -174,6 +182,7 @@ enum FileChangeView {
         let height = lineHeight, viewport = Double(visibleLineLimit) * height
         let preview = PreviewLines(lines, lineHeight: height, in: stack) { lineView($0, gutter: gutter) }
         preview.draw(near: 0, viewport: viewport)
+        preview.nameRest()
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
