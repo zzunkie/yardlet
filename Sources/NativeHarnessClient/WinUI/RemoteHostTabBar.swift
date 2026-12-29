@@ -56,6 +56,8 @@ final class RemoteHostTabBar {
         if isShown { close(current) }
     }
 
+    var canReopenClosed: Bool { tabs.canReopenClosed(from: current, isVisitable: isVisitable) }
+
     func reopenClosed() {
         if let item = tabs.reopenClosed(shown: current, isVisitable: isVisitable) { show(item) }
     }
@@ -128,6 +130,6 @@ final class RemoteHostTabBar {
         let mirror = model.sidebar
         let drawn = WindowTabProjection.tabs(tabs.items, sessions: mirror.sessions, splits: [], details: mirror.details)
         return (WindowTabRow.Drawing(tabs: drawn, selection: current,
-                                     canReopenClosed: tabs.canReopenClosed(from: current, isVisitable: isVisitable)), visits)
+                                     canReopenClosed: canReopenClosed), visits)
     }
 }

@@ -303,6 +303,7 @@ final class RemoteHostWindow {
         commands.shown = detail?.openSession
         commands.panel = detail?.openPanel
         commands.rail = detail?.openRail
+        if tabs.canReopenClosed { commands.reopenClosedTab = { [tabs] in tabs.reopenClosed() } }
         if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
         commands.newWindow = { [weak self] in self?.onNewWindow() }
         commands.owner = root

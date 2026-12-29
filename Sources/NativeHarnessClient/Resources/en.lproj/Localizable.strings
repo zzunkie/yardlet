@@ -2507,6 +2507,7 @@
 "Ask %@ to do anything" = "Ask %@ to do anything";
 "New Window" = "New Window";
 "Work on other tasks in a window of its own." = "Work on other tasks in a window of its own.";
+"Open the tab you closed last again." = "Open the tab you closed last again.";
 "New window" = "New Window";
 "%@ is waiting on you" = "%@ is waiting on you";
 "asked a question" = "asked a question";

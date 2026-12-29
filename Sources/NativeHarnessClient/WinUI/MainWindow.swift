@@ -1086,6 +1086,7 @@ final class MainWindow {
         commands.splits = splitCommands()
         commands.shownTab = readTabs().row.shownTab
         commands.togglePinTab = { [weak self] in self?.togglePinShownTab() }
+        if splits.canReopenClosedTab { commands.reopenClosedTab = { [weak self] in self?.reopenClosedTab() } }
         commands.newTask = { [weak self] in self?.startNewTask() }
         commands.newWindow = { [weak self] in self?.windows.openWindow() }
         commands.addProject = { [weak self] in self?.addProject() }

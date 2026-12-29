@@ -14,6 +14,7 @@ struct CommandPaletteCommands {
     var splits: SplitCommandItems?
     var shownTab: WindowTab?
     var togglePinTab: @MainActor () -> Void = {}
+    var reopenClosedTab: (@MainActor () -> Void)?
     var newTask: (@MainActor () -> Void)?
     var newWindow: (@MainActor () -> Void)?
     var addProject: (@MainActor () -> Void)?
@@ -61,6 +62,12 @@ struct CommandPaletteCommands {
         if let panel { items += panelItems(panel) }
         if let splits { items += splits.items }
         if let shownTab { items.append(Self.pinTab(shownTab, toggle: togglePinTab)) }
+        if let reopenClosedTab {
+            items.append(CommandPaletteItem(id: "reopen-closed-tab", title: L10n.string("Reopen Closed Tab"),
+                                            subtitle: L10n.string("Open the tab you closed last again."),
+                                            systemName: "arrow.uturn.backward", keys: WindowsShortcut.reopenClosedTab.keys,
+                                            action: { reopenClosedTab() }))
+        }
         if let showArchived {
             items.append(CommandPaletteItem(id: "archived-tasks", title: L10n.string("Archived tasks"),
                                             subtitle: L10n.string("Show archived tasks, read them and restore them."),

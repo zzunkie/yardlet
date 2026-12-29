@@ -2430,6 +2430,7 @@
 "Ask %@ to do anything" = "%@ に何でも依頼してください";
 "New Window" = "新規ウインドウ";
 "Work on other tasks in a window of its own." = "別のタスクの作業を専用のウインドウで行います。";
+"Open the tab you closed last again." = "最後に閉じたタブをもう一度開きます。";
 "New window" = "新規ウインドウ";
 "%@ is waiting on you" = "%@ があなたの応答を待っています";
 "asked a question" = "質問しました";

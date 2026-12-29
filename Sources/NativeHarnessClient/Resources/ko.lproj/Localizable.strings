@@ -2430,6 +2430,7 @@
 "Ask %@ to do anything" = "%@에게 뭐든 부탁해 보세요";
 "New Window" = "새로운 윈도우";
 "Work on other tasks in a window of its own." = "다른 작업을 따로 띄운 창에서 봅니다.";
+"Open the tab you closed last again." = "마지막으로 닫은 탭을 다시 엽니다.";
 "New window" = "새 창";
 "%@ is waiting on you" = "%@ 작업이 대기 중입니다";
 "asked a question" = "질문함";
