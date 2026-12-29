@@ -30,7 +30,7 @@ final class EndFollowingScroll {
             self?.topLoading.readerBeganScrolling()
             self?.hold.readerActs()
         }
-        _ = page
+        hold.takesHome(in: content)
     }
 
     func reset() {

@@ -213,6 +213,7 @@ final class ConversationTimeline {
             guard let self else { return [] }
             return self.order.flatMap { self.drawn[$0]?.selectableTexts ?? [] }
         }
+        hold.takesHome(in: stack)
         hold.lineInView = { [weak self] in self?.lineInView }
         hold.offset = { [weak self] in self?.offset(of: $0) }
         hold.isDrawn = { [weak self] in self?.isDrawn($0) == true }

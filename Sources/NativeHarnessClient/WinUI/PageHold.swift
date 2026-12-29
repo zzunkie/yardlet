@@ -20,6 +20,13 @@ final class PageHold<Line> {
         scroller.unloaded.addHandler { [weak self] _, _ in self?.reading.stopsMoving() }
     }
 
+    func takesHome(in content: FrameworkElement) {
+        content.keyDown.addHandler { [weak self] _, args in self?.goesHome(args) }
+        scroller.previewKeyDown.addHandler { [weak self] _, args in
+            if self?.scroller.focusState != .unfocused { self?.goesHome(args) }
+        }
+    }
+
     var isResting: Bool { reading.isResting }
     var line: Line? { reading.line }
     var isStill: Bool { !reading.isMoving && !isUnderway }
@@ -80,6 +87,17 @@ final class PageHold<Line> {
 
     func scrollToEnd(animated: Bool = false) {
         if animated || !reading.yieldsEnd { scroll(to: end, animated: animated) }
+    }
+
+    private func goesHome(_ args: KeyRoutedEventArgs?) {
+        guard let args, args.key == .home, !args.handled, !(args.originalSource is TextBox), !(args.originalSource is PasswordBox),
+              !ComposerKeys.isShiftDown, !ComposerKeys.isAltDown else { return }
+        args.handled = true
+        reading.readerActs()
+        let goes = try? scroller.changeView(nil, 0, nil, false)
+        guard goes != true, !reading.isMoving, now > 1 else { return }
+        _ = try? scroller.changeView(nil, now, nil, true)
+        _ = try? scroller.changeView(nil, 0, nil, true)
     }
 
     private func change(to offset: Double?, animated: Bool) {
