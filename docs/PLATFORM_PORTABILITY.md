@@ -407,7 +407,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/NewTaskHomeReply.swift`), until the person sends or answers there and the next task that needs them takes
   its place; Escape or Close preview gives the new task its composer back, and a double-click, like any other task's
   line, opens the task. Only the lines that changed are drawn again, and the page stays where it was scrolled to while
-  the keyboard's focus is in a line (`WinUI/HomeRowFocus.swift`). While no project has anything to show, the recent tasks are there instead; Import conversation…
+  the keyboard's focus is in a line (`WinUI/HomeRowFocus.swift`). As on the Mac, Tab goes from the message box to the
+  lists and back, but somebody who came to the box with Tab goes on to its buttons (`WinUI/HomeTabTurn.swift`). While no project has anything to show, the recent tasks are there instead; Import conversation…
   and Import Conversations from Other Apps… stand over either, since Windows has no File menu. Scheduled tasks are listed
   as on the Mac, and one opens in Scheduled tasks. Over the title stand what runs low, the usage summary and the chosen folder's rows
   (`WinUI/HomeNotices.swift`), one of which turns on New worktree while another task runs in that folder. At its foot are

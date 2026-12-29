@@ -125,6 +125,10 @@ final class RemoteNewTaskPane {
         home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.follow() }
+        home.onReturnToBox = { [weak self] in
+            self?.focus()
+            return self?.hasKeyboard == true
+        }
         view.children.append(home.view)
         WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in self?.follow() }
@@ -154,7 +158,11 @@ final class RemoteNewTaskPane {
             self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key, otherwise: otherwise)
         }
-        ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.start() })
+        ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.start() }, tab: { [weak self] in
+            guard let self, self.commandList.query == nil, !self.mentionList.isOpen else { return false }
+            return self.home.enterLists()
+        })
+        home.followTab(from: field)
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         card.suggestions.children.append(commandList.view)

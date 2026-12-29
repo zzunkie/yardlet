@@ -9,6 +9,7 @@ final class NewTaskHomeFrame {
     let bottom = StackPanel()
     var onAction: (NewTaskHomeAction) -> Void = { _ in }
     var onRedraw: () -> Void = {}
+    var onReturnToBox: () -> Bool = { false }
 
     private let lists: NewTaskHomeListsView
     private let desk: NewTaskHomeDesk
@@ -30,6 +31,8 @@ final class NewTaskHomeFrame {
     private let sideColumn = ColumnDefinition()
     private let dayColumn = ColumnDefinition()
     private var size = Size()
+    private var turn = HomeTabTurn()
+    private var listsHaveKeyboard = false
     private var form = Form.projects(columns: 1, hasHeader: false)
 
     struct Size: Equatable {
@@ -123,6 +126,7 @@ final class NewTaskHomeFrame {
         try? Grid.setColumn(desk.day, 2)
         page.children.append(desk.day)
 
+        for part in [mainArea, sideArea, desk.day, notices.view] as [FrameworkElement] { followTab(in: part) }
         lists.onAction = { [weak self] action in self?.onAction(action) }
         lists.onRedraw = { [weak self] in self?.onRedraw() }
         desk.onAction = { [weak self] action in self?.onAction(action) }
@@ -133,6 +137,43 @@ final class NewTaskHomeFrame {
             if self.measure() { self.onRedraw() }
         }
         place()
+    }
+
+    func followTab(from box: TextBox) {
+        var comesByTab = false
+        box.gettingFocus.addHandler { _, args in comesByTab = args?.direction == .next || args?.direction == .previous }
+        box.gotFocus.addHandler { [weak self] _, _ in
+            self?.turn.boxTookKeyboard(byTab: comesByTab)
+            comesByTab = false
+        }
+        box.textChanged.addHandler { [weak self] _, _ in self?.turn.typed() }
+    }
+
+    func enterLists(at id: UUID? = nil) -> Bool {
+        guard turn.goesToLists else { return false }
+        let row = form.isDesk ? id.flatMap(desk.row) ?? desk.firstRow : id.flatMap(lists.row) ?? lists.firstRow
+        for next in [row, notices.firstRow].compactMap({ $0 }) where (try? next.focus(.keyboard)) == true {
+            turn.enteredLists()
+            return true
+        }
+        return false
+    }
+
+    private func followTab(in part: FrameworkElement) {
+        part.gotFocus.addHandler { [weak self] _, _ in self?.listsHaveKeyboard = true }
+        part.lostFocus.addHandler { [weak self] _, _ in
+            self?.listsHaveKeyboard = false
+            Task { @MainActor in
+                if let self, !self.listsHaveKeyboard { self.turn.leftLists() }
+            }
+        }
+        part.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, !args.keyStatus.wasKeyDown, self.turn.isInLists,
+                  TaskKeys.chord(args.key) == WindowsKeyChord(WindowsKeyChord.tab) else { return }
+            self.turn.returnsToBox()
+            args.handled = self.onReturnToBox()
+            if !args.handled { self.turn.boxRefused() }
+        }
     }
 
     private var chosen: NewTaskHomeView {

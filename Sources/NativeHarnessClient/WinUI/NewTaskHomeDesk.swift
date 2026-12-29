@@ -102,6 +102,10 @@ final class NewTaskHomeDesk {
         focus?.restore(in: rows)
     }
 
+    func row(of id: UUID) -> Button? { rows.first { $0.key == "\(id)" }?.button }
+
+    var firstRow: Button? { rows.first?.button }
+
     private var rows: [HomeRowFocus.Row] {
         [DeskZone.waiting, .running, .finished, .today].flatMap { sections[$0]?.focusable ?? [] }
     }

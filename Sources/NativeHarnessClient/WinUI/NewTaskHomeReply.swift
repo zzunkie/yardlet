@@ -9,6 +9,7 @@ final class NewTaskHomeReplyPane {
     var onOpen: (SessionRecord.ID) -> Void = { _ in }
     var onClose: () -> Void = {}
     var onReplied: () -> Void = {}
+    var onTab: (SessionRecord.ID) -> Bool = { _ in false }
     private(set) var sessionID: SessionRecord.ID?
     private(set) var hasKeyboard = false
 
@@ -64,12 +65,18 @@ final class NewTaskHomeReplyPane {
         conversation.onReplied = { [weak self] in self?.onReplied() }
         conversation.composer.onSent = { [weak self] in self?.onReplied() }
         conversation.composer.onEscape = { [weak self] in self?.onClose() }
+        conversation.composer.onTab = { [weak self] in
+            guard let self, let id = self.sessionID else { return false }
+            return self.onTab(id)
+        }
         conversation.composer.onContinueElsewhere = { [weak self] in self?.onOpen($0) }
     }
 
     func setHeight(_ height: Double) {
         if beside.view.height != height { beside.view.height = height }
     }
+
+    var field: TextBox { conversation.composer.field }
 
     func focus() {
         conversation.composer.focus()

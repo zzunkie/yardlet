@@ -151,6 +151,11 @@ final class NewTaskPane {
         home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
+        home.onReturnToBox = { [weak self] in
+            guard let self else { return false }
+            self.focusShown()
+            return (self.replyTaskID == nil ? self.card.field : self.reply?.field)?.focusState != .unfocused
+        }
         KeyboardRest.prepare(view)
         view.children.append(home.view)
         WindowsTheme.followColors(self) { [weak self] in
@@ -177,7 +182,11 @@ final class NewTaskPane {
             self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key, otherwise: otherwise)
         }
-        ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.startTask() })
+        ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.startTask() }, tab: { [weak self] in
+            guard let self, self.commandList.query == nil, !self.mentionList.isOpen else { return false }
+            return self.home.enterLists()
+        })
+        home.followTab(from: field)
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         card.suggestions.children.append(commandList.view)
@@ -586,6 +595,8 @@ final class NewTaskPane {
         reply.onOpen = { [weak self] id in self?.perform(.openTask(id)) }
         reply.onClose = { [weak self] in self?.showReply(nil) }
         reply.onReplied = { [weak self] in self?.replied() }
+        reply.onTab = { [weak self] id in self?.home.enterLists(at: id) ?? false }
+        home.followTab(from: reply.field)
         bottom.children.append(reply.view)
     }
 

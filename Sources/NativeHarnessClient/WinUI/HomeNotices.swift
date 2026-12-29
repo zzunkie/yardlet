@@ -36,6 +36,8 @@ final class HomeNotices {
         view.children.append(rows)
     }
 
+    var firstRow: WinUI.Control? { ListKeys.firstControl(in: rows) }
+
     func show(_ reading: Shown) {
         guard reading != shown else { return }
         let old = shown

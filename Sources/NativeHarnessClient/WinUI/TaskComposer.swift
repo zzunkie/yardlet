@@ -44,6 +44,7 @@ final class TaskComposer {
 
     var onSent: (() -> Void)?
     var onEscape: (() -> Void)?
+    var onTab: (() -> Bool)?
     var onManageConnectors: ((_ adding: Bool) -> Void)?
     var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
     var onRename: ((SessionRecord.ID) -> Void)?
@@ -197,7 +198,11 @@ final class TaskComposer {
                              suggestion: { [weak self] in self?.takeSuggestion() ?? false },
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
-                             escape: { [weak self] in self?.escape() ?? false })
+                             escape: { [weak self] in self?.escape() ?? false },
+                             tab: { [weak self] in
+                                 guard let self, self.commandList.query == nil, !self.mentionList.isOpen else { return false }
+                                 return self.onTab?() ?? false
+                             })
 
         sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.submit(.automatic) } }
         stopButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.stop() } }
@@ -231,6 +236,8 @@ final class TaskComposer {
         TerminalSelectionText.attach(selection, from: title, to: model.composerDrafts.tasks.draft(for: sessionID))
         focus()
     }
+
+    var field: TextBox { card.field }
 
     func focus() {
         if card.field.focusState == .unfocused { keyboardPlace.appear() }

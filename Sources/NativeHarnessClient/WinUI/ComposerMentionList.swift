@@ -63,6 +63,8 @@ final class ComposerMentionList {
         follow()
     }
 
+    var isOpen: Bool { token != nil }
+
     func take(_ key: ComposerListKey, otherwise: @escaping @MainActor () -> Void = {}) -> Bool {
         guard token != nil else { return false }
         switch key {

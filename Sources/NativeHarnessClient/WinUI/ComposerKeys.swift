@@ -105,7 +105,8 @@ enum ComposerKeys {
                         list: Lists? = nil,
                         suggestion: (@MainActor () -> Bool)? = nil,
                         send: @escaping @MainActor () -> Void,
-                        alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil) {
+                        alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil,
+                        tab: (@MainActor () -> Bool)? = nil) {
         field.textWrapping = .wrap
         field.acceptsReturn = true
         HeldKeys.repeats(in: field)
@@ -180,7 +181,12 @@ enum ComposerKeys {
                 let takes = suggestion != nil && ComposerSuggestionKey.takes(
                     chord, text: field.text, isHeld: args.keyStatus.wasKeyDown, isComposing: markdown.isComposing,
                     table: WindowsShortcutPreferences.shared.table)
-                if (takes && suggestion?() == true) || markdown.take(chord, in: field) { args.handled = true }
+                if (takes && suggestion?() == true) || markdown.take(chord, in: field) {
+                    args.handled = true
+                } else if chord == WindowsKeyChord(WindowsKeyChord.tab), !args.keyStatus.wasKeyDown, !markdown.isComposing,
+                          tab?() == true {
+                    args.handled = true
+                }
             }
         }
     }

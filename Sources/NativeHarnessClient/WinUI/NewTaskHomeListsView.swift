@@ -397,6 +397,12 @@ final class NewTaskHomeListsView {
         }
     }
 
+    func row(of id: UUID) -> Button? { rows.first { $0.key == "task \(id)" }?.button }
+
+    var firstRow: Button? { rows.first?.button }
+
+    private var rows: [HomeRowFocus.Row] { placed.joined().flatMap { panels[$0]?.rows ?? [] } }
+
     private struct DrawnPart {
         var part: Part
         var view: FrameworkElement
@@ -417,7 +423,7 @@ final class NewTaskHomeListsView {
     }
 
     private func draw(_ drawing: Drawing) {
-        let focus = HomeRowFocus(in: placed.joined().flatMap { panels[$0]?.rows ?? [] })
+        let focus = HomeRowFocus(in: rows)
         var kept: [String: Panel] = [:]
         for panel in drawing.panels {
             let shown = panels[panel.id]
@@ -453,7 +459,7 @@ final class NewTaskHomeListsView {
             placed = columns
         }
         panels = kept
-        focus?.restore(in: placed.joined().flatMap { panels[$0]?.rows ?? [] })
+        focus?.restore(in: rows)
         if drawing.moreProjects != shownMore {
             shownMore = drawing.moreProjects
             moreProjects.content = ComposerParts.label(drawing.moreProjects ?? "", size: 12, weight: 400)
