@@ -2685,9 +2685,11 @@ extension RemoteServerTests {
         for ping in pings {
             await harness.server.receive(RemoteRequestEnvelope(id: ping, request: .ping).encoded(), on: firstID)
         }
+        let answered = try await first.response("p0")
+        XCTAssertEqual(answered.pong, true)
+        let limited = try await first.response("p39")
+        XCTAssertEqual(limited.error?.code, .rateLimited)
         XCTAssertFalse(first.isClosed)
-        XCTAssertTrue(first.responses.contains { $0.re == "p0" && $0.pong == true })
-        XCTAssertTrue(first.responses.contains { $0.re == "p39" && $0.error?.code == .rateLimited })
         XCTAssertFalse(first.responses.contains { $0.re == "first" })
         XCTAssertFalse(second.responses.contains { $0.re == "resent" })
 

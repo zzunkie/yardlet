@@ -527,7 +527,7 @@ final class RemoteComposer {
 
     private func enter() {
         guard keyboardPlace.takesPress else { return }
-        send(shown.flatMap { $0.isRunning ? $0.policy.returnFollowUp(preferred: $0.preferred) : nil })
+        send(nil)
     }
 
     private func alternate() -> Bool {

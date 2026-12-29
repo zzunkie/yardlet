@@ -252,8 +252,14 @@ import XCTest
 
         try await turn(.running)
         await model.chooseAccount(connection(first), for: switched)
-        await model.send(HarnessUserInput(text: "After the move"), to: switched)
+        await adapters.emit(.permissionRequested(PermissionRequest(id: "move-ask", title: "Run", detail: nil,
+                                                                   command: "make site")), in: task.id)
+        try await waitUntil { model.transcriptBySessionID[task.id]?.permissionState(of: "move-ask") == .pending }
+        await model.sendPersonsMessage(HarnessUserInput(text: "After the move"), to: switched)
         XCTAssertEqual(model.followUps.queue(for: task.id).map(\.state), [.pending], "The message waits for the move")
+        XCTAssertEqual(model.transcriptBySessionID[task.id]?.permissionState(of: "move-ask"), .pending,
+                       "and leaves the waiting request to be answered")
+        await model.respond(to: "move-ask", decision: .allow, in: try XCTUnwrap(model.store.sessions.first))
         try await turn(.waitingForApproval)
         try await turn(.running)
         XCTAssertEqual(model.store.sessions.first?.connection, connection(next), "A turn is not cut off")

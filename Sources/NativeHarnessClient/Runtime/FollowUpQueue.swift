@@ -283,8 +283,6 @@ enum FollowUpPolicy: Equatable, Sendable {
 
     var steers: Bool { self != .afterTurn }
 
-    func returnFollowUp(preferred: FollowUpMode) -> FollowUpMode? { steers ? preferred : nil }
-
     var holdsSentMessages: Bool { self == .claudeCode || self == .antigravity }
 
     var stopsTurnToSendNow: Bool { self == .afterTurn || self == .antigravity }

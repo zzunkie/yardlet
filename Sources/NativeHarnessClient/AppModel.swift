@@ -1192,7 +1192,7 @@ final class AppModel {
         guard action != .queue, let waits = waitsForPersonsMessage(text, in: session.id) else {
             return (action, nil)
         }
-        guard action == .automatic, waits.contains(where: isDeclinedByMessage) else { return (action, waits) }
+        guard action == .automatic else { return (action, waits) }
         guard continuations.accountSwitchesAfterTurn[session.id] == nil else { return (action, nil) }
         let steers = FollowUpPolicy(harness: session.harness)?.steers ?? false
         return (steers ? .steer : .queue, waits)

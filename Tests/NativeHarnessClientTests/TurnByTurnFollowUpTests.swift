@@ -95,9 +95,7 @@ import YardletRemote
             .init(id: "reject_always", label: "Never", decision: .deny, kind: "reject_always")
         ])
         let plain = PermissionRequest(id: "ask", title: "Run", detail: nil, command: "make site")
-        let remoteReturn = AppModelRemoteBridge.composerAction(
-            followUp: FollowUpPolicy.afterTurn.returnFollowUp(preferred: .queue)
-                .flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }, status: .waitingForApproval)
+        let remoteReturn = AppModelRemoteBridge.composerAction(followUp: nil, status: .waitingForApproval)
         let remoteQueue = AppModelRemoteBridge.composerAction(followUp: .queue, status: .waitingForApproval)
         for (name, request, action, fromRemote) in [
             ("Declines", plain, CodexComposerAction.automatic, false), ("Queue", plain, .queue, false),
