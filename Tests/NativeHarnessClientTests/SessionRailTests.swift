@@ -355,6 +355,125 @@ final class SessionRailTests: XCTestCase {
         XCTAssertEqual(off.chatWidth, 1000)
     }
 
+    func testTheNextDesignHidesTheSidebarFirstAndFloatsWhatStillCrowdsTheConversation() {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        func room(_ width: CGFloat, info: Bool = false, panel: Bool = false) -> NarrowWindowLayout.Room {
+            NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: 245, infoWidth: info ? 288 : nil,
+                                    panelWidth: panel ? 474 : nil)
+        }
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1200), wantsSidebar: true).showsSidebar)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(819), wantsSidebar: true).hidesSidebarForRoom)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(820), wantsSidebar: true).showsSidebar)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1002, info: true), wantsSidebar: true).hidesSidebarForRoom)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1003, info: true), wantsSidebar: true).showsSidebar)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1476, info: true, panel: true), wantsSidebar: true).hidesSidebarForRoom)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1477, info: true, panel: true), wantsSidebar: true).showsSidebar)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(900, info: true), wantsSidebar: true, keepsSidebar: true).showsSidebar)
+        func room(ratio: Double? = nil, width: Double = TaskWorkspaceSizes.defaultPanelWidth, info: Bool,
+                  window: CGFloat) -> NarrowWindowLayout.Room {
+            NarrowWindowLayout.room(windowWidth: window, sidebarWidth: 245, windowHeight: 900, wantsInfo: info,
+                                    panel: TaskWorkspacePreferences(panelWidth: width, panelWidthRatio: ratio))
+        }
+        func crowds(_ room: NarrowWindowLayout.Room) -> Bool { NarrowWindowLayout.crowdsConversation(room) }
+        for info in [true, false] {
+            for window: CGFloat in [1400, 3200] {
+                XCTAssertFalse(crowds(room(ratio: 1, info: info, window: window)), "\(window) \(info)")
+                XCTAssertFalse(crowds(room(ratio: 0.75, info: info, window: window)), "\(window) \(info)")
+                XCTAssertFalse(crowds(room(width: 1600, info: info, window: window)), "\(window) \(info)")
+            }
+            XCTAssertTrue(crowds(room(ratio: 1, info: info, window: 1040)), "\(info)")
+        }
+        XCTAssertNil(room(width: 592, info: true, window: 1600).infoWidth)
+        XCTAssertEqual(room(width: 300, info: true, window: 1600).infoWidth, SessionRailPlacement.width)
+        XCTAssertEqual(room(info: true, window: 1400).panelWidth, DesignMetrics.panel + SidePanelWidth.divider)
+        XCTAssertTrue(crowds(room(info: true, window: 1476)))
+        XCTAssertFalse(crowds(room(info: true, window: 1477)))
+        XCTAssertTrue(crowds(room(info: false, window: 1188)))
+        XCTAssertFalse(crowds(room(info: false, window: 1189)))
+        let closed = NarrowWindowLayout.resolve(room(800), wantsSidebar: false)
+        XCTAssertFalse(closed.showsSidebar)
+        XCTAssertFalse(closed.hidesSidebarForRoom)
+        XCTAssertFalse(NarrowWindowLayout.crowdsConversation(room(0, info: true)))
+
+        func metrics(_ width: CGFloat, trailing: Bool) -> TaskWorkspaceMetrics {
+            TaskWorkspaceMetrics.resolve(size: CGSize(width: width, height: 700), trailing: trailing, terminal: false,
+                                         preferredWidth: DesignMetrics.panel, preferredHeight: 240, rail: true)
+        }
+        XCTAssertFalse(metrics(757, trailing: false).railFits)
+        XCTAssertEqual(metrics(758, trailing: false).chatWidth, 470)
+        let besideRail = metrics(1232, trailing: true)
+        XCTAssertTrue(besideRail.showsRail)
+        XCTAssertEqual(besideRail.chatWidth, 470)
+        let withoutRail = metrics(1000, trailing: true)
+        XCTAssertFalse(withoutRail.railFits)
+        XCTAssertEqual(withoutRail.panelPlacement, .beside)
+        XCTAssertEqual(withoutRail.trailingWidth, DesignMetrics.panel)
+        XCTAssertGreaterThanOrEqual(withoutRail.chatWidth, 470)
+        let floating = metrics(760, trailing: true)
+        XCTAssertEqual(floating.panelPlacement, .over)
+        XCTAssertEqual(floating.chatWidth, 470)
+    }
+
+    func testTheNextDesignsInfoGroupsShowOnlyWhatEachHarnessSends() throws {
+        let entries = try Self.claudeEntries()
+        let claudeOptions = ComposerSessionOptionsProjection.make(
+            harness: .claudeCode, session: Fixtures.session(.claudeCode), providerCapabilities: Fixtures.claudeLiveCapabilities,
+            providerUsage: Fixtures.providerUsage, entries: entries, isAttached: true)
+        let connectors = ComposerConnectorList(rows: [
+            .init(id: "a", name: "Linear", state: .connected, toolCount: 12, source: .yardlet)
+        ])
+        let account = SessionRailAccount(name: "me@example.com", windows: [
+            AccountLimitWindow(id: "5h", name: "5 hour limit", remainingPercent: 64, resetsAt: nil, evidence: .exactQuota),
+            AccountLimitWindow(id: "w", name: "Weekly", remainingPercent: nil, resetsAt: nil, evidence: .exactQuota)
+        ])
+        let claude = content(.claudeCode, options: claudeOptions, entries: entries, connectors: connectors, account: account,
+                             git: SessionRailGitInfo(branch: "main", branchURL: nil,
+                                                     changes: GitChangeSummary(changedFiles: 3, additions: 40, deletions: 2)))
+        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()),
+                       [.changes, .progress, .running, .outputs, .place, .settings, .usage])
+        XCTAssertTrue(claude.switchesAccountMidTask)
+        XCTAssertTrue(claude.showsConnectorsInfo)
+        XCTAssertEqual(claude.infoUsage.context, SessionRailInfoUsage.Context(usedTokens: 120_000, fraction: 0.6))
+        XCTAssertEqual(claude.infoUsage.limits.map(\.name), ["5 hour limit"])
+        XCTAssertEqual(claude.infoUsage.tokens.map(\.label), [L10n.string("Last reported")])
+        XCTAssertEqual(claude.infoTrailing(.progress), L10n.format("%lld of %lld", 1, 3))
+
+        var preferences = SessionRailPreferences()
+        preferences.setHidden(.agents, true)
+        XCTAssertTrue(claude.infoGroups(preferences).contains(.running))
+        preferences.setHidden(.backgroundTasks, true)
+        XCTAssertFalse(claude.infoGroups(preferences).contains(.running))
+
+        let cursorOptions = ComposerSessionOptions(harnessName: "Cursor Agent",
+                                                   input: HarnessComposerInputPolicy(harness: .cursorAgent),
+                                                   submission: .providerInput)
+        let cursor = content(.cursorAgent, options: cursorOptions, connectors: connectors,
+                             account: SessionRailAccount(name: "me@example.com"))
+        XCTAssertEqual(cursor.infoGroups(SessionRailPreferences()), [.place, .settings])
+        XCTAssertFalse(cursor.showsConnectorsInfo)
+        XCTAssertFalse(cursor.switchesAccountMidTask)
+        var planOnly = cursor
+        planOnly.settings = SessionRailContent.Settings(model: nil, mode: .planIndicator, permission: nil, accountName: nil)
+        XCTAssertEqual(planOnly.infoGroups(SessionRailPreferences()), [.place])
+
+        var openCodeOptions = ComposerSessionOptions(harnessName: "OpenCode", input: HarnessComposerInputPolicy(harness: .openCode),
+                                                     submission: .providerInput)
+        openCodeOptions.contextUsage = HarnessProtocolUsage(
+            inputTokens: nil, cachedInputTokens: nil, outputTokens: nil, reasoningTokens: nil, totalCostUSD: nil,
+            contextWindowTokens: nil, contextUsedTokens: 18_000, extensionValues: [:])
+        let openCode = content(.openCode, options: openCodeOptions)
+        XCTAssertEqual(openCode.infoGroups(SessionRailPreferences()), [.place, .usage])
+        XCTAssertEqual(openCode.infoUsage.context, SessionRailInfoUsage.Context(usedTokens: 18_000, fraction: nil))
+        XCTAssertTrue(openCode.infoUsage.limits.isEmpty)
+
+        let codexOptions = ComposerSessionOptionsProjection.make(
+            harness: .codex, session: Fixtures.session(.codex), codexCapabilities: CodexCapabilityState(),
+            providerCapabilities: nil, providerUsage: nil, codexTokenUsage: Fixtures.codexTokenUsage, isAttached: true)
+        XCTAssertEqual(content(.codex, options: codexOptions).infoUsage.tokens.map(\.label),
+                       [L10n.string("Last turn"), L10n.string("Cumulative")])
+    }
+
     private func content(
         _ harness: HarnessKind, options: ComposerSessionOptions, entries: [TranscriptEntry] = [],
         connectors: ComposerConnectorList? = nil, account: SessionRailAccount? = nil, codexPlan: CodexPlanState? = nil,

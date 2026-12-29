@@ -71,6 +71,7 @@ struct TaskSurfaceControls: View {
     var registersShortcuts = true
     var onActivate: () -> Void = {}
     var offersSessionRail = true
+    var railCarriesItsToggle = false
     var unavailableSurfaces: Set<TaskSurface> = []
     var find: ConversationFindModel? = nil
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
@@ -121,7 +122,7 @@ struct TaskSurfaceControls: View {
                 if let find { findButton(find) }
                 ForEach(toolbarSurfaces.filter { $0 != .diff }) { button($0) }
             }
-            if toolbarSurfaces.contains(.diff) {
+            if toolbarSurfaces.contains(.diff), !(railCarriesItsToggle && showsSessionRail) {
                 DesignGlassBar(standsAlone: true) { button(.diff) }
             }
         }

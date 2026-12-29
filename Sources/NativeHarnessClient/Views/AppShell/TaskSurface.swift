@@ -462,7 +462,8 @@ struct TaskDetail: View {
             pullRequest: railPullRequestActions(session.id),
             otherPullRequest: { [id = session.id] in
                 railPullRequestActions(PullRequestDetailCenter.key(taskID: id, other: $0.url))
-            })
+            },
+            toggleInfo: NewDesign.isOn ? { [id = session.id] in railServices?.window.toggle(for: id) } : nil)
     }
 
     private var railAgentActions: SessionRailAgentActions? {

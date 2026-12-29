@@ -526,7 +526,9 @@ struct ParityTabBackground: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ParityHeader.controlRadius, style: .continuous)
-        if isSelected {
+        if NewDesign.isOn {
+            WorkSurfaceDesignTabBackground(isSelected: isSelected, isHovering: isHovering)
+        } else if isSelected {
             shape.fill(ParityTheme.lifted)
                 .overlay(shape.strokeBorder(ParityTheme.separator, lineWidth: 1))
         } else {
@@ -614,11 +616,13 @@ struct ParityHeaderSymbol: View {
     var body: some View {
         Image(systemName: systemName)
             .font(.system(size: 12 * interfaceScale))
-            .foregroundStyle(!isEnabled ? AnyShapeStyle.tertiaryText : isOn ? AnyShapeStyle(.primary) : AnyShapeStyle.secondaryText)
+            .foregroundStyle(!isEnabled ? AnyShapeStyle.tertiaryText : isOn ? AnyShapeStyle(.primary)
+                             : NewDesign.isOn && isHovering ? AnyShapeStyle(ParityTheme.text) : AnyShapeStyle.secondaryText)
             .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
             .frame(width: ParityHeader.controlSize, height: ParityHeader.controlSize)
             .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear,
-                        in: RoundedRectangle(cornerRadius: ParityHeader.controlRadius, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: NewDesign.isOn ? ParityHeader.controlSize / 2 : ParityHeader.controlRadius,
+                                             style: .continuous))
             .contentShape(Rectangle())
     }
 }

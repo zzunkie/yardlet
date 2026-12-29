@@ -103,6 +103,7 @@ struct SessionRailLimitedList<Item: Identifiable, Row: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let items: [Item]
     let limit: Int
+    var moreInset: CGFloat = 0
     @ViewBuilder let row: (Item) -> Row
     @State private var showsAll = false
 
@@ -116,6 +117,7 @@ struct SessionRailLimitedList<Item: Identifiable, Row: View>: View {
                     .font(.parity(.caption, scale: interfaceScale))
                     .parityPointer()
                     .padding(.top, 2)
+                    .padding(.leading, moreInset)
             }
         }
     }

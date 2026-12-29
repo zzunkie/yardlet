@@ -165,6 +165,7 @@ struct TaskWorkspaceLayout<Chat: View, Rail: View, Trailing: View, Bottom: View>
                 expanded: preferences.isExpanded, interfaceScale: interfaceScale, rail: wantsRail
             )
             let panelInRow = header != nil && metrics.panelPlacement == .beside
+            let railInRow = NewDesign.isOn && header != nil && metrics.showsRail
             let trailingTop = panelInRow ? 0 : headerHeight
             let floats = metrics.panelPlacement?.floats == true
             let behindSheet = metrics.panelPlacement == .sheet
@@ -181,6 +182,7 @@ struct TaskWorkspaceLayout<Chat: View, Rail: View, Trailing: View, Bottom: View>
                                 .disabled(!chatIsActive).allowsHitTesting(chatIsActive)
                                 .accessibilityHidden(!chatIsActive)
                                 .environment(\.conversationTrailingCover, metrics.conversationCover)
+                                .padding(.top, railInRow ? headerHeight : 0)
                                 .overlay {
                                     if behindSheet {
                                         Rectangle().fill(.black.opacity(colorScheme == .dark ? 0.32 : 0.12))
@@ -191,11 +193,14 @@ struct TaskWorkspaceLayout<Chat: View, Rail: View, Trailing: View, Bottom: View>
                                 }
                             if metrics.showsRail {
                                 rail()
-                                    .frame(width: metrics.railWidth, height: metrics.upperHeight)
+                                    .environment(\.workSurfaceHeaderRow, railInRow ? header.map {
+                                        WorkSurfaceHeaderRow(height: $0.height, isTitleBar: $0.isTitleBar)
+                                    } : nil)
+                                    .frame(width: metrics.railWidth, height: metrics.upperHeight + (railInRow ? headerHeight : 0))
                                     .clipped()
                             }
                         }
-                        .padding(.top, headerHeight)
+                        .padding(.top, railInRow ? 0 : headerHeight)
                         .frame(width: floats ? max(0, proxy.size.width - metrics.trailingWidth - metrics.panelInset) : nil,
                                alignment: .leading)
                         if showsTrailing {
@@ -284,7 +289,8 @@ struct TaskWorkspaceLayout<Chat: View, Rail: View, Trailing: View, Bottom: View>
                 .environment(\.taskAreaHeader, nil)
                 if let header {
                     header.content
-                        .frame(width: panelInRow ? metrics.chatWidth + metrics.railWidth : proxy.size.width,
+                        .frame(width: railInRow ? metrics.chatWidth
+                                   : panelInRow ? metrics.chatWidth + metrics.railWidth : proxy.size.width,
                                height: header.height)
                         .environment(\.taskAreaHeader, nil)
                 }

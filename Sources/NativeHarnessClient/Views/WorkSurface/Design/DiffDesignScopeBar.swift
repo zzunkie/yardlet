@@ -1,0 +1,56 @@
+import SwiftUI
+
+struct DiffDesignScopeBar<Pickers: View, Actions: View>: View {
+    let files: [DiffFile]
+    let scopes: [GitDiffScope]
+    @Binding var scope: GitDiffScope
+    var showsSecondRow = false
+    @ViewBuilder let pickers: () -> Pickers
+    @ViewBuilder let actions: () -> Actions
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ParitySpace.s8) {
+            HStack(spacing: ParitySpace.s8) {
+                if !files.isEmpty {
+                    Text(files.count == 1 ? L10n.string("1 file") : L10n.format("%lld files", Int64(files.count)))
+                        .font(.parity(.control, weight: .semibold, scale: interfaceScale))
+                        .foregroundStyle(ParityTheme.text)
+                        .fixedSize()
+                    SessionRailInfoChange(additions: files.reduce(0) { $0 + $1.additionCount },
+                                          deletions: files.reduce(0) { $0 + $1.deletionCount })
+                        .font(.parity(.control, scale: interfaceScale))
+                        .fixedSize()
+                }
+                Spacer(minLength: ParitySpace.s8)
+                DesignChoice(label: L10n.string("Review scope"), options: scopes, selection: $scope, title: \.displayName)
+            }
+            if showsSecondRow {
+                HStack(spacing: ParitySpace.s8) {
+                    pickers()
+                    Spacer(minLength: 0)
+                    actions()
+                }
+                .font(.parity(.control, scale: interfaceScale))
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
+    }
+}
+
+struct DiffDesignCard: ViewModifier {
+    func body(content: Content) -> some View {
+        if NewDesign.isOn {
+            content
+                .background(ParityTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+        } else {
+            content
+        }
+    }
+}

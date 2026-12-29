@@ -28,7 +28,7 @@ struct TaskWorkspaceSizes: Codable, Equatable {
     static let earlierDefaultTerminalHeight: Double = 240
     static let minimumTerminalHeight: Double = 160
     static let terminalClosingHeight: Double = 80
-    static let minimumConversationWidth: Double = 560
+    static var minimumConversationWidth: Double { NewDesign.isOn ? Double(NarrowWindowLayout.conversationMinimum) : 560 }
 
     var panelWidth: Double = defaultPanelWidth
     var terminalHeight: Double = defaultTerminalHeight

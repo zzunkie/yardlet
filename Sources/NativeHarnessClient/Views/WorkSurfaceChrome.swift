@@ -189,6 +189,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                         tabStrip(navigation)
                     }
                 }
+                .workSurfaceTabTrack()
                 .layoutPriority(1)
                 if let newTab = navigation.newTab {
                     ParityHeaderButton(systemName: "plus", help: newTab.help, action: newTab.action)
@@ -202,17 +203,23 @@ struct WorkSurfaceHeader<Trailing: View>: View {
             Spacer(minLength: 0)
                 .overlay { if let row, row.isTitleBar { WindowDragRegion().frame(height: row.height) } }
             if let status {
-                Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(statusTint)
-                    .lineLimit(1).truncationMode(.middle).help(status)
+                if NewDesign.isOn {
+                    ViewThatFits(in: .horizontal) {
+                        statusText(status)
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                     .layoutPriority(-1)
+                } else {
+                    statusText(status).layoutPriority(-1)
+                }
             }
             trailing().fixedSize(horizontal: true, vertical: false)
             if showsPanelControls {
                 WorkSurfacePanelControls(kind: navigation?.kind, onClose: navigation?.closePanel ?? onClose)
             }
         }
-        .padding(.horizontal, 8)
-        .frame(height: row?.height ?? 42)
+        .padding(.horizontal, WorkSurfaceDesign.headerInset)
+        .frame(height: row?.height ?? WorkSurfaceDesign.headerHeight)
         .environment(\.parityHeaderControls, true)
         .background(ParityTheme.canvas)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -222,6 +229,11 @@ struct WorkSurfaceHeader<Trailing: View>: View {
         .onDisappear {
             if let owner = navigation?.owner { drag?.removePanelStrip(owner: owner, token: token) }
         }
+    }
+
+    private func statusText(_ status: String) -> some View {
+        Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(statusTint)
+            .lineLimit(1).truncationMode(.middle).help(status)
     }
 
     private func registerStrip() {
@@ -294,12 +306,12 @@ struct WorkSurfaceHeader<Trailing: View>: View {
 
     private func activeTab(fillsRoom: Bool) -> some View {
         PanelTabRoom(fills: fillsRoom) {
-            HStack(spacing: 8) {
+            HStack(spacing: WorkSurfaceDesign.tabIconGap) {
                 WorkSurfaceTabIcon(systemName: systemName, harness: harness, favicon: favicon, isLoading: isLoading)
                     .foregroundStyle(.secondaryText)
                     .allowsHitTesting(false)
                 Text(title)
-                    .font(.parity(.control, weight: .medium, scale: interfaceScale))
+                    .font(.parity(.control, weight: NewDesign.isOn ? .semibold : .medium, scale: interfaceScale))
                     .lineLimit(1).truncationMode(.middle)
                     .allowsHitTesting(false)
                     .accessibilityValue(workspaceURL.map { $0.isFileURL ? $0.lastPathComponent : "" } ?? "")
@@ -312,7 +324,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                     .disabled(navigation?.tabs.first(where: { $0.id == navigation?.activeID })?.isClosable == false)
             }
             .padding(.leading, 9).padding(.trailing, 3)
-            .frame(height: ParityHeader.controlSize)
+            .frame(height: WorkSurfaceDesign.tabHeight)
         }
         .background { TabDragHandle().help(workspaceURL.map { $0.isFileURL ? $0.path(percentEncoded: false) : "" } ?? "") }
         .background { ParityTabBackground(isSelected: true) }
@@ -406,7 +418,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
                     }
             }
             .foregroundStyle(.secondaryText)
-            .frame(height: ParityHeader.controlSize)
+            .frame(height: WorkSurfaceDesign.tabHeight)
             .overlay { if !showsTitle { icon.foregroundStyle(.secondaryText) } }
             .contentShape(Rectangle())
         }
@@ -452,7 +464,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
     }
 
     private func titled(iconPlaceholder: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: WorkSurfaceDesign.tabIconGap) {
             if iconPlaceholder && tab.isLoading {
                 Color.clear.frame(width: 16, height: 16)
             } else {
@@ -461,7 +473,7 @@ private struct WorkSurfaceTabButton<Menu: View>: View {
             Text(tab.title).font(.parity(.control, scale: interfaceScale)).lineLimit(1).truncationMode(.middle)
             if onMute != nil { Color.clear.frame(width: 14, height: 16) }
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, WorkSurfaceDesign.tabInset)
     }
 
     private var icon: some View {
