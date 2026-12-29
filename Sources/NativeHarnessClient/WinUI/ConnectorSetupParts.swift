@@ -111,6 +111,7 @@ enum ConnectorSetupParts {
         show(words, in: block)
         try? block.updateLayout()
         try? block.startBringIntoView()
+        if ScreenReader.isInFront(block) { ScreenReader.say(words, from: block) }
     }
 
     static let outside = "\u{E8A7}"

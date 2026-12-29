@@ -121,16 +121,18 @@ final class PasswordBackupKeyDialog {
         mark(busy: true)
         ConnectorSetupParts.show(nil, in: problem)
         Task {
+            var refusal: String?
             do {
                 restored = try await restore(key.password)
             } catch {
-                ConnectorSetupParts.tell(error.localizedDescription, in: problem)
+                refusal = error.localizedDescription
             }
             mark(busy: false)
             if restored != nil {
                 try? dialog?.hide()
             } else {
                 takeKeyboard()
+                if let refusal { ConnectorSetupParts.tell(refusal, in: problem) }
             }
         }
     }
