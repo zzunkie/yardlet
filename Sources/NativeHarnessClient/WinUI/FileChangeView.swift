@@ -2,6 +2,67 @@ import Foundation
 import UWP
 import WinUI
 
+struct PreviewLineBlocks: Equatable {
+    static let length = 20
+    static let atOnce = 60
+
+    let count: Int
+
+    var blocks: Int { (count + Self.length - 1) / Self.length }
+
+    func lines(of block: Int) -> Range<Int> { block * Self.length..<min(count, (block + 1) * Self.length) }
+
+    func near(_ offset: Double, viewport: Double, lineHeight: Double) -> Range<Int> {
+        let height = lineHeight * Double(Self.length)
+        guard blocks > 0, height > 0 else { return 0..<0 }
+        let first = min(blocks - 1, max(0, Int((offset - viewport) / height)))
+        let end = min(blocks, Int(((offset + viewport * 2) / height).rounded(.up)))
+        return first..<max(first + 1, end)
+    }
+
+    static func files(from start: Int, of count: Int, lines: (Int) -> Int) -> Int {
+        var end = start, drawn = 0
+        while end < count {
+            drawn += min(lines(end), length * 2)
+            if end > start, drawn > atOnce { break }
+            end += 1
+        }
+        return end
+    }
+}
+
+@MainActor
+private final class PreviewLines {
+    private let lines: [CodexFileChangeCardProjection.Preview.Line]
+    private let blocks: PreviewLineBlocks
+    private let lineHeight: Double
+    private let make: @MainActor (CodexFileChangeCardProjection.Preview.Line) -> UIElement
+    private var frames: [Border] = []
+    private var drawn: Set<Int> = []
+
+    init(_ lines: [CodexFileChangeCardProjection.Preview.Line], lineHeight: Double, in stack: StackPanel,
+         make: @escaping @MainActor (CodexFileChangeCardProjection.Preview.Line) -> UIElement) {
+        self.lines = lines
+        blocks = PreviewLineBlocks(count: lines.count)
+        self.lineHeight = lineHeight
+        self.make = make
+        for block in 0..<blocks.blocks {
+            let frame = Border()
+            frame.height = Double(blocks.lines(of: block).count) * lineHeight
+            frames.append(frame)
+            stack.children.append(frame)
+        }
+    }
+
+    func draw(near offset: Double, viewport: Double) {
+        for block in blocks.near(offset, viewport: viewport, lineHeight: lineHeight) where drawn.insert(block).inserted {
+            let stack = StackPanel()
+            for line in lines[blocks.lines(of: block)] { stack.children.append(make(line)) }
+            frames[block].child = stack
+        }
+    }
+}
+
 @MainActor
 enum FileChangeView {
     static let visibleLineLimit = 14
@@ -9,8 +70,11 @@ enum FileChangeView {
 
     static func diffBox(_ row: CodexFileChangeCardProjection.Row, title: String, handoff: CodexChangeHandoff? = nil,
                         links: ConversationLinks = ConversationLinks()) -> UIElement {
+        var row = row
+        if row.preview == .available { row.precomputedPreview = row.previewLines }
+        let place = row.displayPath
         var changes: (@MainActor () -> Void)?
-        if let open = links.openChanges { changes = { open(row.displayPath) } }
+        if let open = links.openChanges { changes = { open(place) } }
         var content: [UIElement] = []
         switch row.preview {
         case .missing:
@@ -32,6 +96,36 @@ enum FileChangeView {
         var summary: [UIElement] = []
         if let lineCounts = row.lineCounts { summary.append(counts(lineCounts, size: ConversationStyle.captionSize)) }
         return box(title: title, link: row.location(handoff), links: links, summary: summary, content: content)
+    }
+
+    static func put(_ rows: [CodexFileChangeCardProjection.Row], in stack: StackPanel, from start: Int = 0, at place: UInt32? = nil,
+                    box: @escaping @MainActor (CodexFileChangeCardProjection.Row) -> UIElement) {
+        var rows = rows
+        let end = PreviewLineBlocks.files(from: start, of: rows.count) { index in
+            guard rows[index].preview == .available else { return 1 }
+            let preview = rows[index].previewLines
+            rows[index].precomputedPreview = preview
+            return preview.lines.count
+        }
+        var place = place ?? stack.children.size
+        for row in rows[start..<end] {
+            stack.children.insertAt(place, box(row))
+            place += 1
+        }
+        guard end < rows.count else { return }
+        let words = ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary,
+                                           selectable: false, wraps: false)
+        let more = ConversationStyle.plainButton(words, name: L10n.string("Show more")) {}
+        more.click.addHandler { [rows] sender, _ in
+            var index: UInt32 = 0
+            guard let more = sender as? Button, let stack = more.parent as? StackPanel, stack.children.indexOf(more, &index)
+            else { return }
+            let keyboard = KeptKeyboard(in: stack)
+            stack.children.removeAt(index)
+            put(rows, in: stack, from: end, at: index, box: box)
+            keyboard?.restore(in: stack)
+        }
+        stack.children.insertAt(place, more)
     }
 
     static func box(title: String, link: URL? = nil, links: ConversationLinks = ConversationLinks(), summary: [UIElement],
@@ -77,12 +171,18 @@ enum FileChangeView {
         let largest = lines.compactMap(\.number).max()
         let gutter = largest.map { Double(max(String($0).count, 2)) * CodeFont.shared.height(7.5) + 10 } ?? 6
         let stack = StackPanel()
-        for line in lines { stack.children.append(lineView(line, gutter: gutter)) }
+        let height = lineHeight, viewport = Double(visibleLineLimit) * height
+        let preview = PreviewLines(lines, lineHeight: height, in: stack) { lineView($0, gutter: gutter) }
+        preview.draw(near: 0, viewport: viewport)
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
         if lines.count > visibleLineLimit {
-            scroller.height = Double(visibleLineLimit) * lineHeight
+            scroller.height = viewport
+            scroller.viewChanged.addHandler { sender, _ in
+                guard let scroller = sender as? ScrollViewer else { return }
+                preview.draw(near: scroller.verticalOffset, viewport: viewport)
+            }
             scroller.verticalScrollBarVisibility = .auto
         } else {
             scroller.verticalScrollBarVisibility = .disabled

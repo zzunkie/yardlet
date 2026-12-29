@@ -330,9 +330,9 @@ enum ConversationWorkLines {
             detail = {
                 let stack = StackPanel()
                 stack.spacing = 6
-                for row in shown {
+                FileChangeView.put(shown, in: stack) { row in
                     let handoff = change.handoffs.first { $0.relativePath == row.id }
-                    stack.children.append(FileChangeView.diffBox(row, title: row.displayPath, handoff: handoff, links: context.links))
+                    return FileChangeView.diffBox(row, title: row.displayPath, handoff: handoff, links: context.links)
                 }
                 if let error { stack.children.append(errorText(error)) }
                 return stack
@@ -403,9 +403,12 @@ enum ConversationWorkLines {
                         stack.children.append(FileChangeView.diffBox(row, title: row.displayPath, links: context.links))
                     }
                 }
-                for diff in tool.diffs {
-                    let row = ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: nil)
-                    if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: diff.path, links: context.links)) }
+                let diffs = tool.diffs.map { diff in
+                    (path: diff.path, row: ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: nil))
+                }.filter(\.row.canExpand)
+                FileChangeView.put(diffs.map(\.row), in: stack) { row in
+                    let title = diffs.first { $0.row.id == row.id }?.path ?? row.displayPath
+                    return FileChangeView.diffBox(row, title: title, links: context.links)
                 }
                 if isLoading { stack.children.append(loadingMark()) }
                 return stack

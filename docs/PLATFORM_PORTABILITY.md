@@ -494,7 +494,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   again, and new output of a running command goes into the box that is open. An opened run shows its first 30 calls, with
   30 more behind Show more; the running one shows all, and a call a link leads to is reached by itself. The opened work of a
   long turn is drawn in rows of about 30 lines (`ConversationTurnRows.splitOpened`), those in view first and the others as
-  they are scrolled to. As on the Mac,
+  they are scrolled to. An opened edit makes the lines near its view, 20 at a time (`PreviewLineBlocks`), and a change of many
+  files shows the first ones, with the others behind Show more. As on the Mac,
   only the latest turns are drawn (`ConversationTurnWindow`, 10 at first), so what an update compares and draws in the window is bounded by those
   turns however long the history. A conversation that opens at its end draws its last turns first, until they fill the view and
   half as much again, and the older of the ten one by one a moment later (`ConversationOpening`). Those wait above the page's
