@@ -21,6 +21,7 @@ final class AgentMessageList {
     }
 
     var view: StackPanel { rows.view }
+    var elements: [(id: String, element: FrameworkElement)] { rows.elements }
 
     init(_ center: PersonalAgentCenter, doors: Doors) {
         self.center = center

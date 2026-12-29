@@ -380,7 +380,8 @@ pet sheets. Nothing kept counts as read now: the window reads the provider as
 before, and its answer replaces what was shown, edits and deletions included, so a
 message deleted at the provider goes and does not come back. The same page read
 again draws nothing again. Selection, drafts, reading position, details, Activity,
-Outputs, replies and the room's observation stay with each window and are not kept.
+Outputs, replies and the room's observation stay with each window and are not kept. On Windows a dot opens where the
+window left it, and at its end when it was left there or a message or question came meanwhile.
 
 The dots' list is read beside the account's primary selection, and a room's newest
 page beside the room, each still checked against the login it began under.

@@ -17,6 +17,8 @@ final class KeyedRows<Row: Equatable> {
         view.spacing = spacing
     }
 
+    var elements: [(id: String, element: FrameworkElement)] { drawn.map { ($0.entry.id, $0.element) } }
+
     func show(_ entries: [Entry]) {
         var seen: Set<String> = []
         let entries = entries.filter { seen.insert($0.id).inserted }

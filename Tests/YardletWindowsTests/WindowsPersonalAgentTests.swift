@@ -75,6 +75,32 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(withdrawn, [atlas, atlas])
     }
 
+    func testAnAgentIsReadOnWhereItWasLeftUntilSomethingNewCame() {
+        typealias Newest = AgentReadingPlaces.Newest
+        func agent(_ id: String) -> PersonalAgentIdentity {
+            PersonalAgentIdentity(accountID: "account", userID: "person", agentID: id, roomID: id)
+        }
+        let atlas = agent("atlas"), nova = agent("nova")
+        let place = AgentReadingPlaces.Place(messageID: "m2", into: 40, height: 100,
+                                             newest: .init(messageID: "m9", asking: ["m3"]))
+        var places = AgentReadingPlaces()
+        places.leave(atlas, at: place)
+        XCTAssertNil(places.come(to: nova, isUnread: false))
+        XCTAssertEqual(places.come(to: atlas, isUnread: false), place)
+        places.leave(atlas, at: place)
+        XCTAssertNil(places.come(to: atlas, isUnread: true))
+        XCTAssertNil(places.come(to: atlas, isUnread: false))
+        places.leave(atlas, at: place)
+        places.leave(atlas, at: nil)
+        XCTAssertNil(places.come(to: atlas, isUnread: false), "Left at the end")
+        let ids = ["m1", "m2", "m9"]
+        XCTAssertTrue(place.holds(among: ["m0"] + ids, newest: Newest(messageID: "m9", asking: ["m3"])))
+        XCTAssertTrue(place.holds(among: ids, newest: Newest(messageID: "m9")), "An answered question brings nothing new")
+        XCTAssertFalse(place.holds(among: ids + ["m10"], newest: Newest(messageID: "m10", asking: ["m3"])))
+        XCTAssertFalse(place.holds(among: ids, newest: Newest(messageID: "m9", asking: ["m3", "m9"])))
+        XCTAssertFalse(place.holds(among: ["m9"], newest: Newest(messageID: "m9", asking: ["m3"])))
+    }
+
     func testWhatIsKeptComesBackAndForgettingLeavesNothing() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }

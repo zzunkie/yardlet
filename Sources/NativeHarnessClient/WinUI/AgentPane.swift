@@ -100,6 +100,10 @@ final class AgentPane {
     private var lastFocused: UIElement?
     private var focusBeforeReplies: UIElement?
     private var returnsFocus = true
+    private var places = AgentReadingPlaces()
+    private var returning: AgentReadingPlaces.Place?
+    private var isBackInPlace = false
+    private var lastSpot: (id: String, spot: HeldSpot)?
 
     private var center: PersonalAgentCenter { agents.center }
 
@@ -123,11 +127,17 @@ final class AgentPane {
     }
 
     func show(_ identity: PersonalAgentIdentity) {
-        let isNew = identity != showing
+        let isNew = identity != showing, isBack = !isNew && !isShown
+        if isNew || isBack {
+            if isShown { keepPlace() }
+            isBackInPlace = isBack && (returning == nil || isBackInPlace)
+            returning = places.come(to: identity, isUnread: center.watch?.unread[identity] != nil)
+        }
         showing = identity
         isShown = true
         syncVisibility()
         if isNew { openAtEnd() }
+        if isBack, returning == nil { history.showEnd() }
         fitRest()
         followHeading()
         composer.follow()
@@ -137,11 +147,36 @@ final class AgentPane {
         Task { [weak self, agents] in
             await agents.show(identity)
             self?.syncVisibility()
+            self?.endReturn(to: identity)
         }
+    }
+
+    private func keepPlace() {
+        guard let showing else { return }
+        if let returning, !isBackInPlace { return places.leave(showing, at: returning) }
+        guard let messages, !history.isFollowing, let (id, spot) = history.spot(among: list.elements) ?? lastSpot else {
+            return places.leave(showing, at: nil)
+        }
+        places.leave(showing, at: .init(messageID: id, into: spot.into, height: spot.height, newest: .init(of: messages.rows)))
+    }
+
+    private func endReturn(to identity: PersonalAgentIdentity) {
+        guard isShown, showing == identity, returning != nil, center.conversation?.isLoading == false else { return }
+        followMessages()
+        if isBackInPlace { returning = nil }
+    }
+
+    private func goBackToPlace() {
+        guard let returning, !isBackInPlace,
+              let element = list.elements.first(where: { $0.id == returning.messageID })?.element else { return }
+        let spot = HeldSpot(element: element, height: returning.height, into: returning.into)
+        isBackInPlace = history.show(spot)
+        if isBackInPlace { lastSpot = (returning.messageID, spot) }
     }
 
     func hide() {
         guard isShown else { return }
+        keepPlace()
         isShown = false
         headingReads += 1
         messageReads += 1
@@ -229,6 +264,11 @@ final class AgentPane {
             return messages.firstID
         }
         history.loadEarlier = { [weak self] in self?.readEarlier() }
+        history.readerMoved = { [weak self] in
+            guard let self else { return }
+            self.returning = nil
+            self.lastSpot = self.history.spot(among: self.list.elements) ?? self.lastSpot
+        }
 
         WindowsTheme.conversationColumn(fileNotice, bottom: 4)
         try? Grid.setRow(fileNotice, 2)
@@ -325,6 +365,7 @@ final class AgentPane {
 
     private func openAtEnd() {
         history.reset()
+        lastSpot = nil
         messages = nil
         list.show([])
         drawAnswer(nil)
@@ -390,6 +431,7 @@ final class AgentPane {
             ConnectorSetupParts.show(failure, when: next.failure != nil)
         }
         if next.agent == nil { drawPlaceholder(title, next.empty ?? .waiting) } else { placeholder.child = nil }
+        goBackToPlace()
         if old?.agent != next.agent || old?.conversation != next.conversation {
             composer.show(next.agent, next.agent == nil ? nil : center.conversation)
             if let agent = next.agent, old?.agent?.id != agent.id { log.write("agent: \(QAEventLog.masked(agent.name))") }
@@ -452,7 +494,13 @@ final class AgentPane {
         let old = messages
         messages = next
         let ids = next.rows.map(\.message.id), oldIDs = old?.rows.map(\.message.id) ?? []
-        if let last = next.rows.last?.message, last.author == .person, last.id != oldIDs.last { history.isFollowing = true }
+        if let returning, !ids.isEmpty {
+            let holds = returning.holds(among: ids, newest: .init(of: next.rows))
+            if !holds { self.returning = nil }
+            if !holds || !isBackInPlace { history.isFollowing = !holds }
+        } else if let last = next.rows.last?.message, last.author == .person, last.id != oldIDs.last {
+            history.isFollowing = true
+        }
         history.change(from: oldIDs, to: ids) {
             if old?.older != next.older { drawOlder(next.older) }
             list.show(next.rows)
@@ -461,6 +509,7 @@ final class AgentPane {
                 drawQuiet(next)
             }
         }
+        goBackToPlace()
         if oldIDs != ids { log.write("agent messages: \(ids.count)") }
     }
 

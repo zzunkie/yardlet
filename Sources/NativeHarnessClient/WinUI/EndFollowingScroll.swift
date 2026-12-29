@@ -1,3 +1,4 @@
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -13,6 +14,7 @@ final class EndFollowingScroll {
     var followingChanged: @MainActor () -> Void = {}
     var earliest: @MainActor () -> String? = { nil }
     var loadEarlier: @MainActor () -> Void = {}
+    var readerMoved: @MainActor () -> Void = {}
     private let content: FrameworkElement
     private let widest: Double?
     private var topLoading = TranscriptTopLoading()
@@ -64,6 +66,32 @@ final class EndFollowingScroll {
         hold.scrollToEnd()
     }
 
+    func spot(among elements: [(id: String, element: FrameworkElement)]) -> (id: String, spot: HeldSpot)? {
+        let line = view.verticalOffset
+        var low = 0, high = elements.count
+        while low < high {
+            let middle = (low + high) / 2
+            guard let top = top(of: elements[middle].element) else { return nil }
+            if top <= line { low = middle + 1 } else { high = middle }
+        }
+        guard elements.indices.contains(max(0, low - 1)) else { return nil }
+        let (id, element) = elements[max(0, low - 1)]
+        guard element.actualHeight > 0, let top = top(of: element) else { return nil }
+        return (id, HeldSpot(element: element, height: element.actualHeight, into: line - top))
+    }
+
+    func show(_ spot: HeldSpot) -> Bool {
+        try? view.updateLayout()
+        guard view.viewportHeight > 0, spot.element.actualHeight > 0, let top = top(of: spot.element) else { return false }
+        hold.scroll(to: max(0, top + spot.rewrapped))
+        tellFollowing()
+        return true
+    }
+
+    private func top(of element: FrameworkElement) -> Double? {
+        (try? element.transformToVisual(content)?.transformPoint(Point(x: 0, y: 0)).y).map(Double.init)
+    }
+
     private func fit() {
         guard let widest, view.actualWidth > 0, min(widest, view.actualWidth) != content.width else { return }
         hold.columnChanges()
@@ -78,6 +106,7 @@ final class EndFollowingScroll {
 
     private func scrolled(byReader: Bool) {
         tellFollowing()
+        if byReader { readerMoved() }
         guard view.viewportHeight >= 60, let first = earliest(),
               topLoading.shouldLoad(offset: view.verticalOffset, userDriven: byReader, key: first) else { return }
         Task { @MainActor [weak self] in self?.loadEarlier() }
