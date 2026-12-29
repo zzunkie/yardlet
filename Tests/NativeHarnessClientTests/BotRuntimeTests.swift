@@ -1,0 +1,289 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class BotRuntimeTests: XCTestCase {
+    private struct Knowledge: Hashable {
+        var role: String?
+        var memories: Set<String> = []
+        var promises: Set<String> = []
+    }
+
+    private let folder = FileManager.default.temporaryDirectory.appending(path: "bot-runtime", directoryHint: .isDirectory)
+
+    func testEveryAgentProfileLeavesTheBotKnowingTheSameThingsInTheSameOrder() async throws {
+        let profiles: [String: BotAgentProfile] = [
+            "separate": FakeBotRunner.profile(),
+            "first-message": FakeBotRunner.profile(separate: false),
+            "no-compaction": FakeBotRunner.profile(compaction: false),
+            "neither": FakeBotRunner.profile(separate: false, compaction: false, memory: false, connectors: false, block: false)
+        ]
+        var timelines: [String: [Knowledge]] = [:]
+        for harness in profiles.keys.sorted() {
+            let store = try makeStore()
+            let runner = FakeBotRunner(profiles)
+            let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: harness))
+            var truths: [Knowledge] = []
+            let plants = try store.addPromise(botID: "bot", title: "Water the plants", task: "Remind me", whenSpec: "daily 09:00")
+            let seoul = try store.remember("Lives in Seoul", scope: .aboutMe, botID: "bot", provenance: .person)
+            truths.append(try truth(store))
+            await say("one", to: runtime)
+
+            try store.remember("Training for a 10k", scope: .currentState, botID: "bot", provenance: .person)
+            try store.forgetMemory(seoul.id)
+            truths.append(try truth(store))
+            await say("two", to: runtime)
+
+            try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\n",
+                                                          instructions: "Plan my week, not just my day."),
+                                    botID: "bot", summary: "instructions")
+            try store.addPromise(botID: "bot", title: "Book the dentist", task: "Call", whenSpec: "Friday")
+            try store.updatePromise(plants.id) { $0.status = .completed }
+            if profiles[harness]?.capabilities.detectsCompaction == true {
+                runner.queue(BotTurnResult(outcome: .completed, reply: "ok", events: [.compacted]), on: harness)
+            }
+            truths.append(try truth(store))
+            await say("three", to: runtime)
+            truths.append(try truth(store))
+            await say("four", to: runtime)
+
+            let seen = replay(runner, compactedAfter: [2])
+            XCTAssertEqual(seen, truths, harness)
+            XCTAssertEqual(runner.sent.map { YardletContextEnvelope.personText($0.text) }, ["one", "two", "three", "four"])
+            for sent in runner.sent {
+                let ids = YardletContextEnvelope.parse(sent.text)?.envelope.sections.map(\.id) ?? []
+                XCTAssertEqual(ids, ["role", "memories", "promises"].filter(ids.contains), harness)
+            }
+            timelines[harness] = seen
+        }
+        XCTAssertEqual(Set(timelines.values).count, 1)
+    }
+
+    func testABotWhoseSessionHistoryWasWipedStillKnowsItsRoleMemoriesAndPromises() async throws {
+        let store = try makeStore()
+        let archive = SQLiteConversationArchiveStore(inMemory: true)
+        let conversation = UUID()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let first = makeRuntime(store, runner, archive: archive, conversation: conversation)
+        try store.remember("Allergic to peanuts", scope: .aboutMe, botID: "bot", provenance: .person)
+        try store.addPromise(botID: "bot", title: "Send the weekly summary", task: "Summarize", whenSpec: "Sundays 18:00")
+        await say("Please keep my Sunday evenings free.", to: first)
+        let old = try XCTUnwrap(try store.currentSession(botID: "bot"))
+        await first.stop()
+        runner.wipe(try XCTUnwrap(old.sessionID))
+
+        let restarted = makeRuntime(store, runner, archive: archive, conversation: conversation)
+        await say("What do you remember?", to: restarted)
+        let reports = await restarted.reports
+        XCTAssertEqual(reports.last?.replacement, .sessionUnavailable)
+        let handoff = try XCTUnwrap(runner.sent.last?.text)
+        for fact in ["Help me plan my days.", "Allergic to peanuts", "Send the weekly summary", "Sunday evenings free",
+                     "session.opened"] {
+            XCTAssertTrue(handoff.contains(fact), fact)
+        }
+        XCTAssertTrue(handoff.hasSuffix("What do you remember?"))
+        let links = try store.sessionLinks(botID: "bot")
+        XCTAssertEqual(links.filter(\.isCurrent).map(\.sessionID), [runner.sent.last?.session.sessionID])
+        XCTAssertEqual(links.count, 2)
+
+        let hits = try await archive.search(ConversationArchiveSearchQuery(query: "peanuts", scope: .task(conversation)))
+        XCTAssertTrue(hits.allSatisfy { !$0.speaker.isDirectPersonMessage })
+        let people = try await archive.search(ConversationArchiveSearchQuery(query: "Sunday evenings", scope: .task(conversation)))
+        XCTAssertTrue(people.contains { $0.speaker == .person })
+    }
+
+    func testContextFromAFailedOrCancelledTurnIsSentAgain() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        try store.remember("Moving in April", scope: .currentState, botID: "bot", provenance: .person)
+        runner.queue(BotTurnResult(outcome: .failed("network"), reply: ""), on: "agent")
+        await say("first try", to: runtime)
+        runner.queue(BotTurnResult(outcome: .cancelled, reply: ""), on: "agent")
+        await say("second try", to: runtime)
+        await say("third try", to: runtime)
+        await say("after", to: runtime)
+        let carried = runner.sent.map { $0.text.contains("Remember: Moving in April") }
+        XCTAssertEqual(carried, [false, true, true, true, false])
+    }
+
+    func testPersonMessagesJumpAheadOfPromisesAndFinishedWork() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        runner.holdSends()
+        await runtime.enqueue(BotWork.person("first"))
+        try await waitUntil { runner.isWaitingAtGate() }
+        let promise = try store.addPromise(botID: "bot", title: "Stretch", task: "Remind me to stretch", whenSpec: "hourly")
+        await runtime.enqueue(.completedWork("The report is ready", fromTask: "task-1", named: "Report"))
+        await runtime.enqueue(.promise(promise))
+        await runtime.enqueue(.person("second"))
+        await runtime.enqueue(.person("third"))
+        let working = await runtime.isWorking
+        XCTAssertTrue(working)
+        runner.releaseSends()
+        await runtime.untilIdle()
+        let order = runner.sent.map { YardletContextEnvelope.personText($0.text) }
+        XCTAssertEqual(order.prefix(3), ["first", "second", "third"])
+        XCTAssertEqual(TaskMessage.parse(order[3])?.body, "The report is ready")
+        XCTAssertEqual(TaskMessage.parse(order[4])?.body, "Remind me to stretch")
+        XCTAssertEqual(Set(runner.sent.map(\.session)).count, 1)
+    }
+
+    func testAnAgentChangeWaitsForOpenRequestsAndFallsBackWhenTheNewSessionFails() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile(), "other": FakeBotRunner.profile(),
+                                    "broken": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        let original = try XCTUnwrap(runner.sent.last?.session)
+
+        await runtime.hold("approval-1")
+        let request = try await runtime.changeAgent(to: BotTarget(harnessID: "other"))
+        XCTAssertEqual(request, .scheduled)
+        await say("answering the approval", to: runtime)
+        XCTAssertEqual(runner.sent.last?.session, original)
+        await runtime.release("approval-1")
+        await say("now switch", to: runtime)
+        let switched = try XCTUnwrap(runner.sent.last?.session)
+        XCTAssertEqual(switched.harnessID, "other")
+        XCTAssertEqual(runner.stopped, [original])
+        XCTAssertTrue(try XCTUnwrap(runner.sent.last?.text).contains("Carried over from the earlier conversation"))
+
+        runner.queue(BotTurnResult(outcome: .failed("bad model"), reply: ""), on: "broken")
+        _ = try await runtime.changeAgent(to: BotTarget(harnessID: "broken"))
+        await say("try the new one", to: runtime)
+        let reports = await runtime.reports
+        let report = try XCTUnwrap(reports.last)
+        XCTAssertTrue(report.rolledBack)
+        XCTAssertEqual(report.session, switched)
+        XCTAssertTrue(report.result.succeeded)
+        XCTAssertEqual(try store.currentSession(botID: "bot")?.sessionID, switched.sessionID)
+        XCTAssertEqual(runner.sent.suffix(2).map(\.session.harnessID), ["broken", "other"])
+
+        await runtime.startFresh()
+        await say("fresh start", to: runtime)
+        let fresh = try XCTUnwrap(runner.sent.last?.session)
+        XCTAssertNotEqual(fresh, switched)
+        XCTAssertEqual(fresh.harnessID, "other")
+    }
+
+    func testMovingToAnotherCompanyAsksOnceAndShowsWhatMoves() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["a1": FakeBotRunner.profile(vendor: "a"), "a2": FakeBotRunner.profile(vendor: "a"),
+                                    "b1": FakeBotRunner.profile(vendor: "b")])
+        let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: "a1"))
+        try store.remember("Prefers short answers", scope: .aboutMe, botID: "bot", provenance: .person)
+        try store.addPromise(botID: "bot", title: "Check in", task: "Ask how it went", whenSpec: "tomorrow")
+        await say("hello", to: runtime)
+
+        let sameCompany = try await runtime.changeAgent(to: BotTarget(harnessID: "a2"))
+        XCTAssertEqual(sameCompany, .scheduled)
+        let asked = try await runtime.changeAgent(to: BotTarget(harnessID: "b1", accountID: "work"))
+        guard case let .needsConfirmation(summary) = asked else { return XCTFail("\(asked)") }
+        XCTAssertEqual(summary.fromVendor, "a")
+        XCTAssertEqual(summary.toVendor, "b")
+        XCTAssertEqual(summary.memoryCount, 1)
+        XCTAssertEqual(summary.openPromiseCount, 1)
+        XCTAssertTrue(summary.leftBehind.contains(.harnessCompactionSummaries))
+        let confirmed = try await runtime.confirmTransfer()
+        XCTAssertTrue(confirmed)
+        await say("on the other company", to: runtime)
+        XCTAssertEqual(runner.sent.last?.session.target, BotTarget(harnessID: "b1", accountID: "work"))
+
+        let back = try await runtime.changeAgent(to: BotTarget(harnessID: "a1"))
+        XCTAssertEqual(back, .scheduled)
+        await say("back", to: runtime)
+        let again = try await runtime.changeAgent(to: BotTarget(harnessID: "b1", accountID: "work"))
+        XCTAssertEqual(again, .scheduled)
+    }
+
+    func testAgentsThatCannotFenceOffConnectorsOrTheNetworkAreNotOfferedForMail() throws {
+        var definition = BotDefinition(name: "Mail")
+        definition.access["mail"] = BotAccessGrant(isAll: false, names: ["Personal"])
+        let fenced = FakeBotRunner.profile()
+        let open = FakeBotRunner.profile(separate: false, compaction: false, memory: false, connectors: true, block: false)
+        XCTAssertTrue(BotAgentFit.canRun(definition, on: fenced))
+        XCTAssertFalse(BotAgentFit.canRun(definition, on: open))
+        XCTAssertEqual(BotAgentFit.policy(for: definition, on: fenced),
+                       HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true))
+        XCTAssertEqual(BotAgentFit.notes(for: open),
+                       [.instructionsInFirstMessage, .contextOnEveryTurn, .builtInMemoryStaysOn, .cannotReadMailOrCalendar])
+        XCTAssertTrue(BotAgentFit.canRun(BotDefinition(name: "Plain"), on: open))
+        for descriptor in HarnessCatalog.builtIns where descriptor.bot.blocksShellAndWebExfiltration {
+            XCTAssertTrue(descriptor.bot.turnsOffConnectors && descriptor.bot.turnsOffMemoryPerSession, descriptor.displayName)
+        }
+    }
+
+    private func makeStore() throws -> BotStateStore {
+        let store = try BotStateStore(url: nil)
+        try store.registerBot("bot", workspaceID: "home")
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\n",
+                                                      instructions: "Help me plan my days."), botID: "bot", summary: "created")
+        return store
+    }
+
+    private func makeRuntime(_ store: BotStateStore, _ runner: FakeBotRunner, target: BotTarget = BotTarget(harnessID: "agent"),
+                             archive: SQLiteConversationArchiveStore = SQLiteConversationArchiveStore(inMemory: true),
+                             conversation: UUID = UUID()) -> BotRuntime {
+        BotRuntime(botID: "bot", store: store, runner: runner,
+                   log: BotArchiveConversationLog(conversationID: conversation, store: archive),
+                   workingFolder: folder, target: target)
+    }
+
+    private func say(_ text: String, to runtime: BotRuntime) async {
+        await runtime.enqueue(.person(text))
+        await runtime.untilIdle()
+    }
+
+    private func truth(_ store: BotStateStore) throws -> Knowledge {
+        let role = try XCTUnwrap(try store.activeRevision(botID: "bot")).snapshot.instructions
+        return Knowledge(role: role,
+                         memories: Set(try store.memories(forBot: "bot").filter { $0.status == .active }.map(\.text)),
+                         promises: Set(try store.promises(botID: "bot", statuses: [.open]).map { "\($0.title) (\($0.whenSpec))" }))
+    }
+
+    private func replay(_ runner: FakeBotRunner, compactedAfter: Set<Int>) -> [Knowledge] {
+        var known = Knowledge()
+        var session: String?
+        var launchRole: String?
+        var timeline: [Knowledge] = []
+        for (index, sent) in runner.sent.enumerated() {
+            if sent.session.sessionID != session {
+                session = sent.session.sessionID
+                launchRole = runner.launchBySession[sent.session.sessionID]?.instructions.map(Self.instructions)
+                known = Knowledge(role: launchRole)
+            }
+            for section in YardletContextEnvelope.parse(sent.text)?.envelope.sections ?? [] {
+                let lines = section.body.split(separator: "\n").map(String.init).filter { $0.hasPrefix("- ") }
+                    .map { String($0.dropFirst(2)) }
+                switch (section.id, section.title.hasSuffix("changes")) {
+                case ("role", _): known.role = Self.instructions(section.body)
+                case ("memories", false): known.memories = Set(lines)
+                case ("promises", false): known.promises = Set(lines)
+                case ("memories", true):
+                    for line in lines {
+                        if line.hasPrefix("Forget: ") { known.memories.remove(String(line.dropFirst(8))) }
+                        if line.hasPrefix("Remember: ") { known.memories.insert(String(line.dropFirst(10))) }
+                    }
+                case ("promises", true):
+                    for line in lines {
+                        if line.hasPrefix("Open: ") { known.promises.insert(String(line.dropFirst(6))) }
+                        if let title = line.split(separator: ": ", maxSplits: 1).last, line.hasPrefix("No longer open") {
+                            known.promises = known.promises.filter { !$0.hasPrefix(String(title)) }
+                        }
+                    }
+                default: break
+                }
+            }
+            timeline.append(known)
+            if compactedAfter.contains(index) { known = Knowledge(role: launchRole) }
+        }
+        return timeline
+    }
+
+    private static func instructions(_ role: String) -> String {
+        role.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n")
+    }
+}

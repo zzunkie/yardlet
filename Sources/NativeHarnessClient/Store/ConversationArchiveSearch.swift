@@ -21,7 +21,10 @@ enum ConversationArchiveSpeaker: String, Codable, Equatable, Hashable, Sendable 
         switch kind {
         case .userMessage:
             let origin = payload.metadata?["origin"].flatMap(TranscriptRequestOrigin.init(rawValue:))
-            let rawText = payload.text ?? ""
+            let rawText = YardletContextEnvelope.personText(payload.text ?? "")
+            if rawText.isEmpty, payload.attachments?.isEmpty != false, YardletContextEnvelope.parse(payload.text ?? "") != nil {
+                return .system
+            }
             if origin == .provider || CodexAsyncQuestionReply.isSkip(rawText) || YardletSystemNotice.parse(rawText) != nil {
                 return .system
             }
@@ -393,7 +396,8 @@ enum ConversationArchiveSearch {
 
     static func searchableText(for item: ConversationArchiveItem) -> String {
         var parts: [String] = []
-        if let text = item.payload.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let text = item.payload.text.map({ item.kind == .userMessage ? YardletContextEnvelope.personText($0) : $0 }),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             parts.append(text)
         }
         if let tool = item.payload.toolCall {

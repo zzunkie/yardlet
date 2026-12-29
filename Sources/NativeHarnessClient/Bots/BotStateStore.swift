@@ -1,7 +1,7 @@
 import Foundation
 
 final class BotStateStore: @unchecked Sendable {
-    static let schemaVersion = 1
+    static let schemaVersion = 2
     static let fileName = "bot-state.sqlite3"
 
     let lock = NSRecursiveLock()
@@ -41,9 +41,11 @@ final class BotStateStore: @unchecked Sendable {
     }
 
     private func migrate() throws {
-        guard try storedVersion() < Self.schemaVersion else { return }
+        let stored = try storedVersion()
+        guard stored < Self.schemaVersion else { return }
         try database.transaction {
             try database.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
+            if stored == 1 { try database.execute(Self.sessionColumnsAddedInVersion2) }
             try database.execute(Self.schema)
             try database.run("DELETE FROM schema_version;")
             try database.run("INSERT INTO schema_version (version) VALUES (?);", [.int(Int64(Self.schemaVersion))])
@@ -123,7 +125,8 @@ final class BotStateStore: @unchecked Sendable {
             created_at REAL NOT NULL,
             updated_at REAL NOT NULL,
             last_fired_at REAL,
-            last_outcome TEXT
+            last_outcome TEXT,
+            revision INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_promises_bot ON promises(bot_id, status);
         CREATE TABLE IF NOT EXISTS activity (
@@ -149,8 +152,24 @@ final class BotStateStore: @unchecked Sendable {
             last_delivered_definition_revision INTEGER,
             last_delivered_memory_revision INTEGER,
             updated_at REAL NOT NULL,
+            last_delivered_promise_revision INTEGER,
+            needs_full_delivery INTEGER NOT NULL DEFAULT 1,
+            retired_at REAL,
             PRIMARY KEY (bot_id, task_id)
         );
+        CREATE TABLE IF NOT EXISTS vendor_consents (
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            vendor TEXT NOT NULL,
+            confirmed_at REAL NOT NULL,
+            PRIMARY KEY (bot_id, vendor)
+        );
+        """
+
+    private static let sessionColumnsAddedInVersion2 = """
+        ALTER TABLE promises ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE session_links ADD COLUMN last_delivered_promise_revision INTEGER;
+        ALTER TABLE session_links ADD COLUMN needs_full_delivery INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE session_links ADD COLUMN retired_at REAL;
         """
 
     func registerBot(_ botID: String, workspaceID: String) throws {

@@ -1,6 +1,6 @@
 import Foundation
 
-actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationProviding, CodexThreadReading, CodexComposerProviding, CodexConversationEditing, CodexTurnRecovering, CodexPendingServerRequestValidating, HarnessWorkspaceRootsConfiguring, HarnessInstructionSourceReporting, HarnessAgentToolConfiguring, HarnessYardletInstructionsConfiguring, HarnessMCPServerStatusReading, HarnessInterruptedTurnContinuing, HarnessHistoryFreeSessionConfiguring, HarnessLaunchOptionConfiguring, CodexBackgroundTerminalControlling, HarnessTaskSightReceiving, HarnessSkillSwitching {
+actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationProviding, CodexThreadReading, CodexComposerProviding, CodexConversationEditing, CodexTurnRecovering, CodexPendingServerRequestValidating, HarnessWorkspaceRootsConfiguring, HarnessInstructionSourceReporting, HarnessAgentToolConfiguring, HarnessYardletInstructionsConfiguring, HarnessBotSessionConfiguring, HarnessMCPServerStatusReading, HarnessInterruptedTurnContinuing, HarnessHistoryFreeSessionConfiguring, HarnessLaunchOptionConfiguring, CodexBackgroundTerminalControlling, HarnessTaskSightReceiving, HarnessSkillSwitching {
     private struct ApprovalContext: Sendable {
         let localSessionID: UUID
         let rpcID: CodexRPCID
@@ -65,6 +65,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     private var agentToolServerByLocalSessionID: [UUID: AgentToolServerLaunch] = [:]
     private var yardletInstructionsByLocalSessionID: [UUID: String] = [:]
     private var historyFreeSessionIDs = Set<UUID>()
+    private var botPolicyByLocalSessionID: [UUID: HarnessBotSessionPolicy] = [:]
     private var instructionSourcesByLocalSessionID: [UUID: [String]] = [:]
     private var serverRequestContexts: [String: ApprovalContext] = [:]
     private var answeringRequestIDs: Set<String> = []
@@ -228,27 +229,44 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         -> (config: JSONValue?, developerInstructions: String?) {
         let server = agentToolServerByLocalSessionID[localSessionID]?.codexConfig
         let text = yardletInstructionsByLocalSessionID[localSessionID]
+        let policy = botPolicyByLocalSessionID[localSessionID]
         let needsPlanDefault = appServerVersion.flatMap(HarnessRuntimeVersion.init).map {
             ($0.major, $0.minor, $0.patch) >= (0, 152, 0)
         } ?? false
-        guard text != nil || needsPlanDefault,
+        guard text != nil || needsPlanDefault || policy != nil,
               let response = try? await transport.request(
                 CodexProtocol.readConfig(id: takeRequestID(), workspaceURL: workspaceURL, includeLayers: false)),
               response.error == nil, let configuration = response.result?["config"]?.objectValue else {
-            return (server, nil)
+            return (Self.applying(policy, mcpServers: [], to: server), nil)
         }
         let instructions = text.map {
             YardletInstructionsLaunch.codexDeveloperInstructions(
                 configured: configuration["developer_instructions"]?.stringValue, yardlet: $0)
         }
         let key = "tools.update_plan.enabled"
-        guard needsPlanDefault, let origins = response.result?["origins"]?.objectValue,
-              origins[key] == nil, origins["tools.update_plan"] == nil else {
-            return (server, instructions)
+        var config = server
+        if needsPlanDefault, let origins = response.result?["origins"]?.objectValue,
+           origins[key] == nil, origins["tools.update_plan"] == nil {
+            var object = config?.objectValue ?? [:]
+            object[key] = .bool(true)
+            config = .object(object)
         }
-        var config = server?.objectValue ?? [:]
-        config[key] = .bool(true)
-        return (.object(config), instructions)
+        let ownServers = Set(server?["mcp_servers"]?.objectValue?.keys.map { $0 } ?? [])
+        let servers = CodexThreadTitle.mcpServerNames(fromConfig: response.result).filter { !ownServers.contains($0) }
+        return (Self.applying(policy, mcpServers: servers, to: config), instructions)
+    }
+
+    private static func applying(_ policy: HarnessBotSessionPolicy?, mcpServers: [String], to config: JSONValue?) -> JSONValue? {
+        guard let policy else { return config }
+        var object = config?.objectValue ?? [:]
+        HarnessBotLaunch.codexConfig(policy, mcpServers: mcpServers, into: &object)
+        return .object(object)
+    }
+
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil else { return false }
+        botPolicyByLocalSessionID[localSessionID] = policy
+        return true
     }
 
     func keepNoHistory(for localSessionID: UUID) -> Bool {
@@ -1635,6 +1653,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         agentToolServerByLocalSessionID.removeValue(forKey: session.localSessionID)
         yardletInstructionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         historyFreeSessionIDs.remove(session.localSessionID)
+        botPolicyByLocalSessionID.removeValue(forKey: session.localSessionID)
         unseenSinceBySessionID.removeValue(forKey: session.localSessionID)
         instructionSourcesByLocalSessionID.removeValue(forKey: session.localSessionID)
         serverRequestContexts = serverRequestContexts.filter {

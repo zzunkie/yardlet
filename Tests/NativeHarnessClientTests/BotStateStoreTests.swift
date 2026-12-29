@@ -97,6 +97,21 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertEqual(link.lastDeliveredMemoryRevision, 9)
         XCTAssertThrowsError(try store.markDelivered(botID: "a", taskID: "other", definitionRevision: 1, memoryRevision: 1))
         XCTAssertThrowsError(try store.recordActivity(botID: "nobody", kind: "x", summary: "y"))
+        XCTAssertTrue(link.needsFullDelivery)
+        try store.markDelivered(botID: "a", taskID: "task", definitionRevision: nil, memoryRevision: nil, promiseRevision: 7,
+                                full: true)
+        XCTAssertEqual(try store.currentSession(botID: "a")?.lastDeliveredPromiseRevision, 7)
+        XCTAssertEqual(try store.currentSession(botID: "a")?.needsFullDelivery, false)
+        try store.markNeedsFullDelivery(botID: "a", taskID: "task")
+        XCTAssertEqual(try store.currentSession(botID: "a")?.needsFullDelivery, true)
+        try store.linkSession(BotSessionLink(botID: "a", taskID: "next", harnessID: "agent-b", accountID: "work",
+                                             sessionID: "s2", updatedAt: Date()))
+        XCTAssertEqual(try store.currentSession(botID: "a")?.sessionID, "s2")
+        XCTAssertEqual(try store.sessionLinks(botID: "a").filter(\.isCurrent).map(\.taskID), ["next"])
+        let revision = try store.promiseRevision()
+        try store.updatePromise(promise.id) { $0.title = "Remind again" }
+        XCTAssertGreaterThan(try store.promiseRevision(), revision)
+        XCTAssertEqual(try store.promises(botID: "a").first?.revision, try store.promiseRevision())
     }
 
     func testAFailedOrUnfinishedWriteLeavesNothingBehind() throws {
@@ -169,6 +184,37 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertThrowsError(try BotStateStore(url: url)) { XCTAssertEqual($0 as? BotStateStoreError, .newerVersion) }
         XCTAssertEqual(try Data(contentsOf: url), before)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path(percentEncoded: false) + "-wal"))
+    }
+
+    func testAFirstVersionDatabaseKeepsItsRowsAndGainsDeliveryState() throws {
+        let fixture = try BotFixture()
+        let url = fixture.root.appending(path: "first.sqlite3")
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path(percentEncoded: false), &raw), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(raw, """
+            CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (1);
+            CREATE TABLE bots (bot_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, created_at REAL NOT NULL,
+                active_revision_id INTEGER, working_folder TEXT);
+            CREATE TABLE promises (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, title TEXT NOT NULL, task TEXT NOT NULL,
+                when_spec TEXT NOT NULL, scheduled_task_id TEXT, source_task_id TEXT, source_position INTEGER,
+                status TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL,
+                updated_at REAL NOT NULL, last_fired_at REAL, last_outcome TEXT);
+            CREATE TABLE session_links (bot_id TEXT NOT NULL, task_id TEXT NOT NULL, harness_id TEXT NOT NULL,
+                account_id TEXT, session_id TEXT, last_delivered_definition_revision INTEGER,
+                last_delivered_memory_revision INTEGER, updated_at REAL NOT NULL, PRIMARY KEY (bot_id, task_id));
+            INSERT INTO bots VALUES ('a', 'home', 0, NULL, NULL);
+            INSERT INTO promises VALUES ('p', 'a', 'Call', 'Call mom', 'Sunday', NULL, NULL, NULL, 'open', 0, 0, 0, NULL, NULL);
+            INSERT INTO session_links VALUES ('a', 't', 'agent', NULL, 's', 3, 5, 0);
+            """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+        let store = try BotStateStore(url: url)
+        XCTAssertEqual(try store.promises(botID: "a").map(\.title), ["Call"])
+        let link = try XCTUnwrap(try store.currentSession(botID: "a"))
+        XCTAssertEqual(link.lastDeliveredMemoryRevision, 5)
+        XCTAssertTrue(link.needsFullDelivery)
+        try store.confirmVendor("company", botID: "a")
+        XCTAssertEqual(try store.confirmedVendors(botID: "a"), ["company"])
+        store.close()
     }
 
     func testATombstoneWinsOverAnOlderLineAndSymbolsCount() throws {

@@ -330,7 +330,7 @@ current.
 | [FEATURES](FEATURES.md) | Index of current capabilities by product area, each linked to its owning section |
 | [ACCOUNT_SELECTION_UX](ACCOUNT_SELECTION_UX.md) | How the person sees signed-in accounts and picks one for a task |
 | [AGENT_BROWSER_TOOLS](AGENT_BROWSER_TOOLS.md) | The Yardlet MCP server, its tools, injection per harness, IPC, code locations and security |
-| [BOTS](BOTS.md) | The bot engine: definition files, approval of widening changes, revisions, the state store and working folders |
+| [BOTS](BOTS.md) | The bot engine: definition files, approval of widening changes, revisions, the state store, working folders, and running a bot on a harness |
 | [BROWSER_HOST](BROWSER_HOST.md) | The in-window browser on macOS: the CEF host process, the panel, input, accessibility, build and signing |
 | [BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) | Browser profiles (shared, named, per task and temporary), cookie copying and import from other browsers |
 | [BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md) | The vault (Passwords): sign-ins, codes, passkeys and cards, filled without showing values to the model |

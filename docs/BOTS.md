@@ -1,8 +1,9 @@
 # Bots
 
 A bot is a personal agent the person defines and keeps using in one long conversation. This document
-covers the engine that stores a bot's definition and state, in `Sources/NativeHarnessClient/Bots/`. No
-screen or harness run uses it yet; it is engine code that builds on macOS, Windows and Linux.
+covers the engine that stores a bot's definition and state and runs its conversation on a harness, in
+`Sources/NativeHarnessClient/Bots/`. No screen uses it yet; it is engine code that builds on macOS, Windows
+and Linux.
 
 A bot is made of three parts, kept apart on purpose:
 
@@ -104,7 +105,11 @@ changed.
 | Memory revisions | The value before each change, so one change or a whole batch (such as a nightly cleanup) can be undone |
 | Promises | What the bot said it would do and when, its scheduled task, failures in a row (three pause it) and the last outcome |
 | Activity | What the app saw the bot's tools do, with an optional idempotency key that records an action once |
-| Session links | The harness, account and session a bot's task runs in, and which definition and memory revisions it last received |
+| Promise revision | A counter that every promise change raises, so a turn can send only what changed |
+| Session links | The harness, account and session a bot's task runs in, which definition, memory and promise revisions it last received, whether the next turn must carry everything again, and when a replaced session was retired |
+| Vendor consents | The model companies the person has already agreed to move this bot to |
+
+A first-version database gains the new columns and tables in place; its rows stay.
 
 A forgotten memory stays as a tombstone: the same text, compared without case or punctuation, is refused
 until the person says it again and asks to keep it.
@@ -124,3 +129,68 @@ saved sessions by the folder path with those characters replaced, and two such f
 `deletionPreview` lists the definition files, the state records and the working folder's file count and
 size. `deleteBot` removes all three; a folder that was replaced by a link loses only the link, and links inside a removed folder are unlinked first, so nothing they point to is touched. Shared `aboutMe` memories stay unless the caller asks to remove the
 ones this bot wrote.
+
+## Running a bot
+
+A bot keeps one conversation with one harness session at a time. `BotRuntime` drives it through a
+`BotRunner`, a protocol with `start`, `resume`, `send`, `stop` and the events between turns (`compacted`,
+`sessionUnavailable`). `HarnessBotRunner` in `Runtime/` runs it on the harness adapters; tests swap in a
+fake. Bot conversations do not go through the task list, so they never show up as tasks.
+
+### What each harness can do
+
+Each harness descriptor states five bot capabilities. A capability is on only where Yardlet has checked
+it; everything else is off and the runtime uses the fallback.
+
+| Capability | When it is off |
+| --- | --- |
+| Separate instructions | The bot's role goes at the start of the first message instead |
+| Compaction detection | Every turn carries the full memories and open promises |
+| Built-in memory off per session | "About this bot" notes that the harness may keep its own memory |
+| Connectors off | The harness cannot run a bot with mail or calendar access |
+| Shell and web blocked | The harness cannot run a bot with mail or calendar access |
+
+| Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked |
+| --- | --- | --- | --- | --- | --- |
+| Claude Code | yes | yes | yes | yes | yes |
+| Codex | yes | yes | yes | yes | yes |
+| Antigravity | yes | yes | no | no | no |
+| Grok Build, Pi | yes | no | no | no | no |
+| Others | no | no | no | no | no |
+
+The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
+connectors and tools. Claude Code starts with auto memory and claude.ai connectors off, `--strict-mcp-config`,
+and, for a mail or calendar bot, the shell and web tools disallowed. Codex starts its thread with memories
+and apps off, the person's MCP servers disabled (Yardlet's own stay), and, for a mail or calendar bot, web
+search disabled and no network in the workspace sandbox. The runner denies every approval request.
+
+### What each turn carries
+
+The work queue takes the person's messages first, then promise and completed-work turns, which are sent as
+task messages. One turn runs at a time.
+
+Context Yardlet adds goes before the person's words in a `<yardlet-context>` block that names its sections.
+The archive and context bundles never count it as the person's words: a message that holds only the block
+is classified as a system message, and search reads only the person's text.
+
+- The role goes through the harness's instructions route when it has one, and otherwise into the message.
+  A changed definition is sent on the next turn as "Your role changed".
+- A new session, and the first turn after a detected compaction, carry the full memories and open promises.
+  Other turns carry only what changed since the last delivered revisions. Without compaction detection,
+  every turn carries everything.
+- A delivery is recorded only when the turn completes. After a failure or a cancellation the same content
+  goes again.
+
+### Replacing the session
+
+A new session starts only when the agent or account changes, when the old session can no longer be
+resumed, or when the person asks to start fresh. Its first turn carries a handoff built by
+`ContextBundleBuilder`: the role, memories, open promises, the last seven days of activity, topics by date
+and recent turns of the bot's own archived conversation, never a compaction summary.
+
+The swap is atomic. The new session becomes current only after its first turn completes; if it fails, a
+change of agent or a fresh start is rolled back and the turn runs on the old session. While a turn is
+running, or while the bot waits on an approval, a question or a draft, the swap waits.
+
+The first time a bot moves to a harness from another model company, the runtime asks for confirmation and
+returns a transfer summary of what will be sent. Once confirmed, that company is not asked about again.

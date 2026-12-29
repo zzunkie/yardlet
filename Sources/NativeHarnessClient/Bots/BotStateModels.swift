@@ -63,6 +63,7 @@ struct BotPromise: Equatable, Sendable, Identifiable {
     var updatedAt: Date
     var lastFiredAt: Date?
     var lastOutcome: String?
+    var revision = 0
 }
 
 struct BotActivity: Equatable, Sendable, Identifiable {
@@ -84,7 +85,12 @@ struct BotSessionLink: Equatable, Sendable {
     var sessionID: String?
     var lastDeliveredDefinitionRevision: Int?
     var lastDeliveredMemoryRevision: Int?
+    var lastDeliveredPromiseRevision: Int? = nil
+    var needsFullDelivery = true
+    var retiredAt: Date? = nil
     var updatedAt: Date
+
+    var isCurrent: Bool { retiredAt == nil }
 }
 
 struct BotDefinitionRevision: Equatable, Sendable, Identifiable {

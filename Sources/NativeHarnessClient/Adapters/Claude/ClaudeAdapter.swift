@@ -41,6 +41,7 @@ actor ClaudeAdapter:
     HarnessLaunchOptionConfiguring,
     HarnessAgentToolConfiguring,
     HarnessYardletInstructionsConfiguring,
+    HarnessBotSessionConfiguring,
     HarnessMCPServerStatusReading,
     HarnessSubtaskControlling,
     HarnessSessionForkConfiguring,
@@ -98,6 +99,7 @@ actor ClaudeAdapter:
     private var agentToolServerByLocalSessionID: [UUID: AgentToolServerLaunch] = [:]
     private var yardletInstructionsByLocalSessionID: [UUID: String] = [:]
     private var historyFreeSessionIDs = Set<UUID>()
+    private var botPolicyByLocalSessionID: [UUID: HarnessBotSessionPolicy] = [:]
     private var cleanLaunchIDs = Set<UUID>()
     private var forkSources: [UUID: HarnessSessionForkSource] = [:]
     private var newSessionIDs: [UUID: String] = [:]
@@ -153,6 +155,12 @@ actor ClaudeAdapter:
     func keepNoHistory(for localSessionID: UUID) -> Bool {
         guard handles[localSessionID] == nil else { return false }
         historyFreeSessionIDs.insert(localSessionID)
+        return true
+    }
+
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil else { return false }
+        botPolicyByLocalSessionID[localSessionID] = policy
         return true
     }
 
@@ -859,6 +867,7 @@ actor ClaudeAdapter:
         agentToolServerByLocalSessionID.removeValue(forKey: session.localSessionID)
         yardletInstructionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         historyFreeSessionIDs.remove(session.localSessionID)
+        botPolicyByLocalSessionID.removeValue(forKey: session.localSessionID)
         sessionsAskingForSuggestions.remove(session.localSessionID)
         pausedSuggestionSessions.remove(session.localSessionID)
         forkSources.removeValue(forKey: session.localSessionID)
@@ -918,7 +927,8 @@ actor ClaudeAdapter:
                     clean: cleanLaunchIDs.remove(handle.localSessionID) != nil,
                     keepsNoHistory: historyFreeSessionIDs.contains(handle.localSessionID),
                     appendSystemPrompt: yardletInstructionsByLocalSessionID[handle.localSessionID],
-                    settings: launchSettings(for: handle.localSessionID)
+                    settings: launchSettings(for: handle.localSessionID),
+                    botPolicy: botPolicyByLocalSessionID[handle.localSessionID]
                 )
             )
             requestedModelByLocalSessionID[handle.localSessionID] = launchModelByLocalSessionID[handle.localSessionID]

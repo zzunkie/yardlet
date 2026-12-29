@@ -1,0 +1,119 @@
+import Foundation
+@testable import NativeHarnessClient
+
+final class FakeBotRunner: BotRunner, @unchecked Sendable {
+    struct Sent: Equatable {
+        var session: BotRunnerSession
+        var text: String
+    }
+
+    private let lock = NSLock()
+    private let profiles: [String: BotAgentProfile]
+    private var counter = 0
+    private var open: Set<BotRunnerSession> = []
+    private var wiped: Set<String> = []
+    private var queuedResults: [String: [BotTurnResult]] = [:]
+    private var queuedIdle: [BotRunnerSession: [BotRunnerEvent]] = [:]
+    private var gate: CheckedContinuation<Void, Never>?
+    private var gated = false
+    private(set) var launches: [BotRunnerLaunch] = []
+    private(set) var resumes: [BotRunnerSession] = []
+    private(set) var stopped: [BotRunnerSession] = []
+    private(set) var sent: [Sent] = []
+    private(set) var launchBySession: [String: BotRunnerLaunch] = [:]
+    var failStarts: Set<String> = []
+
+    init(_ profiles: [String: BotAgentProfile]) {
+        self.profiles = profiles
+    }
+
+    static func profile(vendor: String = "vendor", separate: Bool = true, compaction: Bool = true, memory: Bool = true,
+                        connectors: Bool = true, block: Bool = true) -> BotAgentProfile {
+        BotAgentProfile(vendor: vendor, capabilities: HarnessBotCapabilities(
+            separateInstructions: separate, detectsCompaction: compaction, turnsOffMemoryPerSession: memory,
+            turnsOffConnectors: connectors, blocksShellAndWebExfiltration: block))
+    }
+
+    func profile(for harnessID: String) -> BotAgentProfile? { profiles[harnessID] }
+
+    func start(_ launch: BotRunnerLaunch) async throws -> BotRunnerSession {
+        try lock.withLock {
+            launches.append(launch)
+            if failStarts.contains(launch.harnessID) { throw BotRunnerError.startFailed("refused") }
+            counter += 1
+            let session = BotRunnerSession(harnessID: launch.harnessID, accountID: launch.accountID,
+                                           sessionID: "\(launch.harnessID)-\(counter)")
+            open.insert(session)
+            launchBySession[session.sessionID] = launch
+            return session
+        }
+    }
+
+    func resume(_ session: BotRunnerSession, launch: BotRunnerLaunch) async throws {
+        try lock.withLock {
+            launches.append(launch)
+            resumes.append(session)
+            if wiped.contains(session.sessionID) { throw BotRunnerError.sessionUnavailable("history is gone") }
+            open.insert(session)
+            launchBySession[session.sessionID] = launch
+        }
+    }
+
+    func send(_ text: String, in session: BotRunnerSession) async -> BotTurnResult {
+        let waits = lock.withLock { () -> Bool in
+            sent.append(Sent(session: session, text: text))
+            return gated
+        }
+        if waits { await withCheckedContinuation { continuation in lock.withLock { gate = continuation } } }
+        return lock.withLock {
+            guard open.contains(session) else {
+                return BotTurnResult(outcome: .failed("closed"), reply: "", events: [.sessionUnavailable])
+            }
+            if var results = queuedResults[session.harnessID], !results.isEmpty {
+                let next = results.removeFirst()
+                queuedResults[session.harnessID] = results
+                return next
+            }
+            return BotTurnResult(outcome: .completed, reply: "ok")
+        }
+    }
+
+    func stop(_ session: BotRunnerSession) async {
+        lock.withLock {
+            stopped.append(session)
+            open.remove(session)
+        }
+    }
+
+    func pendingEvents(in session: BotRunnerSession) async -> [BotRunnerEvent] {
+        lock.withLock { queuedIdle.removeValue(forKey: session) ?? [] }
+    }
+
+    func queue(_ result: BotTurnResult, on harnessID: String) {
+        lock.withLock { queuedResults[harnessID, default: []].append(result) }
+    }
+
+    func queueIdle(_ event: BotRunnerEvent, in session: BotRunnerSession) {
+        lock.withLock { queuedIdle[session, default: []].append(event) }
+    }
+
+    func wipe(_ sessionID: String) {
+        lock.withLock {
+            wiped.insert(sessionID)
+            open = open.filter { $0.sessionID != sessionID }
+        }
+    }
+
+    func holdSends() { lock.withLock { gated = true } }
+
+    func isWaitingAtGate() -> Bool { lock.withLock { gate != nil } }
+
+    func releaseSends() {
+        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            gated = false
+            defer { gate = nil }
+            return gate
+        }
+        waiting?.resume()
+    }
+}
