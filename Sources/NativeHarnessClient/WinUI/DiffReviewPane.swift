@@ -42,8 +42,8 @@ final class DiffReviewPane {
     let source: Source
     let context: Context
     let log: QAEventLog
-    let reading: any GitDiffReading
-    private let remoteReading: RemoteGitDiffReading?
+    private(set) var reading: any GitDiffReading
+    private var remoteReading: RemoteGitDiffReading?
     private let bar = Grid()
     private let pickers = Grid()
     private let changes = StackPanel()
@@ -362,13 +362,21 @@ final class DiffReviewPane {
     }
 
     private func followConnection() {
-        guard case let .remote(model, _) = source else { return }
+        guard case let .remote(model, taskID) = source else { return }
         let current = generation
-        let isConnected = withObservationTracking { model.isConnected } onChange: { [weak self] in
+        let (isConnected, offersChanges) = withObservationTracking {
+            (model.isConnected, model.offersReviewChanges)
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.followConnection()
             }
+        }
+        if offersChanges != (reading.mutationUnavailableReason == nil) {
+            let remote = RemoteGitDiffReading(model: model, taskID: taskID)
+            reading = remote
+            remoteReading = remote
+            if connected == isConnected { drawBar() }
         }
         guard isConnected != connected else { return }
         connected = isConnected
