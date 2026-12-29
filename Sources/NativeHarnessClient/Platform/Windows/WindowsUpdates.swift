@@ -60,12 +60,17 @@ final class WindowsUpdater {
 
     @ObservationIgnored private let manager: any AppUpdateSource
     @ObservationIgnored private let log: @MainActor (String) -> Void
+    @ObservationIgnored private let patience: AppUpdatePatience
     @ObservationIgnored private var checks: Task<Void, Never>?
     @ObservationIgnored private var activeCheck: Task<AppUpdateOutcome, Never>?
+    @ObservationIgnored private var checkNumber = 0
+    @ObservationIgnored private var lastGivenUp = 0
+    @ObservationIgnored private var lastWord = SuspendingClock.now
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var isApplied = false
     @ObservationIgnored var restart = AppUpdateRestart.none
     private(set) var downloaded: String?
+    private(set) var download: AppUpdateDownload?
     private(set) var isWaiting = false
     private(set) var automaticChecks = 0
 
@@ -83,8 +88,10 @@ final class WindowsUpdater {
         return WindowsUpdater(manager: manager, log: log)
     }
 
-    init(manager: any AppUpdateSource, log: @escaping @MainActor (String) -> Void) {
+    init(manager: any AppUpdateSource, patience: AppUpdatePatience = AppUpdatePatience(),
+         log: @escaping @MainActor (String) -> Void) {
         self.manager = manager
+        self.patience = patience
         self.log = log
     }
 
@@ -137,12 +144,56 @@ final class WindowsUpdater {
 
     private func checkOnce() async -> AppUpdateOutcome {
         if let activeCheck { return await activeCheck.value }
-        let manager = manager
-        let check = Task.detached { manager.checkAndDownload() }
+        checkNumber += 1
+        lastWord = .now
+        let manager = manager, number = checkNumber
+        let (answers, answer) = AsyncStream.makeStream(of: AppUpdateOutcome.self)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let outcome = manager.checkAndDownload { download in
+                Task { @MainActor in self?.heard(download, in: number) }
+            }
+            answer.yield(outcome)
+            Task { @MainActor in self?.ended(outcome, in: number) }
+        }
+        let check = Task { [weak self] in
+            let silence = Task {
+                await self?.waitForSilence()
+                if !Task.isCancelled { answer.yield(.failed(AppUpdateOutcome.noAnswer)) }
+            }
+            defer { silence.cancel() }
+            for await outcome in answers { return outcome }
+            return .failed(AppUpdateOutcome.noAnswer)
+        }
         activeCheck = check
         let outcome = await check.value
-        if activeCheck == check { activeCheck = nil }
+        if outcome == .failed(AppUpdateOutcome.noAnswer) { lastGivenUp = number }
+        if activeCheck == check {
+            activeCheck = nil
+            download = nil
+        }
         return outcome
+    }
+
+    private func heard(_ next: AppUpdateDownload, in number: Int) {
+        guard activeCheck != nil, number == checkNumber, next != download else { return }
+        lastWord = .now
+        if download == nil { log("update: downloading \(next.version)") }
+        download = next
+    }
+
+    private func ended(_ outcome: AppUpdateOutcome, in number: Int) {
+        guard number <= lastGivenUp, downloaded == nil, !isApplied, case let .downloaded(version) = outcome else { return }
+        log("update: downloaded \(version) after all")
+        downloaded = version
+        checks?.cancel()
+    }
+
+    private func waitForSilence() async {
+        while !Task.isCancelled {
+            let left = (download == nil ? patience.forAnswer : patience.forProgress) - (SuspendingClock.now - lastWord)
+            guard left > .zero else { return }
+            try? await Task.sleep(for: left)
+        }
     }
 
     func applyOnExit() {
@@ -222,6 +273,11 @@ enum VelopackStart {
 }
 
 final class VelopackManager: AppUpdateSource, @unchecked Sendable {
+    private final class Listener: Sendable {
+        let tell: @Sendable (Int) -> Void
+        init(_ tell: @escaping @Sendable (Int) -> Void) { self.tell = tell }
+    }
+
     private let library: VelopackLibrary
     private let pointer: UnsafeMutableRawPointer
 
@@ -248,15 +304,20 @@ final class VelopackManager: AppUpdateSource, @unchecked Sendable {
         library.string { library.getCurrentVersion(pointer, $0, $1) }
     }
 
-    func checkAndDownload() -> AppUpdateOutcome {
+    func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
         var info: UnsafeMutableRawPointer?
         switch library.checkForUpdates(pointer, &info) {
         case VelopackLibrary.updateAvailable:
             guard let info else { return .failed(AppUpdateOutcome.missingInformation) }
             defer { library.freeUpdateInfo(info) }
             let version = Self.version(of: info.load(as: UnsafeMutableRawPointer?.self))
-            guard library.downloadUpdates(pointer, info, nil, nil) else { return .failed(library.lastError) }
-            return .downloaded(version)
+            let listener = Listener { telling(AppUpdateDownload(version: version, percent: $0)) }
+            let isDownloaded = withExtendedLifetime(listener) {
+                library.downloadUpdates(pointer, info, { listener, percent in
+                    listener.map { Unmanaged<Listener>.fromOpaque($0).takeUnretainedValue().tell(percent) }
+                }, Unmanaged.passUnretained(listener).toOpaque())
+            }
+            return isDownloaded ? .downloaded(version) : .failed(library.lastError)
         case VelopackLibrary.updateError:
             return .failed(library.lastError)
         default:
@@ -299,7 +360,8 @@ final class VelopackLibrary: @unchecked Sendable {
     typealias NewUpdateManagerWithSource = @convention(c) (Pointer?, Pointer?, Pointer?, OutPointer?) -> Bool
     typealias ManagerString = @convention(c) (Pointer?, UnsafeMutablePointer<CChar>?, Int) -> Int
     typealias CheckForUpdates = @convention(c) (Pointer?, OutPointer?) -> Int8
-    typealias DownloadUpdates = @convention(c) (Pointer?, Pointer?, Pointer?, Pointer?) -> Bool
+    typealias Progress = @convention(c) (Pointer?, Int) -> Void
+    typealias DownloadUpdates = @convention(c) (Pointer?, Pointer?, Progress?, Pointer?) -> Bool
     typealias PendingRestart = @convention(c) (Pointer?, OutPointer?) -> Bool
     typealias WaitExitThenApply = @convention(c) (Pointer?, Pointer?, Bool, Bool,
                                                   UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, Int) -> Bool

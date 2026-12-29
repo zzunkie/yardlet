@@ -1422,7 +1422,9 @@ update. Velopack checks a download against the SHA-256 the feed lists; nothing
 else vouches for it until the files are signed, where the Mac's updates also carry an EdDSA signature that Sparkle
 checks. Settings › General shows the installed version with Check for Updates, which looks at once and downloads
 what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
-that it does not update itself. What a check answered stays for a minute after it was seen, and goes when the page is
+that it does not update itself. While an update is downloaded, also by an automatic check, that line tells its version
+and how far it is. Velopack waits for its server without a limit, so a check that hears nothing for two minutes, or a
+download that stands still for ten, ends there with the reason and the next check asks anew (`AppUpdatePatience`). What a check answered stays for a minute after it was seen, and goes when the page is
 shown again or an automatic check ends after that.
 
 Signing takes a certificate and nothing more. `-SignParameters`, or `YARDLET_WINDOWS_SIGN_PARAMETERS`, hands the

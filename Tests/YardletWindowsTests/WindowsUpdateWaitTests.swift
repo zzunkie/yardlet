@@ -7,7 +7,9 @@ final class WindowsUpdateWaitTests: XCTestCase {
     private final class Source: AppUpdateSource, @unchecked Sendable {
         let currentVersion = "1.0.0"
         private(set) var applied: [AppUpdateRestart] = []
-        func checkAndDownload() -> AppUpdateOutcome { .downloaded("1.1.0") }
+        func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+            .downloaded("1.1.0")
+        }
         func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? {
             applied.append(restart)
             return "1.1.0"
@@ -55,6 +57,80 @@ final class WindowsUpdateWaitTests: XCTestCase {
         updater.applyOnExit()
         updater.applyOnExit()
         XCTAssertEqual(source.applied, [.whileWatched])
+    }
+
+    private final class SlowSource: AppUpdateSource, @unchecked Sendable {
+        let currentVersion = "1.0.0"
+        let told: [Int]
+        let ends = DispatchSemaphore(value: 0)
+        private(set) var checks = 0
+        init(told: [Int]) { self.told = told }
+
+        func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+            checks += 1
+            for percent in told { telling(AppUpdateDownload(version: "1.1.0", percent: percent)) }
+            ends.wait()
+            return .downloaded("1.1.0")
+        }
+
+        func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? { nil }
+    }
+
+    private func waitUntil(_ isReached: () -> Bool) async {
+        for _ in 0..<500 where !isReached() { try? await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testADownloadTellsHowFarItIsUntilItEnds() async {
+        let source = SlowSource(told: [0, 41, 42])
+        let updater = WindowsUpdater(manager: source, log: { _ in })
+        let check = Task { await updater.check() }
+        await waitUntil { updater.download?.percent == 42 }
+        XCTAssertEqual(updater.download?.words, L10n.format("Downloading %@…", "1.1.0") + " 42%")
+        source.ends.signal()
+        let outcome = await check.value
+        XCTAssertEqual(outcome, .downloaded("1.1.0"))
+        XCTAssertNil(updater.download)
+        XCTAssertEqual(updater.line, .ready(build: "1.1.0"))
+    }
+
+    func testACheckWithoutAnAnswerEndsAndTheNextOneAsksAgain() async {
+        let source = SlowSource(told: [])
+        let updater = WindowsUpdater(manager: source, patience: .init(forAnswer: .milliseconds(400)), log: { _ in })
+        let outcome = await updater.check()
+        XCTAssertEqual(outcome, .failed(AppUpdateOutcome.noAnswer))
+        XCTAssertEqual(AppUpdateOutcome.words(for: AppUpdateOutcome.noAnswer), L10n.string("The server took too long to answer."))
+        XCTAssertNil(updater.line)
+        let again = Task { await updater.check() }
+        await waitUntil { source.checks == 2 }
+        source.ends.signal()
+        source.ends.signal()
+        let second = await again.value
+        XCTAssertEqual(second, .downloaded("1.1.0"))
+        XCTAssertEqual(source.checks, 2)
+    }
+
+    func testADownloadThatEndsAfterItsCheckWasGivenUpIsOffered() async {
+        let source = SlowSource(told: [])
+        let updater = WindowsUpdater(manager: source, patience: .init(forAnswer: .milliseconds(100)), log: { _ in })
+        let outcome = await updater.check()
+        XCTAssertEqual(outcome, .failed(AppUpdateOutcome.noAnswer))
+        XCTAssertNil(updater.line)
+        source.ends.signal()
+        await waitUntil { updater.line != nil }
+        XCTAssertEqual(updater.line, .ready(build: "1.1.0"))
+        XCTAssertEqual(source.checks, 1)
+    }
+
+    func testADownloadIsGivenUpOnlyWhenItStandsStill() async {
+        let source = SlowSource(told: [12])
+        let updater = WindowsUpdater(manager: source, patience: .init(forAnswer: .milliseconds(500), forProgress: .milliseconds(1_500)),
+                                     log: { _ in })
+        let start = ContinuousClock.now
+        let outcome = await updater.check()
+        XCTAssertEqual(outcome, .failed(AppUpdateOutcome.noAnswer))
+        XCTAssertGreaterThan(ContinuousClock.now - start, .milliseconds(1_300))
+        XCTAssertNil(updater.download)
+        source.ends.signal()
     }
 
     func testTheAnswerOfACheckStaysForAMinuteAfterItWasSeen() {

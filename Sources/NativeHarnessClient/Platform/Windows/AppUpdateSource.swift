@@ -14,6 +14,7 @@ enum AppUpdateOutcome: Equatable, Sendable {
     }
 
     static let missingInformation = "no update information"
+    static let noAnswer = "timed out"
 
     static func words(for reason: String) -> String {
         let text = reason.lowercased()
@@ -26,6 +27,18 @@ enum AppUpdateOutcome: Equatable, Sendable {
     }
 }
 
+struct AppUpdateDownload: Equatable, Sendable {
+    let version: String
+    let percent: Int
+
+    var words: String { L10n.format("Downloading %@…", version) + " \(min(max(percent, 0), 100))%" }
+}
+
+struct AppUpdatePatience: Sendable {
+    var forAnswer: Duration = .seconds(2 * 60)
+    var forProgress: Duration = .seconds(10 * 60)
+}
+
 enum AppUpdateRestart: Equatable, Sendable {
     case none
     case whileWatched
@@ -34,22 +47,32 @@ enum AppUpdateRestart: Equatable, Sendable {
 
 protocol AppUpdateSource: AnyObject, Sendable {
     var currentVersion: String { get }
-    func checkAndDownload() -> AppUpdateOutcome
+    func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome
     func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String?
 }
 
 #if DEBUG
 final class StandInUpdates: AppUpdateSource {
     static let variable = "YARDLET_UPDATE_QA"
+    static let secondsVariable = "YARDLET_UPDATE_QA_SECONDS"
     private let version: String
+    private let seconds: Double
 
     init?(environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard QABackground.isOn, let version = environment[Self.variable], !version.isEmpty else { return nil }
         self.version = version
+        seconds = environment[Self.secondsVariable].flatMap(Double.init) ?? 0
     }
 
     let currentVersion = "0.0.1"
-    func checkAndDownload() -> AppUpdateOutcome { .downloaded(version) }
+    func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+        guard seconds > 0 else { return .downloaded(version) }
+        for percent in 0..<100 {
+            telling(AppUpdateDownload(version: version, percent: percent))
+            Thread.sleep(forTimeInterval: seconds / 100)
+        }
+        return .downloaded(version)
+    }
     func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? { "\(version), stand-in, restart \(restart)" }
 }
 #endif

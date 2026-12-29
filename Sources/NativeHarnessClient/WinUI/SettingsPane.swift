@@ -460,14 +460,18 @@ final class GeneralSettings {
     }
 
     private func followUpdates() {
-        _ = withObservationTracking { (updater?.line, updater?.automaticChecks) } onChange: { [weak self] in
+        _ = withObservationTracking { (updater?.line, updater?.automaticChecks, updater?.download) } onChange: { [weak self] in
             Task { @MainActor in self?.followUpdates() }
         }
         describeUpdates()
     }
 
     private func describeUpdates() {
-        guard !answer.isChecking else { return }
+        checkButton.opacity = answer.isChecking ? 0.5 : 1
+        checkButton.isHitTestVisible = !answer.isChecking
+        guard !answer.isChecking else {
+            return WholeWords.show(updater?.download?.words ?? L10n.string("Checking…"), in: updateLine)
+        }
         if updater?.line != nil { answer.forget() }
         let answered = answer.shown(isSeen: view.isLoaded && ScreenReader.isInFront(view))
         WholeWords.show(answered ?? Self.updateText(updater), in: updateLine)
@@ -494,6 +498,7 @@ final class GeneralSettings {
     private static func updateText(_ updater: WindowsUpdater?) -> String {
         guard let updater else { return L10n.string("This copy of Yardlet was not installed, so it does not update itself.") }
         if updater.isWaiting, let help = updater.line?.help { return help }
+        if let download = updater.download { return download.words }
         if let downloaded = updater.downloaded {
             return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
         }
@@ -504,14 +509,12 @@ final class GeneralSettings {
     func check() {
         guard let updater, !answer.isChecking else { return }
         answer.begin()
-        checkButton.isEnabled = false
-        WholeWords.show(L10n.string("Checking…"), in: updateLine)
+        describeUpdates()
         updateLine.visibility = .visible
         log.write("settings: checking for updates")
         Task {
             let outcome = await updater.check()
             answer.end(outcome)
-            checkButton.isEnabled = true
             describeUpdates()
         }
     }

@@ -179,7 +179,7 @@ function Open-Installed([string] $label, [switch] $Medium) {
         $summary["$label-exit"] = if ($script:process.HasExited) { $script:process.ExitCode } else { 'running' }
         Finish "$label`: no window"
     }
-    $looked = Wait-For { Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -like 'update: *' -and $_ -notlike 'update: current *' } | Select-Object -First 1 } 120
+    $looked = Wait-For { Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -like 'update: *' -and $_ -notlike 'update: current *' -and $_ -notlike 'update: downloading *' } | Select-Object -First 1 } 120
     $summary["$label"] = (Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -like 'update: *' }) -join ' | '
     [void](Wait-For { (Get-Content $log -ErrorAction SilentlyContinue) -contains 'ready' } 30)
     Start-Sleep -Seconds 3
