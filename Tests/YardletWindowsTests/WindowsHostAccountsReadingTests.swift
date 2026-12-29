@@ -26,7 +26,7 @@ final class WindowsHostAccountsReadingTests: XCTestCase {
     func testTheCalendarListSaysWhyThereAreNoAccounts() throws {
         let model = makeModel()
         func first() -> CalendarListRail.Row? {
-            CalendarListRail.entries(in: model.calendar, window: CalendarWindowState(), schedules: [], now: Date()).first?.row
+            CalendarListRail.entries(in: model.calendar, window: CalendarWindowState(), slots: [], now: Date()).first?.row
         }
         XCTAssertEqual(first(), .noAccounts)
         model.calendar.accountsReading = .reading

@@ -119,6 +119,23 @@ extension ScheduleTrigger {
         }
     }
 
+    func slots(after date: Date, before end: Date, limit: Int, calendar: Calendar) -> [Date] {
+        switch self {
+        case let .daily(times):
+            return Self.wallClockSlots(after: date, before: end, limit: limit, times: times, days: ScheduleWeekday.everyDay,
+                                       calendar: calendar)
+        case let .weekly(days, times):
+            return Self.wallClockSlots(after: date, before: end, limit: limit, times: times, days: days, calendar: calendar)
+        case .interval, .once:
+            var slots: [Date] = [], cursor = date
+            while slots.count < limit, let next = nextSlot(after: cursor, calendar: calendar), next < end {
+                slots.append(next)
+                cursor = next
+            }
+            return slots
+        }
+    }
+
     func latestSlot(after lower: Date, notAfter upper: Date, calendar: Calendar) -> Date? {
         guard lower < upper else { return nil }
         switch self {
@@ -163,6 +180,27 @@ extension ScheduleTrigger {
             if let next = slots.filter({ $0 > date }).min() { return next }
         }
         return nil
+    }
+
+    private static func wallClockSlots(after date: Date, before end: Date, limit: Int, times: [ScheduleTime],
+                                       days: Set<ScheduleWeekday>, calendar: Calendar) -> [Date] {
+        guard !days.isEmpty, !times.isEmpty else { return [] }
+        var slots: [Date] = [], last = date
+        var day = calendar.startOfDay(for: date)
+        while day < end, slots.count < limit {
+            guard let after = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            let next = calendar.startOfDay(for: after)
+            if allows(days, day, calendar: calendar) {
+                for slot in times.compactMap({ slot(on: day, time: $0, calendar: calendar) }).sorted() where slot > last {
+                    guard slot < end, slots.count < limit else { return slots }
+                    slots.append(slot)
+                    last = slot
+                }
+            }
+            guard next > day else { break }
+            day = next
+        }
+        return slots
     }
 
     private static func latestWallClockSlot(after lower: Date, notAfter upper: Date, times: [ScheduleTime],

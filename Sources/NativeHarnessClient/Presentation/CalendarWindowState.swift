@@ -113,16 +113,63 @@ struct CalendarScheduleSlot: Identifiable, Hashable, Sendable {
                       limit: Int = 200) -> [CalendarScheduleSlot] {
         var slots: [CalendarScheduleSlot] = []
         for schedule in schedules where schedule.isEnabled {
-            var cursor = max(range.start, calendar.startOfMinute(schedule.createdAt)).addingTimeInterval(-0.001)
-            var count = 0
-            while count < limit, let next = schedule.trigger.nextSlot(after: cursor, calendar: calendar), next < range.end {
-                slots.append(CalendarScheduleSlot(scheduleID: schedule.id, name: schedule.name, at: next,
-                                                  isRecurring: schedule.trigger.isRecurring))
-                cursor = next
-                count += 1
+            let start = max(range.start, calendar.startOfMinute(schedule.createdAt)).addingTimeInterval(-earlier)
+            slots += schedule.trigger.slots(after: start, before: range.end, limit: limit, calendar: calendar).map {
+                CalendarScheduleSlot(scheduleID: schedule.id, name: schedule.name, at: $0,
+                                     isRecurring: schedule.trigger.isRecurring)
             }
         }
         return slots.sorted { $0.at < $1.at }
+    }
+
+    static func toCome(_ slots: [CalendarScheduleSlot], from now: Date) -> [CalendarScheduleSlot] {
+        slots.filter { $0.at > now.addingTimeInterval(-earlier) }
+    }
+
+    private static let earlier: TimeInterval = 0.001
+}
+
+struct CalendarKeptSlots {
+    private struct Schedule: Equatable {
+        var id: UUID
+        var name: String
+        var trigger: ScheduleTrigger
+        var isEnabled: Bool
+        var createdAt: Date
+
+        init(_ schedule: ScheduledTask) {
+            id = schedule.id
+            name = schedule.name
+            trigger = schedule.trigger
+            isEnabled = schedule.isEnabled
+            createdAt = schedule.createdAt
+        }
+    }
+
+    private struct Question: Equatable {
+        var schedules: [Schedule]
+        var calendar: Calendar.Identifier
+        var timeZone: String
+    }
+
+    private var question: Question?
+    private var kept: [DateInterval: [CalendarScheduleSlot]] = [:]
+    private(set) var reads = 0
+
+    mutating func slots(of schedules: [ScheduledTask], in ranges: [DateInterval], calendar: Calendar) -> [[CalendarScheduleSlot]] {
+        let asked = Question(schedules: schedules.map(Schedule.init), calendar: calendar.identifier,
+                             timeZone: calendar.timeZone.identifier)
+        if asked != question { kept = [:] }
+        question = asked
+        let slots = ranges.map { range in
+            if let known = kept[range] { return known }
+            let read = CalendarScheduleSlot.slots(of: schedules, in: range, calendar: calendar)
+            kept[range] = read
+            reads += 1
+            return read
+        }
+        kept = kept.filter { ranges.contains($0.key) }
+        return slots
     }
 }
 

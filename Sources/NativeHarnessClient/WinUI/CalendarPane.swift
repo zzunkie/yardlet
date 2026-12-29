@@ -52,6 +52,7 @@ final class CalendarPane {
     private let runs: CalendarRunsList
     private var drawn: Drawing?
     private var readRanges: [DateInterval] = []
+    private var keptSlots = CalendarKeptSlots()
     private var ticking: Task<Void, Never>?
     private var generation = 0
     private var isShown = false
@@ -212,7 +213,8 @@ final class CalendarPane {
         let range = window.range, calendar = window.calendar
         let events = center.events(in: range)
         let schedules = center.showsSchedules ? doors.schedules() : []
-        let slots = CalendarScheduleSlot.slots(of: schedules, in: range, calendar: calendar)
+        let kept = keptSlots.slots(of: schedules, in: [range, window.upcomingRange], calendar: calendar)
+        let slots = kept[0]
         let colors = CalendarParts.colors(of: center)
         let chosen = window.selection.flatMap { key in events.first { $0.id == key } }
         var side = Drawing.Side.none
@@ -237,7 +239,7 @@ final class CalendarPane {
             isReading: center.loading.contains { $0.contains(range) } && !isRead,
             canShowToday: !(window.showsToday && window.span == .week),
             grid: grid,
-            rail: CalendarListRail.entries(in: center, window: window, schedules: schedules, now: now), side: side)
+            rail: CalendarListRail.entries(in: center, window: window, slots: kept[1], now: now), side: side)
     }
 
     private func draw(_ drawing: Drawing) {

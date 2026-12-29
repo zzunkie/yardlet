@@ -45,7 +45,8 @@ final class CalendarListRail {
         try? AutomationProperties.setName(view, L10n.string("Calendars"))
     }
 
-    static func entries(in center: CalendarCenter, window: CalendarWindowState, schedules: [ScheduledTask], now: Date) -> [Entry] {
+    static func entries(in center: CalendarCenter, window: CalendarWindowState, slots: [CalendarScheduleSlot],
+                        now: Date) -> [Entry] {
         var entries: [Entry] = []
         if center.accounts.isEmpty {
             let entry = switch center.accountsReading {
@@ -56,7 +57,7 @@ final class CalendarListRail {
             entries.append(entry)
         } else {
             entries.append(Entry(id: "upcoming", row: .heading(L10n.string("Upcoming"), top: 0)))
-            entries += upcoming(in: center, window: window, schedules: schedules, now: now)
+            entries += upcoming(in: center, window: window, slots: slots, now: now)
             entries.append(Entry(id: "calendars", row: .heading(L10n.string("Calendars"), top: 14)))
             entries += calendars(in: center)
         }
@@ -65,9 +66,9 @@ final class CalendarListRail {
         return entries
     }
 
-    private static func upcoming(in center: CalendarCenter, window: CalendarWindowState, schedules: [ScheduledTask],
+    private static func upcoming(in center: CalendarCenter, window: CalendarWindowState, slots: [CalendarScheduleSlot],
                                  now: Date) -> [Entry] {
-        let days = CalendarUpcomingDay.days(of: center.events(in: window.upcomingRange), schedules: schedules,
+        let days = CalendarUpcomingDay.days(of: center.events(in: window.upcomingRange), slots: slots,
                                             in: window.upcomingRange, now: now, calendar: window.calendar)
         guard !days.isEmpty else {
             let words = L10n.string(center.loading.isEmpty ? "Nothing in the coming days" : "Reading the calendar…")

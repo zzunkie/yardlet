@@ -31,10 +31,16 @@ struct CalendarUpcomingDay: Equatable, Sendable {
 
     static func days(of events: [CalendarEvent], schedules: [ScheduledTask], in range: DateInterval, now: Date,
                      calendar: Calendar) -> [CalendarUpcomingDay] {
+        let toCome = DateInterval(start: min(max(now, range.start), range.end), end: range.end)
+        return days(of: events, slots: CalendarScheduleSlot.slots(of: schedules, in: toCome, calendar: calendar),
+                    in: range, now: now, calendar: calendar)
+    }
+
+    static func days(of events: [CalendarEvent], slots: [CalendarScheduleSlot], in range: DateInterval, now: Date,
+                     calendar: Calendar) -> [CalendarUpcomingDay] {
         var items = events.filter { $0.end > now }.map(CalendarUpcomingItem.event)
         var runs: [(day: Date, count: Int, from: Date)] = []
-        let toCome = DateInterval(start: min(max(now, range.start), range.end), end: range.end)
-        for slot in CalendarScheduleSlot.slots(of: schedules, in: toCome, calendar: calendar) {
+        for slot in CalendarScheduleSlot.toCome(slots, from: now) {
             let day = calendar.startOfDay(for: slot.at)
             if runs.last?.day == day { runs[runs.count - 1].count += 1 } else { runs.append((day, 1, slot.at)) }
         }
