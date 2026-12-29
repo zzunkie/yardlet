@@ -34,7 +34,7 @@ struct CalendarDesignEventCard: View {
             .padding(.top, showsDetail ? 6 : 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background {
-                if isSelected { Color.clear.designPlate(9, isLifted: true) } else { shape.fill(ParityTheme.card) }
+                if isSelected { Color.clear.designPlate(9) } else { shape.fill(ParityTheme.card) }
             }
             .overlay(alignment: .leading) {
                 Capsule().fill(color).frame(width: 3).padding(.vertical, showsDetail ? 6 : 3).padding(.leading, 4)
@@ -75,7 +75,7 @@ struct CalendarDesignAllDayCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 20 * scale)
                 .background {
-                    if isSelected { Color.clear.designPlate(ParityRadius.control, isLifted: true) } else { shape.fill(ParityTheme.card) }
+                    if isSelected { Color.clear.designPlate(ParityRadius.control) } else { shape.fill(ParityTheme.card) }
                 }
                 .overlay(alignment: .leading) {
                     Capsule().fill(color).frame(width: 3).padding(.vertical, 4).padding(.leading, 4)

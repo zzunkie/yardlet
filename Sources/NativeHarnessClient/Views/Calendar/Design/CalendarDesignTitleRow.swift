@@ -16,7 +16,7 @@ struct CalendarDesignTitleRow: View {
                     .foregroundStyle(ParityTheme.text2)
             }
             .lineLimit(1)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .allowsHitTesting(false)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)

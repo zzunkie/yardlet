@@ -13,6 +13,7 @@ struct CalendarDesignDays: View {
     let onShowDay: (Date) -> Void
     @Environment(\.yardletInterfaceScale) private var scale
     @State private var topHour: Int?
+    @State private var gridWidth: CGFloat?
 
     static let gutter: CGFloat = 66
     static let hourNameRoom: CGFloat = 10
@@ -36,25 +37,53 @@ struct CalendarDesignDays: View {
             Color.clear.frame(width: Self.gutter * scale)
             ForEach(days, id: \.self) { day in
                 let isToday = calendar.isDate(day, inSameDayAs: today)
-                HStack(spacing: 6) {
-                    Text(CalendarText.weekday(day, calendar: calendar))
-                        .foregroundStyle(ParityTheme.text2)
-                    Text(String(calendar.component(.day, from: day)))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(isToday ? ParityTheme.onAccent : ParityTheme.text)
-                        .frame(minWidth: 25 * scale, minHeight: 25 * scale)
-                        .background { if isToday { Circle().fill(ParityTheme.accent) } }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        weekday(day)
+                        date(day, isToday: isToday)
+                    }
+                    .padding(.horizontal, 8 * scale)
+                    VStack(spacing: 0) {
+                        weekday(day).font(.parity(.caption, scale: scale))
+                        date(day, isToday: isToday).frame(minWidth: 22 * scale, minHeight: 22 * scale)
+                    }
+                    date(day, isToday: isToday)
                 }
                 .font(.parity(.control, scale: scale).monospacedDigit())
                 .lineLimit(1)
-                .fixedSize()
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .combine)
+                .column(columnWidth)
+                .clipped()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.dayName(day, calendar: calendar))
                 .accessibilityAddTraits(isToday ? [.isHeader, .isSelected] : .isHeader)
             }
+            if columnWidth != nil { Spacer(minLength: 0) }
         }
         .frame(height: 44 * scale)
         .overlay(alignment: .bottom) { DesignRule() }
+    }
+
+    static func dayName(_ day: Date, calendar: Calendar) -> String {
+        "\(CalendarText.weekday(day, calendar: calendar)) \(calendar.component(.day, from: day))"
+    }
+
+    private func weekday(_ day: Date) -> some View {
+        Text(CalendarText.weekday(day, calendar: calendar))
+            .foregroundStyle(ParityTheme.text2)
+            .fixedSize()
+    }
+
+    private func date(_ day: Date, isToday: Bool) -> some View {
+        Text(String(calendar.component(.day, from: day)))
+            .fontWeight(.semibold)
+            .foregroundStyle(isToday ? ParityTheme.onAccent : ParityTheme.text)
+            .fixedSize()
+            .frame(minWidth: 25 * scale, minHeight: 25 * scale)
+            .background { if isToday { Circle().fill(ParityTheme.accent) } }
+    }
+
+    private var columnWidth: CGFloat? {
+        gridWidth.map { max(0, ($0 - Self.gutter * scale) / CGFloat(max(days.count, 1))) }
     }
 
     @ViewBuilder
@@ -92,9 +121,10 @@ struct CalendarDesignDays: View {
                     }
                     .padding(.horizontal, 3)
                     .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .top)
+                    .column(columnWidth, alignment: .top)
                     .overlay(alignment: .leading) { if index > 0 { DesignRule(isVertical: true) } }
                 }
+                if columnWidth != nil { Spacer(minLength: 0) }
             }
             .frame(height: (CGFloat(rows) * 22 + 8) * scale, alignment: .top)
             .overlay(alignment: .bottom) { DesignRule() }
@@ -123,10 +153,11 @@ struct CalendarDesignDays: View {
             .padding(.bottom, Self.hourNameRoom)
             .overlay(alignment: .topLeading) {
                 GeometryReader { geometry in grid(width: geometry.size.width, runs: runs) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
                     .padding(.top, Self.hourNameRoom)
             }
         }
-        .scrollIndicators(.never)
+        .scrollIndicators(.automatic)
         .scrollPosition(id: $topHour, anchor: .top)
         .onAppear { if topHour == nil { topHour = CalendarHours.first(of: events, calendar: calendar) } }
     }
@@ -193,5 +224,11 @@ struct CalendarDesignDays: View {
 
     private func color(of event: CalendarEvent) -> Color {
         colors[event.id.calendar] ?? ParityTheme.accent
+    }
+}
+
+private extension View {
+    func column(_ width: CGFloat?, alignment: Alignment = .center) -> some View {
+        frame(maxWidth: width ?? .infinity, alignment: alignment).layoutPriority(1)
     }
 }

@@ -27,7 +27,7 @@ struct CalendarDesignEventDetail: View {
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.never)
+        .scrollIndicators(.automatic)
         .frame(width: CalendarEventDetail.width * scale)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(ParityTheme.canvas)
@@ -111,7 +111,8 @@ struct CalendarDesignEventDetail: View {
     private var details: some View {
         let people = CalendarText.people(event)
         let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        if people != nil || event.conferenceURL != nil || event.location != nil || notes != nil {
+        let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        if people != nil || event.conferenceURL != nil || location != nil || notes != nil {
             DesignCard(padding: 12) {
                 VStack(alignment: .leading, spacing: 9) {
                     if let people { line("person.2", people) }
@@ -121,7 +122,7 @@ struct CalendarDesignEventDetail: View {
                             .parityPointer()
                             .help(url.absoluteString)
                     }
-                    if let location = event.location { line("mappin.and.ellipse", location) }
+                    if let location { line("mappin.and.ellipse", location) }
                     if let notes { line("text.alignleft", notes, limit: 6) }
                 }
             }

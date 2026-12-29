@@ -33,7 +33,7 @@ struct CalendarDesignRunRow: View {
             .frame(height: DesignMetrics.line * scale)
             .background {
                 let shape = RoundedRectangle(cornerRadius: ParityRadius.row, style: .continuous)
-                if isHighlighted { Color.clear.designPlate(ParityRadius.row, isLifted: true) } else if isHovering { shape.fill(ParityTheme.hoverFill) }
+                if isHighlighted { Color.clear.designPlate(ParityRadius.row) } else if isHovering { shape.fill(ParityTheme.hoverFill) }
             }
             .contentShape(.rect)
         }

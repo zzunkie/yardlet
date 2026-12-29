@@ -90,6 +90,10 @@ private struct WorkSurfaceHeaderRowKey: EnvironmentKey {
     static let defaultValue: WorkSurfaceHeaderRow? = nil
 }
 
+private struct TaskAreaShowsChatKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 private struct ConversationTrailingCoverKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -103,6 +107,11 @@ extension EnvironmentValues {
     var taskAreaHeader: TaskAreaHeader? {
         get { self[TaskAreaHeaderKey.self] }
         set { self[TaskAreaHeaderKey.self] = newValue }
+    }
+
+    var taskAreaShowsChat: Bool {
+        get { self[TaskAreaShowsChatKey.self] }
+        set { self[TaskAreaShowsChatKey.self] = newValue }
     }
 
     var conversationTrailingCover: CGFloat {
@@ -293,6 +302,7 @@ struct TaskWorkspaceLayout<Chat: View, Rail: View, Trailing: View, Bottom: View>
                                    : panelInRow ? metrics.chatWidth + metrics.railWidth : proxy.size.width,
                                height: header.height)
                         .environment(\.taskAreaHeader, nil)
+                        .environment(\.taskAreaShowsChat, chatIsActive)
                 }
             }
             .onChange(of: metrics.railFits, initial: true) { _, fits in onRailFitChange(fits) }

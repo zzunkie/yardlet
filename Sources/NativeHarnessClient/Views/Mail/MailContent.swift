@@ -15,6 +15,7 @@ struct MailContent: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
     let actions: MailActions
+    @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
         Group {
@@ -33,15 +34,15 @@ struct MailContent: View {
                                failure: window.failure?.message, actions: actions, apply: { window.apply($0, in: center) })
                     .id(thread.summary.id)
             } else if window.isOpening {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                loading(nil)
             } else if let failure = window.failure {
                 placeholder(systemName: "exclamationmark.triangle", title: L10n.string("This message could not be read"),
-                            detail: failure.message) {
-                    Button(L10n.string("Try again")) { window.select(window.selection, in: center) }
+                            detail: failure.message, action: L10n.string("Try again")) {
+                    window.select(window.selection, in: center)
                 }
             } else {
                 placeholder(systemName: "envelope", title: L10n.string("Mail"),
-                            detail: L10n.string("Choose a message on the left.")) { EmptyView() }
+                            detail: L10n.string("Choose a message on the left."))
             }
         }
         .background(ParityTheme.canvas)
@@ -52,30 +53,53 @@ struct MailContent: View {
         switch center.accountsReading {
         case .known:
             placeholder(systemName: "envelope", title: L10n.string("No accounts in the mailbox"),
-                        detail: L10n.string("Connect Gmail, Outlook or another mail account in Settings › Connectors, and its inbox shows here.")) {
-                Button(L10n.string("Open Connectors"), action: actions.openSettings)
-            }
+                        detail: L10n.string("Connect Gmail, Outlook or another mail account in Settings › Connectors, and its inbox shows here."),
+                        action: L10n.string("Open Connectors"), perform: actions.openSettings)
         case .reading:
-            ProgressView().controlSize(.small).accessibilityLabel(L10n.string("Loading mail…"))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            loading(L10n.string("Loading mail…"))
         case let .refused(reason):
-            placeholder(systemName: "exclamationmark.triangle", title: L10n.string("Mail"), detail: reason) {
-                Button(L10n.string("Try again")) { center.readAccountsAgain?() }
-            }
+            placeholder(systemName: "exclamationmark.triangle", title: L10n.string("Mail"), detail: reason,
+                        action: L10n.string("Try again")) { center.readAccountsAgain?() }
         }
     }
 
-    private func placeholder<Actions: View>(systemName: String, title: String, detail: String,
-                                            @ViewBuilder actions: () -> Actions) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: systemName).font(.system(size: 34)).foregroundStyle(.secondaryText)
-            Text(title).font(.title3.weight(.medium))
-            Text(detail).foregroundStyle(.secondaryText).multilineTextAlignment(.center).frame(maxWidth: 380)
-            actions()
+    private func loading(_ label: String?) -> some View {
+        Group {
+            if NewDesign.isOn {
+                DesignSpinner(size: 16, label: label ?? L10n.string("In progress"))
+            } else if let label {
+                ProgressView().controlSize(.small).accessibilityLabel(label)
+            } else {
+                ProgressView().controlSize(.small)
+            }
         }
-        .font(.system(size: 13))
-        .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func placeholder(systemName: String, title: String, detail: String, action: String? = nil,
+                             perform: @escaping () -> Void = {}) -> some View {
+        if NewDesign.isOn {
+            VStack(spacing: 12) {
+                Image(systemName: systemName).font(.system(size: 30 * scale)).foregroundStyle(ParityTheme.text2)
+                Text(title).font(.parity(.section, scale: scale)).foregroundStyle(ParityTheme.text)
+                Text(detail).font(.parity(.body, scale: scale)).foregroundStyle(ParityTheme.text2)
+                    .multilineTextAlignment(.center).frame(maxWidth: 380 * scale)
+                if let action { Button(action, action: perform).designButton(.secondary) }
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 12) {
+                Image(systemName: systemName).font(.system(size: 34)).foregroundStyle(.secondaryText)
+                Text(title).font(.title3.weight(.medium))
+                Text(detail).foregroundStyle(.secondaryText).multilineTextAlignment(.center).frame(maxWidth: 380)
+                if let action { Button(action, action: perform) }
+            }
+            .font(.system(size: 13))
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

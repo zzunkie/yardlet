@@ -9,17 +9,20 @@ struct MailDesignWorkspace<Content: View>: View {
     var body: some View {
         if let header {
             let row = TaskAreaHeader(height: header.height, isTitleBar: header.isTitleBar, content: AnyView(
-                header.content.overlay(alignment: .topTrailing) {
-                    tools.padding(.trailing, 11).frame(height: header.height)
-                }))
+                HStack(alignment: .top, spacing: 0) {
+                    header.content
+                    MailDesignToolRow(tools: tools)
+                        .frame(height: header.height)
+                        .layoutPriority(1)
+                }
+                .background(ParityTheme.canvas)))
             content(row).environment(\.taskAreaHeader, row)
         } else {
             VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    tools
+                HStack(spacing: 0) {
+                    WindowDragRegion().frame(minWidth: 8, maxWidth: .infinity)
+                    MailDesignToolRow(tools: tools).layoutPriority(1)
                 }
-                .padding(.trailing, 11)
                 .frame(height: ParityTheme.titleBarHeight)
                 .background(ParityTheme.canvas)
                 content(nil)
@@ -28,12 +31,41 @@ struct MailDesignWorkspace<Content: View>: View {
     }
 }
 
+private struct MailDesignToolRow: View {
+    let tools: MailDesignTools
+    @Environment(\.taskAreaShowsChat) private var showsChat
+
+    var body: some View {
+        if showsChat {
+            ViewThatFits(in: .horizontal) {
+                tools
+                tools.trimmed(.extras)
+                tools.trimmed(.labels)
+            }
+            .padding(.trailing, 11)
+        }
+    }
+}
+
 struct MailDesignTools: View {
+    enum Trim: Int, Comparable {
+        case none, extras, labels
+
+        static func < (lhs: Trim, rhs: Trim) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
     let center: MailboxCenter
     @Bindable var window: MailWindowState
     let actions: MailActions
     let onNewMessage: () -> Void
+    var trim = Trim.none
     @Environment(\.yardletInterfaceScale) private var scale
+
+    func trimmed(_ trim: Trim) -> MailDesignTools {
+        var tools = self
+        tools.trim = trim
+        return tools
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -43,7 +75,7 @@ struct MailDesignTools: View {
                 if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                     threadTools(thread, account: account)
                 }
-                if !center.accounts.isEmpty {
+                if trim < .extras, !center.accounts.isEmpty {
                     DesignGlassBar(standsAlone: true) {
                         DesignGlassTool(systemName: "square.and.pencil", help: L10n.string("New message"), action: onNewMessage)
                     }
@@ -51,6 +83,7 @@ struct MailDesignTools: View {
                 }
             }
         }
+        .fixedSize()
     }
 
     private var role: MailFolderRole {
@@ -61,9 +94,9 @@ struct MailDesignTools: View {
         let role = role
         let apply = { (change: MailThreadChange) in window.apply(change, in: center) }
         switch role {
-        case .spam:
+        case .spam where trim < .labels:
             Button(L10n.string("Not spam")) { apply(.notSpam) }.designButton(.secondary)
-        case .trash:
+        case .trash where trim < .labels:
             Button(L10n.string("Move out of the Trash")) { apply(.untrash) }.designButton(.secondary)
         default:
             EmptyView()
@@ -94,10 +127,12 @@ struct MailDesignTools: View {
 
     @ViewBuilder private func composeTools(_ composition: MailComposition) -> some View {
         let isGoing = window.sendsAt != nil || window.isSending
-        if window.isSaving {
-            status(L10n.string("Saving…"))
-        } else if composition.draftID != nil {
-            status(L10n.string("Saved to Drafts"))
+        if trim < .extras {
+            if window.isSaving {
+                status(L10n.string("Saving…"))
+            } else if composition.draftID != nil {
+                status(L10n.string("Saved to Drafts"))
+            }
         }
         DesignGlassBar {
             DesignGlassTool(systemName: "paperclip", help: L10n.string("Attach files…")) {
@@ -109,8 +144,13 @@ struct MailDesignTools: View {
         .fixedSize()
         .disabled(isGoing)
         Button { window.send(in: center) } label: {
-            Label(L10n.string("Send"), systemImage: "paperplane.fill")
+            if trim == .labels {
+                Label(L10n.string("Send"), systemImage: "paperplane.fill").labelStyle(.iconOnly)
+            } else {
+                Label(L10n.string("Send"), systemImage: "paperplane.fill")
+            }
         }
+        .help(L10n.string("Send"))
         .designButton(.primary)
         .keyboardShortcut(MacShortcut.sendMail.binding)
         .disabled(isGoing)
