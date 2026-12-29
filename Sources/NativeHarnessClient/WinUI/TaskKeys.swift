@@ -222,7 +222,8 @@ final class TaskKeys {
     private func taskAction(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {
         if command == .markUnread || command == .rename, !source.managesTasks { return nil }
         return { [weak self] in
-            guard let self, command == .nextTaskNeedingAttention || (self.takesTaskPress && self.source.reachesTasks) else { return }
+            guard let self, command == .nextTaskNeedingAttention || self.takesTaskPress else { return }
+            guard command == .nextTaskNeedingAttention || self.source.reachesTasks else { return self.actions.tellAway() }
             if command != .nextTaskNeedingAttention, let place = self.sidebar.keyboardPlace(of: focused) {
                 if case let .row(item) = place { self.perform(command, on: item) }
                 return

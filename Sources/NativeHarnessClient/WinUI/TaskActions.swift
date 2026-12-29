@@ -67,12 +67,19 @@ final class TaskActions {
         send(.taskAction(taskID: session.id.uuidString, action: action), to: model)
     }
 
+    func tellAway() {
+        guard case let .remote(model) = source, !tellRefusal(RemoteHostModel.notConnected) else { return }
+        model.commandError = RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name)
+    }
+
     func perform(_ command: WindowsShortcut, on id: UUID) {
-        guard source.reachesTasks, let session = session(id) else { return }
+        guard let session = session(id) else { return }
+        guard source.reachesTasks else { return tellAway() }
+        if command == .markUnread || command == .rename, !source.managesTasks { return WindowsBeep.refuse() }
         switch command {
         case .togglePinned: togglePinned(id)
-        case .markUnread: if source.managesTasks, !session.hasUnreadUpdate { markUnread(id) }
-        case .rename: if source.managesTasks { rename(id) }
+        case .markUnread: if !session.hasUnreadUpdate { markUnread(id) }
+        case .rename: rename(id)
         case .archive: archive(id)
         default: break
         }

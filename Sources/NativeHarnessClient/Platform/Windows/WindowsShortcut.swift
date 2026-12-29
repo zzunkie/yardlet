@@ -341,7 +341,7 @@ struct WindowsShortcutTable: Equatable, Sendable {
     func actsOnce(_ chord: WindowsKeyChord) -> Bool {
         let once: [WindowsShortcut] = [
             .archive, .closeTab, .closePane, .newWindow, .splitRight, .splitDown, .browserClose, .help, .newTab, .browserNew,
-            .togglePinned, .toggleSidebar, .toggleActivityView, .toggleSessionRail, .toggleSidePanel, .toggleTerminal,
+            .togglePinned, .rename, .markUnread, .toggleSidebar, .toggleActivityView, .toggleSessionRail, .toggleSidePanel, .toggleTerminal,
             .maximizePane, .surfaceReview, .surfaceTerminal, .surfaceBrowser, .browserPrint, .browserDevTools, .sendMail
         ]
         return commands[chord]?.contains(where: once.contains) == true

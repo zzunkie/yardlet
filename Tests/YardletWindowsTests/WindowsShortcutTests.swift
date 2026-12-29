@@ -127,7 +127,7 @@ final class WindowsShortcutTests: XCTestCase {
                       .letter("D", shift: true), .letter("D", shift: true, alt: true)] {
             XCTAssertTrue(table.actsOnce(chord), chord.displayText)
         }
-        for command in [WindowsShortcut.help, .newTab, .togglePinned, .toggleSidebar, .toggleSidePanel, .toggleTerminal, .sendMail] {
+        for command in [WindowsShortcut.help, .newTab, .togglePinned, .rename, .markUnread, .toggleSidebar, .toggleSidePanel, .toggleTerminal, .sendMail] {
             XCTAssertFalse(table.chords(for: command).isEmpty, command.id)
             for chord in table.chords(for: command) { XCTAssertTrue(table.actsOnce(chord), chord.displayText) }
         }
