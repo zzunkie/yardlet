@@ -83,6 +83,32 @@ struct ScheduleDraft: Equatable {
         self.startsInNewWorktree = startsInNewWorktree
     }
 
+    @MainActor
+    init(now: Date, like task: NewTaskDraft, in projects: ProjectStore, harnesses: [HarnessKind], accounts: [HarnessKind: String]) {
+        let place: Place
+        if let id = task.projectID, projects.project(id: id) != nil {
+            place = .project(id)
+        } else if let folder = task.workspaceURL {
+            place = projects.project(containingRoot: folder).map { .project($0.id) }
+                ?? .folder(ProjectSidebarPresentation.normalizedPath(for: folder))
+        } else if task.startsChat {
+            place = .chat
+        } else {
+            place = projects.projects.first { !$0.isHidden }.map { .project($0.id) } ?? .chat
+        }
+        let harness = task.harness.flatMap { harnesses.contains($0) ? $0 : nil } ?? harnesses.first
+        var worktree = false
+        if case let .project(id) = place { worktree = task.startsInNewWorktree(projectID: id) }
+        self.init(now: now, place: place, harness: harness, accountID: harness.flatMap { accounts[$0] },
+                  modelChoice: harness.flatMap { task.modelChoices[$0] }, startsInNewWorktree: worktree)
+    }
+
+    mutating func moveNew(to place: Place) {
+        guard place != self.place else { return }
+        self.place = place
+        startsInNewWorktree = false
+    }
+
     init(editing schedule: ScheduledTask, now: Date, calendar: Calendar = .autoupdatingCurrent) {
         self.init(now: now, calendar: calendar)
         name = schedule.name

@@ -403,7 +403,8 @@ final class ScheduleEditorDialog {
             eachPanel.children.append(Self.row(L10n.string("Project"), SettingsGroup.picker(
                 named: L10n.string("Project"), options: places, selected: Self.placeKey(draft.place)) { [weak self] value in
                 guard let self else { return }
-                self.draft.place = Self.place(from: value)
+                let place = Self.place(from: value)
+                if self.existing == nil { self.draft.moveNew(to: place) } else { self.draft.place = place }
                 self.redrawEach()
             }))
             if desk.offersWorktree(draft.place) {

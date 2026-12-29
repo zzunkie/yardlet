@@ -93,4 +93,48 @@ final class WindowsScheduleEditorTests: XCTestCase {
         XCTAssertEqual(ScheduleTaskPicker.found(items, query: "NOTES gard"), [items[0]])
         XCTAssertEqual(ScheduleTaskPicker.found(items, query: "nothing"), [])
     }
+
+    func testANewScheduleBeginsWithWhatTheNewTaskHasChosen() {
+        let projects = ProjectStore(repository: InMemoryProjectRepository())
+        let first = projects.ensureProject(forRoot: URL(filePath: "C:/work/first", directoryHint: .isDirectory))
+        let second = projects.ensureProject(forRoot: URL(filePath: "C:/work/second", directoryHint: .isDirectory))
+        let task = NewTaskDraft(), harnesses: [HarnessKind] = [.claudeCode, .codex]
+        func draft() -> ScheduleDraft {
+            ScheduleDraft(now: Date(), like: task, in: projects, harnesses: harnesses, accounts: [.codex: "second account"])
+        }
+        XCTAssertEqual(draft().harness, .claudeCode)
+        XCTAssertNil(draft().accountID)
+        task.projectID = second.id
+        task.setStartsInNewWorktree(true, projectID: second.id)
+        task.harness = .codex
+        task.modelChoices = [.codex: NewTaskModelChoice(model: "gpt-5"), .claudeCode: NewTaskModelChoice(model: "opus")]
+        let chosen = draft()
+        XCTAssertEqual(chosen.place, .project(second.id))
+        XCTAssertEqual(chosen.harness, .codex)
+        XCTAssertEqual(chosen.accountID, "second account")
+        XCTAssertEqual(chosen.modelChoice, task.modelChoices[.codex])
+        XCTAssertTrue(chosen.startsInNewWorktree)
+        task.projectID = first.id
+        XCTAssertEqual(draft().place, .project(first.id))
+        XCTAssertFalse(draft().startsInNewWorktree)
+        task.projectID = nil
+        task.workspaceURL = URL(filePath: "C:/work/second", directoryHint: .isDirectory)
+        XCTAssertEqual(draft().place, .project(second.id))
+        task.workspaceURL = URL(filePath: "C:/elsewhere", directoryHint: .isDirectory)
+        guard case .folder = draft().place else { return XCTFail("a folder of its own stays one") }
+        task.harness = .cursorAgent
+        XCTAssertEqual(draft().harness, .claudeCode)
+        task.chooseChat()
+        XCTAssertEqual(draft().place, .chat)
+    }
+
+    func testANewScheduleThatMovesToAnotherProjectStartsInItsFolder() {
+        let first = UUID(), second = UUID()
+        var draft = ScheduleDraft(now: Date(), place: .project(first), startsInNewWorktree: true)
+        draft.moveNew(to: .project(first))
+        XCTAssertTrue(draft.startsInNewWorktree)
+        draft.moveNew(to: .project(second))
+        XCTAssertEqual(draft.place, .project(second))
+        XCTAssertFalse(draft.startsInNewWorktree)
+    }
 }

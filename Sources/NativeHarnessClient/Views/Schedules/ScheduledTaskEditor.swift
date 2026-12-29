@@ -285,11 +285,19 @@ struct ScheduledTaskEditor: View {
         }
     }
 
+    private var place: Binding<ScheduleDraft.Place> {
+        Binding {
+            draft.place
+        } set: { place in
+            if existing == nil { draft.moveNew(to: place) } else { draft.place = place }
+        }
+    }
+
     private var newTaskChoices: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
             GridRow {
                 label(L10n.string("Project"))
-                Picker(L10n.string("Project"), selection: $draft.place) {
+                Picker(L10n.string("Project"), selection: place) {
                     ForEach(projects) { Text($0.name).tag(ScheduleDraft.Place.project($0.id)) }
                     if case let .folder(path) = draft.place {
                         Text(verbatim: ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path)))

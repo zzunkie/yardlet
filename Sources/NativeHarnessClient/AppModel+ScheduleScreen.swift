@@ -31,16 +31,9 @@ extension AppModel {
         return titles
     }
 
-    func newScheduleDraft(projectID: UUID? = nil) -> ScheduleDraft {
-        let place: ScheduleDraft.Place
-        if let projectID, projects.project(id: projectID) != nil {
-            place = .project(projectID)
-        } else {
-            place = projects.projects.first { !$0.isHidden }.map { .project($0.id) } ?? .chat
-        }
-        let harness = runtimeSelections.newTaskDescriptors.first { $0.isPrimaryCodingHarness }?.id
-            ?? runtimeSelections.newTaskDescriptors.first?.id
-        return ScheduleDraft(now: scheduledTasks.now(), place: place, harness: harness,
-                             accountID: harness.flatMap { connections.selection[$0] })
+    func newScheduleDraft() -> ScheduleDraft {
+        composerDrafts.home.dropUnavailableProject(visible: projects.projects.filter { !$0.isHidden })
+        return ScheduleDraft(now: scheduledTasks.now(), like: composerDrafts.home, in: projects,
+                             harnesses: runtimeSelections.newTaskDescriptors.map(\.id), accounts: connections.selection)
     }
 }

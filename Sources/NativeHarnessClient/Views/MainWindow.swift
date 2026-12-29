@@ -640,30 +640,10 @@ struct MainWindow: View {
     }
 
     private var scheduleActions: ScheduledTaskActions {
-        schedulesWindow.actions(model: model, newDraft: newScheduleDraft, openTask: { id in
+        schedulesWindow.actions(model: model, newDraft: model.newScheduleDraft, openTask: { id in
             closeStandIns()
             activateTask(id)
         })
-    }
-
-    private func newScheduleDraft() -> ScheduleDraft {
-        let draft = newTaskDraft
-        let place: ScheduleDraft.Place
-        if let id = draft.projectID, projects.project(id: id) != nil {
-            place = .project(id)
-        } else if let folder = draft.workspaceURL {
-            place = projects.project(containingRoot: folder).map { .project($0.id) }
-                ?? .folder(ProjectSidebarPresentation.normalizedPath(for: folder))
-        } else {
-            place = projects.projects.first { !$0.isHidden }.map { .project($0.id) } ?? .chat
-        }
-        let harness = draft.harness.flatMap { HarnessCatalog.descriptor(for: $0)?.isPrimaryCodingHarness == false ? nil : $0 }
-            ?? model.runtimeSelections.newTaskDescriptors.first?.id
-        var worktree = false
-        if case let .project(id) = place { worktree = draft.startsInNewWorktree(projectID: id) }
-        return ScheduleDraft(now: model.scheduledTasks.now(), place: place, harness: harness,
-                             accountID: harness.flatMap { model.connections.selection[$0] },
-                             modelChoice: harness.flatMap { draft.modelChoices[$0] }, startsInNewWorktree: worktree)
     }
 
     private func startSuggestedTask(_ prompt: String, from session: SessionRecord) {
