@@ -1476,6 +1476,7 @@
 "A connector turned off here stops at once; the task's tool list follows from its next turn." = "여기서 끈 커넥터는 바로 멈추고, 작업의 도구 목록은 다음 턴부터 바뀝니다.";
 "Use %@ in this task" = "이 작업에서 %@ 사용";
 "Off for this task" = "이 작업에서 꺼짐";
+"Turned off in Settings" = "설정에서 꺼짐";
 "Uses the harness's own server" = "하네스 자체 서버 사용";
 "Uses Yardlet's connector" = "Yardlet 커넥터 사용";
 "No connectors yet." = "연결한 커넥터가 없습니다.";

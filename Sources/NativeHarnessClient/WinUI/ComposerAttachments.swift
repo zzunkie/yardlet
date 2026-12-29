@@ -17,11 +17,7 @@ final class ComposerAttachments {
     var captureReplacement: (BrowserComment.ID) -> (URL) -> Void = { _ in { _ in } }
     var removeReviewComments: () -> Void = {}
     var removeReviewComment: (UUID) -> Void = { _ in }
-    var connectors: () -> ComposerConnectorList? = { nil }
-    var refreshConnectors: (@MainActor () async -> Void)?
-    var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
-    var onConnectorSignIn: ((UUID) -> Void)?
-    var onManageConnectors: ((_ adding: Bool) -> Void)?
+    let connectorList: ComposerConnectorsFlyout
 
     private let chips = StackPanel()
     private let log: QAEventLog
@@ -31,15 +27,15 @@ final class ComposerAttachments {
     private var shownReviewComments: [DiffComment] = []
     private var menuCarriesImages: Bool?
     private var searchesCommands = false
-    private var listedConnectors: ComposerConnectorList?
+    private var opensConnectors = false
 
     private static let thumbnailSide: Double = 48
-    private static let longestNote = 60
     private static let removeFill = ThemeColor(light: .ink(0.6), dark: .ink(0.6))
 
     init(log: QAEventLog) {
         self.log = log
         commandSearch = ComposerCommandSearch(log: log)
+        connectorList = ComposerConnectorsFlyout(log: log)
         plusButton = ComposerParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files and more"),
                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         try? ToolTipService.setToolTip(plusButton, L10n.string("Add files and more"))
@@ -77,28 +73,35 @@ final class ComposerAttachments {
             self?.startCommand()
         }
         menu.items.append(commandItem)
-        let connectorItem = MenuFlyoutSubItem()
-        connectorItem.text = L10n.string("Connectors")
-        let icon = FontIcon()
-        icon.glyph = "\u{E71B}"
-        connectorItem.icon = icon
+        let connectorItem = ComposerParts.menuItem(L10n.string("Connectors"), glyph: "\u{E71B}") { [weak self] in
+            self?.openConnectors()
+        }
         menu.items.append(connectorItem)
         menu.opening.addHandler { [weak self] _, _ in
             fileItem.isEnabled = self?.target() != nil
             self?.searchesCommands = false
             commandItem.visibility = self?.commandSearch.source() == nil ? .collapsed : .visible
-            self?.fillConnectors(connectorItem)
-            self?.readConnectorsAgain(connectorItem)
+            self?.opensConnectors = false
+            let list = self?.connectorList.source()
+            connectorItem.visibility = list == nil ? .collapsed : .visible
+            if let list { connectorItem.text = ComposerConnectorsFlyout.title(list) }
         }
         menu.closed.addHandler { [weak self] _, _ in
-            Task { @MainActor in self?.searchCommands() }
+            Task { @MainActor in self?.openNext() }
         }
         plusButton.flyout = menu
     }
 
     func leaveCommands() {
         searchesCommands = false
+        opensConnectors = false
         commandSearch.close()
+        connectorList.close()
+    }
+
+    private func openConnectors() {
+        opensConnectors = true
+        openNext()
     }
 
     private func startCommand() {
@@ -113,79 +116,12 @@ final class ComposerAttachments {
         commandSearch.open(over: plusButton)
     }
 
-    private func readConnectorsAgain(_ item: MenuFlyoutSubItem) {
-        guard let refreshConnectors else { return }
-        Task { [weak self] in
-            await refreshConnectors()
-            guard let self, self.plusButton.flyout?.isOpen == true, self.connectors() != self.listedConnectors else { return }
-            self.fillConnectors(item)
-        }
-    }
-
-    private func fillConnectors(_ item: MenuFlyoutSubItem) {
-        item.items.clear()
-        listedConnectors = connectors()
-        guard let list = listedConnectors else {
-            item.visibility = .collapsed
-            return
-        }
-        item.visibility = .visible
-        item.text = [L10n.string("Connectors"), list.hint].compactMap { $0 }.joined(separator: " · ")
-        if let onManageConnectors {
-            item.items.append(ComposerParts.menuItem(L10n.string("Manage connectors")) { onManageConnectors(false) })
-            item.items.append(ComposerParts.menuItem(L10n.string("Add connectors")) { onManageConnectors(true) })
-        }
-        let yardlet = list.yardletRows, notes = list.footnotes(switches: true)
-        let session = list.rows.filter { $0.source == .session }
-        if !yardlet.isEmpty, item.items.size > 0 { item.items.append(MenuFlyoutSeparator()) }
-        let turnedOff = notes.first { $0.displayColumns > Self.longestNote }
-        for row in yardlet { item.items.append(connectorRow(row, turnedOff: turnedOff)) }
-        if !session.isEmpty {
-            if item.items.size > 0 { item.items.append(MenuFlyoutSeparator()) }
-            item.items.append(Self.words(L10n.string("The harness's own servers")))
-            for row in session { item.items.append(Self.words(row.name, status: row.statusText)) }
-        }
-        for note in notes where note.displayColumns <= Self.longestNote {
-            if item.items.size > 0 { item.items.append(MenuFlyoutSeparator()) }
-            item.items.append(Self.words(note))
-        }
-        log.write("composer connectors: \(list.rows.map { "\(QAEventLog.masked($0.name)) \($0.state)" }.joined(separator: ", "))")
-    }
-
-    private static func words(_ title: String, status: String? = nil) -> MenuFlyoutItem {
-        let line = MenuFlyoutItem()
-        line.text = title
-        if let status { line.keyboardAcceleratorTextOverride = status }
-        line.isEnabled = false
-        return line
-    }
-
-    private func connectorRow(_ row: ComposerConnectorList.Row, turnedOff: String?) -> MenuFlyoutItemBase {
-        if row.canReconnect, let id = row.connectorID, let onConnectorSignIn {
-            let line = ComposerParts.menuItem(row.name, keys: row.reconnectTitle) { onConnectorSignIn(id) }
-            line.icon = ConnectorIcon.menuIcon(row.icons, dark: chipRow.actualTheme == .dark)
-            return line
-        }
-        guard row.isSwitchable, let id = row.connectorID else {
-            let line = Self.words(row.name, status: row.statusText)
-            line.icon = ConnectorIcon.menuIcon(row.icons, dark: chipRow.actualTheme == .dark)
-            return line
-        }
-        let toggle = ToggleMenuFlyoutItem()
-        toggle.text = row.name
-        toggle.icon = ConnectorIcon.menuIcon(row.icons, dark: chipRow.actualTheme == .dark)
-        toggle.isChecked = row.isOn
-        toggle.keyboardAcceleratorTextOverride = row.statusText
-        try? AutomationProperties.setName(toggle, row.name)
-        if row.state == .offInTask, let turnedOff {
-            try? ToolTipService.setToolTip(toggle, turnedOff)
-            try? AutomationProperties.setHelpText(toggle, turnedOff)
-        }
-        toggle.click.addHandler { [weak self] sender, _ in
-            guard let toggle = sender as? ToggleMenuFlyoutItem else { return }
-            self?.onConnectorSwitch(id, toggle.isChecked)
-        }
-        return toggle
+    private func openNext() {
+        guard plusButton.flyout?.isOpen != true else { return }
+        searchCommands()
+        guard opensConnectors else { return }
+        opensConnectors = false
+        connectorList.open(over: plusButton)
     }
 
     func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = [], comments: [BrowserComment] = [],

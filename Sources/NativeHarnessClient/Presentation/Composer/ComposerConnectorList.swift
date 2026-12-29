@@ -34,11 +34,12 @@ struct ComposerConnectorList: Equatable, Sendable {
         var connectorID: UUID? = nil
         var presetID: String? = nil
         var icons: ConnectorIconSources = .none
+        var isOffEverywhere = false
 
         var needsAttention: Bool { state == .failed || state == .needsAuthentication }
 
         var isSwitchable: Bool {
-            source == .yardlet && connectorID != nil && state != .harnessHasIt
+            source == .yardlet && connectorID != nil && state != .harnessHasIt && !isOffEverywhere
         }
 
         var isOn: Bool { state != .offInTask }
@@ -64,7 +65,7 @@ struct ComposerConnectorList: Equatable, Sendable {
             case .failed: L10n.string("Failed")
             case .disabled: L10n.string("Turned off for this project")
             case .notConnected: L10n.string("Not connected")
-            case .offInTask: L10n.string("Off for this task")
+            case .offInTask: isOffEverywhere ? L10n.string("Turned off in Settings") : L10n.string("Off for this task")
             case .harnessHasIt: L10n.string("Uses the harness's own server")
             case .yardletStandsIn: L10n.string("Uses Yardlet's connector")
             }
@@ -102,12 +103,20 @@ struct ComposerConnectorList: Equatable, Sendable {
         return own.filter { !$0.canReconnect } + own.filter(\.canReconnect)
     }
 
+    private var switchNote: String {
+        toolListFollowsNextTurn
+            ? L10n.string("A connector turned off here stops at once; the task's tool list follows from its next turn.")
+            : L10n.string("A connector turned off here stops at once; the task's tool list follows when it next starts or resumes.")
+    }
+
+    var notesForSwitches: [String] {
+        rows.contains(where: \.isSwitchable) ? [switchNote] : footnotes(switches: true)
+    }
+
     func footnotes(switches: Bool) -> [String] {
         var notes: [String] = []
         if switches, rows.contains(where: { $0.state == .offInTask }) {
-            notes.append(toolListFollowsNextTurn
-                ? L10n.string("A connector turned off here stops at once; the task's tool list follows from its next turn.")
-                : L10n.string("A connector turned off here stops at once; the task's tool list follows when it next starts or resumes."))
+            notes.append(switchNote)
         }
         if rows.isEmpty {
             notes.append(L10n.string("No connectors yet."))
@@ -119,6 +128,7 @@ struct ComposerConnectorList: Equatable, Sendable {
         _ slot: ComposerConnectorsSlot?,
         connectors: [ConnectorRecord],
         taskState: (ConnectorRecord) -> ConnectorTaskState = { _ in .on },
+        isOn: (ConnectorRecord) -> Bool = { _ in true },
         standInServerNames: Set<String> = []
     ) -> ComposerConnectorList? {
         guard let slot, slot.carriesYardletConnectors || slot.sessionServers != nil else {
@@ -147,7 +157,8 @@ struct ComposerConnectorList: Equatable, Sendable {
                 }
                 return Row(id: "yardlet-\(record.id.uuidString)", name: record.displayName, state: state,
                            toolCount: state == .connected ? record.offeredTools.count : nil, source: .yardlet,
-                           connectorID: record.id, presetID: record.presetID, icons: record.iconSources)
+                           connectorID: record.id, presetID: record.presetID, icons: record.iconSources,
+                           isOffEverywhere: state == .offInTask && !isOn(record))
             }
         }
         rows += (slot.sessionServers ?? []).filter { $0.name != AgentToolEnvironment.serverName }.map { server in

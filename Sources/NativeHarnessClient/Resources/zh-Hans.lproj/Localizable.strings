@@ -1476,6 +1476,7 @@
 "A connector turned off here stops at once; the task's tool list follows from its next turn." = "在此处关闭连接器会立即停止该连接器；任务的工具列表将在下一轮次更新。";
 "Use %@ in this task" = "在此任务中使用 %@";
 "Off for this task" = "在此任务中关闭";
+"Turned off in Settings" = "已在设置中关闭";
 "Uses the harness's own server" = "使用引擎自带的服务器";
 "Uses Yardlet's connector" = "使用 Yardlet 的连接器";
 "No connectors yet." = "暂无连接器。";

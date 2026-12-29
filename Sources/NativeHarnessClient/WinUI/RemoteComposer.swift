@@ -145,11 +145,11 @@ final class RemoteComposer {
             self.focus()
             self.showCommands()
         }
-        attachments.connectors = { [weak self] in
+        attachments.connectorList.source = { [weak self] in
             self?.taskID.flatMap { self?.model.composerStates[$0]?.connectorList }
         }
-        attachments.onConnectorSwitch = { [weak self] id, on in
-            self?.act("connector", itemID: id.uuidString, value: on ? "on" : "off")
+        attachments.connectorList.onSwitch = { [weak self] id, on in
+            self?.setConnector(id, on: on)
         }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
@@ -489,13 +489,17 @@ final class RemoteComposer {
         attachments.plusButton.visibility = offers ? .visible : .collapsed
     }
 
+    private func setConnector(_ id: UUID, on: Bool) -> Task<Void, Never>? {
+        guard let taskID else { return nil }
+        log.write("remote composer connector")
+        return Task { [model] in
+            _ = await model.actOnComposer(taskID, action: "connector", itemID: id.uuidString, value: on ? "on" : "off")
+        }
+    }
+
     private func act(_ action: String, itemID: String? = nil, value: String? = nil) {
         guard let taskID else { return }
         log.write("remote composer \(action)")
-        guard action != "connector" else {
-            Task { [model] in _ = await model.actOnComposer(taskID, action: action, itemID: itemID, value: value) }
-            return
-        }
         model.askQueue(taskID, itemID: itemID) { [weak model] in
             await model?.actOnComposer(taskID, action: action, itemID: itemID, value: value) != nil
         }

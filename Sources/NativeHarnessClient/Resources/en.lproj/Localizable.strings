@@ -1531,6 +1531,7 @@
 "A connector turned off here stops at once; the task's tool list follows from its next turn." = "A connector turned off here stops at once; the task's tool list follows from its next turn.";
 "Use %@ in this task" = "Use %@ in this task";
 "Off for this task" = "Off for this task";
+"Turned off in Settings" = "Turned off in Settings";
 "Uses the harness's own server" = "Uses the harness's own server";
 "Uses Yardlet's connector" = "Uses Yardlet's connector";
 /* Connectors redesign (2026-10-17): the composer's "+" menu and Settings → Connectors. */

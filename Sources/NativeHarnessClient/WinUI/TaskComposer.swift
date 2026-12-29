@@ -172,21 +172,22 @@ final class TaskComposer {
             guard let self, let id = self.sessionID, let shown = self.shown, shown.id == id else { return nil }
             return (self.model.composerDrafts.tasks.draft(for: id), shown.options.input)
         }
-        attachments.connectors = { [weak self] in
+        attachments.connectorList.source = { [weak self] in
             guard let self, let session = self.session, let shown = self.shown, shown.id == session.id else { return nil }
             return self.model.composerConnectorList(for: session, slot: shown.options.connectors)
         }
-        attachments.refreshConnectors = { [weak self] in
+        attachments.connectorList.refresh = { [weak self] in
             guard let self, let session = self.session else { return }
             await self.model.refreshMCPServers(for: session)
         }
-        attachments.onConnectorSwitch = { [weak self] id, on in
-            guard let self, let session = self.session else { return }
+        attachments.connectorList.onSwitch = { [weak self] id, on in
+            guard let self, let session = self.session else { return nil }
             self.log.write("composer connector: \(on ? "on" : "off")")
             self.model.connectorCenter?.setConnector(id, on: on, inTask: session.id)
+            return nil
         }
-        attachments.onConnectorSignIn = { [weak self] id in self?.signInConnector(id) }
-        attachments.onManageConnectors = { [weak self] adding in self?.onManageConnectors?(adding) }
+        attachments.connectorList.onSignIn = { [weak self] id in self?.signInConnector(id) }
+        attachments.connectorList.onManage = { [weak self] adding in self?.onManageConnectors?(adding) }
         let lists: ComposerKeys.Lists = { [weak self] key, otherwise in
             guard let self else { return false }
             self.textChanged()
@@ -336,6 +337,7 @@ final class TaskComposer {
         guard let state else { return }
         let previous = shown
         shown = state
+        attachments.connectorList.changed()
         if previous?.options.input.carriesImages != state.options.input.carriesImages,
            let refusal = state.options.input.imageRefusal(for: draft.submission) { draft.notice = refusal }
         if previous?.suggestion != state.suggestion { showPrompt() }

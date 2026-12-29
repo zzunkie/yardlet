@@ -1476,6 +1476,7 @@
 "A connector turned off here stops at once; the task's tool list follows from its next turn." = "ここでオフにしたコネクタは直ちに停止します。タスクのツール一覧は、次のターンから更新されます。";
 "Use %@ in this task" = "このタスクで %@ を使用";
 "Off for this task" = "このタスクではオフ";
+"Turned off in Settings" = "設定でオフになっています";
 "Uses the harness's own server" = "ハーネス独自のサーバーを使用";
 "Uses Yardlet's connector" = "Yardlet のコネクタを使用";
 "No connectors yet." = "コネクタはまだありません。";
