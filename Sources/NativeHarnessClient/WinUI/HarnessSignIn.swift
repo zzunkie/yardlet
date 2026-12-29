@@ -46,7 +46,15 @@ final class HarnessSignIn {
         }
     }
 
+    enum Next { case nothing, offersUse, uses }
+
+    private struct NewTaskAccount: Equatable {
+        var connectionID: String?
+        var isAutomatic: Bool
+    }
+
     private(set) var phases: [String: Phase] = [:]
+    private(set) var offered: Set<String> = []
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var running: Set<String> = []
     @ObservationIgnored private var begun: [String: ContinuousClock.Instant] = [:]
@@ -117,17 +125,50 @@ final class HarnessSignIn {
         await model.connections.check(choice, runtimeSelections: model.runtimeSelections)
     }
 
-    func start(_ choice: AccountChoice, email: String? = nil, provider: String? = nil, in root: XamlRoot?) {
+    func start(_ choice: AccountChoice, email: String? = nil, provider: String? = nil, then next: Next = .nothing,
+               in root: XamlRoot?) {
         let connection = AccountAddition.connection(signingInTo: provider, for: choice.harness, choice.connection)
+        let before = newTasksAccount(choice.harness)
         PressOnce.takes()
-        perform(for: choice, in: root) { await $0.run(choice, as: connection, email: email) }
+        perform(for: choice, in: root) {
+            await $0.run(choice, as: connection, email: email)
+            await $0.go(on: next, with: choice, before: before)
+        }
     }
 
     func signOut(_ choice: AccountChoice, signsInAfter: Bool = false, in root: XamlRoot?) {
+        let before = newTasksAccount(choice.harness)
         perform(for: choice, in: root) {
             guard await $0.runSignOut(choice), signsInAfter else { return }
             await $0.run(choice, as: choice.connection, email: nil)
+            await $0.go(on: .offersUse, with: choice, before: before)
         }
+    }
+
+    private func newTasksAccount(_ harness: HarnessKind) -> NewTaskAccount {
+        NewTaskAccount(connectionID: model.connections.selection[harness],
+                       isAutomatic: !model.connections.chosenNewTaskAccounts.contains(harness))
+    }
+
+    private func go(on next: Next, with choice: AccountChoice, before: NewTaskAccount) async {
+        guard next != .nothing, phases[choice.id] == .signedIn else { return }
+        let isSame = { @MainActor in self.newTasksAccount(choice.harness) == before }
+        guard next == .uses, isSame() else {
+            offered.insert(choice.id)
+            return
+        }
+        if !model.connections.startsNewTasksAutomatically(for: choice.harness) { await use(choice, while: isSame) }
+    }
+
+    func use(_ choice: AccountChoice, while isWanted: @MainActor () -> Bool = { true }) async {
+        offered.remove(choice.id)
+        let isUsed = await AccountAddition.use(choice, in: model.connections, runtimeSelections: model.runtimeSelections,
+                                               while: isWanted)
+        log.write("signed-in account \(isUsed ? "used" : "gone"): \(choice.harness.rawValue)")
+    }
+
+    func withdrawOffers() {
+        if !offered.isEmpty { offered = [] }
     }
 
     func cancel(_ choice: AccountChoice) {

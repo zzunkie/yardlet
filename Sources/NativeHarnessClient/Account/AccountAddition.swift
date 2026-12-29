@@ -58,10 +58,22 @@ struct AccountAddition {
                              providerID: takesProvider && !providerID.isEmpty ? providerID : nil)
     }
 
+    static func use(_ choice: AccountChoice, in store: ProviderConnectionStore,
+                    runtimeSelections: RuntimeSelectionStore,
+                    while isWanted: @MainActor () -> Bool = { true }) async -> Bool {
+        if let id = choice.connection?.id {
+            guard let connection = store.connections.first(where: { $0.id == id }) else { return false }
+            return await select(connection, in: store, runtimeSelections: runtimeSelections, while: isWanted)
+        }
+        store.selection[choice.harness] = nil
+        return true
+    }
+
     static func select(_ connection: ProviderConnection, in store: ProviderConnectionStore,
-                       runtimeSelections: RuntimeSelectionStore) async -> Bool {
+                       runtimeSelections: RuntimeSelectionStore,
+                       while isWanted: @MainActor () -> Bool = { true }) async -> Bool {
         await store.inspectRegistrations(for: connection.harness, runtimeSelections: runtimeSelections)
-        guard store.connections.contains(connection) else { return false }
+        guard store.connections.contains(connection), isWanted() else { return false }
         store.selection[connection.harness] = store.startConnection(connection)?.id
         return true
     }

@@ -38,6 +38,7 @@ struct AccountRowState: Equatable {
     var moveTarget: String?
     var phase: HarnessSignIn.Phase?
     var connects = false
+    var offersUse = false
     var renews = false
     var showsRenewal = false
     var loginActions: [DefaultLoginAction] = []
@@ -54,6 +55,7 @@ struct AccountRowState: Equatable {
         row.canChoose = false
         row.canAssign = false
         row.connects = false
+        row.offersUse = false
         row.resets = [:]
         return row
     }
@@ -104,7 +106,7 @@ enum AccountListEntry: Equatable {
 extension AccountListEntry {
     @MainActor
     static func entries(_ group: AccountGroup, mode: AccountListMode, store: ProviderConnectionStore,
-                        phases: [String: HarnessSignIn.Phase] = [:],
+                        phases: [String: HarnessSignIn.Phase] = [:], offered: Set<String> = [],
                         access: AccountListAccess = .manages) -> [AccountListEntry] {
         let freshness = AccountFreshnessProjection.freshness(of: group.choices, status: store.readingStatus(for:),
                                                              isChecking: store.isChecking)
@@ -138,6 +140,8 @@ extension AccountListEntry {
             row.moveTarget = row.move.map { store.displayName(of: $0.target) }
             guard access == .manages else { return .row(row) }
             if choice.connection.map(store.deletions.contains) == true { return .row(row.whileDeleting) }
+            row.offersUse = offered.contains(choice.id) && row.canChoose && !row.isSelected
+                && choice.snapshot?.state == .signedIn && !store.startsNewTasksAutomatically(for: choice.harness)
             row.renews = AccountListProjection.offersRenewal(choice, mode: mode)
             row.showsRenewal = AccountListProjection.offersRenewalOnRow(choice, mode: mode)
             row.loginActions = AccountListProjection.defaultLoginActions(choice, mode: mode)
@@ -175,6 +179,7 @@ extension AccountListEntry {
 enum AccountRowAction: Equatable {
     case choose
     case connect(provider: String? = nil)
+    case use
     case renew
     case cancelSignIn
     case signIn(SignInStep)
@@ -350,6 +355,8 @@ final class AccountEntryView {
             }
             try? AutomationProperties.setName(connect, L10n.format("Sign in with %@", choice.harness.displayName))
             place(connect, column: 2)
+        } else if state.offersUse, !state.isSigningIn {
+            place(button(L10n.string("Use this account")) { perform(.use, choice) }, column: 2)
         }
 
         defer { placeSteps(of: state, perform: perform) }

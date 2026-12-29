@@ -179,6 +179,33 @@ final class WindowsSettingsTests: XCTestCase {
         XCTAssertEqual(looks.first { $0.choice.id == "second" }?.assignment, true)
     }
 
+    func testAFinishedSignInOffersItsAccountUntilNewTasksUseIt() {
+        var own = RemoteAccount(id: AccountChoice.nativeID(for: .claudeCode), name: "own@example.test")
+        own.harness = HarnessKind.claudeCode.rawValue
+        own.state = .signedIn
+        own.defaultSelected = true
+        var second = RemoteAccount(id: "second", name: "second@example.test")
+        second.harness = HarnessKind.claudeCode.rawValue
+        second.state = .signedIn
+        second.connectionName = "Work"
+        second.automaticAssignment = true
+        func offers(_ offered: Set<String>, second: RemoteAccount, mode: AccountListMode = .manage) -> [String] {
+            let store = ProviderConnectionStore()
+            store.applyRemoteAccounts([own, second], picksNewTaskAccount: false)
+            let choices = AccountListProjection.choices(mode, store: store, manageHarnesses: [.claudeCode])
+            return AccountListProjection.groups(choices).flatMap { group in
+                AccountListEntry.entries(group, mode: mode, store: store, offered: offered).compactMap { entry in
+                    if case let .row(row) = entry, row.offersUse { row.choice.id } else { nil }
+                }
+            }
+        }
+        XCTAssertEqual(offers([], second: second), [])
+        XCTAssertEqual(offers(["second", own.id], second: second), ["second"])
+        XCTAssertEqual(offers(["second"], second: second, mode: .newTask(.claudeCode)), [])
+        second.state = .signedOut
+        XCTAssertEqual(offers(["second"], second: second), [])
+    }
+
     func testChangesOnAHostsAccountPageGoToTheHostOnly() throws {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)

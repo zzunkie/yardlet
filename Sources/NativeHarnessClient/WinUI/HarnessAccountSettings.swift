@@ -15,7 +15,7 @@ final class HarnessAccountSettings {
     private let log: QAEventLog
     private let search = TextBox()
     private let refresh = SettingsGroup.glyphButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"))
-    private lazy var add = SettingsGroup.button(L10n.string("Add account")) { [weak self] in self?.addAccount() }
+    private lazy var add = SettingsGroup.button(L10n.string("Add account")) { [weak self] in self?.addAccount(then: .offersUse) }
     private let filters = WrappingRow(spacing: 4)
     private let note = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
@@ -143,7 +143,7 @@ final class HarnessAccountSettings {
     func reveal(_ harness: HarnessKind?, adding: Bool) {
         if let harness { choose(.harness(harness)) } else if adding { choose(.inUse) }
         guard adding else { return }
-        if view.isLoaded { return addAccount() }
+        if view.isLoaded { return addAccount(then: .uses) }
         addsOnAppearance = true
     }
 
@@ -160,7 +160,7 @@ final class HarnessAccountSettings {
         follow()
         if addsOnAppearance {
             addsOnAppearance = false
-            addAccount()
+            addAccount(then: .uses)
         }
         guard host == nil else { return }
         Task {
@@ -191,6 +191,7 @@ final class HarnessAccountSettings {
     private func disappear() {
         isShown = false
         generation += 1
+        computer?.signIn.withdrawOffers()
         guard followsLiveUpdates else { return }
         followsLiveUpdates = false
         Task { await connections.stopLiveUpdates() }
@@ -240,7 +241,7 @@ final class HarnessAccountSettings {
         return State(filters: FilterState(harnesses: available, chosen: filter),
                      sections: AccountListProjection.groups(choices).map {
                          AccountListEntry.entries($0, mode: .manage, store: store, phases: computer?.signIn.phases ?? [:],
-                                                  access: access)
+                                                  offered: computer?.signIn.offered ?? [], access: access)
                      },
                      found: found,
                      note: isWaiting ? nil : host?.remoteAccountsNote,
@@ -338,8 +339,13 @@ final class HarnessAccountSettings {
     private func perform(_ action: AccountRowAction, on choice: AccountChoice) {
         switch action {
         case .choose: connections.choose(choice)
-        case let .connect(provider): computer?.signIn.start(choice, email: choice.signInEmail, provider: provider, in: view.xamlRoot)
-        case .renew: computer?.signIn.start(choice, email: choice.snapshot?.accountLabel, in: view.xamlRoot)
+        case let .connect(provider):
+            computer?.signIn.start(choice, email: choice.signInEmail, provider: provider, then: .offersUse, in: view.xamlRoot)
+        case .use:
+            guard let signIn = computer?.signIn else { return }
+            Task { await signIn.use(choice) }
+        case .renew:
+            computer?.signIn.start(choice, email: choice.snapshot?.accountLabel, then: .offersUse, in: view.xamlRoot)
         case .cancelSignIn: computer?.signIn.cancel(choice)
         case let .signIn(step): computer?.signIn.perform(step, for: choice, in: view.xamlRoot)
         case let .assign(included): connections.setInAutomaticAssignment(included, for: choice)
@@ -357,13 +363,13 @@ final class HarnessAccountSettings {
         return filter.harness.map(harnesses.contains) ?? !harnesses.isEmpty
     }
 
-    private func addAccount() {
+    private func addAccount(then next: HarnessSignIn.Next) {
         guard let computer, canAdd else { return }
         AddAccountDialog(model: computer.model, harness: filter.harness, log: log,
                          windowHandle: computer.windowHandle).show(in: view) { [weak self] connection in
             guard let self else { return }
             computer.signIn.start(self.connections.choice(for: connection.harness, connection: connection),
-                                  in: self.view.xamlRoot)
+                                  then: next, in: self.view.xamlRoot)
         } onAdded: { [weak self] connection in
             guard let self else { return }
             Task {
