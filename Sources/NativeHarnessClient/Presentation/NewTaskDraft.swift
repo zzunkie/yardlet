@@ -54,6 +54,7 @@ final class NewTaskDraft {
     func switchHarness(to next: HarnessKind) -> Bool {
         guard harness != next else { return false }
         harness = next
+        notice = nil
         return true
     }
     var connectionSelection: [HarnessKind: String] = [:] {

@@ -47,6 +47,16 @@ final class WindowsNewTaskAccountTests: XCTestCase {
                        HarnessKind.claudeCode.displayName)
     }
 
+    func testANoticeGoesWithTheHarnessItWasAbout() {
+        let draft = NewTaskDraft()
+        draft.harness = .claudeCode
+        draft.notice = L10n.string("Unsupported attachment type")
+        XCTAssertFalse(draft.switchHarness(to: .claudeCode))
+        XCTAssertNotNil(draft.notice)
+        XCTAssertTrue(draft.switchHarness(to: .codex))
+        XCTAssertNil(draft.notice)
+    }
+
     func testAModelTheAccountDoesNotOfferGivesWayToTheDefault() {
         func saved(_ id: String) -> ProviderConnection {
             ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil, homePath: nil, credentialSelector: nil)

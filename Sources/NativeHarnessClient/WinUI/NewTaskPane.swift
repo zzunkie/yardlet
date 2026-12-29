@@ -832,8 +832,7 @@ final class NewTaskPane {
 
     private func choose(_ harness: HarnessKind) {
         log.write("new task harness: \(harness.displayName)")
-        guard harness != draft.harness else { return }
-        draft.harness = harness
+        guard draft.switchHarness(to: harness) else { return }
         refreshSettings()
     }
 

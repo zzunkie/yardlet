@@ -128,6 +128,7 @@ final class RemoteNewTaskForm {
     }
 
     func chooseHarness(_ id: String) {
+        draft.notice = nil
         harness = id
         picks = [:]
         confirmedChoices = [:]
