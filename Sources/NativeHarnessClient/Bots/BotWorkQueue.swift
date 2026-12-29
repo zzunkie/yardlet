@@ -12,12 +12,21 @@ struct BotWork: Equatable, Sendable, Identifiable {
     var text: String
     var senderID: String?
     var senderName: String?
+    var readsExternalContent = false
+    var promiseFiringID: String?
 
     static func person(_ text: String) -> BotWork { BotWork(kind: .person, text: text) }
 
     static func promise(_ promise: BotPromise) -> BotWork {
         BotWork(kind: .promise, text: promise.task.isEmpty ? promise.title : promise.task, senderID: promise.botID,
                 senderName: promise.title)
+    }
+
+    static func promise(_ promise: BotPromise, firing: BotPromiseFiring) -> BotWork {
+        var work = Self.promise(promise)
+        work.id = "promise-firing-" + firing.id
+        work.promiseFiringID = firing.id
+        return work
     }
 
     static func completedWork(_ report: String, fromTask taskID: String, named name: String?) -> BotWork {

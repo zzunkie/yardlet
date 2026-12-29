@@ -125,6 +125,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     var codeModeSetting: @MainActor () -> CodeModePreference.Mode = { CodeModePreference.mode() }
     var showsWidgets = true
     weak var schedules: (any ScheduleToolHandling)?
+    var bots: (any BotToolHandling)?
+    private(set) var botSessions: [UUID: String] = [:]
     weak var approvals: (any AgentToolApprovalHandling)?
     var approvedReadServices: [UUID: Set<String>] = [:]
     var pendingReadApprovals: [String: PendingReadApproval] = [:]
@@ -235,6 +237,30 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         )
     }
 
+    func agentToolServer(forBot botID: String, localSessionID: UUID) -> AgentToolServerLaunch? {
+        guard bots != nil, let executable = environment.executableURL, ExecutableLookup.current.isProgram(executable)
+        else { return nil }
+        do {
+            try startEndpoint()
+        } catch {
+            return nil
+        }
+        let token = tokens[localSessionID] ?? Self.newToken()
+        tokens[localSessionID] = token
+        botSessions[localSessionID] = botID
+        return AgentToolServerLaunch(
+            command: executable.nativePath,
+            environment: [
+                AgentToolEnvironment.endpoint: environment.endpoint,
+                AgentToolEnvironment.token: token,
+                AgentToolEnvironment.session: localSessionID.uuidString,
+                AgentToolEnvironment.appProcess: String(ProcessInfo.processInfo.processIdentifier)
+            ],
+            privateDirectory: environment.privateDirectory,
+            additionalClaudeAllowedToolNames: BotToolCatalog.names
+        )
+    }
+
     func noteVaultValues(_ values: [String?]) {
         values.forEach { tools.vaultScrub.add($0) }
     }
@@ -261,6 +287,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             finishToolListWatch(id, of: localSessionID, reply: AgentToolListWatchReply(changed: false, released: true))
         }
         workspaceRoots.removeValue(forKey: localSessionID)
+        botSessions.removeValue(forKey: localSessionID)
         browserToolsByTask.removeValue(forKey: localSessionID)
         simulatorToolsByTask.removeValue(forKey: localSessionID)
         computerUseByTask.removeValue(forKey: localSessionID)
@@ -319,6 +346,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
 
     private func run(_ call: AgentToolCall, origin: AgentToolCallOrigin) async -> AgentToolResult {
         guard let sessionID = authorizedSession(call) else { return Self.unrecognizedToken }
+        if let botID = botSessions[sessionID] { return await runBotTool(call, botID: botID) }
         if CodeModeToolCatalog.allToolNames.contains(call.tool),
            !codeModeIsOn(for: sessionID) {
             return .failure("MCP Code Mode is off for this task. It is set in Yardlet's Settings → General → Tasks.",
@@ -680,6 +708,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             ComputerUseToolCatalog.tools,
             ConnectorGatewayToolCatalog.staticTools,
             CodeModeToolCatalog.tools,
+            BotToolCatalog.tools,
             [VaultToolCatalog.tool, TerminalToolCatalog.tool, WidgetToolCatalog.tool]
         ]
         for catalog in catalogs {
@@ -709,6 +738,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     }
 
     private func tools(for sessionID: UUID) async -> [ToolJSON] {
+        if botSessions[sessionID] != nil { return BotToolCatalog.tools.map(\.json) }
         let compact = usesCompactToolSurface(for: sessionID)
         let suggestionDefinitions = suggestions == nil ? [] : TaskSuggestionToolCatalog.tools
         let widgetDefinitions = offersWidget(to: sessionID) ? [WidgetToolCatalog.tool] : []

@@ -389,6 +389,7 @@ enum AgentToolHarnessApproval {
         .union(ScheduleToolCatalog.changingTools)
         .union([VaultToolCatalog.fillCredential])
         .union(AgentToolBroker.compactGatewayToolNames)
+        .union(BotToolCatalog.names)
 
     static func isWeighedByYardlet(_ tool: String, labels: ConnectorToolLabels = .shared) -> Bool {
         weighedByYardlet.contains(tool)
@@ -477,7 +478,7 @@ enum AgentToolHarnessApproval {
 
     private static func yardletTool(_ tool: String, taking input: JSONValue?, labels: ConnectorToolLabels) -> String? {
         let takes: Set<String>
-        if let definition = AgentToolBroker.ownDefinition(named: tool) {
+        if let definition = AgentToolBroker.ownDefinition(named: tool) ?? BotToolCatalog.definition(named: tool) {
             takes = Set(definition.inputSchema["properties"]?.objectValue.map { Array($0.keys) } ?? [])
         } else if let label = labels.label(forTool: tool) {
             takes = label.inputs

@@ -23,7 +23,8 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertEqual(try store.memories(forBot: "b").map(\.text), ["I drink no coffee.", "Invoice due Friday"])
         XCTAssertEqual(try store.memories(forBot: "c").map(\.text), [])
         XCTAssertEqual(try store.remember("i drink NO coffee", scope: .aboutMe, botID: "b", provenance: .person).id, fact.id)
-        XCTAssertEqual(try store.remember("Invoice due Friday!", scope: .currentState, botID: "b", provenance: .person).status, .active)
+        XCTAssertEqual(try store.remember("Invoice due Friday!", scope: .currentState, botID: "b", provenance: .person).status,
+                       .pendingConfirmation)
         XCTAssertEqual(try store.memory(fact.id)?.provenance, .person)
     }
 
@@ -65,6 +66,64 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertEqual(try store.memories(forBot: "a").map(\.text), ["Prefers mornings"])
         XCTAssertNil(try store.memory(added.id))
         try store.confirmMemory(kept.id)
+    }
+
+    func testAChangeAMemoryDeltaCannotSaySendsTheWholeMemoryToEverySessionThatSeesTheLine() throws {
+        let store = try BotStateStore(url: nil)
+        for bot in ["a", "b", "c"] {
+            try store.registerBot(bot, workspaceID: bot == "c" ? "work" : "home")
+            try store.linkSession(BotSessionLink(botID: bot, taskID: "task-" + bot, harnessID: "agent", accountID: nil,
+                                                 sessionID: nil, updatedAt: Date()))
+        }
+        func delivered() throws {
+            for bot in ["a", "b", "c"] {
+                try store.markDelivered(botID: bot, taskID: "task-" + bot, definitionRevision: nil,
+                                        memoryRevision: try store.memoryRevision(), full: true)
+            }
+        }
+        func full() throws -> [String] {
+            try ["a", "b", "c"].flatMap { try store.sessionLinks(botID: $0) }.filter(\.needsFullDelivery).map(\.taskID).sorted()
+        }
+        let city = try store.remember("Lives in Seoul", scope: .aboutMe, botID: "a", provenance: .person)
+        let trip = try store.remember("Planning a trip", scope: .currentState, botID: "a", provenance: .botInference)
+        let mail = try store.remember("Invoice due Friday", scope: .aboutMe, botID: "b", provenance: .external)
+        try delivered()
+
+        try store.updateMemory(city.id, text: "Lives in Busan", batchID: "move")
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        try delivered()
+        try store.undoMemoryBatch("move")
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        try delivered()
+        try store.updateMemory(trip.id, text: "Planning a trip to Jeju")
+        XCTAssertEqual(try full(), ["task-a"])
+        try delivered()
+
+        try store.confirmMemory(mail.id)
+        try store.forgetMemory(trip.id)
+        XCTAssertEqual(try full(), [], "a delta already says a confirmed or forgotten line")
+        try store.undoLastMemoryChange(mail.id)
+        XCTAssertEqual(try store.memory(mail.id)?.status, .pendingConfirmation)
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        try delivered()
+
+        let pet = try store.remember("Has a cat", scope: .aboutMe, botID: "a", provenance: .person, batchID: "pet")
+        try delivered()
+        try store.forgetMemory(pet.id)
+        try store.undoMemoryBatch("pet")
+        XCTAssertNil(try store.memory(pet.id))
+        XCTAssertEqual(try full(), ["task-a", "task-b"], "an undo took a tombstone away before it was delivered")
+        try delivered()
+
+        let lang = try store.remember("Likes C#", scope: .aboutMe, botID: "a", provenance: .person)
+        try store.forgetMemory(lang.id)
+        try delivered()
+        try store.remember("Likes C", scope: .aboutMe, botID: "a", provenance: .person, overridingForgotten: true)
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        let before = try store.memoryRevision()
+        try store.updateMemory(city.id, text: "Lives in Incheon")
+        try store.markDelivered(botID: "a", taskID: "task-a", definitionRevision: nil, memoryRevision: before, full: true)
+        XCTAssertEqual(try full(), ["task-a", "task-b"], "a delivery sent before the change cleared it")
     }
 
     func testPromisesActivityAndSessionLinksAreKept() throws {
@@ -214,6 +273,11 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertTrue(link.needsFullDelivery)
         try store.confirmVendor("company", botID: "a")
         XCTAssertEqual(try store.confirmedVendors(botID: "a"), ["company"])
+        let moment = Date(timeIntervalSince1970: 1_000)
+        try store.updatePromise("p") { $0.trigger = .once(moment) }
+        XCTAssertNotNil(try store.claimPromiseFiring("p", slot: moment))
+        XCTAssertEqual(try store.promise("p")?.lastSlot, moment)
+        XCTAssertEqual(try store.unsettledPromiseFirings(botID: "a").count, 1)
         store.close()
     }
 

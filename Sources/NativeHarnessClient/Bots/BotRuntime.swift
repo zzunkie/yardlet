@@ -19,6 +19,7 @@ struct BotTurnReport: Equatable, Sendable {
     var session: BotRunnerSession?
     var replacement: BotReplacementReason?
     var rolledBack = false
+    var notices: [BotMemoryNotice] = []
 }
 
 enum BotRuntimeError: Error, Equatable, Sendable {
@@ -35,6 +36,7 @@ actor BotRuntime {
     let log: any BotConversationLog
     let workingFolder: URL
     let now: @Sendable () -> Date
+    let turns: BotTurnContexts
     var target: BotTarget
     var pendingTarget: BotTarget?
     var pendingReplacement: BotReplacementReason?
@@ -50,8 +52,9 @@ actor BotRuntime {
     private(set) var reports: [BotTurnReport] = []
 
     init(botID: String, store: BotStateStore, runner: any BotRunner, log: any BotConversationLog, workingFolder: URL,
-         target: BotTarget, now: @escaping @Sendable () -> Date = Date.init) {
+         target: BotTarget, now: @escaping @Sendable () -> Date = Date.init, turns: BotTurnContexts = .shared) {
         self.botID = botID
+        self.turns = turns
         self.store = store
         self.runner = runner
         self.log = log
@@ -98,7 +101,7 @@ actor BotRuntime {
 
     private func drain() async {
         while !stopping, let work = queue.next() {
-            reports.append(await run(work))
+            if let report = await perform(work) { reports.append(report) }
         }
         drainTask = nil
     }
@@ -159,7 +162,7 @@ actor BotRuntime {
                         policy: BotAgentFit.policy(for: role.definition, on: profile))
     }
 
-    private func run(_ work: BotWork) async -> BotTurnReport {
+    func run(_ work: BotWork) async -> BotTurnReport {
         if stopping { return stopped(work) }
         let role: BotRole
         do { role = try self.role() } catch {

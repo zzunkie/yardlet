@@ -1,15 +1,5 @@
 import Foundation
 
-enum BotLimits {
-    static let exchangesWithoutPerson = 6
-    static let sendUndoSeconds: TimeInterval = 5
-    static let memoryTokenBudget = 3_000
-    static let cleanupReadCharacters = 40_000
-    static let cleanupNewLinesPerDay = 6
-    static let quietHoursBeforeCleanup: TimeInterval = 4 * 3_600
-    static let failuresBeforePause = 3
-}
-
 struct BotSourceRef: Equatable, Hashable, Sendable {
     var taskID: String
     var position: Int?
@@ -64,6 +54,19 @@ struct BotPromise: Equatable, Sendable, Identifiable {
     var lastFiredAt: Date?
     var lastOutcome: String?
     var revision = 0
+    var trigger: ScheduleTrigger? = nil
+    var lastSlot: Date? = nil
+}
+
+struct BotPromiseFiring: Equatable, Sendable, Identifiable {
+    var id: String
+    var promiseID: String
+    var botID: String
+    var slot: Date
+    var claimedAt: Date
+    var deliveredAt: Date?
+    var attempts = 0
+    var abandoned = false
 }
 
 struct BotActivity: Equatable, Sendable, Identifiable {

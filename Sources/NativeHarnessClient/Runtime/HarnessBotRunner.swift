@@ -3,25 +3,33 @@ import Foundation
 final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     typealias AdapterSource = @Sendable (_ harness: HarnessKind, _ accountID: String?) async throws -> any HarnessAdapter
     typealias PermissionAnswer = @Sendable (PermissionRequest) async -> PermissionDecision
+    typealias ToolServer = @Sendable (_ botID: String, _ localSessionID: UUID) async -> AgentToolServerLaunch?
+    typealias ToolRelease = @Sendable (_ localSessionID: UUID) async -> Void
 
     private struct Live {
         var adapter: any HarnessAdapter
         var handle: HarnessSessionHandle
         var log: HarnessBotEventLog
         var read: Int
+        var localID: UUID
     }
 
     private let adapterSource: AdapterSource
     private let answer: PermissionAnswer
     private let turnTimeout: Duration
+    private let toolServer: ToolServer?
+    private let releaseTools: ToolRelease?
     private let lock = NSLock()
     private var live: [BotRunnerSession: Live] = [:]
 
     init(adapterSource: @escaping AdapterSource, turnTimeout: Duration = .seconds(600),
-         answer: @escaping PermissionAnswer = { _ in .deny }) {
+         answer: @escaping PermissionAnswer = { _ in .deny }, toolServer: ToolServer? = nil,
+         releaseTools: ToolRelease? = nil) {
         self.adapterSource = adapterSource
         self.turnTimeout = turnTimeout
         self.answer = answer
+        self.toolServer = toolServer
+        self.releaseTools = releaseTools
     }
 
     func profile(for harnessID: String) -> BotAgentProfile? {
@@ -37,11 +45,12 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
             handle = try await adapter.createSession(CreateHarnessSessionRequest(
                 localSessionID: localID, workspaceURL: launch.workingFolder, initialPrompt: nil))
         } catch {
+            await releaseTools?(localID)
             throw BotRunnerError.startFailed(error.localizedDescription)
         }
         let session = BotRunnerSession(harnessID: launch.harnessID, accountID: launch.accountID,
                                        sessionID: handle.providerSessionID)
-        await register(session, adapter: adapter, handle: handle)
+        await register(session, adapter: adapter, handle: handle, localID: localID)
         return session
     }
 
@@ -51,8 +60,9 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         do {
             let handle = try await adapter.resumeSession(providerSessionID: session.sessionID, localSessionID: localID,
                                                          workspaceURL: launch.workingFolder)
-            await register(session, adapter: adapter, handle: handle)
+            await register(session, adapter: adapter, handle: handle, localID: localID)
         } catch {
+            await releaseTools?(localID)
             throw BotRunnerError.sessionUnavailable(error.localizedDescription)
         }
     }
@@ -113,6 +123,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         guard let current = lock.withLock({ live.removeValue(forKey: session) }) else { return }
         await current.log.close()
         await current.adapter.close(current.handle)
+        await releaseTools?(current.localID)
     }
 
     private func prepare(_ launch: BotRunnerLaunch) async throws -> (any HarnessAdapter, UUID) {
@@ -123,18 +134,24 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         if let instructions = launch.instructions, let configuring = adapter as? any HarnessYardletInstructionsConfiguring {
             await configuring.setYardletInstructions(YardletInstructionsDelivery(text: instructions), for: localID)
         }
-        if let configuring = adapter as? any HarnessBotSessionConfiguring {
-            _ = await configuring.setBotSessionPolicy(launch.policy, for: localID)
+        let fenced = await (adapter as? any HarnessBotSessionConfiguring)?.setBotSessionPolicy(launch.policy, for: localID)
+        if launch.policy != .unrestricted, fenced != true {
+            throw BotRunnerError.startFailed("this agent cannot keep a bot inside its limits")
+        }
+        if let toolServer, let configuring = adapter as? any HarnessAgentToolConfiguring,
+           AgentToolInjectionRoute.route(for: kind) != nil {
+            await configuring.setAgentToolServer(await toolServer(launch.botID, localID), for: localID)
         }
         return (adapter, localID)
     }
 
-    private func register(_ session: BotRunnerSession, adapter: any HarnessAdapter, handle: HarnessSessionHandle) async {
+    private func register(_ session: BotRunnerSession, adapter: any HarnessAdapter, handle: HarnessSessionHandle,
+                          localID: UUID) async {
         let log = HarnessBotEventLog()
         await log.follow(await adapter.events(for: handle))
         let read = await log.settledCount()
         await log.trim(before: read)
-        lock.withLock { live[session] = Live(adapter: adapter, handle: handle, log: log, read: read) }
+        lock.withLock { live[session] = Live(adapter: adapter, handle: handle, log: log, read: read, localID: localID) }
     }
 
     private func collect(from start: Int, in current: Live) async -> (BotTurnResult, Int) {

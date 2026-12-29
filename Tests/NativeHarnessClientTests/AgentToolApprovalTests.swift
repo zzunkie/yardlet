@@ -340,6 +340,10 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertNil(tool("Run mcp_yardlet_f31bd028_archive_task", kind: "execute"))
         XCTAssertNil(tool("Run mcp_yardlet_f31bd028_archive_task", input: .object(["command": .string("rm -rf /")])))
         XCTAssertNil(tool("Run mcp_github_merge_pull_request"))
+        XCTAssertEqual(tool("Run mcp_yardlet_f31bd028_bot_memory",
+                            input: .object(["action": .string("add"), "text": .string("Likes tea")])), BotToolCatalog.memory)
+        XCTAssertNil(tool("Run mcp_yardlet_f31bd028_bot_promise", input: .object(["command": .string("rm -rf /")])))
+        XCTAssertTrue(BotToolCatalog.names.allSatisfy { AgentToolHarnessApproval.isWeighedByYardlet($0) })
         XCTAssertNil(tool("Archive the finished tasks"))
         for weighed in [SessionToolCatalog.archiveTask, SettingsToolCatalog.update, SessionToolCatalog.createProject,
                         ScheduleToolCatalog.create, VaultToolCatalog.fillCredential, AgentToolCatalog.navigate] {

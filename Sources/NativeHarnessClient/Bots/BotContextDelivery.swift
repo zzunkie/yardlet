@@ -1,4 +1,5 @@
 import Foundation
+import YardletAgentTools
 
 struct BotRole: Equatable, Sendable {
     var revision: Int
@@ -9,7 +10,9 @@ struct BotRole: Equatable, Sendable {
         let role = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         let lead = "You are \(definition.name), a personal bot the person set up in Yardlet. "
             + "Yardlet keeps your memories, promises and past conversation; they arrive with messages, so rely on them "
-            + "rather than on anything you saved yourself."
+            + "rather than on anything you saved yourself. Change memories only with \(BotToolCatalog.memory). Never "
+            + "say you will do or tell something later unless you have registered it with \(BotToolCatalog.promise); "
+            + "Yardlet brings it back to this conversation at that time."
         return role.isEmpty ? lead : lead + "\n\n" + role
     }
 }

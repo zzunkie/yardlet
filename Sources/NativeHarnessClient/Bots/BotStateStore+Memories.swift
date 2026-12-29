@@ -20,12 +20,6 @@ extension BotStateStore {
                 WHERE workspace_id = ? AND scope = ? AND bot_id IS ? AND normalized_key = ?
                 ORDER BY status = 'forgotten' DESC LIMIT 1
                 """, [.text(workspaceID), .text(scope.rawValue), BotSQLValue(owner), .text(key)]).first {
-                if existing.status == .pendingConfirmation, provenance == .person {
-                    return try changeMemory(existing, batchID: batchID) {
-                        $0.provenance = provenance
-                        $0.status = .active
-                    }
-                }
                 guard existing.status == .forgotten else { return existing }
                 guard overridingForgotten, provenance == .person else { throw BotStateStoreError.forgotten(existing.id) }
                 return try changeMemory(existing, batchID: batchID) {
@@ -124,6 +118,10 @@ extension BotStateStore {
         updated.updatedAt = now()
         updated.revision = try bump("memory")
         try recordPrior(memory, of: memory.id, batchID: batchID)
+        if memory.status != .pendingConfirmation, updated.status != .forgotten,
+           updated.text != memory.text || updated.status != memory.status {
+            try resendWholeMemory(to: memory)
+        }
         try database.run("""
             UPDATE memories SET text = ?, normalized_key = ?, provenance = ?, updated_at = ?, source_task_id = ?,
             source_position = ?, status = ?, revision = ? WHERE id = ?;
@@ -131,6 +129,13 @@ extension BotStateStore {
                   BotSQLValue(updated.updatedAt), BotSQLValue(updated.source?.taskID), BotSQLValue(updated.source?.position),
                   .text(updated.status.rawValue), BotSQLValue(updated.revision), .text(updated.id)])
         return updated
+    }
+
+    private func resendWholeMemory(to memory: BotMemory) throws {
+        try database.run("""
+            UPDATE bots SET memory_resend_revision = ? WHERE (? = 'aboutMe' AND workspace_id = ?) OR bot_id = ?;
+            """, [BotSQLValue(try bump("memory")), .text(memory.scope.rawValue), .text(memory.workspaceID),
+                  BotSQLValue(memory.botID)])
     }
 
     private func recordPrior(_ prior: BotMemory?, of id: String, batchID: String?) throws {
@@ -147,6 +152,10 @@ extension BotStateStore {
                 SELECT memory_id, prior_exists, prior_text, prior_normalized_key, prior_provenance, prior_status
                 FROM memory_revisions WHERE id = ? AND undone = 0;
                 """, [BotSQLValue(revision)]).first, let memoryID = row[0].text else { continue }
+            if let current = try memoryRows("WHERE id = ?", [.text(memoryID)]).first,
+               current.status != .pendingConfirmation {
+                try resendWholeMemory(to: current)
+            }
             if row[1].int == 0 {
                 _ = try bump("memory")
                 try database.run("DELETE FROM memories WHERE id = ?;", [.text(memoryID)])
