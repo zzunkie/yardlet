@@ -205,6 +205,7 @@ final class RemoteComposer {
         textInDraft = nil
         card.showNotice(nil)
         follow()
+        chips.forgetKeyboard()
     }
 
     func leaveTask() {

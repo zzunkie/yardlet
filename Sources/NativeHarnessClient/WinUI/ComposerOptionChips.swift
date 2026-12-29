@@ -31,7 +31,7 @@ final class ComposerOptionChips {
     private var menus: [FlyoutBase] = []
     private var redrawsAfterMenu = false
     private var drawn: [String: Button] = [:]
-    private var focused: String?
+    private var focused: (key: String, promise: KeyboardPromise)?
     private var visit = 0
     private var question: ContentDialog?
 
@@ -76,11 +76,17 @@ final class ComposerOptionChips {
         relabeled?()
     }
 
+    func forgetKeyboard() { focused = nil }
+
     func holdsForMenu(_ options: ComposerSessionOptions?) -> Bool {
         showInPicker(options)
         guard menus.contains(where: \.isOpen) else {
             menus = []
-            focused = drawn.first { $0.value.focusState != .unfocused }?.key
+            if let key = drawn.first(where: { $0.value.focusState != .unfocused })?.key {
+                focused = (key, WindowKeyboard.promise())
+            } else if !WindowKeyboard.holds(focused?.promise) {
+                focused = nil
+            }
             return false
         }
         redrawsAfterMenu = true
@@ -228,7 +234,7 @@ final class ComposerOptionChips {
 
     private func attach(key: String, to control: Button, canChoose: Bool, menu: @escaping () -> FlyoutBase?) {
         drawn[key] = control
-        if focused == key { focusWhenLoaded(control, key: key) }
+        if focused?.key == key { focusWhenLoaded(control, key: key) }
         if opening?.key == key { openWhenLoaded(control, key: key, unprepared: menu) }
         guard canChoose else {
             control.click.addHandler { [weak self] sender, _ in
@@ -283,9 +289,9 @@ final class ComposerOptionChips {
 
     private func focusWhenLoaded(_ control: Button, key: String) {
         control.loaded.addHandler { [weak self] sender, _ in
-            guard let self, self.focused == key, let control = sender as? Button else { return }
+            guard let self, let focused = self.focused, focused.key == key, let control = sender as? Button else { return }
             self.focused = nil
-            WindowKeyboard.give(to: control)
+            if WindowKeyboard.holds(focused.promise) { WindowKeyboard.give(to: control) }
         }
     }
 
