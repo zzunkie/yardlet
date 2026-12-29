@@ -417,6 +417,7 @@
 "Click the terminal, then type or paste the response requested by the CLI." = "터미널을 클릭한 뒤 CLI가 요청한 응답을 입력하거나 붙여넣으세요.";
 "Type directly in the terminal. Paste with Command-V." = "터미널에 바로 입력하세요. Command-V로 붙여넣을 수 있습니다.";
 "Type directly in the terminal. Paste with Ctrl+V." = "터미널에 바로 입력하세요. Ctrl+V로 붙여넣을 수 있습니다.";
+"Press %@ to leave the terminal." = "%@ 키를 누르면 터미널에서 나갑니다.";
 "Back" = "뒤로";
 "Enter" = "확인";
 "Use arrow keys and Enter for CLI-owned choices." = "CLI 선택 화면에서는 화살표와 확인 버튼을 사용하세요.";

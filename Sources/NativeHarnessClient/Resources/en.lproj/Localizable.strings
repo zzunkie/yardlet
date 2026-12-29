@@ -417,6 +417,7 @@
 "Click the terminal, then type or paste the response requested by the CLI." = "Click the terminal, then type or paste the response requested by the CLI.";
 "Type directly in the terminal. Paste with Command-V." = "Type directly in the terminal. Paste with Command-V.";
 "Type directly in the terminal. Paste with Ctrl+V." = "Type directly in the terminal. Paste with Ctrl+V.";
+"Press %@ to leave the terminal." = "Press %@ to leave the terminal.";
 "Back" = "Back";
 "Enter" = "Enter";
 "Use arrow keys and Enter for CLI-owned choices." = "Use arrow keys and Enter for CLI-owned choices.";

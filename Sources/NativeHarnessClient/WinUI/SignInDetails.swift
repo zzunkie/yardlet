@@ -116,6 +116,26 @@ enum SignInKey: CaseIterable {
     }
 }
 
+struct SignInTerminalKeys {
+    private let ways: [WindowsKeyChord]
+
+    init(_ table: WindowsShortcutTable) {
+        let chosen = table.chords(for: .toggleTerminal)
+        ways = chosen.isEmpty ? WindowsShortcutTable.standard.chords(for: .toggleTerminal) : chosen
+    }
+
+    var words: String { L10n.format("Press %@ to leave the terminal.", ways.first?.displayText ?? "") }
+
+    func leaves(_ press: TerminalKeys.Press) -> Bool { ways.contains(WindowsKeyChord(press)) }
+
+    static func goesOn(_ press: TerminalKeys.Press) -> Bool { WindowsKeyChord(press) == WindowsKeyChord(WindowsKeyChord.tab) }
+
+    static func belongsToDialog(_ press: TerminalKeys.Press, hasEnded: Bool) -> Bool {
+        guard hasEnded, !press.control, !press.alt else { return false }
+        return press.key == WindowsKeyChord.tab || press.key == WindowsKeyChord.escape
+    }
+}
+
 @MainActor
 final class SignInDetailsDialog {
     private static let width: Double = 720
@@ -130,6 +150,9 @@ final class SignInDetailsDialog {
     private let title = SettingsGroup.text("", isTitle: true)
     private let grid: TerminalGridView
     private let keys = StackPanel()
+    private let ways = SignInTerminalKeys(WindowsShortcutPreferences.shared.table)
+    private var offers: SignInOffers?
+    private var steps: [Button] = []
     private var drawn: HarnessSignIn.Phase?
     private var isOpen = true
 
@@ -141,11 +164,18 @@ final class SignInDetailsDialog {
         grid.windowHandle = { root.contentIslandEnvironment?.appWindowId.value ?? 0 }
         grid.canOpenLink = { $0.scheme == "https" }
         grid.openLink = { _ = WindowsBrowser.open($0) }
-        grid.wayOut = L10n.string("Click the terminal, then type or paste the response requested by the CLI.")
+        grid.wayOut = words
         let name = choice.harness.displayName
         let heading = session.progress.operation == .disconnect ? L10n.format("Disconnect %@", name) : L10n.format("Connect %@", name)
         make(heading, root: root)
+        grid.leavesToWindow = { [weak self] press in
+            guard let self else { return true }
+            let hasEnded = self.session.hasEnded || self.signIn.phase(self.choice)?.takesKeys != true
+            return SignInTerminalKeys.belongsToDialog(press, hasEnded: hasEnded)
+        }
     }
+
+    private var words: String { L10n.string("Type directly in the terminal. Paste with Ctrl+V.") + " " + ways.words }
 
     private func make(_ heading: String, root: XamlRoot) {
         let width = ContentDialog.width(Self.width, over: root)
@@ -153,6 +183,7 @@ final class SignInDetailsDialog {
         content.spacing = 12
         content.width = width
         content.children.append(title)
+        state.visibility = .collapsed
         content.children.append(state)
         let frame = Border()
         frame.height = min(Self.height, max(160, Double(root.size.height) - 380))
@@ -163,6 +194,16 @@ final class SignInDetailsDialog {
         try? AutomationProperties.setName(frame, L10n.string("Interactive CLI terminal"))
         content.children.append(frame)
         content.children.append(foot())
+        dialog.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, let press = TaskKeys.terminalPress(args.key.rawValue) else { return }
+            if self.ways.leaves(press) {
+                args.handled = true
+                guard !args.keyStatus.wasKeyDown else { return }
+                if TerminalGridView.isInput(args.originalSource as? Control) { self.leaveTerminal() } else { self.grid.focus() }
+            } else if SignInTerminalKeys.goesOn(press), let last = self.steps.last, last.focusState != .unfocused {
+                args.handled = self.passTerminal()
+            }
+        }
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
         dialog.title = heading
         dialog.content = content
@@ -170,11 +211,23 @@ final class SignInDetailsDialog {
         dialog.place(over: root)
     }
 
+    private func leaveTerminal() {
+        let next = steps.first ?? DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button
+        _ = try? next?.focus(.keyboard)
+    }
+
+    private func passTerminal() -> Bool {
+        let name = dialog.secondaryButtonText.isEmpty ? "CloseButton" : "SecondaryButton"
+        let next = keys.visibility == .visible ? keys.children.getAt(0) as? Button
+            : DialogScale.part(name, of: dialog, depth: 12) as? Button
+        return (try? next?.focus(.keyboard)) == true
+    }
+
     private func foot() -> Grid {
         let row = Grid()
         row.columnSpacing = 12
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
-        let words = SettingsGroup.text(L10n.string("Type directly in the terminal. Paste with Ctrl+V."))
+        let words = SettingsGroup.text(self.words)
         words.verticalAlignment = .center
         row.children.append(words)
         keys.orientation = .horizontal
@@ -236,14 +289,28 @@ final class SignInDetailsDialog {
         guard let phase, phase != .signedIn, signIn.holds(session, for: choice) else { return close() }
         title.text = phase.note(for: choice.harness) ?? ""
         showKeys(phase.takesKeys)
-        let offers = phase.offers.map { offers in
+        showOffers(phase.offers)
+        dialog.secondaryButtonText = phase.canCancel ? L10n.string("Cancel") : ""
+        dialog.closeButtonText = L10n.string(phase.isRunning ? "Hide CLI details" : "Close")
+    }
+
+    private func showOffers(_ next: SignInOffers?) {
+        guard next != offers else { return }
+        offers = next
+        let keyboard = KeptKeyboard(in: state)
+        let shown = next.map { offers in
             SignInOffersView(offers, showsDetails: false) { [weak self] in
                 if let self { self.signIn.perform($0, for: self.choice, in: nil) }
             }
         }
-        state.child = offers?.view
-        state.visibility = phase.offers?.code == nil && phase.offers?.opensPage != true ? .collapsed : .visible
-        dialog.secondaryButtonText = phase.canCancel ? L10n.string("Cancel") : ""
-        dialog.closeButtonText = L10n.string(phase.isRunning ? "Hide CLI details" : "Close")
+        steps = shown?.buttons ?? []
+        state.child = shown?.view
+        state.visibility = steps.isEmpty ? .collapsed : .visible
+        guard let keyboard else { return }
+        let give: @MainActor () -> Void = { [weak self] in
+            guard let self, self.isOpen else { return }
+            if let first = self.steps.first { keyboard.restore(in: self.state, or: first) } else { self.grid.focus() }
+        }
+        if WindowKeyboard.mayMove(in: state, later: give) { give() }
     }
 }

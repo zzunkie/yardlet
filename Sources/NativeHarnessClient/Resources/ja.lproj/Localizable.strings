@@ -417,6 +417,7 @@
 "Click the terminal, then type or paste the response requested by the CLI." = "ターミナルをクリックし、CLI が要求する応答を入力またはペーストしてください。";
 "Type directly in the terminal. Paste with Command-V." = "ターミナルに直接入力してください。ペーストは Command-V です。";
 "Type directly in the terminal. Paste with Ctrl+V." = "ターミナルに直接入力してください。ペーストは Ctrl+V です。";
+"Press %@ to leave the terminal." = "%@ を押すとターミナルから出ます。";
 "Back" = "戻る";
 "Enter" = "Enter";
 "Use arrow keys and Enter for CLI-owned choices." = "CLI 側の選択肢には矢印キーと Enter を使用してください。";

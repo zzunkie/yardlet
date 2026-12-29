@@ -105,6 +105,37 @@ final class WindowsSignInSessionTests: XCTestCase {
         XCTAssertEqual(sent(.up, applicationCursor: true), .send(Array("\u{1B}OA".utf8)))
     }
 
+    func testTheKeyThatHidesTheTerminalLeavesASignIn() {
+        typealias Press = TerminalKeys.Press
+        let standard = SignInTerminalKeys(.standard)
+        XCTAssertTrue(standard.leaves(Press(key: 0x4A, control: true)))
+        XCTAssertFalse(standard.leaves(Press(key: 0x4A)))
+        XCTAssertFalse(standard.leaves(Press(key: WindowsKeyChord.tab)))
+        XCTAssertEqual(standard.words, L10n.format("Press %@ to leave the terminal.", "Ctrl+J"))
+        let table = WindowsShortcutTable.standard.assigning(.letter("K", alt: true), to: .toggleTerminal, send: .return)
+        let chosen = SignInTerminalKeys(table)
+        XCTAssertTrue(chosen.leaves(Press(key: 0x4B, control: true, alt: true)))
+        XCTAssertFalse(chosen.leaves(Press(key: 0x4A, control: true)))
+        XCTAssertTrue(chosen.words.contains("Ctrl+Alt+K"))
+        let none = SignInTerminalKeys(.standard.assigning(nil, to: .toggleTerminal, send: .return))
+        XCTAssertTrue(none.leaves(Press(key: 0x4A, control: true)))
+        XCTAssertTrue(SignInTerminalKeys.goesOn(Press(key: WindowsKeyChord.tab)))
+        XCTAssertFalse(SignInTerminalKeys.goesOn(Press(key: WindowsKeyChord.tab, shift: true)))
+        XCTAssertFalse(SignInTerminalKeys.goesOn(Press(key: WindowsKeyChord.tab, control: true)))
+    }
+
+    func testTabAndEscapeBelongToTheDialogOnlyAfterTheProgramEnded() {
+        typealias Press = TerminalKeys.Press
+        let presses = [Press(key: WindowsKeyChord.tab), Press(key: WindowsKeyChord.tab, shift: true), Press(key: WindowsKeyChord.escape)]
+        for press in presses {
+            XCTAssertTrue(SignInTerminalKeys.belongsToDialog(press, hasEnded: true))
+            XCTAssertFalse(SignInTerminalKeys.belongsToDialog(press, hasEnded: false))
+        }
+        for press in [Press(key: WindowsKeyChord.enter), Press(key: 0x43, control: true), Press(key: WindowsKeyChord.tab, control: true)] {
+            XCTAssertFalse(SignInTerminalKeys.belongsToDialog(press, hasEnded: true))
+        }
+    }
+
     func testOnlyTheProgramsOwnProcessesAreEnded() {
         typealias Member = WindowsConsoleTree.Member
         let members: [Int32: Member] = [

@@ -30,6 +30,7 @@ final class TerminalGridView {
     var openLink: @MainActor (URL) -> Void = { _ in }
     var canOpenLink: @MainActor (URL) -> Bool = { _ in true }
     var wayOut: String?
+    var leavesToWindow: @MainActor (TerminalKeys.Press) -> Bool = { _ in false }
     var attachSelection: (@MainActor (String) -> Void)?
     var confirmPaste: (@MainActor (TerminalPaste, @escaping @MainActor () -> Void) -> Void)?
     private let screen = Grid()
@@ -392,7 +393,7 @@ final class TerminalGridView {
         let requests = TerminalKeys.Requests(
             keyReports: !terminal.keyboardEnhancementFlags.isDisjoint(with: [.disambiguate, .reportAllKeys]),
             keyRecords: session.takesKeyRecords)
-        guard let press = TaskKeys.terminalPress(key), !typing.keeps(press),
+        guard let press = TaskKeys.terminalPress(key), !typing.keeps(press), !leavesToWindow(press),
               let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
                                                applicationCursor: terminal.applicationCursor, requests: requests,
                                                letter: letter(of: press),
