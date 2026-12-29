@@ -77,15 +77,17 @@ struct TaskAgentDoors {
     func actions(for session: SessionRecord,
                  open: @escaping @MainActor (TaskSideDetail) -> Void) -> ConversationAgentActions {
         let id = session.id, model = model, controls = controls
+        let current: @MainActor () -> SessionRecord? = { model.store.sessions.first { $0.id == id } }
         var actions = ConversationAgentActions()
         actions.openThread = { threadID in
+            guard let session = current() else { return }
             Task { await model.openCodexSubagent(threadID: threadID, from: session) }
         }
         actions.openSubtask = { open(.subtask(activityID: $0.id, title: $0.title)) }
         actions.stopSubtask = { stopSubtask($0, in: id) }
         actions.runInBackground = { activity in
             controls.moveToBackground(activity.id, in: id.uuidString) {
-                guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+                guard let session = current() else { return }
                 try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
             }
         }
@@ -95,10 +97,11 @@ struct TaskAgentDoors {
         actions.openRun = { open(.panel(.agentRun($0, title: $1))) }
         actions.stopRun = { run in Task { await model.stopAgentRun(run) } }
         actions.modelNames = {
-            HarnessModelNames(harness: session.harness,
-                              claude: model.modelCatalogs.claudeModels(for: session.connection),
-                              codex: model.modelCatalogs.codexModels(for: session.connection),
-                              threadModel: model.modelCatalogs.codexThreads[id]?.model)
+            let connection = (current() ?? session).connection
+            return HarnessModelNames(harness: session.harness,
+                                     claude: model.modelCatalogs.claudeModels(for: connection),
+                                     codex: model.modelCatalogs.codexModels(for: connection),
+                                     threadModel: model.modelCatalogs.codexThreads[id]?.model)
         }
         return actions
     }
