@@ -6,7 +6,7 @@ name: Linux engine
 on:
   push:
     branches: [main]
-    paths: &linux-engine
+    paths:
       - 'Sources/NativeHarnessClient/**'
       - '!Sources/NativeHarnessClient/Views/**'
       - '!Sources/NativeHarnessClient/Browser/**'

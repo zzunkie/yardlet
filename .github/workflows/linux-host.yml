@@ -10,7 +10,7 @@ name: Linux host
 on:
   push:
     branches: [main]
-    paths: &linux-host
+    paths:
       - 'Sources/NativeHarnessClient/**'
       - '!Sources/NativeHarnessClient/Views/**'
       - '!Sources/NativeHarnessClient/Browser/**'
@@ -91,11 +91,14 @@ jobs:
   host:
     name: Build and check the Linux host (${{ matrix.arch }})
     needs: tested-in-pull-request
-    if: ${{ !cancelled() && (needs.tested-in-pull-request.outputs.passed != 'true' || matrix.arch != 'x86_64') }}
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x86_64","runner":"ubuntu-24.04"}]' || '[{"arch":"x86_64","runner":"ubuntu-24.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]') }}
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x86_64","runner":"ubuntu-24.04"}]'
+          || needs.tested-in-pull-request.outputs.passed == 'true' && '[{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]'
+          || '[{"arch":"x86_64","runner":"ubuntu-24.04"},{"arch":"aarch64","runner":"ubuntu-24.04-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     # swift.org's official Ubuntu 22.04 image, pinned by digest: its glibc (2.35) is the oldest a release runs on.
@@ -146,9 +149,9 @@ jobs:
 
   # The release package (scripts/linux/package-host.sh): the host with the Swift runtime linked in, its resources,
   # version and built-in relay, and the installer as a release carries it, with the fixture built the same way for the
-  # checks below. Pull requests pack x86_64 alone (the architecture install and distributions download; host already
-  # builds and tests aarch64 on pull requests). Pushes to main and manual runs pack both architectures so main always
-  # checks the full release matrix. Uploaded as a run artifact; a release is made by hand and is never made here.
+  # checks below. Pull requests pack x86_64 alone (the architecture install and distributions download); pushes to main
+  # and manual runs pack both architectures so main always checks the full release matrix. Uploaded as a run artifact; a
+  # release is made by hand and is never made here.
   package:
     name: Pack the Linux host (${{ matrix.arch }})
     strategy:

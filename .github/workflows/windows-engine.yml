@@ -7,7 +7,7 @@ name: Windows engine
 on:
   push:
     branches: [main, 'windows-*']
-    paths: &windows-engine
+    paths:
       - 'Sources/NativeHarnessClient/**'
       - '!Sources/NativeHarnessClient/Views/**'
       - '!Sources/NativeHarnessClient/Browser/**'
