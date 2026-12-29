@@ -68,6 +68,7 @@ final class RemoteConnectorDialog {
         ListKeys.move(in: services, from: search)
         makeProgress()
         page.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
+        KeyboardRest.prepare(page)
         let scroller = ScrollViewer()
         scroller.content = page
         scroller.maxHeight = Self.height
@@ -174,7 +175,7 @@ final class RemoteConnectorDialog {
         guard stage.isTabStop else { return }
         if stage.focusState != .unfocused {
             let first: WinUI.Control? = fields.first?.input ?? choice
-            _ = try? first?.focus(.programmatic)
+            if let first { _ = try? first.focus(.programmatic) } else { KeyboardRest.take(in: page) }
         }
         stage.isTabStop = false
     }
@@ -238,11 +239,15 @@ extension RemoteConnectorDialog {
             return
         }
         limits = nil
+        let hadKeyboard = KeptKeyboard(in: page) != nil
         let form = ConnectorSetupParts.column(spacing: 12, setup(isKept: shape.isKept))
         if fields.isEmpty {
             choice?.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
         }
         page.child = form
+        guard hadKeyboard, fields.isEmpty, choice == nil else { return }
+        page.leaveOutQuickPress()
+        KeyboardRest.take(in: page)
     }
 
     private func drawServices() {

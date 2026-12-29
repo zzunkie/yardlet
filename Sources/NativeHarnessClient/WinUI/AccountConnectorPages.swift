@@ -105,16 +105,16 @@ final class GoogleConnectorPage: ConnectorServicePage {
     func refresh() {
         accounts.refresh()
         let saved = center.googleAppClientID
-        ConnectorSetupParts.enable(signIn, personal.draft.valid && !personalServices.isEmpty && !work.isBusy)
+        ConnectorSetupParts.enable(signIn, personal.draft.valid && !personalServices.isEmpty, during: work, or: personal.id.input)
         ConnectorSetupParts.show(savedID, when: saved != nil)
         savedID.text = saved ?? ""
         ConnectorSetupParts.show(calendarLine, when: center.googleBuiltInApp != nil)
-        calendar.isEnabled = !calendarWork.isBusy
+        PressUnderWay.show(calendarWork.isBusy, on: calendar)
         if !calendarWork.isBusy, calendarCancel.focusState != .unfocused { _ = try? calendar.focus(.programmatic) }
         ConnectorSetupParts.show(calendarCancel, when: calendarWork.isBusy)
-        save.isEnabled = shared.draft.valid && !work.isBusy
-        remove.isEnabled = !work.isBusy
-        ConnectorSetupParts.show(remove, when: saved != nil)
+        ConnectorSetupParts.enable(save, shared.draft.valid, during: work, or: shared.id.input)
+        ConnectorSetupParts.enable(remove, saved != nil, during: work, or: shared.id.input)
+        ConnectorSetupParts.show(remove, when: saved != nil || work.isBusy && remove.visibility == .visible)
         sharedSignIn.isEnabled = saved != nil && !sharedServices.isEmpty && !work.isBusy
     }
 

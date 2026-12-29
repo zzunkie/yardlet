@@ -88,8 +88,16 @@ final class RemoteScheduleChoices: ScheduleRunRows {
     private var rows: [FrameworkElement] = []
     private var picks: ScheduleRunChoices.Picks
     private var asked: (confirmation: ComposerPermissionSlot.Confirmation, accept: @MainActor () -> Void)?
+    private var drawnAccounts: Accounts?
+    private var drawnQuestion: ComposerPermissionSlot.Confirmation?
+    private var asker: KeptKeyboard?
     private var generation = 0
     private var isClosed = false
+
+    private struct Accounts: Equatable {
+        var options: [ScheduleRunChoices.Option]
+        var chosen: String
+    }
 
     init(model: RemoteHostModel, options: RemoteScheduleOptions, picks: ScheduleRunChoices.Picks, accountName: String?,
          log: QAEventLog) {
@@ -155,36 +163,70 @@ final class RemoteScheduleChoices: ScheduleRunRows {
     private func draw() {
         let slots = RemoteTaskSettingsProjection.options(options.shownSettings, task: nil)
         guard !chips.holdsForMenu(slots) else { return }
-        let isCurrent = options.isCurrent(picks.target)
-        let accounts = (options.response?.accounts ?? []).filter { $0.available != false }.map { (value: $0.id, title: $0.name) }
-        let chosen = picks.accountID ?? options.response?.accountId
-        rows[0].visibility = chosen == nil ? .collapsed : .visible
-        account.child = chosen.map { chosen in
-            var shown = accounts
+        drawAccounts()
+        if asked != nil, drawnQuestion == nil { asker = KeptKeyboard(in: settings.view) }
+        let controls = (chips.trailing(slots) + chips.leading(slots)).compactMap { $0 as? FrameworkElement }
+        if !options.isCurrent(picks.target) { controls.forEach(hold) }
+        rows[1].visibility = options.shownSettings.isEmpty ? .collapsed : .visible
+        settings.fill(controls)
+        drawQuestion()
+        WholeWords.show(options.problem ?? "", in: problem)
+        problem.visibility = options.problem == nil ? .collapsed : .visible
+    }
+
+    private func hold(_ control: FrameworkElement) {
+        guard model.isConnected, options.problem == nil, let chip = control as? Button else {
+            (control as? WinUI.Control)?.isEnabled = false
+            return
+        }
+        chip.flyout = nil
+        PressUnderWay.show(true, on: chip)
+    }
+
+    private func drawAccounts() {
+        let next = (picks.accountID ?? options.response?.accountId).map { chosen in
+            var shown = (options.response?.accounts ?? []).filter { $0.available != false }
+                .map { ScheduleRunChoices.Option(value: $0.id, title: $0.name) }
             if !shown.contains(where: { $0.value == chosen }) {
-                shown.insert((value: chosen, title: options.response?.scheduleAccountName ?? accountName
+                shown.insert(.init(value: chosen, title: options.response?.scheduleAccountName ?? accountName
                     ?? L10n.string("Account")), at: 0)
             }
-            return SettingsGroup.picker(named: L10n.string("Account"), options: shown, selected: chosen) { [weak self] in
+            return Accounts(options: shown, chosen: chosen)
+        }
+        guard next != drawnAccounts else { return }
+        drawnAccounts = next
+        rows[0].visibility = next == nil ? .collapsed : .visible
+        let held = KeptKeyboard(in: account)
+        account.child = next.map { next in
+            SettingsGroup.picker(named: L10n.string("Account"), options: next.options.map { (value: $0.value, title: $0.title) },
+                                 selected: next.chosen) { [weak self] in
+                self?.drawnAccounts?.chosen = $0
                 self?.chooseAccount($0)
             }
         }
-        let controls = (chips.trailing(slots) + chips.leading(slots)).compactMap { $0 as? FrameworkElement }
-        for control in controls { (control as? WinUI.Control)?.isEnabled = isCurrent }
-        rows[1].visibility = options.shownSettings.isEmpty ? .collapsed : .visible
-        settings.fill(controls)
-        question.visibility = asked == nil ? .collapsed : .visible
-        let isAsked = question.child == nil
-        question.child = asked.map { asked in
-            ScheduleRunChoices.question(asked.confirmation) { [weak self] accepts in
-                self?.asked = nil
-                if accepts { asked.accept() }
-                self?.draw()
-            }.view
+        held?.restore(in: account)
+    }
+
+    private func drawQuestion() {
+        let next = asked?.confirmation
+        guard next != drawnQuestion else { return }
+        let hadKeyboard = KeptKeyboard(in: question) != nil, isAsked = drawnQuestion == nil
+        drawnQuestion = next
+        question.visibility = next == nil ? .collapsed : .visible
+        question.child = next.map { ScheduleRunChoices.question($0) { [weak self] in self?.answer($0) }.view }
+        if isAsked, let next { ScheduleRunChoices.say(next, from: question) }
+        guard next == nil else { return }
+        if hadKeyboard, asker?.returns(to: settings.view) != true {
+            _ = try? KeptKeyboard.controls(in: account).first?.focus(.programmatic)
         }
-        if isAsked, let asked { ScheduleRunChoices.say(asked.confirmation, from: question) }
-        WholeWords.show(options.problem ?? "", in: problem)
-        problem.visibility = options.problem == nil ? .collapsed : .visible
+        asker = nil
+    }
+
+    private func answer(_ accepts: Bool) {
+        let accept = asked?.accept
+        asked = nil
+        if accepts { accept?() }
+        draw()
     }
 
     private func chooseAccount(_ id: String) {

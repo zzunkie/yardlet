@@ -253,6 +253,17 @@ enum ConnectorSetupParts {
         button.opacity = isEnabled ? 1 : 0.5
     }
 
+    static func enable(_ button: Button, _ isEnabled: Bool, during work: ConnectorWork, or next: WinUI.Control?) {
+        PressUnderWay.show(work.isBusy, on: button)
+        guard !work.isBusy else { return }
+        if !isEnabled { handOn(from: button, to: next) }
+        enable(button, isEnabled)
+    }
+
+    static func handOn(from part: UIElement, to next: WinUI.Control?) {
+        if KeptKeyboard(in: part) != nil, WindowKeyboard.mayMove(in: part) { KeptKeyboard.handOn(from: part, to: next) }
+    }
+
     static func show(_ element: UIElement, when isShown: Bool) {
         element.visibility = isShown ? .visible : .collapsed
         (element as? ProgressRing)?.isActive = isShown

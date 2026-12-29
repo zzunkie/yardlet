@@ -99,8 +99,7 @@ final class MailConnectorPage: ConnectorServicePage {
         ConnectorSetupParts.show(other, when: draft.isOther)
         steps?.title = lines.isEmpty ? L10n.string("Set up a mail account") : L10n.string("Add another mail account")
         steps?.refresh()
-        ConnectorSetupParts.show(connect, when: !work.isBusy)
-        ConnectorSetupParts.enable(connect, draft.isComplete)
+        ConnectorSetupParts.enable(connect, draft.isComplete, during: work, or: address.input)
     }
 
     private func listAccounts() {

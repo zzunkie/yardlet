@@ -98,10 +98,11 @@ final class ConnectorProgramPage: ConnectorServicePage {
 
     private func update() {
         command.text = draft.commandLine(values)
-        if let runs { ConnectorSetupParts.enable(runs, draft.isReady(values) && !work.isBusy) }
+        if let runs { ConnectorSetupParts.enable(runs, draft.isReady(values), during: work, or: fields.first?.input) }
     }
 
     private func run() {
+        guard !work.isBusy else { return }
         for field in fields { field.onChange() }
         guard draft.isReady(values) else { return }
         let (program, spec) = draft.plan(values)

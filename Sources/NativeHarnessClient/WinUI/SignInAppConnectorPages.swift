@@ -76,6 +76,7 @@ final class SlackConnectorPage: ConnectorServicePage {
         let usesSaved = slack?.usesRegisteredClient == true && !isChanging
         savedID.text = slack?.oauthClientID ?? ""
         ConnectorSetupParts.show(saved, when: usesSaved)
+        if usesSaved { ConnectorSetupParts.handOn(from: entry, to: change) }
         ConnectorSetupParts.show(entry, when: !usesSaved)
         ConnectorSetupParts.show(keep, when: isChanging && !work.isBusy)
         if slack?.id != row?.id {
@@ -86,9 +87,10 @@ final class SlackConnectorPage: ConnectorServicePage {
         if let slack {
             row?.show(slack, note: ConnectorSettingsState.note(slack, in: center), countsTools: true, isBusy: work.isBusy)
         }
-        ConnectorSetupParts.show(button, when: !work.isBusy && (slack?.status != .connected || !usesSaved))
-        ConnectorSetupParts.enable(button, usesSaved
-            || (clientID.isValid && (secret.text.isEmpty || secret.isValid)))
+        let isSignedIn = slack?.status == .connected && usesSaved
+        ConnectorSetupParts.enable(button, !isSignedIn && (usesSaved
+            || (clientID.isValid && (secret.text.isEmpty || secret.isValid))), during: work, or: usesSaved ? change : clientID.input)
+        ConnectorSetupParts.show(button, when: work.isBusy || !isSignedIn)
     }
 
     private func changeClient() {
@@ -195,8 +197,7 @@ final class ZoomConnectorPage: ConnectorServicePage {
             for row in rows { states.children.append(row.view) }
         }
         for (record, row) in zip(added, rows) { row.show(record, isBusy: work.isBusy) }
-        ConnectorSetupParts.show(button, when: !work.isBusy)
-        ConnectorSetupParts.enable(button, clientID.isValid && secret.isValid && !picked.isEmpty)
+        ConnectorSetupParts.enable(button, clientID.isValid && secret.isValid && !picked.isEmpty, during: work, or: clientID.input)
     }
 
     private func signIn() {

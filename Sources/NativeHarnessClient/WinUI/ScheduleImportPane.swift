@@ -31,6 +31,7 @@ final class ScheduleImportPane {
         done.cornerRadius = ConversationStyle.corners(8)
         done.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         done.visibility = .collapsed
+        KeyboardRest.prepare(done)
         stack.children.append(done)
         stack.children.append(status)
     }
@@ -151,6 +152,8 @@ final class ScheduleImportPane {
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.error, size: 13, brush: ComposerParts.orange.brush)
         done.child = ConversationStyle.marked(mark, words, spacing: 8)
         done.visibility = .visible
+        try? done.updateLayout()
+        KeyboardRest.take(in: done)
         log.write("schedule import: \(count) in")
         showList()
     }

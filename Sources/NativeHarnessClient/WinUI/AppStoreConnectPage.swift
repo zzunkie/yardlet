@@ -66,8 +66,8 @@ final class AppStoreConnectPage: ConnectorServicePage {
         fileName.show(keyFile?.lastPathComponent ?? "")
         ConnectorSetupParts.show(issuerID.view, when: isTeam)
         ConnectorSetupParts.show(individualNote, when: !isTeam)
-        ConnectorSetupParts.show(connect, when: !work.isBusy)
-        ConnectorSetupParts.enable(connect, keyFile != nil && keyID.isValid && (!isTeam || issuerID.isValid))
+        ConnectorSetupParts.enable(connect, keyFile != nil && keyID.isValid && (!isTeam || issuerID.isValid), during: work,
+                                   or: keyID.input)
     }
 
     private func listKeys() {
@@ -117,7 +117,7 @@ final class AppStoreConnectPage: ConnectorServicePage {
     private func askAboutFile(_ file: URL) {
         question.children.clear()
         let move = ConversationStyle.prominentButton(AppStoreConnectWords.moveToTrash) { [weak self] in
-            self?.question.children.clear()
+            self?.closeQuestion()
             Task {
                 do {
                     try await Task.detached(priority: .userInitiated) { try Trash.move(file) }.value
@@ -130,8 +130,13 @@ final class AppStoreConnectPage: ConnectorServicePage {
             SettingsGroup.text(AppStoreConnectWords.trashQuestion(file.lastPathComponent), isTitle: true),
             SettingsGroup.text(AppStoreConnectWords.trashAdvice),
             ConnectorSetupParts.ending(StackPanel(), [
-                SettingsGroup.button(L10n.string("Keep the File")) { [weak self] in self?.question.children.clear() }, move
+                SettingsGroup.button(L10n.string("Keep the File")) { [weak self] in self?.closeQuestion() }, move
             ])
         ]))
+    }
+
+    private func closeQuestion() {
+        KeptKeyboard.handOn(from: question, to: keyID.input)
+        question.children.clear()
     }
 }
