@@ -47,6 +47,7 @@ final class WindowChrome {
     private var sidebar: FrameworkElement?
     private var onHeight: @MainActor (Double) -> Void = { _ in }
     private let name = TextBlock()
+    private var connection: TextBlock?
     private var buttons: SidebarTitleButtons?
     private var place = SidebarTitlePlace()
     private var layerPlace: LayerPlace?
@@ -105,6 +106,7 @@ final class WindowChrome {
         buttons?.view.height = height
         sidebar?.margin = Thickness(left: 0, top: height, right: 0, bottom: 0)
         onHeight(height)
+        showName()
         fitWindowButtons()
     }
 
@@ -166,7 +168,7 @@ final class WindowChrome {
         keys?.titleButtons = buttons.interactive
         keys?.install(on: root)
         root.children.append(content)
-        name.text = title
+        connection = subtitle
         let (bar, brand) = Self.titleBar(name, subtitle: subtitle)
         self.brand = brand
         self.bar = bar
@@ -200,7 +202,14 @@ final class WindowChrome {
     func rename(_ title: String) {
         guard !isClosed, let window, window.title != title else { return }
         window.title = title
-        name.text = title
+        showName()
+    }
+
+    func showName() {
+        guard !isClosed, let title = window?.title else { return }
+        let hasTwoLines = row.holdsTwoLines(TextScale.shared.value), words = connection?.text ?? ""
+        connection?.visibility = hasTwoLines ? .visible : .collapsed
+        name.text = hasTwoLines || words.isEmpty ? title : "\(title) · \(words)"
     }
 
     func returnTitleBar() {

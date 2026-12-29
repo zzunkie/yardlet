@@ -53,8 +53,6 @@ final class PasswordItemDialog {
     func open(over owner: FrameworkElement, closed: @escaping @MainActor (_ passkeySites: [String]) -> Void) {
         guard let root = owner.xamlRoot else { return }
         build()
-        let content = ConnectorSetupParts.column(spacing: 12)
-        content.width = ContentDialog.width(Self.width, over: root)
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -63,7 +61,8 @@ final class PasswordItemDialog {
         body.padding = Thickness(left: 0, top: 0, right: 14, bottom: 2)
         if !uses.isEmpty { body.children.append(recentUses()) }
         scroller.content = body
-        for part in [scroller, deleting, problem] as [UIElement] { content.children.append(part) }
+        let content = ConnectorSetupParts.scrolling(scroller, above: [deleting, problem])
+        content.width = ContentDialog.width(Self.width, over: root)
         _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
         dialog.title = original?.name ?? L10n.string("New sign-in")
         dialog.content = content

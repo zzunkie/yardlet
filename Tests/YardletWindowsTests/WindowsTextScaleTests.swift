@@ -50,6 +50,16 @@ final class WindowsTextScaleTests: XCTestCase {
         XCTAssertEqual(WindowsTextScale(factor: 2.25).room(28, holding: 14), 28)
     }
 
+    @MainActor
+    func testTheThoughtPreviewHoldsThreeWholeLines() {
+        let size = ConversationStyle.captionSize
+        XCTAssertEqual(ConversationLiveNotes.previewHeight(WindowsTextScale()), 3 * ConversationStyle.proseLineHeight(size))
+        for factor in [1.25, 1.5, 2, 2.25] {
+            let scale = WindowsTextScale(factor: factor)
+            XCTAssertGreaterThanOrEqual(ConversationLiveNotes.previewHeight(scale), 3 * scale.size(size) * 4 / 3)
+        }
+    }
+
     func testABoxGrowsOnlyWhenItsLineNeedsTheRoom() {
         XCTAssertEqual(WindowsTextScale(factor: 1.1).height(30, holding: 13), 30)
         let height = WindowsTextScale(factor: 2.25).height(30, holding: 13)

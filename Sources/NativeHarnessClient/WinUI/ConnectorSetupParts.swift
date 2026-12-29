@@ -12,6 +12,20 @@ enum ConnectorSetupParts {
         return column
     }
 
+    static func scrolling(_ scroller: ScrollViewer, above parts: [FrameworkElement], spacing: Double = 12) -> Grid {
+        let grid = Grid()
+        grid.verticalAlignment = .top
+        MailParts.rows(grid, [SidebarStyle.star] + parts.map { _ in SidebarStyle.auto })
+        grid.children.append(scroller)
+        for (index, part) in parts.enumerated() {
+            let own = part.margin
+            part.margin = Thickness(left: own.left, top: own.top + spacing, right: own.right, bottom: own.bottom)
+            try? Grid.setRow(part, Int32(index + 1))
+            grid.children.append(part)
+        }
+        return grid
+    }
+
     static func line(spacing: Double = 8, _ contents: [FrameworkElement]) -> StackPanel {
         let line = StackPanel()
         line.orientation = .horizontal

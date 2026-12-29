@@ -63,7 +63,7 @@ final class BrowserLoginImportDialog {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.maxHeight = max(220, Double(root.size.height) - 260)
         scroller.content = fields
-        dialog.content = ConnectorSetupParts.column(spacing: 12, [scroller, problem, chosenCount, waiting])
+        dialog.content = ConnectorSetupParts.scrolling(scroller, above: [problem, chosenCount, waiting])
         waiting.horizontalAlignment = .left
         waiting.visibility = .collapsed
         dialog.primaryButtonText = L10n.string("Import")

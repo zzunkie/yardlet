@@ -11,6 +11,7 @@ final class ConversationLiveNotes {
                                                       selectable: false, wraps: false)
     private let thoughtWords = ConversationStyle.prose("", size: ConversationStyle.captionSize, tone: .secondary,
                                                        selectable: false)
+    private let frame = Grid()
     private var live: ConversationLiveWork?
 
     init(open: @escaping @MainActor () -> Void) {
@@ -27,8 +28,6 @@ final class ConversationLiveNotes {
         let end = StackPanel()
         end.verticalAlignment = .bottom
         end.children.append(thoughtWords)
-        let frame = Grid()
-        frame.maxHeight = lineHeight * Self.previewLines
         frame.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
         frame.children.append(end)
         let bar = Border()
@@ -41,11 +40,17 @@ final class ConversationLiveNotes {
         thought.horizontalContentAlignment = .stretch
     }
 
+    static func previewHeight(_ scale: WindowsTextScale) -> Double {
+        let size = ConversationStyle.captionSize
+        return previewLines * max(ConversationStyle.proseLineHeight(size), scale.size(size) * 4 / 3)
+    }
+
     func show(_ live: ConversationLiveWork) {
         self.live = live
     }
 
     func paint(isOpen: Bool) {
+        frame.maxHeight = Self.previewHeight(TextScale.shared.value)
         let summary = isOpen ? nil : live?.completedSummary
         let thought = isOpen ? nil : live?.thinkingPreview.flatMap { ConversationLiveWork.thinkingExcerpt(from: $0.text) }
         put(summary, in: summaryWords, of: self.summary)

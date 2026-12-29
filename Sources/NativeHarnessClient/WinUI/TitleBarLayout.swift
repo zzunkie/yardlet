@@ -19,10 +19,15 @@ struct TitleBarRow: Equatable {
     static let plain: Double = 48
     static let aboveTabs: Double = 6
     static let tallButtons: Double = 44
+    static let slackOfLines: Double = 3
 
     var tabHeight: Double?
 
     var height: Double { tabHeight.map { $0 + Self.aboveTabs } ?? Self.plain }
+
+    func holdsTwoLines(_ scale: WindowsTextScale) -> Bool {
+        (scale.size(12) + scale.size(11)) * 4 / 3 - Self.slackOfLines <= height
+    }
 
     func holdsTallButtons(zoom: Double) -> Bool { height * zoom >= Self.tallButtons }
 }

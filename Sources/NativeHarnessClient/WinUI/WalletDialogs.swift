@@ -62,7 +62,7 @@ final class WalletDialogFrame {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.maxHeight = max(220, Double(root.size.height) - 300)
         scroller.content = fields
-        let content = ConnectorSetupParts.column(spacing: 12, [scroller, deleting, problem])
+        let content = ConnectorSetupParts.scrolling(scroller, above: [deleting, problem])
         content.width = ContentDialog.width(Self.width, over: root)
         _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
         dialog.title = title

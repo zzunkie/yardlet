@@ -363,6 +363,7 @@ final class RemoteHostWindow {
         chrome?.rename(name)
         let line = RemoteConnectionText.line(connection)
         connectionLine.text = line
+        chrome?.showName()
         log.write("remote connection: \(line)")
     }
 

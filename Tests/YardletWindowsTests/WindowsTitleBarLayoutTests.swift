@@ -30,6 +30,17 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertTrue(TitleBarRow(tabHeight: 30).holdsTallButtons(zoom: 1.25))
     }
 
+    func testTheTitleBarShowsTwoLinesOnlyWhereBothFit() {
+        let plain = TitleBarRow()
+        XCTAssertEqual([1, 1.25, 1.5, 2, 2.25].map { plain.holdsTwoLines(WindowsTextScale(factor: $0)) },
+                       [true, true, true, false, false])
+        let withTabs = [1, 1.25, 1.5, 2, 2.25].map { factor in
+            let scale = WindowsTextScale(factor: factor)
+            return TitleBarRow(tabHeight: scale.height(30, holding: 13)).holdsTwoLines(scale)
+        }
+        XCTAssertEqual(withTabs, [true, true, false, false, false])
+    }
+
     func testAZoomedWindowLeavesTheCaptionButtonsTheirRoom() {
         var layout = TitleBarLayout()
         XCTAssertTrue(layout.take(rightInset: 180, scale: 1.5, zoom: 1.25))
