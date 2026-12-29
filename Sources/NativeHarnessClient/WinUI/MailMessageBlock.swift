@@ -28,6 +28,7 @@ final class MailMessageBlock {
     private let header = Button()
     private let content = StackPanel()
     private var page: MailBodyPage?
+    private var words: MailWords?
     private var pictureStrip: Grid?
     private var draftRow: Grid?
     private var draftShadow: CardShadow?
@@ -80,6 +81,8 @@ final class MailMessageBlock {
     func close() {
         page?.close()
         page = nil
+        words?.close()
+        words = nil
     }
 
     func enableDraft(_ isEnabled: Bool) {
@@ -230,9 +233,9 @@ final class MailMessageBlock {
 
     private func body(of message: MailMessage) -> FrameworkElement {
         guard let html = message.html, !html.isEmpty else {
-            let words = ConversationStyle.prose(message.text, size: 13.5)
-            words.lineHeight = ConversationStyle.lineHeight(13.5) + 4
-            return words
+            let words = words ?? MailWords(message.text, lineHeight: ConversationStyle.lineHeight(13.5) + 4)
+            self.words = words
+            return words.view
         }
         let page = page ?? MailBodyPage(html: html, text: message.text, doors: doors.page)
         self.page = page

@@ -23,6 +23,12 @@ struct WindowsOutputPiecesTests {
         #expect(found.allSatisfy { $0.count <= OutputCuts.length + OutputCuts.reach })
     }
 
+    @Test func aMailIsCopiedWholeOnlyWhenAWholePieceIsChosen() {
+        #expect(MailWords.isWhole("one\rtwo", of: "one\ntwo\n"))
+        #expect(!MailWords.isWhole("one", of: "one\ntwo"))
+        #expect(!MailWords.isWhole("", of: ""))
+    }
+
     @Test func outputWithoutLinesIsCutAnyway() {
         let text = String(repeating: "x", count: 3 * OutputCuts.length + 5)
         let found = pieces(text)

@@ -23,6 +23,7 @@ final class MailBodyPage {
     private let slot = Grid()
     private(set) var showsRemoteContent = false
     private var live: LiveMailPage?
+    private var words: MailWords?
     private var opening: Task<Void, Never>?
     private var sheet: MailPaper?
     private var reading: Task<Void, Never>?
@@ -75,6 +76,8 @@ final class MailBodyPage {
         opening = nil
         live?.close()
         live = nil
+        words?.close()
+        words = nil
         slot.children.clear()
     }
 
@@ -110,9 +113,10 @@ final class MailBodyPage {
         live = nil
         slot.children.clear()
         slot.height = .nan
-        let words = ConversationStyle.prose(text, size: 13.5)
-        words.foreground = Self.ink.brush
-        slot.children.append(words)
+        words?.close()
+        let words = MailWords(text, color: Self.ink)
+        self.words = words
+        slot.children.append(words.view)
     }
 
     fileprivate func fit(_ height: Double) {
