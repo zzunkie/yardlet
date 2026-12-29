@@ -1,6 +1,28 @@
 import UWP
 import WinUI
 
+struct WorkFoldLines: Equatable {
+    static let step = 30
+    static let pass = 15
+
+    private(set) var goal = step
+
+    func end(made: Int, of count: Int, atMost pass: Int) -> Int { max(made, min(count, goal, made + pass)) }
+
+    func hasMore(of count: Int) -> Bool { count > goal }
+
+    func isFilling(made: Int, of count: Int) -> Bool { made < min(goal, count) }
+
+    mutating func more() { goal += Self.step }
+
+    mutating func reach(_ count: Int) { goal = max(goal, count) }
+
+    mutating func follow(from old: Int, made: Int, to count: Int, isLive: Bool) {
+        let grows = old > 0 && made == old && count > old && count - old <= Self.step
+        if isLive || grows { reach(count) }
+    }
+}
+
 @MainActor
 final class ConversationWorkFold {
     struct Head {
@@ -23,6 +45,8 @@ final class ConversationWorkFold {
     var texts: [FindableTexts] { [headTexts].compactMap(\.self) + (isOpen ? cells.map(\.texts) : []) }
     private var headTexts: FindableTexts?
     var onToggle: @MainActor (Bool) -> Void = { _ in }
+    var onLines: @MainActor (Int) -> Void = { _ in }
+    var linesArrived: @MainActor () -> Void = {}
     private let beside = Grid()
     private let steps = StackPanel()
     private let frame = Border()
@@ -36,6 +60,16 @@ final class ConversationWorkFold {
     private var items: [ConversationItem] = []
     private var context: ConversationLineContext
     private var cells: [Cell] = []
+    private var frames = 0
+    private var lines = WorkFoldLines() {
+        didSet { if lines != oldValue { onLines(lines.goal) } }
+    }
+    private var showsMore = false
+    private var filling: Task<Void, Never>?
+    private lazy var more = ConversationStyle.plainButton(
+        ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
+                               wraps: false),
+        name: L10n.string("Show more")) { [weak self] in self?.showMore() }
     private var notes: ConversationLiveNotes?
     private var liveThought: String?
 
@@ -69,6 +103,7 @@ final class ConversationWorkFold {
 
     func show<Source: Equatable>(_ items: [ConversationItem], context: ConversationLineContext, source: Source,
                                  opensItself: Bool, startsOpen: Bool, head: () -> Head) {
+        if isOpen { lines.follow(from: self.items.count, made: cells.count, to: items.count, isLive: notes != nil) }
         self.items = items
         self.context = context
         if self.opensItself != opensItself {
@@ -76,6 +111,7 @@ final class ConversationWorkFold {
             isOpen = startsOpen
             toggle.isChecked = startsOpen
         }
+        if isOpen, notes != nil { lines.reach(items.count) }
         if self.source as? Source != source {
             self.source = source
             let head = head()
@@ -106,9 +142,28 @@ final class ConversationWorkFold {
         return notes
     }
 
+    func reach(_ count: Int) { lines.reach(count) }
+
+    func reveal(where isWanted: (ConversationItem) -> Bool) {
+        guard isOpen, let index = items.firstIndex(where: isWanted), index >= cells.count else { return }
+        lines.reach(index + 1)
+        draw()
+    }
+
+    private func showMore() {
+        let made = cells.count, hasKeyboard = KeptKeyboard.pressed(more)
+        lines.more()
+        draw()
+        linesArrived()
+        guard hasKeyboard, !showsMore, let toggle = cells.dropFirst(made).lazy.compactMap(\.toggle).first else { return }
+        try? view.updateLayout()
+        toggle.focusInPlace(.keyboard)
+    }
+
     private func toggled(_ open: Bool) {
         guard open != isOpen else { return }
         isOpen = open
+        if notes != nil { lines.reach(items.count) }
         onToggle(open)
         apply()
     }
@@ -120,25 +175,58 @@ final class ConversationWorkFold {
         frame.visibility = isOpen ? .visible : .collapsed
     }
 
-    private func draw() {
+    private func draw(atMost pass: Int = WorkFoldLines.step) {
+        let made = cells.count
         var kept = 0
         while kept < min(cells.count, items.count), cells[kept].item.id == items[kept].id, update(kept) { kept += 1 }
         while cells.count > kept {
-            if cells.removeLast().frame != nil { steps.children.removeAtEnd() }
+            if cells.removeLast().frame != nil {
+                frames -= 1
+                steps.children.removeAt(UInt32(frames))
+            }
         }
-        for item in items[kept...] {
+        for item in items[kept..<lines.end(made: kept, of: items.count, atMost: max(pass, made - kept))] {
             let next = make(item)
             let cell = next.line.map { line in
-                let cell = Border()
-                cell.padding = Thickness(left: 8, top: 2, right: 8, bottom: 2)
-                cell.borderBrush = WindowsTheme.separator.brush
-                cell.borderThickness = Thickness(left: 0, top: steps.children.size > 0 ? 1 : 0, right: 0, bottom: 0)
-                cell.child = line
-                steps.children.append(cell)
+                let cell = frame(line, isFirst: frames == 0)
+                steps.children.insertAt(UInt32(frames), cell)
+                frames += 1
                 return cell
             }
             cells.append(Cell(item: item, frame: cell, toggle: next.toggle, output: next.output, texts: next.texts))
         }
+        let hasMore = lines.hasMore(of: items.count)
+        if hasMore != showsMore {
+            showsMore = hasMore
+            if hasMore { steps.children.append(moreFrame) } else { steps.children.removeAtEnd() }
+        }
+        if lines.isFilling(made: cells.count, of: items.count) { fillSoon() }
+    }
+
+    private lazy var moreFrame = frame(more, isFirst: false)
+
+    private func frame(_ line: UIElement, isFirst: Bool) -> Border {
+        let cell = Border()
+        cell.padding = Thickness(left: 8, top: 2, right: 8, bottom: 2)
+        cell.borderBrush = WindowsTheme.separator.brush
+        cell.borderThickness = Thickness(left: 0, top: isFirst ? 0 : 1, right: 0, bottom: 0)
+        cell.child = line
+        return cell
+    }
+
+    private func fillSoon() {
+        guard filling == nil else { return }
+        filling = Task { @MainActor [weak self] in
+            repeat { try? await Task.sleep(for: .milliseconds(8)) } while self?.fill() == true
+            self?.filling = nil
+        }
+    }
+
+    private func fill() -> Bool {
+        guard isOpen, lines.isFilling(made: cells.count, of: items.count) else { return false }
+        draw(atMost: WorkFoldLines.pass)
+        linesArrived()
+        return lines.isFilling(made: cells.count, of: items.count)
     }
 
     private func update(_ index: Int) -> Bool {

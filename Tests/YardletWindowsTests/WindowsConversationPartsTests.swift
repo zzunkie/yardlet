@@ -158,6 +158,80 @@ final class WindowsConversationPartsTests: XCTestCase {
         XCTAssertNil(ConversationTurnRows.splitFolded(answeredTurn(5, status: .running)))
     }
 
+    private func workedTurn(groups: Int, calls: Int) -> ConversationTurn {
+        func item(_ name: String, _ kind: ConversationItemKind) -> ConversationItem {
+            ConversationItem(id: name, kind: kind, phase: .completed, source: .transcript(TranscriptEntry(content: .plan(name))))
+        }
+        let work = (0..<groups).flatMap { group in
+            [item("note-\(group)", .commentary(text: "Step \(group)", isStreaming: false))] + (0..<calls).map {
+                item("call-\(group)-\($0)", .command(ConversationCommand(
+                    command: "ls", workingDirectory: nil, status: "completed", output: nil, exitCode: nil, durationMilliseconds: nil)))
+            }
+        }
+        return ConversationTurn(id: "turn", status: .completed, timing: ConversationTurnTiming(),
+                                prompt: [item("prompt", .userMessage(text: "Go", images: []))], work: work,
+                                answers: [item("end", .answer(text: "Done", isStreaming: false))])
+    }
+
+    func testTheOpenedWorkOfALongTurnComesInRowsOfThirtyLines() throws {
+        let turn = workedTurn(groups: 33, calls: 12)
+        XCTAssertTrue(turn.foldsWork)
+        let split = try XCTUnwrap(ConversationTurnRows.splitOpened(turn))
+        XCTAssertEqual(split.parts.flatMap(\.work), turn.work)
+        XCTAssertEqual(split.parts.flatMap { ConversationWorkGrouping.runs($0.work).map(\.id) },
+                       ConversationWorkGrouping.runs(turn.work).map(\.id))
+        XCTAssertEqual(split.parts.first?.id, "turn")
+        XCTAssertEqual(split.parts.last?.answers, turn.answers)
+        XCTAssertEqual(split.folded?.count, split.parts.count)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(split.parts.map(\.work.count).max()), ConversationTurnRows.linesPerPart)
+        XCTAssertGreaterThan(split.parts.count, 10)
+        XCTAssertNil(ConversationTurnRows.splitOpened(workedTurn(groups: 3, calls: 12)), "a turn of every day stays whole")
+        XCTAssertNil(ConversationTurnRows.splitOpened(workedTurn(groups: 1, calls: 400)), "its one group has a limit of its own")
+    }
+
+    func testOnlyAnOpenedTurnIsSplitThatWay() {
+        let presentation = ConversationPresentation(harness: .claudeCode, turns: [workedTurn(groups: 33, calls: 12)])
+        let cache = ConversationTurnRowCache()
+        var isOpened = true
+        cache.splitsOpened = { _ in isOpened }
+        XCTAssertGreaterThan(cache.rows(of: presentation).presentation.turns.count, 10)
+        isOpened = false
+        cache.forget("turn")
+        XCTAssertEqual(cache.rows(of: presentation).presentation, presentation)
+    }
+
+    func testAGroupOfFourHundredCallsMakesThirtyLines() {
+        var lines = WorkFoldLines()
+        XCTAssertEqual(lines.end(made: 0, of: 400, atMost: WorkFoldLines.step), 30)
+        XCTAssertTrue(lines.hasMore(of: 400))
+        XCTAssertFalse(lines.isFilling(made: 30, of: 400))
+        XCTAssertEqual(lines.end(made: 0, of: 12, atMost: WorkFoldLines.step), 12)
+        XCTAssertFalse(lines.hasMore(of: 30))
+        lines.more()
+        XCTAssertEqual(lines.end(made: 30, of: 400, atMost: WorkFoldLines.step), 60)
+        lines.reach(301)
+        var made = 60, passes = 0
+        while lines.isFilling(made: made, of: 400) {
+            let end = lines.end(made: made, of: 400, atMost: WorkFoldLines.pass)
+            XCTAssertLessThanOrEqual(end - made, WorkFoldLines.pass)
+            made = end
+            passes += 1
+        }
+        XCTAssertEqual(made, 301, "a wanted call below the limit is reached")
+        XCTAssertEqual(passes, 17)
+        XCTAssertTrue(lines.hasMore(of: 400))
+    }
+
+    func testNewCallsOfAnOpenGroupStayInSight() {
+        var lines = WorkFoldLines()
+        lines.follow(from: 30, made: 30, to: 31, isLive: false)
+        XCTAssertFalse(lines.hasMore(of: 31))
+        lines.follow(from: 90, made: 31, to: 91, isLive: false)
+        XCTAssertTrue(lines.hasMore(of: 91), "one that waits behind Show more goes on waiting")
+        lines.follow(from: 90, made: 31, to: 91, isLive: true)
+        XCTAssertFalse(lines.hasMore(of: 91))
+    }
+
     func testAnOpenedTurnIsDrawnWhole() {
         let presentation = ConversationPresentation(harness: .claudeCode, turns: [answeredTurn(40, status: .completed)])
         let cache = ConversationTurnRowCache()

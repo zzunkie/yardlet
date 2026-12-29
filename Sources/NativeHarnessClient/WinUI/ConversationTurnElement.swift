@@ -75,6 +75,7 @@ final class ConversationTurnMemory {
     let firstObservedAt = Date()
     var showsWork = false
     var openedStretches: Set<String> = []
+    var shownLines: [String: Int] = [:]
     var moving: Moving?
     weak var end: ConversationTurnElement?
 }
@@ -360,6 +361,10 @@ final class ConversationTurnElement {
         }
     }
 
+    func reveal(call callID: String) {
+        for fold in folds.values { fold.reveal { $0.isCall(callID) } }
+    }
+
     func hides(_ match: ConversationFindMatch) -> Bool {
         foldsWork && !memory.showsWork && findable[match.unitID] == nil
     }
@@ -570,6 +575,7 @@ final class ConversationTurnElement {
             }
             let fold = fold(key ?? "run", isRaised: true), opensItself = startsOpen(nil)
             fold.onToggle = { open in choices.record(key, isOpen: open) }
+            keepLines(of: fold, key: key)
             if !fold.shows(items, opensItself: opensItself) {
                 let face = ConversationWorkLines.GroupFace(items, context: context)
                 fold.show(items, context: context, source: face, opensItself: opensItself,
@@ -581,11 +587,18 @@ final class ConversationTurnElement {
         }
     }
 
+    private func keepLines(of fold: ConversationWorkFold, key: String?) {
+        guard let key else { return }
+        fold.onLines = { [weak memory] goal in memory?.shownLines[key] = goal }
+        if let goal = memory.shownLines[key] { fold.reach(goal) }
+    }
+
     private func fold(_ id: String, isRaised: Bool) -> ConversationWorkFold {
         var id = id
         while drawnFolds.contains(id) { id += "+" }
         drawnFolds.insert(id)
         let fold = folds[id] ?? ConversationWorkFold(context: lineContext, isRaised: isRaised)
+        fold.linesArrived = { [weak selection = context.selection] in selection?.contentChanged() }
         folds[id] = fold
         return fold
     }
@@ -704,6 +717,7 @@ final class ConversationTurnElement {
                 choices.record(key, isOpen: open)
                 if let single { choices.record(single, isOpen: open) }
             }
+            keepLines(of: fold, key: key)
             let hasFailure = ConversationWorkDisclosure.groupHasFailure(live.items)
             if liveActivity != live.activity || !fold.shows(live.items, opensItself: hasFailure) {
                 let startsOpen = ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))

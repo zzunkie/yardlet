@@ -34,17 +34,19 @@ struct ConversationPresentation: Equatable, Sendable {
 
     func turnID(holding callID: String) -> String? {
         turns.first { turn in
-            [turn.prompt, turn.notices, turn.work, turn.answers].contains { items in
-                items.contains { item in
-                    switch item.source {
-                    case let .codex(codexItem, _): return codexItem.id == callID
-                    case let .transcript(entry):
-                        if case let .activity(activity, _) = entry.content { return activity.id == callID }
-                        return false
-                    }
-                }
-            }
+            [turn.prompt, turn.notices, turn.work, turn.answers].contains { $0.contains { $0.isCall(callID) } }
         }?.id
+    }
+}
+
+extension ConversationItem {
+    func isCall(_ callID: String) -> Bool {
+        switch source {
+        case let .codex(codexItem, _): return codexItem.id == callID
+        case let .transcript(entry):
+            if case let .activity(activity, _) = entry.content { return activity.id == callID }
+            return false
+        }
     }
 }
 

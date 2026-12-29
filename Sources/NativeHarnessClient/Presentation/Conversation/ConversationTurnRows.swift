@@ -143,6 +143,7 @@ final class ConversationTurnRowCache {
     private var splits: [String: (turn: ConversationTurn, split: ConversationTurnRows.Split?)] = [:]
     private var last: (presentation: ConversationPresentation, rows: ConversationTurnRows)?
     var splitsFolded: ((ConversationTurn) -> Bool)?
+    var splitsOpened: ((ConversationTurn) -> Bool)?
 
     func forget(_ turnID: String) {
         splits[turnID] = nil
@@ -167,6 +168,7 @@ final class ConversationTurnRowCache {
             }
             var split = ConversationTurnRows.split(turn)
             if split == nil, splitsFolded?(turn) == true { split = ConversationTurnRows.splitFolded(turn) }
+            if split == nil, splitsOpened?(turn) == true { split = ConversationTurnRows.splitOpened(turn) }
             if let previous = splits[turn.id]?.split { split?.keepUnchangedParts(from: previous) }
             splits[turn.id] = (turn, split)
             return split

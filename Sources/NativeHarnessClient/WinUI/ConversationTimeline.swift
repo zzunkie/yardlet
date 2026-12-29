@@ -283,6 +283,7 @@ final class ConversationTimeline {
 
     func show(call callID: String) -> Bool {
         guard let rowID = rows?.presentation.turnID(holding: callID), let element = element(of: rowID) else { return false }
+        element.reveal(call: callID)
         try? view.updateLayout()
         guard let top = try? element.view.transformToVisual(stack)?.transformPoint(Point(x: 0, y: 0)).y else { return false }
         hold.scroll(to: max(0, Double(top) - ConversationStyle.topPadding))
@@ -355,14 +356,22 @@ final class ConversationTimeline {
         show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
     }
 
+    private func row(of match: ConversationFindMatch) -> String {
+        let turnID = Self.turnID(ofRow: match.scrollID)
+        return rows?.presentation.turns.first { row in
+            Self.turnID(ofRow: row.id) == turnID
+                && [row.prompt, row.work, row.answers].contains { $0.contains { $0.id == match.unitID } }
+        }?.id ?? match.scrollID
+    }
+
     private func show(_ match: ConversationFindMatch) {
         hasLeapt = false
         let turnID = Self.turnID(ofRow: match.scrollID)
-        guard var element = self.element(of: match.scrollID) ?? self.element(of: turnID) else { return }
+        guard var element = self.element(of: row(of: match)) ?? self.element(of: turnID) else { return }
         if element.hides(match) {
             memory(of: turnID).showsWork = true
-            redraw(element)
-            guard let whole = self.element(of: turnID) else { return }
+            redraw(element, fills: false)
+            guard let whole = self.element(of: row(of: match)) ?? self.element(of: turnID) else { return }
             element = whole
         }
         let place = element.place(of: match)
@@ -402,6 +411,7 @@ final class ConversationTimeline {
             questionCards = [:]
             rowCache = ConversationTurnRowCache()
             rowCache.splitsFolded = { [weak self] in self?.memories[$0.id]?.showsWork != true }
+            rowCache.splitsOpened = { [weak self] in self?.memories[$0.id]?.showsWork == true }
             memories = [:]
             useFind(of: conversationID)
             topLoading = TranscriptTopLoading()
@@ -1038,16 +1048,27 @@ final class ConversationTimeline {
     }
 
     @discardableResult
-    private func redraw(_ element: ConversationTurnElement) -> ConversationTurnElement {
+    private func redraw(_ element: ConversationTurnElement, fills: Bool = true) -> ConversationTurnElement {
         let turnID = Self.turnID(ofRow: element.turn.id)
         rowCache.forget(turnID)
-        guard let shown, let row = drawn[element.turn.id],
-              Self.part(of: row.turn.id, in: rowCache.rows(of: shown.presentation)) != row.part else {
+        guard let shown, let row = drawn[element.turn.id], case let next = rowCache.rows(of: shown.presentation),
+              Self.part(of: row.turn.id, in: next) != row.part
+                || next.presentation.turns.first(where: { $0.id == row.turn.id }) != row.turn else {
             element.draw()
             return element
         }
         hold.leaveEnd()
-        show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+        let ids = next.presentation.turns.map(\.id)
+        if memory(of: turnID).showsWork, next.part(of: turnID) != .whole {
+            opening.cut(after: turnID, in: ids)
+            openingRows = ids
+            hasLeapt = true
+        }
+        if opening.isCut { turnsPanel.minHeight = turnsPanel.actualHeight }
+        showAgain()
+        let offset = history.verticalOffset
+        if fills { fill { offset } }
+        turnsPanel.minHeight = 0
         return drawn[turnID] ?? element
     }
 
