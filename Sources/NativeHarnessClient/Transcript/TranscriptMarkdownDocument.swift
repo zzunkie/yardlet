@@ -70,36 +70,63 @@ struct TranscriptMarkdownPicture: Equatable, Sendable {
     }
 }
 
+struct RecentReadings<Value> {
+    static var share: Int { 200 }
+
+    let limit: Int
+    private var newer: [NSString: Value] = [:]
+    private var older: [NSString: Value] = [:]
+    private var newerCost = 0
+
+    init(limit: Int) { self.limit = limit }
+
+    var count: Int { newer.count + older.count }
+
+    mutating func value(for source: NSString) -> Value? {
+        if let value = newer[source] { return value }
+        guard let value = older[source] else { return nil }
+        keep(value, for: source)
+        return value
+    }
+
+    mutating func keep(_ value: Value, for source: NSString) {
+        older[source] = nil
+        guard newer.updateValue(value, forKey: source) == nil else { return }
+        newerCost += source.length + Self.share
+        guard newerCost > limit / 2 else { return }
+        older = newer
+        newer = [:]
+        newerCost = 0
+    }
+}
+
 final class TranscriptMarkdownReadings: @unchecked Sendable {
     static let shared = TranscriptMarkdownReadings()
 
-    private final class Kept<Value> {
-        let value: Value
-        init(_ value: Value) { self.value = value }
-    }
-
-    private let blocks = NSCache<NSString, Kept<TranscriptMarkdownBlock>>()
-    private let items = NSCache<NSString, Kept<TranscriptMarkdownListItem>>()
+    private let lock = NSLock()
+    private var blocks: RecentReadings<TranscriptMarkdownBlock>
+    private var items: RecentReadings<TranscriptMarkdownListItem>
 
     init(sourceLimit: Int = 2_000_000) {
-        blocks.totalCostLimit = sourceLimit
-        items.totalCostLimit = sourceLimit
+        blocks = RecentReadings(limit: sourceLimit)
+        items = RecentReadings(limit: sourceLimit)
     }
 
     fileprivate func block(_ source: Substring, read: () -> TranscriptMarkdownBlock) -> TranscriptMarkdownBlock {
-        Self.kept(source, in: blocks, read: read)
+        kept(source, in: \.blocks, read: read)
     }
 
     fileprivate func item(_ source: Substring, read: () -> TranscriptMarkdownListItem) -> TranscriptMarkdownListItem {
-        Self.kept(source, in: items, read: read)
+        kept(source, in: \.items, read: read)
     }
 
-    private static func kept<Value>(_ source: Substring, in cache: NSCache<NSString, Kept<Value>>,
-                                     read: () -> Value) -> Value {
-        let key = String(source) as NSString
-        if let kept = cache.object(forKey: key) { return kept.value }
+    private func kept<Value>(_ source: Substring,
+                             in readings: ReferenceWritableKeyPath<TranscriptMarkdownReadings, RecentReadings<Value>>,
+                             read: () -> Value) -> Value {
+        let key = NSString(string: String(source))
+        if let value = lock.withLock({ self[keyPath: readings].value(for: key) }) { return value }
         let value = read()
-        cache.setObject(Kept(value), forKey: key, cost: key.length)
+        lock.withLock { self[keyPath: readings].keep(value, for: key) }
         return value
     }
 }
