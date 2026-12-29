@@ -88,7 +88,7 @@ struct SettingsCenterView: View {
     @AppStorage(MemorySaverPreference.levelKey) private var memorySaverLevel = BrowserMemorySaver.Level.balanced
     @AppStorage(LidClosedWorkPreference.key) private var keepsWorkingWithLidClosed = false
     @State private var language = AppLanguagePreference.stored()
-    @State private var requestedHarness: HarnessKind?
+    @State private var followedRequest: SettingsWindowRequest?
     @Environment(\.yardletRelaunch) private var relaunch
     @Environment(\.yardletSparkle) private var sparkle
 
@@ -169,8 +169,9 @@ struct SettingsCenterView: View {
     var body: some View {
         if let windowRoute {
             settingsBehavior(windowLayout(windowRoute))
-                .settingsWindowFollowing(windowRoute, section: section, isBusy: accountCenter.loginController.isRunning,
-                                         onRequest: follow)
+                .settingsWindowFollowing(windowRoute, section: section,
+                                         remembersSection: remoteHost == nil || appliedInitialRemoteSection,
+                                         isBusy: accountCenter.loginController.isRunning, onRequest: follow)
         } else {
             settingsBehavior(legacyLayout)
         }
@@ -447,13 +448,14 @@ struct SettingsCenterView: View {
     private func follow(_ request: SettingsWindowRequest) {
         guard sections.contains(request.destination.section), !accountCenter.loginController.isRunning else { return }
         searchText = ""
-        if let harness = request.harness { requestedHarness = harness }
+        followedRequest = request
         open(request.destination)
-        if request.startsAddingAccount, request.destination.section == .accounts { addingAccount = true }
+        if request.destination.section == .accounts { addingAccount = request.startsAddingAccount }
     }
 
     private var accountsNeedAttention: Bool {
-        guard let store = accounts?.connections else { return false }
+        let remoteStore = remoteHost.flatMap { $0.offersHostAccounts ? $0.remoteConnections : nil }
+        guard let store = accounts?.connections ?? remoteStore else { return false }
         return SettingsSectionStatus.needsAttention(store.connections.compactMap { store.snapshots[$0.id]?.state })
     }
 
@@ -687,7 +689,7 @@ struct SettingsCenterView: View {
             runtimeSelections: accounts.runtimeSelections,
             connections: accounts.connections,
             harnessUsage: accounts.harnessUsage,
-            initialHarness: requestedHarness ?? accounts.initialHarness,
+            initialHarness: followedRequest == nil ? accounts.initialHarness : followedRequest?.harness,
             addingAccount: $addingAccount,
             setupExpanded: $setupExpanded,
             isFixture: accounts.fixtureSnapshots != nil,
@@ -696,7 +698,7 @@ struct SettingsCenterView: View {
             moveTasks: accounts.moveTasks,
             onFinish: {}
         )
-        .id(ConnectionContentID(section: section, harness: requestedHarness))
+        .id(ConnectionContentID(section: section, request: followedRequest?.id))
     }
 
     private func choose(_ item: SettingsSection) {
@@ -914,7 +916,7 @@ struct SettingsCenterView: View {
             HStack(spacing: ParitySpace.s8) {
                 if let relaunch, language.changesShownLanguage() {
                     Button(L10n.string("Relaunch")) {
-                        dismiss()
+                        closeSettings()
                         relaunch()
                     }
                     .controlSize(.small)
@@ -1230,7 +1232,7 @@ struct SettingsCenterView: View {
 
 private struct ConnectionContentID: Hashable {
     let section: SettingsSection
-    let harness: HarnessKind?
+    let request: UUID?
 }
 
 private struct SettingsSectionRow: View {

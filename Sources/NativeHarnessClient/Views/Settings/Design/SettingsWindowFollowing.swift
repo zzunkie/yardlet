@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsWindowFollowing: ViewModifier {
     let route: SettingsWindowRoute
     let section: SettingsSection
+    let remembersSection: Bool
     let isBusy: Bool
     let onRequest: (SettingsWindowRequest) -> Void
     @AppStorage(SettingsWindowMemory.sectionKey, store: .yardlet) private var localSection = ""
@@ -12,6 +13,7 @@ struct SettingsWindowFollowing: ViewModifier {
         content
             .onChange(of: section, initial: true) { _, section in
                 route.show(section)
+                guard remembersSection else { return }
                 if route.isRemote { remoteSection = section.rawValue } else { localSection = section.rawValue }
             }
             .onChange(of: isBusy, initial: true) { _, busy in route.isBusy = busy }
@@ -22,10 +24,12 @@ struct SettingsWindowFollowing: ViewModifier {
 }
 
 extension View {
-    @ViewBuilder func settingsWindowFollowing(_ route: SettingsWindowRoute?, section: SettingsSection, isBusy: Bool,
+    @ViewBuilder func settingsWindowFollowing(_ route: SettingsWindowRoute?, section: SettingsSection,
+                                              remembersSection: Bool, isBusy: Bool,
                                               onRequest: @escaping (SettingsWindowRequest) -> Void) -> some View {
         if let route {
-            modifier(SettingsWindowFollowing(route: route, section: section, isBusy: isBusy, onRequest: onRequest))
+            modifier(SettingsWindowFollowing(route: route, section: section, remembersSection: remembersSection,
+                                             isBusy: isBusy, onRequest: onRequest))
         } else {
             self
         }

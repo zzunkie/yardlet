@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -77,14 +78,118 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertNil(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.sectionKey))
     }
 
+    func testALinkIntoTheOpenWindowSetsTheAccountsFilterAndAddingAfresh() async throws {
+        let route = SettingsWindowRoute()
+        let host = makeHost(route: route, appearance: .light, accounts: try accountsContext())
+        defer { host.close() }
+        let codex = HarnessKind.codex.displayName, all = L10n.string("All")
+        await host.settle { !route.title.isEmpty }
+        func link(_ harness: HarnessKind?, adding: Bool = false) async {
+            route.open(SettingsWindowRequest(SettingsDestination(.accounts), harness: harness, startsAddingAccount: adding))
+            await host.settle { route.title == SettingsSection.accounts.title }
+            host.settle(passes: 6)
+        }
+
+        await link(.codex)
+        XCTAssertEqual(selection(of: codex, in: host), L10n.string("Selected"))
+        await link(nil)
+        XCTAssertEqual(selection(of: all, in: host), L10n.string("Selected"), "A link without a harness shows every account")
+        await link(.codex)
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: all))
+        host.settle(passes: 4)
+        XCTAssertEqual(selection(of: all, in: host), L10n.string("Selected"))
+        await link(.codex)
+        XCTAssertEqual(selection(of: codex, in: host), L10n.string("Selected"), "The same link again chooses its harness again")
+
+        await link(.codex, adding: true)
+        XCTAssertFalse(frames(L10n.string("Advanced"), in: host).isEmpty)
+        await link(.codex)
+        XCTAssertTrue(frames(L10n.string("Advanced"), in: host).isEmpty, "A plain link leaves adding an account")
+    }
+
+    func testARemoteMacKeepsItsRememberedSectionUntilItsSettingsArrive() async throws {
+        UserDefaults.yardlet.set(SettingsSection.usage.rawValue, forKey: SettingsWindowMemory.remoteSectionKey)
+        let remote = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let route = SettingsWindowRoute(hostName: "Host")
+        let host = WindowlessRender.Host(SettingsCenterView(remoteHost: remote, windowRoute: route), size: size,
+                                         appearance: .light, alpha: 0)
+        defer { host.close() }
+        await host.settle { !route.title.isEmpty }
+        host.settle(passes: 6)
+        XCTAssertEqual(route.title, SettingsWindowMemory.title(section: .general, hostName: "Host"))
+        XCTAssertEqual(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.remoteSectionKey), "usage")
+    }
+
+    func testThePresenterKeepsOneWindowForEachPlaceAndOwner() throws {
+        defer {
+            SettingsWindowPresenter.close(.local)
+            SettingsWindowPresenter.close(.remote("host"))
+            for place in [SettingsWindowPresenter.Place.local, .remote("host")] {
+                UserDefaults.standard.removeObject(forKey: "NSWindow Frame \(place.autosaveName)")
+            }
+        }
+        func show(_ place: SettingsWindowPresenter.Place, owner: AnyObject? = nil,
+                  request: SettingsWindowRequest? = nil) throws -> NSWindow {
+            SettingsWindowPresenter.show(place, owner: owner, request: request) { _ in Text(verbatim: "") }
+            let window = try XCTUnwrap(SettingsWindowPresenter.window(place))
+            QABackground.moveOffScreen(window)
+            return window
+        }
+
+        let local = try show(.local)
+        let request = SettingsWindowRequest(SettingsDestination(.notifications))
+        XCTAssertTrue(try show(.local, request: request) === local)
+        XCTAssertEqual(SettingsWindowPresenter.route(.local)?.request, request)
+
+        let first = NSObject(), second = NSObject()
+        let firstWindow = try show(.remote("host"), owner: first)
+        let secondWindow = try show(.remote("host"), owner: second)
+        XCTAssertFalse(firstWindow === secondWindow, "A new model for the same Mac gets a new window")
+        XCTAssertFalse(firstWindow.isVisible)
+        SettingsWindowPresenter.close(.remote("host"), owner: first)
+        XCTAssertTrue(SettingsWindowPresenter.isShown(.remote("host")))
+        SettingsWindowPresenter.close(.remote("host"), owner: second)
+        XCTAssertFalse(SettingsWindowPresenter.isShown(.remote("host")))
+        SettingsWindowPresenter.close(.local)
+        XCTAssertFalse(SettingsWindowPresenter.isShown(.local))
+    }
+
     private func makeHost(route: SettingsWindowRoute, appearance: WindowlessRender.Appearance,
-                          section: SettingsSection? = nil) -> WindowlessRender.Host<AnyView> {
+                          section: SettingsSection? = nil,
+                          accounts: SettingsAccountsContext? = nil) -> WindowlessRender.Host<AnyView> {
         WindowlessRender.Host(AnyView(SettingsCenterView(initialSection: section?.rawValue, notificationCenter: QuietCenter(),
-                                                         windowRoute: route)
+                                                         accounts: accounts, windowRoute: route)
             .frame(width: size.width, height: size.height)
             .environment(\.colorScheme, appearance.colorScheme)
             .environment(\._accessibilityReduceMotion, true)),
             size: size, appearance: appearance, alpha: 0, isKey: true)
+    }
+
+    private func accountsContext() throws -> SettingsAccountsContext {
+        let root = FileManager.default.temporaryDirectory.appending(path: "settings-window-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let store = ProviderConnectionStore(fileURL: root.appending(path: "provider-connections.json"),
+                                            snapshotCacheURL: root.appending(path: ProviderConnectionStore.snapshotCacheFileName))
+        store.usesFixtureSnapshots = true
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "settings-window-\(UUID().uuidString)"))
+        return SettingsAccountsContext(runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+                                       connections: store, fixtureSnapshots: [])
+    }
+
+    private func selection(of label: String, in host: WindowlessRender.Host<some View>) -> String? {
+        WindowlessRender.withAccessibilityTree {
+            func visit(_ node: AnyObject) -> String? {
+                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
+                    if (child.accessibilityLabel?() ?? nil) == label {
+                        return (child as? NSObject)?.value(forKey: "accessibilityValue") as? String
+                    }
+                    if let found = visit(child) { return found }
+                }
+                return nil
+            }
+            return visit(host.hosting)
+        }
     }
 
     private func clearMemory() {

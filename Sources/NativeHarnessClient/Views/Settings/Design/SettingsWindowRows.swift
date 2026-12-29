@@ -69,7 +69,7 @@ struct SettingsWindowRow<Words: View, Control: View>: View {
             words
             Spacer(minLength: ParitySpace.s16)
             HStack(spacing: ParitySpace.s8) { control }
-                .designButton(.secondary, height: DesignMetrics.small)
+                .buttonStyle(DesignButtonStyle(kind: .secondary, height: DesignMetrics.small))
         }
         .padding(.vertical, SettingsWindowMetrics.rowVerticalPadding)
         .frame(minHeight: DesignMetrics.settingsRow)

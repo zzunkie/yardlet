@@ -48,6 +48,7 @@ extension FocusedValues {
 }
 
 private struct YardletSettingsCommands: Commands {
+    let openLocalSettings: @MainActor () -> Void
     @FocusedValue(\.yardletPresentSettings) private var presentSettings
     @FocusedValue(\.yardletPresentCommandPalette) private var presentCommandPalette
     @FocusedValue(\.yardletPresentImport) private var presentImport
@@ -57,10 +58,10 @@ private struct YardletSettingsCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button(L10n.string("Settings…")) {
-                presentSettings?()
+                if let presentSettings { presentSettings() } else if NewDesign.isOn { openLocalSettings() }
             }
             .keyboardShortcut(MacShortcut.settings.menuBinding)
-            .disabled(presentSettings == nil)
+            .disabled(presentSettings == nil && !NewDesign.isOn)
         }
         CommandGroup(after: .newItem) {
             Button(L10n.string("Search tasks and commands")) {
@@ -730,7 +731,10 @@ struct NativeHarnessClientApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
-            YardletSettingsCommands()
+            YardletSettingsCommands(openLocalSettings: { [model] in
+                LocalSettingsWindow.show(nil, model: model,
+                                         services: settingsServices)
+            })
             YardletUpdateCommands(appDelegate: appDelegate, updateWait: appDelegate.updateWait)
             YardletTaskCommands()
             InterfaceZoomCommands()
@@ -778,6 +782,11 @@ struct NativeHarnessClientApp: App {
         .defaultSize(width: 720, height: 360)
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
+    }
+
+    private var settingsServices: SettingsWindowServices {
+        SettingsWindowServices(relaunch: YardletRelaunchAction { [appDelegate] in appDelegate.relaunch() },
+                               sparkle: appDelegate.sparkle, sendFeedback: sendFeedback, reportProblem: reportProblem)
     }
 
     private var sendFeedback: YardletSendFeedbackAction? {

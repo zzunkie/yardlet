@@ -183,6 +183,8 @@ struct RemoteHostView: View {
     @AppStorage(SidebarGrouping.defaultsKey, store: .yardlet) private var grouping = SidebarGrouping.project
     @State private var windowSize: CGSize = .zero
     @State private var sidebarOrderHold = SidebarOrderHold()
+    @Environment(\.yardletSendFeedback) private var sendFeedback
+    @Environment(\.yardletReportProblem) private var reportProblem
     @State private var isPointerOverSidebarList = false
     @State private var isPresentingCommandPalette = false
     @State private var sheetFocusBookmark: WindowFocusBookmark?
@@ -273,7 +275,8 @@ struct RemoteHostView: View {
         .onChange(of: showsSettingsSheet || isPresentingCommandPalette) { _, presented in
             if presented, sheetFocusBookmark == nil { sheetFocusBookmark = WindowFocusBookmark(window: NSApp.keyWindow) }
         }
-        .modifier(RemoteSettingsWindowFollower(model: model))
+        .modifier(RemoteSettingsWindowFollower(model: model, services: SettingsWindowServices(
+            sendFeedback: sendFeedback, reportProblem: reportProblem)))
         .sheet(isPresented: Binding(get: { showsSettingsSheet },
                                     set: { if !$0 { model.closeSettings() } }),
                onDismiss: { restoreSheetFocus() }) {

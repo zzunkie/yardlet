@@ -23,6 +23,7 @@ final class SettingsWindowPresenter: NSObject, NSWindowDelegate {
     let place: Place
     let window: NSWindow
     let route: SettingsWindowRoute
+    private weak var owner: AnyObject?
     private let onClose: (() -> Void)?
 
     static func isShown(_ place: Place) -> Bool { shown[place] != nil }
@@ -31,31 +32,47 @@ final class SettingsWindowPresenter: NSObject, NSWindowDelegate {
 
     static func show<Content: View>(
         _ place: Place,
+        owner: AnyObject? = nil,
         request: SettingsWindowRequest?,
         hostName: String? = nil,
         usesVisualFixture: Bool = false,
         onClose: (() -> Void)? = nil,
         @ViewBuilder content: (SettingsWindowRoute) -> Content
     ) {
-        if let presenter = shown[place] {
+        if let presenter = shown[place], presenter.owner === owner {
             if let request { presenter.route.open(request) }
-            presenter.window.makeKeyAndOrderFront(nil)
+            presenter.bringForward()
             return
         }
+        shown[place]?.window.close()
         let route = SettingsWindowRoute(hostName: hostName)
-        let presenter = SettingsWindowPresenter(place: place, route: route, onClose: onClose,
+        let presenter = SettingsWindowPresenter(place: place, owner: owner, route: route, onClose: onClose,
                                                 content: AnyView(YardletWindowPreferences(
                                                     usesVisualFixture: usesVisualFixture) { content(route) }))
         shown[place] = presenter
-        presenter.window.makeKeyAndOrderFront(nil)
+        presenter.bringForward()
     }
 
     static func close(_ place: Place) {
         shown[place]?.window.close()
     }
 
-    private init(place: Place, route: SettingsWindowRoute, onClose: (() -> Void)?, content: AnyView) {
+    static func close(_ place: Place, owner: AnyObject) {
+        guard let presenter = shown[place], presenter.owner === owner else { return }
+        presenter.window.close()
+    }
+
+    static func window(_ place: Place) -> NSWindow? { shown[place]?.window }
+
+    private func bringForward() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        if QABackground.isOn { QABackground.moveOffScreen(window) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private init(place: Place, owner: AnyObject?, route: SettingsWindowRoute, onClose: (() -> Void)?, content: AnyView) {
         self.place = place
+        self.owner = owner
         self.route = route
         self.onClose = onClose
         window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
