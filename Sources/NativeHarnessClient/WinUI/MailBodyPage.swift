@@ -24,6 +24,9 @@ final class MailBodyPage {
     private(set) var showsRemoteContent = false
     private var live: LiveMailPage?
     private var opening: Task<Void, Never>?
+    private var sheet: MailPaper?
+    private var reading: Task<Void, Never>?
+    var onPlain: @MainActor () -> Void = {}
 
     init(html: String, text: String, doors: Doors) {
         self.html = html
@@ -36,14 +39,38 @@ final class MailBodyPage {
         view.child = slot
         try? AutomationProperties.setName(view, L10n.string("Message"))
         view.loaded.addHandler { [weak self] _, _ in self?.open() }
+        read()
     }
+
+    var mayHaveRemoteContent: Bool { sheet?.hasRemoteContent ?? true }
 
     func showImages() {
         showsRemoteContent = true
-        live?.show(html, allowsRemoteContent: true)
+        read()
+    }
+
+    private func read() {
+        reading?.cancel()
+        reading = nil
+        let html = html, allowed = showsRemoteContent
+        guard !MailPaper.isSmall(html) else { return take(MailPaper(html, allowsRemoteContent: allowed)) }
+        reading = Task { [weak self] in
+            guard let paper = try? await MailPaper.reading(html, allowsRemoteContent: allowed), !Task.isCancelled else { return }
+            self?.reading = nil
+            self?.take(paper)
+        }
+    }
+
+    private func take(_ paper: MailPaper) {
+        guard paper.allowsRemoteContent == showsRemoteContent else { return }
+        sheet = paper
+        live?.show(paper)
+        if !paper.hasRemoteContent { onPlain() }
     }
 
     func close() {
+        reading?.cancel()
+        reading = nil
         opening?.cancel()
         opening = nil
         live?.close()
@@ -74,7 +101,7 @@ final class MailBodyPage {
         slot.children.append(page.view)
         try await page.prepare(in: environment)
         guard live === page else { return page.close() }
-        page.show(html, allowsRemoteContent: showsRemoteContent)
+        if let sheet, sheet.allowsRemoteContent == showsRemoteContent { page.show(sheet) } else if reading == nil { read() }
     }
 
     private func showText(_ reason: String) {
@@ -112,6 +139,7 @@ private final class LiveMailPage {
     private var headers = ""
     private var allowsRemoteContent = false
     private var isExpected = false
+    private var isReady = false
     private var isClosed = false
 
     init(owner: MailBodyPage) {
@@ -131,13 +159,15 @@ private final class LiveMailPage {
         try follow(core, in: environment)
         try core.addWebResourceRequestedFilter("*", .all, .all)
         _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(MailPageScript.page)?.get()
+        isReady = !isClosed
     }
 
-    func show(_ html: String, allowsRemoteContent: Bool) {
-        self.allowsRemoteContent = allowsRemoteContent
-        document = Data(MailHTMLDocument.page(html, allowsRemoteContent: allowsRemoteContent).utf8)
+    func show(_ paper: MailPaper) {
+        guard isReady, !isClosed else { return }
+        allowsRemoteContent = paper.allowsRemoteContent
+        document = paper.document
         headers = ["Content-Type: text/html; charset=utf-8", "Cache-Control: no-store", "Referrer-Policy: no-referrer",
-                   "Content-Security-Policy: " + MailHTMLDocument.policy(allowsRemoteContent: allowsRemoteContent)]
+                   "Content-Security-Policy: " + MailHTMLDocument.policy(allowsRemoteContent: paper.allowsRemoteContent)]
             .joined(separator: "\r\n")
         isExpected = true
         try? core?.navigate(Self.address)

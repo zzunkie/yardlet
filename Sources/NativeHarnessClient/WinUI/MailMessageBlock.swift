@@ -238,7 +238,8 @@ final class MailMessageBlock {
         self.page = page
         (page.view.parent as? StackPanel)?.children.clear()
         let body = ConnectorSetupParts.column(spacing: 8)
-        if !page.showsRemoteContent, MailHTMLDocument.hasRemoteContent(html) {
+        page.onPlain = { [weak self] in self?.pictureStrip?.visibility = .collapsed }
+        if !page.showsRemoteContent, page.mayHaveRemoteContent {
             let strip = Grid()
             strip.columnSpacing = 8
             SidebarStyle.columns(strip, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
