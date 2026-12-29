@@ -118,6 +118,7 @@ final class FileTableCells {
     private var order: [Int]?
     private var shown: [(words: [String], blocks: [TextBlock])] = []
     private var marks: [Int: FontIcon] = [:]
+    private var headers: [Int: Button] = [:]
     private var grips: [SidePanelGrip] = []
     private var sorted: (column: Int, ascending: Bool)?
     private var sorting: Task<Void, Never>?
@@ -174,10 +175,11 @@ final class FileTableCells {
         content.children.append(words)
         try? Grid.setColumn(mark, 1)
         content.children.append(mark)
-        let button = ConversationStyle.plainButton(content, name: title) { self.sort(by: column) }
+        let button = ConversationStyle.plainButton(content, name: title) { [weak self] in self?.sort(by: column) }
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
+        headers[column] = button
         return button
     }
 
@@ -233,6 +235,10 @@ final class FileTableCells {
         for (index, mark) in marks {
             mark.visibility = index == column ? .visible : .collapsed
             mark.glyph = ascending ? ConversationStyle.Glyph.chevronUp : ConversationStyle.Glyph.chevronDown
+        }
+        for (index, header) in headers {
+            let status = index == column ? L10n.string(ascending ? "Sorted ascending" : "Sorted descending") : ""
+            try? AutomationProperties.setItemStatus(header, status)
         }
         let atOnce = max(1, Self.cellsWritten / table.columnCount)
         for row in shown.indices {

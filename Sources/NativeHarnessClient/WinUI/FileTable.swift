@@ -38,9 +38,11 @@ enum FileTable {
             view.children.append(part)
         }
         view.gotFocus.addHandler { _, args in
-            guard let button = args?.originalSource as? Button, let cell = button.parent as? Border,
-                  let column = try? Grid.getColumn(cell) else { return }
-            reveal(Int(column), of: head, in: scroller)
+            withExtendedLifetime(cells) {
+                guard let button = args?.originalSource as? Button, let cell = button.parent as? Border,
+                      let column = try? Grid.getColumn(cell) else { return }
+                reveal(Int(column), of: head, in: scroller)
+            }
         }
         return (view, scroller)
     }
