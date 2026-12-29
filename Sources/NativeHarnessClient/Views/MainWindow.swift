@@ -514,19 +514,9 @@ struct MainWindow: View {
         }
     }
 
-    private var noteModelTitle: String? {
-        guard let harness = noteHarness, let model = noteModel else { return nil }
-        guard harness == .claudeCode else { return model }
-        return self.model.modelCatalogs.claudeModels(for: self.model.connections.selected(for: harness))
-            .first { $0.value == model }?.name ?? model
-    }
+    private var noteModelTitle: String? { model.noteModelTitle(noteModel, harness: noteHarness) }
 
-    private var reviseNote: NoteBook.Reviser {
-        let model = model, chosen = noteHarness == .claudeCode ? noteModel : nil
-        return { passage, note, instruction in
-            try await model.reviseNotePassage(passage, note: note, instruction: instruction, model: chosen)
-        }
-    }
+    private var reviseNote: NoteBook.Reviser { model.noteReviser(model: noteModel, harness: noteHarness) }
 
     private func handOffNote(_ reference: String) {
         newTaskDraft.takeReference(reference)

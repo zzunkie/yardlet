@@ -100,6 +100,30 @@ final class NoteEditorTests: XCTestCase {
         XCTAssertFalse(view.hasMarkedText())
     }
 
+    func testChoicesDuringCompositionKeepTheLastSyllable() async throws {
+        let marked = NSRange(location: NSNotFound, length: 0)
+        let (book, _, view) = try makeEditor("Plan\nmine")
+        view.insertText("!", replacementRange: marked)
+        try Data("Plan\nelsewhere".utf8).write(to: book.library.folder.appending(path: "Note.md"))
+        view.setMarkedText("끝", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        book.check()
+        XCTAssertEqual(book.conflict, .changed)
+        book.keepMine()
+        let saved = book.library.folder.appending(path: try XCTUnwrap(book.selection))
+        XCTAssertEqual(try String(contentsOf: saved, encoding: .utf8), "Plan\nmine!끝")
+
+        let (other, coordinator, editor) = try makeEditor("Log\nSo now it reads every session.")
+        let range = (other.text as NSString).range(of: "now it reads every session.")
+        other.revise(range, instruction: "") { _, _, _ in ("it skips them.", "") }
+        try await waitUntil { other.revision != nil }
+        coordinator.revision = other.revision
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.setMarkedText("새", selectedRange: NSRange(location: 1, length: 0), replacementRange: marked)
+        other.acceptRevision()
+        XCTAssertNil(other.pendingEdit, "A suggestion whose place moved is not applied at the old range")
+        XCTAssertEqual(other.text, "새Log\nSo now it reads every session.")
+    }
+
     func testRangesFromTheInputMethodOutsideTheTextAreIgnored() throws {
         let (_, _, view) = try makeEditor("hello")
         let ranges = [NSRange(location: 5, length: Int.max), NSRange(location: 100, length: 0), NSRange(location: -1, length: 0),

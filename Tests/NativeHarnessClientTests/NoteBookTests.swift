@@ -161,8 +161,9 @@ final class NoteBookTests: XCTestCase {
         book.edit("Plan\nmine")
         book.check()
         XCTAssertEqual(book.conflict, .missing)
-        book.refresh()
         XCTAssertTrue(book.notes.contains { $0.name == "Plan.md" }, "The open note stays listed after its file is deleted")
+        book.check()
+        XCTAssertTrue(book.notes.contains { $0.name == "Plan.md" })
 
         book.create()
         XCTAssertNotEqual(book.selection, "Plan.md")
@@ -186,6 +187,27 @@ final class NoteBookTests: XCTestCase {
         XCTAssertNil(book.conflict, "The same file as before needs no choice")
         book.flush()
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Plan\nmine")
+
+        try FileManager.default.removeItem(at: file)
+        book.edit("Plan\nmine, later")
+        book.flush()
+        XCTAssertEqual(book.conflict, .missing)
+        XCTAssertTrue(book.notes.contains { $0.name == "Plan.md" }, "A save that finds the file gone keeps the note listed")
+        book.togglePin("Plan.md")
+        book.moveToTrash("Plan.md")
+        XCTAssertNil(book.failure, "Deleting a note whose file is already gone just lets it go")
+        XCTAssertNil(book.selection)
+        XCTAssertFalse(book.notes.contains { $0.name == "Plan.md" })
+        XCTAssertFalse(NotePins.isPinned("Plan.md", in: defaults))
+
+        book.open("Plan 2.md")
+        try FileManager.default.removeItem(at: folder.appending(path: "Plan 2.md"))
+        book.edit("Plan\nanother, later")
+        book.check()
+        XCTAssertEqual(book.conflict, .missing)
+        book.close()
+        XCTAssertFalse(book.notes.contains { $0.name == "Plan 2.md" }, "Closing a deleted note leaves no row behind")
+        XCTAssertNil(book.failure)
     }
 
     func testDeletingANoteMovesItToTheTrash() throws {

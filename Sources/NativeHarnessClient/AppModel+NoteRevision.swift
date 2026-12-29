@@ -3,6 +3,20 @@ import Foundation
 extension AppModel {
     static let noteRevisionModel = "sonnet"
 
+    func noteModelTitle(_ model: String?, harness: HarnessKind?) -> String? {
+        guard let harness, let model else { return nil }
+        guard harness == .claudeCode else { return model }
+        return modelCatalogs.claudeModels(for: connections.selected(for: harness)).first { $0.value == model }?.name ?? model
+    }
+
+    func noteReviser(model: String?, harness: HarnessKind?) -> NoteBook.Reviser {
+        let chosen = harness == .claudeCode ? model : nil
+        return { [weak self] passage, note, instruction in
+            guard let self else { throw CancellationError() }
+            return try await self.reviseNotePassage(passage, note: note, instruction: instruction, model: chosen)
+        }
+    }
+
     func reviseNotePassage(_ passage: String, note: String, instruction: String,
                            model requested: String?) async throws -> (replacement: String, summary: String) {
         let harness = HarnessKind.claudeCode

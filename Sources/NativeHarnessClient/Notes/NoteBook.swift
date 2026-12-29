@@ -139,11 +139,13 @@ final class NoteBook {
         selection = nil
         text = ""
         digest = nil
+        isDirty = false
         conflict = nil
         clearRevision()
         status = .idle
         loadID = UUID()
         defaults.removeObject(forKey: Self.shownKey)
+        refresh()
     }
 
     private func leave() {
@@ -221,6 +223,7 @@ final class NoteBook {
         } catch NoteLibraryError.missing {
             conflict = .missing
             status = .edited
+            refresh()
         } catch {
             status = .failed(error.localizedDescription)
         }
@@ -235,6 +238,8 @@ final class NoteBook {
     }
 
     func keepMine() {
+        commitTyping()
+        saveTask?.cancel()
         guard let name = selection else { return }
         let library = library
         do {
@@ -272,12 +277,13 @@ final class NoteBook {
 
     func moveToTrash(_ name: String) {
         let isShown = name == selection
+        let isHeld = unresolved[name] != nil || (isShown && conflict == .missing)
         if isShown {
             saveTask?.cancel()
             isDirty = false
         }
         do {
-            if unresolved[name] == nil || library.digest(of: name) != nil { try library.moveToTrash(name) }
+            if !isHeld || library.digest(of: name) != nil { try library.moveToTrash(name) }
             unresolved[name] = nil
             NotePins.forget(name, in: defaults)
             if isShown { close() }
@@ -349,6 +355,7 @@ final class NoteBook {
     }
 
     func acceptRevision() {
+        commitTyping()
         guard let revision, revision.isCurrent(in: text) else { return clearRevision() }
         let length = (revision.replacement as NSString).length
         apply(revision.range, replacement: revision.replacement,
@@ -377,15 +384,18 @@ final class NoteBook {
 
     func check() {
         let library = library
-        let date = Self.date(of: library.folder)
-        if date != folderDate { refresh() }
-        guard let name = selection, let digest, conflict == nil else { return }
-        guard let current = library.digest(of: name) else {
-            conflict = .missing
-            return
+        var needsList = Self.date(of: library.folder) != folderDate
+        if let name = selection, let digest, conflict == nil {
+            if let current = library.digest(of: name) {
+                if current != digest {
+                    if isDirty { conflict = .changed } else { reloadFromDisk() }
+                }
+            } else {
+                conflict = .missing
+                needsList = true
+            }
         }
-        guard current != digest else { return }
-        if isDirty { conflict = .changed } else { reloadFromDisk() }
+        if needsList { refresh() }
     }
 
     private static func date(of folder: URL) -> Date? {
