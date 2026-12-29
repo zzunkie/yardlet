@@ -155,8 +155,9 @@ final class PasswordFiles {
 
     private func exportTable() {
         run { files in
+            let isConfirmed = files.vault.isClosed
             try await files.vault.open()
-            let export = try await files.vault.exportSignIns {
+            let export = try await files.vault.exportSignIns(isConfirmed: isConfirmed) {
                 let words = L10n.string("Passkeys are not included. Anyone who can open the file can read the passwords in it.")
                 guard await files.agrees(L10n.string("Export passwords to a CSV file"), words, action: L10n.string("Export"))
                 else { return nil }
@@ -170,8 +171,9 @@ final class PasswordFiles {
 
     private func exportBackup() {
         run { files in
+            let isConfirmed = files.vault.isClosed
             try await files.vault.open()
-            let export = try await files.vault.exportBackup { offersWallet in
+            let export = try await files.vault.exportBackup(isConfirmed: isConfirmed) { offersWallet in
                 var includesWallet = offersWallet
                 let wallet = ConnectorSetupParts.check(L10n.string("Include addresses and cards"), isOn: true) {
                     includesWallet = $0

@@ -64,9 +64,10 @@ extension VaultCenter {
         var unreadable: Int
     }
 
-    func exportSignIns(choosingFile chooseFile: @MainActor () async -> URL?) async throws -> SignInExport? {
-        guard isAllowedBuild, await confirmPerson(L10n.string("export all saved passwords to a file")),
-              let file = await chooseFile() else { return nil }
+    func exportSignIns(isConfirmed: Bool = false, choosingFile chooseFile: @MainActor () async -> URL?) async throws -> SignInExport? {
+        guard isAllowedBuild else { return nil }
+        if !isConfirmed, await !confirmPerson(L10n.string("export all saved passwords to a file")) { return nil }
+        guard let file = await chooseFile() else { return nil }
         var rows: [VaultCSVExport.Row] = []
         var count = 0
         var unreadable = 0

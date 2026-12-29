@@ -58,7 +58,7 @@ final class PasswordRecoveryKeyDialog {
     }
 
     private func copy() {
-        guard WindowsPasswordClipboard.copy(export.recoveryKey) else { return }
+        guard WindowsPasswordClipboard.copy(export.recoveryKey) else { return WindowsBeep.refuse() }
         let words = L10n.string("Copied. It will be cleared from the clipboard in 90 seconds.")
         ConnectorSetupParts.show(words, in: copied)
         ScreenReader.say(words, from: copied)

@@ -110,6 +110,20 @@ final class WindowsVaultFilesTests: XCTestCase {
         XCTAssertEqual(asked, 1)
     }
 
+    func testOpeningTheVaultIsTheAnswerForAnExportToo() async throws {
+        let center = try await filledCenter(confirms: false)
+        var asked = 0
+        _ = try await center.exportSignIns(isConfirmed: true) {
+            asked += 1
+            return nil
+        }
+        _ = try await center.exportBackup(isConfirmed: true) { _ in
+            asked += 1
+            return nil
+        }
+        XCTAssertEqual(asked, 2)
+    }
+
     func testABackupOpensOnlyWithItsKey() async throws {
         let source = try await filledCenter(), folder = try folder()
         let file = folder.appending(path: "backup.\(VaultBackup.fileExtension)")

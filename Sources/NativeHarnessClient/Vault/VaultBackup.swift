@@ -118,11 +118,11 @@ extension VaultCenter {
         var passkeys: [String]
     }
 
-    func exportBackup(choosingFile chooseFile: @MainActor (_ offersWallet: Bool) async -> (file: URL, includesWallet: Bool)?)
+    func exportBackup(isConfirmed: Bool = false,
+                      choosingFile chooseFile: @MainActor (_ offersWallet: Bool) async -> (file: URL, includesWallet: Bool)?)
         async throws -> BackupExport? {
-        guard isAllowedBuild, await confirmPerson(L10n.string("back up all saved passwords to an encrypted file")) else {
-            return nil
-        }
+        guard isAllowedBuild else { return nil }
+        if !isConfirmed, await !confirmPerson(L10n.string("back up all saved passwords to an encrypted file")) { return nil }
         let wallet = await loadWallet()
         guard let choice = await chooseFile(!wallet.isEmpty) else { return nil }
         var contents = VaultBackup.Contents(items: [], wallet: nil)

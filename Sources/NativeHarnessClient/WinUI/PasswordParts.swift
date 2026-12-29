@@ -222,7 +222,7 @@ final class PasswordLiveCode {
 
     private func copy() {
         let now = Date()
-        guard WindowsPasswordClipboard.copy(vault.code(for: secret, at: now)) else { return }
+        guard WindowsPasswordClipboard.copy(vault.code(for: secret, at: now)) else { return WindowsBeep.refuse() }
         copiedAt = now
         mark(ConversationStyle.Glyph.check)
     }
