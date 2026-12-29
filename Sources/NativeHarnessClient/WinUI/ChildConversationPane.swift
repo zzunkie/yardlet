@@ -32,6 +32,7 @@ final class ChildConversationPane {
     private var savedChanges: String?
     private var stop: (@MainActor () -> Void)?
     private var hasShown = false
+    private var hasBegun = false
     private var isClosed = false
     private var turns = ChildReadingTurns()
     private var pace = ChildConversationPane.pause
@@ -56,8 +57,12 @@ final class ChildConversationPane {
         stopButton.click.addHandler { [weak self] _, _ in self?.stop?() }
         refreshButton.click.addHandler { [weak self] _, _ in self?.refresh(byHand: true) }
         if case .live = source { refreshButton.visibility = .collapsed }
-        slot.child = SidePanelParts.loading(L10n.string("Loading…"))
-        follow()
+        guard case .live = source else {
+            slot.child = SidePanelParts.loading(L10n.string("Loading…"))
+            follow()
+            return
+        }
+        view.loaded.addHandler { [weak self] _, _ in self?.begin() }
     }
 
     var headerActions: [FrameworkElement] { [stopButton, refreshButton] }
@@ -75,6 +80,12 @@ final class ChildConversationPane {
         isPaused = paused
         if paused { generation += 1 } else { follow() }
         timeline.isPaused = paused
+    }
+
+    private func begin() {
+        guard !hasBegun else { return }
+        hasBegun = true
+        if !isPaused { follow() }
     }
 
     private func follow() {
