@@ -57,6 +57,7 @@ struct DesignSidePlate: ViewModifier {
         let isGlass = DesignGlass.isDrawn(reduceTransparency: reduceTransparency)
         let isDark = colorScheme == .dark
         content
+            .foregroundStyle(ParityTheme.text)
             .environment(\.yardletOnGlass, isGlass)
             .clipShape(shape)
             .modifier(DesignGlassLayer(shape: shape, isGlass: isGlass))
