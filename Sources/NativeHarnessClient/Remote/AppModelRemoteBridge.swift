@@ -1115,10 +1115,24 @@ final class AppModelRemoteBridge: RemoteBridge {
         return .success(result)
     }
 
+    private static func commandsKey(folder: URL, runtime: URL, connection: ProviderConnection?) -> String {
+        folder.path + "\n" + runtime.path + "\n" + (connection?.id ?? "native")
+    }
+
+    private func offersCommand(_ name: String, harness: HarnessKind, folder: URL?, runtime: URL,
+                               connection: ProviderConnection?) async -> Bool {
+        if let folder,
+           homeCommands.offers(name, for: Self.commandsKey(folder: folder, runtime: runtime, connection: connection)) {
+            return true
+        }
+        let offered = await homeUserCommands(harness: harness, folder: folder, runtime: runtime, connection: connection)
+        return offered?.contains { $0.name == name } == true
+    }
+
     private func homeUserCommands(harness: HarnessKind, folder: URL?, runtime: URL,
                                   connection: ProviderConnection?, atMost limit: TimeInterval? = nil) async -> [RemoteComposerCommand]? {
         guard let model, harness == .claudeCode, let folder else { return [] }
-        let key = folder.path + "\n" + runtime.path + "\n" + (connection?.id ?? "native")
+        let key = Self.commandsKey(folder: folder, runtime: runtime, connection: connection)
         return await homeCommands.commands(for: key, atMost: limit) {
             let rows = try? await model.readHomeComposerCommands(workspaceURL: folder, runtimeURL: runtime, connection: connection)
             return rows?.filter { $0.builtin == false }.map {
@@ -1157,8 +1171,8 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
         let connection = explicitAccount.map { $0.connection } ?? model.connections.selected(for: harness)
         if let command = RemoteServer.isSlashCommand(start.text) ? start.text.split(whereSeparator: \.isWhitespace).first : nil {
-            let offered = await homeUserCommands(harness: harness, folder: folder, runtime: runtime, connection: connection)
-            guard offered?.contains(where: { "/" + $0.name == command }) == true else {
+            guard await offersCommand(String(command.dropFirst()), harness: harness, folder: folder, runtime: runtime,
+                                      connection: connection) else {
                 return .failure(RemoteError(.unsupportedCommand, "The new-task composer offers no such command here"))
             }
         }
