@@ -21,6 +21,30 @@ final class WindowsEventJournalTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testALaterSubscriberOfTheBridgeReadsTheNewest500Events() async throws {
+        let harness = LineHarness()
+        let bridge = LegacyHarnessProtocolBridge(adapter: harness, manifest: HarnessProtocolCompatibilityManifest.claude())
+        let id = UUID()
+        _ = try await bridge.handle(HarnessProtocolRequest(
+            id: "create", method: .sessionCreate,
+            typedParams: HarnessProtocolCreateSessionParams(
+                localSessionID: id,
+                config: HarnessProtocolSessionConfig(workspacePath: "/tmp/lines", modelID: nil, modeID: nil,
+                                                     featureValues: [:], extensionValues: [:]),
+                initialPrompt: [])))
+        let handle = await harness.handle(for: id)
+        let live = await bridge.events(for: id)
+        var events = live.makeAsyncIterator(), told: [HarnessProtocolEventEnvelope] = []
+        await harness.emit(.assistantDelta("0"), line: "{}", in: handle)
+        while told.count < 2, let event = await events.next() { told.append(event) }
+        for index in 1..<1_200 { await harness.emit(.assistantDelta("\(index)"), line: "{}", in: handle) }
+        while told.count < 1_201, let event = await events.next() { told.append(event) }
+        XCTAssertEqual(told.map(\.sequence), Array(0...1_200))
+        var later: [HarnessProtocolEventEnvelope] = []
+        for await event in await bridge.events(for: id).prefix(500) { later.append(event) }
+        XCTAssertEqual(later, told.suffix(500).map(\.onceTold))
+    }
+
     private func collect(_ stream: AsyncStream<HarnessEventEnvelope>,
                          through last: HarnessEventPayload) async -> [HarnessEventEnvelope] {
         var events: [HarnessEventEnvelope] = []
