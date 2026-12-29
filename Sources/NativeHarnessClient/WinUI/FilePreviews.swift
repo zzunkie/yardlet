@@ -6,6 +6,7 @@ import WinUI
 @MainActor
 enum FilePreviews {
     static let entriesAtOnce = 200
+    static let blocksAtOnce = 20
 
     static func loading() -> FrameworkElement {
         let ring = ConversationStyle.spinner(size: 16)
@@ -174,19 +175,18 @@ enum FilePreviews {
         return frame
     }
 
-    static func extend(_ page: StackPanel, by step: Int, of count: Int, add: @escaping @MainActor (Int) -> Void) {
-        var shown = min(step, count)
-        for index in 0..<shown { add(index) }
-        guard shown < count else { return }
+    static func extend(_ page: StackPanel, by step: Int, atOnce: Int = blocksAtOnce, of count: Int,
+                       add: @escaping @MainActor (Int) -> Void) {
+        let rows = FilePreviewRows(ConnectorRowSteps(step: step, atOnce: atOnce), of: count, add: add)
+        rows.follow(page)
+        guard rows.next > 0 else { return }
         let more = HyperlinkButton()
-        more.content = L10n.format("Show %lld more", Int64(min(step, count - shown)))
+        more.content = L10n.format("Show %lld more", Int64(rows.next))
         more.click.addHandler { sender, _ in
-            let next = min(shown + step, count)
-            for index in shown..<next { add(index) }
-            shown = next
+            rows.showMore()
             guard let button = sender as? HyperlinkButton else { return }
-            button.content = L10n.format("Show %lld more", Int64(min(step, count - shown)))
-            button.visibility = shown < count ? .visible : .collapsed
+            button.content = L10n.format("Show %lld more", Int64(rows.next))
+            button.visibility = rows.next > 0 ? .visible : .collapsed
         }
         page.children.append(more)
     }
@@ -252,5 +252,62 @@ enum FilePreviews {
         stack.horizontalAlignment = .center
         stack.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         return stack
+    }
+}
+
+@MainActor
+private final class FilePreviewRows {
+    private var steps: ConnectorRowSteps
+    private let count: Int
+    private let add: @MainActor (Int) -> Void
+    private var made = 0
+    private var growing: Task<Void, Never>?
+
+    init(_ steps: ConnectorRowSteps, of count: Int, add: @escaping @MainActor (Int) -> Void) {
+        self.steps = steps
+        self.count = count
+        self.add = add
+        make()
+    }
+
+    var next: Int { steps.next(of: count) }
+
+    func follow(_ page: StackPanel) {
+        guard made < count else { return }
+        page.loaded.addHandler { [self] _, _ in grow() }
+        page.unloaded.addHandler { [self] sender, _ in
+            if (sender as? StackPanel)?.isLoaded != true { stop() }
+        }
+        if page.isLoaded { grow() }
+    }
+
+    func showMore() {
+        steps.showMore()
+        make()
+        grow()
+    }
+
+    private func make() {
+        let shown = steps.shown(of: count)
+        for index in made..<shown { add(index) }
+        made = shown
+    }
+
+    private func grow() {
+        guard growing == nil, steps.isGrowing(to: count) else { return }
+        growing = Task {
+            while steps.isGrowing(to: count) {
+                try? await Task.sleep(for: .milliseconds(8))
+                guard !Task.isCancelled else { return }
+                steps.grow()
+                make()
+            }
+            growing = nil
+        }
+    }
+
+    private func stop() {
+        growing?.cancel()
+        growing = nil
     }
 }

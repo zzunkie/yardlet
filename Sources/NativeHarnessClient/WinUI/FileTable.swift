@@ -4,7 +4,9 @@ import WinUI
 
 @MainActor
 enum FileTable {
-    private static let rowsAtOnce = 100
+    private nonisolated static let rowsInStep = 100
+    private nonisolated static let cellsInStep = 4_000
+    private nonisolated static let cellsAtOnce = 300
     private static let cellPadding = Thickness(left: 6, top: 4, right: 8, bottom: 4)
 
     static func make(_ table: DelimitedFilePreview, name: String) -> (view: FrameworkElement, scroller: ScrollViewer?) {
@@ -18,7 +20,8 @@ enum FileTable {
         FileTableCells.offerCopy(on: rows, of: cells)
         let page = StackPanel()
         page.children.append(rows)
-        FilePreviews.extend(page, by: max(10, min(rowsAtOnce, 4_000 / table.columnCount)), of: table.rows.count) { index in
+        let steps = rowSteps(columns: table.columnCount)
+        FilePreviews.extend(page, by: steps.step, atOnce: steps.atOnce, of: table.rows.count) { index in
             addRow(index, of: cells, to: rows)
         }
         let scroller = FilePreviews.scroller(page, name: name, sideways: true)
@@ -40,6 +43,11 @@ enum FileTable {
             reveal(Int(column), of: head, in: scroller)
         }
         return (view, scroller)
+    }
+
+    nonisolated static func rowSteps(columns: Int) -> (step: Int, atOnce: Int) {
+        let step = max(10, min(rowsInStep, cellsInStep / columns))
+        return (step, max(1, min(step, cellsAtOnce / columns)))
     }
 
     static func framed(_ table: DelimitedFilePreview) -> Border {

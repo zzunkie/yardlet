@@ -112,10 +112,11 @@ final class FileTableCells {
     static let narrowest = 72.0
     static let widest = 320.0
     private static let rowsMeasured = 200
+    private static let cellsWritten = 500
 
     private let table: DelimitedFilePreview
     private var order: [Int]?
-    private var shown: [[TextBlock]] = []
+    private var shown: [(words: [String], blocks: [TextBlock])] = []
     private var marks: [Int: FontIcon] = [:]
     private var grips: [SidePanelGrip] = []
     private var sorted: (column: Int, ascending: Bool)?
@@ -151,13 +152,14 @@ final class FileTableCells {
     }
 
     func row(_ index: Int) -> [TextBlock] {
-        let cells = (0..<table.columnCount).map { column in
-            let block = ConversationStyle.text("", size: 12, wraps: false)
-            put(value(row: index, column: column), in: block)
+        let words = words(inRow: index)
+        let blocks = words.map { words in
+            let block = ConversationStyle.text(words, size: 12, wraps: false)
+            if Self.needsTip(words) { try? ToolTipService.setToolTip(block, words) }
             return block
         }
-        shown.append(cells)
-        return cells
+        shown.append((words, blocks))
+        return blocks
     }
 
     func header(_ column: Int) -> Button {
@@ -193,13 +195,24 @@ final class FileTableCells {
         return grip.view
     }
 
-    func value(row: Int, column: Int) -> String {
-        table.cell(row: order?[row] ?? row, column: column)
+    func shownValue(row: Int, column: Int) -> String? {
+        shown.indices.contains(row) && shown[row].words.indices.contains(column) ? shown[row].words[column] : nil
     }
 
-    private func put(_ words: String, in block: TextBlock) {
-        block.text = words
-        try? ToolTipService.setToolTip(block, words.count > 40 ? words : nil)
+    private func words(inRow row: Int) -> [String] {
+        (0..<table.columnCount).map { table.cell(row: order?[row] ?? row, column: $0) }
+    }
+
+    private static func needsTip(_ words: String) -> Bool { words.count > 40 }
+
+    private func write(_ row: Int) {
+        let next = words(inRow: row), old = shown[row].words
+        shown[row].words = next
+        for (column, block) in shown[row].blocks.enumerated() where next[column] != old[column] {
+            block.text = next[column]
+            guard Self.needsTip(next[column]) || Self.needsTip(old[column]) else { continue }
+            try? ToolTipService.setToolTip(block, Self.needsTip(next[column]) ? next[column] : nil)
+        }
     }
 
     private func sort(by column: Int) {
@@ -211,18 +224,23 @@ final class FileTableCells {
                 table.rowOrder(column: column, ascending: ascending)
             }.value
             guard !Task.isCancelled else { return }
-            self.show(order, sortedBy: column, ascending: ascending)
+            await self.show(order, sortedBy: column, ascending: ascending)
         }
     }
 
-    private func show(_ order: [Int], sortedBy column: Int, ascending: Bool) {
+    private func show(_ order: [Int], sortedBy column: Int, ascending: Bool) async {
         self.order = order
-        for (row, cells) in shown.enumerated() {
-            for (column, block) in cells.enumerated() { put(value(row: row, column: column), in: block) }
-        }
         for (index, mark) in marks {
             mark.visibility = index == column ? .visible : .collapsed
             mark.glyph = ascending ? ConversationStyle.Glyph.chevronUp : ConversationStyle.Glyph.chevronDown
+        }
+        let atOnce = max(1, Self.cellsWritten / table.columnCount)
+        for row in shown.indices {
+            if row > 0, row.isMultiple(of: atOnce) {
+                try? await Task.sleep(for: .milliseconds(8))
+                guard !Task.isCancelled else { return }
+            }
+            write(row)
         }
     }
 
@@ -233,12 +251,12 @@ final class FileTableCells {
             guard (try? args.tryGetPosition(grid, &point)) == true,
                   let column = index(at: Double(point.x), in: grid.columnDefinitions.map { $0?.actualWidth ?? 0 }),
                   let row = index(at: Double(point.y), in: grid.rowDefinitions.map { $0?.actualHeight ?? 0 }),
-                  column < cells.table.columnCount
+                  let words = cells.shownValue(row: row, column: column)
             else { return }
             args.handled = true
             let menu = MenuFlyout()
             menu.items.append(TaskActions.item(L10n.string("Copy cell")) {
-                ConversationStyle.copy(cells.value(row: row, column: column))
+                ConversationStyle.copy(words)
             })
             let options = FlyoutShowOptions()
             options.position = point
