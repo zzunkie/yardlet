@@ -227,7 +227,9 @@ final class ImportConversationPane {
             return button
         }
         segments.horizontalAlignment = isLong ? .stretch : .left
+        let held = KeptKeyboard(in: segments)
         segments.child = isLong ? WrappingRow(spacing: 2, choices).view : ConversationStyle.row(choices, spacing: 2)
+        held?.restore(in: segments)
         ConnectorSetupParts.show(openNote, when: ImportableConversation.canBeOpenElsewhere(harness))
     }
 

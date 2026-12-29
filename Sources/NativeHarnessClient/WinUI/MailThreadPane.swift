@@ -61,6 +61,7 @@ final class MailThreadPane {
     }
 
     var key: MailThreadKey? { shown?.thread.summary.id }
+    var hasKeyboard: Bool { KeptKeyboard(in: view) != nil }
 
     func close() {
         growing?.cancel()

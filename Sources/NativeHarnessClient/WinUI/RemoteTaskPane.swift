@@ -426,6 +426,7 @@ final class RemoteTaskPane {
             model.send(.cancelAccountMove(taskID: taskID))
         }) {
             let line = AccountMoveLine(move)
+            line.giveKeyboard = { [weak self] in self?.composer.focus() }
             accountMove = line
             notices.children.append(line.view)
         }

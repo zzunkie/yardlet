@@ -113,6 +113,12 @@ final class MailListPane {
         try? search.selectAll()
     }
 
+    func focusChosen() {
+        guard let row = window.selection.flatMap({ rows[$0] }), (try? row.entry.view.focus(.programmatic)) == true else {
+            return focusSearch()
+        }
+    }
+
     private func layOut() {
         view.background = WindowsTheme.innerRail.brush
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])

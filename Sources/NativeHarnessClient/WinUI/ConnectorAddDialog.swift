@@ -32,6 +32,7 @@ final class ConnectorAddDialog {
     private var showsSignInDetails = false
     private var form: [ConnectorField] = []
     private var entryField: WinUI.Control?
+    private var searchStandsIn = false
     private var offerAdding: @MainActor () -> Void = {}
     private var problem: FrameworkElement?
     private var pressedRow: String?
@@ -74,7 +75,11 @@ final class ConnectorAddDialog {
                   sender.verticalOffset > sender.scrollableHeight - 400 else { return }
             self?.registry?.showMore()
         }
-        search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
+        search.textChanged.addHandler { [weak self] _, _ in
+            self?.searchStandsIn = false
+            self?.draw()
+        }
+        search.lostFocus.addHandler { [weak self] _, _ in self?.searchStandsIn = false }
         search.loaded.addHandler { [weak self] sender, _ in
             _ = try? (sender as? TextBox)?.focus(.programmatic)
             if self?.expanded != nil { Task { try? self?.entryField?.startBringIntoView() } }
@@ -592,9 +597,14 @@ final class ConnectorAddDialog {
 
     private func redraw(_ row: String) {
         pressedRow = row
+        let held = KeptKeyboard(in: list)
         draw()
         try? list.updateLayout()
-        if let entryField, search.focusState == .unfocused { _ = try? entryField.focus(.programmatic) }
+        if let entryField, searchStandsIn || search.focusState == .unfocused {
+            _ = try? entryField.focus(.programmatic)
+        } else if let held, !held.returns(to: list) {
+            searchStandsIn = (try? search.focus(.programmatic)) == true
+        }
         guard failure?.row == row else { return }
         Task { try? problem?.startBringIntoView() }
     }

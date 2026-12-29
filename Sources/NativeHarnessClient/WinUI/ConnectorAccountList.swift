@@ -247,6 +247,7 @@ final class ConnectorAccountList {
         }
 
         private func close() {
+            KeptKeyboard.handOn(from: extra, to: moreButton)
             leave()
             work?.cancel()
             entry = nil

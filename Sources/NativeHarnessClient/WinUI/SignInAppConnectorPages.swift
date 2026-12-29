@@ -95,6 +95,8 @@ final class SlackConnectorPage: ConnectorServicePage {
         isChanging = true
         clientID.text = center.slackConnector?.oauthClientID ?? ""
         refresh()
+        try? view.updateLayout()
+        _ = try? clientID.input.focus(.programmatic)
     }
 
     private func keepClient() {

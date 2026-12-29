@@ -589,6 +589,7 @@ final class ConversationTurnElement {
             put(card.view)
         } else {
             let card = TaskSuggestionCard(suggestions, actions: context.suggestions, links: context.links)
+            card.holdKeyboard = { [weak self] in self?.context.holdKeyboard() }
             suggestionCards[run.id] = card
             put(card.view)
         }

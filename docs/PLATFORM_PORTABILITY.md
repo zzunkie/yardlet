@@ -658,6 +658,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   not its message box, so the rest of a sentence isn't written into another task. A request answered elsewhere leaves the
   keyboard to the conversation too. A page an agent hands over only adds its tab while the person types in a window so
   narrow that the panel would cover the message box.
+- **Who gets the keyboard when a pressed button goes.** WinUI passes it to the next tab stop at once, where a second Enter
+  does something else: after Cancel on an account change it sent the draft or allowed a request. So a part that goes,
+  is switched off or is drawn anew says where its keyboard belongs: `KeptKeyboard` finds the same control again,
+  `KeptKeyboard.handOn` names the next one, and `KeyboardRest` holds it where every button left would do something, as
+  after an answer to an invitation.
 - **What was asked of a task and isn't done yet.** `Presentation/TaskPresses.swift` keeps it, for this computer's tasks
   in `AppModel.presses` and for a paired computer's in `RemoteHostModel.presses`. Archiving, deleting, forking, moving,
   resuming and the like show the ring in the task's row that renaming has, once they take longer than 0.3 seconds, and

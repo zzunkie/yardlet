@@ -243,7 +243,15 @@ final class WorkspaceFilesPane {
 
     private func makeFileBar() {
         fileBar.choose = { [weak self] in self?.choose($0) }
-        fileBar.save.click.addHandler { [weak self] _, _ in self?.save() }
+        fileBar.save.click.addHandler { [weak self] sender, _ in
+            if KeptKeyboard.pressed(sender) {
+                Task {
+                    self?.editor?.box.leaveOutQuickPress()
+                    self?.takeKeyboard()
+                }
+            }
+            self?.save()
+        }
         fileBar.discard.click.addHandler { [weak self] _, _ in self?.askToDiscard() }
         fileBar.web.click.addHandler { [weak self] _, _ in
             guard let self, let page = self.fileBar.file?.page else { return }

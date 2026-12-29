@@ -45,6 +45,7 @@ final class ConnectorManageRow {
     }
 
     private func close() {
+        KeptKeyboard.handOn(from: question, to: remove)
         question.children.clear()
         ConnectorSetupParts.show(question, when: false)
     }

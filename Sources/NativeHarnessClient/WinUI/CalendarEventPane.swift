@@ -51,6 +51,7 @@ final class CalendarEventPane {
             column.children.append(part)
         }
         view.child = column
+        KeyboardRest.prepare(view)
     }
 
     func show(_ state: State) {
@@ -59,6 +60,9 @@ final class CalendarEventPane {
             ConnectorSetupParts.show(failures[state.event.id], in: problem)
             _ = try? scroller.changeView(nil, 0, nil, true)
         }
+        let held = KeptKeyboard(in: content)
+        let isSame = state.event.id == self.state?.event.id && state.event.response == self.state?.event.response
+        let leavesAnswers = !isSame && KeptKeyboard(in: answers) != nil
         self.state = state
         stripe.background = CalendarParts.brush(state.color, 0.9)
         content.children.clear()
@@ -79,6 +83,7 @@ final class CalendarEventPane {
             self.link(link.title, name: link.title, glyph: CalendarParts.Glyph.outside, to: link.url)
         }
         try? AutomationProperties.setName(view, CalendarText.title(state.event))
+        if leavesAnswers { KeyboardRest.take(in: view) } else { held?.restore(in: content) }
     }
 
     private func heading(_ state: State) -> StackPanel {
@@ -138,8 +143,10 @@ final class CalendarEventPane {
 
     private func answer(_ response: CalendarResponse, _ title: String, isProminent: Bool) -> Button {
         let action: @MainActor () -> Void = { [weak self] in self?.send(response) }
-        return Self.regular(isProminent ? ConversationStyle.prominentButton(title, action: action)
-                            : ConversationStyle.grayButton(title, action: action))
+        let button = Self.regular(isProminent ? ConversationStyle.prominentButton(title, action: action)
+                                  : ConversationStyle.grayButton(title, action: action))
+        KeptKeyboard.name(button, "answer \(response.rawValue)")
+        return button
     }
 
     private static func regular(_ button: Button) -> Button {
@@ -166,7 +173,7 @@ final class CalendarEventPane {
 
     private func showAnswering() {
         let isBusy = state.map { answering.contains($0.event.id) } ?? false
-        for child in answers.children { (child as? Button).map { $0.isEnabled = !isBusy } }
+        for child in answers.children { (child as? Button).map { PressUnderWay.show(isBusy, on: $0) } }
         busy.child = isBusy ? ConversationStyle.spinner(size: 16) : nil
     }
 

@@ -233,7 +233,9 @@ final class AgentPane {
         try? Grid.setColumn(words, 1)
         for part in [avatar.view, words] as [UIElement] { person.children.append(part) }
         web.click.addHandler { [weak self] _, _ in self?.openWeb() }
-        refresh.click.addHandler { [weak self] _, _ in self?.reload() }
+        refresh.click.addHandler { [weak self] _, _ in
+            if let self, !PressUnderWay.isUnderWay(self.refresh) { self.reload() }
+        }
         details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
 
         MailParts.rows(content, [
@@ -418,8 +420,8 @@ final class AgentPane {
         if let look = next.look { avatar.show(look, motion: next.motion) }
         let page = next.agent.flatMap { $0.capabilities.contains(.originalApp) ? DotsLinks.web(for: $0) : nil }
         ConnectorSetupParts.show(web, when: page != nil)
+        PressUnderWay.show(next.isLoading, on: refresh)
         for button in [refresh, details] { ConnectorSetupParts.show(button, when: next.agent != nil) }
-        ConnectorSetupParts.enable(refresh, !next.isLoading)
         ConnectorSetupParts.show(content, when: next.agent != nil)
         ConnectorSetupParts.show(placeholder, when: next.agent == nil)
         if old?.failure != next.failure {

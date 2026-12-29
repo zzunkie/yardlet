@@ -467,6 +467,7 @@ final class PasswordItemDialog {
         let delete = SettingsGroup.button(L10n.string("Delete")) { [weak self] in self?.submit { try await $0.delete() } }
         let keep = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
             guard let self else { return }
+            KeptKeyboard.handOn(from: self.deleting, to: self.name)
             ConnectorSetupParts.show(self.deleting, when: false)
         }
         keepButton = keep

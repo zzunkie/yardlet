@@ -194,6 +194,7 @@ final class KeyboardShortcutSettings {
         }
         _ = fixed.show(search.text.trimmingCharacters(in: .whitespacesAndNewlines), in: table)
         restoreAll.isEnabled = !table.overrides.isEmpty
+        if !confirms { KeptKeyboard.handOn(from: confirm, to: restoreAll.isEnabled ? restoreAll : search) }
         confirm.visibility = confirms ? .visible : .collapsed
         for (command, row) in rows {
             row.show(keys: table.allKeys(for: command, send: send), isCustomized: table.isCustomized(command),

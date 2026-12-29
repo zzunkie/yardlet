@@ -255,7 +255,9 @@ final class CalendarPane {
             busy.child = ring
             busy.visibility = ring == nil ? .collapsed : .visible
         }
-        if today.isEnabled != drawing.canShowToday { today.isEnabled = drawing.canShowToday }
+        let keepsToday = !drawing.canShowToday && today.focusState != .unfocused
+        if today.isEnabled != (drawing.canShowToday || keepsToday) { today.isEnabled.toggle() }
+        today.opacity = keepsToday ? 0.5 : 1
         if drawing.span != drawn?.span { show(drawing.span) }
         grid.show(drawing.grid)
         rail.show(drawing.rail)

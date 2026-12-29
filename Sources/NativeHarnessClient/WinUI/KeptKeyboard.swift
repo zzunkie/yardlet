@@ -18,17 +18,32 @@ struct KeptKeyboard {
     }
 
     func restore(in part: UIElement?, or fallback: WinUI.Control? = nil) {
-        let controls = Self.controls(in: part).filter(\.isEnabled)
-        let keys = controls.map(Self.key)
+        guard !returns(to: part) else { return }
+        let next = fallback ?? earlier.lazy.compactMap(Self.enabled(in: part)).first
+        try? next?.updateLayout()
+        _ = try? next?.focus(state)
+    }
+
+    func returns(to part: UIElement?) -> Bool {
+        guard let control = key.flatMap(Self.enabled(in: part)) else { return false }
+        try? control.updateLayout()
+        return (try? control.focus(state)) == true
+    }
+
+    private static func enabled(in part: UIElement?) -> (String) -> WinUI.Control? {
+        let controls = Self.controls(in: part).filter(\.isEnabled), keys = controls.map(Self.key)
         let single = Self.single(keys)
-        func control(_ key: String) -> WinUI.Control? {
-            single.contains(key) ? keys.firstIndex(of: key).map { controls[$0] } : nil
-        }
-        let next = fallback ?? earlier.lazy.compactMap(control).first
-        for control in [key.flatMap(control), next].compactMap({ $0 }) {
-            try? control.updateLayout()
-            if (try? control.focus(state)) == true { return }
-        }
+        return { key in single.contains(key) ? keys.firstIndex(of: key).map { controls[$0] } : nil }
+    }
+
+    static func id(_ control: WinUI.Control) -> String {
+        (try? AutomationProperties.getAutomationId(control)) ?? ""
+    }
+
+    static func handOn(from part: UIElement?, to next: WinUI.Control?) {
+        guard let next, let held = controls(in: part).first(where: { $0.focusState != .unfocused }) else { return }
+        try? next.updateLayout()
+        _ = try? next.focus(held.focusState)
     }
 
     static func pressed(_ sender: Any?) -> Bool {
@@ -45,7 +60,7 @@ struct KeptKeyboard {
     }
 
     private static func key(_ control: WinUI.Control) -> String {
-        let id = (try? AutomationProperties.getAutomationId(control)) ?? ""
+        let id = Self.id(control)
         return id.isEmpty ? (try? AutomationProperties.getName(control)) ?? "" : id
     }
 

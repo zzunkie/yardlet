@@ -10,6 +10,7 @@ final class TaskSuggestionCard {
     static let popoverWidth: Double = 424
 
     let view = Border()
+    var holdKeyboard: @MainActor () -> Void = {}
     private let content = StackPanel()
     private var suggestions: [ConversationTaskSuggestion]
     private var actions: TaskSuggestionActions?
@@ -39,6 +40,7 @@ final class TaskSuggestionCard {
         view.borderBrush = WindowsTheme.strongSeparator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.child = content
+        KeyboardRest.prepare(view)
         view.unloaded.addHandler { [weak self] _, _ in
             guard let self, !self.view.isLoaded else { return }
             self.options?.flyout.withdraw()
@@ -86,15 +88,27 @@ final class TaskSuggestionCard {
         if let options, !rows.contains(where: { $0.suggestion.id == options.suggestion && $0.resolution == nil }) {
             options.flyout.withdraw()
         }
+        let held = KeptKeyboard(in: content), hadKeyboard = held != nil || KeyboardRest.has(view)
         content.children.clear()
         view.visibility = rows.isEmpty ? .collapsed : .visible
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty else {
+            if hadKeyboard { holdKeyboard() }
+            return
+        }
         try? AutomationProperties.setName(view, TaskSuggestionList.countText(rows.count))
         content.children.append(band(rows))
         for (index, row) in rows.enumerated() {
             if index > 0 { content.children.append(Self.line()) }
             content.children.append(element(row))
         }
+        if hadKeyboard { view.holdStill { giveKeyboard(back: held) } }
+    }
+
+    private func giveKeyboard(back held: KeptKeyboard?) {
+        if held?.returns(to: content) == true { return }
+        let words = KeptKeyboard.controls(in: content).first { KeptKeyboard.id($0).hasPrefix("read ") }
+        try? words?.updateLayout()
+        if (try? words?.focus(.programmatic)) != true { KeyboardRest.take(in: view) }
     }
 
     private func band(_ rows: [Row]) -> UIElement {
@@ -211,6 +225,7 @@ final class TaskSuggestionCard {
         let isFree = row.progress != .sending
         let choices = ComposerParts.control(title: L10n.string("Options"))
         choices.isEnabled = isFree && row.optionsUnavailable == nil
+        KeptKeyboard.name(choices, "options \(suggestion.id)")
         let explained = Border()
         explained.background = SidebarStyle.clear
         explained.child = choices
@@ -227,7 +242,8 @@ final class TaskSuggestionCard {
         let start = ConversationStyle.prominentButton(L10n.string("Start")) { PressOnce.act { actions.start(suggestion) } }
         try? Grid.setColumn(start, 3)
         ends.children.append(start)
-        for button in [here, start] {
+        for (name, button) in [("here", here), ("start", start)] {
+            KeptKeyboard.name(button, "\(name) \(suggestion.id)")
             button.isEnabled = isFree
             button.fontSize = 12
             button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
@@ -258,6 +274,7 @@ final class TaskSuggestionCard {
         open.margin = Thickness(left: -2, top: 0, right: 0, bottom: 0)
         try? AutomationProperties.setHelpText(open, place.summary(tldr: suggestion.tldr))
         open.flyout = Self.prompt(suggestion)
+        KeptKeyboard.name(open, "read \(suggestion.id)")
         heading.children.append(open)
         if let actions {
             let label = L10n.format("Dismiss suggestion %@", name)

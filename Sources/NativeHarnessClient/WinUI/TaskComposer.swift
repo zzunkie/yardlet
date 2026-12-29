@@ -110,6 +110,8 @@ final class TaskComposer {
     private func make() {
         WindowsTheme.conversationColumn(noticeView, top: 8)
         WindowsTheme.conversationColumn(accountMove.view, top: 8)
+        accountMove.giveKeyboard = { [weak self] in self?.focus() }
+        missingFolder.giveKeyboard = { [weak self] in self?.focus() }
 
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in

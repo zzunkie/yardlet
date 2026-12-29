@@ -170,7 +170,9 @@ final class MailPane {
         guard content != drawn else { return }
         drawn = content
         if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id { return thread.show(state) }
+        let hadKeyboard = thread?.hasKeyboard == true
         clear()
+        defer { if hadKeyboard, writing == nil { list.focusChosen() } }
         switch content {
         case let .writing(id):
             let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)

@@ -111,10 +111,12 @@ final class AddAccountDialog {
     }
 
     private func draw(problem words: String? = nil) {
+        let held = KeptKeyboard(in: choices.view)
         choices.fill(isGiven ? harnesses.map(givenHarness) : harnesses.map { harness in
             AccountChip.button(harness.displayName, harness: harness, showsTitle: true,
                                isChosen: addition.isFor(harness)) { [weak self] in self?.choose(harness) }
         })
+        held?.restore(in: choices.view)
         provider.visibility = addition.takesProvider ? .visible : .collapsed
         Self.show(addition.home?.nativePath, in: folder)
         useNew?.visibility = addition.home == nil ? .collapsed : .visible

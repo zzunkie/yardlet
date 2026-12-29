@@ -116,6 +116,7 @@ final class WalletDialogFrame {
         let confirm = SettingsGroup.button(L10n.string("Delete")) { [weak self] in self?.submit(delete) }
         let keep = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
             guard let self else { return }
+            KeptKeyboard.handOn(from: self.deleting, to: KeptKeyboard.controls(in: self.form).first)
             ConnectorSetupParts.show(self.deleting, when: false)
         }
         keepButton = keep

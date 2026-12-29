@@ -305,7 +305,9 @@ final class HarnessAccountSettings {
         var chips = [chip(L10n.string("In use"), .inUse), chip(L10n.string("All"), .all)]
         let extra = state.chosen.harness.map { state.harnesses.contains($0) ? [] : [$0] } ?? []
         for harness in state.harnesses + extra { chips.append(chip(harness.displayName, .harness(harness))) }
+        let held = KeptKeyboard(in: filters.view)
         filters.fill(chips)
+        held?.restore(in: filters.view)
         try? AutomationProperties.setName(filters.view, L10n.string("Harness"))
     }
 

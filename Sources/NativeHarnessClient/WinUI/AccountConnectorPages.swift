@@ -155,6 +155,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
     private let savedApp: Grid
     private let savedWords = ConnectorSetupParts.code("")
     private let showSteps = ConnectorSetupParts.wordButton("") {}
+    private let change = SettingsGroup.button(L10n.string("Change…")) {}
     private let entry: StackPanel
     private let cancel = SettingsGroup.button(L10n.string("Cancel")) {}
     private let save = ConversationStyle.prominentButton(L10n.string("Save")) {}
@@ -175,7 +176,6 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
             ConnectorSetupParts.pair(clientID, tenant),
             ConnectorSetupParts.ending(StackPanel(), [cancel, save])
         ])
-        let change = SettingsGroup.button(L10n.string("Change…")) {}
         let more = ConnectorSetupParts.more(L10n.string("More for the Microsoft app"))
         ConnectorSetupParts.shorten(savedWords)
         let mark = ConnectorSetupParts.seal()
@@ -200,7 +200,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         })
         view.children.append(ownApp)
         view.children.append(Self.permissions())
-        listen(change: change, more: more)
+        listen(more: more)
     }
 
     private func fill(_ part: StackPanel) {
@@ -216,7 +216,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         part.children.append(needsApp)
     }
 
-    private func listen(change: Button, more: Button) {
+    private func listen(more: Button) {
         clientID.onChange = { [weak self] in self?.refresh() }
         tenant.onChange = { [weak self] in self?.refresh() }
         change.click.addHandler { [weak self] _, _ in self?.edit(fresh: false) }
@@ -292,6 +292,8 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         isEditing = true
         showsSteps = true
         refresh()
+        try? view.updateLayout()
+        _ = try? clientID.input.focus(.programmatic)
     }
 
     private func finishEditing(keepsSteps: Bool) {
@@ -300,6 +302,8 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         clientID.text = ""
         tenant.text = ""
         refresh()
+        try? view.updateLayout()
+        _ = try? (hasApp ? change : KeptKeyboard.controls(in: ownApp).first)?.focus(.programmatic)
     }
 
     private static func permissions() -> StackPanel {

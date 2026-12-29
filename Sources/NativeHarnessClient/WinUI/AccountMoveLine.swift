@@ -5,6 +5,7 @@ import WinUI
 @MainActor
 final class AccountMoveLine {
     let view = Grid()
+    var giveKeyboard: (@MainActor () -> Void)?
     private let words = MiddleLabel(size: ConversationStyle.captionSize, weight: 400)
     private var cancel: Button?
     private var notice: TaskAccountMoveNotice?
@@ -21,7 +22,9 @@ final class AccountMoveLine {
         let title = ConversationStyle.text(L10n.string("Cancel"), size: ConversationStyle.captionSize, selectable: false,
                                            wraps: false)
         let cancel = ConversationStyle.plainButton(title, name: L10n.string("Cancel account change")) { [weak self] in
-            self?.notice?.cancel()
+            guard let self else { return }
+            if let giveKeyboard = self.giveKeyboard, KeptKeyboard.pressed(self.cancel) { Task { giveKeyboard() } }
+            self.notice?.cancel()
         }
         cancel.horizontalAlignment = .left
         try? Grid.setColumn(cancel, 2)
