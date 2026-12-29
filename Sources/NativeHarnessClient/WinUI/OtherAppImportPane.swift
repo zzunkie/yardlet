@@ -12,6 +12,8 @@ final class OtherAppImportPane {
     private let stack = StackPanel()
     private let all = CheckBox()
     private let pickers = StackPanel()
+    private var drawnPickers: [Picker]?
+    private var pickerControls: [WinUI.Control] = []
     private let scroller = ScrollViewer()
     private let list = StackPanel()
     private let errors = StackPanel()
@@ -33,6 +35,12 @@ final class OtherAppImportPane {
     private static let step = 80
     private static let barWidth: Double = 160
     private static let withAccounts: [HarnessKind] = [.claudeCode, .codex]
+
+    private struct Picker: Equatable {
+        var harness: HarnessKind
+        var ids: [String]
+        var titles: [String]
+    }
 
     private enum Row {
         case heading(String)
@@ -109,6 +117,7 @@ final class OtherAppImportPane {
         selection = []
         failures = [:]
         listing = OtherAppConversations()
+        drawnPickers = nil
         load()
         Task {
             _ = try? await dialog.showAsync()?.get()
@@ -162,16 +171,23 @@ final class OtherAppImportPane {
     }
 
     private func showPickers() {
-        pickers.children.clear()
         let names = [L10n.string("Claude account"), L10n.string("Codex account")]
         let shown = zip(Self.withAccounts, names).map { ($0, $1, model.connections.importChoices(for: $0)) }
             .filter { $0.2.count > 1 }
+        let next = shown.map { Picker(harness: $0.0, ids: $0.2.map(\.id), titles: $0.2.map(\.title)) }
+        if next != drawnPickers {
+            drawnPickers = next
+            pickers.children.clear()
+            pickerControls = []
+        }
+        guard pickerControls.isEmpty else { return pickerControls.forEach { $0.isEnabled = progress == nil } }
         for (harness, name, choices) in shown {
             let control = SettingsGroup.picker(named: name, options: choices.map { ($0.id, $0.title) },
                                                selected: accounts[harness] ?? "", limit: shown.count > 1 ? 130 : 220) {
                 [weak self] id in self?.choose(account: id, for: harness)
             }
             control.isEnabled = progress == nil
+            pickerControls.append(control)
             pickers.children.append(ConnectorSetupParts.line([
                 ComposerParts.label(name, color: WindowsTheme.text, weight: 400), control
             ]))
