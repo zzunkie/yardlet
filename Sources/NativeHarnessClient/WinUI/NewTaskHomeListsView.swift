@@ -615,13 +615,14 @@ final class NewTaskHomeListsView {
         try? ToolTipService.setToolTip(button, task.title)
 
         let id = task.id
-        let reply = task.answersInPlace
+        let reply = task.answersInPlace, isAnswering = task.isAnswering
         let url = task.pullRequestURL
-        button.click.addHandler { [weak self] _, _ in
+        button.click.addHandler { [weak self] sender, _ in
             if ComposerKeys.isControlDown, let url {
                 WindowsBrowser.open(url)
             } else {
-                self?.onAction(reply ? .reply(id) : .openTask(id))
+                self?.onAction(Self.press(on: id, answersInPlace: reply, isAnswering: isAnswering,
+                                          byKey: KeptKeyboard.pressed(sender)))
             }
         }
         if reply { button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) } }
@@ -635,6 +636,10 @@ final class NewTaskHomeListsView {
         }
         made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
         return dismissable.view
+    }
+
+    nonisolated static func press(on id: UUID, answersInPlace: Bool, isAnswering: Bool, byKey: Bool) -> NewTaskHomeAction {
+        answersInPlace && !(isAnswering && byKey) ? .reply(id) : .openTask(id)
     }
 
     private func suggestionRow(_ id: String, _ title: String, _ task: String, _ action: NewTaskHomeAction) -> FrameworkElement {

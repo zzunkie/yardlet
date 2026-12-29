@@ -34,6 +34,17 @@ final class WindowsHomeTests: XCTestCase {
         DeskReading(activity.desk { _ in nil }, of: activity, layout: layout, replyTaskID: replyTaskID)
     }
 
+    func testEnterOnTheAnsweredRowOpensItsTaskAndAClickStaysWithTheAnswer() {
+        let id = UUID()
+        func press(answersInPlace: Bool = true, isAnswering: Bool, byKey: Bool) -> NewTaskHomeAction {
+            NewTaskHomeListsView.press(on: id, answersInPlace: answersInPlace, isAnswering: isAnswering, byKey: byKey)
+        }
+        XCTAssertEqual(press(isAnswering: true, byKey: true), .openTask(id))
+        XCTAssertEqual(press(isAnswering: true, byKey: false), .reply(id))
+        XCTAssertEqual(press(isAnswering: false, byKey: true), .reply(id))
+        XCTAssertEqual(press(answersInPlace: false, isAnswering: false, byKey: false), .openTask(id))
+    }
+
     func testWhatWaitsIsNamedByWhatItAsks() throws {
         let approve = task("Migrate", minutesAgo: 2, status: .waitingForApproval)
         let failed = task("Upload", minutesAgo: 5, status: .failed, unread: true)
