@@ -579,7 +579,7 @@ final class TaskActions {
         }
     }
 
-    private static func takeKeyboard(_ field: TextBox) {
+    static func takeKeyboard(_ field: TextBox) {
         field.loaded.addHandler { sender, _ in
             guard let field = sender as? TextBox else { return }
             try? field.selectAll()

@@ -93,6 +93,10 @@ final class TaskHarnessSettingsDialog {
         dialog.content = frame
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: owner.xamlRoot)
+        dialog.begins { [weak self] in
+            guard let self, let shown = self.drawnSections, shown.all.count > 1 else { return }
+            self.focus(shown.shown)
+        }
         follow()
         log.write("harness settings: shown")
         let isLoaded = model.hasLoadedHarnessSettings(for: task)
@@ -159,7 +163,8 @@ final class TaskHarnessSettingsDialog {
 
     private func drawSections(_ shown: Sections) {
         guard shown != drawnSections else { return }
-        let takesFocus = drawnSections != nil && drawnSections?.shown != shown.shown
+        let isLate = drawnSections?.all.count == 1 && shown.all.count > 1 && refresh.focusState != .unfocused
+        let takesFocus = drawnSections != nil && drawnSections?.shown != shown.shown || isLate
         drawnSections = shown
         sections.visibility = shown.all.count > 1 ? .visible : .collapsed
         sections.children.clear()

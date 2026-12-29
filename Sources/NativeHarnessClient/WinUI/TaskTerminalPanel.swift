@@ -641,6 +641,7 @@ extension TaskTerminalPanel {
         field.text = session.name ?? ""
         field.placeholderText = TerminalTabTitle.defaultTitle(of: session)
         try? AutomationProperties.setName(field, L10n.string("Rename terminal"))
+        TaskActions.takeKeyboard(field)
         ask(L10n.string("Rename terminal"), field, confirm: L10n.string("Rename"), isDefault: true, typing: field) {
             let name = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             session.name = name.isEmpty ? nil : name

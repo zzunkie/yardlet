@@ -28,6 +28,7 @@ final class ImageMarkupDialog {
     private var scale = 1.0
     private var copy: URL?
     private var isSaving = false
+    private var isFinished = false
 
     static func open(_ file: URL, over root: XamlRoot, done: @escaping @MainActor (URL?) -> Void) {
         guard let place = WindowDialogs.take(.markup, over: root) else { return }
@@ -61,19 +62,32 @@ final class ImageMarkupDialog {
         let result = try? await dialog.showAsync()?.get()
         changed.dispose()
         picture.source = nil
-        return result == .primary ? model.marks : nil
+        return result == .primary || isFinished ? model.marks : nil
     }
 
     private func save(_ args: ContentDialogButtonClickEventArgs?) {
+        guard !model.marks.isEmpty, let waiting = try? args?.getDeferral() else { return }
+        saveCopy { try? waiting.complete() }
+    }
+
+    private func finish() {
+        guard !isSaving else { return }
+        isFinished = true
+        guard !model.marks.isEmpty else { return hide() }
+        saveCopy { [weak self] in self?.hide() }
+    }
+
+    private func hide() { try? dialog.hide() }
+
+    private func saveCopy(then: @escaping @MainActor () -> Void) {
         let marks = model.marks
-        guard !marks.isEmpty, let waiting = try? args?.getDeferral() else { return }
         isSaving = true
         dialog.isPrimaryButtonEnabled = false
         content.isHitTestVisible = false
         Task {
             copy = await ImageMarkPainter.saveCopy(of: data, marks: marks)
             isSaving = false
-            try? waiting.complete()
+            then()
         }
     }
 
@@ -98,6 +112,11 @@ final class ImageMarkupDialog {
             guard let self, let args, TaskKeys.command(args.key, in: .images) == .markupUndo else { return }
             self.undoLast()
             args.handled = true
+        }
+        content.previewKeyDown.addHandler { [weak self] _, args in
+            guard let args, args.key == .enter else { return }
+            args.handled = true
+            if !args.keyStatus.wasKeyDown { self?.finish() }
         }
         dialog.primaryButtonClick.addHandler { [weak self] _, args in self?.save(args) }
         dialog.closing.addHandler { [weak self] _, args in
