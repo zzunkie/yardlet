@@ -30,6 +30,21 @@ final class WindowsTabStatesTests: XCTestCase {
                              status: status, createdAt: .now, updatedAt: .now, hasUnreadUpdate: unread)
     }
 
+    func testOnlyAShownTabIsOfferedForPinning() throws {
+        func tab(_ item: WindowItem, isPinned: Bool = false) -> WindowTab {
+            WindowTab(id: item, title: "Tab", kind: .newTask, status: nil, hasUnreadUpdate: false, isPinned: isPinned)
+        }
+        let first = WindowItem.session(UUID()), second = WindowItem.session(UUID())
+        var row = WindowTabRow.Drawing(tabs: [tab(first), tab(second, isPinned: true)])
+        XCTAssertNil(row.shownTab)
+        row.selection = first
+        XCTAssertEqual(CommandPaletteCommands.pinTab(try XCTUnwrap(row.shownTab)) {}.title, L10n.string("Pin Tab"))
+        row.selection = second
+        XCTAssertEqual(CommandPaletteCommands.pinTab(try XCTUnwrap(row.shownTab)) {}.title, L10n.string("Unpin Tab"))
+        row.tabs = []
+        XCTAssertNil(row.shownTab)
+    }
+
     func testAHostTasksTabHasTheMarkItsRowHas() throws {
         let id = UUID(), ref = RemoteTaskRef(hostID: "studio", taskID: id)
         let limit = SidebarTaskStatus.usageLimit(HarnessRateLimit(status: .rejected))

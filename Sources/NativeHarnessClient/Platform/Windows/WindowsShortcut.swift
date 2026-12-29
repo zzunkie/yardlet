@@ -102,7 +102,7 @@ struct WindowsKeyChord: Hashable, Sendable {
 enum WindowsShortcut: Hashable, Identifiable, Sendable {
     case settings, palette, help, newTask, newWindow, toggleSidebar, searchTasks, previousTask, nextTask, nextTaskNeedingAttention
     case toggleActivityView, togglePinned, markUnread, rename, archive, toggleSessionRail, toggleSidePanel, toggleTerminal
-    case openModelMenu, back, forward, newTab, closeTab, reopenClosedTab, nextTab, previousTab
+    case openModelMenu, back, forward, newTab, closeTab, reopenClosedTab, togglePinTab, nextTab, previousTab
     case splitRight, splitDown, closePane, maximizePane, focusLeft, focusRight, focusUp, focusDown
     case conversationFind, nextResult, previousResult, surfaceChat, surfaceReview, surfaceTerminal, surfaceBrowser
     case actualSize, zoomIn, zoomOut
@@ -145,8 +145,8 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     static let all: [Self] = [
         .settings, .palette, .help, .newTask, .newWindow, .toggleSidebar, .searchTasks, .previousTask, .nextTask,
         .nextTaskNeedingAttention, .toggleActivityView, .togglePinned, .markUnread, .rename, .archive, .toggleSessionRail,
-        .toggleSidePanel, .toggleTerminal, .openModelMenu, .back, .forward, .newTab, .closeTab, .reopenClosedTab, .nextTab,
-        .previousTab, .splitRight, .splitDown, .closePane, .maximizePane, .focusLeft, .focusRight, .focusUp, .focusDown,
+        .toggleSidePanel, .toggleTerminal, .openModelMenu, .back, .forward, .newTab, .closeTab, .reopenClosedTab,
+        .togglePinTab, .nextTab, .previousTab, .splitRight, .splitDown, .closePane, .maximizePane, .focusLeft, .focusRight, .focusUp, .focusDown,
         .conversationFind, .nextResult, .previousResult, .surfaceChat, .surfaceReview, .surfaceTerminal, .surfaceBrowser,
         .actualSize, .zoomIn, .zoomOut
     ] + (1...9).map { .pinnedRow($0) } + [
@@ -207,6 +207,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .newTab: .init(.window, "New Tab", .letter("T"))
         case .closeTab: .init(.window, "Close Tab", .letter("W"))
         case .reopenClosedTab: .init(.window, "Reopen Closed Tab", .letter("T", shift: true))
+        case .togglePinTab: .init(.window, "Pin Tab")
         case .nextTab: .init(.window, "Show Next Tab", Chord(Chord.tab, control: true), Chord(0x22, control: true))
         case .previousTab:
             .init(.window, "Show Previous Tab", Chord(Chord.tab, control: true, shift: true), Chord(0x21, control: true))
@@ -341,7 +342,7 @@ struct WindowsShortcutTable: Equatable, Sendable {
     func actsOnce(_ chord: WindowsKeyChord) -> Bool {
         let once: [WindowsShortcut] = [
             .archive, .closeTab, .closePane, .newWindow, .splitRight, .splitDown, .browserClose, .help, .newTab, .browserNew,
-            .togglePinned, .rename, .markUnread, .toggleSidebar, .toggleActivityView, .toggleSessionRail, .toggleSidePanel, .toggleTerminal,
+            .togglePinTab, .togglePinned, .rename, .markUnread, .toggleSidebar, .toggleActivityView, .toggleSessionRail, .toggleSidePanel, .toggleTerminal,
             .maximizePane, .surfaceReview, .surfaceTerminal, .surfaceBrowser, .browserPrint, .browserDevTools, .sendMail
         ]
         return commands[chord]?.contains(where: once.contains) == true

@@ -28,6 +28,7 @@ final class TaskKeys {
     var newTab: (@MainActor () -> Void)?
     var closeTab: (@MainActor () -> Void)?
     var reopenClosedTab: (@MainActor () -> Void)?
+    var togglePinTab: (@MainActor () -> Void)?
     var canSelectTab: @MainActor () -> Bool = { false }
     var selectTab: (@MainActor (_ offset: Int) -> Void)?
     struct Panes {
@@ -172,6 +173,7 @@ final class TaskKeys {
         case .newTab: newTab
         case .closeTab: panel()?.closeFile ?? closeTab
         case .reopenClosedTab: reopenClosedTab
+        case .togglePinTab: togglePinTab
         case .nextTab: tabAction(1)
         case .previousTab: tabAction(-1)
         case .zoomIn: { InterfaceScale.shared.zoomIn() }

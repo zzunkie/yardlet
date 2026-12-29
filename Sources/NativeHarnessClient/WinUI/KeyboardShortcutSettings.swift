@@ -66,8 +66,7 @@ final class WindowsShortcutEditor {
     }
 
     func restore(_ command: WindowsShortcut) {
-        guard let chord = command.defaults(send: send()).first else { return }
-        set(chord, for: command)
+        set(command.defaults(send: send()).first, for: command)
     }
 
     func restoreAll() {

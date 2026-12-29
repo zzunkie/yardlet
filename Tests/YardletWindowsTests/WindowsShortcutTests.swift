@@ -92,6 +92,34 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertEqual(free.commands(for: second, in: .window), [.toggleSidebar])
     }
 
+    func testACommandWithoutAKeyTakesOneAndGivesItBack() {
+        let table = WindowsShortcutTable.standard, key = Chord.letter("P", shift: true)
+        XCTAssertTrue(WindowsShortcut.all.contains(.togglePinTab))
+        XCTAssertNil(table.allKeys(for: .togglePinTab, send: .return))
+        XCTAssertFalse(table.isCustomized(.togglePinTab))
+        XCTAssertEqual(table.proposal(key, for: .togglePinTab, send: .return), .ready)
+        let chosen = table.assigning(key, to: .togglePinTab, send: .return)
+        XCTAssertEqual(chosen.commands(for: key, in: .window), [.togglePinTab])
+        XCTAssertTrue(chosen.actsOnce(key))
+        XCTAssertTrue(chosen.assigning(nil, to: .togglePinTab, send: .return).overrides.isEmpty)
+    }
+
+    @MainActor
+    func testRestoringACommandWithoutADefaultClearsItsKey() throws {
+        let suite = "yardlet-shortcuts-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let editor = WindowsShortcutEditor(preferences: WindowsShortcutPreferences(defaults: defaults))
+        editor.send = { .return }
+        editor.start(.togglePinTab)
+        editor.record(.letter("P", shift: true))
+        XCTAssertTrue(editor.preferences.table.isCustomized(.togglePinTab))
+        editor.start(.togglePinTab)
+        editor.restore(.togglePinTab)
+        XCTAssertFalse(editor.preferences.table.isCustomized(.togglePinTab))
+        XCTAssertNil(editor.selection)
+    }
+
     func testTwoCommandsSavedOnOneKeyDontShareIt() {
         let table = WindowsShortcutTable(overrides: ["archive": "C:81", "palette": "C:81", "rename": "A:68"])
         XCTAssertEqual(table.commands(for: .letter("Q"), in: .window), [.palette])

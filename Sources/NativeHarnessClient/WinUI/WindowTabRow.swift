@@ -9,6 +9,8 @@ final class WindowTabRow {
         var selection: WindowItem?
         var canReopenClosed = false
         var looks: [WindowItem: AgentAvatar.Look] = [:]
+
+        var shownTab: WindowTab? { tabs.first { $0.id == selection } }
     }
 
     struct Actions {

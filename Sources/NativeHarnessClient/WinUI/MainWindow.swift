@@ -266,6 +266,7 @@ final class MainWindow {
         keys.newTab = { [weak self] in self?.startNewTask() }
         keys.closeTab = { [weak self] in self?.closeTab() }
         keys.reopenClosedTab = { [weak self] in self?.reopenClosedTab() }
+        keys.togglePinTab = { [weak self] in self?.togglePinShownTab() }
         keys.canSelectTab = { [weak self] in self?.showsTabs == true }
         keys.selectTab = { [weak self] in self?.selectTab(offset: $0) }
         keys.panes = TaskKeys.Panes(
@@ -917,6 +918,10 @@ final class MainWindow {
         showItem(splits.selection)
     }
 
+    private func togglePinShownTab() {
+        if let tab = readTabs().row.shownTab { splits.togglePinTab(tab.id) }
+    }
+
     private func selectTab(offset: Int) {
         guard showsTabs else { return }
         splits.selectTab(offset: offset, isShowingTab: isShowingTab)
@@ -1058,6 +1063,8 @@ final class MainWindow {
         commands.panel = shown == .remote ? shownDetail?.openPanel : shownPanel
         commands.rail = commands.shown == nil ? shownDetail?.openRail : surface.rail
         commands.splits = splitCommands()
+        commands.shownTab = readTabs().row.shownTab
+        commands.togglePinTab = { [weak self] in self?.togglePinShownTab() }
         commands.newTask = { [weak self] in self?.startNewTask() }
         commands.newWindow = { [weak self] in self?.windows.openWindow() }
         commands.addProject = { [weak self] in self?.addProject() }

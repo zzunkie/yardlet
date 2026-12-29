@@ -12,6 +12,8 @@ struct CommandPaletteCommands {
     var panel: TaskSidePanel?
     var rail: RailFrame?
     var splits: SplitCommandItems?
+    var shownTab: WindowTab?
+    var togglePinTab: @MainActor () -> Void = {}
     var newTask: (@MainActor () -> Void)?
     var newWindow: (@MainActor () -> Void)?
     var addProject: (@MainActor () -> Void)?
@@ -58,6 +60,7 @@ struct CommandPaletteCommands {
         }
         if let panel { items += panelItems(panel) }
         if let splits { items += splits.items }
+        if let shownTab { items.append(Self.pinTab(shownTab, toggle: togglePinTab)) }
         if let showArchived {
             items.append(CommandPaletteItem(id: "archived-tasks", title: L10n.string("Archived tasks"),
                                             subtitle: L10n.string("Show archived tasks, read them and restore them."),
@@ -122,6 +125,12 @@ struct CommandPaletteCommands {
                                                    systemName: "text.bubble", isTask: true,
                                                    action: { showTask(session.id) }))
         }
+    }
+
+    static func pinTab(_ tab: WindowTab, toggle: @escaping @MainActor () -> Void) -> CommandPaletteItem {
+        CommandPaletteItem(id: "pin-tab", title: L10n.string(tab.isPinned ? "Unpin Tab" : "Pin Tab"), subtitle: tab.title,
+                           systemName: tab.isPinned ? "pin.slash" : "pin", keys: WindowsShortcut.togglePinTab.keys,
+                           action: { toggle() })
     }
 
     private func helpItems(_ owner: FrameworkElement) -> [CommandPaletteItem] {
