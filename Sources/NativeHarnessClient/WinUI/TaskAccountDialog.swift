@@ -30,6 +30,8 @@ final class TaskAccountDialog {
     private var hostAccounts: [RemoteAccount]?
     private var hostProblem: String?
     private var choiceProblem: String?
+    private var shownProblem: String?
+    private var toldProblem: String?
     private var isReading = false
     private var isChoosing = false
     private var isOpen = true
@@ -91,7 +93,9 @@ final class TaskAccountDialog {
         dialog.begins { [weak self] in
             guard let self else { return }
             self.awaitsChoice = !self.list.focusFirstChoice()
+            self.tellProblem()
         }
+        content.gotFocus.addHandler { [weak self] _, _ in self?.tellProblem() }
         dialog.previewKeyDown.addHandler { [weak self] _, _ in self?.awaitsChoice = false }
         follow()
         check(.ifStale)
@@ -129,12 +133,21 @@ final class TaskAccountDialog {
         ConnectorSetupParts.show(loading, when: state.isLoading)
         move.show(state.move)
         Self.show(state.problem, in: problem)
+        shownProblem = state.problem
+        tellProblem()
         report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
         list.show(state.sections)
         PressUnderWay.show(isChoosing, on: list.view)
         if awaitsChoice, list.focusFirstChoice() { awaitsChoice = false }
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
+    }
+
+    private func tellProblem() {
+        guard let words = shownProblem else { return toldProblem = nil }
+        guard words != toldProblem, problem.isLoaded, ScreenReader.isInFront(problem) else { return }
+        toldProblem = words
+        ScreenReader.say(words, from: problem)
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
@@ -205,6 +218,7 @@ final class TaskAccountDialog {
     private func readHostAccounts(from model: RemoteHostModel, refresh: Bool) {
         guard !isReading else { return }
         isReading = true
+        if refresh { hostProblem = nil }
         follow()
         Task {
             await askHost(model, refresh: refresh)
