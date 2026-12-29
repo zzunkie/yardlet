@@ -1,7 +1,7 @@
 import Foundation
 
 final class BotStateStore: @unchecked Sendable {
-    static let schemaVersion = 3
+    static let schemaVersion = 4
     static let fileName = "bot-state.sqlite3"
 
     let lock = NSRecursiveLock()
@@ -48,6 +48,7 @@ final class BotStateStore: @unchecked Sendable {
             if stored == 1 { try database.execute(Self.sessionColumnsAddedInVersion2) }
             if stored == 1 || stored == 2 { try database.execute(Self.promiseColumnsAddedInVersion3) }
             try database.execute(Self.schema)
+            try database.execute(Self.draftSchema)
             try database.run("DELETE FROM schema_version;")
             try database.run("INSERT INTO schema_version (version) VALUES (?);", [.int(Int64(Self.schemaVersion))])
         }
@@ -246,7 +247,8 @@ final class BotStateStore: @unchecked Sendable {
                 promises: try count("SELECT COUNT(*) FROM promises WHERE bot_id = ?;"),
                 activity: try count("SELECT COUNT(*) FROM activity WHERE bot_id = ?;"),
                 sessionLinks: try count("SELECT COUNT(*) FROM session_links WHERE bot_id = ?;"),
-                definitionRevisions: try count("SELECT COUNT(*) FROM definition_revisions WHERE bot_id = ?;"))
+                definitionRevisions: try count("SELECT COUNT(*) FROM definition_revisions WHERE bot_id = ?;"),
+                drafts: try count("SELECT COUNT(*) FROM drafts WHERE bot_id = ?;"))
         }
     }
 

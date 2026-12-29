@@ -20,6 +20,7 @@ struct BotTurnReport: Equatable, Sendable {
     var replacement: BotReplacementReason?
     var rolledBack = false
     var notices: [BotMemoryNotice] = []
+    var draftDecision: BotSpokenApproval.Decision?
 }
 
 enum BotRuntimeError: Error, Equatable, Sendable {
@@ -48,6 +49,7 @@ actor BotRuntime {
     var holds: Set<String> = []
     var stopping = false
     var queue = BotWorkQueue()
+    var drafts: BotDraftGate?
     private var drainTask: Task<Void, Never>?
     private(set) var reports: [BotTurnReport] = []
 
@@ -68,6 +70,8 @@ actor BotRuntime {
     var queuedCount: Int { queue.count }
 
     func enqueue(_ work: BotWork) {
+        var work = work
+        if work.kind == .person, work.receivedAt == nil { work.receivedAt = now() }
         queue.enqueue(work)
         guard drainTask == nil else { return }
         drainTask = Task { await self.drain() }

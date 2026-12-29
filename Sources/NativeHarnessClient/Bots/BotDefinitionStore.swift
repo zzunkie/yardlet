@@ -231,3 +231,24 @@ final class BotDefinitionStore: @unchecked Sendable {
         try BotFiles.write(snapshot.instructions, named: BotDefinitionFiles.instructions, in: folder, root: root)
     }
 }
+
+extension BotDefinitionStore {
+    @discardableResult
+    func turnOnSendByWord(botID: String) throws -> BotActiveDefinition {
+        try lock.withLock {
+            guard let revision = try state.activeRevision(botID: botID) else { throw BotDefinitionStoreError.noPendingChange }
+            let current = try active(from: revision)
+            guard try state.pending(botID: botID) == nil,
+                  try read(try folder(for: botID))?.contentHash == revision.snapshot.contentHash else {
+                throw BotDefinitionStoreError.changedSinceShown
+            }
+            guard !current.definition.sendByWord else { return current }
+            var document = current.document
+            document.update { $0.sendByWord = true }
+            let snapshot = BotDefinitionSnapshot(definitionText: document.text, instructions: current.instructions)
+            try write(snapshot, to: try folder(for: botID))
+            let change = try changeLocked(botID: botID, to: snapshot)
+            return try active(from: try state.applyRevision(snapshot, botID: botID, summary: change.summary + " (approved)"))
+        }
+    }
+}

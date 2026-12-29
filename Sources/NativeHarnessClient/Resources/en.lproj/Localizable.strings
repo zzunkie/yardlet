@@ -5314,3 +5314,13 @@
 "Start a task" = "Start a task";
 
 "This selection is too long to revise. Select a shorter passage." = "This selection is too long to revise. Select a shorter passage.";
+"Don't send" = "Don't send";
+"Send by word from now on" = "Send by word from now on";
+"Written after reading mail, the web or an event" = "Written after reading mail, the web or an event";
+"First time sending to: %@" = "First time sending to: %@";
+"Recipients: %lld" = "Recipients: %lld";
+"Attachments to send: %lld" = "Attachments to send: %lld";
+"Send this mail?" = "Send this mail?";
+"Send this invitation?" = "Send this invitation?";
+"Send this message?" = "Send this message?";
+"Publish this post?" = "Publish this post?";
