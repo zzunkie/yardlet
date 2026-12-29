@@ -70,7 +70,7 @@ final class ConnectorImportList {
         let title = ConnectorSetupParts.smallHeading(L10n.string("You use these elsewhere"))
         title.verticalAlignment = .center
         let hide = ConnectorSetupParts.wordButton(L10n.string("Hide")) { [weak self] in
-            UserDefaults.yardlet.set(true, forKey: ConnectorImportSuggestion.dismissedKey)
+            ShownPreferences.shared.set(true, for: ConnectorImportSuggestion.dismissedKey)
             self?.show([])
         }
         hide.foreground = WindowsTheme.secondaryText.brush
@@ -85,7 +85,7 @@ final class ConnectorImportList {
     }
 
     static func offered(in center: ConnectorCenter) -> [ConnectorImportSuggestion] {
-        guard !UserDefaults.yardlet.bool(forKey: ConnectorImportSuggestion.dismissedKey) else { return [] }
+        guard !ShownPreferences.shared.hidesConnectorOffers else { return [] }
         return center.importSuggestions.filter { suggestion in
             suggestion.preset.map { ConnectorAddDialog.offered($0, in: center) } ?? true
         }

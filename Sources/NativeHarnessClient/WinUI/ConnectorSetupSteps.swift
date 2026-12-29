@@ -42,8 +42,8 @@ final class ConnectorSetupSteps {
     static var opened: Set<ConnectorSetupAssistant.StepID> { ConnectorSetupProgress.decode(saved) }
 
     private static var saved: String {
-        get { UserDefaults.yardlet.string(forKey: ConnectorSetupProgress.key) ?? "" }
-        set { UserDefaults.yardlet.set(newValue, forKey: ConnectorSetupProgress.key) }
+        get { ShownPreferences.shared.openedSetupSteps }
+        set { ShownPreferences.shared.set(newValue, for: ConnectorSetupProgress.key) }
     }
 
     func refresh() {

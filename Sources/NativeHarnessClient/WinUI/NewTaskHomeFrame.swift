@@ -176,13 +176,11 @@ final class NewTaskHomeFrame {
         }
     }
 
-    private var chosen: NewTaskHomeView {
-        UserDefaults.yardlet.string(forKey: NewTaskHomeView.key).flatMap(NewTaskHomeView.init) ?? .now
-    }
+    private var chosen: NewTaskHomeView { ShownPreferences.shared.homeView }
 
     private func choose(_ chosen: NewTaskHomeView) {
         guard chosen != self.chosen else { return }
-        UserDefaults.yardlet.set(chosen.rawValue, forKey: NewTaskHomeView.key)
+        ShownPreferences.shared.set(chosen.rawValue, for: NewTaskHomeView.key)
         log.write("home view: \(chosen.rawValue)")
         onRedraw()
     }

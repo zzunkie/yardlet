@@ -10,6 +10,9 @@ final class ShownPreferences {
     private(set) var autoFixPrompt: PullRequestAutoFixPrompt
     private(set) var showsTaskServers: Bool
     private(set) var usesClaudeAIConnectors: Bool
+    private(set) var homeView: NewTaskHomeView
+    private(set) var hidesConnectorOffers: Bool
+    private(set) var openedSetupSteps: String
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored nonisolated(unsafe) private var changes: (any NSObjectProtocol)?
 
@@ -19,6 +22,9 @@ final class ShownPreferences {
         autoFixPrompt = .current(in: defaults)
         showsTaskServers = TaskServersPreference.isOn(in: defaults)
         usesClaudeAIConnectors = ClaudeAIConnectorPreference.isEnabled(in: defaults)
+        homeView = Self.homeView(in: defaults)
+        hidesConnectorOffers = defaults.bool(forKey: ConnectorImportSuggestion.dismissedKey)
+        openedSetupSteps = defaults.string(forKey: ConnectorSetupProgress.key) ?? ""
         changes = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
         ) { [weak self] _ in
@@ -35,6 +41,18 @@ final class ShownPreferences {
         take(PullRequestAutoFixPrompt.current(in: defaults), as: \.autoFixPrompt)
         take(TaskServersPreference.isOn(in: defaults), as: \.showsTaskServers)
         take(ClaudeAIConnectorPreference.isEnabled(in: defaults), as: \.usesClaudeAIConnectors)
+        take(Self.homeView(in: defaults), as: \.homeView)
+        take(defaults.bool(forKey: ConnectorImportSuggestion.dismissedKey), as: \.hidesConnectorOffers)
+        take(defaults.string(forKey: ConnectorSetupProgress.key) ?? "", as: \.openedSetupSteps)
+    }
+
+    func set(_ value: Any, for key: String) {
+        defaults.set(value, forKey: key)
+        read()
+    }
+
+    private static func homeView(in defaults: UserDefaults) -> NewTaskHomeView {
+        defaults.string(forKey: NewTaskHomeView.key).flatMap(NewTaskHomeView.init) ?? .now
     }
 
     private func take<Value: Equatable>(_ value: Value, as path: ReferenceWritableKeyPath<ShownPreferences, Value>) {
