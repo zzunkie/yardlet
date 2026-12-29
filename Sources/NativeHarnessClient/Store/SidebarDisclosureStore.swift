@@ -9,11 +9,17 @@ final class SidebarDisclosureStore {
     private(set) var collapsedKeys: Set<String>
     private(set) var revealedPages: [String: Int] = [:]
 
-    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let save: @MainActor ([String]) -> Void
 
-    init(defaults: UserDefaults? = .yardlet) {
-        self.defaults = defaults
-        collapsedKeys = Set(defaults?.stringArray(forKey: Self.collapsedProjectsKey) ?? [])
+    convenience init(defaults: UserDefaults? = .yardlet) {
+        self.init(collapsed: defaults?.stringArray(forKey: Self.collapsedProjectsKey) ?? []) {
+            defaults?.set($0, forKey: Self.collapsedProjectsKey)
+        }
+    }
+
+    init(collapsed: [String], save: @escaping @MainActor ([String]) -> Void) {
+        self.save = save
+        collapsedKeys = Set(collapsed)
     }
 
     var disclosure: SidebarDisclosure {
@@ -53,6 +59,6 @@ final class SidebarDisclosureStore {
     }
 
     private func persist() {
-        defaults?.set(collapsedKeys.sorted(), forKey: Self.collapsedProjectsKey)
+        save(collapsedKeys.sorted())
     }
 }

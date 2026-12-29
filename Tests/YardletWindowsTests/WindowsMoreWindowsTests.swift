@@ -184,6 +184,25 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(SidebarFolds(defaults: defaults).hosts, ["host:two": true])
     }
 
+    func testFoldedProjectsOfAPairedComputerAreKeptUntilItIsUnpaired() throws {
+        let name = "host-folds-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        let folds = SidebarFolds(defaults: defaults)
+        folds.projects(of: "one").collapse("folder:/a")
+        folds.projects(of: "two").collapse("folder:/a")
+        folds.projects(of: "two").collapse("folder:/b")
+        folds.keepProjects(of: ["one"])
+        XCTAssertEqual(folds.projects(of: "two").collapsedKeys, ["folder:/a", "folder:/b"])
+        let next = SidebarFolds(defaults: defaults)
+        XCTAssertEqual(next.projects.collapsedKeys, [])
+        XCTAssertEqual(next.projects(of: "one").collapsedKeys, ["folder:/a"])
+        next.projects(of: "two").expand("folder:/a")
+        next.keepHosts([DesktopHostID.local.disclosureKey, DesktopHostID.remote("two").disclosureKey])
+        let last = SidebarFolds(defaults: defaults)
+        XCTAssertEqual(last.projects(of: "one").collapsedKeys, [])
+        XCTAssertEqual(last.projects(of: "two").collapsedKeys, ["folder:/b"])
+    }
+
     func testATaskInASidePanelTabIsShownBesideItsOwner() {
         let workspace = TaskWorkspaceState(), beside = UUID(), other = UUID()
         XCTAssertFalse(workspace.showsBeside(beside))
