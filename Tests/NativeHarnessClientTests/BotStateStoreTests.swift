@@ -68,6 +68,48 @@ final class BotStateStoreTests: XCTestCase {
         try store.confirmMemory(kept.id)
     }
 
+    func testAChangeAMemoryDeltaCannotSaySendsTheWholeMemoryToEverySessionThatSeesTheLine() throws {
+        let store = try BotStateStore(url: nil)
+        for bot in ["a", "b", "c"] {
+            try store.registerBot(bot, workspaceID: bot == "c" ? "work" : "home")
+            try store.linkSession(BotSessionLink(botID: bot, taskID: "task-" + bot, harnessID: "agent", accountID: nil,
+                                                 sessionID: nil, updatedAt: Date()))
+        }
+        try store.linkSession(BotSessionLink(botID: "a", taskID: "old", harnessID: "agent", accountID: nil, sessionID: nil,
+                                             retiredAt: Date(), updatedAt: Date()))
+        func delivered() throws {
+            for bot in ["a", "b", "c"] {
+                try store.markDelivered(botID: bot, taskID: "task-" + bot, definitionRevision: nil, memoryRevision: nil,
+                                        full: true)
+            }
+            try store.markDelivered(botID: "a", taskID: "old", definitionRevision: nil, memoryRevision: nil, full: true)
+        }
+        func full() throws -> [String] {
+            try ["a", "b", "c"].flatMap { try store.sessionLinks(botID: $0) }.filter(\.needsFullDelivery).map(\.taskID).sorted()
+        }
+        let city = try store.remember("Lives in Seoul", scope: .aboutMe, botID: "a", provenance: .person)
+        let trip = try store.remember("Planning a trip", scope: .currentState, botID: "a", provenance: .botInference)
+        let mail = try store.remember("Invoice due Friday", scope: .aboutMe, botID: "b", provenance: .external)
+        try delivered()
+
+        try store.updateMemory(city.id, text: "Lives in Busan", batchID: "move")
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        try delivered()
+        try store.undoMemoryBatch("move")
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        try delivered()
+        try store.updateMemory(trip.id, text: "Planning a trip to Jeju")
+        XCTAssertEqual(try full(), ["task-a"])
+        try delivered()
+
+        try store.confirmMemory(mail.id)
+        try store.forgetMemory(trip.id)
+        XCTAssertEqual(try full(), [], "a delta already says a confirmed or forgotten line")
+        try store.undoLastMemoryChange(mail.id)
+        XCTAssertEqual(try store.memory(mail.id)?.status, .pendingConfirmation)
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+    }
+
     func testPromisesActivityAndSessionLinksAreKept() throws {
         let store = try BotStateStore(url: nil)
         try store.registerBot("a", workspaceID: "home")

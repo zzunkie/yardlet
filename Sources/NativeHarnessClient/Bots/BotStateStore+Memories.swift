@@ -118,6 +118,10 @@ extension BotStateStore {
         updated.updatedAt = now()
         updated.revision = try bump("memory")
         try recordPrior(memory, of: memory.id, batchID: batchID)
+        if memory.status == .active, updated.status != .forgotten,
+           updated.text != memory.text || updated.status != .active {
+            try resendWholeMemory(to: memory)
+        }
         try database.run("""
             UPDATE memories SET text = ?, normalized_key = ?, provenance = ?, updated_at = ?, source_task_id = ?,
             source_position = ?, status = ?, revision = ? WHERE id = ?;
@@ -125,6 +129,13 @@ extension BotStateStore {
                   BotSQLValue(updated.updatedAt), BotSQLValue(updated.source?.taskID), BotSQLValue(updated.source?.position),
                   .text(updated.status.rawValue), BotSQLValue(updated.revision), .text(updated.id)])
         return updated
+    }
+
+    private func resendWholeMemory(to memory: BotMemory) throws {
+        try database.run("""
+            UPDATE session_links SET needs_full_delivery = 1, updated_at = ? WHERE retired_at IS NULL
+            AND bot_id IN (SELECT bot_id FROM bots WHERE (? = 'aboutMe' AND workspace_id = ?) OR bot_id = ?);
+            """, [BotSQLValue(now()), .text(memory.scope.rawValue), .text(memory.workspaceID), BotSQLValue(memory.botID)])
     }
 
     private func recordPrior(_ prior: BotMemory?, of id: String, batchID: String?) throws {
@@ -141,15 +152,11 @@ extension BotStateStore {
                 SELECT memory_id, prior_exists, prior_text, prior_normalized_key, prior_provenance, prior_status
                 FROM memory_revisions WHERE id = ? AND undone = 0;
                 """, [BotSQLValue(revision)]).first, let memoryID = row[0].text else { continue }
+            if let current = try memoryRows("WHERE id = ?", [.text(memoryID)]).first, current.status == .active {
+                try resendWholeMemory(to: current)
+            }
             if row[1].int == 0 {
                 _ = try bump("memory")
-                if let memory = try memoryRows("WHERE id = ?", [.text(memoryID)]).first {
-                    try database.run("""
-                        UPDATE session_links SET needs_full_delivery = 1, updated_at = ? WHERE retired_at IS NULL
-                        AND bot_id IN (SELECT bot_id FROM bots WHERE (? = 'aboutMe' AND workspace_id = ?) OR bot_id = ?);
-                        """, [BotSQLValue(now()), .text(memory.scope.rawValue), .text(memory.workspaceID),
-                              BotSQLValue(memory.botID)])
-                }
                 try database.run("DELETE FROM memories WHERE id = ?;", [.text(memoryID)])
                 continue
             }

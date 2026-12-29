@@ -251,8 +251,8 @@ conversation and the archive position of the turn it came from.
 
 - **Similar lines.** Adding a line similar to one already kept (two-character overlap, `BotMemorySimilarity`) saves
   nothing and returns those lines with their IDs, so the bot updates one with merged text or adds again with
-  `anyway`. The same line, compared without case or punctuation, is not added twice, and a line with no letters
-  or digits is refused as empty.
+  `anyway`. The same line, compared without case or punctuation, is not added twice, and a line of only spaces
+  and punctuation is refused as empty.
 - **Budget.** The lines a bot sees, `aboutMe` and its own `currentState` together, waiting lines included, hold about
   3,000 tokens (`BotMemoryBudget`: four ASCII characters or one other character count as a token). A write that
   would go over is refused with a message telling the bot to merge, shorten or forget lines first.
@@ -261,8 +261,10 @@ conversation and the archive position of the turn it came from.
 - **Secrets.** A line or a promise that the browser tools' credential rules would hide (keys, tokens, private
   keys, `name=value` secrets), that holds an authenticator setup address, that names a password or a verification
   code next to its value, or that carries a value from Yardlet's password manager is refused.
-- **Undo.** Undoing a new line deletes it, and every open session of the bots that saw it, all bots in the
-  workspace for `aboutMe`, gets its whole memory again on its next turn.
+- **Changes a delta cannot say.** Sessions that take only memory changes hear new, confirmed and forgotten lines.
+  When a line the bot sees is reworded, sent back to waiting, or removed by an undo, every open session of the
+  bots that see it, all bots in the workspace for `aboutMe`, gets its whole memory again on its next turn, so no
+  session keeps the old wording.
 - **Forgetting.** A forgotten line stays as a tombstone across restarts and sessions. The same text, or one nearly
   the same, is refused from the bot and from outside content; only the person's own turn may keep it again. The
   notice says the line is gone from the bot's memory but stays in Yardlet's conversation history and the AI
