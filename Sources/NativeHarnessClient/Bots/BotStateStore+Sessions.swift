@@ -79,11 +79,14 @@ extension BotStateStore {
     }
 
     private func linkRows(_ clause: String, _ values: [BotSQLValue]) throws -> [BotSessionLink] {
-        try database.rows("SELECT \(Self.linkColumns) FROM session_links \(clause);", values).map { row in
+        try database.rows("""
+            SELECT \(Self.linkColumns), (SELECT memory_resend_revision FROM bots WHERE bots.bot_id = session_links.bot_id)
+            FROM session_links \(clause);
+            """, values).map { row in
             BotSessionLink(botID: row[0].text ?? "", taskID: row[1].text ?? "", harnessID: row[2].text ?? "",
                            accountID: row[3].text, sessionID: row[4].text, lastDeliveredDefinitionRevision: row[5].int,
                            lastDeliveredMemoryRevision: row[6].int, lastDeliveredPromiseRevision: row[8].int,
-                           needsFullDelivery: row[9].int != 0, retiredAt: row[10].date, updatedAt: row[7].date ?? .distantPast)
+                           needsFullDelivery: row[9].int != 0 || (row[11].int ?? 0) > (row[6].int ?? 0), retiredAt: row[10].date, updatedAt: row[7].date ?? .distantPast)
         }
     }
 }

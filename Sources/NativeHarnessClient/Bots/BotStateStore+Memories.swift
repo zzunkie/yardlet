@@ -118,8 +118,8 @@ extension BotStateStore {
         updated.updatedAt = now()
         updated.revision = try bump("memory")
         try recordPrior(memory, of: memory.id, batchID: batchID)
-        if memory.status == .active, updated.status != .forgotten,
-           updated.text != memory.text || updated.status != .active {
+        if memory.status != .pendingConfirmation, updated.status != .forgotten,
+           updated.text != memory.text || updated.status != memory.status {
             try resendWholeMemory(to: memory)
         }
         try database.run("""
@@ -133,9 +133,9 @@ extension BotStateStore {
 
     private func resendWholeMemory(to memory: BotMemory) throws {
         try database.run("""
-            UPDATE session_links SET needs_full_delivery = 1, updated_at = ? WHERE retired_at IS NULL
-            AND bot_id IN (SELECT bot_id FROM bots WHERE (? = 'aboutMe' AND workspace_id = ?) OR bot_id = ?);
-            """, [BotSQLValue(now()), .text(memory.scope.rawValue), .text(memory.workspaceID), BotSQLValue(memory.botID)])
+            UPDATE bots SET memory_resend_revision = ? WHERE (? = 'aboutMe' AND workspace_id = ?) OR bot_id = ?;
+            """, [BotSQLValue(try bump("memory")), .text(memory.scope.rawValue), .text(memory.workspaceID),
+                  BotSQLValue(memory.botID)])
     }
 
     private func recordPrior(_ prior: BotMemory?, of id: String, batchID: String?) throws {
@@ -152,7 +152,8 @@ extension BotStateStore {
                 SELECT memory_id, prior_exists, prior_text, prior_normalized_key, prior_provenance, prior_status
                 FROM memory_revisions WHERE id = ? AND undone = 0;
                 """, [BotSQLValue(revision)]).first, let memoryID = row[0].text else { continue }
-            if let current = try memoryRows("WHERE id = ?", [.text(memoryID)]).first, current.status == .active {
+            if let current = try memoryRows("WHERE id = ?", [.text(memoryID)]).first,
+               current.status != .pendingConfirmation {
                 try resendWholeMemory(to: current)
             }
             if row[1].int == 0 {

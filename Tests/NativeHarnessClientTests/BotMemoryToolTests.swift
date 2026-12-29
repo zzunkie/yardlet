@@ -290,6 +290,31 @@ final class BotMemoryToolTests: XCTestCase {
         await runtime.stop()
     }
 
+    func testARewordDuringATurnStillSendsTheNextTurnTheWholeMemory() async throws {
+        let store = try makeStore()
+        let city = try store.remember("Lives in Seoul", scope: .aboutMe, botID: "bot", provenance: .person)
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        runner.duringTurn = { text in
+            let said = YardletContextEnvelope.personText(text)
+            if said.contains("first") { _ = try? store.updateMemory(city.id, text: "Lives in Busan") }
+            if said.contains("moved") { _ = try? store.updateMemory(city.id, text: "Lives in Incheon") }
+        }
+        let runtime = BotRuntime(botID: "bot", store: store, runner: runner,
+                                 log: BotArchiveConversationLog(conversationID: UUID(),
+                                                                store: SQLiteConversationArchiveStore(inMemory: true)),
+                                 workingFolder: FileManager.default.temporaryDirectory, target: BotTarget(harnessID: "agent"))
+        for (said, now, before) in [("first", "", ""), ("I moved", "Busan", "Seoul"), ("Where do I live?", "Incheon", "Busan")] {
+            await runtime.enqueue(.person(said))
+            await runtime.untilIdle()
+            guard !now.isEmpty else { continue }
+            let sent = try XCTUnwrap(runner.sent.last?.text)
+            XCTAssertTrue(sent.contains("] Memories\n"), sent)
+            XCTAssertTrue(sent.contains("Lives in " + now), sent)
+            XCTAssertFalse(sent.contains("Lives in " + before), sent)
+        }
+        await runtime.stop()
+    }
+
     private func makeStore() throws -> BotStateStore {
         let store = try BotStateStore(url: nil)
         try store.registerBot("bot", workspaceID: "home")

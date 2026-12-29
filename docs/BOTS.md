@@ -262,9 +262,10 @@ conversation and the archive position of the turn it came from.
   keys, `name=value` secrets), that holds an authenticator setup address, that names a password or a verification
   code next to its value, or that carries a value from Yardlet's password manager is refused.
 - **Changes a delta cannot say.** Sessions that take only memory changes hear new, confirmed and forgotten lines.
-  When a line the bot sees is reworded, sent back to waiting, or removed by an undo, every open session of the
-  bots that see it, all bots in the workspace for `aboutMe`, gets its whole memory again on its next turn, so no
-  session keeps the old wording.
+  When a line the bot sees or has been told to forget is reworded, sent back to waiting, kept again, or changed
+  by an undo, the bots that see it, all bots in the workspace for `aboutMe`, record that memory revision. A
+  session whose last delivered memory revision is older gets its whole memory again on its next turn, so no
+  session keeps the old wording, even when the change happened while a turn was being sent.
 - **Forgetting.** A forgotten line stays as a tombstone across restarts and sessions. The same text, or one nearly
   the same, is refused from the bot and from outside content; only the person's own turn may keep it again. The
   notice says the line is gone from the bot's memory but stays in Yardlet's conversation history and the AI

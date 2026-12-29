@@ -75,14 +75,11 @@ final class BotStateStoreTests: XCTestCase {
             try store.linkSession(BotSessionLink(botID: bot, taskID: "task-" + bot, harnessID: "agent", accountID: nil,
                                                  sessionID: nil, updatedAt: Date()))
         }
-        try store.linkSession(BotSessionLink(botID: "a", taskID: "old", harnessID: "agent", accountID: nil, sessionID: nil,
-                                             retiredAt: Date(), updatedAt: Date()))
         func delivered() throws {
             for bot in ["a", "b", "c"] {
-                try store.markDelivered(botID: bot, taskID: "task-" + bot, definitionRevision: nil, memoryRevision: nil,
-                                        full: true)
+                try store.markDelivered(botID: bot, taskID: "task-" + bot, definitionRevision: nil,
+                                        memoryRevision: try store.memoryRevision(), full: true)
             }
-            try store.markDelivered(botID: "a", taskID: "old", definitionRevision: nil, memoryRevision: nil, full: true)
         }
         func full() throws -> [String] {
             try ["a", "b", "c"].flatMap { try store.sessionLinks(botID: $0) }.filter(\.needsFullDelivery).map(\.taskID).sorted()
@@ -108,6 +105,25 @@ final class BotStateStoreTests: XCTestCase {
         try store.undoLastMemoryChange(mail.id)
         XCTAssertEqual(try store.memory(mail.id)?.status, .pendingConfirmation)
         XCTAssertEqual(try full(), ["task-a", "task-b"])
+        try delivered()
+
+        let pet = try store.remember("Has a cat", scope: .aboutMe, botID: "a", provenance: .person, batchID: "pet")
+        try delivered()
+        try store.forgetMemory(pet.id)
+        try store.undoMemoryBatch("pet")
+        XCTAssertNil(try store.memory(pet.id))
+        XCTAssertEqual(try full(), ["task-a", "task-b"], "an undo took a tombstone away before it was delivered")
+        try delivered()
+
+        let lang = try store.remember("Likes C#", scope: .aboutMe, botID: "a", provenance: .person)
+        try store.forgetMemory(lang.id)
+        try delivered()
+        try store.remember("Likes C", scope: .aboutMe, botID: "a", provenance: .person, overridingForgotten: true)
+        XCTAssertEqual(try full(), ["task-a", "task-b"])
+        let before = try store.memoryRevision()
+        try store.updateMemory(city.id, text: "Lives in Incheon")
+        try store.markDelivered(botID: "a", taskID: "task-a", definitionRevision: nil, memoryRevision: before, full: true)
+        XCTAssertEqual(try full(), ["task-a", "task-b"], "a delivery sent before the change cleared it")
     }
 
     func testPromisesActivityAndSessionLinksAreKept() throws {

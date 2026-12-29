@@ -59,7 +59,8 @@ final class BotStateStore: @unchecked Sendable {
             workspace_id TEXT NOT NULL,
             created_at REAL NOT NULL,
             active_revision_id INTEGER,
-            working_folder TEXT
+            working_folder TEXT,
+            memory_resend_revision INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS definition_revisions (
@@ -190,6 +191,7 @@ final class BotStateStore: @unchecked Sendable {
     private static let promiseColumnsAddedInVersion3 = """
         ALTER TABLE promises ADD COLUMN trigger TEXT;
         ALTER TABLE promises ADD COLUMN last_slot REAL;
+        ALTER TABLE bots ADD COLUMN memory_resend_revision INTEGER NOT NULL DEFAULT 0;
         """
 
     func registerBot(_ botID: String, workspaceID: String) throws {
