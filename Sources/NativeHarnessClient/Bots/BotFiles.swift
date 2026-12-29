@@ -12,6 +12,7 @@ enum BotFiles {
     }
 
     static func isLink(_ url: URL) -> Bool {
+        if FileLinks.destination(at: url.nativePath) != nil { return true }
         if (try? FileManager.default.attributesOfItem(atPath: url.nativePath))?[.type] as? FileAttributeType == .typeSymbolicLink {
             return true
         }
@@ -52,8 +53,17 @@ enum BotFiles {
     static func write(_ text: String, named name: String, in folder: URL, root: URL) throws {
         try checkFolder(folder, in: root)
         let file = folder.appending(path: name, directoryHint: .notDirectory)
-        if isLink(file) { try FileManager.default.removeItem(at: file) }
+        if isLink(file) { try remove(file) }
         try StateFile.write(Data(text.utf8), to: file)
+    }
+
+    static func remove(_ url: URL) throws {
+        guard exists(url) else { return }
+        if isLink(url) {
+            if FileLinks.remove(at: url.nativePath) { return }
+            if FileLinks.removeEmptyFolder(at: url.nativePath) { return }
+        }
+        try FileManager.default.removeItem(at: url)
     }
 
     static func entries(in folder: URL?) -> [Entry] {
@@ -66,7 +76,7 @@ enum BotFiles {
             for name in names.sorted() {
                 let item = directory.appending(path: name)
                 guard let attributes = try? manager.attributesOfItem(atPath: item.nativePath),
-                      let type = attributes[.type] as? FileAttributeType, !isLink(item) else { continue }
+                      let type = attributes[.type] as? FileAttributeType, !isLink(item), isInside(item, folder) else { continue }
                 let relative = prefix.isEmpty ? name : prefix + "/" + name
                 if type == .typeDirectory {
                     pending.append((item, relative))

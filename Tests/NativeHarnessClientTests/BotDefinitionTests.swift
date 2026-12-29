@@ -296,6 +296,12 @@ extension BotDefinitionTests {
         XCTAssertEqual(BotDefinitionChangeClassifier.classify(from: before, to: after).widenings, [.schedule("daily")])
     }
 
+    func testEmptyAccessKeysAreRefused() {
+        guard case let .failure(failure) = BotDefinitionDocument.parse("version: 1\nname: a\naccess:\n  \"\": all\n")
+        else { return XCTFail("An empty access key was accepted") }
+        XCTAssertEqual(failure.diagnostics.first?.line, 4)
+    }
+
     func testDottedAccessKeysAreRefused() {
         guard case let .failure(failure) = BotDefinitionDocument.parse("version: 1\nname: a\naccess:\n  \"mail.personal\": all\n")
         else { return XCTFail("A dotted access key was accepted") }
@@ -304,8 +310,9 @@ extension BotDefinitionTests {
 
     func testAwkwardTextSurvivesARoundTrip() throws {
         let values = ["steps:\n\t1. check", "\n", "\n\n", "\n  indented", "hello\rworld", "bell\u{7}here", "del\u{7F}",
-                      "tab\tinside", "kept\n\n\n", "two\nlines", "  lead", "Play '90s music", "x # y", ""]
-        for style in [BotYAMLScalar.Style.plain, .literal, .doubleQuoted] {
+                      "tab\tinside", "kept\n\n\n", "two\nlines", "  lead", "Play '90s music", "x # y", "",
+                      "hello\r\nworld", "a\n \nb", "a\n ", "\u{00A0}nbsp\u{00A0}", "\u{3000}wide"]
+        for style in [BotYAMLScalar.Style.plain, .singleQuoted, .doubleQuoted, .literal, .folded] {
             let node = BotYAMLNode.map(values.enumerated().map { ("k\($0.offset)", BotYAMLNode(value: .scalar(BotYAMLScalar(text: $0.element, style: style)))) })
             let written = BotYAMLSerializer.serialize(node)
             let reread = try BotYAMLParser.parse(written)
@@ -317,6 +324,8 @@ extension BotDefinitionTests {
         let comment = try BotYAMLParser.parse("name: Play '90s music  # my bot\nother: \"a # b\" # c\n")
         XCTAssertEqual(comment["name"]?.string, "Play '90s music")
         XCTAssertEqual(comment["other"]?.string, "a # b")
+        XCTAssertEqual(try BotYAMLParser.parse("m: {a:\"b # c\"}\n")["m"]?["a"]?.string, "b # c")
+        XCTAssertEqual(try BotYAMLParser.parse("l:\n  - - \"a # b\" # comment\n")["l"]?.items?.first?.items?.first?.string, "a # b")
         XCTAssertEqual(try BotYAMLParser.parse("task: |\n  a\n  \tb\n")["task"]?.string, "a\n\tb\n")
         XCTAssertThrowsError(try BotYAMLParser.parse("a: 1\n\tb: 2\n"))
     }
@@ -380,11 +389,25 @@ extension BotDefinitionTests {
         try manager.createSymbolicLink(at: linkedWorking, withDestinationURL: working)
         XCTAssertEqual(BotWorkingFolders.contents(of: linkedWorking).files, 0)
 
+        let loop = working.appending(path: "loop")
+        try manager.createSymbolicLink(at: loop, withDestinationURL: working)
+        XCTAssertEqual(BotWorkingFolders.contents(of: working).files, 1)
+
         let other = fixture.root.appending(path: "elsewhere", directoryHint: .isDirectory)
         try manager.createDirectory(at: other, withIntermediateDirectories: true)
         try manager.createSymbolicLink(at: store.folder(for: "ghost"), withDestinationURL: other)
         XCTAssertThrowsError(try store.create(.new(BotDefinition(name: "Ghost")), instructions: "", workspaceID: "w", botID: "ghost"))
         XCTAssertFalse(manager.fileExists(atPath: other.appending(path: "bot.yaml").path(percentEncoded: false)))
+
+        try Data([7]).write(to: other.appending(path: "keep.txt"))
+        try fixture.state.setWorkingFolder(working, botID: "day")
+        let swapped = try store.deletionPreview(botID: "day")
+        try manager.removeItem(at: working)
+        try manager.createSymbolicLink(at: working, withDestinationURL: other)
+        try store.deleteBot(swapped)
+        XCTAssertTrue(manager.fileExists(atPath: other.appending(path: "keep.txt").path(percentEncoded: false)))
+        XCTAssertFalse(BotFiles.exists(working))
+        XCTAssertFalse(BotFiles.exists(folder))
     }
 }
 

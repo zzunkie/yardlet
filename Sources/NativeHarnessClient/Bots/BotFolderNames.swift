@@ -1,25 +1,32 @@
 import Foundation
 
 enum BotFolderNames {
-    static let forbidden: Set<Character> = ["\\", "/", ":", "*", "?", "\"", "<", ">", "|"]
+    static let forbidden: Set<Unicode.Scalar> = ["\\", "/", ":", "*", "?", "\"", "<", ">", "|"]
     static let fallbackName = "Bot"
 
-    private static func isControl(_ character: Character) -> Bool {
-        character.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F || CharacterSet.controlCharacters.contains($0) }
+    private static func isControl(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 0x20 || scalar.value == 0x7F || CharacterSet.controlCharacters.contains(scalar)
+            || CharacterSet.newlines.contains(scalar)
     }
 
     static func isPlainFileName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".")
-            && !name.contains(where: { forbidden.contains($0) || $0.isNewline || isControl($0) })
+        guard let first = name.unicodeScalars.first, first != "." else { return false }
+        return !name.unicodeScalars.contains(where: { forbidden.contains($0) || isControl($0) })
             && !PathRules.isReadAsAnotherNameOnWindows(name)
     }
 
     static func sanitized(_ name: String) -> String {
-        var result = String(name.precomposedStringWithCanonicalMapping.map { character -> Character in
-            forbidden.contains(character) || isControl(character) ? " " : character
-        })
-        while let first = result.first, first == "." || first.isWhitespace { result.removeFirst() }
-        while let last = result.last, last == "." || last.isWhitespace { result.removeLast() }
+        var scalars = name.precomposedStringWithCanonicalMapping.unicodeScalars.map { scalar -> Unicode.Scalar in
+            forbidden.contains(scalar) || isControl(scalar) ? " " : scalar
+        }
+        func isTrimmed(_ scalar: Unicode.Scalar) -> Bool {
+            scalar == "." || CharacterSet.whitespaces.contains(scalar)
+        }
+        while let first = scalars.first, isTrimmed(first) { scalars.removeFirst() }
+        while let last = scalars.last, isTrimmed(last) { scalars.removeLast() }
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: scalars)
+        let result = String(view)
         if result.isEmpty { return fallbackName }
         return PathRules.isReadAsAnotherNameOnWindows(result) ? fallbackName + " " + result : result
     }

@@ -49,8 +49,8 @@ struct BotYAMLParser {
             switch characters[index] {
             case "[", "{": return true
             case ",": return depth > 0
-            case ":": return index < offset - 1
-            case "-": return index == 0 && index < offset - 1
+            case ":": return index < offset - 1 || depth > 0
+            case "-": return index < offset - 1 && characters[...index].allSatisfy { $0 == "-" || $0 == " " }
             default: return false
             }
         }

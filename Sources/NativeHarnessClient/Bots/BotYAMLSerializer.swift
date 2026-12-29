@@ -84,6 +84,7 @@ enum BotYAMLSerializer {
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
         guard let first = lines.first, let lead = first.first, lead != " ", lead != "\t",
               !lines.contains(where: { $0.first == "\t" }),
+              !lines.contains(where: { !$0.isEmpty && $0.trimmingCharacters(in: .whitespaces).isEmpty }),
               !content.unicodeScalars.contains(where: { ($0.value < 0x20 && $0 != "\n" && $0 != "\t") || $0.value == 0x7F })
         else { return nil }
         let header = trailing == 0 ? "|-" : trailing == 1 ? "|" : "|+"
@@ -113,7 +114,7 @@ enum BotYAMLSerializer {
         switch scalar.style {
         case .plain where isPlainSafe(scalar.text, inFlow: inFlow):
             return scalar.text
-        case .singleQuoted where !scalar.text.contains("\n"):
+        case .singleQuoted where !scalar.text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }):
             return "'" + scalar.text.replacingOccurrences(of: "'", with: "''") + "'"
         default:
             return doubleQuoted(scalar.text)
@@ -121,7 +122,9 @@ enum BotYAMLSerializer {
     }
 
     static func isPlainSafe(_ text: String, inFlow: Bool) -> Bool {
-        guard let first = text.first, let last = text.last, first != " ", last != " ", last != ":" else { return false }
+        guard let first = text.first, let last = text.last, !first.isWhitespace, !last.isWhitespace, last != ":" else {
+            return false
+        }
         if "?:,[]{}#&*!|>'\"%@`".contains(first) { return false }
         if first == "-", text.count == 1 || text.dropFirst().first == " " { return false }
         if text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { return false }

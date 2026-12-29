@@ -26,13 +26,9 @@ extension BotDefinitionStore {
 
     func deleteBot(_ preview: BotDeletionPreview, includingSharedMemories: Bool = false) throws {
         try lock.withLock {
-            let manager = FileManager.default
-            if let workingFolder = preview.workingFolder, BotFiles.exists(workingFolder) {
-                try manager.removeItem(at: workingFolder)
-            }
-            if BotFiles.exists(preview.definitionFolder) {
-                try manager.removeItem(at: preview.definitionFolder)
-            }
+            let definitionFolder = try folder(for: preview.botID)
+            if let workingFolder = try state.workingFolder(botID: preview.botID) { try BotFiles.remove(workingFolder) }
+            try BotFiles.remove(definitionFolder)
             try state.deleteBot(preview.botID, includingSharedMemories: includingSharedMemories)
         }
     }
