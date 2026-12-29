@@ -96,6 +96,7 @@ final class HomeNotices {
 @MainActor
 final class HomeUsageBand {
     let view = StackPanel()
+    private let header = HomeRows.button()
     private let summary = ConversationStyle.steady(ComposerParts.label("", size: 12, weight: 400))
     private let details = Grid()
     private var onOpen: () -> Void = {}
@@ -113,7 +114,6 @@ final class HomeUsageBand {
         view.spacing = 4
         view.visibility = .collapsed
         view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 22)
-        let header = HomeRows.button()
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -124,7 +124,7 @@ final class HomeUsageBand {
             row.children.append(element)
         }
         header.content = row
-        try? AutomationProperties.setName(header, L10n.string("Usage"))
+        try? AutomationProperties.setHeadingLevel(header, .level2)
         try? ToolTipService.setToolTip(header, L10n.string("Open Settings › Usage"))
         header.click.addHandler { [weak self] _, _ in self?.onOpen() }
         view.children.append(header)
@@ -147,6 +147,7 @@ final class HomeUsageBand {
         view.visibility = reading == nil ? .collapsed : .visible
         guard let reading else { return }
         summary.text = reading.today
+        try? AutomationProperties.setName(header, L10n.string("Usage") + ", " + reading.today)
         details.children.clear()
         details.columnDefinitions.clear()
         details.rowDefinitions.clear()
@@ -155,6 +156,7 @@ final class HomeUsageBand {
         let isWide = reading.columns > 1
         if isWide {
             SidebarStyle.columns(details, [SidebarStyle.pixels(reading.columns > 2 ? 360 : 260), SidebarStyle.star])
+            details.columnDefinitions.getAt(1)?.maxWidth = 560
         } else {
             for _ in 0..<2 {
                 let row = RowDefinition()
@@ -166,9 +168,6 @@ final class HomeUsageBand {
         details.rowSpacing = isWide || bars == nil || limits == nil ? 0 : 12
         if let bars { details.children.append(bars) }
         if let limits {
-            limits.maxWidth = isWide ? 560 : .infinity
-            limits.horizontalAlignment = isWide ? .left : .stretch
-            if isWide { limits.width = 560 }
             if isWide { try? Grid.setColumn(limits, 1) } else { try? Grid.setRow(limits, 1) }
             details.children.append(limits)
         }
