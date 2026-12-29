@@ -19,7 +19,9 @@ final class EndFollowingScroll {
     private let widest: Double?
     private var topLoading = TranscriptTopLoading()
     private var wasFollowing = true
-    private lazy var page = HeldPage(view, holding: content, followsEnd: true) { [weak self] in self?.scrolled(byReader: $0) }
+    private lazy var page = HeldPage(view, holding: content, followsEnd: true) { [weak self] in
+        self?.scrolled(byReader: $0, isMoving: $1)
+    }
     private var hold: PageHold<[HeldSpot]> { page.hold }
 
     init(_ content: FrameworkElement, widest: Double? = nil) {
@@ -104,7 +106,8 @@ final class EndFollowingScroll {
         followingChanged()
     }
 
-    private func scrolled(byReader: Bool) {
+    private func scrolled(byReader: Bool, isMoving: Bool) {
+        topLoading.scrolled(byReader: byReader, goesOn: isMoving)
         tellFollowing()
         if byReader { readerMoved() }
         guard view.viewportHeight >= 60, let first = earliest(),

@@ -5,6 +5,7 @@ struct TranscriptTopLoading: Equatable {
 
     private(set) var inFlight: String?
     private var isArmed = true
+    private var isReaderScrolling = false
 
     static func reach(ahead viewport: CGFloat) -> CGFloat { max(reach, viewport * 2) }
 
@@ -16,6 +17,11 @@ struct TranscriptTopLoading: Equatable {
 
     mutating func readerBeganScrolling() {
         isArmed = true
+    }
+
+    mutating func scrolled(byReader: Bool, goesOn: Bool) {
+        if byReader, !isReaderScrolling { readerBeganScrolling() }
+        isReaderScrolling = goesOn && (isReaderScrolling || byReader)
     }
 
     mutating func shouldLoad(offset: CGFloat, reach: CGFloat = TranscriptTopLoading.reach, userDriven: Bool, key: String?) -> Bool {

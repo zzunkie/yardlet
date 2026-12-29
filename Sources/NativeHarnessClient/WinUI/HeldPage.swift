@@ -22,7 +22,7 @@ final class HeldPage {
     let hold: PageHold<[HeldSpot]>
     private let scroller: ScrollViewer
     private let content: FrameworkElement
-    private let onScroll: @MainActor (_ byReader: Bool) -> Void
+    private let onScroll: @MainActor (_ byReader: Bool, _ isMoving: Bool) -> Void
     private var width: Double = 0
     private var lastPress: ContinuousClock.Instant?
     private static let below = 24.0
@@ -30,7 +30,7 @@ final class HeldPage {
     private static let mostCells: Int32 = 60
 
     init(_ scroller: ScrollViewer, holding content: FrameworkElement, followsEnd: Bool = false,
-         onScroll: @escaping @MainActor (_ byReader: Bool) -> Void = { _ in }) {
+         onScroll: @escaping @MainActor (_ byReader: Bool, _ isMoving: Bool) -> Void = { _, _ in }) {
         self.scroller = scroller
         self.content = content
         self.onScroll = onScroll
@@ -42,7 +42,8 @@ final class HeldPage {
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.resized() }
         scroller.viewChanged.addHandler { [weak self] _, args in
             guard let self else { return }
-            self.onScroll(self.hold.scrolled(isMoving: args?.isIntermediate == true))
+            let isMoving = args?.isIntermediate == true
+            self.onScroll(self.hold.scrolled(isMoving: isMoving), isMoving)
         }
         content.tapped.addHandler { [weak self] _, _ in self?.lastPress = .now }
         content.previewKeyUp.addHandler { [weak self] _, args in

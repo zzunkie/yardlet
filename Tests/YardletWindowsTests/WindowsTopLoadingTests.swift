@@ -27,4 +27,19 @@ final class WindowsTopLoadingTests: XCTestCase {
         loading.loadEnded(at: "c2|t10")
         XCTAssertEqual(loading.inFlight, "c3|t20")
     }
+
+    func testAKeyOrTheScrollBarAsksForTheNextPageAfterAShortOne() {
+        var loading = TranscriptTopLoading()
+        XCTAssertTrue(loading.shouldLoad(offset: 0, reach: 1_600, userDriven: true, key: "c3|t20"))
+        loading.scrolled(byReader: false, goesOn: false)
+        XCTAssertFalse(loading.shouldLoad(offset: 700, reach: 1_600, userDriven: false, key: "c2|t10"), "the page moves by itself")
+        loading.scrolled(byReader: true, goesOn: true)
+        XCTAssertTrue(loading.shouldLoad(offset: 500, reach: 1_600, userDriven: true, key: "c2|t10"))
+        loading.loadEnded(at: "c2|t10")
+        loading.scrolled(byReader: true, goesOn: true)
+        XCTAssertFalse(loading.shouldLoad(offset: 300, reach: 1_600, userDriven: true, key: "c2|t10"), "the same stroke")
+        loading.scrolled(byReader: false, goesOn: false)
+        loading.scrolled(byReader: true, goesOn: false)
+        XCTAssertTrue(loading.shouldLoad(offset: 200, reach: 1_600, userDriven: true, key: "c2|t10"))
+    }
 }

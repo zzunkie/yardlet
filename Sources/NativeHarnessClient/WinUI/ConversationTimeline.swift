@@ -875,6 +875,7 @@ final class ConversationTimeline {
 
     private func scrolled(isMoving: Bool) {
         let byReader = hold.scrolled(isMoving: isMoving)
+        topLoading.scrolled(byReader: byReader, goesOn: isMoving)
         followPlace()
         if !isMoving { saveReading() }
         drawSlices()
