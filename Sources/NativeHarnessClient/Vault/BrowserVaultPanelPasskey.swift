@@ -26,6 +26,9 @@ extension BrowserVaultPanel {
             case .otherSite:
                 guard self.tellsPasskey(of: tab) else { return }
                 return self.vaultSays(L10n.format("The passkey in “%@” is not for %@.", item.name, VaultSite.host(of: frame.origin)))
+            case .unreadable:
+                guard self.tellsPasskey(of: tab) else { return }
+                return self.vaultSays(HostWords.passwordUnreadable)
             case .unavailable: return
             }
             guard !Task.isCancelled, self.tab === tab else { return }

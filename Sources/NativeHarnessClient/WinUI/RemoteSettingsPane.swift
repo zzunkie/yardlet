@@ -304,13 +304,13 @@ final class RemoteSettingsPane {
 
     private func copy(_ url: URL) {
         let package = DataPackage()
-        guard (try? package.setText(url.absoluteString)) != nil else { return }
         let options = ClipboardContentOptions()
         options.isAllowedInHistory = false
         options.isRoamable = false
-        guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
-        log.write("remote host link copied")
-        if let copiedNote { WholeWords.show(L10n.string("Copied"), in: copiedNote) }
+        let isCopied = (try? package.setText(url.absoluteString)) != nil
+            && (try? Clipboard.setContentWithOptions(package, options)) == true
+        log.write("remote host link \(isCopied ? "copied" : "not copied")")
+        if let copiedNote { WholeWords.show(L10n.string(isCopied ? "Copied" : "Copy failed"), in: copiedNote) }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             if let copiedNote = self?.copiedNote { WholeWords.show("", in: copiedNote) }

@@ -1010,7 +1010,15 @@ final class VaultCenter: ObservableObject {
         guard environment.isAllowedBuild, isEnabled, let item = items.first(where: { $0.id == item.id }), item.hasPasskey
         else { return .unavailable }
         guard VaultPasskeyAuthenticator.isSecure(origin) else { return .otherSite }
-        guard let passkey = try? await checkedSecret(of: item)?.passkey else { return .unavailable }
+        let passkey: VaultPasskey
+        do {
+            guard let saved = try await checkedSecret(of: item)?.passkey else { return .unreadable }
+            passkey = saved
+        } catch is VaultChangedOutside {
+            return .unavailable
+        } catch {
+            return .unreadable
+        }
         let host = VaultSite.host(of: origin)
         guard VaultPasskeyAuthenticator.host(host, mayUse: passkey.relyingPartyID) else { return .otherSite }
         let reason = L10n.format("sign in to %@ with the passkey in “%@”", host, item.name)
@@ -1023,6 +1031,7 @@ final class VaultCenter: ObservableObject {
     enum PersonPasskey {
         case passkey(VaultPasskey)
         case otherSite
+        case unreadable
         case unavailable
     }
 
