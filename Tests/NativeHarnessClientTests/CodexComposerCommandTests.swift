@@ -285,6 +285,28 @@ final class CodexComposerCommandTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAStartLookOutlastsAProgramThatSaysItIsReady() async throws {
+        let fixture = try CommandFixture(routed: false)
+        defer { fixture.cleanup() }
+        let model = fixture.model, id = fixture.session.id
+        let handle = HarnessSessionHandle(harness: .codex, localSessionID: id, providerSessionID: "original",
+                                          workspaceURL: fixture.session.workspaceURL)
+        try await model.store.updateSession(id: id, status: .ready, completionState: .completed)
+        let began = await model.beginStartLook(of: id)
+        XCTAssertTrue(began)
+        await model.accept(HarnessEventEnvelope(localSessionID: id, sequence: 1_000, payload: .sessionStarted(handle)))
+        XCTAssertEqual(try current(model, fixture.session).status, .running)
+        await model.accept(HarnessEventEnvelope(localSessionID: id, sequence: 1_001, payload: .sessionStatusChanged(.ready)))
+        XCTAssertEqual(try current(model, fixture.session).status, .running)
+        await model.keepStartLook(of: id)
+        await model.accept(HarnessEventEnvelope(localSessionID: id, timestamp: Date(timeIntervalSinceNow: 1), sequence: 1_002,
+                                                payload: .sessionStatusChanged(.ready)))
+        XCTAssertEqual(try current(model, fixture.session).status, .ready, "A turn that ended at once is over")
+        await model.endStartLook(of: id, hasStarted: true)
+        XCTAssertEqual(try current(model, fixture.session).status, .ready)
+        await model.shutdown()
+    }
+
     func testAReviewThatCannotStartSaysSoInTheComposerAndKeepsTheDraft() async throws {
         let fixture = try CommandFixture(routed: false)
         defer { fixture.cleanup() }

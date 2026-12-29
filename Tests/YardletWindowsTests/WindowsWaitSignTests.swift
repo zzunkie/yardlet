@@ -90,6 +90,23 @@ final class WindowsWaitSignTests: XCTestCase {
         XCTAssertFalse(looks.isStopped(task), "Nothing starts")
     }
 
+    func testAStartLookKnowsWhetherTheProgramIsUp() {
+        var looks = TaskStartLooks()
+        let task = Foundation.UUID()
+        let before = TaskStartLook(status: .ready, completionState: .none, submittedAt: nil)
+        looks.programStarted(task)
+        XCTAssertFalse(looks.isProgramStarting(task))
+        XCTAssertTrue(looks.begin(task, from: before))
+        XCTAssertTrue(looks.isProgramStarting(task))
+        looks.programStarted(task)
+        XCTAssertFalse(looks.isProgramStarting(task), "What the program says from here on is about the turn")
+        XCTAssertTrue(looks.contains(task))
+        XCTAssertEqual(looks.end(task), before)
+        XCTAssertTrue(looks.begin(task, from: before))
+        XCTAssertEqual(looks.end(task), before)
+        XCTAssertFalse(looks.isProgramStarting(task), "The program never came up")
+    }
+
     func testASignInHoldsARestartForTenMinutes() {
         let begun = ContinuousClock.now
         XCTAssertTrue(HarnessSignIn.holdsRestart(.browser, begun: begun, at: begun + .seconds(599)))

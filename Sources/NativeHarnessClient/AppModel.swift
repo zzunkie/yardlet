@@ -7397,6 +7397,11 @@ final class AppModel {
         }
     }
 
+    private func comesBeforeTurn(_ event: HarnessEventEnvelope) -> Bool {
+        continuations.startLooks.isProgramStarting(event.localSessionID)
+            || (submissionStartedAt[event.localSessionID].map { event.timestamp < $0 } ?? false)
+    }
+
     func accept(_ event: HarnessEventEnvelope) async {
         guard store.sessions.contains(where: { $0.id == event.localSessionID }) else { return }
         publicationCounts.events += 1
@@ -7438,16 +7443,14 @@ final class AppModel {
             runtimeStartedAt[event.localSessionID] = event.timestamp
             readSessionJobs(of: event.localSessionID)
             clearBackgroundNotificationDeduplication(for: event.localSessionID)
-            let startedBeforeSend = submissionStartedAt[event.localSessionID].map { event.timestamp < $0 } ?? false
             try? await store.updateSession(
                 id: event.localSessionID,
-                status: startedBeforeSend ? nil : .ready,
+                status: comesBeforeTurn(event) ? nil : .ready,
                 providerSessionID: handle.providerSessionID,
                 setProviderSessionID: true,
                 updatesRecency: false
             )
-        case let .sessionStatusChanged(status)
-            where status == .ready && (submissionStartedAt[event.localSessionID].map { event.timestamp < $0 } ?? false):
+        case .sessionStatusChanged(.ready) where comesBeforeTurn(event):
             break
         case .sessionStatusChanged(.running) where idleCompactionRuns[event.localSessionID]?.ended == false:
             break
@@ -8474,7 +8477,7 @@ final class AppModel {
                 return false
             }
             try checkPlanLimit(session, allowing: approval)
-            await showStartLook(of: session.id)
+            await keepStartLook(of: session.id)
             try await start(provider, handle)
         } catch {
             await endStartLook(of: session.id, hasStarted: false)
