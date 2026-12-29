@@ -89,6 +89,8 @@ final class ListArrival {
         let held = place.flatMap { $0 < list.children.size ? ListKeys.firstControl(in: list.children.getAt($0)) : nil }
         guard let row = held ?? ListKeys.firstControl(in: list) else { return }
         try? list.updateLayout()
-        if (try? row.focus(.programmatic)) == true { isAwaited = false }
+        guard (try? row.focus(.programmatic)) == true else { return }
+        isAwaited = false
+        try? row.startBringIntoView()
     }
 }
