@@ -648,8 +648,9 @@ final class TaskComposer {
         return context
     }
 
-    private func readGitFolder() {
-        guard let folder = shown?.codexCommands?.workspaceURL, folder != gitFolder?.url else { return }
+    private func readGitFolder(again: Bool = false) {
+        guard let folder = shown?.codexCommands?.workspaceURL,
+              folder != gitFolder?.url || (again && gitFolder?.isRepository == false) else { return }
         gitFolder = (folder, false)
         Task {
             let isRepository = await Task.detached(priority: .utility) {
@@ -666,7 +667,10 @@ final class TaskComposer {
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
         attachments.commandSearch.refresh()
         guard let query = commandList.query, query != before else { return }
-        if before == nil { log.write("commands: open") }
+        if before == nil {
+            log.write("commands: open")
+            readGitFolder(again: true)
+        }
         prepareListedCommands(isOpening: before == nil)
     }
 
