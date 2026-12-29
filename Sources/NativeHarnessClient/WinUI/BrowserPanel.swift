@@ -944,6 +944,7 @@ extension BrowserPanel {
         signInCard.keep = { AppBrowser.shared.host?.keepSignInWords($0, for: $1) }
         signInCard.cancel = { [weak self] in self?.endSignIn { host, _, tab in host.send(.closeChromiumWindows(tabs: [tab])) } }
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
+        passwords?.endNotice = { [weak self] in self?.closeNotice() }
         passwords?.focusPage = { [weak self] in self?.focusPage() }
         wallet?.tell = { [weak self] in self?.showNotice($0) }
         wallet?.holdKeyboard = { [weak self] in self?.head.takeKeyboard() }

@@ -37,9 +37,7 @@ extension BrowserHostPaneController {
         walletFillOffer = nil
         walletSaveOffer = nil
         dismissedWalletPages = []
-        passkeyTask?.cancel()
-        passkeySignInTask?.cancel()
-        passkeySignIn.disarm()
+        leavePasskeys()
         view?.contextMenuItems = nil
     }
 
@@ -144,43 +142,6 @@ extension BrowserHostPaneController {
         }
     }
 
-    func signInWithPasskey(_ item: VaultItem) {
-        guard let tab else { return }
-        passkeySignIn.disarm()
-        passkeySignInTask?.cancel()
-        passkeySignInTask = Task { @MainActor [weak self] in
-            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
-            let passkey: VaultPasskey
-            switch await self.vault.passkeyForPerson(item, origin: frame.origin) {
-            case .passkey(let found): passkey = found
-            case .otherSite:
-                return self.showVaultNotice(L10n.format("The passkey in “%@” is not for %@.", item.name, VaultSite.host(of: frame.origin)))
-            case .unavailable: return
-            }
-            guard !Task.isCancelled, self.tab === tab else { return }
-            self.passkeySignIn.arm(passkey, origin: frame.origin, on: tab.devTools, window: BrowserAgentTools.passkeyWindow,
-                                   currentOrigin: { (try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)))?.origin },
-                                   isLive: { [weak self] in self?.tab === tab && !tab.isClosed && self?.vault.isEnabled == true },
-                                   onArmed: { [weak self] in
-                                       self?.vault.noteUsed(item.id)
-                                       self?.showVaultNotice(L10n.format(
-                                           "Start this page's passkey sign-in: “%@” answers it for the next minute.", item.name),
-                                           for: .seconds(60))
-                                   },
-                                   done: { [weak self] outcome in
-                                       switch outcome {
-                                       case .used(let count):
-                                           if let count { await self?.vault.updatePasskeyCount(of: item.id, to: count) }
-                                           if self?.tab === tab { self?.closeNotice() }
-                                       case .failed(let message):
-                                           if self?.tab === tab { self?.showVaultNotice(message) }
-                                       case .stopped, .unused:
-                                           break
-                                       }
-                                   })
-        }
-    }
-
     func contextMenuItems(for menu: BrowserContextMenu) -> BrowserPanelMenuItems {
         var items = pageMenuItems(for: menu)
         items.trailing = vaultMenuItems(on: menu) + loginImportMenuItems()
@@ -216,22 +177,4 @@ extension BrowserHostPaneController {
 #if DEBUG
     var pageMenuItemsForQA: [BrowserPanelMenuItem] { vaultMenuItems(on: nil) + loginImportMenuItems() }
 #endif
-
-    private func makeVaultPasskey() {
-        guard let tab, let address = tab.currentURL else { return }
-        isMakingPasskey = true
-        showVaultNotice(L10n.string("The next passkey this site makes is saved in the password manager."), for: .seconds(120))
-        passkeyTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let outcome = await VaultPasskeyEnrollment.enroll(on: tab.devTools, pageAddress: address, vault: self.vault) {
-                Task.isCancelled
-            }
-            self.isMakingPasskey = false
-            switch outcome {
-            case .saved(let name): self.showVaultNotice(L10n.format("Saved the passkey in “%@”.", name))
-            case .timedOut: self.showVaultNotice(L10n.string("No passkey was made, so none was saved."))
-            case .failed(let message): self.showVaultNotice(message)
-            }
-        }
-    }
 }

@@ -157,7 +157,13 @@ only the person can bring back.
 - **In the browser panel:** the key button, the picker and the bars follow section 8.3 on both systems; their rules live in
   `BrowserVaultPanel`, and each app draws them. While the vault is closed, nothing a page does asks for Windows Hello: the
   save bar comes without a comparison with the saved password, and the question comes when the person presses a button. A
-  bar whose question was refused stays. Saved passkeys don't sign in on Windows yet.
+  bar whose question was refused stays.
+- **Passkeys:** signing in with a saved one and "Make a Yardlet Passkey" work as on the Mac (sections 5.2 and 8.3), in
+  the WebView2 tab, with Windows Hello in Touch ID's place. A closed vault is opened before the authenticator goes in,
+  so no site is given a passkey that then can't be saved, and opening it is the answer to a sign-in's question too. While
+  the authenticator is attached the page doesn't get Windows' own passkey window; afterwards it does again. It also comes
+  off when the page's process ends or the item is deleted, and an enrollment ends when the tab goes to another site.
+  Closing the developer tools' window of that tab takes the authenticator away early, since Chromium keeps one for all.
 - Importing, exporting and backing up (section 8.1) work as on the Mac, after Windows Hello. A CSV or a backup is written
   with an access list that names the person's account alone, next to where it was asked for and then renamed into place, so
   no part of it is left in a temporary folder. The window stays out of screenshots and screen sharing while a recovery key
@@ -240,7 +246,8 @@ agent runs; the fill does not change it. The steps below run on each fill call.
 `WebAuthn.addVirtualAuthenticator`: ctap2, transport `internal`, with resident key and user verification, automatic
 presence simulation), and adds that one credential (`WebAuthn.addCredential`) only when the item's RP ID matches the
 tab's origin under WebAuthn rules. It signs the next request within 60 seconds, once (`WebAuthn.credentialAsserted`),
-then removes the authenticator right away (`removeVirtualAuthenticator`, `disable`) and updates the signature count in
+then removes the authenticator right away (`removeVirtualAuthenticator`, and `disable` once no other of Yardlet's is on
+the tab, since `disable` takes them all) and updates the signature count in
 the keychain. While it is attached, that tab's Touch ID and phone passkeys cannot be used, so it is attached only
 briefly. **Registration** happens while the person is present: after right-click "Make a Yardlet Passkey" (an empty
 virtual authenticator on this tab for 2 minutes, https sites only, no Touch ID since the person clicked the menu), when

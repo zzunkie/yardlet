@@ -170,6 +170,9 @@ own, and its choosers are held back there.
 - Passkeys are Windows', not a profile's: Windows keeps them for the person's Windows account, and every profile can use
   them, each time with Windows Hello. WebView2 has no setting that keeps them from one profile, so a named profile has no
   passkey switch here. (The Mac's decides whether a profile gets the key Chromium finds its own Touch ID passkeys with.)
+  A passkey of Yardlet's own is the password manager's: DevTools' `WebAuthn` answers for it for a minute or two
+  ([BROWSER_VAULT_DESIGN](../BROWSER_VAULT_DESIGN.md#44-on-windows)). `WebPagePasskeys` writes in the event log when that is
+  attached and detached, and asks again with the next document when a page didn't let it go.
 - Tracking prevention is off, since the macOS browser has none and pages should behave the same on both.
 
 ## 5. The bindings and the library

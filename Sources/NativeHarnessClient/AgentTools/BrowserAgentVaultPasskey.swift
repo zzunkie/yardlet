@@ -65,19 +65,22 @@ enum VaultPasskeyAuthenticator {
         ])
     }
 
-    static func event(_ method: String, on cdp: any BrowserAgentCDP, after mark: Int, limit: Duration,
-                      stop: @MainActor () -> Bool = { false }) async -> JSONValue? {
+    static func event(_ method: String, of authenticatorID: String, on cdp: any BrowserAgentCDP, after mark: Int,
+                      limit: Duration, stop: @MainActor () -> Bool = { false }) async -> JSONValue? {
         let deadline = ContinuousClock.now + limit
         var checked = mark
-        while ContinuousClock.now < deadline, !stop() {
+        while true {
             let slice = cdp.events(since: checked)
             if !slice.isEmpty {
-                if let found = slice.first(where: { $0.method == method }) { return found.params }
+                let found = slice.first {
+                    $0.method == method && [nil, authenticatorID].contains($0.params["authenticatorId"]?.stringValue)
+                }
+                if let found { return found.params }
                 checked = cdp.eventLogMark
             }
+            guard ContinuousClock.now < deadline, !stop() else { return nil }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return nil
     }
 }
 
@@ -141,8 +144,8 @@ final class VaultPersonPasskeySignIn {
                 return await finish(.stopped)
             }
             onArmed()
-            let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", on: cdp, after: mark,
-                                                                 limit: window) { !live() }
+            let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", of: authenticator, on: cdp,
+                                                                 after: mark, limit: window) { !live() }
             await detach()
             if let asserted {
                 await finish(.used(signCount: asserted["credential"]?["signCount"]?.integerValue.map(Int.init)))
@@ -217,11 +220,10 @@ extension BrowserAgentTools {
         let mark = page.cdp.eventLogMark
         Task { @MainActor [weak self, weak page] in
             guard let page else { return }
-            let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", on: page.cdp, after: mark,
-                                                                 limit: Self.passkeyWindow) {
+            let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", of: authenticator, on: page.cdp,
+                                                                 after: mark, limit: Self.passkeyWindow) {
                 page.armedPasskey?.generation != generation
             }
-            guard page.armedPasskey?.generation == generation else { return }
             if let count = asserted?["credential"]?["signCount"]?.integerValue {
                 await self?.vault?.updatePasskeyCount(of: grant.item.id, to: Int(count))
             }

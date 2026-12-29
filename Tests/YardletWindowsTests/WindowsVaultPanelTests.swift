@@ -250,6 +250,10 @@ private final class FakePanel: BrowserVaultPanel {
     var vaultWatch: (tab: BrowserTabID, token: UUID)?
     var vaultFillObserver: (any NSObjectProtocol)?
     var vaultIndicatorTask: Task<Void, Never>?
+    var isMakingPasskey = false
+    var passkeyTask: Task<Void, Never>?
+    var passkeySignInTask: Task<Void, Never>?
+    let passkeySignIn = VaultPersonPasskeySignIn()
 
     init(store: CountingStore) {
         vault = VaultCenter(environment: VaultCenter.Environment(
@@ -258,6 +262,7 @@ private final class FakePanel: BrowserVaultPanel {
     }
 
     func showVaultNotice(_ text: String, for duration: Duration) { said.append(text) }
+    func closeNotice() {}
     func noteVaultValues(_ values: [String?]) {}
     func copyVaultValue(_ value: String) -> Bool { true }
     func signInWithPasskey(_ item: VaultItem) { passkeys.append(item.id) }

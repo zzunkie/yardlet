@@ -36,6 +36,10 @@ final class BrowserPanelVault: BrowserVaultPanel {
     @ObservationIgnored var vaultWatch: (tab: BrowserTabID, token: UUID)?
     @ObservationIgnored var vaultFillObserver: (any NSObjectProtocol)?
     @ObservationIgnored var vaultIndicatorTask: Task<Void, Never>?
+    @ObservationIgnored var isMakingPasskey = false
+    @ObservationIgnored var passkeyTask: Task<Void, Never>?
+    @ObservationIgnored var passkeySignInTask: Task<Void, Never>?
+    @ObservationIgnored let passkeySignIn = VaultPersonPasskeySignIn()
 
     @ObservationIgnored let session: UUID
     @ObservationIgnored let vault: VaultCenter
@@ -47,6 +51,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
     ])
     @ObservationIgnored var wallet = BrowserPanelWallet()
     @ObservationIgnored var showNotice: @MainActor (String, Duration) -> Void = { _, _ in }
+    @ObservationIgnored var endNotice: @MainActor () -> Void = {}
     @ObservationIgnored var focusPage: @MainActor () -> Void = {}
     @ObservationIgnored var showsStartPage = true
     @ObservationIgnored private(set) var tab: BrowserTab?
@@ -87,6 +92,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
         observers = []
         vaultFillObserver = nil
         vaultIndicatorTask?.cancel()
+        leavePasskeys()
         picker.close()
     }
 
@@ -102,6 +108,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
 
     func leave(_ tab: BrowserTab, owns: Bool) {
         if owns { tab.onVaultSetupAskChange = nil }
+        leavePasskeys()
         leaveVaultPage(of: tab, owns: owns)
         wallet.pageLeft()
         self.tab = nil
@@ -109,6 +116,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
     }
 
     func pageMoved(to address: String) {
+        passkeySignIn.pageMoved(to: address)
         forgetVaultOffers(awayFrom: address)
         wallet.pageMoved(address)
         drawKey()
@@ -175,6 +183,8 @@ final class BrowserPanelVault: BrowserVaultPanel {
 
     func showVaultNotice(_ text: String, for duration: Duration) { showNotice(text, duration) }
 
+    func closeNotice() { endNotice() }
+
     func noteVaultValues(_ values: [String?]) {
         WindowsAgentToolService.shared.broker.noteVaultValues(values)
     }
@@ -183,9 +193,15 @@ final class BrowserPanelVault: BrowserVaultPanel {
         QABackground.holds("copying a password or code") || WindowsPasswordClipboard.copy(value)
     }
 
-    func signInWithPasskey(_ item: VaultItem) {
-        vaultSays(L10n.string("Yardlet can't sign in with saved passkeys on Windows yet."))
+    func keepsPasskey(of item: UUID?, on tab: BrowserTab, from address: String) -> Bool {
+        BrowserPanelPasskeyRule.keeps(
+            isVaultOn: vault.isAllowedBuild && vault.isEnabled,
+            hasItem: item.map { id in vault.items.contains { $0.id == id && $0.hasPasskey } } ?? true,
+            isCrashed: tab.crash != nil,
+            isSameSite: item != nil || BrowserPanelPasskeyRule.isSameSite(tab.currentURL, as: address, suffixes: vault.suffixes))
     }
+
+    func tellsPasskey(of tab: BrowserTab) -> Bool { !isStopped && self.tab === tab }
 
     var isWalletOffered: Bool { wallet.isOffered() }
 
@@ -208,7 +224,6 @@ extension BrowserPanelVault {
         if VaultSite.suggestion(for: address, suffixes: vault.suffixes) != nil {
             if isEditable, focusedPasswordPage != nil { offer(L10n.string("Use Strong Password")) { $0.useStrongPassword() } }
             let saved = vault.pickerItems(for: VaultSite.origin(of: address), matching: "", kind: .signIn).here
-                .filter { $0.hasPassword || !$0.hasPasskey }
             if !saved.isEmpty {
                 let fills = saved.prefix(10).map { item in
                     WebPageMenu.Offer(place: .last, title: item.menuTitle) { [weak self] in self?.fillFromMenu(item, on: address) }
@@ -216,6 +231,7 @@ extension BrowserPanelVault {
                 offers.append(WebPageMenu.Offer(place: .last, title: L10n.string("Fill Saved Sign-In"), children: fills))
             }
             offer(L10n.string("Add to Password Manager…")) { $0.startVaultDraft() }
+            if !isMakingPasskey { offer(L10n.string("Make a Yardlet Passkey")) { $0.makeVaultPasskey() } }
         }
         offer(L10n.string("Add Two-Factor Code from QR Code")) { $0.scanForCodes(asked: true) }
         return offers

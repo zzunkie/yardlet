@@ -18,7 +18,7 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
 - **The browser** runs on Microsoft's WebView2 Runtime. Without the runtime Yardlet has no browser and no Settings ›
   Browser ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).
 - **Passwords** saved in the browser open with Windows Hello, once each time Yardlet starts. Without Windows Hello,
-  Settings › Passwords stays off ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#44-on-windows)).
+  Settings › Passwords stays off. Passkeys that Yardlet makes and keeps are there too ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#44-on-windows)).
 - **Remote:** Settings › Remote serves this computer's tasks to a phone or another computer, and connects to another
   computer's Yardlet. Windows Defender Firewall asks once whether Yardlet may take connections.
 - **Mailbox and Calendar** are off until you turn them on in Settings › General.
@@ -148,6 +148,5 @@ AltGr are never taken as shortcuts.
 - Computer Use, and the iOS simulator and Android panel
 - Keeping tasks working with the lid closed
 - Connectors for the Mac's own calendars, reminders and contacts, and for Xcode
-- Signing in with a saved passkey
 - MCP Code Mode, and **Send now in Antigravity tasks**
 - Markdown shown styled while it is typed

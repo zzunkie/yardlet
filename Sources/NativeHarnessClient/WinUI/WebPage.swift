@@ -105,6 +105,7 @@ final class WebPage {
         self.tell(.devTools(tab: self.tab, message: message))
     }
     private var signals = WebPageSignals()
+    private var passkeys = WebPagePasskeys()
     private var startsWithPost = false
     private var openedDevTools = false
     private var releaseQuestions = 0
@@ -587,6 +588,7 @@ extension WebPage {
         if let heldAddress { tell(.address(tab: tab, url: heldAddress)) }
         heldAddress = nil
         tell(.newDocument(tab: tab, url: address))
+        if passkeys.owesDetach { detachPasskeys() }
         applySiteZoom()
         if owner?.choices.allowsPopups(from: address, profile: profile) == true {
             tell(.popupPermission(tab: tab, allowed: true))
@@ -953,6 +955,7 @@ extension WebPage {
                 if name == "Page.fileChooserOpened" {
                     self.fileChooserOpened(args.parameterObjectAsJson, session: args.sessionId)
                 }
+                if let words = WebPagePasskeys.words(ofEvent: name) { QAEventLog.shared.write("web page \(self.tab): \(words)") }
                 if name.hasPrefix("Target.") { self.followFrame(name, args.parameterObjectAsJson) }
             }
             receivers.append(receiver)
@@ -975,11 +978,26 @@ extension WebPage {
             return capture(core, request)
         }
         if request.method == "Runtime.evaluate", followHiddenText(core, request) { return }
+        if request.method.hasPrefix("WebAuthn.") {
+            return ask(core, request) { [weak self] answer in self?.passkeysAnswered(request.method, succeeded: answer != nil) }
+        }
         guard request.session == nil else { return ask(core, request) }
         switch WebPageCoverRule.layout(request.method, isHeld: cover.isHeld, holdsLayout: owner?.holdsLayout(tab) == true) {
         case .hold where isInSight: holdStill(core, request, isPlain: wasPlain)
         case .release: ask(core, request) { [weak self] _ in self?.uncover(core, holding: true) }
         default: ask(core, request)
+        }
+    }
+
+    private func passkeysAnswered(_ method: String, succeeded: Bool) {
+        if let words = passkeys.answered(method, succeeded: succeeded) { QAEventLog.shared.write("web page \(tab): \(words)") }
+    }
+
+    private func detachPasskeys() {
+        guard let core, let answer = try? core.callDevToolsProtocolMethodAsync(WebPagePasskeys.detach, "{}") else { return }
+        Task { [weak self] in
+            let succeeded = (try? await answer.get()) != nil
+            self?.passkeysAnswered(WebPagePasskeys.detach, succeeded: succeeded)
         }
     }
 

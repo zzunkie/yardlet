@@ -1006,14 +1006,17 @@ final class VaultCenter: ObservableObject {
         return grant
     }
 
-    func passkeyForPerson(_ item: VaultItem, origin: String) async -> PersonPasskey {
-        guard environment.isAllowedBuild, isEnabled, let item = items.first(where: { $0.id == item.id }), item.hasPasskey,
-              let passkey = try? await checkedSecret(of: item)?.passkey else { return .unavailable }
+    func passkeyForPerson(_ item: VaultItem, origin: String, isConfirmed: Bool = false) async -> PersonPasskey {
+        guard environment.isAllowedBuild, isEnabled, let item = items.first(where: { $0.id == item.id }), item.hasPasskey
+        else { return .unavailable }
+        guard VaultPasskeyAuthenticator.isSecure(origin) else { return .otherSite }
+        guard let passkey = try? await checkedSecret(of: item)?.passkey else { return .unavailable }
         let host = VaultSite.host(of: origin)
-        guard VaultPasskeyAuthenticator.isSecure(origin), VaultPasskeyAuthenticator.host(host, mayUse: passkey.relyingPartyID)
-        else { return .otherSite }
-        guard await environment.confirm(L10n.format("sign in to %@ with the passkey in “%@”", host, item.name)),
-              isEnabled, stillMatches(item) else { return .unavailable }
+        guard VaultPasskeyAuthenticator.host(host, mayUse: passkey.relyingPartyID) else { return .otherSite }
+        let reason = L10n.format("sign in to %@ with the passkey in “%@”", host, item.name)
+        var isConfirmed = isConfirmed
+        if !isConfirmed { isConfirmed = await environment.confirm(reason) }
+        guard isConfirmed, isEnabled, stillMatches(item) else { return .unavailable }
         return .passkey(passkey)
     }
 

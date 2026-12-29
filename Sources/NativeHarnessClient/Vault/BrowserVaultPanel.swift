@@ -32,11 +32,18 @@ protocol BrowserVaultPanel: AnyObject, Sendable {
     var vaultWatch: (tab: BrowserTabID, token: UUID)? { get set }
     var vaultFillObserver: (any NSObjectProtocol)? { get set }
     var vaultIndicatorTask: Task<Void, Never>? { get set }
+    var isMakingPasskey: Bool { get set }
+    var passkeyTask: Task<Void, Never>? { get set }
+    var passkeySignInTask: Task<Void, Never>? { get set }
+    var passkeySignIn: VaultPersonPasskeySignIn { get }
 
     func showVaultNotice(_ text: String, for duration: Duration)
+    func closeNotice()
     func noteVaultValues(_ values: [String?])
     func copyVaultValue(_ value: String) -> Bool
     func signInWithPasskey(_ item: VaultItem)
+    func keepsPasskey(of item: UUID?, on tab: BrowserTab, from address: String) -> Bool
+    func tellsPasskey(of tab: BrowserTab) -> Bool
     func walletSaid(_ fields: [String: String], on tab: BrowserTab)
     nonisolated static func codeSetups(inPicture png: Data) async -> (setups: [OneTimeCodeSetup], unsupported: Int)
 }
