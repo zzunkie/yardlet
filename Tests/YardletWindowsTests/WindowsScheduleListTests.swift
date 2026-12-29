@@ -12,7 +12,8 @@ final class WindowsScheduleListTests: XCTestCase {
             return .init(schedule: schedule, nextRun: nil)
         }
         let calm = ScheduleFoldHeader.name(.off, [entry(nil)], isOpen: false)
-        XCTAssertEqual(calm, [L10n.string("Off scheduled tasks group"), "1", L10n.string("Collapsed")].joined(separator: ", "))
+        XCTAssertEqual(calm, [L10n.string("Off scheduled tasks group"), L10n.format("%lld scheduled tasks", Int64(1)),
+                              L10n.string("Collapsed")].joined(separator: ", "))
         let one = ScheduleFoldHeader.name(.off, [entry(nil), entry(.repeatedFailures)], isOpen: true)
         XCTAssertTrue(one.contains(L10n.string("1 stopped schedule")))
         let two = ScheduleFoldHeader.name(.off, [entry(.expired), entry(.repeatedFailures)], isOpen: false)

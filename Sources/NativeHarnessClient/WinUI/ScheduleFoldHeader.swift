@@ -12,8 +12,8 @@ enum ScheduleFoldHeader {
         let stopped = stoppedCount(section, entries)
         let warning = stopped == 0 ? nil : stopped == 1 ? L10n.string("1 stopped schedule")
             : L10n.format("%lld stopped schedules", Int64(stopped))
-        return [title(section), "\(entries.count)", warning, L10n.string(isOpen ? "Expanded" : "Collapsed")]
-            .compactMap { $0 }.joined(separator: ", ")
+        return [title(section), L10n.format("%lld scheduled tasks", Int64(entries.count)), warning,
+                L10n.string(isOpen ? "Expanded" : "Collapsed")].compactMap { $0 }.joined(separator: ", ")
     }
 
     private static func stoppedCount(_ section: ScheduleListSections.Section, _ entries: [ScheduleListSections.Entry]) -> Int {
