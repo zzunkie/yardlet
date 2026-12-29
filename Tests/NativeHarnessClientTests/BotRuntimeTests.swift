@@ -216,6 +216,131 @@ final class BotRuntimeTests: XCTestCase {
         }
     }
 
+    func testAMailBotNeverRunsOnAnAgentThatCannotFenceItOff() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["open": FakeBotRunner.profile(block: false), "fenced": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner, target: BotTarget(harnessID: "open"))
+        await say("hello", to: runtime)
+        XCTAssertEqual(runner.sent.count, 1)
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
+                                botID: "bot", summary: "mail")
+        await say("check my inbox", to: runtime)
+        let refused = await runtime.reports.last?.result.outcome
+        XCTAssertEqual(refused, .failed("\(BotRuntimeError.agentCannotReadMailOrCalendar("open"))"))
+        XCTAssertEqual(runner.sent.count, 1)
+        do {
+            _ = try await runtime.changeAgent(to: BotTarget(harnessID: "open", accountID: "work"))
+            XCTFail("an agent that cannot fence off mail was accepted")
+        } catch {
+            XCTAssertEqual(error as? BotRuntimeError, .agentCannotReadMailOrCalendar("open"))
+        }
+        _ = try await runtime.changeAgent(to: BotTarget(harnessID: "fenced"))
+        await say("check my inbox", to: runtime)
+        XCTAssertEqual(runner.sent.last?.session.harnessID, "fenced")
+
+        let fresh = try makeStore()
+        try fresh.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
+                                botID: "bot", summary: "mail")
+        let first = FakeBotRunner(["open": FakeBotRunner.profile(block: false)])
+        await say("hello", to: makeRuntime(fresh, first, target: BotTarget(harnessID: "open")))
+        XCTAssertTrue(first.launches.isEmpty)
+        XCTAssertNil(try fresh.currentSession(botID: "bot"))
+    }
+
+    func testStoppingMidTurnKeepsTheSessionAndTheWork() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        let original = try XCTUnwrap(runner.sent.last?.session)
+        runner.holdSends()
+        await runtime.enqueue(.person("in flight"))
+        try await waitUntil { runner.isWaitingAtGate() }
+        let stopping = Task { await runtime.stop() }
+        try await waitUntil { runner.stopped.count == 1 }
+        runner.releaseSends()
+        await stopping.value
+        XCTAssertEqual(try store.currentSession(botID: "bot")?.sessionID, original.sessionID)
+        XCTAssertEqual(runner.launches.count, 1)
+        let queued = await runtime.queuedCount
+        XCTAssertEqual(queued, 1)
+
+        await runtime.resumeWork()
+        await runtime.untilIdle()
+        XCTAssertEqual(runner.resumes, [original])
+        XCTAssertEqual(runner.sent.last?.session, original)
+        XCTAssertEqual(runner.sent.last.map { YardletContextEnvelope.personText($0.text) }, "in flight")
+    }
+
+    func testAChangedRoleReachesASessionResumedAfterAStop() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        await runtime.stop()
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\n",
+                                                      instructions: "Plan my weeks too."), botID: "bot", summary: "edit")
+        await say("after the edit", to: runtime)
+        let text = try XCTUnwrap(runner.sent.last?.text)
+        XCTAssertEqual(runner.resumes.count, 1)
+        XCTAssertTrue(text.contains("Your role changed"), text)
+        XCTAssertTrue(text.contains("Plan my weeks too."), text)
+        await say("unchanged", to: runtime)
+        XCTAssertFalse(try XCTUnwrap(runner.sent.last?.text).contains("Plan my weeks too."))
+    }
+
+    func testACrashedOrTimedOutAgentResumesTheSameSession() async throws {
+        let store = try makeStore()
+        let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
+        let runtime = makeRuntime(store, runner)
+        await say("hello", to: runtime)
+        let original = try XCTUnwrap(runner.sent.last?.session)
+        try store.remember("Moving in April", scope: .currentState, botID: "bot", provenance: .person)
+        runner.queue(BotTurnResult(outcome: .failed("the agent stopped"), reply: "", events: [.disconnected]), on: "agent")
+        await say("crash", to: runtime)
+        runner.queue(BotTurnResult(outcome: .failed(HarnessBotRunner.timedOut), reply: "", events: [.disconnected]),
+                     on: "agent")
+        await say("slow", to: runtime)
+        await say("recovered", to: runtime)
+        XCTAssertEqual(runner.resumes, [original, original])
+        XCTAssertEqual(Set(runner.sent.map(\.session)), [original])
+        XCTAssertEqual(runner.launches.count, 3)
+        XCTAssertEqual(try store.sessionLinks(botID: "bot").count, 1)
+        XCTAssertEqual(runner.sent.map { $0.text.contains("Remember: Moving in April") }, [false, true, true, true])
+    }
+
+    func testAnInterruptedOrFailedProviderTurnIsNotCountedAsDelivered() throws {
+        func outcome(_ json: String) -> BotTurnResult.Outcome {
+            HarnessBotTurnReading.outcome(of: HarnessEventEnvelope(localSessionID: UUID(), sequence: 0, payload: .turnCompleted,
+                                                                   rawProviderEvent: Data(json.utf8)))
+        }
+        XCTAssertEqual(outcome(#"{"method":"turn/completed","params":{"turn":{"status":"interrupted"}}}"#), .cancelled)
+        XCTAssertEqual(outcome(#"{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"quota"}}}}"#),
+                       .failed("quota"))
+        XCTAssertEqual(outcome(#"{"method":"turn/completed","params":{"turn":{"status":"completed"}}}"#), .completed)
+        XCTAssertEqual(outcome(#"{"type":"result","is_error":true,"result":"overloaded"}"#), .failed("overloaded"))
+        XCTAssertEqual(outcome(#"{"type":"result","is_error":false}"#), .completed)
+        var turn = HarnessBotTurnReading()
+        let crash = turn.read(HarnessEventEnvelope(localSessionID: UUID(), sequence: 1, payload: .sessionStatusChanged(.failed)))
+        XCTAssertEqual(crash?.events, [.disconnected])
+        XCTAssertFalse(crash?.succeeded ?? true)
+    }
+
+    func testACodexMailBotTurnsOffEveryOtherServerAndHostTool() {
+        var config: [String: JSONValue] = ["mcp_servers": .object(["yardlet": .object(["command": .string("yardlet")])])]
+        HarnessBotLaunch.codexConfig(HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true,
+                                                             blocksShellAndWeb: true),
+                                     mcpServers: ["linear.app", "node_repl"], into: &config)
+        let servers = config["mcp_servers"]?.objectValue ?? [:]
+        XCTAssertEqual(servers["linear.app"], .object(["enabled": .bool(false)]))
+        XCTAssertEqual(servers["node_repl"], .object(["enabled": .bool(false)]))
+        XCTAssertEqual(servers["yardlet"], .object(["command": .string("yardlet")]))
+        for feature in ["apps", "plugins", "shell_tool", "unified_exec", "browser_use", "computer_use", "hooks"] {
+            XCTAssertEqual(config["features.\(feature)"], .bool(false), feature)
+        }
+        XCTAssertEqual(config["web_search"], .string("disabled"))
+    }
+
     private func makeStore() throws -> BotStateStore {
         let store = try BotStateStore(url: nil)
         try store.registerBot("bot", workspaceID: "home")
@@ -282,6 +407,8 @@ final class BotRuntimeTests: XCTestCase {
         }
         return timeline
     }
+
+    private static let mailDefinition = "version: 1\nname: Day\naccess:\n  mail: [Personal]\n"
 
     private static func instructions(_ role: String) -> String {
         role.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n")

@@ -24,6 +24,8 @@ struct BotTurnReport: Equatable, Sendable {
 enum BotRuntimeError: Error, Equatable, Sendable {
     case noActiveDefinition
     case unknownAgent(String)
+    case agentCannotReadMailOrCalendar(String)
+    case stopped
 }
 
 actor BotRuntime {
@@ -39,7 +41,8 @@ actor BotRuntime {
     var active: BotRunnerSession?
     var launchedRevision: Int?
     var holds: Set<String> = []
-    private var queue = BotWorkQueue()
+    var stopping = false
+    var queue = BotWorkQueue()
     private var drainTask: Task<Void, Never>?
     private(set) var reports: [BotTurnReport] = []
 
@@ -76,16 +79,43 @@ actor BotRuntime {
     }
 
     func stop() async {
-        if let active { await runner.stop(active) }
+        stopping = true
+        let session = active
         active = nil
         launchedRevision = nil
+        if let session { await runner.stop(session) }
+        while let task = drainTask { await task.value }
+        stopping = false
+    }
+
+    func resumeWork() {
+        guard !stopping, !queue.isEmpty, drainTask == nil else { return }
+        drainTask = Task { await self.drain() }
     }
 
     private func drain() async {
-        while let work = queue.next() {
+        while !stopping, let work = queue.next() {
             reports.append(await run(work))
         }
         drainTask = nil
+    }
+
+    func interrupted(_ work: BotWork, sent: String?, result: BotTurnResult) -> BotTurnReport {
+        queue.putBack(work)
+        return BotTurnReport(work: work, sent: sent,
+                             result: BotTurnResult(outcome: .cancelled, reply: result.reply, events: result.events))
+    }
+
+    func refusal(_ work: BotWork, _ role: BotRole, on harnessID: String) -> BotTurnReport? {
+        guard let profile = runner.profile(for: harnessID) else {
+            return BotTurnReport(work: work, result: BotTurnResult(
+                outcome: .failed("\(BotRuntimeError.unknownAgent(harnessID))"), reply: ""))
+        }
+        guard BotAgentFit.canRun(role.definition, on: profile) else {
+            return BotTurnReport(work: work, result: BotTurnResult(
+                outcome: .failed("\(BotRuntimeError.agentCannotReadMailOrCalendar(harnessID))"), reply: ""))
+        }
+        return nil
     }
 
     func role() throws -> BotRole {
@@ -112,11 +142,16 @@ actor BotRuntime {
             let previous = BotTarget(harnessID: link.harnessID, accountID: link.accountID)
             let wantsNew = (previous != target || pendingReplacement == .startFresh) && holds.isEmpty
             if !wantsNew, let profile = runner.profile(for: previous.harnessID) {
+                if let refusal = refusal(work, role, on: previous.harnessID) { return refusal }
                 let resumed = BotRunnerSession(harnessID: previous.harnessID, accountID: previous.accountID, sessionID: session)
                 do {
                     try await runner.resume(resumed, launch: launch(role, profile, for: previous))
+                    if stopping {
+                        await runner.stop(resumed)
+                        return interrupted(work, sent: nil, result: BotTurnResult(outcome: .cancelled, reply: ""))
+                    }
                     active = resumed
-                    launchedRevision = profile.capabilities.separateInstructions ? role.revision : nil
+                    launchedRevision = nil
                 } catch {
                     return await replace(.sessionUnavailable, work: work, role: role, previous: nil)
                 }
@@ -135,10 +170,15 @@ actor BotRuntime {
     }
 
     func continueTurn(_ work: BotWork, in session: BotRunnerSession, role: BotRole) async -> BotTurnReport {
+        if let refusal = refusal(work, role, on: session.harnessID) { return refusal }
         guard let profile = runner.profile(for: session.harnessID) else {
             return BotTurnReport(work: work, result: BotTurnResult(outcome: .failed("unknown agent"), reply: ""))
         }
         let idle = await runner.pendingEvents(in: session)
+        if idle.contains(.disconnected), !idle.contains(.sessionUnavailable) {
+            active = nil
+            return await run(again: work, role: role)
+        }
         if idle.contains(.sessionUnavailable) {
             active = nil
             return await replace(.sessionUnavailable, work: work, role: role, previous: nil)
@@ -155,6 +195,7 @@ actor BotRuntime {
         }
         let payload = BotContextDelivery.payload(for: work, input)
         let result = await runner.send(payload.text, in: session)
+        if stopping { return interrupted(work, sent: payload.text, result: result) }
         try? await log.record(sent: payload.text, reply: result.reply, compacted: result.events.contains(.compacted),
                               harnessID: session.harnessID, sessionID: session.sessionID, at: now())
         if result.succeeded {
@@ -166,8 +207,31 @@ actor BotRuntime {
         if result.events.contains(.sessionUnavailable) {
             active = nil
             if !result.succeeded { return await replace(.sessionUnavailable, work: work, role: role, previous: nil) }
+        } else if result.events.contains(.disconnected), active == session {
+            active = nil
+            launchedRevision = nil
         }
         return BotTurnReport(work: work, sent: payload.text, result: result, session: session)
+    }
+
+    private func run(again work: BotWork, role: BotRole) async -> BotTurnReport {
+        launchedRevision = nil
+        guard let link = try? store.currentSession(botID: botID), let id = link.sessionID,
+              let profile = runner.profile(for: link.harnessID) else {
+            return await replace(.sessionUnavailable, work: work, role: role, previous: nil)
+        }
+        let resumed = BotRunnerSession(harnessID: link.harnessID, accountID: link.accountID, sessionID: id)
+        do {
+            try await runner.resume(resumed, launch: launch(role, profile, for: resumed.target))
+        } catch {
+            return await replace(.sessionUnavailable, work: work, role: role, previous: nil)
+        }
+        if stopping {
+            await runner.stop(resumed)
+            return interrupted(work, sent: nil, result: BotTurnResult(outcome: .cancelled, reply: ""))
+        }
+        active = resumed
+        return await continueTurn(work, in: resumed, role: role)
     }
 
     func deliveryInput(_ role: BotRole, _ profile: BotAgentProfile, link: BotSessionLink?,

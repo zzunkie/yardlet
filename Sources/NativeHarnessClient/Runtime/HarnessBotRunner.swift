@@ -7,7 +7,6 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     private struct Live {
         var adapter: any HarnessAdapter
         var handle: HarnessSessionHandle
-        var compactionsSeen: Int
         var log: HarnessBotEventLog
         var read: Int
     }
@@ -47,6 +46,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func resume(_ session: BotRunnerSession, launch: BotRunnerLaunch) async throws {
+        await evict(session)
         let (adapter, localID) = try await prepare(launch)
         do {
             let handle = try await adapter.resumeSession(providerSessionID: session.sessionID, localSessionID: localID,
@@ -59,21 +59,30 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
 
     func send(_ text: String, in session: BotRunnerSession) async -> BotTurnResult {
         guard let current = lock.withLock({ live[session] }) else {
-            return BotTurnResult(outcome: .failed("session is not open"), reply: "", events: [.sessionUnavailable])
+            return BotTurnResult(outcome: .failed("session is not open"), reply: "", events: [.disconnected])
         }
         let before = await current.log.settledCount()
         let between = await current.log.events(from: current.read)
-        lock.withLock { live[session]?.read = before }
+        let finished = await current.log.isFinished
+        if finished || HarnessBotTurnReading.disconnected(between) {
+            await evict(session)
+            return BotTurnResult(outcome: .failed("the agent stopped"), reply: "", events: [.disconnected])
+        }
         do {
             try await current.adapter.send(text, to: current.handle)
         } catch {
             return BotTurnResult(outcome: .failed(error.localizedDescription), reply: "")
         }
-        var (result, read) = await collect(from: before, in: current)
-        lock.withLock { live[session]?.read = read }
-        let compactedInState = await newCompactions(in: session)
-        if Self.compacted(between) || compactedInState, !result.events.contains(.compacted) {
+        lock.withLock { live[session]?.read = before }
+        var (result, end) = await collect(from: before, in: current)
+        if HarnessBotTurnReading.compacted(between), !result.events.contains(.compacted) {
             result.events.append(.compacted)
+        }
+        if result.events.contains(.disconnected) {
+            await evict(session)
+        } else {
+            lock.withLock { live[session]?.read = end }
+            await current.log.trim(before: end)
         }
         return result
     }
@@ -83,24 +92,27 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func stop(_ session: BotRunnerSession) async {
-        guard let current = lock.withLock({ live.removeValue(forKey: session) }) else { return }
-        await current.log.close()
-        await current.adapter.close(current.handle)
+        await evict(session)
     }
 
     func pendingEvents(in session: BotRunnerSession) async -> [BotRunnerEvent] {
-        guard let current = lock.withLock({ live[session] }) else { return [.sessionUnavailable] }
+        guard let current = lock.withLock({ live[session] }) else { return [.disconnected] }
         let between = await current.log.events(from: current.read)
-        lock.withLock { live[session]?.read = current.read + between.count }
-        let compactedInState = await newCompactions(in: session)
-        return Self.compacted(between) || compactedInState ? [.compacted] : []
+        let finished = await current.log.isFinished
+        if finished || HarnessBotTurnReading.disconnected(between) {
+            await evict(session)
+            return [.disconnected]
+        }
+        let end = current.read + between.count
+        lock.withLock { live[session]?.read = end }
+        await current.log.trim(before: end)
+        return HarnessBotTurnReading.compacted(between) ? [.compacted] : []
     }
 
-    private static func compacted(_ events: [HarnessEventEnvelope]) -> Bool {
-        events.contains {
-            if case let .contextCompaction(compaction) = $0.payload { return compaction.phase == .completed }
-            return false
-        }
+    private func evict(_ session: BotRunnerSession) async {
+        guard let current = lock.withLock({ live.removeValue(forKey: session) }) else { return }
+        await current.log.close()
+        await current.adapter.close(current.handle)
     }
 
     private func prepare(_ launch: BotRunnerLaunch) async throws -> (any HarnessAdapter, UUID) {
@@ -118,30 +130,11 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     }
 
     private func register(_ session: BotRunnerSession, adapter: any HarnessAdapter, handle: HarnessSessionHandle) async {
-        let seen = await Self.compactionCount(adapter, handle)
         let log = HarnessBotEventLog()
         await log.follow(await adapter.events(for: handle))
         let read = await log.settledCount()
-        lock.withLock { live[session] = Live(adapter: adapter, handle: handle, compactionsSeen: seen, log: log, read: read) }
-    }
-
-    private func newCompactions(in session: BotRunnerSession) async -> Bool {
-        guard let current = lock.withLock({ live[session] }) else { return false }
-        let count = await Self.compactionCount(current.adapter, current.handle)
-        return lock.withLock {
-            guard count > (live[session]?.compactionsSeen ?? count) else { return false }
-            live[session]?.compactionsSeen = count
-            return true
-        }
-    }
-
-    private static func compactionCount(_ adapter: any HarnessAdapter, _ handle: HarnessSessionHandle) async -> Int {
-        guard let presenting = adapter as? any CodexPresentationProviding,
-              let state = try? await presenting.refreshPresentationState(for: handle) else { return 0 }
-        return (state.thread?.turns ?? []).flatMap(\.items).filter {
-            if case .contextCompaction = $0.content { return true }
-            return false
-        }.count
+        await log.trim(before: read)
+        lock.withLock { live[session] = Live(adapter: adapter, handle: handle, log: log, read: read) }
     }
 
     private func collect(from start: Int, in current: Live) async -> (BotTurnResult, Int) {
@@ -152,36 +145,22 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         let handle = current.handle
         return await withTaskGroup(of: (BotTurnResult, Int)?.self) { group in
             group.addTask {
-                var deltas = ""
-                var completed: [String] = []
-                var events: [BotRunnerEvent] = []
+                var turn = HarnessBotTurnReading()
                 var index = start
-                func reply() -> String { completed.isEmpty ? deltas : completed.joined(separator: "\n\n") }
                 while let event = await log.event(at: index) {
                     index += 1
-                    switch event.payload {
-                    case let .assistantDelta(text): deltas += text
-                    case let .assistantMessageCompleted(text): completed.append(text)
-                    case let .contextCompaction(compaction) where compaction.phase == .completed:
-                        if !events.contains(.compacted) { events.append(.compacted) }
-                    case let .permissionRequested(request):
+                    if case let .permissionRequested(request) = event.payload {
                         try? await adapter.respond(to: request.id, decision: await answer(request), in: handle)
-                    case .turnCompleted:
-                        return (BotTurnResult(outcome: .completed, reply: reply(), events: events), index)
-                    case .turnStopped, .turnCutOff:
-                        return (BotTurnResult(outcome: .cancelled, reply: reply(), events: events), index)
-                    case let .error(message, recoverable, _) where !recoverable:
-                        return (BotTurnResult(outcome: .failed(message), reply: reply(), events: events), index)
-                    default: break
                     }
+                    if let result = turn.read(event) { return (result, index) }
                 }
                 if Task.isCancelled { return nil }
-                return (BotTurnResult(outcome: .failed("the agent stopped"), reply: reply(),
-                                      events: events + [.sessionUnavailable]), index)
+                return (turn.ended("the agent stopped"), index)
             }
             group.addTask {
                 try? await Task.sleep(for: timeout)
-                return Task.isCancelled ? nil : (BotTurnResult(outcome: .failed(Self.timedOut), reply: ""), start)
+                guard !Task.isCancelled else { return nil }
+                return (BotTurnResult(outcome: .failed(Self.timedOut), reply: "", events: [.disconnected]), start)
             }
             let first = await group.next() ?? nil
             group.cancelAll()

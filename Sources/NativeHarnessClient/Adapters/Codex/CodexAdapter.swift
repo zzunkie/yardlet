@@ -225,7 +225,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         yardletInstructionsByLocalSessionID[localSessionID] = instructions?.text
     }
 
-    private func threadOverrides(for localSessionID: UUID, workspaceURL: URL) async
+    private func threadOverrides(for localSessionID: UUID, workspaceURL: URL) async throws
         -> (config: JSONValue?, developerInstructions: String?) {
         let server = agentToolServerByLocalSessionID[localSessionID]?.codexConfig
         let text = yardletInstructionsByLocalSessionID[localSessionID]
@@ -237,6 +237,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
               let response = try? await transport.request(
                 CodexProtocol.readConfig(id: takeRequestID(), workspaceURL: workspaceURL, includeLayers: false)),
               response.error == nil, let configuration = response.result?["config"]?.objectValue else {
+            if policy != nil { throw HarnessAdapterError.invalidProviderEvent("Codex did not report its settings for a bot session") }
             return (Self.applying(policy, mcpServers: [], to: server), nil)
         }
         let instructions = text.map {
@@ -303,7 +304,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     private func createThread(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {
         try await ensureInitialized()
-        let overrides = await threadOverrides(for: request.localSessionID, workspaceURL: request.workspaceURL)
+        let overrides = try await threadOverrides(for: request.localSessionID, workspaceURL: request.workspaceURL)
         let response = try await transport.request(
             CodexProtocol.startThread(
                 id: takeRequestID(),
@@ -348,7 +349,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         if let closing = unsubscribing[providerSessionID] { await closing.value }
         try await ensureInitialized()
         let additionalRoots = additionalRootsByLocalSessionID[localSessionID] ?? []
-        let overrides = await threadOverrides(for: localSessionID, workspaceURL: workspaceURL)
+        let overrides = try await threadOverrides(for: localSessionID, workspaceURL: workspaceURL)
         let runLocation = runLocationByLocalSessionID[localSessionID] ?? .askForApproval
         let response: CodexRPCIncomingMessage
         do {
@@ -1418,7 +1419,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 && throughTurnID != activeTurnIDByLocalSessionID[session.localSessionID]) else {
             throw HarnessAdapterError.invalidProviderEvent("Invalid fork identity or active turn")
         }
-        let overrides = await threadOverrides(for: newLocalSessionID, workspaceURL: session.workspaceURL)
+        let overrides = try await threadOverrides(for: newLocalSessionID, workspaceURL: session.workspaceURL)
         let response = try await transport.request(
             CodexProtocol.forkThread(
                 id: takeRequestID(),
@@ -1861,7 +1862,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             }
 
             if supportsTypedResponse(method) {
-                guard localSessionID != nil else {
+                guard let localSessionID else {
                     await failClosed(
                         rpcID: rpcID,
                         method: method,
@@ -1870,6 +1871,11 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                         detail: "The request is not attached to a registered local thread"
                     )
                     return
+                }
+                if botPolicyByLocalSessionID[localSessionID] != nil {
+                    serverRequestContexts.removeValue(forKey: rpcID.externalValue)
+                    try? await transport.sendErrorResponse(CodexRPCErrorResponse(
+                        id: rpcID, code: -32001, message: "A bot session has no one to answer \(method)"))
                 }
                 return
             }

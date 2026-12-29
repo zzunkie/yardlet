@@ -133,8 +133,8 @@ ones this bot wrote.
 ## Running a bot
 
 A bot keeps one conversation with one harness session at a time. `BotRuntime` drives it through a
-`BotRunner`, a protocol with `start`, `resume`, `send`, `stop` and the events between turns (`compacted`,
-`sessionUnavailable`). `HarnessBotRunner` in `Runtime/` runs it on the harness adapters; tests swap in a
+`BotRunner`, a protocol with `start`, `resume`, `send`, `stop` and the events between turns
+(`compacted`, `disconnected`, `sessionUnavailable`). `HarnessBotRunner` in `Runtime/` runs it on the harness adapters; tests swap in a
 fake. Bot conversations do not go through the task list, so they never show up as tasks.
 
 ### What each harness can do
@@ -159,10 +159,17 @@ it; everything else is off and the runtime uses the fallback.
 | Others | no | no | no | no | no |
 
 The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
-connectors and tools. Claude Code starts with auto memory and claude.ai connectors off, `--strict-mcp-config`,
-and, for a mail or calendar bot, the shell and web tools disallowed. Codex starts its thread with memories
-and apps off, the person's MCP servers disabled (Yardlet's own stay), and, for a mail or calendar bot, web
-search disabled and no network in the workspace sandbox. The runner denies every approval request.
+connectors and tools. A runtime never sends a mail or calendar bot's turn to a harness that cannot fence it
+off, whether the bot started there, gained that access in a later definition, or is being moved there.
+
+| Harness | Memory and connectors off | Shell and web blocked (mail or calendar bots) |
+| --- | --- | --- |
+| Claude Code | Auto memory, claude.ai connectors and artifacts off; `--strict-mcp-config` | `--restricted` (no code-running tools, no user, project or local settings or hooks, file tools kept to the working folder) without the permission-skipping flag, `--no-chrome`, and shell, web, remote trigger, subagent and workflow tools disallowed |
+| Codex | Memories, apps, plugins and tool suggestions off; every MCP server of the person's disabled by name, Yardlet's own kept | Shell and command tools, browser, computer use, hooks, subagents and image viewing off; web search disabled; no network in the workspace sandbox |
+
+Codex reads its settings before a bot thread starts so it can name the servers to turn off; if it cannot,
+the bot session does not start. A bot session has no one to answer a question or a form, so Codex's
+requests for one are refused at once. The runner denies every approval request.
 
 ### What each turn carries
 
@@ -178,8 +185,16 @@ is classified as a system message, and search reads only the person's text.
 - A new session, and the first turn after a detected compaction, carry the full memories and open promises.
   Other turns carry only what changed since the last delivered revisions. Without compaction detection,
   every turn carries everything.
-- A delivery is recorded only when the turn completes. After a failure or a cancellation the same content
-  goes again.
+- A delivery is recorded only when the turn completes. A turn the harness reports as interrupted or
+  failed counts as not delivered, and the same content goes again.
+- The role travels with the launch only when a session starts. A resumed session may keep the instructions
+  it started with, so a role that changed in between is sent in the message.
+
+### Stopping and recovering
+
+`stop()` closes the session without retiring it; work that was in flight goes back to the front of the
+queue. When the harness process ends or a turn times out, the runner drops its handle and the next turn
+resumes the same session. Only a session that can no longer be resumed is replaced.
 
 ### Replacing the session
 
@@ -188,8 +203,9 @@ resumed, or when the person asks to start fresh. Its first turn carries a handof
 `ContextBundleBuilder`: the role, memories, open promises, the last seven days of activity, topics by date
 and recent turns of the bot's own archived conversation, never a compaction summary.
 
-The swap is atomic. The new session becomes current only after its first turn completes; if it fails, a
-change of agent or a fresh start is rolled back and the turn runs on the old session. While a turn is
+The swap is atomic. The new session becomes current, and its first turn is archived, only after that turn
+completes; if it fails, a change of agent or a fresh start is rolled back and the turn runs on the old
+session. While a turn is
 running, or while the bot waits on an approval, a question or a draft, the swap waits.
 
 The first time a bot moves to a harness from another model company, the runtime asks for confirmation and

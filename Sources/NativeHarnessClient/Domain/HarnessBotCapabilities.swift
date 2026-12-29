@@ -28,13 +28,20 @@ protocol HarnessBotSessionConfiguring: Actor {
 }
 
 enum HarnessBotLaunch {
-    static let blockedClaudeTools = ["Bash", "WebFetch", "WebSearch"]
+    static let blockedClaudeTools = [
+        "Bash", "PowerShell", "Monitor", "WebFetch", "WebSearch", "RemoteTrigger", "Agent", "Task", "Workflow"
+    ]
+    static let codexConnectorFeatures = ["apps", "plugins", "remote_plugin", "tool_suggest", "skill_mcp_dependency_install"]
+    static let codexShellAndWebFeatures = [
+        "shell_tool", "unified_exec", "code_mode_host", "browser_use", "browser_use_external",
+        "browser_use_full_cdp_access", "computer_use", "in_app_browser", "hooks", "multi_agent", "view_image"
+    ]
 
     static func claudeArguments(_ policy: HarnessBotSessionPolicy?) -> [String] {
         guard let policy else { return [] }
         var arguments: [String] = []
         if policy.turnsOffConnectors { arguments.append("--strict-mcp-config") }
-        if policy.blocksShellAndWeb { arguments += ["--disallowedTools"] + blockedClaudeTools }
+        if policy.blocksShellAndWeb { arguments += ["--restricted", "--no-chrome", "--disallowedTools"] + blockedClaudeTools }
         return arguments
     }
 
@@ -43,6 +50,7 @@ enum HarnessBotLaunch {
         if policy.turnsOffMemory { ExecutableLookup.current.set("CLAUDE_CODE_DISABLE_AUTO_MEMORY", to: "1", in: &environment) }
         if policy.turnsOffConnectors {
             ExecutableLookup.current.set(ClaudeAIConnectorPreference.environmentVariable, to: "false", in: &environment)
+            ExecutableLookup.current.set("CLAUDE_CODE_DISABLE_ARTIFACT", to: "1", in: &environment)
         }
     }
 
@@ -50,10 +58,13 @@ enum HarnessBotLaunch {
         guard let policy else { return }
         if policy.turnsOffMemory { config["features.memories"] = .bool(false) }
         if policy.turnsOffConnectors {
-            config["features.apps"] = .bool(false)
-            for name in mcpServers where !name.contains(".") { config["mcp_servers.\(name).enabled"] = .bool(false) }
+            for feature in codexConnectorFeatures { config["features.\(feature)"] = .bool(false) }
+            var servers = config["mcp_servers"]?.objectValue ?? [:]
+            for name in mcpServers where servers[name] == nil { servers[name] = .object(["enabled": .bool(false)]) }
+            if !servers.isEmpty { config["mcp_servers"] = .object(servers) }
         }
         if policy.blocksShellAndWeb {
+            for feature in codexShellAndWebFeatures { config["features.\(feature)"] = .bool(false) }
             config["web_search"] = .string("disabled")
             config["sandbox_workspace_write.network_access"] = .bool(false)
         }

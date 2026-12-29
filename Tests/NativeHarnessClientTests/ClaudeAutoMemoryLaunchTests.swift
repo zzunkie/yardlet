@@ -148,8 +148,12 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
             await adapter.close(handle)
             let args = lines.filter { $0.hasPrefix("ARG\t") }.map { String($0.dropFirst(4)) }
             XCTAssertEqual(args.contains("--strict-mcp-config"), isBot)
-            let blocked = args.firstIndex(of: "--disallowedTools").map { Array(args[($0 + 1)...].prefix(3)) }
-            XCTAssertEqual(blocked, isBot ? ["Bash", "WebFetch", "WebSearch"] : nil)
+            let blocked = args.firstIndex(of: "--disallowedTools").map {
+                Array(args[($0 + 1)...].prefix(HarnessBotLaunch.blockedClaudeTools.count))
+            }
+            XCTAssertEqual(blocked, isBot ? HarnessBotLaunch.blockedClaudeTools : nil)
+            XCTAssertEqual(args.contains("--restricted"), isBot)
+            XCTAssertEqual(args.contains("--allow-dangerously-skip-permissions"), !isBot)
             let memory = lines.first { $0.hasPrefix("ENV\tCLAUDE_CODE_DISABLE_AUTO_MEMORY\t") }.map { String($0.split(separator: "\t").last ?? "") }
             XCTAssertEqual(memory, isBot ? "1" : inherited)
             if isBot {

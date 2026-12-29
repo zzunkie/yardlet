@@ -84,6 +84,7 @@ enum CodexMCPServers {
             case "starting", "notStarted": state = .pending
             case "authenticationRequired": state = .needsAuthentication
             case "failed", "cancelled": state = .failed
+            case "disabled": state = .disabled
             default:
                 if row["authStatus"]?.stringValue == "notLoggedIn" { state = .needsAuthentication }
                 else if hasError { state = .failed }

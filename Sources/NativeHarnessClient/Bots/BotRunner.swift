@@ -22,6 +22,7 @@ struct BotRunnerLaunch: Equatable, Sendable {
 
 enum BotRunnerEvent: Equatable, Sendable {
     case compacted
+    case disconnected
     case sessionUnavailable
 }
 

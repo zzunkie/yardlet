@@ -26,6 +26,9 @@ extension BotRuntime {
         guard let profile = runner.profile(for: newTarget.harnessID) else {
             throw BotRuntimeError.unknownAgent(newTarget.harnessID)
         }
+        guard BotAgentFit.canRun(try role().definition, on: profile) else {
+            throw BotRuntimeError.agentCannotReadMailOrCalendar(newTarget.harnessID)
+        }
         let current = try currentTarget()
         guard newTarget != current else {
             target = newTarget
@@ -71,6 +74,10 @@ extension BotRuntime {
     func replace(_ reason: BotReplacementReason, work: BotWork, role: BotRole,
                  previous: BotRunnerSession?) async -> BotTurnReport {
         let wanted = target
+        if var refused = refusal(work, role, on: wanted.harnessID) {
+            refused.replacement = reason
+            return refused
+        }
         guard let profile = runner.profile(for: wanted.harnessID) else {
             return BotTurnReport(work: work, result: BotTurnResult(outcome: .failed("unknown agent"), reply: ""),
                                  replacement: reason)
@@ -81,6 +88,10 @@ extension BotRuntime {
         } catch {
             return await rollBack(reason, work: work, role: role, previous: previous,
                                   failure: BotTurnResult(outcome: .failed("\(error)"), reply: ""))
+        }
+        if stopping {
+            await runner.stop(candidate)
+            return interrupted(work, sent: nil, result: BotTurnResult(outcome: .cancelled, reply: ""))
         }
         let savedLaunch = launchedRevision
         launchedRevision = profile.capabilities.separateInstructions ? role.revision : nil
@@ -93,13 +104,19 @@ extension BotRuntime {
         }
         let payload = BotContextDelivery.payload(for: work, input)
         let result = await runner.send(payload.text, in: candidate)
-        try? await log.record(sent: payload.text, reply: result.reply, compacted: result.events.contains(.compacted),
-                              harnessID: candidate.harnessID, sessionID: candidate.sessionID, at: now())
-        guard result.succeeded, !result.events.contains(.sessionUnavailable) else {
+        if stopping {
+            await runner.stop(candidate)
+            launchedRevision = savedLaunch
+            return interrupted(work, sent: payload.text, result: result)
+        }
+        guard result.succeeded, !result.events.contains(.sessionUnavailable),
+              !result.events.contains(.disconnected) else {
             await runner.stop(candidate)
             launchedRevision = savedLaunch
             return await rollBack(reason, work: work, role: role, previous: previous, failure: result, sent: payload.text)
         }
+        try? await log.record(sent: payload.text, reply: result.reply, compacted: result.events.contains(.compacted),
+                              harnessID: candidate.harnessID, sessionID: candidate.sessionID, at: now())
         let link = BotSessionLink(botID: botID, taskID: UUID().uuidString, harnessID: candidate.harnessID,
                                   accountID: candidate.accountID, sessionID: candidate.sessionID,
                                   lastDeliveredDefinitionRevision: payload.marks.definitionRevision,
@@ -127,6 +144,7 @@ extension BotRuntime {
         guard reason == .agentChanged || reason == .startFresh else {
             return BotTurnReport(work: work, sent: sent, result: failure, replacement: reason)
         }
+        if stopping { return interrupted(work, sent: sent, result: failure) }
         pendingReplacement = nil
         var session = previous
         if session == nil, let link = try? store.currentSession(botID: botID), let id = link.sessionID,
@@ -134,7 +152,7 @@ extension BotRuntime {
             let resumed = BotRunnerSession(harnessID: link.harnessID, accountID: link.accountID, sessionID: id)
             if (try? await runner.resume(resumed, launch: launch(role, profile, for: resumed.target))) != nil {
                 session = resumed
-                launchedRevision = profile.capabilities.separateInstructions ? role.revision : nil
+                launchedRevision = nil
             }
         }
         guard let session else { return BotTurnReport(work: work, sent: sent, result: failure, replacement: reason) }
