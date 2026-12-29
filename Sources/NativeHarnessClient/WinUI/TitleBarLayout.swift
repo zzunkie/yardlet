@@ -15,6 +15,18 @@ enum DisplayScale {
     }
 }
 
+struct TitleBarRow: Equatable {
+    static let plain: Double = 48
+    static let aboveTabs: Double = 6
+    static let tallButtons: Double = 44
+
+    var tabHeight: Double?
+
+    var height: Double { tabHeight.map { $0 + Self.aboveTabs } ?? Self.plain }
+
+    func holdsTallButtons(zoom: Double) -> Bool { height * zoom >= Self.tallButtons }
+}
+
 struct TitleBarLayout: Equatable {
     static let maximumEdge: Double = 1_000
 

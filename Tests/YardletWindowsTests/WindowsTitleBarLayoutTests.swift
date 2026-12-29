@@ -21,6 +21,15 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertNil(TitleBarLayout.edge(-0.5))
     }
 
+    func testTheRowOfTabsIsNoHigherThanItsTabsAndSmallWindowButtonsNeed() {
+        XCTAssertEqual(TitleBarRow().height, 48)
+        XCTAssertEqual(TitleBarRow(tabHeight: 30).height, 36)
+        XCTAssertTrue(TitleBarRow().holdsTallButtons(zoom: 1))
+        XCTAssertFalse(TitleBarRow().holdsTallButtons(zoom: 0.9))
+        XCTAssertFalse(TitleBarRow(tabHeight: 30).holdsTallButtons(zoom: 1))
+        XCTAssertTrue(TitleBarRow(tabHeight: 30).holdsTallButtons(zoom: 1.25))
+    }
+
     func testAZoomedWindowLeavesTheCaptionButtonsTheirRoom() {
         var layout = TitleBarLayout()
         XCTAssertTrue(layout.take(rightInset: 180, scale: 1.5, zoom: 1.25))

@@ -215,7 +215,7 @@ final class NewTaskPane {
         typing.keep = { [weak self] in self?.keepTyped() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
-        card.attachments.child = attachments.chipRow
+        card.place(chips: attachments.chipRow)
         attachments.windowHandle = windowHandle
         attachments.target = { [weak self] in
             guard let self, let options = self.optionsNow() else { return nil }

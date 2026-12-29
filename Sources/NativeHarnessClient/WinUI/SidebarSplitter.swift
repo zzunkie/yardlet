@@ -38,7 +38,6 @@ final class SidebarSplitter {
         line.horizontalAlignment = .left
         line.background = SidebarStyle.clear
         grip.width = 6
-        grip.margin = Thickness(left: 0, top: WindowChrome.titleBarHeight, right: 0, bottom: 0)
         grip.horizontalAlignment = .left
         grip.background = SidebarStyle.clear
         let parts = Grid()
@@ -52,6 +51,7 @@ final class SidebarSplitter {
         followWidth()
         try? Grid.setColumn(grip, 1)
         root.children.append(grip)
+        chrome.followHeight { [weak self] in self?.grip.margin = Thickness(left: 0, top: $0, right: 0, bottom: 0) }
         handlePointer()
         root.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }

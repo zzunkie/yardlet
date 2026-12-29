@@ -64,7 +64,7 @@ final class AgentComposer {
         chipRow.verticalScrollMode = .disabled
         chipRow.content = chips
         chipRow.visibility = .collapsed
-        card.attachments.child = chipRow
+        card.place(chips: chipRow)
 
         plus.click.addHandler { [weak self] _, _ in self?.chooseFiles() }
         card.leading.children.append(plus)

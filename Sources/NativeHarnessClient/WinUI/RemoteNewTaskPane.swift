@@ -202,7 +202,7 @@ final class RemoteNewTaskPane {
         typing.keep = { [weak self] in self?.keepTyped() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
-        card.attachments.child = attachments.chipRow
+        card.place(chips: attachments.chipRow)
         attachments.offersFolders = false
         attachments.target = { [weak self] in
             guard let self, let controls = self.shownControls, controls.acceptsAttachments else { return nil }

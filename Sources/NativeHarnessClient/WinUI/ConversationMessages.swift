@@ -175,6 +175,7 @@ enum ConversationMessages {
                                 choice: Fold) -> UIElement {
         let words = ConversationStyle.text(text)
         words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
+        words.margin = Thickness(left: 0, top: 0, right: 0, bottom: -ConversationStyle.proseLineSpacing)
         let prefix = clip.prefix(of: text)
         let stack = StackPanel()
         stack.spacing = 6

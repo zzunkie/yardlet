@@ -154,7 +154,7 @@ final class RemoteComposer {
         }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
-        card.attachments.child = attachments.chipRow
+        card.place(chips: attachments.chipRow)
         attachments.offersFolders = false
         attachments.target = { [weak self] in
             guard let self, let taskID = self.taskID, let shown = self.shown, shown.taskID == taskID,

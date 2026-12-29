@@ -12,7 +12,7 @@ final class WindowChrome {
         var hasTabs: Bool
     }
 
-    static let titleBarHeight: Double = 48
+    static let titleBarHeight = TitleBarRow.plain
 
     let surface = Grid()
     let body = Border()
@@ -43,6 +43,9 @@ final class WindowChrome {
     private var isPlacing = false
     private var isClosed = false
     private var brand: Grid?
+    private var bar: Grid?
+    private var sidebar: FrameworkElement?
+    private var onHeight: @MainActor (Double) -> Void = { _ in }
     private let name = TextBlock()
     private var buttons: SidebarTitleButtons?
     private var place = SidebarTitlePlace()
@@ -84,6 +87,31 @@ final class WindowChrome {
             surface.children.append(slot)
         }
         surface.sizeChanged.addHandler { [weak self] _, _ in self?.onTitleRow() }
+        TextScale.shared.follow(self) { [weak self] in self?.fitRow() }
+    }
+
+    private var row: TitleBarRow { TitleBarRow(tabHeight: tabs == nil ? nil : WindowTabShape.shownHeight) }
+
+    func followHeight(_ change: @escaping @MainActor (Double) -> Void) {
+        onHeight = change
+        change(row.height)
+    }
+
+    private func fitRow() {
+        guard !isClosed else { return }
+        let height = row.height
+        surface.rowDefinitions.getAt(0)?.height = GridLength(value: height, gridUnitType: .pixel)
+        bar?.height = height
+        buttons?.view.height = height
+        sidebar?.margin = Thickness(left: 0, top: height, right: 0, bottom: 0)
+        onHeight(height)
+        fitWindowButtons()
+    }
+
+    private func fitWindowButtons() {
+        guard !isClosed, let titleBar = window?.appWindow.titleBar else { return }
+        let option: TitleBarHeightOption = row.holdsTallButtons(zoom: zoom) ? .tall : .standard
+        if titleBar.preferredHeightOption != option { titleBar.preferredHeightOption = option }
     }
 
     var titleRow: SplitTitleRow {
@@ -105,6 +133,7 @@ final class WindowChrome {
         area.child = nil
         title.child = tabs ?? header
         area.child = tabs == nil ? nil : header
+        fitRow()
         placeLayer()
     }
 
@@ -131,8 +160,7 @@ final class WindowChrome {
         window.title = title
         window.extendsContentIntoTitleBar = true
         window.systemBackdrop = MicaBackdrop()
-        window.appWindow.titleBar.preferredHeightOption = .tall
-        sidebar.margin = Thickness(left: 0, top: Self.titleBarHeight, right: 0, bottom: 0)
+        self.sidebar = sidebar
         let root = Grid()
         self.root = root
         keys?.titleButtons = buttons.interactive
@@ -141,11 +169,13 @@ final class WindowChrome {
         name.text = title
         let (bar, brand) = Self.titleBar(name, subtitle: subtitle)
         self.brand = brand
+        self.bar = bar
         root.children.append(bar)
         self.buttons = buttons
         place.namesHost = subtitle != nil
         place.sidebarWidth = sidebar.width
         placeButtons()
+        fitRow()
         root.children.append(buttons.view)
         let scaled = ScaledWindowRoot(root: root) { [weak self] in self?.follow(zoom: $0) }
         self.scaled = scaled
@@ -185,7 +215,7 @@ final class WindowChrome {
     private func follow(zoom: Double) {
         self.zoom = zoom
         guard !isClosed else { return }
-        window?.appWindow.titleBar.preferredHeightOption = zoom < 0.92 ? .standard : .tall
+        fitWindowButtons()
         placeRegions()
     }
 

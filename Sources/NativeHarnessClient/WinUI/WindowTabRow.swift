@@ -55,7 +55,6 @@ final class WindowTabRow {
     private var drag: Drag?
 
     init() {
-        view.height = WindowChrome.titleBarHeight
         SidebarStyle.columns(view, [SidebarStyle.pixels(Self.leadWidth), SidebarStyle.auto, SidebarStyle.star])
         let lead = Border()
         lead.width = 1
@@ -103,6 +102,7 @@ final class WindowTabRow {
 
     private func fitHeight() {
         let height = WindowTabShape.shownHeight
+        view.height = TitleBarRow(tabHeight: height).height
         scroller.height = height
         for end in ends { end.height = height }
         add.margin = Thickness(left: 4, top: 0, right: 0, bottom: (height - add.height) / 2)

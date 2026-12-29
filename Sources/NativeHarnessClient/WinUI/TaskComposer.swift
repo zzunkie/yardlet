@@ -171,7 +171,7 @@ final class TaskComposer {
                   self.leaveShellMode() else { return }
             args.handled = true
         }
-        card.attachments.child = attachments.chipRow
+        card.place(chips: attachments.chipRow)
         attachments.target = { [weak self] in
             guard let self, let id = self.sessionID, let shown = self.shown, shown.id == id else { return nil }
             return (self.model.composerDrafts.tasks.draft(for: id), shown.options.input)

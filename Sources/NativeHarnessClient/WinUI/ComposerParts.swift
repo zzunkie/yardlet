@@ -227,7 +227,7 @@ final class ComposerCard {
     let view = Grid()
     let field = TextBox()
     let top = StackPanel()
-    let attachments = Border()
+    private let chips = Border()
     let suggestions = StackPanel()
     var leading: StackPanel { footer.leading }
     var trailing: StackPanel { footer.trailing }
@@ -270,15 +270,16 @@ final class ComposerCard {
     }
 
     @MainActor struct Metrics {
+        var chipsTop: Double
         var text: Thickness
         var minTextHeight: Double
         var lineLimit: Int
         var fontSize: Double
 
-        static let task = Metrics(text: Thickness(left: 15, top: 12, right: 15, bottom: 6), minTextHeight: 40,
-                                  lineLimit: 8, fontSize: WindowsTheme.bodyFontSize)
-        static let newTask = Metrics(text: Thickness(left: 16, top: 16, right: 16, bottom: 12), minTextHeight: 40,
-                                     lineLimit: 10, fontSize: WindowsTheme.bodyFontSize)
+        static let task = Metrics(chipsTop: 9, text: Thickness(left: 15, top: 12, right: 15, bottom: 6),
+                                  minTextHeight: 40, lineLimit: 8, fontSize: WindowsTheme.bodyFontSize)
+        static let newTask = Metrics(chipsTop: 10, text: Thickness(left: 16, top: 16, right: 16, bottom: 12),
+                                     minTextHeight: 40, lineLimit: 10, fontSize: WindowsTheme.bodyFontSize)
     }
 
     init(metrics: Metrics) {
@@ -318,9 +319,8 @@ final class ComposerCard {
         try? Grid.setRow(top, 1)
         grid.children.append(top)
 
-        attachments.margin = Thickness(left: 14, top: 10, right: 14, bottom: 0)
-        try? Grid.setRow(attachments, 2)
-        grid.children.append(attachments)
+        try? Grid.setRow(chips, 2)
+        grid.children.append(chips)
 
         try? Grid.setRow(suggestions, 3)
         grid.children.append(suggestions)
@@ -368,6 +368,11 @@ final class ComposerCard {
         field.loaded.addHandler { [weak self] _, _ in self?.cutSuggestion() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showFocus(true) }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showFocus(false) }
+    }
+
+    func place(chips row: FrameworkElement) {
+        row.margin = Thickness(left: 14, top: metrics.chipsTop, right: 14, bottom: 0)
+        chips.child = row
     }
 
     private func makeShellBadge() {
