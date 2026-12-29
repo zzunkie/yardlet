@@ -218,11 +218,13 @@ extension BrowserAgentTools {
         page.armedPasskey = BrowserAgentArmedPasskey(authenticatorID: authenticator, itemID: grant.item.id, generation: generation)
         vault.record(grant, for: request, filled: ["passkey"])
         let mark = page.cdp.eventLogMark
-        Task { @MainActor [weak self, weak page] in
+        let itemID = grant.item.id
+        Task { @MainActor [weak self, weak page, weak vault] in
             guard let page else { return }
             let asserted = await VaultPasskeyAuthenticator.event("WebAuthn.credentialAsserted", of: authenticator, on: page.cdp,
                                                                  after: mark, limit: Self.passkeyWindow) {
-                page.armedPasskey?.generation != generation
+                page.armedPasskey?.generation != generation || vault?.isEnabled != true
+                    || vault?.items.contains { $0.id == itemID && $0.hasPasskey } != true
             }
             if let count = asserted?["credential"]?["signCount"]?.integerValue {
                 await self?.vault?.updatePasskeyCount(of: grant.item.id, to: Int(count))

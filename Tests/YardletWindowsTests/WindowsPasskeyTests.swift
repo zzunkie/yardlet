@@ -137,6 +137,20 @@ final class WindowsPasskeyTests: XCTestCase {
         await tools.disarmPasskey(on: agentPage)
     }
 
+    func testAVaultSwitchedOffWhileThePasskeyGoesInTakesItOutAgain() async throws {
+        let vault = center()
+        _ = try await saved(in: vault)
+        defer { vault.isEnabled = true }
+        let tools = BrowserAgentTools(usesMacEditingCommands: false, tabs: BrowserAgentTabs { nil })
+        tools.vault = vault
+        page.onSend["WebAuthn.addCredential"] = { vault.isEnabled = false }
+        let agentPage = BrowserAgentPage(cdp: page, tabID: 4)
+        _ = try await tools.armPasskey(itemName: nil, on: agentPage, sessionID: UUID())
+        for _ in 0..<100 where page.methods.last != "WebAuthn.disable" { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(agentPage.armedPasskey)
+        XCTAssertEqual(page.methods.last, "WebAuthn.disable")
+    }
+
     func testAStoppedEnrollmentSavesNothingAndDetaches() async {
         let vault = center()
         let outcome = await VaultPasskeyEnrollment.enroll(on: page, pageAddress: address, vault: vault) { true }
