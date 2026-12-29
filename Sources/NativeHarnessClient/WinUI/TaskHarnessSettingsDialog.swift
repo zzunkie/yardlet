@@ -296,6 +296,7 @@ final class TaskHarnessSettingsDialog {
         words.children.append(SettingsGroup.text(confirmation.title, isTitle: true))
         words.children.append(SettingsGroup.text(confirmation.message))
         let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.ask(nil) }
+        cancel.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
         let confirm = ConversationStyle.grayButton(confirmation.confirm) { [weak self] in
             self?.ask(nil)
             self?.perform(choice.command)
@@ -311,7 +312,6 @@ final class TaskHarnessSettingsDialog {
         question.child = words
         question.visibility = .visible
         try? AutomationProperties.setName(question, confirmation.title)
-        cancel.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
         log.write("harness settings: asks before \(QAEventLog.masked(choice.id))")
     }
 

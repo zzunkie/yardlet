@@ -225,9 +225,11 @@ extension RemoteConnectorDialog {
             return
         }
         limits = nil
-        page.child = ConnectorSetupParts.column(spacing: 12, setup(isKept: shape.isKept))
-        guard fields.isEmpty else { return }
-        choice?.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
+        let form = ConnectorSetupParts.column(spacing: 12, setup(isKept: shape.isKept))
+        if fields.isEmpty {
+            choice?.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
+        }
+        page.child = form
     }
 
     private func drawServices() {
