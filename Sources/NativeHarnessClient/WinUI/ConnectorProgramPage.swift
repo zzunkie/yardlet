@@ -14,7 +14,7 @@ final class ConnectorProgramPage: ConnectorServicePage {
     private var runs: Button?
     private var values: [String: String]
     private var fields: [ConnectorField] = []
-    private static let labelWidth: Double = 190
+    private static var labelWidth: Double { TextScale.shared.value.width(190, holding: 12, atMost: 240) }
 
     init(center: ConnectorCenter, draft: ConnectorProgramDraft, onCancel: @escaping @MainActor () -> Void,
          onAdded: @escaping @MainActor () -> Void) {

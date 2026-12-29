@@ -485,6 +485,7 @@ private final class WindowTabElement {
     func show(height: Double) {
         view.height = height
         if ground != nil { showGround(width: view.width) }
+        drawPlate()
     }
 
     private func showGround(width: Double) {

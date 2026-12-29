@@ -138,6 +138,15 @@ final class SidePanelTabView {
         try? AutomationProperties.setItemStatus(button, Self.lines([item.isShown ? L10n.string("Selected") : ""] + states, ", "))
         try? AutomationProperties.setName(close, kind.closeName(tab.title))
         try? ToolTipService.setToolTip(button, Self.lines([tab.title, tab.detail ?? item.page?.address ?? ""] + states, "\n"))
+        measure(item)
+    }
+
+    func fitWords() {
+        fitSigns()
+        if let drawn { measure(drawn) }
+    }
+
+    private func measure(_ item: SidePanelStrip.Item) {
         title.view.visibility = .visible
         naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + HomeRows.width(title.view).rounded(.up)
             + trailing(offersClose: item.isShown) + Self.pixelRounding

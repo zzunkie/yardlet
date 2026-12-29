@@ -143,6 +143,9 @@ enum SidebarStyle {
     static let star = GridLength(value: 1, gridUnitType: .star)
     static func pixels(_ value: Double) -> GridLength { GridLength(value: value, gridUnitType: .pixel) }
     static func sign(_ side: Double, size: Double) -> GridLength { pixels(TextScale.shared.value.room(side, holding: size)) }
+    static func words(_ value: Double, size: Double, atMost widest: Double) -> GridLength {
+        pixels(TextScale.shared.value.width(value, holding: size, atMost: widest))
+    }
     static func words(_ value: Double, size: Double) -> GridLength { pixels((value * TextScale.shared.value.ratio(size)).rounded(.up)) }
 }
 

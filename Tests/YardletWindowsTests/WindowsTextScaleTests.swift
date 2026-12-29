@@ -60,6 +60,17 @@ final class WindowsTextScaleTests: XCTestCase {
         }
     }
 
+    func testAColumnOfWordsGrowsUpToItsLimit() {
+        let standard = WindowsTextScale(), large = WindowsTextScale(factor: 2.25)
+        for width in [72.0, 96, 110, 130, 165, 190, 230] {
+            XCTAssertEqual(standard.width(width, holding: 12), width)
+            XCTAssertEqual(standard.width(width, holding: 12, atMost: 180), width)
+        }
+        XCTAssertEqual(large.width(100, holding: 12), 217)
+        XCTAssertEqual(large.width(100, holding: 12, atMost: 180), 180)
+        XCTAssertEqual(large.width(190, holding: 12, atMost: 180), 190)
+    }
+
     func testABoxGrowsOnlyWhenItsLineNeedsTheRoom() {
         XCTAssertEqual(WindowsTextScale(factor: 1.1).height(30, holding: 13), 30)
         let height = WindowsTextScale(factor: 2.25).height(30, holding: 13)

@@ -6,7 +6,7 @@ import WinUI
 
 @MainActor
 enum SettingsStyle {
-    static let listWidth: Double = 220
+    static var listWidth: Double { TextScale.shared.value.width(220, holding: 13, atMost: 320) }
     static let listInset: Double = 12
     static let listRowInset: Double = 8
     static let listRowHeight: Double = 30

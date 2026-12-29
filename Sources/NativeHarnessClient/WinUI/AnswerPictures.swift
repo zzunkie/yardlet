@@ -272,7 +272,8 @@ final class AnswerPictures {
 
     private func place(_ element: FrameworkElement, at index: Int, height: CGFloat) {
         try? element.measure(.init(width: .infinity, height: .infinity))
-        let natural = CGSize(width: CGFloat(element.desiredSize.width).rounded(.up) + Self.pixelRounding, height: height)
+        let natural = CGSize(width: CGFloat(element.desiredSize.width).rounded(.up) + Self.pixelRounding,
+                             height: CGFloat(TextScale.shared.value.height(Double(height), holding: ConversationStyle.bodySize)))
         places[index].item = .init(natural: natural, scales: false)
         places[index].holder.child = element
     }

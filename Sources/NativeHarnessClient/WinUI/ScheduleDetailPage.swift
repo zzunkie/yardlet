@@ -176,7 +176,7 @@ final class ScheduleDetailPage {
             let line = Grid()
             line.columnSpacing = 12
             line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
-            SidebarStyle.columns(line, [SidebarStyle.pixels(120), SidebarStyle.star])
+            SidebarStyle.columns(line, [SidebarStyle.words(120, size: 13, atMost: 220), SidebarStyle.star])
             line.children.append(ConversationStyle.prose(row.title, size: 13, tone: .secondary, selectable: false))
             let value = ConversationStyle.prose(row.value, size: 13)
             try? Grid.setColumn(value, 1)
@@ -227,7 +227,8 @@ final class ScheduleDetailPage {
         let line = Grid()
         line.columnSpacing = 10
         line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
-        SidebarStyle.columns(line, [SidebarStyle.pixels(6), SidebarStyle.pixels(165), SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(line, [SidebarStyle.pixels(6), SidebarStyle.words(165, size: 13, atMost: 280),
+                                    SidebarStyle.star, SidebarStyle.auto])
         if run.isUnread {
             let dot = Ellipse()
             dot.width = 6

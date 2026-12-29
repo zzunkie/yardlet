@@ -3,7 +3,7 @@ import WinUI
 
 @MainActor
 struct ComposerChoicesFlyout {
-    private static let width: Double = 230
+    private static var width: Double { TextScale.shared.value.width(230, holding: 13, atMost: 420) }
 
     var title: String
     var glyph: String?

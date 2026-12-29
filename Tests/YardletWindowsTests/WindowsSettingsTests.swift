@@ -261,5 +261,9 @@ final class WindowsSettingsTests: XCTestCase {
         XCTAssertEqual(SettingsPageFrame.listHeight(width: 367, height: 400), 160)
         XCTAssertEqual(SettingsPageFrame.listHeight(width: 267, height: 250), 120)
         XCTAssertEqual(SettingsPageFrame.listHeight(width: 267, height: 1_000), 240)
+        XCTAssertNil(SettingsPageFrame.listHeight(width: 460, height: 640))
+        XCTAssertEqual(SettingsPageFrame.listHeight(width: 540, height: 400, listWidth: 320), 160,
+                       "a wider list goes above sooner")
+        XCTAssertNil(SettingsPageFrame.listHeight(width: 560, height: 400, listWidth: 320))
     }
 }

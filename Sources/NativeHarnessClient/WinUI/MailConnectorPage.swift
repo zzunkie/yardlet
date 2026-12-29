@@ -29,7 +29,7 @@ final class MailConnectorPage: ConnectorServicePage {
     private var lines: [ConnectorManageRow] = []
     private var steps: ConnectorSetupSteps?
 
-    fileprivate static let labelWidth: Double = 110
+    fileprivate static var labelWidth: Double { TextScale.shared.value.width(110, holding: 12, atMost: 200) }
     private static let services = MailServerPreset.all.map { (id: $0.id, name: L10n.string($0.name)) }
         + [(id: MailAccountDraft.otherID, name: L10n.string("Other IMAP server"))]
 

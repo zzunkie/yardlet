@@ -247,7 +247,7 @@ final class ScheduleEditorDialog {
     static func row(_ label: String, _ control: FrameworkElement) -> Grid {
         let row = Grid()
         row.columnSpacing = 12
-        SidebarStyle.columns(row, [SidebarStyle.pixels(96), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.words(96, size: 12, atMost: 180), SidebarStyle.star])
         let words = SettingsGroup.text(label)
         words.verticalAlignment = .center
         words.textAlignment = .right
@@ -306,7 +306,7 @@ final class ScheduleEditorDialog {
             self?.fillTimes(returnsKeyboard: true)
             self?.check()
         }
-        add.height = ComposerParts.controlHeight
+        add.minHeight = ComposerParts.controlHeight
         add.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         add.margin = Thickness(left: -6, top: 0, right: 0, bottom: 0)
         add.isEnabled = draft.nextTime != nil

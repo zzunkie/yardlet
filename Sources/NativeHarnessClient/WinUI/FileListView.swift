@@ -87,6 +87,10 @@ final class FileListView {
         view.children.append(limited)
         scroller.viewChanged.addHandler { [weak self] _, _ in self?.drawVisible() }
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.drawVisible() }
+        TextScale.shared.follow(self) { [weak self] in
+            guard let self, !self.paths.isEmpty else { return }
+            self.show(self.paths, isLimited: self.limited.visibility == .visible, fromTop: false)
+        }
     }
 
     func show(_ paths: [String], isLimited: Bool, fromTop: Bool) {

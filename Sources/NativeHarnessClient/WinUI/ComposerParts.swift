@@ -110,7 +110,7 @@ enum ComposerParts {
         let title: TextBlock
         let detail: TextBlock
         var hasDetail: Bool { !detail.text.isEmpty }
-        var titleLimit: Double { hasDetail ? 196 : 138 }
+        var titleLimit: Double { TextScale.shared.value.width(hasDetail ? 196 : 138, holding: 13) }
 
         func showDetail(_ words: String?) {
             detail.text = words.map { "· \($0)" } ?? ""
@@ -133,7 +133,7 @@ enum ComposerParts {
         let words = label(title, color: tint)
         let controlLabel = ControlLabel(title: words, detail: label("", color: WindowsTheme.tertiaryText))
         controlLabel.showDetail(detail)
-        controlLabel.detail.maxWidth = 120
+        controlLabel.detail.maxWidth = TextScale.shared.value.width(120, holding: 13)
         words.maxWidth = controlLabel.titleLimit
         row.children.append(words)
         row.children.append(controlLabel.detail)

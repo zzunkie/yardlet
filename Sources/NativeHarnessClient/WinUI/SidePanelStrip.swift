@@ -120,6 +120,11 @@ final class SidePanelStrip {
                 Task { @MainActor in self?.reveal() }
             }
         }
+        TextScale.shared.follow(self) { [weak self] in
+            guard let self else { return }
+            for tab in self.tabs { tab.fitWords() }
+            self.fit()
+        }
     }
 
     func offer(_ drag: TaskDrag, owner: UUID) {

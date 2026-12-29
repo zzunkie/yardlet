@@ -198,7 +198,7 @@ final class PasswordItemDialog {
     private static func line(labelledBy label: FrameworkElement, _ content: FrameworkElement) -> Grid {
         let line = Grid()
         line.columnSpacing = 12
-        SidebarStyle.columns(line, [SidebarStyle.pixels(labelWidth), SidebarStyle.star])
+        SidebarStyle.columns(line, [SidebarStyle.words(labelWidth, size: 12, atMost: 190), SidebarStyle.star])
         label.verticalAlignment = .top
         line.children.append(label)
         try? Grid.setColumn(content, 1)
@@ -429,7 +429,7 @@ final class PasswordItemDialog {
         for use in uses {
             let isFilled = use.outcome == .filled
             let when = PasswordParts.small(use.at.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
-            when.width = 120
+            when.width = TextScale.shared.value.width(120, holding: 12, atMost: 190)
             ConversationStyle.steadyDigits(when)
             let place = MiddleLabel([use.taskTitle ?? "—", VaultSite.host(of: use.origin)].joined(separator: " · "),
                                     size: SettingsStyle.detailFontSize, color: WindowsTheme.text, weight: 400).view

@@ -313,7 +313,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         for service in LocalConnectorService.microsoft {
             let row = Grid()
             row.columnSpacing = 8
-            SidebarStyle.columns(row, [SidebarStyle.pixels(72), SidebarStyle.star])
+            SidebarStyle.columns(row, [SidebarStyle.words(72, size: 12), SidebarStyle.star])
             row.children.append(SettingsGroup.text(service.shortName))
             let scopes = ConnectorSetupParts.code(service.scopes.joined(separator: " "))
             try? Grid.setColumn(scopes, 1)

@@ -257,7 +257,7 @@ final class ImageViewer {
             self.step(self.fitsWindow ? .actualSize : .fit)
         }
         percentButton.verticalAlignment = .center
-        percentButton.height = 28
+        percentButton.minHeight = 28
         zoomBar.background = Self.shade(0.12)
         zoomBar.cornerRadius = ConversationStyle.corners(16)
         zoomBar.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)

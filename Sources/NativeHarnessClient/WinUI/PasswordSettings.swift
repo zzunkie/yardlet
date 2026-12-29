@@ -458,15 +458,16 @@ private final class PasswordItemList {
     private func row(for item: VaultItem, now: Date) -> Button {
         let lastUsed = item.lastUsedAt.map { RelativeTime.ago($0, relativeTo: now, named: true) } ?? "—"
         let policy = PasswordParts.small(item.policy.title), used = PasswordParts.small(lastUsed)
-        policy.width = 104
-        used.width = 84
+        policy.width = TextScale.shared.value.width(104, holding: 12)
+        used.width = TextScale.shared.value.width(84, holding: 12)
+        let leastWidth = Self.leastWidthForUse - 104 - 84 + policy.width + used.width
         used.horizontalTextAlignment = .right
         let line = PasswordParts.line(PasswordParts.key,
                                       PasswordParts.words(item.name, beside: item.identity, detail: item.sitesAndKinds),
                                       [policy, used, ComposerParts.glyph("\u{E76C}", size: 10, color: WindowsTheme.tertiaryText)])
         line.sizeChanged.addHandler { _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
-            let hasRoom = Double(change.newSize.width) >= Self.leastWidthForUse
+            let hasRoom = Double(change.newSize.width) >= leastWidth
             for words in [policy, used] { ConnectorSetupParts.show(words, when: hasRoom) }
         }
         let name = [item.name, item.identity, item.sitesAndKinds, item.policy.title, item.lastUsedAt == nil ? "" : lastUsed]

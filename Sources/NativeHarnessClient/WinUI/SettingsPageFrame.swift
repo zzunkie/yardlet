@@ -109,13 +109,14 @@ final class SettingsPageFrame {
         placeList()
     }
 
-    nonisolated static func listHeight(width: Double, height: Double) -> Double? {
-        guard width > 0, width < 460 else { return nil }
+    nonisolated static func listHeight(width: Double, height: Double, listWidth: Double = 220) -> Double? {
+        guard width > 0, width < listWidth + 240 else { return nil }
         return min(240, max(120, height * 0.4)).rounded()
     }
 
     private func placeList() {
-        let above = Self.listHeight(width: view.actualWidth, height: view.actualHeight)
+        let above = Self.listHeight(width: view.actualWidth, height: view.actualHeight,
+                                    listWidth: SettingsStyle.listWidth)
         listHeight = above ?? 0
         try? Grid.setRow(side, above == nil ? 0 : 1)
         try? Grid.setRowSpan(side, above == nil ? 2 : 1)

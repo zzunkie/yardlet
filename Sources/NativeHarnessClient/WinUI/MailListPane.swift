@@ -174,7 +174,7 @@ final class MailListPane {
             ConnectorSetupParts.line(spacing: 4, [SidebarStyle.glyph("\u{E76B}", size: 10, color: WindowsTheme.secondaryText),
                                                   SidebarStyle.label(L10n.string("Mailboxes"), semibold: true)]),
             name: L10n.string("Mailboxes")) { [weak self] in self?.showFolders() }
-        back.height = Self.headingButton
+        back.minHeight = Self.headingButton
         busy.minWidth = Self.headingButton
         busyRing.horizontalAlignment = .center
         busy.child = busyRing
