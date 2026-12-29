@@ -248,7 +248,7 @@ final class RemoteNewTaskForm {
             let reply = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness ?? options?.harness,
                 settings: picks, accountID: accountID, composer: true, readCommands: true))
             guard key == commandKey else { continue }
-            guard reply.ok else { return }
+            guard reply.ok, reply.commands != nil || (harness ?? options?.harness) != HarnessKind.claudeCode.rawValue else { return }
             commands = reply.commands ?? []
             commandContext = key
         }

@@ -162,8 +162,10 @@ extension AppModelRemoteBridge {
 
     func composerCommands(taskID: String) async -> Result<[RemoteComposerCommand], RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
-        if session.harness == .codex { await model.prepareCodexComposerCommands(for: session) }
-        else if session.harness == .claudeCode, !model.isAttached(session.id) { await model.loadProviderCapabilities(for: session) }
+        await RemoteServer.waitAtMost(10) { @MainActor in
+            if session.harness == .codex { await model.prepareCodexComposerCommands(for: session) }
+            else if session.harness == .claudeCode, !model.isAttached(session.id) { await model.loadProviderCapabilities(for: session) }
+        }
         return .success(Self.commands(of: session, in: model))
     }
 

@@ -28,7 +28,7 @@ final class AppModelRemoteBridge: RemoteBridge {
     private var cachedSchedules: [RemoteSchedule]?
     private var maskedSchedules: [UUID: MaskedSchedule] = [:]
     private(set) var scheduleMaskings = 0
-    private var homeCommandCache: [String: (Date, [RemoteComposerCommand])] = [:]
+    private let homeCommands = RemoteHomeCommands()
     private var cachedOutputs: [UUID: [SessionRailContent.Output]] = [:]
     private(set) var namedFileIndexes: [UUID: RemoteNamedFileIndex] = [:]
     private var watchesSchedules = false
@@ -1109,24 +1109,23 @@ final class AppModelRemoteBridge: RemoteBridge {
             }
         }
         if composer, readCommands, harness == .claudeCode, let runtime = model.runtimeSelections.selectedURL(for: harness) {
-            result.commands = await homeUserCommands(harness: harness, folder: place.folder, runtime: runtime, connection: binding)
+            result.commands = await homeUserCommands(harness: harness, folder: place.folder, runtime: runtime, connection: binding,
+                                                     atMost: 10)
         }
         return .success(result)
     }
 
     private func homeUserCommands(harness: HarnessKind, folder: URL?, runtime: URL,
-                                  connection: ProviderConnection?) async -> [RemoteComposerCommand] {
+                                  connection: ProviderConnection?, atMost limit: TimeInterval? = nil) async -> [RemoteComposerCommand]? {
         guard let model, harness == .claudeCode, let folder else { return [] }
         let key = folder.path + "\n" + runtime.path + "\n" + (connection?.id ?? "native")
-        if let cached = homeCommandCache[key], Date().timeIntervalSince(cached.0) < 30 { return cached.1 }
-        let rows = (try? await model.readHomeComposerCommands(workspaceURL: folder, runtimeURL: runtime, connection: connection)) ?? []
-        let commands = rows.filter { $0.builtin == false }.map {
-            RemoteComposerCommand(name: $0.name, description: RemoteText.short($0.description, RemoteText.detailLimit),
-                                  argumentHint: RemoteText.short($0.argumentHint, RemoteText.detailLimit))
+        return await homeCommands.commands(for: key, atMost: limit) {
+            let rows = try? await model.readHomeComposerCommands(workspaceURL: folder, runtimeURL: runtime, connection: connection)
+            return rows?.filter { $0.builtin == false }.map {
+                RemoteComposerCommand(name: $0.name, description: RemoteText.short($0.description, RemoteText.detailLimit),
+                                      argumentHint: RemoteText.short($0.argumentHint, RemoteText.detailLimit))
+            }
         }
-        if homeCommandCache.count >= 32 { homeCommandCache.removeAll() }
-        homeCommandCache[key] = (Date(), commands)
-        return commands
     }
 
     static func newTaskRequiresConfirmation(_ options: ComposerSessionOptions) -> Bool {
@@ -1159,7 +1158,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         let connection = explicitAccount.map { $0.connection } ?? model.connections.selected(for: harness)
         if let command = RemoteServer.isSlashCommand(start.text) ? start.text.split(whereSeparator: \.isWhitespace).first : nil {
             let offered = await homeUserCommands(harness: harness, folder: folder, runtime: runtime, connection: connection)
-            guard offered.contains(where: { "/" + $0.name == command }) else {
+            guard offered?.contains(where: { "/" + $0.name == command }) == true else {
                 return .failure(RemoteError(.unsupportedCommand, "The new-task composer offers no such command here"))
             }
         }
