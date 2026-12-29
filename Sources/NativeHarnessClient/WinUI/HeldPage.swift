@@ -84,20 +84,7 @@ final class HeldPage {
             return (child, top)
         }
         if let stack = element as? StackPanel, stack.orientation == .vertical {
-            var low: Int32 = 0, high = count
-            while low < high {
-                let middle = (low + high) / 2
-                var shown = middle, part = child(middle)
-                while part == nil, shown > low {
-                    shown -= 1
-                    part = child(shown)
-                }
-                if let part, part.top > line { high = shown } else { low = middle + 1 }
-            }
-            for index in (0..<low).reversed() {
-                if let part = child(index) { return part.top <= line ? part : nil }
-            }
-            return nil
+            return PlacedRows.last(of: Int(count), above: line) { child(Int32($0))?.top }.flatMap { child(Int32($0)) }
         }
         guard count <= Self.mostCells else { return nil }
         return (0..<count).compactMap(child).filter { $0.top <= line }.max { $0.top < $1.top }

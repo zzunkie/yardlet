@@ -70,14 +70,11 @@ final class EndFollowingScroll {
 
     func spot(among elements: [(id: String, element: FrameworkElement)]) -> (id: String, spot: HeldSpot)? {
         let line = view.verticalOffset
-        var low = 0, high = elements.count
-        while low < high {
-            let middle = (low + high) / 2
-            guard let top = top(of: elements[middle].element) else { return nil }
-            if top <= line { low = middle + 1 } else { high = middle }
-        }
-        guard elements.indices.contains(max(0, low - 1)) else { return nil }
-        let (id, element) = elements[max(0, low - 1)]
+        let index = PlacedRows.last(of: elements.count, above: line) { index in
+            elements[index].element.actualHeight > 0 ? top(of: elements[index].element) : nil
+        } ?? 0
+        guard elements.indices.contains(index) else { return nil }
+        let (id, element) = elements[index]
         guard element.actualHeight > 0, let top = top(of: element) else { return nil }
         return (id, HeldSpot(element: element, height: element.actualHeight, into: line - top))
     }

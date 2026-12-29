@@ -1,5 +1,26 @@
 import Foundation
 
+enum PlacedRows {
+    static func last(of count: Int, above line: Double, top: (Int) -> Double?) -> Int? {
+        var low = 0, high = count, found: Int?
+        while low < high {
+            let middle = (low + high) / 2
+            var row = middle, place = top(middle)
+            while place == nil, row > low {
+                row -= 1
+                place = top(row)
+            }
+            if let place, place > line {
+                high = row
+            } else {
+                if place != nil { found = row }
+                low = middle + 1
+            }
+        }
+        return found
+    }
+}
+
 struct ReadingPlace<Line> {
     private struct Ask {
         let from: Double

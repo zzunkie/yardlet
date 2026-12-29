@@ -654,14 +654,12 @@ final class ConversationTimeline {
         row(above: history.verticalOffset + ConversationStyle.topPadding + 8) ?? order.first
     }
 
+    private func placedTop(of element: FrameworkElement) -> Double? {
+        element.actualHeight > 0 ? top(of: element) : nil
+    }
+
     private func row(above line: Double) -> String? {
-        var low = 0, high = order.count
-        while low < high {
-            let middle = (low + high) / 2
-            guard let top = top(of: order[middle]) else { return nil }
-            if top <= line { low = middle + 1 } else { high = middle }
-        }
-        return low > 0 ? order[low - 1] : nil
+        PlacedRows.last(of: order.count, above: line) { drawn[order[$0]].flatMap { placedTop(of: $0.view) } }.map { order[$0] }
     }
 
     private struct HeldLine {
@@ -690,19 +688,9 @@ final class ConversationTimeline {
     }
 
     private func last(of blocks: [FrameworkElement], above line: Double) -> (block: FrameworkElement, top: Double)? {
-        var low = 0, high = blocks.count
-        var found: (block: FrameworkElement, top: Double)?
-        while low < high {
-            let middle = (low + high) / 2
-            guard let top = top(of: blocks[middle]) else { return nil }
-            if top <= line {
-                low = middle + 1
-                found = (blocks[middle], top)
-            } else {
-                high = middle
-            }
-        }
-        return found
+        guard let block = PlacedRows.last(of: blocks.count, above: line, top: { placedTop(of: blocks[$0]) }).map({ blocks[$0] }),
+              let top = top(of: block) else { return nil }
+        return (block, top)
     }
 
     private func isDrawn(_ line: HeldLine) -> Bool {

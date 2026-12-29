@@ -336,4 +336,26 @@ final class WindowsReadingPlaceTests: XCTestCase {
         _ = reading.goes(to: 900, from: 500, of: 900)
         XCTAssertTrue(reading.isResting)
     }
+
+    func testARowThatHasNoPlaceYetIsNeverTheLineBeingRead() {
+        func last(_ tops: [Double?], above line: Double) -> Int? {
+            PlacedRows.last(of: tops.count, above: line) { tops[$0] }
+        }
+        XCTAssertEqual(last([24, nil], above: 48), 0, "a row was added below and is not placed yet")
+        XCTAssertEqual(last([24, 441, nil, nil], above: 900), 1)
+        XCTAssertEqual(last([nil, 24, 441], above: 48), 1)
+        XCTAssertNil(last([nil, nil, nil], above: 48), "a page that was never laid out has no line")
+        XCTAssertNil(last([], above: 48))
+        XCTAssertNil(last([60, 441], above: 48))
+    }
+
+    func testTheRowAboveALineIsFoundWhicheverRowsHaveNoPlace() {
+        for placed in 0..<(1 << 7) {
+            let tops: [Double?] = (0..<7).map { placed & (1 << $0) == 0 ? nil : Double($0 * 100) }
+            for line in stride(from: -50.0, through: 650, by: 100) {
+                let wanted = tops.indices.last { tops[$0].map { $0 <= line } ?? false }
+                XCTAssertEqual(PlacedRows.last(of: tops.count, above: line) { tops[$0] }, wanted, "\(tops) at \(line)")
+            }
+        }
+    }
 }
