@@ -367,6 +367,36 @@ final class WindowsConnectorSetupTests: XCTestCase {
         }
     }
 
+    func testALongListIsMadeAFewRowsAtATime() {
+        var steps = ConnectorRowSteps(), shown = [steps.shown(of: 60)]
+        XCTAssertFalse(steps.isGrowing(to: 10))
+        while steps.isGrowing(to: 60) {
+            steps.grow()
+            shown.append(steps.shown(of: 60))
+        }
+        XCTAssertEqual(shown, [10, 20, 30])
+        XCTAssertTrue(steps.hidesSome(of: 60))
+        XCTAssertFalse(steps.hidesSome(of: 30))
+        steps.showMore()
+        XCTAssertEqual(steps.shown(of: 60), 40)
+        XCTAssertTrue(steps.isGrowing(to: 60))
+        XCTAssertFalse(steps.hidesSome(of: 60))
+    }
+
+    func testARowInUseIsMadeAndANewOneIsReached() {
+        var steps = ConnectorRowSteps()
+        steps.hold(44)
+        XCTAssertEqual(steps.shown(of: 60), 45)
+        XCTAssertTrue(steps.hidesSome(of: 60))
+        steps.hold(3)
+        XCTAssertEqual(steps.shown(of: 60), 45)
+        steps.reach(59)
+        XCTAssertEqual(steps.shown(of: 60), 45)
+        XCTAssertFalse(steps.hidesSome(of: 60))
+        while steps.isGrowing(to: 60) { steps.grow() }
+        XCTAssertEqual(steps.shown(of: 60), 60)
+    }
+
     func testAListKeepsItsOrderWhileSomethingIsTyped() {
         let (a, b, c, new) = (UUID(), UUID(), UUID(), UUID())
         XCTAssertEqual(ConnectorSettings.keeping([a, b, c], in: [b, new, a, c], id: { $0 }), [a, b, c, new])

@@ -155,7 +155,13 @@ final class SettingsPane {
         if section == .keyboardShortcuts { shortcuts.search(destination.shortcutQuery ?? "") }
         if section == .accounts { accounts.makeVisible(destination.anchor) }
         let place = section == destination.section ? destination.anchor.flatMap { places[$0] } : nil
-        frame.point(at: place, named: destination.anchor)
+        if section == .connectors, let connectors {
+            connectors.whenRowsAreMade { [weak self] in
+                if self?.section == .connectors { self?.frame.point(at: place, named: destination.anchor) }
+            }
+        } else {
+            frame.point(at: place, named: destination.anchor)
+        }
         guard place != nil else { return }
         log.write("settings found: \(destination.anchor ?? "")")
     }

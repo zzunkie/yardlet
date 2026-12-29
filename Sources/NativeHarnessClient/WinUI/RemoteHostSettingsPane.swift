@@ -113,7 +113,11 @@ final class RemoteHostSettingsPane {
         guard let settings = model.hostSettings, Self.sections(of: model).contains(destination.section) else { return }
         draw(destination.section, settings)
         if destination.section == .accounts { accounts.makeVisible(destination.anchor) }
-        frame.point(at: destination.anchor.flatMap { pages[destination.section]?.places()[$0] }, named: destination.anchor)
+        let place = destination.anchor.flatMap { pages[destination.section]?.places()[$0] }
+        guard destination.section == .connectors else { return frame.point(at: place, named: destination.anchor) }
+        connectors.whenRowsAreMade { [weak self] in
+            if self?.drawn == .connectors { self?.frame.point(at: place, named: destination.anchor) }
+        }
     }
 
     private func follow() {

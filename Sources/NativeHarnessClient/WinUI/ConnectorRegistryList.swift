@@ -38,7 +38,7 @@ final class ConnectorRegistryList {
     private var generation = 0
     private var isClosed = false
 
-    private static let step = 30
+    nonisolated static let step = 30
 
     private struct Row: Equatable {
         var entry: MCPRegistryEntry

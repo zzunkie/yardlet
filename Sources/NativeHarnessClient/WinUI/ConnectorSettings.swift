@@ -34,6 +34,14 @@ final class ConnectorSettings {
         self?.addOrSetUp()
     }
     private lazy var rows = KeyedRows<Line>(spacing: 0) { [unowned self] in self.line($0.row) }
+    private lazy var more = ConversationStyle.plainButton(
+        ConversationStyle.text(L10n.string("Show more"), size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
+                               wraps: false),
+        name: L10n.string("Show more")) { [weak self] in self?.showMore() }
+    private var steps = ConnectorRowSteps()
+    private var known: Set<UUID> = []
+    private var isGrowing = false
+    private var onRowsMade: (@MainActor () -> Void)?
     private var separators: [UUID: Border] = [:]
     private var switches: [UUID: ToggleSwitch] = [:]
     private var cancelPlace = NewPlace()
@@ -233,8 +241,11 @@ final class ConnectorSettings {
 
         let group = SettingsGroup()
         group.append(rows.view, padding: 0)
+        more.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+        more.visibility = .collapsed
         list.spacing = view.spacing
         list.children.append(group.view)
+        list.children.append(more)
         list.children.append(SettingsGroup.text(
             L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
 
@@ -282,22 +293,65 @@ final class ConnectorSettings {
         let pressed = held == nil ? controls.first { Self.focused(in: $0.value) != nil } : nil
         let place = pressed.flatMap { Self.focused(in: $0.value) }
         order = state.rows.map(\.id)
-        rows.show(state.rows.map { row in
-            var still = row
-            still.isOn = false
-            return KeyedRows<Line>.Entry(id: row.id.uuidString, row: Line(row: still, entry: state.entries[row.id],
-                                                                          isEditable: state.host?.isEditable != false))
-        })
+        if !known.isEmpty, let added = order.lastIndex(where: { !known.contains($0) }) { steps.reach(added) }
+        known = Set(order)
+        if let last = order.lastIndex(where: { state.entries[$0] != nil || $0 == pressed?.key }) { steps.hold(last) }
+        showRows(state)
         if let held { Task { held.restore() } }
         if let pressed { keepKeyboard(in: pressed.key, from: pressed.value, at: place) }
-        for (index, row) in state.rows.enumerated() {
-            separators[row.id]?.visibility = index == 0 ? .collapsed : .visible
+        for row in state.rows {
             if let toggle = switches[row.id], toggle.isOn != isOn(row.id) { toggle.isOn = isOn(row.id) }
         }
         claudeSwitch.isEnabled = state.host?.isEditable != false
         refreshSwitch()
         let shown = state.rows.map { "\(QAEventLog.masked($0.name)) \($0.state.word)" }.joined(separator: ", ")
         log.write((state.host == nil ? "" : "host ") + "settings connectors: \(shown)")
+    }
+
+    private func showRows(_ state: Drawn) {
+        let shown = state.rows.prefix(steps.shown(of: state.rows.count))
+        rows.show(shown.map { row in
+            var still = row
+            still.isOn = false
+            return KeyedRows<Line>.Entry(id: row.id.uuidString, row: Line(row: still, entry: state.entries[row.id],
+                                                                          isEditable: state.host?.isEditable != false))
+        })
+        for (index, row) in shown.enumerated() { separators[row.id]?.visibility = index == 0 ? .collapsed : .visible }
+        ConnectorSetupParts.show(more, when: steps.hidesSome(of: state.rows.count))
+        if shown.count < state.rows.count { log.write("settings connectors: \(shown.count) of \(state.rows.count) rows") }
+        growSoon()
+    }
+
+    private func growSoon() {
+        guard !isGrowing, let drawn, steps.isGrowing(to: drawn.rows.count) else { return }
+        isGrowing = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(8))
+            guard let self else { return }
+            self.isGrowing = false
+            if let drawn = self.drawn, self.steps.isGrowing(to: drawn.rows.count) {
+                self.steps.grow()
+                self.showRows(drawn)
+            }
+            guard !self.isGrowing, let action = self.onRowsMade else { return }
+            self.onRowsMade = nil
+            action()
+        }
+    }
+
+    func whenRowsAreMade(_ action: @escaping @MainActor () -> Void) {
+        guard isGrowing else { return action() }
+        onRowsMade = action
+    }
+
+    private func showMore() {
+        guard let drawn else { return }
+        let first = steps.shown(of: drawn.rows.count), hadKeyboard = more.focusState != .unfocused
+        steps.showMore()
+        showRows(drawn)
+        guard hadKeyboard, more.visibility == .collapsed, drawn.rows.indices.contains(first) else { return }
+        try? view.updateLayout()
+        _ = controls[drawn.rows[first].id]?.first { (try? $0.focus(.programmatic)) == true }
     }
 
     private static func focused(in controls: [WinUI.Control]) -> Int? {
