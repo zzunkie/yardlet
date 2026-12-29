@@ -272,6 +272,7 @@ final class NewTaskPane {
         shownControls = nil
         home.reset()
         folderGit = (nil, .none)
+        repository = (nil, false)
         followText()
         follow()
         tick()
@@ -761,10 +762,11 @@ final class NewTaskPane {
 
         if let harness, let limit = draft.planLimit(in: model.connections) {
             var switchAccount: (@MainActor () -> Void)?
-            if let choice = model.connections.alternative(to: limit, for: harness) {
+            if model.connections.alternative(to: limit, for: harness) != nil {
                 switchAccount = { [weak self] in
-                    self?.model.connections.choose(choice)
-                    self?.accountChosen()
+                    guard let self, let choice = self.model.connections.alternative(to: limit, for: harness) else { return }
+                    self.model.connections.choose(choice)
+                    self.accountChosen()
                 }
             }
             card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.startTask(allowing: limit) }
