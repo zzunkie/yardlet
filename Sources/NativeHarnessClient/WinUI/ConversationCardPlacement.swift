@@ -66,13 +66,16 @@ struct HeldFocus {
         selection = (field as? TextBox).map { ($0.selectionStart, $0.selectionLength) }
     }
 
-    func restore() {
-        guard let field = find(), field.focusState == .unfocused, field.xamlRoot != nil,
-              !WindowKeyboard.waits(for: field, { restore() }) else { return }
-        _ = try? field.focus(.programmatic)
-        guard let box = field as? TextBox, let selection else { return }
-        box.selectionStart = selection.start
-        box.selectionLength = selection.length
+    @discardableResult
+    func restore() -> Bool {
+        guard let field = find(), field.xamlRoot != nil else { return false }
+        guard field.focusState == .unfocused, !WindowKeyboard.waits(for: field, { restore() }) else { return true }
+        let isGiven = (try? field.focus(.programmatic)) == true
+        if let box = field as? TextBox, let selection {
+            box.selectionStart = selection.start
+            box.selectionLength = selection.length
+        }
+        return isGiven
     }
 }
 

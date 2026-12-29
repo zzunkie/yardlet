@@ -58,6 +58,19 @@ struct DialogBeginning {
     }
 }
 
+struct KeyboardWish {
+    private(set) var later: (@MainActor () -> Void)?
+    private(set) var givesPage = false
+
+    mutating func comes(_ later: (@MainActor () -> Void)?) {
+        if let later { self.later = later } else { givesPage = true }
+    }
+
+    mutating func returns(_ later: @escaping @MainActor () -> Void) {
+        if self.later == nil { self.later = later }
+    }
+}
+
 struct KeyboardAsks {
     enum Standing {
         case none, holds, void

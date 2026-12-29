@@ -121,7 +121,7 @@ final class ScheduleDetailPage {
         parts.show(Self.parts(schedule, state))
         guard let focused, let button = runButtons[focused.key], button !== focused.value else { return }
         try? view.updateLayout()
-        WindowKeyboard.give(to: button)
+        WindowKeyboard.give(in: view) { [weak self] in self?.runButtons[focused.key] }
     }
 
     private func make(_ part: Part) -> FrameworkElement {

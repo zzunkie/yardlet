@@ -311,7 +311,8 @@ final class RemoteHostWindow {
         commands.owner = root
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
-        palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
+        palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused,
+                     otherwise: { [weak self] in self?.detail?.focus() })
     }
 
     func showSettings(_ section: SettingsSection? = nil) {

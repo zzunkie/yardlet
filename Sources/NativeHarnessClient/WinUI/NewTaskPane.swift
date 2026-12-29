@@ -617,7 +617,7 @@ final class NewTaskPane {
         placeReply(id)
         if id == nil {
             takeKeyboard()
-        } else if !WindowKeyboard.waits(for: view, { [weak self] in self?.focusShown() }) {
+        } else if !WindowKeyboard.waits(for: view, isNew: true, { [weak self] in self?.focusShown() }) {
             reply?.focus()
         }
         redrawLists()

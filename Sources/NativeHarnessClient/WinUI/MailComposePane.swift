@@ -241,7 +241,7 @@ final class MailComposePane {
     }
 
     private func focusFirst() {
-        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.focusFirst() }) else { return }
+        guard !WindowKeyboard.waits(for: view, isNew: true, { [weak self] in self?.focusFirst() }) else { return }
         guard let kind = window.composition?.kind else { return }
         let isAnswer = kind == .reply || kind == .replyAll
         let box = isAnswer ? body.box : entries[0].box

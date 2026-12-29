@@ -72,7 +72,7 @@ final class FailedPageKeyboard {
             if let keys {
                 give()
                 SetFocus(keys)
-            } else if WindowKeyboard.mayMove(in: taker, later: give) {
+            } else if WindowKeyboard.mayMove(in: taker, evenCovered: true, later: give) {
                 give()
             }
         }

@@ -87,6 +87,23 @@ final class WindowsKeyboardPromiseTests: XCTestCase {
         XCTAssertTrue(holds(promise(inPage: true)))
     }
 
+    @MainActor
+    func testAWindowBehindKeepsWhereItsKeyboardFirstWasUntilSomethingNewComes() {
+        var given: [String] = [], wish = KeyboardWish()
+        wish.returns { given.append("the message box") }
+        wish.returns { given.append("the button WinUI chose when Stop went") }
+        wish.later?()
+        XCTAssertEqual(given, ["the message box"])
+        wish.comes { given.append("a new question") }
+        wish.returns { given.append("a row drawn anew") }
+        wish.later?()
+        XCTAssertEqual(given, ["the message box", "a new question"])
+        XCTAssertFalse(wish.givesPage)
+        wish.comes(nil)
+        XCTAssertTrue(wish.givesPage)
+        XCTAssertNotNil(wish.later)
+    }
+
     func testAsksTellWhetherAChangeWasWanted() {
         var asks = KeyboardAsks()
         XCTAssertEqual(asks.standing(after: presses, inPage: false), .none)

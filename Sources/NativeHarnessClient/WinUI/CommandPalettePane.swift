@@ -27,6 +27,7 @@ final class CommandPalettePane {
     private var query = ""
     private var returnFocus: HeldFocus?
     private var returnToPage: (@MainActor () -> Void)?
+    private var giveShown: (() -> Void)?
 
     var isShown: Bool { root != nil }
 
@@ -114,15 +115,17 @@ final class CommandPalettePane {
 
     private var shadow: CardShadow?
 
-    func show(_ offer: Offer, in root: Grid, from focused: Control?) {
+    func show(_ offer: Offer, in root: Grid, from focused: Control?, otherwise: @escaping () -> Void) {
         guard !isShown else { return }
         self.offer = offer
         self.root = root
         returnFocus = focused.flatMap { HeldFocus([$0]) }
         returnToPage = focused == nil ? WebPageKeys.returnToPage : nil
+        giveShown = otherwise
         try? Grid.setColumnSpan(view, max(1, Int32(root.columnDefinitions.size)))
         try? Grid.setRowSpan(view, max(1, Int32(root.rowDefinitions.size)))
         root.children.append(view)
+        WindowKeyboard.cover(root, true)
         field.text = ""
         draw()
         try? view.updateLayout()
@@ -137,15 +140,18 @@ final class CommandPalettePane {
             returnToPage = nil
         }
         self.root = nil
+        WindowKeyboard.cover(root, false)
         var index: UInt32 = 0
         if root.children.indexOf(view, &index) { root.children.removeAt(index) }
         offer = Offer(commands: [], tasks: [])
         shown = []
         rows.clear(isShown: false)
-        returnFocus?.restore()
+        let isBack = returnFocus?.restore() == true || returnToPage != nil || !givesKeyboardBack
         returnFocus = nil
         returnToPage?()
         returnToPage = nil
+        if !isBack { giveShown?() }
+        giveShown = nil
     }
 
     private func typed() {

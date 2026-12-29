@@ -1118,7 +1118,7 @@ final class MainWindow {
                 self?.showSettings()
                 self?.settings?.open(place)
             }
-        }), in: root, from: focused)
+        }), in: root, from: focused, otherwise: { [weak self] in self?.focusShownPane() })
     }
 
     private func hostTasks() -> [(date: Date, item: CommandPaletteItem)] {

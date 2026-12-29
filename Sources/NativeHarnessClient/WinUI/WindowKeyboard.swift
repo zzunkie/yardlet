@@ -3,14 +3,10 @@ import WinUI
 
 @MainActor
 enum WindowKeyboard {
-    private struct Wish {
-        var later: (@MainActor () -> Void)?
-        var givesPage = false
-    }
-
     private static let settling = Duration.seconds(1)
-    private static var waiting: [UInt64: Wish] = [:]
+    private static var waiting: [UInt64: KeyboardWish] = [:]
     private static var behind: Set<UInt64> = []
+    private static var covered: Set<UInt64> = []
     private static var leftAlone: [UInt64: ContinuousClock.Instant] = [:]
     private static var presses = PersonPresses()
     private static var asks = KeyboardAsks()
@@ -48,7 +44,7 @@ enum WindowKeyboard {
     static func keeps(_ promise: KeyboardPromise?, in part: UIElement?, later: (@MainActor () -> Void)? = nil) -> Bool {
         guard holds(promise) else { return false }
         guard let window = TaskKeys.window(of: part), isInAnotherWindow(than: window) else { return true }
-        if let later { waiting[window, default: Wish()].later = later }
+        if let later { waiting[window, default: KeyboardWish()].comes(later) }
         return false
     }
 
@@ -83,32 +79,43 @@ enum WindowKeyboard {
         leftAlone[window].map { .now - $0 < settling } ?? false
     }
 
-    static func mayMove(in part: UIElement?, later: (@MainActor () -> Void)? = nil) -> Bool {
+    static func mayMove(in part: UIElement?, evenCovered: Bool = false, later: (@MainActor () -> Void)? = nil) -> Bool {
         guard let window = TaskKeys.window(of: part) else { return true }
-        guard !isLeftAlone(window) else { return false }
+        guard !isLeftAlone(window), evenCovered || !covered.contains(window) else { return false }
         guard isInAnotherWindow(than: window) else { return true }
-        if let later {
-            waiting[window, default: Wish()].later = later
-        } else {
-            waiting[window, default: Wish()].givesPage = true
-        }
+        waiting[window, default: KeyboardWish()].comes(later)
         return false
     }
 
-    static func waits(for part: UIElement, _ later: @escaping @MainActor () -> Void) -> Bool {
+    static func waits(for part: UIElement, isNew: Bool = false, _ later: @escaping @MainActor () -> Void) -> Bool {
         guard let window = TaskKeys.window(of: part), isInAnotherWindow(than: window) else { return false }
-        waiting[window, default: Wish()].later = later
+        if isNew {
+            waiting[window, default: KeyboardWish()].comes(later)
+        } else {
+            waiting[window, default: KeyboardWish()].returns(later)
+        }
         return true
     }
 
     @discardableResult
-    static func give(_ state: FocusState = .programmatic, to part: UIElement) -> Bool {
-        waits(for: part) { give(state, to: part) } || (try? part.focus(state)) == true
+    static func give(_ state: FocusState = .programmatic, to part: UIElement, isNew: Bool = false) -> Bool {
+        waits(for: part, isNew: isNew) { give(state, to: part) } || (try? part.focus(state)) == true
+    }
+
+    static func give(in view: UIElement, to part: @escaping @MainActor () -> UIElement?) {
+        guard !waits(for: view, { give(in: view, to: part) }), let part = part() else { return }
+        _ = try? part.focus(.programmatic)
+    }
+
+    static func cover(_ view: UIElement, _ isCovered: Bool) {
+        guard let window = TaskKeys.window(of: view) else { return }
+        if isCovered { covered.insert(window) } else { covered.remove(window) }
     }
 
     static func forget(_ window: UInt64) {
         waiting[window] = nil
         behind.remove(window)
+        covered.remove(window)
         leftAlone[window] = nil
     }
 

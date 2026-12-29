@@ -106,7 +106,7 @@ final class ConnectorField {
     var isValid: Bool { validation.isValid }
 
     func focusWhenShown() {
-        input.loaded.addHandler { sender, _ in if let input = sender as? WinUI.Control { WindowKeyboard.give(to: input) } }
+        input.loaded.addHandler { sender, _ in if let input = sender as? WinUI.Control { WindowKeyboard.give(to: input, isNew: true) } }
     }
 
     private func changed() {

@@ -35,6 +35,6 @@ final class KeyedRows<Row: Equatable> {
         guard let focused, let new = next.first(where: { $0.entry.id == focused }), kept[focused]?.element !== new.element
         else { return }
         try? view.updateLayout()
-        WindowKeyboard.give(to: new.element)
+        WindowKeyboard.give(in: view) { [weak self] in self?.drawn.first { $0.entry.id == focused }?.element }
     }
 }
