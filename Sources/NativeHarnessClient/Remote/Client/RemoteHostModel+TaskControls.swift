@@ -21,14 +21,28 @@ extension RemoteHostModel {
     }
 
     func setTaskSetting(_ taskID: String, id: String, value: String, confirmed: Bool) {
-        request(.setTaskSetting(taskID: taskID, setting: id, value: value, confirmed: confirmed)) { [weak self] response in
+        let number = settingPicks[taskID, default: .init()].pick(id, value), pressed = ContinuousClock.now
+        requestInOrder(.setTaskSetting(taskID: taskID, setting: id, value: value, confirmed: confirmed)) { [weak self] response in
             guard let self else { return }
-            if response.ok {
-                if conversations[taskID] != nil { taskSettings[taskID] = response.settings ?? [] }
-            } else {
-                commandError = Self.message(for: response.error, host: name)
+            let before = taskSettings[taskID] ?? [], after = response.ok ? response.settings ?? [] : before
+            let end = settingPicks[taskID]?.end(number, isTaken: response.ok, before: before, after: after)
+            if response.ok, conversations[taskID] != nil { taskSettings[taskID] = after }
+            if settingPicks[taskID]?.isEmpty == true { settingPicks[taskID] = nil }
+            switch end {
+            case .refused: commandError = Self.message(for: response.error, host: name)
+            case .unchanged:
+                let isSlow = ContinuousClock.now - pressed >= Self.slowSetting
+                commandError = Self.message(for: isSlow ? RemoteError(.busy) : nil, host: name)
+            case .holds, .passed, nil: break
             }
         }
+    }
+
+    private static let slowSetting = Duration.seconds(9)
+
+    func shownTaskSettings(_ taskID: String) -> [RemoteSetting] {
+        let settings = taskSettings[taskID] ?? []
+        return settingPicks[taskID]?.shown(over: settings) ?? settings
     }
 
     func chooseTaskSetting(_ taskID: String, _ choice: ComposerSessionChoice) {

@@ -31,7 +31,7 @@ extension RemoteHostModel {
 
     func railComposerOptions(_ taskID: String) -> ComposerSessionOptions? {
         guard taskSettings[taskID] != nil || taskRailFacts[taskID] != nil else { return nil }
-        var options = RemoteTaskSettingsProjection.options(taskSettings[taskID] ?? [], task: task(taskID))
+        var options = RemoteTaskSettingsProjection.options(shownTaskSettings(taskID), task: task(taskID))
         if let facts = taskRailFacts[taskID] { RemoteRailProjection.applyContext(facts, to: &options) }
         return options
     }

@@ -20,6 +20,11 @@ final class RemoteNewTaskForm {
     private(set) var loadingCommands = false
     @ObservationIgnored private var commandContext: String?
     private(set) var optionReadID: UUID?
+    private(set) var isReadSlow = false
+    private var settledKey: OptionsKey?
+    private var heldStart: HeldStart?
+    @ObservationIgnored private var askedKeys: [OptionsKey] = []
+    @ObservationIgnored private var readRefusal: (words: String, key: OptionsKey?)?
     @ObservationIgnored var openTask: ((String) -> Void)?
 
     init(model: RemoteHostModel, draft: TaskComposerDraft) {
@@ -33,6 +38,28 @@ final class RemoteNewTaskForm {
         var picks: [String: String]
         var accountID: String?
         var connected: Bool
+    }
+
+    struct HeldStart: Equatable {
+        var key: OptionsKey
+        var worktree: Bool?
+        var text: String
+        var attachments: [CodexUserInput]
+        var mentions: [WorkspaceFileMatch]
+    }
+
+    private var startNow: HeldStart {
+        HeldStart(key: optionsKey, worktree: worktree, text: draft.text, attachments: draft.attachments,
+                  mentions: draft.hostMentions)
+    }
+
+    var isReadingOptions: Bool { optionReadID != nil || settledKey.map { $0 != optionsKey } == true }
+
+    var isStartHeld: Bool { heldStart.map { $0 == startNow } == true }
+
+    func dropHeldStart(ifChanged: Bool = false) {
+        guard heldStart != nil, !ifChanged || !isStartHeld else { return }
+        heldStart = nil
     }
 
     var optionsKey: OptionsKey {
@@ -75,14 +102,17 @@ final class RemoteNewTaskForm {
     var acceptsAttachments: Bool { chosenHarness?.acceptsImages == true || chosenHarness?.acceptsFiles == true }
 
     var canStart: Bool {
-        model.isConnected && !isStarting && optionReadID == nil
+        model.isConnected && !isStarting
             && (!draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.hostMentions.isEmpty)
     }
 
     var sessionOptions: ComposerSessionOptions {
-        RemoteTaskSettingsProjection.options(options?.settings ?? [], task: RemoteTask(
+        let settings = RemoteSettingPicks.lay(picks, over: options?.settings ?? [])
+        var shown = RemoteTaskSettingsProjection.options(settings, task: RemoteTask(
             id: "", title: "", harness: harness ?? options?.harness ?? "claude-code",
             harnessName: chosenHarness?.harnessName ?? "", projectId: projectID, attention: .idle, lastActivityAt: 0))
+        shown.isLoadingSettings = isReadSlow
+        return shown
     }
 
     func appear() {
@@ -147,14 +177,36 @@ final class RemoteNewTaskForm {
     }
 
     func readOptions() async {
-        guard model.isConnected else { return }
+        guard model.isConnected else {
+            settledKey = nil
+            heldStart = nil
+            return
+        }
         let requestID = UUID()
         optionReadID = requestID
-        defer { if optionReadID == requestID { optionReadID = nil } }
+        askedKeys = []
+        let slow = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled, self?.optionReadID == requestID { self?.isReadSlow = true }
+        }
+        let starts = await readOptions(requestID)
+        slow.cancel()
+        guard optionReadID == requestID else { return }
+        optionReadID = nil
+        isReadSlow = false
+        settledKey = Task.isCancelled ? nil : askedKeys.last
+        if let held = heldStart, askedKeys.contains(held.key) { heldStart = nil }
+        if starts { start() }
+    }
+
+    private func readOptions(_ requestID: UUID) async -> Bool {
+        var refused: RemoteError?
+        askedKeys.append(optionsKey)
         var response = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
                                                                 accountID: accountID, composer: model.composerExtensions))
-        guard !Task.isCancelled, optionReadID == requestID else { return }
+        guard !Task.isCancelled, optionReadID == requestID else { return false }
         if !response.ok, response.error?.reason == .setting, !picks.isEmpty {
+            refused = response.error
             if let named = response.error?.setting, picks[named] != nil {
                 picks[named] = nil
                 confirmedChoices[named] = nil
@@ -162,17 +214,25 @@ final class RemoteNewTaskForm {
                 picks = [:]
                 confirmedChoices = [:]
             }
+            askedKeys.append(optionsKey)
             response = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
                                                                 accountID: accountID, composer: model.composerExtensions))
-            guard !Task.isCancelled, optionReadID == requestID else { return }
+            guard !Task.isCancelled, optionReadID == requestID else { return false }
         }
-        guard response.ok else {
-            model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
-            return
+        if let error = response.ok ? refused : response.error {
+            let words = RemoteHostModel.message(for: error, host: model.name)
+            readRefusal = (words, response.ok ? askedKeys.last : nil)
+            model.commandError = words
+        } else if let told = readRefusal, told.key == nil || told.key != askedKeys.last {
+            readRefusal = nil
+            if model.commandError == told.words { model.commandError = nil }
         }
+        guard response.ok else { return false }
+        let starts = refused == nil && isStartHeld && askedKeys.last == optionsKey
         options = response
         if commandContext != commandKey { commands = []; commandContext = nil }
         if worktree == nil || response.worktree == nil { worktree = response.worktree }
+        return starts
     }
 
     private var commandKey: String {
@@ -202,6 +262,10 @@ final class RemoteNewTaskForm {
 
     func start() {
         guard canStart else { return }
+        guard !isReadingOptions else {
+            heldStart = startNow
+            return
+        }
         let projectID = projectID ?? RemoteTaskProjection.chatsProjectID
         if let setting = options?.settings?.first(where: { setting in
             setting.choices.first { $0.value == setting.value }?.confirm != nil

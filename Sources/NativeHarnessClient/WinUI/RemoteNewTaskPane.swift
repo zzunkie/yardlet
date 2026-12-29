@@ -80,6 +80,7 @@ final class RemoteNewTaskPane {
         var picks: [String: String]
         var options: ComposerSessionOptions
         var isStarting: Bool
+        var isStartHeld: Bool
         var isConnected: Bool
         var send: ComposerSendKeys.Choice
         var acceptsImages: Bool
@@ -257,6 +258,7 @@ final class RemoteNewTaskPane {
         ticking = nil
         home.hide()
         today.show(nil)
+        form?.dropHeldStart()
         form = nil
         isReadingCommands = false
         accountPicker = nil
@@ -320,6 +322,7 @@ final class RemoteNewTaskPane {
             refusal.visibility = (reading.refusal ?? "").isEmpty ? .collapsed : .visible
             if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(QAEventLog.masked(refused))") }
         }
+        form.dropHeldStart(ifChanged: true)
         if reading.key != readKey {
             readKey = reading.key
             Task { await form.readOptions() }
@@ -333,7 +336,8 @@ final class RemoteNewTaskPane {
             worktree: form.worktree, accounts: form.options?.accounts ?? [], accountID: form.accountID,
             accountLine: form.options?.accountLine, extended: model.composerExtensions,
             settings: form.options?.settings ?? [], picks: form.picks, options: form.sessionOptions,
-            isStarting: form.isStarting, isConnected: model.isConnected, send: ComposerSendKeys.shared.choice,
+            isStarting: form.isStarting, isStartHeld: form.isStartHeld,
+            isConnected: model.isConnected, send: ComposerSendKeys.shared.choice,
             acceptsImages: form.chosenHarness?.acceptsImages == true, acceptsFiles: form.chosenHarness?.acceptsFiles == true)
         let projects = form.projects
         let title = Title(kind: form.heroKind, isChat: form.isChat, projectID: form.projectID,
@@ -479,7 +483,7 @@ final class RemoteNewTaskPane {
         if controls.extended {
             for control in chips.trailing(controls.options) { card.trailing.children.append(control) }
         }
-        ConnectorSetupParts.show(starting, when: controls.isStarting)
+        ConnectorSetupParts.show(starting, when: controls.isStarting || controls.isStartHeld)
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)
