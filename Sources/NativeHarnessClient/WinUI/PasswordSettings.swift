@@ -187,7 +187,8 @@ final class PasswordLockRow {
     }
 
     private func open() {
-        ConnectorSetupParts.enable(button, false)
+        guard !PressUnderWay.isUnderWay(button) else { return }
+        PressUnderWay.show(true, on: button)
         WholeWords.show(Self.words, in: detail)
         Task {
             do {
@@ -195,7 +196,7 @@ final class PasswordLockRow {
             } catch {
                 if isClosed() { WholeWords.show(Self.words + "\n" + error.localizedDescription, in: detail) }
             }
-            ConnectorSetupParts.enable(button, true)
+            PressUnderWay.show(false, on: button)
         }
     }
 }

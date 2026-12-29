@@ -138,9 +138,9 @@ struct RailPullRequest {
     }
 
     private func autoMerge(_ method: PullRequestDetail.MergeMethod) -> UIElement {
-        let request = actions.requestMerge
-        let off = parts.keep(RailCards.textButton(L10n.string("Turn off")) { request(.disableAuto) }, at: .autoMerge)
-        off.isEnabled = !isBusy
+        let request = actions.requestMerge, isBusy = isBusy
+        let off = parts.keep(RailCards.textButton(L10n.string("Turn off")) { if !isBusy { request(.disableAuto) } }, at: .autoMerge)
+        PressUnderWay.show(isBusy, on: off)
         off.margin.top = 0
         return RailCards.row(Glyph.merge, RailCards.words(L10n.format("Auto-merge on · %@", method.title),
                                                         color: WindowsTheme.secondaryText), trailing: [off],
@@ -290,9 +290,8 @@ struct RailPullRequest {
             buttons.append(parts.keep(rerun, at: .rerun))
         }
         let merge = parts.keep(ComposerParts.control(title: L10n.string("Merge"), chevron: true), at: .merge)
-        merge.flyout = mergeMenu(detail)
-        merge.isEnabled = !isBusy
-        merge.opacity = isBusy ? 0.5 : 1
+        merge.flyout = isBusy ? nil : mergeMenu(detail)
+        PressUnderWay.show(isBusy, on: merge)
         let line = Grid()
         line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])

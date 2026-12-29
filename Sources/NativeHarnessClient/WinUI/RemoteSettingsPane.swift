@@ -88,6 +88,8 @@ final class RemoteSettingsPane {
         linkCard = SettingsGroup([linkPanel]).view
         linkCard.visibility = .collapsed
         view.children.append(linkCard)
+        KeyboardRest.prepare(view)
+        KeyboardRest.prepare(pairingPanel)
         pairingPanel.spacing = 8
         pairingCard = SettingsGroup([pairingPanel]).view
         view.children.append(pairingCard)
@@ -130,7 +132,7 @@ final class RemoteSettingsPane {
             Task { @MainActor in self?.follow() }
         }
         let (isEnabled, reach, pairing, pairedName, devices, confirming, linkRequest) = state
-        showLinkRequest(isEnabled ? linkRequest : nil)
+        keepKeyboard(of: linkPanel) { showLinkRequest(isEnabled ? linkRequest : nil) }
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
         let isReached = reach.direct || reach.relay == .connected
@@ -142,9 +144,19 @@ final class RemoteSettingsPane {
             loggedReach = reachText
             log.write("remote host reach: \(reachText)")
         }
-        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: isReached || reach.isKeyUnavailable, pairedName: pairedName,
-                    confirming: confirming)
+        keepKeyboard(of: pairingPanel) {
+            showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: isReached || reach.isKeyUnavailable,
+                        pairedName: pairedName, confirming: confirming)
+        }
         showDevices(devices)
+    }
+
+    private func keepKeyboard(of panel: StackPanel, _ draw: () -> Void) {
+        let hadKeyboard = KeptKeyboard(in: panel) != nil
+        draw()
+        guard hadKeyboard, KeptKeyboard(in: panel) == nil else { return }
+        let place = panel == pairingPanel && pairingCard.visibility == .visible ? panel : view
+        view.holdStill { KeyboardRest.take(in: place) }
     }
 
     private func showLinkRequest(_ request: RemoteLinkRequest?) {

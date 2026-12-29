@@ -156,11 +156,15 @@ final class ConnectToMacSection {
 
     private func showButton() {
         let hasLink = !linkField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        connectButton.isEnabled = hasLink && !isConnecting && !isLinkingAccount
+        PressUnderWay.show(isConnecting, on: connectButton)
+        guard !isConnecting else { return }
+        let canConnect = hasLink && !isLinkingAccount
+        if !canConnect { KeptKeyboard.handOn(from: connectButton, to: linkField) }
+        connectButton.isEnabled = canConnect
     }
 
     private func connect() {
-        guard connectButton.isEnabled else { return }
+        guard connectButton.isEnabled, !isConnecting else { return }
         let link = linkField.text
         isConnecting = true
         show(.connecting)

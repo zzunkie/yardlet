@@ -213,14 +213,18 @@ private final class AgentMemoryRow {
         }
         ConnectorSetupParts.show((failure ?? file.failure ?? draft?.problem(beside: file))?.message, in: problem)
         ConnectorSetupParts.show(ring, when: isSaving)
-        ConnectorSetupParts.enable(revert, !isSaving)
+        PressUnderWay.show(isSaving, on: revert)
         let title = L10n.string(isBroken ? "Try again" : "Revert")
         (revert.content as? TextBlock)?.text = title
         try? AutomationProperties.setName(revert, title)
-        save.isEnabled = isEdited && !isSaving
+        PressUnderWay.show(isSaving, on: save)
+        guard !isSaving else { return }
+        if !isEdited { KeptKeyboard.handOn(from: save, to: field) }
+        save.isEnabled = isEdited
     }
 
     private func goBack() {
+        guard !isSaving else { return }
         draft = nil
         draw()
         let kind = file.kind

@@ -21,6 +21,7 @@ final class ColorThemeEditor {
     private var listedFont: InterfaceFont?
     private var swatches: [Swatch] = []
     private let failures = StackPanel()
+    private let foot = StackPanel()
     private let save: Button
     private let reset: Button
     nonisolated(unsafe) private var changes: (any NSObjectProtocol)?
@@ -102,7 +103,7 @@ final class ColorThemeEditor {
         ends.children.append(reset)
         try? Grid.setColumn(save, 2)
         ends.children.append(save)
-        let foot = StackPanel()
+        KeyboardRest.prepare(foot)
         foot.spacing = 8
         foot.children.append(failures)
         foot.children.append(ends)
@@ -201,8 +202,12 @@ final class ColorThemeEditor {
             failures.children.append(line)
         }
         failures.visibility = model.failures.isEmpty ? .collapsed : .visible
-        save.isEnabled = draft != saved
-        reset.isEnabled = draft != ColorTheme() || saved != ColorTheme()
+        let canSave = draft != saved, canReset = draft != ColorTheme() || saved != ColorTheme()
+        if !canSave && save.focusState != .unfocused || !canReset && reset.focusState != .unfocused {
+            KeyboardRest.take(in: foot)
+        }
+        save.isEnabled = canSave
+        reset.isEnabled = canReset
     }
 
     private func fontChoice(_ font: InterfaceFont) -> FrameworkElement {

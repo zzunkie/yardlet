@@ -37,6 +37,7 @@ final class UsageResetButton {
         let content: UIElement = placement == .limitCard ? words : ConversationStyle.row([mark, words], spacing: 4)
         let button = ConversationStyle.plainButton(content, name: "") {}
         try? ToolTipService.setToolTip(button, L10n.string("Use a reset to restore this account's usage limits now"))
+        KeyboardRest.prepare(card)
         card.width = 360
         card.spacing = 12
         InterfaceFonts.shared.fill(flyout, with: card)
@@ -112,6 +113,7 @@ final class UsageResetButton {
     }
 
     private func draw(_ shown: UsageResetConfirmationState) {
+        let held = KeptKeyboard(in: card), rests = KeyboardRest.has(card)
         card.children.clear()
         let heading = StackPanel()
         heading.spacing = 3
@@ -161,6 +163,13 @@ final class UsageResetButton {
         try? Grid.setColumn(actions, 1)
         last.children.append(actions)
         card.children.append(last)
+        guard held != nil || rests else { return }
+        if shown.isAnswered, let done = KeptKeyboard.controls(in: actions).first {
+            done.leaveOutQuickPress()
+            _ = try? done.focus(.programmatic)
+        } else if held?.returns(to: last) != true {
+            KeyboardRest.take(in: card)
+        }
     }
 
     private func actions(_ shown: UsageResetConfirmationState) -> [UIElement] {

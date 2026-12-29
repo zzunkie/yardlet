@@ -67,9 +67,12 @@ final class PasswordFiles {
     }
 
     private func enableButtons() {
-        for button in [importCodes, importFile] { ConnectorSetupParts.enable(button, isAllowed && !isBusy) }
-        export.isEnabled = isAllowed && !isBusy
-        export.opacity = isAllowed && !isBusy ? 1 : 0.5
+        for button in [importCodes, importFile, export] as [WinUI.Control] {
+            PressUnderWay.show(isBusy, on: button)
+            guard !isBusy else { continue }
+            button.isEnabled = isAllowed
+            button.opacity = isAllowed ? 1 : 0.5
+        }
     }
 
     private func run(_ work: @escaping @MainActor (PasswordFiles) async throws -> VaultFileResult?) {

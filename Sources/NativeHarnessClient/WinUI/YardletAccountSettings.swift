@@ -46,6 +46,7 @@ final class YardletAccountSettings {
         self.service = service
         self.directory = directory
         self.log = log
+        KeyboardRest.prepare(accessory)
         accessory.orientation = .horizontal
         accessory.spacing = 6
         copiedWords.verticalAlignment = .center
@@ -125,6 +126,7 @@ final class YardletAccountSettings {
     }
 
     private func draw(_ state: State) {
+        let held = KeptKeyboard(in: accessory)
         WholeWords.show(Self.detail(state), in: detail)
         detail.foreground = (state.error == nil ? WindowsTheme.secondaryText : Self.warning).brush
         detail.visibility = .visible
@@ -136,18 +138,21 @@ final class YardletAccountSettings {
         accessory.children.clear()
         if state.accountID != nil {
             let signOut = SettingsGroup.button(L10n.string("Sign out")) { [weak self] in
+                guard !state.signingIn else { return }
                 Task { await self?.service.signOut() }
             }
-            signOut.isEnabled = !state.signingIn
+            PressUnderWay.show(state.signingIn, on: signOut)
             accessory.children.append(signOut)
         } else if !state.providers.isEmpty {
             for provider in state.providers {
                 let title = L10n.format("Sign in with %@", Self.providerName(provider))
                 let button = SettingsGroup.button(title) { [weak self] in
+                    guard !state.signingIn else { return }
                     self?.log.write("yardlet account: sign in with \(provider)")
                     Task { await self?.service.signIn(with: provider) }
                 }
-                button.isEnabled = !state.signingIn
+                KeptKeyboard.name(button, "sign in \(provider)")
+                PressUnderWay.show(state.signingIn, on: button)
                 accessory.children.append(button)
             }
         } else if state.providersRead == nil {
@@ -156,6 +161,7 @@ final class YardletAccountSettings {
             ring.height = 16
             accessory.children.append(ring)
         }
+        if let held, !held.returns(to: accessory) { KeyboardRest.take(in: accessory) }
         (copiedWords.parent as? StackPanel)?.children.clear()
         notes.children.clear()
         if let url = state.browserURL {
