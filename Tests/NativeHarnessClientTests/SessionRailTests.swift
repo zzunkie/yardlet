@@ -370,20 +370,27 @@ final class SessionRailTests: XCTestCase {
         XCTAssertTrue(NarrowWindowLayout.resolve(room(1476, info: true, panel: true), wantsSidebar: true).hidesSidebarForRoom)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(1477, info: true, panel: true), wantsSidebar: true).showsSidebar)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(900, info: true), wantsSidebar: true, keepsSidebar: true).showsSidebar)
-        func chosen(ratio: Double? = nil, width: Double = TaskWorkspaceSizes.defaultPanelWidth,
-                    window: CGFloat) -> NarrowWindowLayout.Room {
-            let layout = TaskWorkspacePreferences(panelWidth: width, panelWidthRatio: ratio)
-            let panel = NarrowWindowLayout.panelWidth(layout, windowWidth: window, sidebarWidth: 245, windowHeight: 900,
-                                                      keepsRail: false)
-            return NarrowWindowLayout.Room(windowWidth: window, sidebarWidth: 245, panelWidth: panel)
+        func room(ratio: Double? = nil, width: Double = TaskWorkspaceSizes.defaultPanelWidth, info: Bool,
+                  window: CGFloat) -> NarrowWindowLayout.Room {
+            NarrowWindowLayout.room(windowWidth: window, sidebarWidth: 245, windowHeight: 900, wantsInfo: info,
+                                    panel: TaskWorkspacePreferences(panelWidth: width, panelWidthRatio: ratio))
         }
-        for window: CGFloat in [1400, 3200] {
-            XCTAssertFalse(NarrowWindowLayout.crowdsConversation(chosen(ratio: 1, window: window)), "\(window)")
-            XCTAssertFalse(NarrowWindowLayout.crowdsConversation(chosen(ratio: 0.75, window: window)), "\(window)")
-            XCTAssertFalse(NarrowWindowLayout.crowdsConversation(chosen(width: 1600, window: window)), "\(window)")
+        func crowds(_ room: NarrowWindowLayout.Room) -> Bool { NarrowWindowLayout.crowdsConversation(room) }
+        for info in [true, false] {
+            for window: CGFloat in [1400, 3200] {
+                XCTAssertFalse(crowds(room(ratio: 1, info: info, window: window)), "\(window) \(info)")
+                XCTAssertFalse(crowds(room(ratio: 0.75, info: info, window: window)), "\(window) \(info)")
+                XCTAssertFalse(crowds(room(width: 1600, info: info, window: window)), "\(window) \(info)")
+            }
+            XCTAssertTrue(crowds(room(ratio: 1, info: info, window: 1040)), "\(info)")
         }
-        XCTAssertEqual(chosen(window: 1400).panelWidth, DesignMetrics.panel + SidePanelWidth.divider)
-        XCTAssertTrue(NarrowWindowLayout.crowdsConversation(chosen(window: 1182)))
+        XCTAssertNil(room(width: 592, info: true, window: 1600).infoWidth)
+        XCTAssertEqual(room(width: 300, info: true, window: 1600).infoWidth, SessionRailPlacement.width)
+        XCTAssertEqual(room(info: true, window: 1400).panelWidth, DesignMetrics.panel + SidePanelWidth.divider)
+        XCTAssertTrue(crowds(room(info: true, window: 1476)))
+        XCTAssertFalse(crowds(room(info: true, window: 1477)))
+        XCTAssertTrue(crowds(room(info: false, window: 1188)))
+        XCTAssertFalse(crowds(room(info: false, window: 1189)))
         let closed = NarrowWindowLayout.resolve(room(800), wantsSidebar: false)
         XCTAssertFalse(closed.showsSidebar)
         XCTAssertFalse(closed.hidesSidebarForRoom)

@@ -1474,14 +1474,12 @@ struct MainWindow: View {
         let width = windowSize.width
         let sidebar = sidebarWidth.shown(inWindowWidth: knownWindowWidth) + 1
         guard !hasStandIn else { return NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: sidebar) }
-        let info = commandTaskID.flatMap { sessionRail.isShown($0) ? SessionRailPlacement.width : nil }
-        let panel = panelOwnerID.flatMap { id -> CGFloat? in
+        let panel = panelOwnerID.flatMap { id -> TaskWorkspacePreferences? in
             let workspace = panelWorkspace(id)
-            guard workspace.panels.trailingSurfaceID != nil else { return nil }
-            return NarrowWindowLayout.panelWidth(workspace.layout, windowWidth: width, sidebarWidth: sidebar,
-                                                 windowHeight: windowSize.height, keepsRail: info != nil)
+            return workspace.panels.trailingSurfaceID == nil ? nil : workspace.layout
         }
-        return NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: sidebar, infoWidth: info, panelWidth: panel)
+        return NarrowWindowLayout.room(windowWidth: width, sidebarWidth: sidebar, windowHeight: windowSize.height,
+                                       wantsInfo: commandTaskID.map(sessionRail.isShown) ?? false, panel: panel)
     }
 
     private func showArchivedTasks() {
