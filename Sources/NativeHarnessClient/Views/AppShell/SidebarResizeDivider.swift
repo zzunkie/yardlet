@@ -12,7 +12,7 @@ struct SidebarResizeDivider: View {
 
     var body: some View {
         Rectangle()
-            .fill(ParityTheme.separator)
+            .fill(NewDesign.isOn ? Color.clear : ParityTheme.separator)
             .frame(width: 1)
             .overlay {
                 Color.clear
@@ -61,8 +61,33 @@ struct SidebarColumn<Content: View>: View {
 
     var body: some View {
         let width = state.shown(inWindowWidth: windowWidth)
-        content
-            .frame(width: width)
+        if NewDesign.isOn {
+            content
+                .frame(width: width)
+                .designSidePlate()
+                .padding([.leading, .vertical], DesignMetrics.sidebarInset)
+                .zIndex(1)
+        } else {
+            content
+                .frame(width: width)
+        }
         SidebarResizeDivider(width: width, onResize: { state.resize(to: $0) }, onCommit: { state.commit() })
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func sidebarSurface() -> some View {
+        if NewDesign.isOn { self } else { background(ParityTheme.sidebar) }
+    }
+
+    @ViewBuilder
+    func plateWindowBackground() -> some View {
+        if NewDesign.isOn { background(ParityTheme.canvas) } else { self }
+    }
+
+    @ViewBuilder
+    func innerRailSurface() -> some View {
+        if NewDesign.isOn { self } else { background(ParityTheme.innerRail) }
     }
 }

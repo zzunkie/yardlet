@@ -95,7 +95,7 @@ struct ArchivedTaskList: View {
             }
             .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 2)
         }
-        .background(ParityTheme.sidebar)
+        .sidebarSurface()
         .onMacShortcutExit(perform: onBack)
         .focusSection()
     }

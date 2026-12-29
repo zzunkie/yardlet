@@ -37,10 +37,15 @@ struct MailListRail: View {
                         let showsAccount = window.mailbox == .allInboxes && center.accounts.count > 1
                         let setAside = center.folder(window.mailbox)?.role.isSetAside == true
                         ForEach(rows) { thread in
-                            MailThreadRow(thread: thread, me: center.account(thread.id.accountID)?.address,
-                                          account: showsAccount ? center.account(thread.id.accountID) : nil,
-                                          isSetAside: setAside, isSelected: window.selection == thread.id) {
-                                window.select(thread.id, in: center)
+                            let me = center.account(thread.id.accountID)?.address
+                            let account = showsAccount ? center.account(thread.id.accountID) : nil
+                            let isSelected = window.selection == thread.id
+                            if NewDesign.isOn {
+                                MailDesignThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
+                                                    isSelected: isSelected) { window.select(thread.id, in: center) }
+                            } else {
+                                MailThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
+                                              isSelected: isSelected) { window.select(thread.id, in: center) }
                             }
                         }
                         if rows.isEmpty { emptyLine } else if let text = MailListText.ending(in: center, window: window) { line(text) }
@@ -59,7 +64,7 @@ struct MailListRail: View {
             }
             if !googleAccountsMissingFromMail.isEmpty { googleNote }
         }
-        .background(ParityTheme.innerRail)
+        .innerRailSurface()
     }
 
     private var googleNote: some View {
@@ -353,7 +358,9 @@ struct MailThreadRow: View {
 }
 
 extension MailThreadRow {
-    fileprivate var accessibilityValue: String {
+    fileprivate var accessibilityValue: String { Self.accessibilityValue(thread, account: account) }
+
+    static func accessibilityValue(_ thread: MailThreadSummary, account: MailAccount?) -> String {
         var parts: [String] = []
         if thread.isUnread { parts.append(L10n.string("Unread")) }
         parts.append(MailText.subject(thread.subject))

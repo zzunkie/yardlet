@@ -27,7 +27,7 @@ struct CalendarListRail: View {
             .padding(.top, 10)
             .padding(.bottom, 12)
         }
-        .background(ParityTheme.innerRail)
+        .innerRailSurface()
     }
 
     @ViewBuilder

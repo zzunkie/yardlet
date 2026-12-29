@@ -1,9 +1,22 @@
 import SwiftUI
 
 enum NewTitleBarMetrics {
-    static let trafficLights: CGFloat = 66
+    static let trafficLightsLead: CGFloat = 19
+    static let trafficLights: CGFloat = 78
     static let historyLead: CGFloat = ParitySpace.s12
     static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
+    static let plateTrailing: CGFloat = 10
+    static func plateRowHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
+        max(height - DesignMetrics.sidebarInset * 2, DesignMetrics.button * scale + 6)
+    }
+    static func plateHeaderHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
+        max(height - DesignMetrics.sidebarInset, plateRowHeight(height, scale: scale) + ParitySpace.s8)
+    }
+    static func plateToolScale(width: CGFloat, tools: Int, scale: CGFloat) -> CGFloat {
+        let count = CGFloat(tools)
+        let fixed = trafficLights - DesignMetrics.sidebarInset + ParitySpace.s8 * (count + 1) + 4 + plateTrailing
+        return min(scale, max(1, (width - fixed) / (DesignMetrics.button * count)))
+    }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
         trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
     }
@@ -33,15 +46,19 @@ struct NewTitleBarSidebarPart: View {
     var body: some View {
         Group {
             if part.isSidebarVisible {
+                let toolScale = NewTitleBarMetrics.plateToolScale(width: part.width, tools: part.activityToggle == nil ? 2 : 3,
+                                                                  scale: interfaceScale)
                 HStack(spacing: ParitySpace.s8) {
-                    Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
+                    Color.clear.frame(width: NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset)
                     WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
                     if let activityToggle = part.activityToggle { NewActivityViewButton(toggle: activityToggle) }
                     newTaskTool
                     sidebarTool
                 }
-                .padding(.trailing, ParitySpace.s8)
-                .frame(width: part.width)
+                .environment(\.yardletInterfaceScale, toolScale)
+                .padding(.trailing, NewTitleBarMetrics.plateTrailing)
+                .frame(width: part.width, height: NewTitleBarMetrics.plateRowHeight(part.height, scale: toolScale))
+                .frame(height: NewTitleBarMetrics.plateHeaderHeight(part.height, scale: toolScale), alignment: .top)
             } else {
                 HStack(spacing: 0) {
                     HStack(spacing: ParitySpace.s8) {
@@ -54,8 +71,8 @@ struct NewTitleBarSidebarPart: View {
                 .frame(width: NewTitleBarMetrics.sidebarCollapsedWidth(scale: interfaceScale))
             }
         }
-        .frame(height: part.height)
-        .background(part.isSidebarVisible ? ParityTheme.sidebar : ParityTheme.canvas)
+        .frame(height: part.isSidebarVisible ? nil : part.height)
+        .background(part.isSidebarVisible ? Color.clear : ParityTheme.canvas)
         .accessibilitySortPriority(ParityAccessibility.titleBar)
         .focusSection()
     }

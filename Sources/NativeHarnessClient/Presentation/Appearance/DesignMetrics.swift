@@ -12,6 +12,8 @@ enum DesignMetrics {
 
     static let column: CGFloat = 704
     static let sidebar: CGFloat = 244
+    static let sidebarInset: CGFloat = 8
+    static let sidebarRadius: CGFloat = 20
     static let info: CGFloat = 288
     static let panel: CGFloat = 468
 }

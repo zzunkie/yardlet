@@ -14,13 +14,23 @@ struct DesignFloatingSurface<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let isGlass = DesignGlass.isDrawn(reduceTransparency: reduceTransparency)
-        let surface = content
+        content
             .environment(\.yardletOnGlass, isGlass)
             .background { if !isGlass { DesignSolidSurface(shape: shape, isControl: isControl) } }
+            .modifier(DesignGlassLayer(shape: shape, isGlass: isGlass, isInteractive: isControl))
+    }
+}
+
+private struct DesignGlassLayer<S: Shape>: ViewModifier {
+    let shape: S
+    let isGlass: Bool
+    var isInteractive = false
+
+    func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            surface.glassEffect(isGlass ? .regular.interactive(isControl) : .identity, in: shape)
+            content.glassEffect(isGlass ? .regular.interactive(isInteractive) : .identity, in: shape)
         } else {
-            surface
+            content
         }
     }
 }
@@ -37,7 +47,37 @@ struct DesignSolidSurface<S: InsettableShape>: View {
     }
 }
 
+struct DesignSidePlate: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DesignMetrics.sidebarRadius, style: .continuous)
+        let isGlass = DesignGlass.isDrawn(reduceTransparency: reduceTransparency)
+        let isDark = colorScheme == .dark
+        content
+            .foregroundStyle(ParityTheme.text)
+            .environment(\.yardletOnGlass, isGlass)
+            .clipShape(shape)
+            .modifier(DesignGlassLayer(shape: shape, isGlass: isGlass))
+            .overlay {
+                shape.strokeBorder(isDark ? ParityTheme.strongSeparator : .black.opacity(contrast == .increased ? 0.5 : 0.2),
+                                   lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            }
+            .background {
+                shape.fill(isGlass ? ParityTheme.canvas : ParityTheme.raised)
+                    .shadow(color: .black.opacity(isDark ? 0.4 : 0.14), radius: 11, y: 3)
+            }
+    }
+}
+
 extension View {
+    func designSidePlate() -> some View {
+        modifier(DesignSidePlate())
+    }
+
     func designFloating(_ radius: CGFloat = ParityRadius.composer) -> some View {
         designFloating(in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }

@@ -9,6 +9,7 @@ enum SidebarWidth {
     static let minimumContentWidth: CGFloat = SplitLayoutMetrics.minimumPaneWidth
     static let defaultsKey = "Yardlet.sidebarWidth"
     static let adjustmentStep: CGFloat = 20
+    static var chrome: CGFloat { NewDesign.isOn ? DesignMetrics.sidebarInset + 1 : 1 }
 
     static func clamped(_ width: CGFloat) -> CGFloat {
         guard width.isFinite, width > 0 else { return standard }
@@ -18,7 +19,7 @@ enum SidebarWidth {
     static func fitting(_ width: CGFloat, windowWidth: CGFloat?) -> CGFloat {
         let set = clamped(width)
         guard let windowWidth, windowWidth.isFinite, windowWidth > 0 else { return set }
-        let room = windowWidth - 1 - minimumContentWidth
+        let room = windowWidth - chrome - minimumContentWidth
         return max(minimum, min(set, room.rounded(.down)))
     }
 

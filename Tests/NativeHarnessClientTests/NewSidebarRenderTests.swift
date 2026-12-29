@@ -89,6 +89,49 @@ final class NewSidebarRenderTests: XCTestCase {
         XCTAssertFalse(mailbox.threads(for: spam).isEmpty, "The remembered folder is read once its account's folders arrive")
     }
 
+    func testTheSidebarToolsStayOnTheFloatingPlateAtEveryScale() throws {
+        NewDesign.isOn = true
+        ThemeResolution.invalidate()
+        let inset = DesignMetrics.sidebarInset
+        let activity = ActivityViewToggle(isOn: false, needsAttention: false, toggle: {})
+        for width in [SidebarWidth.minimum, SidebarWidth.standard] {
+            for scale in [1.0, 1.25, 1.5, 1.75, 1.75 * 1.08] as [CGFloat] {
+                let size = NSSize(width: width + inset * 2, height: 200)
+                let host = WindowlessRender.Host(
+                    VStack(spacing: 0) {
+                        TitleBarSidebarPart(isSidebarVisible: true, width: width, onToggleSidebar: {}, onNewTask: {},
+                                            activityToggle: activity)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: width)
+                    .designSidePlate()
+                    .padding(inset)
+                    .environment(\.yardletInterfaceScale, scale)
+                    .environment(\._accessibilityReduceMotion, true),
+                    size: size, appearance: .light, alpha: 0)
+                defer { host.close() }
+                host.settle(passes: 8)
+                let plate = CGRect(x: inset, y: inset, width: width, height: size.height - inset * 2)
+                let shape = RoundedRectangle(cornerRadius: DesignMetrics.sidebarRadius, style: .continuous).path(in: plate).cgPath
+                let named = "\(Int(width)) at \(scale)x"
+                let lead = try XCTUnwrap(host.frames(labelled: activity.accessibilityLabel).first, named)
+                XCTAssertGreaterThanOrEqual(lead.minX, inset + NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset - 0.5,
+                                            "The tools clear the window buttons, \(named)")
+                let last = try XCTUnwrap(host.frames(labelled: L10n.string("Hide sidebar")).first, named)
+                XCTAssertGreaterThanOrEqual(plate.maxX - last.maxX, NewTitleBarMetrics.plateTrailing - 0.5, named)
+                for label in [activity.accessibilityLabel, L10n.string("New task"), L10n.string("Hide sidebar")] {
+                    let frame = try XCTUnwrap(host.frames(labelled: label).first, "\(label), \(named)")
+                    for step in 0..<24 {
+                        let angle = Double(step) / 24 * 2 * .pi
+                        let point = CGPoint(x: frame.midX + cos(angle) * (frame.width / 2 + 1),
+                                            y: frame.midY + sin(angle) * (frame.height / 2 + 1))
+                        XCTAssertTrue(shape.contains(point), "\(label) leaves the plate at \(point), \(named)")
+                    }
+                }
+            }
+        }
+    }
+
     func testTheNewSidebarDraws() throws {
         guard let output = ProcessInfo.processInfo.environment["YARDLET_DESIGN_SHOTS"].map({ URL(filePath: $0) }) else {
             throw XCTSkip("Set YARDLET_DESIGN_SHOTS to a folder to draw the sidebar")

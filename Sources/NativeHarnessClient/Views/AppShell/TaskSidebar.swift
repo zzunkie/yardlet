@@ -388,7 +388,7 @@ struct TaskSidebar: View {
             .padding(.vertical, 5)
             .accessibilitySortPriority(ParityAccessibility.secondary)
         }
-        .background(ParityTheme.sidebar)
+        .sidebarSurface()
         .focusSection()
     }
 
