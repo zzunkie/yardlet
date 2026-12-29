@@ -156,6 +156,7 @@ final class AgentReplyPanel {
         try? Grid.setRow(failure, 1)
         rows.children.append(failure)
 
+        KeyboardRest.prepare(stack)
         stack.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
         earlier.orientation = .horizontal
         earlier.spacing = 8
@@ -246,6 +247,7 @@ final class AgentReplyPanel {
             readAhead = PersonalAgentReplyReadAhead()
         }
         if old?.failure != next.failure {
+            let held = KeptKeyboard(in: failure)
             failure.child = next.failure.map { detail in
                 let notice = AgentParts.notice(L10n.string("Replies could not be refreshed."), buttons: [
                     ConversationStyle.grayButton(L10n.string("Try again")) { [center] in
@@ -256,6 +258,7 @@ final class AgentReplyPanel {
                 return notice
             }
             ConnectorSetupParts.show(failure, when: next.failure != nil)
+            if let held, !held.returns(to: failure) { KeyboardRest.take(in: stack) }
         }
         if old?.earlier != next.earlier { drawEarlier(next.earlier) }
         ConnectorSetupParts.show(empty, when: next.rows.isEmpty && next.earlier == .none)
@@ -268,20 +271,29 @@ final class AgentReplyPanel {
     }
 
     private func drawEarlier(_ state: Reading.Earlier) {
+        let held = KeptKeyboard(in: earlier)
         earlier.children.clear()
         ConnectorSetupParts.show(earlier, when: state != .none)
+        defer {
+            if let held { earlier.holdStill { if !held.returns(to: earlier) { KeyboardRest.take(in: stack) } } }
+        }
         func words(_ text: String) -> TextBlock {
             ComposerParts.label(text, size: ConversationStyle.captionSize, weight: 400)
         }
         func read(_ title: String) -> Button {
-            SidePanelParts.segment(L10n.string(title), isOn: false) { [center] in Task { await center.loadOlderReplies() } }
+            let button = SidePanelParts.segment(L10n.string(title), isOn: false) { [center] in
+                Task { await center.loadOlderReplies() }
+            }
+            KeptKeyboard.name(button, "earlier replies")
+            PressUnderWay.show(state == .loading, on: button)
+            return button
         }
         switch state {
         case .none: return
         case .ready: earlier.children.append(read("Load earlier replies"))
         case .loading:
             earlier.children.append(ConversationStyle.spinner(size: 12))
-            earlier.children.append(words(L10n.string("Loading earlier replies…")))
+            earlier.children.append(held == nil ? words(L10n.string("Loading earlier replies…")) : read("Load earlier replies"))
         case let .failed(detail):
             let note = words(L10n.string("Earlier replies could not be loaded."))
             try? ToolTipService.setToolTip(note, detail)
@@ -298,6 +310,8 @@ final class AgentReplyPanel {
     private func showNewest() {
         let last = shown?.rows.last?.message.id
         if scroll.isFollowing { seenLast = last }
-        ConnectorSetupParts.show(newestPlace, when: !scroll.isFollowing && seenLast != nil && last != seenLast)
+        let isShown = !scroll.isFollowing && seenLast != nil && last != seenLast
+        if !isShown, newest.focusState != .unfocused { KeyboardRest.take(in: stack) }
+        ConnectorSetupParts.show(newestPlace, when: isShown)
     }
 }

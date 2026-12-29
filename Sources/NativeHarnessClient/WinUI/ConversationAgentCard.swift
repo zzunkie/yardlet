@@ -36,6 +36,14 @@ final class ConversationAgentCard {
         let title: String
         let glyph: String
         var isEnabled = true
+
+        var kind: String {
+            switch action {
+            case .openThread, .openSubtask, .openRun: "open"
+            case .runInBackground: "background"
+            case .stopSubtask, .stopRun: "stop"
+            }
+        }
     }
 
     private struct Controls: Equatable {
@@ -87,6 +95,7 @@ final class ConversationAgentCard {
         stack.spacing = 8
         details.spacing = 10
         errors.spacing = 4
+        KeyboardRest.prepare(view)
         for part in [head, details, foot.view, errors] as [FrameworkElement] { stack.children.append(part) }
         draw()
         follow()
@@ -335,7 +344,9 @@ final class ConversationAgentCard {
             progress.maxWidth = Self.progressWidth
             let held = KeptKeyboard(in: foot.view)
             foot.fill((hasProgress ? [progress] : []) + next.buttons.map(button))
-            held?.restore(in: foot.view)
+            if let held {
+                view.holdStill { if !held.returns(to: foot.view) { KeyboardRest.take(in: view) } }
+            }
         }
         foot.view.visibility = next.buttons.isEmpty && !hasProgress ? .collapsed : .visible
         if next.errors != controls.errors {
@@ -355,13 +366,13 @@ final class ConversationAgentCard {
         label.minHeight = 22
         let button = ConversationStyle.plainButton(label, name: control.title) { [weak self] in self?.perform(control) }
         try? AutomationProperties.setHelpText(button, subagent.title)
-        button.isEnabled = control.isEnabled
-        button.opacity = control.isEnabled ? 1 : 0.5
+        KeptKeyboard.name(button, "\(control.kind) \(control.route)")
+        PressUnderWay.show(!control.isEnabled, on: button)
         return button
     }
 
     private func perform(_ control: Control) {
-        guard let actions else { return }
+        guard control.isEnabled, let actions else { return }
         switch control.action {
         case let .openThread(id): actions.openThread?(id)
         case let .openSubtask(activity): actions.openSubtask?(activity)

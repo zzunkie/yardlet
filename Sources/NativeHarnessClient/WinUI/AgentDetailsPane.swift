@@ -91,6 +91,8 @@ final class AgentDetailsPane {
 
     private static let moreKey = "more activity"
     private static let moreOutputsKey = "more outputs"
+    private static let earlierOutputsKey = "earlier outputs"
+    private static let retryOutputsKey = "retry outputs"
     private static let rowLimit = 5
     private static let outputStep = 3
     private let agents: PersonalAgentsWindowState
@@ -117,6 +119,7 @@ final class AgentDetailsPane {
     private var showsAll: Set<List> = []
     private var outputCount = AgentDetailsPane.outputStep
     private var failed: Failed?
+    private var lookingBy: String?
     private var unreadActivity: UnreadActivity?
     private var startedOutputs: ObjectIdentifier?
     private var isFollowing = false
@@ -151,6 +154,7 @@ final class AgentDetailsPane {
             showsAll = []
             outputCount = Self.outputStep
             failed = nil
+            lookingBy = nil
             unreadActivity = nil
             editor = nil
             memory.show(nil)
@@ -335,10 +339,12 @@ final class AgentDetailsPane {
     }
 
     private func limited(_ rows: [UIElement], _ list: List, showsAll: Bool) -> StackPanel {
+        let firstNew = rows.dropFirst(Self.rowLimit).first.flatMap { $0 as? Button }.map(KeptKeyboard.id)
         let stack = RailCards.stack(showsAll ? rows : Array(rows.prefix(Self.rowLimit)))
         if !showsAll, rows.count > Self.rowLimit {
             let title = L10n.format("Show %lld more", Int64(rows.count - Self.rowLimit))
             stack.children.append(RailCards.textButton(title) { [weak self] in
+                if list == .tasks { self?.tasks.next = firstNew }
                 self?.showsAll.insert(list)
                 self?.follow()
             })
@@ -395,9 +401,11 @@ final class AgentDetailsPane {
         let place = PersonalAgentThreadPlace(thread, computers: reading.computers)?.text
         let line = Self.line(AgentParts.glyph(activity), thread.displayTitle, below: place, trailing: Self.ago(activity.updatedAt),
                              offersWhole: false)
-        return Self.opening(line, name: thread.displayTitle, help: thread.preview ?? thread.displayTitle,
-                            status: [place, PersonalAgentDetailWords.status(activity)],
-                            isOpened: thread.id == reading.opened, room: 2) { [center] in center.openThread(thread.id) }
+        let button = Self.opening(line, name: thread.displayTitle, help: thread.preview ?? thread.displayTitle,
+                                  status: [place, PersonalAgentDetailWords.status(activity)],
+                                  isOpened: thread.id == reading.opened, room: 2) { [center] in center.openThread(thread.id) }
+        KeptKeyboard.name(button, "task \(thread.id)")
+        return button
     }
 
     private func rows(of reading: Schedules) -> UIElement? {
@@ -473,7 +481,8 @@ final class AgentDetailsPane {
             let button = Self.opening(line, name: output.title, help: "\(output.title)\n\(origin)", status: [origin], isOpened: false) { [weak self] in
                 self?.open(output)
             }
-            ConnectorSetupParts.enable(button, !reading.isOpening)
+            KeptKeyboard.name(button, Self.key(output))
+            PressUnderWay.show(reading.isOpening, on: button)
             stack.children.append(button)
             guard let failed = reading.failed, failed.id == output.id else { continue }
             let problem = Self.problem(failed.failure.message, nil, isStacked: true) { [weak self] in self?.open(output) }
@@ -482,7 +491,9 @@ final class AgentDetailsPane {
         }
         if reading.items.count > count {
             let title = L10n.format("Show %lld more", Int64(min(Self.outputStep, reading.items.count - count)))
+            let firstNew = Self.key(reading.items[count])
             let more = RailCards.textButton(title) { [weak self] in
+                self?.outputs.next = firstNew
                 self?.outputCount = count + Self.outputStep
                 self?.follow()
             }
@@ -495,19 +506,35 @@ final class AgentDetailsPane {
             ])
             line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
             stack.children.append(line)
+            if let lookingBy {
+                let title = lookingBy == Self.retryOutputsKey ? "Try again" : "Look further back"
+                let button = RailCards.textButton(L10n.string(title)) {}
+                KeptKeyboard.name(button, lookingBy)
+                PressUnderWay.show(true, on: button)
+                stack.children.append(button)
+            }
             return stack
         }
+        lookingBy = nil
         if reading.items.isEmpty { stack.children.append(Self.note(L10n.string("No outputs found yet"))) }
         if let problem = reading.problem {
-            stack.children.append(Self.problem(problem, reading.detail) { [center] in center.retryOutputs() })
+            stack.children.append(Self.problem(problem, reading.detail, key: Self.retryOutputsKey) { [weak self, center] in
+                self?.lookingBy = Self.retryOutputsKey
+                center.retryOutputs()
+            })
         }
         if reading.hasEarlier {
-            stack.children.append(RailCards.textButton(L10n.string("Look further back")) { [center] in
+            let earlier = RailCards.textButton(L10n.string("Look further back")) { [weak self, center] in
+                self?.lookingBy = Self.earlierOutputsKey
                 center.readEarlierOutputs()
-            })
+            }
+            KeptKeyboard.name(earlier, Self.earlierOutputsKey)
+            stack.children.append(earlier)
         }
         return stack
     }
+
+    private static func key(_ output: PersonalAgentOutput) -> String { "output \(output.id)" }
 
     private static func glyph(_ output: PersonalAgentOutput) -> String {
         switch output.kind {
@@ -562,6 +589,7 @@ private enum AgentCardFrame {
 @MainActor
 private final class AgentCard<Value: Equatable> {
     let view: Border
+    var next: String?
     private let slot = Border()
     private let make: @MainActor (Value) -> UIElement?
     private var drawn: Value?
@@ -576,6 +604,7 @@ private final class AgentCard<Value: Equatable> {
         slot.margin = Thickness(left: 12, top: 0, right: 12, bottom: 0)
         view = AgentCardFrame.make(ConnectorSetupParts.column(spacing: 0, [heading, slot]), padding: 0)
         view.visibility = .collapsed
+        KeyboardRest.prepare(view)
     }
 
     func show(_ value: Value?) {
@@ -583,10 +612,27 @@ private final class AgentCard<Value: Equatable> {
         drawn = value
         let next = value.flatMap(make)
         guard next !== content || next == nil else { return }
+        defer { self.next = nil }
         let held = KeptKeyboard(in: content)
         content = next
-        slot.child = next
-        ConnectorSetupParts.show(view, when: next != nil)
-        held?.restore(in: next)
+        guard let held else { return put(next) }
+        view.holdStill {
+            put(next)
+            if !givesKeyboard(in: next), !held.returns(to: next) { KeyboardRest.take(in: view) }
+        }
+    }
+
+    private func put(_ content: UIElement?) {
+        slot.child = content
+        ConnectorSetupParts.show(view, when: content != nil)
+    }
+
+    private func givesKeyboard(in content: UIElement?) -> Bool {
+        let row = KeptKeyboard.controls(in: content).first { next != nil && KeptKeyboard.id($0) == next }
+        guard let row, row.isEnabled else { return false }
+        row.leaveOutQuickPress()
+        try? row.updateLayout()
+        _ = try? row.focus(.programmatic)
+        return true
     }
 }

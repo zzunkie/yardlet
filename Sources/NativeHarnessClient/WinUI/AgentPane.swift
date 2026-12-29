@@ -250,6 +250,7 @@ final class AgentPane {
         stack.horizontalAlignment = .center
         stack.padding = Thickness(left: WindowsTheme.conversationInset, top: 16, right: WindowsTheme.conversationInset,
                                   bottom: ConversationStyle.bottomPadding)
+        KeyboardRest.prepare(stack)
         older.orientation = .horizontal
         older.spacing = 8
         older.minHeight = 28
@@ -534,20 +535,27 @@ final class AgentPane {
     }
 
     private func drawOlder(_ state: Messages.Older) {
+        let held = KeptKeyboard(in: older)
         older.children.clear()
         ConnectorSetupParts.show(older, when: state != .none)
+        defer {
+            if let held { older.holdStill { if !held.returns(to: older) { KeyboardRest.take(in: stack) } } }
+        }
         func words(_ text: String) -> TextBlock {
             ComposerParts.label(text, size: ConversationStyle.captionSize, weight: 400)
         }
         func read(_ title: String) -> Button {
-            SidePanelParts.segment(L10n.string(title), isOn: false) { [weak self] in self?.readEarlier() }
+            let button = SidePanelParts.segment(L10n.string(title), isOn: false) { [weak self] in self?.readEarlier() }
+            KeptKeyboard.name(button, "earlier messages")
+            PressUnderWay.show(state == .loading, on: button)
+            return button
         }
         switch state {
         case .none: return
         case .ready: older.children.append(read("Load earlier messages"))
         case .loading:
             older.children.append(ConversationStyle.spinner(size: 12))
-            older.children.append(words(L10n.string("Loading earlier messages…")))
+            older.children.append(held == nil ? words(L10n.string("Loading earlier messages…")) : read("Load earlier messages"))
         case let .failed(detail):
             let note = words(L10n.string("Earlier messages could not be loaded."))
             try? ToolTipService.setToolTip(note, detail)

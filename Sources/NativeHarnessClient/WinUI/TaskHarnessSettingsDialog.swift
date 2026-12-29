@@ -48,6 +48,7 @@ final class TaskHarnessSettingsDialog {
     }
 
     private var actions: HarnessSettingsActions
+    private var asker: String?
 
     init(model: AppModel, task: SessionRecord, section: HarnessSettingsSection = .controls, log: QAEventLog,
          fork: @escaping @MainActor () async -> Void) {
@@ -80,6 +81,7 @@ final class TaskHarnessSettingsDialog {
         question.visibility = .collapsed
         frame.children.append(question)
         page.spacing = 12
+        KeyboardRest.prepare(page)
         scroller.content = page
         scroller.height = min(Self.height, max(160, Double(window?.height ?? 0) - 330))
         scroller.verticalScrollBarVisibility = .auto
@@ -215,10 +217,12 @@ final class TaskHarnessSettingsDialog {
         if next != drawn {
             let isNewSection = drawn?.section != visible
             drawn = next
+            let held = KeptKeyboard(in: page)
             page.children.clear()
             selectors = [:]
             switches = []
             if visible == .controls { addControls(next) } else { addItems(items, in: next) }
+            if let held { page.holdStill { if !held.returns(to: page) { KeyboardRest.take(in: page) } } }
             if isNewSection { _ = try? scroller.changeView(nil, 0, nil, true) }
             write(visible, items: items)
         }
@@ -284,18 +288,21 @@ final class TaskHarnessSettingsDialog {
             item.groupName = id
             item.isChecked = choice.title == currentTitle
             item.click.addHandler { [weak self] _, _ in
-                if choice.confirmation == nil { self?.perform(choice.command) } else { self?.ask(choice) }
+                if choice.confirmation == nil { self?.perform(choice.command) } else { self?.ask(choice, of: id) }
             }
             menu.items.append(item)
         }
     }
 
-    private func ask(_ choice: HarnessSettingsChoice?) {
+    private func ask(_ choice: HarnessSettingsChoice?, of control: String? = nil) {
         guard let choice, let confirmation = choice.confirmation else {
+            KeptKeyboard.handOn(from: question, to: asker.flatMap { selectors[$0]?.button })
+            asker = nil
             question.child = nil
             question.visibility = .collapsed
             return
         }
+        asker = control
         let words = StackPanel()
         words.spacing = 6
         words.children.append(SettingsGroup.text(confirmation.title, isTitle: true))
