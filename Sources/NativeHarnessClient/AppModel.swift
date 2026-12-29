@@ -5637,6 +5637,9 @@ final class AppModel {
             state.actionMessage = L10n.string("Working tree review started")
             codexCapabilitiesBySessionID[session.id] = state
         } catch {
+            if matchingSession(session, allowingInitialAttachment: true) != nil {
+                composerDrafts.tasks.draft(for: session.id).notice = error.localizedDescription
+            }
             updateCodexActionError(error, for: session.id)
         }
     }

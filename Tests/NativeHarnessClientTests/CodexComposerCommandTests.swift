@@ -285,6 +285,18 @@ final class CodexComposerCommandTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAReviewThatCannotStartSaysSoInTheComposerAndKeepsTheDraft() async throws {
+        let fixture = try CommandFixture(routed: false)
+        defer { fixture.cleanup() }
+        let model = fixture.model, draft = model.composerDrafts.tasks.draft(for: fixture.session.id)
+        draft.text = "/review"
+        await model.startCodexReview(.uncommittedChanges, in: try current(model, fixture.session), submittedDraft: draft.snapshot)
+        XCTAssertNotNil(draft.notice)
+        XCTAssertEqual(draft.text, "/review")
+        XCTAssertNotEqual(try current(model, fixture.session).status, .running)
+        await model.shutdown()
+    }
+
     func testPlanModeFromTheInstalledServersModellessPresetsRunsOnTheChatsModel() async throws {
         let recorded = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
             {"data": [{"name": "Plan", "mode": "plan", "model": null, "reasoning_effort": "medium"},
