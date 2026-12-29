@@ -19,18 +19,41 @@ enum VaultPasskeyAuthenticator {
         return scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host))
     }
 
+    private static var attached: [ObjectIdentifier: [String]] = [:]
+
     static func attach(_ cdp: any BrowserAgentCDP, timeout: Duration) async throws -> String {
-        _ = try await cdp.send("WebAuthn.enable", ["enableUI": .bool(false)], timeout: timeout)
-        let added = try await cdp.send("WebAuthn.addVirtualAuthenticator", ["options": options], timeout: timeout)
-        guard let id = added["authenticatorId"]?.stringValue else {
-            throw BrowserAgentToolError("The browser did not make an authenticator for the passkey.")
+        let place = ObjectIdentifier(cdp), asked = UUID().uuidString
+        attached[place, default: []].append(asked)
+        do {
+            _ = try await cdp.send("WebAuthn.enable", ["enableUI": .bool(false)], timeout: timeout)
+            let added = try await cdp.send("WebAuthn.addVirtualAuthenticator", ["options": options], timeout: timeout)
+            guard let id = added["authenticatorId"]?.stringValue else {
+                throw BrowserAgentToolError("The browser did not make an authenticator for the passkey.")
+            }
+            attached[place, default: []].append(id)
+            attached[place]?.removeAll { $0 == asked }
+            return id
+        } catch {
+            attached[place]?.removeAll { $0 == asked }
+            await disable(cdp, timeout: timeout)
+            throw error
         }
-        return id
     }
 
     static func detach(_ cdp: any BrowserAgentCDP, _ authenticatorID: String, timeout: Duration) async {
         _ = try? await cdp.send("WebAuthn.removeVirtualAuthenticator", ["authenticatorId": .string(authenticatorID)],
                                 timeout: timeout)
+        attached[ObjectIdentifier(cdp)]?.removeAll { $0 == authenticatorID }
+        await disable(cdp, timeout: timeout)
+    }
+
+    static func forget(_ cdp: any BrowserAgentCDP) {
+        attached[ObjectIdentifier(cdp)] = nil
+    }
+
+    private static func disable(_ cdp: any BrowserAgentCDP, timeout: Duration) async {
+        guard attached[ObjectIdentifier(cdp)]?.isEmpty != false else { return }
+        attached[ObjectIdentifier(cdp)] = nil
         _ = try? await cdp.send("WebAuthn.disable", [:], timeout: timeout)
     }
 
@@ -168,6 +191,7 @@ extension BrowserAgentTools {
             vault.record(grant, for: request, filled: [], failure: "The passkey is for another site.")
             throw BrowserAgentToolError("“\(grant.item.name)”'s passkey is not for \(host).")
         }
+        vaultScrub.add(passkey.privateKey)
         await disarmPasskey(on: page)
         let authenticator = try await VaultPasskeyAuthenticator.attach(page.cdp, timeout: commandTimeout)
         do {

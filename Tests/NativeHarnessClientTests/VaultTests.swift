@@ -903,6 +903,26 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(cdp.params(of: "WebAuthn.removeVirtualAuthenticator").last?["authenticatorId"], .string("auth-3"))
     }
 
+    @MainActor
+    func testAnAuthenticatorLeavesTheBrowsersOwnPasskeysOnlyWhenNoneIsAttached() async throws {
+        let cdp = ScriptedCDP()
+        var made = 0
+        cdp.responders["WebAuthn.addVirtualAuthenticator"] = { _ in
+            made += 1
+            return made == 3 ? .object([:]) : .object(["authenticatorId": .string("auth-\(made)")])
+        }
+        let first = try await VaultPasskeyAuthenticator.attach(cdp, timeout: .seconds(1))
+        let second = try await VaultPasskeyAuthenticator.attach(cdp, timeout: .seconds(1))
+        await VaultPasskeyAuthenticator.detach(cdp, first, timeout: .seconds(1))
+        XCTAssertFalse(cdp.methods.contains("WebAuthn.disable"))
+        await VaultPasskeyAuthenticator.detach(cdp, second, timeout: .seconds(1))
+        XCTAssertEqual(cdp.methods.last, "WebAuthn.disable")
+        cdp.sent = []
+        let third = try? await VaultPasskeyAuthenticator.attach(cdp, timeout: .seconds(1))
+        XCTAssertNil(third)
+        XCTAssertEqual(cdp.methods.last, "WebAuthn.disable")
+    }
+
     func testBestUsernameFieldExtraction() async throws {
         let context = try XCTUnwrap(JSContext())
         context.exceptionHandler = { _, ex in XCTFail(ex?.toString() ?? "JS exception") }

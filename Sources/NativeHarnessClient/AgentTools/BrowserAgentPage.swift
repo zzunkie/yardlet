@@ -272,6 +272,7 @@ final class BrowserAgentPage {
             clearRefs()
             frameOwners = [:]
             armedPasskey = nil
+            VaultPasskeyAuthenticator.forget(cdp)
         case .closed, .terminated, .pageCrashed:
             dialog = nil
             fileDialog = nil
