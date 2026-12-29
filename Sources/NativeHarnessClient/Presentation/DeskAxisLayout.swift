@@ -8,6 +8,7 @@ struct DeskAxisLayout: Equatable {
     static let inset: CGFloat = 8
     static let shortest: CGFloat = 18
 
+    var scale: CGFloat = 1
     let day: DateInterval
     let hours: ClosedRange<Int>
     private let placements: [String: CalendarDayLayout.Placement]
@@ -26,8 +27,11 @@ struct DeskAxisLayout: Equatable {
         hours = min(first, 23)...min(max(last, first + 1), 24)
     }
 
-    static func hourHeight(column: CGFloat, rest: Int) -> CGFloat {
-        max(minimumHourHeight, ((column - inset) / CGFloat(max(rest, fewestHours))).rounded(.down))
+    var labelWidth: CGFloat { Self.labelWidth * scale }
+    var inset: CGFloat { Self.inset * scale }
+
+    static func hourHeight(column: CGFloat, rest: Int, scale: CGFloat = 1) -> CGFloat {
+        max(minimumHourHeight * scale, ((column - inset * scale) / CGFloat(max(rest, fewestHours))).rounded(.down))
     }
 
     func opening(at now: Date) -> Int {
@@ -35,26 +39,26 @@ struct DeskAxisLayout: Equatable {
     }
 
     func length(hourHeight: CGFloat) -> CGFloat {
-        Self.inset + hourHeight * CGFloat(hours.count - 1)
+        inset + hourHeight * CGFloat(hours.count - 1)
     }
 
     func line(at hour: Int, hourHeight: CGFloat) -> CGFloat {
-        Self.inset + CGFloat(hour - hours.lowerBound) * hourHeight
+        inset + CGFloat(hour - hours.lowerBound) * hourHeight
     }
 
     func offset(of date: Date, hourHeight: CGFloat) -> CGFloat {
-        Self.inset + CGFloat(Self.hour(of: date, in: day, calendar: calendar) - Double(hours.lowerBound)) * hourHeight
+        inset + CGFloat(Self.hour(of: date, in: day, calendar: calendar) - Double(hours.lowerBound)) * hourHeight
     }
 
     func frame(of item: DeskAxisItem, width: CGFloat, hourHeight: CGFloat) -> CGRect {
         let placement = placements[item.id] ?? .init(column: 0, columns: 1)
-        let room = width - Self.labelWidth - 2
+        let room = width - labelWidth - 2
         let columnWidth = room / CGFloat(max(1, placement.columns))
         let top = offset(of: max(item.start, day.start), hourHeight: hourHeight)
         let end = max(item.end, item.start.addingTimeInterval(CalendarScheduleSlot.drawnLength))
         let bottom = offset(of: min(end, day.end), hourHeight: hourHeight)
-        return CGRect(x: Self.labelWidth + 2 + CGFloat(placement.column) * columnWidth, y: top + 1,
-                      width: max(0, columnWidth - 2), height: max(Self.shortest, bottom - top - 2))
+        return CGRect(x: labelWidth + 2 + CGFloat(placement.column) * columnWidth, y: top + 1,
+                      width: max(0, columnWidth - 2), height: max(Self.shortest * scale, bottom - top - 2))
     }
 
     private static func hour(of date: Date, in day: DateInterval, calendar: Calendar) -> Double {

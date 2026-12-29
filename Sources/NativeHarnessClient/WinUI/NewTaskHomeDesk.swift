@@ -55,6 +55,7 @@ final class NewTaskHomeDesk {
         TextScale.shared.follow(self) { [weak self] in
             guard let self else { return }
             for section in self.sections.values { section.forget() }
+            self.axis.place()
             self.onRedraw()
         }
     }

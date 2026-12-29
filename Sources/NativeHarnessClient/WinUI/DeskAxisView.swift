@@ -2,6 +2,18 @@ import Foundation
 import UWP
 import WinUI
 
+struct DeskAxisWords: Equatable {
+    var showsTime: Bool
+    var isLow: Bool
+    var lines: Int32
+
+    init(height: Double, scale: Double) {
+        showsTime = height >= 30 * scale
+        isLow = height < 22 * scale
+        lines = height >= 34 * scale ? 2 : 1
+    }
+}
+
 @MainActor
 final class DeskAxisView {
     private struct Scale: Equatable {
@@ -121,33 +133,36 @@ final class DeskAxisView {
         }
     }
 
-    private func place() {
+    func place() {
         guard let shown, scroller.actualHeight > 0, scroller.actualWidth > 0 else { return }
-        let layout = shown.layout, column = scroller.actualHeight, width = scroller.actualWidth
+        let ratio = TextScale.shared.value.ratio(12), column = scroller.actualHeight, width = scroller.actualWidth
+        var layout = shown.layout
+        layout.scale = CGFloat(ratio)
         let opening = opening ?? layout.opening(at: shown.now)
         let rest = layout.hours.upperBound - opening
-        let perHour = Double(DeskAxisLayout.hourHeight(column: CGFloat(column), rest: rest))
-        let below = max(Double(DeskAxisLayout.inset), column - Double(rest) * perHour)
+        let perHour = Double(DeskAxisLayout.hourHeight(column: CGFloat(column), rest: rest, scale: layout.scale))
+        let below = max(Double(layout.inset), column - Double(rest) * perHour)
         canvas.height = perHour * Double(layout.hours.count - 1) + below
         for part in hourParts {
             let top = Double(layout.line(at: part.hour, hourHeight: CGFloat(perHour)))
-            part.line.margin = Thickness(left: Double(DeskAxisLayout.labelWidth), top: top, right: 0, bottom: 0)
-            part.words.margin = Thickness(left: 0, top: top - 7, right: 0, bottom: 0)
+            part.line.margin = Thickness(left: Double(layout.labelWidth), top: top, right: 0, bottom: 0)
+            part.words.margin = Thickness(left: 0, top: top - 7 * ratio, right: 0, bottom: 0)
         }
         for item in shown.blocks {
             guard let block = blocks[item.item.id] else { continue }
             let frame = layout.frame(of: item.item, width: CGFloat(width), hourHeight: CGFloat(perHour))
+            let words = DeskAxisWords(height: Double(frame.height), scale: ratio)
             var state = item.state
-            if frame.height < 30 { state.time = nil }
-            state.isLow = frame.height < 22
-            state.lines = frame.height >= 34 ? 2 : 1
+            if !words.showsTime { state.time = nil }
+            state.isLow = words.isLow
+            state.lines = words.lines
             block.show(state)
             block.view.width = Double(frame.width)
             block.view.height = Double(frame.height)
             block.view.margin = Thickness(left: Double(frame.minX), top: Double(frame.minY), right: 0, bottom: 0)
         }
         let now = Double(layout.offset(of: shown.now, hourHeight: CGFloat(perHour)))
-        nowLine.margin = Thickness(left: Double(DeskAxisLayout.labelWidth) - 5, top: now - 3.5, right: 0, bottom: 0)
+        nowLine.margin = Thickness(left: Double(layout.labelWidth) - 5, top: now - 3.5, right: 0, bottom: 0)
         nowLine.visibility = layout.day.contains(shown.now) ? .visible : .collapsed
         let next = Scale(perHour: perHour, firstHour: layout.hours.lowerBound)
         guard next != scale else { return }

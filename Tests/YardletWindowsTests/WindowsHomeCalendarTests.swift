@@ -117,4 +117,29 @@ final class WindowsHomeCalendarTests: XCTestCase {
         XCTAssertEqual(frames[1].minY, 69)
         XCTAssertGreaterThanOrEqual(frames[1].height, DeskAxisLayout.shortest)
     }
+
+    func testTheAxisGivesLargerWordsMoreRoom() {
+        let day = DateInterval(start: at(0), end: at(24)), short = event("short", from: 10, to: 10.5)
+        for factor in [1.0, 1.25, 1.5, 2, 2.25] {
+            let text = WindowsTextScale(factor: factor), ratio = text.ratio(12)
+            var layout = DeskAxisLayout([.line(.event(short))], day: day)
+            layout.scale = CGFloat(ratio)
+            let perHour = DeskAxisLayout.hourHeight(column: 200, rest: 12, scale: layout.scale)
+            let frame = layout.frame(of: .line(.event(short)), width: 300, hourHeight: perHour)
+            let hourName = text.size(11) * 2.4
+            XCTAssertGreaterThan(Double(frame.minX), hourName, "the name of the hour stays beside the events")
+            XCTAssertGreaterThanOrEqual(Double(frame.height), text.size(12) * 4 / 3, "half an hour holds its title")
+            XCTAssertGreaterThanOrEqual(Double(layout.inset), 7 * ratio, "the first hour's name isn't cut at the top")
+            XCTAssertFalse(DeskAxisWords(height: Double(frame.height), scale: ratio).showsTime)
+        }
+    }
+
+    func testABlockShowsWhatItsHeightHolds() {
+        XCTAssertEqual([18, 21.5, 22, 29, 30, 33, 34].map { DeskAxisWords(height: $0, scale: 1).isLow },
+                       [true, true, false, false, false, false, false])
+        XCTAssertEqual([29, 30, 33, 34].map { DeskAxisWords(height: $0, scale: 1).showsTime }, [false, true, true, true])
+        XCTAssertEqual([29, 30, 33, 34].map { DeskAxisWords(height: $0, scale: 1).lines }, [1, 1, 1, 2])
+        XCTAssertEqual(DeskAxisWords(height: 60, scale: 2).lines, 1)
+        XCTAssertEqual(DeskAxisWords(height: 68, scale: 2).lines, 2)
+    }
 }
