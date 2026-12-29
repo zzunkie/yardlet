@@ -42,6 +42,7 @@ final class RemoteNewTaskPane {
     private var shownControls: Controls?
     private var shownRecent: [String]?
     private var shownRefusal: String?
+    private var shownNotice: String?
     private var textInDraft: String?
     private let typing = DraftTyping()
     private var readKey: RemoteNewTaskForm.OptionsKey?
@@ -106,6 +107,7 @@ final class RemoteNewTaskPane {
         var day: DateInterval?
         var recent: [SessionRecord]
         var refusal: String?
+        var notice: String?
         var canStart: Bool
         var key: RemoteNewTaskForm.OptionsKey
         var confirmation: RemoteSetting?
@@ -251,6 +253,8 @@ final class RemoteNewTaskPane {
         shownControls = nil
         shownRecent = nil
         shownRefusal = nil
+        shownNotice = nil
+        card.showNotice(nil)
         textInDraft = nil
         readKey = nil
         asking = nil
@@ -347,6 +351,10 @@ final class RemoteNewTaskPane {
             refusal.visibility = (reading.refusal ?? "").isEmpty ? .collapsed : .visible
             if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(QAEventLog.masked(refused))") }
         }
+        if reading.notice != shownNotice {
+            shownNotice = reading.notice
+            card.showNotice(reading.notice)
+        }
         form.dropHeldStart(ifChanged: true)
         if reading.key != readKey {
             readKey = reading.key
@@ -378,7 +386,7 @@ final class RemoteNewTaskPane {
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
                        mentions: form.draft.hostMentions, home: listed, day: listed.desk == nil ? nil : today.day,
                        recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
-                       refusal: model.commandError, canStart: form.canStart, key: form.optionsKey,
+                       refusal: model.commandError, notice: form.draft.notice, canStart: form.canStart, key: form.optionsKey,
                        confirmation: form.startConfirmation)
     }
 
@@ -624,6 +632,7 @@ final class RemoteNewTaskPane {
         if form.draft.text != text { form.draft.text = text }
         guard form.canStart else { return }
         log.write("remote new task start: \(QAEventLog.masked(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines)))")
+        form.draft.notice = nil
         form.start()
     }
 
