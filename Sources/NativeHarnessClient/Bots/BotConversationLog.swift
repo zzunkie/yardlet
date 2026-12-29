@@ -4,6 +4,11 @@ protocol BotConversationLog: Sendable {
     func record(sent text: String, reply: String?, compacted: Bool, harnessID: String, sessionID: String?,
                 at date: Date) async throws
     func items() async throws -> [ConversationArchiveItem]
+    func nextPosition() async -> BotSourceRef?
+}
+
+extension BotConversationLog {
+    func nextPosition() async -> BotSourceRef? { nil }
 }
 
 final class BotArchiveConversationLog: BotConversationLog, @unchecked Sendable {
@@ -37,5 +42,10 @@ final class BotArchiveConversationLog: BotConversationLog, @unchecked Sendable {
 
     func items() async throws -> [ConversationArchiveItem] {
         try await store.loadItems(for: conversationID)
+    }
+
+    func nextPosition() async -> BotSourceRef? {
+        let count = (try? await store.taskMetadata(for: conversationID))?.itemCount ?? 0
+        return BotSourceRef(taskID: conversationID.uuidString, position: count)
     }
 }

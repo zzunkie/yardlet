@@ -24,6 +24,7 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     private(set) var sent: [Sent] = []
     private(set) var launchBySession: [String: BotRunnerLaunch] = [:]
     var failStarts: Set<String> = []
+    var duringTurn: (@Sendable (String) async -> Void)?
 
     init(_ profiles: [String: BotAgentProfile]) {
         self.profiles = profiles
@@ -69,6 +70,7 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
             return gated
         }
         if waits { await withCheckedContinuation { continuation in lock.withLock { gate = continuation } } }
+        if let duringTurn = lock.withLock({ self.duringTurn }) { await duringTurn(text) }
         return lock.withLock {
             guard open.contains(session) else {
                 return BotTurnResult(outcome: .failed("closed"), reply: "", events: [.sessionUnavailable])

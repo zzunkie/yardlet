@@ -8,6 +8,12 @@ enum ScheduleStartResult: Equatable, Sendable {
 }
 
 @MainActor
+protocol ScheduleDueSource: AnyObject {
+    func nextLook(now: Date, calendar: Calendar) -> Date?
+    func runDue(now: Date, calendar: Calendar) async
+}
+
+@MainActor
 @Observable
 final class ScheduledTaskCenter {
     private(set) var schedules: [ScheduledTask]
@@ -46,6 +52,7 @@ final class ScheduledTaskCenter {
     }
 
     @ObservationIgnored private var runningTurns: [UUID: RunningTurn] = [:]
+    @ObservationIgnored private var dueSources: [any ScheduleDueSource] = []
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var sleeper: Task<Void, Never>?
     @ObservationIgnored private var isUnread = false
@@ -260,6 +267,24 @@ final class ScheduledTaskCenter {
                 await runWhenReachable(schedule, calendar: calendar)
             }
         }
+        for source in dueSources {
+            guard !Task.isCancelled else { return }
+            await source.runDue(now: self.now(), calendar: calendar)
+        }
+    }
+
+    func addDueSource(_ source: any ScheduleDueSource) {
+        guard !dueSources.contains(where: { $0 === source }) else { return }
+        dueSources.append(source)
+        sleeper?.cancel()
+    }
+
+    func removeDueSource(_ source: any ScheduleDueSource) {
+        dueSources.removeAll { $0 === source }
+    }
+
+    func dueSourceChanged() {
+        sleeper?.cancel()
     }
 
     private func runWhenReachable(_ due: ScheduledTask, calendar: Calendar) async {
@@ -448,8 +473,9 @@ final class ScheduledTaskCenter {
         let now = now()
         let calendar = calendar()
         let longest = min(checkInterval, settlingLeft.map { $0 + .milliseconds(100) } ?? checkInterval)
-        let next = schedules.filter { $0.state.wait == nil }
-            .compactMap { ScheduleRunPolicy.nextLook(at: $0, now: now, calendar: calendar) }.min()
+        let next = (schedules.filter { $0.state.wait == nil }
+            .compactMap { ScheduleRunPolicy.nextLook(at: $0, now: now, calendar: calendar) }
+            + dueSources.compactMap { $0.nextLook(now: now, calendar: calendar) }).min()
         guard let next else { return longest }
         let seconds = max(1, next.timeIntervalSince(now) + 1)
         return min(longest, .milliseconds(Int(seconds * 1_000)))

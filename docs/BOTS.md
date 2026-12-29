@@ -103,19 +103,22 @@ changed.
 | --- | --- |
 | Memories | `aboutMe` lines, shared by the bots of one workspace, and `currentState` lines kept per bot. Each keeps who said it (`person`, `botInference`, `external`), when, the task and position it came from, and whether it is `active`, `pendingConfirmation` or `forgotten`. Lines from mail, the web or events wait for confirmation |
 | Memory revisions | The value before each change, so one change or a whole batch (such as a nightly cleanup) can be undone |
-| Promises | What the bot said it would do and when, its scheduled task, failures in a row (three pause it) and the last outcome |
+| Promises | What the bot said it would do and when, its trigger, the last time claimed, failures in a row (three pause it) and the last outcome |
+| Promise firings | Each due time a promise was claimed for, and whether its turn was delivered, failed or given up |
 | Activity | What the app saw the bot's tools do, with an optional idempotency key that records an action once |
 | Promise revision | A counter that every promise change raises, so a turn can send only what changed |
 | Session links | The harness, account and session a bot's task runs in, which definition, memory and promise revisions it last received, whether the next turn must carry everything again, and when a replaced session was retired |
 | Vendor consents | The model companies the person has already agreed to move this bot to |
 
-A first-version database gains the new columns and tables in place; its rows stay.
+An older database gains the new columns and tables in place; its rows stay.
 
 A forgotten memory stays as a tombstone: the same text, compared without case or punctuation, is refused
 until the person says it again and asks to keep it.
 
 Every bot row carries a workspace ID, so memories can later be split by workspace without a new schema.
-The limits the bot features share are in `BotLimits`.
+The numbers the bot features share (the memory budget, failures before a pause, the cleanup limits, the
+undo delay for sending, exchanges without the person) are in `BotLimits`, in one place, so they can be tuned
+after use.
 
 ## Working folders and deletion
 
@@ -212,3 +215,70 @@ running, or while the bot waits on an approval, a question or a draft, the swap 
 
 The first time a bot moves to a harness from another model company, the runtime asks for confirmation and
 returns a transfer summary of what will be sent. Once confirmed, that company is not asked about again.
+
+## Memories and promises
+
+A bot changes its memories and promises only through two tools of Yardlet's own MCP server, `bot_memory` and
+`bot_promise` (`BotToolCatalog`). `HarnessBotRunner` hands a bot's session the server through the same
+`setAgentToolServer` route a task uses (docs/AGENT_BROWSER_TOOLS.md, "Injection per harness"), and
+`AgentToolBroker.agentToolServer(forBot:localSessionID:)` issues it: that session's tool list holds these two tools
+and nothing else, and any other Yardlet tool it calls is refused. An ordinary task never lists them, and a bot
+session's token stops working when the session closes. Claude Code allows the two by name, so the bot session's
+denial of every permission request does not reach them. Where the bot's connectors are off, Claude Code's
+`--strict-mcp-config` loads only this server, and Codex keeps it while turning the person's servers off.
+
+### Memory
+
+`bot_memory` lists, adds, updates and forgets lines (`BotMemoryEditor`). Who said a line is decided by the app from
+the turn it was written in (`BotTurnContexts`), never by the bot:
+
+| Turn | Provenance | Status | What the person sees |
+| --- | --- | --- | --- |
+| The person's own message | `person` | Active at once | A "Remembered · Undo" notice that reverts exactly that write |
+| A promise or finished work | `botInference` | Active | Nothing |
+| A turn that read mail, the web or an event | `external` | Waiting for confirmation, not delivered to the bot | A notice asking to confirm |
+
+A turn counts as having read outside content when its work says so or when a tool that reads it calls
+`BotRuntime.noteExternalContent()`; a call that arrives outside any turn counts the same way. Each line keeps the
+conversation and the archive position of the turn it came from.
+
+- **Similar lines.** Adding a line similar to one already kept (two-character overlap, `BotMemorySimilarity`) saves
+  nothing and returns those lines with their IDs, so the bot updates one with merged text or adds again with
+  `anyway`. The same line, compared without case or punctuation, is not added twice.
+- **Budget.** The lines a bot sees, `aboutMe` and its own `currentState` together, waiting lines included, hold about
+  3,000 tokens (`BotMemoryBudget`: four ASCII characters or one other character count as a token). A write that
+  would go over is refused with a message telling the bot to merge, shorten or forget lines first.
+- **Who may change what.** In the person's turn the bot may change any line. Otherwise it may change only its own
+  `currentState` lines, and a turn that read outside content changes none.
+- **Secrets.** A line or a promise that the browser tools' credential rules would hide (keys, tokens, private
+  keys, `name=value` secrets), that holds an authenticator setup address, that names a password or a verification
+  code next to its value, or that carries a value from Yardlet's password manager is refused.
+- **Forgetting.** A forgotten line stays as a tombstone across restarts and sessions. The same text, or one nearly
+  the same, is refused from the bot and from outside content; only the person's own turn may keep it again. The
+  notice says the line is gone from the bot's memory but stays in Yardlet's conversation history and the AI
+  provider's, and names the archive position so the person can delete that conversation too.
+
+### Promises
+
+`bot_promise` adds a promise for a time (an ISO 8601 time, with an offset or in local time, within a year), lists
+open promises and cancels one. The bot's instructions say never to promise to follow up later without adding one.
+
+Promises run on the scheduled-task loop: `ScheduledTaskCenter` takes due sources beside its schedules
+(`ScheduleDueSource`), and `BotPromiseSchedule` is one. It decides with the same rule as a one-time schedule
+(`ScheduleRunPolicy.decide`): on time, late within the catch-up window, or missed. A promise goes to its own bot's
+conversation as a `promise` turn in the work queue, never to a new task.
+
+- **Once.** Before handing a due time over, the schedule claims it in the state database in one transaction
+  (`claimPromiseFiring`): a time already claimed is never claimed again, so a second look, a second process or a
+  restart cannot fire it twice.
+- **Delivered.** A claimed time counts as delivered only when its turn completes. A turn cut off by quitting is
+  handed to the bot again after the next launch, through whatever session the bot has then; a turn that was
+  already delivered is dropped from the queue. A failed turn is tried again, and after three failures the promise
+  pauses.
+- **Missed.** A promise more than seven days past, which the app was closed for, is closed as missed without a
+  turn.
+
+### What the bot did
+
+The activity record holds only what the app or a tool actually did: a session opened, a promise made, cancelled
+or kept. Nothing is taken from the bot's replies, and the bot has no tool to write it.

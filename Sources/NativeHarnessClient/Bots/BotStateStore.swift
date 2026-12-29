@@ -1,7 +1,7 @@
 import Foundation
 
 final class BotStateStore: @unchecked Sendable {
-    static let schemaVersion = 2
+    static let schemaVersion = 3
     static let fileName = "bot-state.sqlite3"
 
     let lock = NSRecursiveLock()
@@ -46,6 +46,7 @@ final class BotStateStore: @unchecked Sendable {
         try database.transaction {
             try database.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
             if stored == 1 { try database.execute(Self.sessionColumnsAddedInVersion2) }
+            if stored == 1 || stored == 2 { try database.execute(Self.promiseColumnsAddedInVersion3) }
             try database.execute(Self.schema)
             try database.run("DELETE FROM schema_version;")
             try database.run("INSERT INTO schema_version (version) VALUES (?);", [.int(Int64(Self.schemaVersion))])
@@ -126,9 +127,23 @@ final class BotStateStore: @unchecked Sendable {
             updated_at REAL NOT NULL,
             last_fired_at REAL,
             last_outcome TEXT,
-            revision INTEGER NOT NULL DEFAULT 0
+            revision INTEGER NOT NULL DEFAULT 0,
+            trigger TEXT,
+            last_slot REAL
         );
         CREATE INDEX IF NOT EXISTS idx_promises_bot ON promises(bot_id, status);
+        CREATE TABLE IF NOT EXISTS promise_firings (
+            id TEXT PRIMARY KEY,
+            promise_id TEXT NOT NULL REFERENCES promises(id) ON DELETE CASCADE,
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            slot REAL NOT NULL,
+            claimed_at REAL NOT NULL,
+            delivered_at REAL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            abandoned INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (promise_id, slot)
+        );
+        CREATE INDEX IF NOT EXISTS idx_promise_firings_open ON promise_firings(bot_id, delivered_at, abandoned);
         CREATE TABLE IF NOT EXISTS activity (
             id TEXT PRIMARY KEY,
             bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
@@ -170,6 +185,11 @@ final class BotStateStore: @unchecked Sendable {
         ALTER TABLE session_links ADD COLUMN last_delivered_promise_revision INTEGER;
         ALTER TABLE session_links ADD COLUMN needs_full_delivery INTEGER NOT NULL DEFAULT 1;
         ALTER TABLE session_links ADD COLUMN retired_at REAL;
+        """
+
+    private static let promiseColumnsAddedInVersion3 = """
+        ALTER TABLE promises ADD COLUMN trigger TEXT;
+        ALTER TABLE promises ADD COLUMN last_slot REAL;
         """
 
     func registerBot(_ botID: String, workspaceID: String) throws {

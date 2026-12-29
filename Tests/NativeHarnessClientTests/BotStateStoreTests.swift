@@ -214,6 +214,11 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertTrue(link.needsFullDelivery)
         try store.confirmVendor("company", botID: "a")
         XCTAssertEqual(try store.confirmedVendors(botID: "a"), ["company"])
+        let moment = Date(timeIntervalSince1970: 1_000)
+        try store.updatePromise("p") { $0.trigger = .once(moment) }
+        XCTAssertNotNil(try store.claimPromiseFiring("p", slot: moment))
+        XCTAssertEqual(try store.promise("p")?.lastSlot, moment)
+        XCTAssertEqual(try store.unsettledPromiseFirings(botID: "a").count, 1)
         store.close()
     }
 

@@ -23,14 +23,19 @@ enum ScheduleRunPolicy {
             return now >= deferralDeadline(of: schedule, slot: slot, calendar: calendar)
                 ? .expire(slot: slot) : .run(slot: slot, trigger: .missed)
         }
-        let floor = max(state.lastSlot ?? .distantPast, state.scanFloor, now.addingTimeInterval(-catchUpWindow))
-        if let slot = schedule.trigger.latestSlot(after: floor, notAfter: now, calendar: calendar) {
+        return decide(schedule.trigger, scanFloor: state.scanFloor, lastSlot: state.lastSlot, now: now, calendar: calendar)
+    }
+
+    static func decide(_ trigger: ScheduleTrigger, scanFloor: Date, lastSlot: Date?, now: Date,
+                       calendar: Calendar) -> Decision {
+        let floor = max(lastSlot ?? .distantPast, scanFloor, now.addingTimeInterval(-catchUpWindow))
+        if let slot = trigger.latestSlot(after: floor, notAfter: now, calendar: calendar) {
             return .run(slot: slot, trigger: now.timeIntervalSince(slot) > onTimeTolerance ? .missed : .scheduled)
         }
-        if case let .once(moment) = schedule.trigger, moment <= now {
+        if case let .once(moment) = trigger, moment <= now {
             return .expire(slot: moment)
         }
-        return .wait(next: schedule.trigger.nextSlot(after: now, calendar: calendar))
+        return .wait(next: trigger.nextSlot(after: now, calendar: calendar))
     }
 
     static func nextRun(of schedule: ScheduledTask, now: Date, calendar: Calendar) -> Date? {
