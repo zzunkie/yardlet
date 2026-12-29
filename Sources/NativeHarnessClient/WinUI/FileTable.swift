@@ -7,23 +7,19 @@ enum FileTable {
     private nonisolated static let rowsInStep = 100
     private nonisolated static let cellsInStep = 4_000
     private nonisolated static let cellsAtOnce = 300
-    private static let cellPadding = Thickness(left: 6, top: 4, right: 8, bottom: 4)
+    fileprivate static let cellPadding = Thickness(left: 6, top: 4, right: 8, bottom: 4)
 
     static func make(_ table: DelimitedFilePreview, name: String) -> (view: FrameworkElement, scroller: ScrollViewer?) {
         guard table.columnCount > 0 else {
             return (SidePanelParts.emptyState(title: L10n.string("No table data"), detail: nil, glyph: "\u{E80A}"), nil)
         }
-        let cells = FileTableCells(table), widths = cells.widths(), head = columns(widths), rows = columns(widths)
-        for (index, width) in widths.enumerated() { addHead(index, width: width, of: cells, to: head, over: rows) }
-        addLines(to: rows, count: widths.count)
-        rows.background = ConversationStyle.clear.brush
-        FileTableCells.offerCopy(on: rows, of: cells)
+        let cells = FileTableCells(table), widths = cells.widths(), head = columns(widths)
+        let steps = rowSteps(columns: table.columnCount), below = FileTableColumns(widths)
+        let rows = FileTableRows(cells, columns: below, inPart: steps.step)
+        for (index, width) in widths.enumerated() { addHead(index, width: width, of: cells, to: head, over: below) }
         let page = StackPanel()
-        page.children.append(rows)
-        let steps = rowSteps(columns: table.columnCount)
-        FilePreviews.extend(page, by: steps.step, atOnce: steps.atOnce, of: table.rows.count) { index in
-            addRow(index, of: cells, to: rows)
-        }
+        page.children.append(rows.view)
+        FilePreviews.extend(page, by: steps.step, atOnce: steps.atOnce, of: table.rows.count) { rows.add($0) }
         let scroller = FilePreviews.scroller(page, name: name, sideways: true)
         scroller.viewChanged.addHandler { sender, _ in
             guard let sender = sender as? ScrollViewer, head.margin.left != -sender.horizontalOffset else { return }
@@ -52,6 +48,8 @@ enum FileTable {
         return (step, max(1, min(step, cellsAtOnce / columns)))
     }
 
+    nonisolated static func place(of row: Int, inPart size: Int) -> (part: Int, row: Int) { (row / size, row % size) }
+
     static func framed(_ table: DelimitedFilePreview) -> Border {
         let frame = Border()
         frame.maxHeight = 440
@@ -62,7 +60,7 @@ enum FileTable {
         return frame
     }
 
-    private static func columns(_ widths: [Double]) -> Grid {
+    fileprivate static func columns(_ widths: [Double]) -> Grid {
         let grid = Grid()
         SidebarStyle.columns(grid, widths.map { SidebarStyle.pixels($0) } + [SidebarStyle.star])
         return grid
@@ -83,48 +81,19 @@ enum FileTable {
         return band
     }
 
-    private static func addHead(_ index: Int, width: Double, of cells: FileTableCells, to head: Grid, over rows: Grid) {
-        guard let shown = head.columnDefinitions.getAt(UInt32(index)), let below = rows.columnDefinitions.getAt(UInt32(index))
-        else { return }
+    private static func addHead(_ index: Int, width: Double, of cells: FileTableCells, to head: Grid,
+                                over below: FileTableColumns) {
+        guard let shown = head.columnDefinitions.getAt(UInt32(index)) else { return }
         let cell = Border()
         cell.padding = cellPadding
         cell.child = cells.header(index)
-        for part in [cell, cells.grip(for: [shown, below], width: width)] {
+        let grip = cells.grip(for: shown, width: width) { wanted in
+            shown.width = SidebarStyle.pixels(wanted)
+            below.resize(index, to: wanted)
+        }
+        for part in [cell, grip] {
             try? Grid.setColumn(part, Int32(index))
             head.children.append(part)
-        }
-    }
-
-    private static func addLines(to rows: Grid, count: Int) {
-        for index in 0..<count {
-            let line = Border()
-            line.width = 1
-            line.horizontalAlignment = .right
-            line.background = WindowsTheme.separator.brush
-            try? Grid.setColumn(line, Int32(index))
-            try? Grid.setRowSpan(line, 1_000_000)
-            rows.children.append(line)
-        }
-    }
-
-    private static func addRow(_ index: Int, of cells: FileTableCells, to rows: Grid) {
-        let row = RowDefinition()
-        row.height = SidebarStyle.auto
-        rows.rowDefinitions.append(row)
-        let words = cells.row(index)
-        if index % 2 == 1 {
-            let stripe = Border()
-            stripe.background = WindowsTheme.subtleFill.brush
-            try? Grid.setRow(stripe, Int32(index))
-            try? Grid.setColumnSpan(stripe, Int32(words.count + 1))
-            rows.children.append(stripe)
-        }
-        for (column, block) in words.enumerated() {
-            block.maxLines = 1
-            block.margin = cellPadding
-            try? Grid.setRow(block, Int32(index))
-            try? Grid.setColumn(block, Int32(column))
-            rows.children.append(block)
         }
     }
 
@@ -135,5 +104,80 @@ enum FileTable {
         let from = scroller.horizontalOffset, room = scroller.viewportWidth
         guard left < from || right > from + room else { return }
         _ = try? scroller.changeView(left < from ? left : min(left, right - room), nil, nil, true)
+    }
+}
+
+@MainActor
+private final class FileTableColumns {
+    private var widths: [Double]
+    private var parts: [[ColumnDefinition]] = []
+
+    init(_ widths: [Double]) { self.widths = widths }
+
+    func resize(_ column: Int, to width: Double) {
+        widths[column] = width
+        for part in parts where part.indices.contains(column) { part[column].width = SidebarStyle.pixels(width) }
+    }
+
+    func part() -> Grid {
+        let part = FileTable.columns(widths)
+        parts.append(part.columnDefinitions.compactMap(\.self))
+        for index in widths.indices {
+            let line = Border()
+            line.width = 1
+            line.horizontalAlignment = .right
+            line.background = WindowsTheme.separator.brush
+            try? Grid.setColumn(line, Int32(index))
+            try? Grid.setRowSpan(line, 1_000_000)
+            part.children.append(line)
+        }
+        return part
+    }
+}
+
+@MainActor
+private final class FileTableRows {
+    let view = StackPanel()
+    private let cells: FileTableCells
+    private let inPart: Int
+    private let columns: FileTableColumns
+    private var parts: [Grid] = []
+
+    init(_ cells: FileTableCells, columns: FileTableColumns, inPart: Int) {
+        self.cells = cells
+        self.columns = columns
+        self.inPart = inPart
+        view.background = ConversationStyle.clear.brush
+    }
+
+    func add(_ index: Int) {
+        let place = FileTable.place(of: index, inPart: inPart)
+        while parts.count <= place.part { addPart() }
+        let part = parts[place.part], row = RowDefinition()
+        row.height = SidebarStyle.auto
+        part.rowDefinitions.append(row)
+        let words = cells.row(index)
+        if index % 2 == 1 {
+            let stripe = Border()
+            stripe.background = WindowsTheme.subtleFill.brush
+            try? Grid.setRow(stripe, Int32(place.row))
+            try? Grid.setColumnSpan(stripe, Int32(words.count + 1))
+            part.children.append(stripe)
+        }
+        for (column, block) in words.enumerated() {
+            block.maxLines = 1
+            block.margin = FileTable.cellPadding
+            try? Grid.setRow(block, Int32(place.row))
+            try? Grid.setColumn(block, Int32(column))
+            part.children.append(block)
+        }
+    }
+
+    private func addPart() {
+        let part = columns.part()
+        part.background = ConversationStyle.clear.brush
+        FileTableCells.offerCopy(on: part, from: parts.count * inPart, of: cells)
+        parts.append(part)
+        view.children.append(part)
     }
 }

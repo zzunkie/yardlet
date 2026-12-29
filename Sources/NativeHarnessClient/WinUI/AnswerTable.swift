@@ -183,15 +183,11 @@ final class FileTableCells {
         return button
     }
 
-    func grip(for columns: [ColumnDefinition], width: Double) -> Border {
+    func grip(for column: ColumnDefinition, width: Double, resize: @escaping @MainActor (Double) -> Void) -> Border {
         let grip = SidePanelGrip(in: nil, name: L10n.string("Resize column"), growsRight: true)
-        grip.width = { columns.first?.actualWidth ?? width }
-        grip.onDrag = { wanted in
-            for column in columns { column.width = SidebarStyle.pixels(max(Self.narrowest, wanted)) }
-        }
-        grip.onReset = {
-            for column in columns { column.width = SidebarStyle.pixels(width) }
-        }
+        grip.width = { column.actualWidth }
+        grip.onDrag = { resize(max(Self.narrowest, $0)) }
+        grip.onReset = { resize(width) }
         grip.view.horizontalAlignment = .right
         grips.append(grip)
         return grip.view
@@ -250,14 +246,14 @@ final class FileTableCells {
         }
     }
 
-    static func offerCopy(on grid: Grid, of cells: FileTableCells) {
+    static func offerCopy(on grid: Grid, from first: Int, of cells: FileTableCells) {
         grid.contextRequested.addHandler { sender, args in
             guard let grid = sender as? Grid, let args else { return }
             var point = Point(x: 0, y: 0)
             guard (try? args.tryGetPosition(grid, &point)) == true,
                   let column = index(at: Double(point.x), in: grid.columnDefinitions.map { $0?.actualWidth ?? 0 }),
                   let row = index(at: Double(point.y), in: grid.rowDefinitions.map { $0?.actualHeight ?? 0 }),
-                  let words = cells.shownValue(row: row, column: column)
+                  let words = cells.shownValue(row: first + row, column: column)
             else { return }
             args.handled = true
             let menu = MenuFlyout()
