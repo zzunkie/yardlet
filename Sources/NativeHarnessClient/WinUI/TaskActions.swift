@@ -14,6 +14,7 @@ final class TaskActions {
     private static let hostPatience = Duration.seconds(30)
     private var editedFolders: ProjectFolderList?
     private var editedInstructions: ProjectInstructions?
+    private var isLookingForMissingFolders = false
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
@@ -756,9 +757,11 @@ final class TaskActions {
     }
 
     func archiveMissingFolderTasks(in sessions: [SessionRecord]) {
-        guard let model else { return }
+        guard let model, !isLookingForMissingFolders else { return }
+        isLookingForMissingFolders = true
         Task {
             let plan = await model.missingFolderArchivePlan(in: sessions)
+            isLookingForMissingFolders = false
             log.write("missing folders: \(plan.tasks.count) tasks, \(plan.skipped) skipped")
             let content = StackPanel()
             content.spacing = 8
