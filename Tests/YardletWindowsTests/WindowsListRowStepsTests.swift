@@ -49,6 +49,19 @@ final class WindowsListRowStepsTests: XCTestCase {
         XCTAssertEqual(first, Array(100..<115) + Array(0..<60))
     }
 
+    func testARowThatWentFarDownDoesNotBringAllRowsAboveIt() {
+        var steps = ListRowSteps()
+        let rows = Array(1..<500) + [0]
+        steps.keepNearby(Set(0..<60), chosen: 0, in: rows)
+        XCTAssertEqual(steps.limit, 60)
+        steps.keepNearby(Set(0..<60), chosen: 110, in: rows)
+        XCTAssertEqual(steps.limit, 110)
+        steps.keepNearby([], chosen: 165, in: rows)
+        XCTAssertEqual(steps.limit, 165)
+        steps.keepNearby([], chosen: 300, in: rows)
+        XCTAssertEqual(steps.limit, 165)
+    }
+
     func testAChosenRowIsReached() {
         var steps = ListRowSteps()
         steps.keep([], chosen: 130, in: Array(0..<200))

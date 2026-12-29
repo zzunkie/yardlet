@@ -21,6 +21,10 @@ struct ListRowSteps: Equatable {
         if let last = rows.lastIndex(where: { made.contains($0) || $0 == chosen }) { reach(last) }
     }
 
+    mutating func keepNearby<ID: Hashable>(_ made: Set<ID>, chosen: ID?, in rows: [ID]) {
+        keep(made, chosen: chosen, in: Array(rows.prefix(limit + Self.step)))
+    }
+
     static func nearest(to chosen: Int?, of count: Int) -> [Int] {
         let chosen = chosen ?? 0
         return (0..<count).sorted { (abs($0 - chosen), $0) < (abs($1 - chosen), $1) }

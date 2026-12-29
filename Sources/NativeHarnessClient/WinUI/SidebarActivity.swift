@@ -106,7 +106,7 @@ final class SidebarActivityList {
         empty.text = L10n.string(isSearching ? "No matching tasks." : "Nothing needs attention")
         empty.opacity = isSearching ? 1 : 0.7
         empty.visibility = drawn.isEmpty && drawnRemote.isEmpty ? .visible : .collapsed
-        if drawing == nil { steps = ListRowSteps() } else { steps.keep(made, chosen: chosen, in: keys) }
+        if drawing == nil { steps = ListRowSteps() } else { steps.keepNearby(made, chosen: chosen, in: keys) }
         drawRows()
     }
 
