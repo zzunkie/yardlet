@@ -98,14 +98,57 @@ final class NoteBookTests: XCTestCase {
         XCTAssertEqual(book.text, "Plan\nquiet change")
         XCTAssertNotEqual(book.loadID, loaded)
 
+        book.togglePin("Plan.md")
         try FileManager.default.removeItem(at: file)
-        book.edit("Plan\nstill here")
+        book.edit("Plan B\nstill here")
         book.check()
         XCTAssertEqual(book.conflict, .missing)
         book.keepMine()
         XCTAssertNil(book.conflict)
-        XCTAssertEqual(try String(contentsOf: folder.appending(path: try XCTUnwrap(book.selection)), encoding: .utf8),
-                       "Plan\nstill here")
+        XCTAssertEqual(book.selection, "Plan B.md")
+        XCTAssertEqual(try String(contentsOf: folder.appending(path: "Plan B.md"), encoding: .utf8), "Plan B\nstill here")
+        XCTAssertEqual(NotePins.pinned(in: defaults), ["Plan B.md"], "The pin follows a note saved again under a new title")
+    }
+
+    func testConflictedEditsSurviveClickingAndSwitchingNotes() throws {
+        let book = makeBook()
+        book.create()
+        book.edit("Other\nnote")
+        book.flush()
+        book.create()
+        book.edit("Plan\nfirst")
+        book.flush()
+        let file = folder.appending(path: "Plan.md")
+        try Data("Plan\nchanged elsewhere".utf8).write(to: file)
+        book.edit("Plan\nmine")
+        book.check()
+        XCTAssertEqual(book.conflict, .changed)
+
+        book.open("Plan.md")
+        XCTAssertEqual(book.text, "Plan\nmine", "Clicking the open note keeps its edits")
+        XCTAssertEqual(book.conflict, .changed)
+
+        book.open("Other.md")
+        XCTAssertEqual(book.text, "Other\nnote")
+        XCTAssertNil(book.conflict)
+        book.create()
+        book.open("Plan.md")
+        XCTAssertEqual(book.text, "Plan\nmine", "Coming back shows the unsaved edits again")
+        XCTAssertEqual(book.conflict, .changed)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Plan\nchanged elsewhere")
+
+        try FileManager.default.removeItem(at: file)
+        book.open("Other.md")
+        book.refresh()
+        XCTAssertTrue(book.notes.contains { $0.name == "Plan.md" }, "A note deleted elsewhere stays listed while it holds edits")
+        book.open("Plan.md")
+        XCTAssertEqual(book.text, "Plan\nmine")
+        book.keepMine()
+        XCTAssertNil(book.conflict)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Plan\nmine")
+        book.open("Other.md")
+        book.open("Plan.md")
+        XCTAssertNil(book.conflict, "A resolved note opens from its file")
     }
 
     func testDeletingANoteMovesItToTheTrash() throws {
@@ -142,9 +185,39 @@ final class NoteBookTests: XCTestCase {
         try Data([0]).write(to: picture)
         try FileManager.default.createSymbolicLink(at: folder.appending(path: "Images/out.png"), withDestinationURL: picture)
         XCTAssertNil(library.imageURL("Images/out.png"))
+        XCTAssertNil(library.imageURL("Images\\..\\..\\outside.png"))
         let added = try library.addImage(from: picture)
         XCTAssertEqual(added, "Images/outside.png")
         XCTAssertNotNil(library.imageURL(added))
+
+        let elsewhere = folder.deletingLastPathComponent().appending(path: "Elsewhere", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data([0]).write(to: elsewhere.appending(path: "far.png"))
+        try FileManager.default.removeItem(at: folder.appending(path: "Images"))
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "Images"), withDestinationURL: elsewhere)
+        XCTAssertNil(library.imageURL("Images/far.png"))
+        XCTAssertThrowsError(try library.addImage(from: picture), "An image folder that links elsewhere takes nothing")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: elsewhere.appending(path: "outside.png").path(percentEncoded: false)))
+
+        let linked = folder.deletingLastPathComponent().appending(path: "Linked", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(atPath: String(linked.path(percentEncoded: false).dropLast()),
+                                                   withDestinationPath: folder.path(percentEncoded: false))
+        let through = NoteLibrary(folder: linked)
+        XCTAssertTrue(through.list().isEmpty, "A notes folder that is a link is not read")
+        XCTAssertThrowsError(try through.read("Inside.md"))
+        XCTAssertNil(through.digest(of: "Inside.md"))
+        XCTAssertThrowsError(try through.rename("Inside.md", toTitle: "Moved"))
+        XCTAssertThrowsError(try through.moveToTrash("Inside.md"))
+        XCTAssertThrowsError(try through.create("New"))
+        XCTAssertEqual(try names(), ["Inside.md", "Link.md"])
+        XCTAssertEqual(NoteFolder.candidate(in: folder.deletingLastPathComponent(), avoiding: []).lastPathComponent, "Notes")
+        try FileManager.default.createSymbolicLink(at: folder.deletingLastPathComponent().appending(path: "Yardlet Notes"),
+                                                   withDestinationURL: elsewhere)
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.createSymbolicLink(atPath: String(folder.path(percentEncoded: false).dropLast()),
+                                                   withDestinationPath: elsewhere.path(percentEncoded: false))
+        XCTAssertEqual(NoteFolder.candidate(in: folder.deletingLastPathComponent(), avoiding: []).lastPathComponent, "Notes 2",
+                       "Linked folders are never chosen")
     }
 
     func testTheNotesFolderStaysClearOfAProjectWithTheSameName() {
@@ -173,6 +246,24 @@ final class NoteBookTests: XCTestCase {
         XCTAssertEqual(NoteTitle.fileStem(for: "   "), NoteTitle.untitled)
         XCTAssertEqual(NoteTitle.fileName(for: "Plan", taken: ["plan.md", "Plan 2.md"]), "Plan 3.md")
         XCTAssertEqual(NoteTitle.fileName(for: "Plan", taken: ["Plan.md"], keeping: "Plan.md"), "Plan.md")
+        XCTAssertEqual(NoteTitle.fileStem(for: ". .hidden"), "hidden")
+        XCTAssertEqual(NoteTitle.fileStem(for: "foo. ."), "foo")
+        XCTAssertTrue(NoteTitle.isNoteName(NoteTitle.fileName(for: ". .hidden", taken: [])))
+        XCTAssertEqual(NoteTitle.fileStem(for: "CON"), "Note CON")
+        XCTAssertEqual(NoteTitle.fileStem(for: "nul.txt"), "Note nul.txt")
+        let hangul = String(repeating: "한글", count: 35).decomposedStringWithCanonicalMapping
+        let emoji = String(repeating: "👩‍👩‍👧‍👦", count: 80)
+        for title in [hangul, emoji] {
+            let stem = NoteTitle.fileStem(for: title)
+            XCTAssertLessThanOrEqual(NoteTitle.fileName(for: title, taken: [stem + ".md"]).utf8.count, 255)
+            XCTAssertEqual(stem, stem.precomposedStringWithCanonicalMapping)
+            XCTAssertFalse(stem.isEmpty)
+        }
+        let book = makeBook()
+        book.create()
+        book.edit(hangul + "\nbody")
+        book.flush()
+        XCTAssertEqual(book.status, .saved, "A long Korean title still saves")
     }
 
     func testAnAskedRevisionWaitsForAChoice() async throws {
@@ -207,6 +298,18 @@ final class NoteBookTests: XCTestCase {
         book.revise(range, instruction: "") { _, _, _ in throw HarnessAdapterError.runtimeNotFound(nil) }
         try await waitUntil { if case .failed = book.asking { true } else { false } }
         XCTAssertNil(book.revision)
+
+        let long = "Long\n" + String(repeating: "a", count: NoteRevisionPrompt.selectionLimit + 10)
+        book.edit(long)
+        var asked = false
+        book.revise(NSRange(location: 5, length: NoteRevisionPrompt.selectionLimit + 10), instruction: "") { _, _, _ in
+            asked = true
+            return ("b", "")
+        }
+        guard case .failed = book.asking else { return XCTFail("A selection too long to send is refused") }
+        XCTAssertFalse(asked)
+        XCTAssertNil(book.revision)
+        XCTAssertEqual(book.text, long)
     }
 
     func testMarkdownLinesAndFormatting() throws {

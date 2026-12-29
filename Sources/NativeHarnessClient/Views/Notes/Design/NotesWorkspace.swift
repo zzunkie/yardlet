@@ -61,7 +61,7 @@ struct NotesWorkspace: View {
             NoteRevisionCard(revision: revision, onKeep: book.clearRevision, onReplace: book.acceptRevision)
                 .padding(.horizontal, -16)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { focus.cardHeight = $0 }
-                .offset(y: frame.minY - 13)
+                .offset(y: frame.minY - NoteTextView.cardOffset)
                 .transition(.opacity)
         }
     }

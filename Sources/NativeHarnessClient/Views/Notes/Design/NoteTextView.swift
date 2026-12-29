@@ -5,6 +5,9 @@ final class NoteTextView: NSTextView {
     var palette = NotePalette()
     var images: [Int: NSImage] = [:]
     var onToggleTask: ((Int) -> Void)?
+    var onCompositionEnd: (() -> Void)?
+    var reservedBottom: CGFloat = 0
+    static let cardOffset: CGFloat = 13
 
     static func make() -> NoteTextView {
         let storage = NSTextStorage()
@@ -37,7 +40,7 @@ final class NoteTextView: NSTextView {
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
         let extra = layoutManager.extraLineFragmentRect.height
-        return ceil(max(used.maxY, layoutManager.extraLineFragmentRect.maxY, extra))
+        return ceil(max(used.maxY, layoutManager.extraLineFragmentRect.maxY, extra, reservedBottom))
     }
 
     override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: contentHeight) }
@@ -159,6 +162,57 @@ final class NoteTextView: NSTextView {
         NSBezierPath(roundedRect: target, xRadius: 10, yRadius: 10).addClip()
         image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        let length = textStorage?.length ?? 0
+        let replacement = ComposerMarkdownTextView.safeReplacementRange(replacementRange, storageLength: length)
+        clampRanges(for: replacement, length: length)
+        let marked = (string as? NSAttributedString)?.length ?? (string as? String)?.utf16.count ?? 0
+        let wasComposing = hasMarkedText()
+        super.setMarkedText(string, selectedRange: ComposerMarkdownTextView.safeSelectedRange(selectedRange, markedLength: marked),
+                            replacementRange: replacement)
+        if wasComposing, !hasMarkedText() { onCompositionEnd?() }
+    }
+
+    override func unmarkText() {
+        let wasComposing = hasMarkedText()
+        super.unmarkText()
+        if wasComposing { onCompositionEnd?() }
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let length = textStorage?.length ?? 0
+        let replacement = ComposerMarkdownTextView.safeReplacementRange(replacementRange, storageLength: length)
+        clampRanges(for: replacement, length: length)
+        let wasComposing = hasMarkedText()
+        super.insertText(string, replacementRange: replacement)
+        if wasComposing { onCompositionEnd?() }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, hasMarkedText() { unmarkText() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        if hasMarkedText() { unmarkText() }
+        return super.resignFirstResponder()
+    }
+
+    func discardComposition() {
+        guard hasMarkedText() else { return }
+        super.unmarkText()
+        inputContext?.discardMarkedText()
+    }
+
+    private func clampRanges(for replacement: NSRange, length: Int) {
+        guard replacement.location == NSNotFound else { return }
+        let fits = { (range: NSRange) in
+            range.location >= 0 && range.length >= 0 && range.location <= length && range.length <= length - range.location
+        }
+        if hasMarkedText(), markedRange().location != NSNotFound, !fits(markedRange()) { super.unmarkText() }
+        if !fits(selectedRange()) { setSelectedRange(NSRange(location: min(max(0, selectedRange().location), length), length: 0)) }
     }
 
     override func mouseDown(with event: NSEvent) {

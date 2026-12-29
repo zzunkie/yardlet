@@ -116,7 +116,12 @@ struct NoteLibrary: Sendable {
         if NoteTitle.folded(next) == NoteTitle.folded(name) {
             let step = try fileURL(".yardlet-rename-\(UUID().uuidString).md", allowsHidden: true)
             try fileManager.moveItem(at: source, to: step)
-            try fileManager.moveItem(at: step, to: target)
+            do {
+                try fileManager.moveItem(at: step, to: target)
+            } catch {
+                try? fileManager.moveItem(at: step, to: source)
+                throw error
+            }
         } else {
             try fileManager.moveItem(at: source, to: target)
         }
@@ -139,8 +144,9 @@ struct NoteLibrary: Sendable {
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         let images = folder.appending(path: Self.imageFolder, directoryHint: .isDirectory)
         try fileManager.createDirectory(at: images, withIntermediateDirectories: true)
-        guard (try? fileManager.attributesOfItem(atPath: images.path(percentEncoded: false)))?[.type] as? FileAttributeType
-                == .typeDirectory else { throw NoteLibraryError.notANote }
+        guard isFolderSafe(fileManager), NoteFolder.itemType(at: images, fileManager: fileManager) == .typeDirectory else {
+            throw NoteLibraryError.notANote
+        }
         let taken = Set(((try? fileManager.contentsOfDirectory(atPath: images.path(percentEncoded: false))) ?? []).map(NoteTitle.folded))
         let stem = NoteTitle.fileStem(for: source.deletingPathExtension().lastPathComponent)
         var number = 1
@@ -155,7 +161,8 @@ struct NoteLibrary: Sendable {
     }
 
     func imageURL(_ reference: String) -> URL? {
-        let parts = reference.removingPercentEncoding?.split(separator: "/").map(String.init) ?? []
+        guard isFolderSafe(.default), let decoded = reference.removingPercentEncoding, !decoded.contains("\\") else { return nil }
+        let parts = decoded.split(separator: "/").map(String.init)
         guard (1...2).contains(parts.count), parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }),
               parts.count == 1 || parts[0] == Self.imageFolder,
               Self.imageExtensions.contains((parts.last! as NSString).pathExtension.lowercased()) else { return nil }
@@ -163,14 +170,19 @@ struct NoteLibrary: Sendable {
         let resolved = url.resolvingSymlinksInPath()
         let root = folder.standardizedFileURL.resolvingSymlinksInPath()
         guard NoteFolder.components(of: resolved).starts(with: NoteFolder.components(of: root)),
-              (try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)))?[.type] as? FileAttributeType
-                == .typeRegular else { return nil }
+              parts.count == 1 || NoteFolder.itemType(at: folder.appending(path: Self.imageFolder)) == .typeDirectory,
+              NoteFolder.itemType(at: url) == .typeRegular else { return nil }
         return url
     }
 
     func fileURL(_ name: String, allowsHidden: Bool = false) throws -> URL {
         guard allowsHidden ? !name.contains("/") && !name.contains("\\") && name != ".." : NoteTitle.isNoteName(name) else {
             throw NoteLibraryError.notANote
+        }
+        switch NoteFolder.itemType(at: folder) {
+        case .typeDirectory?: break
+        case nil: throw NoteLibraryError.missing
+        default: throw NoteLibraryError.notANote
         }
         let url = folder.appending(path: name, directoryHint: .notDirectory).standardizedFileURL
         guard url.deletingLastPathComponent().standardizedFileURL.path(percentEncoded: false)
@@ -179,8 +191,7 @@ struct NoteLibrary: Sendable {
     }
 
     private func isFolderSafe(_ fileManager: FileManager) -> Bool {
-        let attributes = try? fileManager.attributesOfItem(atPath: folder.path(percentEncoded: false))
-        return attributes?[.type] as? FileAttributeType == .typeDirectory
+        NoteFolder.itemType(at: folder, fileManager: fileManager) == .typeDirectory
     }
 
     private func regularFileDate(_ name: String) -> Date? {

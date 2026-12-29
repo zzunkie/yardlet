@@ -3,6 +3,7 @@ import Foundation
 enum NoteTitle {
     static let fileExtension = "md"
     static let stemLimit = 80
+    static let stemBytes = 200
     static let excerptLimit = 140
 
     static var untitled: String { L10n.string("Untitled note") }
@@ -55,18 +56,25 @@ enum NoteTitle {
 
     static func fileStem(for title: String) -> String {
         var stem = ""
-        for scalar in title.unicodeScalars {
+        for scalar in title.precomposedStringWithCanonicalMapping.unicodeScalars {
             if CharacterSet.controlCharacters.contains(scalar) || "/\\:*?\"<>|".unicodeScalars.contains(scalar) {
                 stem.unicodeScalars.append(" ")
             } else {
                 stem.unicodeScalars.append(scalar)
             }
         }
-        stem = stem.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        while stem.hasPrefix(".") { stem.removeFirst() }
-        stem = String(stem.prefix(stemLimit)).trimmingCharacters(in: .whitespaces)
-        while stem.hasSuffix(".") { stem.removeLast() }
-        return stem.isEmpty ? untitled : stem
+        stem = trimmed(stem.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+        while stem.count > stemLimit || stem.utf8.count > stemBytes { stem.removeLast() }
+        stem = trimmed(stem)
+        guard !stem.isEmpty else { return untitled }
+        return PathRules.isReadAsAnotherNameOnWindows(stem) ? "Note \(stem)" : stem
+    }
+
+    private static func trimmed(_ stem: String) -> String {
+        var rest = Substring(stem)
+        while let first = rest.first, first == "." || first.isWhitespace { rest.removeFirst() }
+        while let last = rest.last, last == "." || last.isWhitespace { rest.removeLast() }
+        return String(rest)
     }
 
     static func fileName(for title: String, taken: Set<String>, keeping current: String? = nil) -> String {

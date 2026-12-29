@@ -35,9 +35,14 @@ enum NoteFolder {
     }
 
     private static func isUsable(_ folder: URL, fileManager: FileManager) -> Bool {
-        let path = folder.path(percentEncoded: false)
-        guard let type = try? fileManager.attributesOfItem(atPath: path)[.type] as? FileAttributeType else { return true }
+        guard let type = itemType(at: folder, fileManager: fileManager) else { return true }
         return type == .typeDirectory
+    }
+
+    static func itemType(at url: URL, fileManager: FileManager = .default) -> FileAttributeType? {
+        var path = url.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return (try? fileManager.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
     }
 
     static func components(of url: URL) -> [String] {

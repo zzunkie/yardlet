@@ -32,8 +32,8 @@ final class NotesDesignRenderingTests: XCTestCase {
         ThemeResolution.invalidate()
         let size = NSSize(width: 1280, height: 800)
         for appearance in WindowlessRender.Appearance.allCases {
-            let (model, defaults) = try Self.makeModel()
-            let book = try Self.makeBook(defaults: defaults, notes: ["Why sign-in was slow.md": Self.sample])
+            let (model, defaults) = try Self.makeModel(in: self)
+            let book = try Self.makeBook(defaults: defaults, notes: ["Why sign-in was slow.md": Self.sample], in: self)
             let host = Self.makeHost(model, book: book, defaults: defaults, appearance: appearance, size: size)
             defer { host.close() }
             host.settle(passes: 10)
@@ -68,8 +68,8 @@ final class NotesDesignRenderingTests: XCTestCase {
     func testTheNotesTabStaysOutOfTheCurrentDesign() async throws {
         NewDesign.isOn = false
         ThemeResolution.invalidate()
-        let (model, defaults) = try Self.makeModel()
-        let book = try Self.makeBook(defaults: defaults, notes: ["Plan.md": "Plan"])
+        let (model, defaults) = try Self.makeModel(in: self)
+        let book = try Self.makeBook(defaults: defaults, notes: ["Plan.md": "Plan"], in: self)
         let host = Self.makeHost(model, book: book, defaults: defaults, appearance: .light, size: NSSize(width: 1280, height: 800))
         defer { host.close() }
         host.settle(passes: 10)
@@ -79,8 +79,10 @@ final class NotesDesignRenderingTests: XCTestCase {
         XCTAssertFalse(book.hasListed, "The current design never reads the notes folder")
     }
 
-    static func makeBook(defaults: UserDefaults, notes: [String: String]) throws -> NoteBook {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-notes-render-\(UUID().uuidString)/Notes")
+    static func makeBook(defaults: UserDefaults, notes: [String: String], in test: XCTestCase) throws -> NoteBook {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-notes-render-\(UUID().uuidString)")
+        test.addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appending(path: "Notes")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (name, text) in notes { try Data(text.utf8).write(to: folder.appending(path: name)) }
         NoteFolder.remember(folder, in: defaults)
@@ -98,8 +100,9 @@ final class NotesDesignRenderingTests: XCTestCase {
         }.defaultAppStorage(defaults)), size: size, appearance: appearance, alpha: 0)
     }
 
-    static func makeModel() throws -> (AppModel, UserDefaults) {
+    static func makeModel(in test: XCTestCase) throws -> (AppModel, UserDefaults) {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-design-notes-\(UUID().uuidString)")
+        test.addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("DesignNotes-\(UUID().uuidString)")))
         let model = AppModel(

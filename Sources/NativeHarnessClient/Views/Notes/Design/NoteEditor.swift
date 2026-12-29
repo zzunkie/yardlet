@@ -31,9 +31,7 @@ struct NoteEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NoteTextView {
         let view = NoteTextView.make()
-        view.delegate = context.coordinator
-        view.onToggleTask = { [weak coordinator = context.coordinator] location in coordinator?.toggleTask(at: location) }
-        focus.textView = view
+        context.coordinator.attach(view)
         return view
     }
 
@@ -49,6 +47,7 @@ struct NoteEditor: NSViewRepresentable {
         coordinator.cardHeight = cardHeight
         if coordinator.loadID != loadID {
             coordinator.loadID = loadID
+            view.discardComposition()
             coordinator.isApplying = true
             view.string = text
             view.undoManager?.removeAllActions(withTarget: view.textStorage as Any)
@@ -90,8 +89,23 @@ struct NoteEditor: NSViewRepresentable {
             self.focus = focus
         }
 
+        func attach(_ view: NoteTextView) {
+            view.delegate = self
+            view.onToggleTask = { [weak self] location in self?.toggleTask(at: location) }
+            view.onCompositionEnd = { [weak self, weak view] in
+                guard let self, let view else { return }
+                self.sync(view)
+            }
+            focus.textView = view
+        }
+
         func textDidChange(_ notification: Notification) {
-            guard !isApplying, let view = notification.object as? NoteTextView else { return }
+            guard let view = notification.object as? NoteTextView else { return }
+            sync(view)
+        }
+
+        func sync(_ view: NoteTextView) {
+            guard !isApplying, !view.hasMarkedText() else { return }
             restyle(view)
             book.edit(view.string)
         }
@@ -112,7 +126,8 @@ struct NoteEditor: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)), let view = textView as? NoteTextView else { return false }
+            guard selector == #selector(NSResponder.insertNewline(_:)), let view = textView as? NoteTextView,
+                  !view.hasMarkedText() else { return false }
             return continueList(in: view)
         }
 
@@ -144,7 +159,9 @@ struct NoteEditor: NSViewRepresentable {
         }
 
         func toggleTask(at location: Int) {
-            guard let view = focus.textView, let change = NoteMarkdown.toggledTask(in: view.string, at: location) else { return }
+            guard let view = focus.textView else { return }
+            view.discardComposition()
+            guard let change = NoteMarkdown.toggledTask(in: view.string, at: location) else { return }
             let kept = view.selectedRange()
             if view.shouldChangeText(in: change.range, replacementString: change.replacement) {
                 view.textStorage?.replaceCharacters(in: change.range, with: change.replacement)
@@ -154,6 +171,7 @@ struct NoteEditor: NSViewRepresentable {
         }
 
         func apply(_ edit: NoteBook.Edit, in view: NoteTextView) {
+            view.discardComposition()
             let length = (view.string as NSString).length
             guard NSMaxRange(edit.range) <= length else { return }
             if view.shouldChangeText(in: edit.range, replacementString: edit.replacement) {
@@ -167,7 +185,7 @@ struct NoteEditor: NSViewRepresentable {
         }
 
         func restyle(_ view: NoteTextView) {
-            guard let storage = view.textStorage else { return }
+            guard let storage = view.textStorage, !view.hasMarkedText() else { return }
             let lines = NoteMarkdown.lines(in: view.string)
             view.lines = lines
             view.images = images(for: lines)
@@ -195,6 +213,16 @@ struct NoteEditor: NSViewRepresentable {
             view.needsDisplay = true
             view.window?.invalidateCursorRects(for: view)
             let frame = hidden.flatMap { view.rect(of: $0) }
+            var bottom = frame.map { $0.minY - NoteTextView.cardOffset + cardHeight } ?? 0
+            for line in lines {
+                guard case .image = line.kind, let image = view.images[line.range.location],
+                      let row = view.rect(of: line.range) else { continue }
+                bottom = max(bottom, row.maxY + 6 + NoteTextView.imageHeight(image, width: width))
+            }
+            if view.reservedBottom != ceil(bottom) {
+                view.reservedBottom = ceil(bottom)
+                view.invalidateIntrinsicContentSize()
+            }
             let focus = focus
             if focus.revisionFrame != frame { DispatchQueue.main.async { focus.revisionFrame = frame } }
         }

@@ -8,6 +8,13 @@ final class NoteBook {
     enum Conflict: Equatable { case changed, missing }
     enum Asking: Equatable { case idle, asking(NSRange), failed(String) }
 
+    struct Unresolved {
+        let text: String
+        let digest: String?
+        let conflict: Conflict
+        let modified: Date
+    }
+
     struct Edit: Equatable {
         let id = UUID()
         let range: NSRange
@@ -41,6 +48,7 @@ final class NoteBook {
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var folderDate: Date?
+    @ObservationIgnored private var unresolved: [String: Unresolved] = [:]
 
     init(defaults: UserDefaults, projectRoots: @escaping @MainActor () -> [URL] = { [] }) {
         self.defaults = defaults
@@ -59,7 +67,13 @@ final class NoteBook {
 
     func refresh() {
         let library = library
-        notes = library.list()
+        var listed = library.list()
+        let present = Set(listed.map(\.name))
+        for (name, kept) in unresolved where !present.contains(name) {
+            listed.append(NoteSummary(name: name, title: NoteTitle.shownTitle(of: kept.text), excerpt: NoteTitle.excerpt(of: kept.text),
+                                      modified: kept.modified, searchText: kept.text))
+        }
+        notes = listed.sorted { $0.modified == $1.modified ? $0.name < $1.name : $0.modified > $1.modified }
         pinned = NotePins.pinned(in: defaults)
         folderDate = Self.date(of: library.folder)
         hasListed = true
@@ -80,7 +94,7 @@ final class NoteBook {
     }
 
     func create() {
-        flush()
+        leave()
         do {
             let library = library
             let file = try library.create("")
@@ -93,8 +107,20 @@ final class NoteBook {
     }
 
     func open(_ name: String) {
-        guard name != selection || conflict != nil else { return }
-        flush()
+        guard name != selection else { return }
+        leave()
+        if let kept = unresolved[name] {
+            selection = name
+            text = kept.text
+            digest = kept.digest
+            isDirty = true
+            conflict = kept.conflict
+            status = .edited
+            clearRevision()
+            loadID = UUID()
+            defaults.set(name, forKey: Self.shownKey)
+            return
+        }
         do {
             show(try library.read(name))
         } catch {
@@ -105,6 +131,7 @@ final class NoteBook {
 
     func close() {
         flush()
+        if let selection { unresolved[selection] = nil }
         selection = nil
         text = ""
         digest = nil
@@ -113,6 +140,12 @@ final class NoteBook {
         status = .idle
         loadID = UUID()
         defaults.removeObject(forKey: Self.shownKey)
+    }
+
+    private func leave() {
+        flush()
+        guard let name = selection, let conflict, isDirty else { return }
+        unresolved[name] = Unresolved(text: text, digest: digest, conflict: conflict, modified: Date())
     }
 
     private func show(_ file: NoteFile) {
@@ -196,6 +229,8 @@ final class NoteBook {
         let library = library
         do {
             let saved = try library.replace(name, with: text)
+            unresolved[name] = nil
+            if saved.name != name { NotePins.rename(name, to: saved.name, in: defaults) }
             selection = saved.name
             digest = saved.digest
             isDirty = false
@@ -213,6 +248,7 @@ final class NoteBook {
         guard let name = selection else { return }
         do {
             show(try library.read(name))
+            unresolved[name] = nil
             refresh()
         } catch {
             conflict = .missing
@@ -231,7 +267,8 @@ final class NoteBook {
             isDirty = false
         }
         do {
-            try library.moveToTrash(name)
+            if unresolved[name] == nil || library.digest(of: name) != nil { try library.moveToTrash(name) }
+            unresolved[name] = nil
             NotePins.forget(name, in: defaults)
             if isShown { close() }
             refresh()
@@ -269,6 +306,12 @@ final class NoteBook {
     func revise(_ range: NSRange, instruction: String, using reviser: @escaping Reviser) {
         let string = text as NSString
         guard range.length > 0, NSMaxRange(range) <= string.length else { return }
+        guard range.length <= NoteRevisionPrompt.selectionLimit else {
+            askTask?.cancel()
+            revision = nil
+            asking = .failed(L10n.string("This selection is too long to revise. Select a shorter passage."))
+            return
+        }
         askTask?.cancel()
         revision = nil
         asking = .asking(range)

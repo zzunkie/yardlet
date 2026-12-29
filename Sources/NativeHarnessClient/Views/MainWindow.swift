@@ -35,6 +35,7 @@ struct MainWindow: View {
     @State private var mailWindow = MailWindowState()
     @State private var calendarWindow = CalendarWindowState()
     @State private var noteBook: NoteBook
+    private let tabSwitches = SidebarTabSwitches()
     @State private var sidebarListPlace = SidebarListPlace()
     @State private var windowID = UUID()
     @State private var agentsWindow: PersonalAgentsWindowState
@@ -543,7 +544,7 @@ struct MainWindow: View {
     }
 
     private var commandPaletteNotes: [CommandPaletteItem] {
-        guard NewDesign.isOn, SidebarTabVisibility.isShown(.notes) else { return [] }
+        guard NewDesign.isOn, tabSwitches.isShown(.notes) else { return [] }
         return CommandPaletteItem.notes(noteBook.notes, open: openNote)
     }
 
@@ -1590,7 +1591,7 @@ struct MainWindow: View {
         )
         if !hasPresentedModal {
             commands.newTask = { showNewTask() }
-            if NewDesign.isOn, SidebarTabVisibility.isShown(.notes) { commands.newNote = { createNote() } }
+            if NewDesign.isOn, tabSwitches.isShown(.notes) { commands.newNote = { createNote() } }
             commands.stop = stopShownTask
             commands.goBack = goBack
             commands.goForward = goForward
@@ -2827,7 +2828,7 @@ struct MainWindow: View {
         .sheet(isPresented: $isPresentingCommandPalette, onDismiss: finishCommandPalette) {
             CommandPaletteView(items: commandPaletteItems, tasks: commandPaletteTasks, notes: commandPaletteNotes,
                                settings: commandPaletteSettings, onSelect: { pendingCommand = $0 })
-                .onAppear { if NewDesign.isOn, SidebarTabVisibility.isShown(.notes) { noteBook.refresh() } }
+                .onAppear { if NewDesign.isOn, tabSwitches.isShown(.notes) { noteBook.refresh() } }
         }
         .sheet(isPresented: $isPresentingImport, onDismiss: finishShellModal) {
             ImportConversationSheet(model: model,
