@@ -352,7 +352,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
 
     func testTheConnectWindowAndAHostWindowDraw() async throws {
         let directory = try WindowlessRender.directory("remote-qa")
-        let stack = try await LoopbackStack(name: "Mac Studio", bridge: RemoteFixtureBridge(speed: 1))
+        let stack = try await LoopbackStack(name: "Mac Studio", bridge: RemoteFixtureBridge(speed: 0.1))
         var stopped = false
         defer { if !stopped { stack.stop() } }
         let ticket = await stack.server.openPairing()
