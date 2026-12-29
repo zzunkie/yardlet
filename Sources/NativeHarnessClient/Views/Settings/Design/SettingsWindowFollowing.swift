@@ -13,13 +13,18 @@ struct SettingsWindowFollowing: ViewModifier {
         content
             .onChange(of: section, initial: true) { _, section in
                 route.show(section)
-                guard remembersSection else { return }
-                if route.isRemote { remoteSection = section.rawValue } else { localSection = section.rawValue }
+                remember(section)
             }
+            .onChange(of: remembersSection) { _, _ in remember(section) }
             .onChange(of: isBusy, initial: true) { _, busy in route.isBusy = busy }
             .onChange(of: route.request) { _, request in
                 if let request { onRequest(request) }
             }
+    }
+
+    private func remember(_ section: SettingsSection) {
+        guard remembersSection else { return }
+        if route.isRemote { remoteSection = section.rawValue } else { localSection = section.rawValue }
     }
 }
 

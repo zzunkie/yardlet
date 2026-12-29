@@ -1170,7 +1170,7 @@ struct MainWindow: View {
                 RemoteTabTitleFollower(refs: openRemoteRefs, directory: directory, titles: remoteTitles)
                 RemoteHostAlerts(directory: directory)
                 if NewDesign.isOn {
-                    ForEach(directory.openModels, id: \.id) { host in
+                    ForEach(directory.openModels, id: \.remoteModelID) { host in
                         Color.clear.modifier(RemoteSettingsWindowFollower(model: host, services: settingsServices))
                     }
                 }

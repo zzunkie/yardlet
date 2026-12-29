@@ -666,6 +666,7 @@ struct SettingsCenterView: View {
 
     private func open(_ destination: SettingsDestination) {
         guard sections.contains(destination.section), !accountCenter.loginController.isRunning else { return }
+        keepNavigatedRemoteSection()
         section = destination.section
         focusedSection = destination.section
         if let query = destination.shortcutQuery { shortcutEditor.query = query }
@@ -703,8 +704,13 @@ struct SettingsCenterView: View {
 
     private func choose(_ item: SettingsSection) {
         guard !accountCenter.loginController.isRunning else { return }
+        keepNavigatedRemoteSection()
         section = item
         isSectionListFocused = true
+    }
+
+    private func keepNavigatedRemoteSection() {
+        if windowRoute != nil, remoteHost != nil { appliedInitialRemoteSection = true }
     }
 
     private func moveSection(by offset: Int) {
@@ -714,6 +720,7 @@ struct SettingsCenterView: View {
             offset: offset
         ), let target = SettingsSection(rawValue: targetID),
               !accountCenter.loginController.isRunning else { return }
+        keepNavigatedRemoteSection()
         section = target
         focusedSection = target
     }

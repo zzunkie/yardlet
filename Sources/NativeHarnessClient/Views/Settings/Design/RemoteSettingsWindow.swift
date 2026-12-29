@@ -2,42 +2,53 @@ import SwiftUI
 
 @MainActor
 enum RemoteSettingsWindow {
-    private static var followedRequests: [String: Int] = [:]
+    private static var followedRequests: [ObjectIdentifier: Int] = [:]
 
     static func show(_ host: RemoteHostModel, services: SettingsWindowServices) {
         guard !host.hasEnded else { return }
-        followedRequests[host.id] = host.settingsRequests
+        followedRequests[ObjectIdentifier(host)] = host.settingsRequests
         let request = host.requestedSettingsSection.flatMap(SettingsSection.init(rawValue:))
             .map { SettingsWindowRequest(SettingsDestination($0)) }
         SettingsWindowPresenter.show(.remote(host.id), owner: host, request: request, hostName: host.name,
                                      onClose: { [weak host] in
-            if host?.showsSettings == true { host?.closeSettings() }
+            guard let host else { return }
+            followedRequests[ObjectIdentifier(host)] = nil
+            if host.showsSettings { host.closeSettings() }
         }) { route in
-            SettingsCenterView(initialSection: host.requestedSettingsSection, remoteHost: host, windowRoute: route)
-                .settingsWindowServices(services)
-                .onChange(of: host.hasEnded) { _, ended in
-                    if ended { close(host) }
-                }
+            RemoteSettingsWindowRoot(host: host, route: route).settingsWindowServices(services)
         }
     }
 
     static func follow(_ host: RemoteHostModel, services: SettingsWindowServices) {
-        guard host.showsSettings, followedRequests[host.id] != host.settingsRequests else { return }
+        guard host.showsSettings, followedRequests[ObjectIdentifier(host)] != host.settingsRequests else { return }
         show(host, services: services)
     }
 
     static func close(_ host: RemoteHostModel) {
+        followedRequests[ObjectIdentifier(host)] = nil
         SettingsWindowPresenter.close(.remote(host.id), owner: host)
     }
 
     static func close(_ hostID: String) {
-        followedRequests[hostID] = nil
         SettingsWindowPresenter.close(.remote(hostID))
+    }
+}
+
+private struct RemoteSettingsWindowRoot: View {
+    let host: RemoteHostModel
+    let route: SettingsWindowRoute
+
+    var body: some View {
+        SettingsCenterView(initialSection: host.requestedSettingsSection, remoteHost: host, windowRoute: route)
+            .onChange(of: host.hasEnded, initial: true) { _, ended in
+                if ended { RemoteSettingsWindow.close(host) }
+            }
     }
 }
 
 extension RemoteHostModel {
     var hasEnded: Bool { connection == .stopped || connection == .removed }
+    var remoteModelID: ObjectIdentifier { ObjectIdentifier(self) }
 }
 
 struct RemoteSettingsWindowFollower: ViewModifier {

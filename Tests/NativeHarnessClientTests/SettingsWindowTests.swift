@@ -107,10 +107,9 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertTrue(frames(L10n.string("Advanced"), in: host).isEmpty, "A plain link leaves adding an account")
     }
 
-    func testARemoteMacKeepsItsRememberedSectionUntilItsSettingsArrive() async throws {
-        UserDefaults.yardlet.set(SettingsSection.usage.rawValue, forKey: SettingsWindowMemory.remoteSectionKey)
-        let remote = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
-                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+    func testARemoteMacRestoresItsRememberedSectionOnceItsSettingsArrive() async throws {
+        UserDefaults.yardlet.set(SettingsSection.instructions.rawValue, forKey: SettingsWindowMemory.remoteSectionKey)
+        let remote = makeRemote()
         let route = SettingsWindowRoute(hostName: "Host")
         let host = WindowlessRender.Host(SettingsCenterView(remoteHost: remote, windowRoute: route), size: size,
                                          appearance: .light, alpha: 0)
@@ -118,7 +117,57 @@ final class SettingsWindowTests: XCTestCase {
         await host.settle { !route.title.isEmpty }
         host.settle(passes: 6)
         XCTAssertEqual(route.title, SettingsWindowMemory.title(section: .general, hostName: "Host"))
-        XCTAssertEqual(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.remoteSectionKey), "usage")
+        XCTAssertEqual(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.remoteSectionKey), "instructions")
+
+        remote.hostSettings = Self.remoteSettings
+        await host.settle { route.title == SettingsWindowMemory.title(section: .instructions, hostName: "Host") }
+        XCTAssertEqual(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.remoteSectionKey), "instructions")
+    }
+
+    func testARemoteSectionChosenBeforeTheSettingsArriveStays() async throws {
+        UserDefaults.yardlet.set(SettingsSection.instructions.rawValue, forKey: SettingsWindowMemory.remoteSectionKey)
+        let remote = makeRemote()
+        let route = SettingsWindowRoute(hostName: "Host")
+        let host = WindowlessRender.Host(SettingsCenterView(remoteHost: remote, windowRoute: route), size: size,
+                                         appearance: .light, alpha: 0)
+        defer { host.close() }
+        await host.settle { !route.title.isEmpty }
+        route.open(SettingsWindowRequest(SettingsDestination(.general)))
+        host.settle(passes: 6)
+        XCTAssertEqual(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.remoteSectionKey), "general")
+
+        remote.hostSettings = Self.remoteSettings
+        host.settle(passes: 10)
+        XCTAssertEqual(route.title, SettingsWindowMemory.title(section: .general, hostName: "Host"))
+        XCTAssertEqual(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.remoteSectionKey), "general")
+    }
+
+    func testARemoteSettingsWindowEndsWithItsModelAndOpensForTheNextOne() async throws {
+        defer {
+            SettingsWindowPresenter.close(.remote(Self.savedHost.id))
+            UserDefaults.standard.removeObject(forKey: "NSWindow Frame YardletRemoteSettingsWindow")
+        }
+        let first = makeRemote(), second = makeRemote()
+        for remote in [first, second] {
+            remote.start(retrying: false)
+            try await waitUntil { !remote.hasEnded }
+            remote.showsSettings = true
+            remote.settingsRequests = 1
+        }
+
+        RemoteSettingsWindow.follow(first, services: SettingsWindowServices())
+        let window = try XCTUnwrap(SettingsWindowPresenter.window(.remote(first.id)))
+        QABackground.moveOffScreen(window)
+        first.stop()
+        try await waitUntil { !SettingsWindowPresenter.isShown(.remote(first.id)) }
+        XCTAssertFalse(SettingsWindowPresenter.isShown(.remote(first.id)), "The window ends with its Mac's model")
+
+        RemoteSettingsWindow.follow(second, services: SettingsWindowServices())
+        let next = try XCTUnwrap(SettingsWindowPresenter.window(.remote(second.id)),
+                                 "The first request of a new model for the same Mac opens its window")
+        QABackground.moveOffScreen(next)
+        XCTAssertFalse(next === window)
+        second.stop()
     }
 
     func testThePresenterKeepsOneWindowForEachPlaceAndOwner() throws {
@@ -164,6 +213,13 @@ final class SettingsWindowTests: XCTestCase {
             .environment(\.colorScheme, appearance.colorScheme)
             .environment(\._accessibilityReduceMotion, true)),
             size: size, appearance: appearance, alpha: 0, isKey: true)
+    }
+
+    private static let savedHost = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
+    private static let remoteSettings = RemoteHostSettings(writable: false, values: [:], instructions: .init(text: ""))
+
+    private func makeRemote() -> RemoteHostModel {
+        RemoteHostModel(host: Self.savedHost, clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
     }
 
     private func accountsContext() throws -> SettingsAccountsContext {
