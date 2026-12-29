@@ -14,7 +14,8 @@ final class WindowsArchivedTaskListTests: XCTestCase {
     func testTheSearchFindsTitlesProjectsAndHarnesses() {
         let codex = record("Fix the parser", harness: .codex), claude = record("Weekly notes", harness: .claudeCode)
         func found(_ query: String) -> [ArchivedSessionRecord] {
-            ArchivedTaskList.matches([codex, claude], query: query) { $0.id == codex.id ? "Compiler" : "Office" }
+            var search = ArchivedTaskSearch()
+            return search.matches([codex, claude], query: query) { $0.id == codex.id ? "Compiler" : "Office" }
         }
         XCTAssertEqual(found(""), [codex, claude])
         XCTAssertEqual(found("PARSER"), [codex])
@@ -29,11 +30,48 @@ final class WindowsArchivedTaskListTests: XCTestCase {
         let task = ArchivedSessionRecord(session: renamed, archivedAt: .now, isProviderArchived: false)
         let others = (0..<50).map { record("Task \($0)", harness: .codex) }
         func found(_ query: String) -> [ArchivedSessionRecord] {
-            ArchivedTaskList.matches(others + [task], query: query) { _ in "Office" }
+            var search = ArchivedTaskSearch()
+            return search.matches(others + [task], query: query) { _ in "Office" }
         }
         XCTAssertEqual(found("before"), [task])
         XCTAssertEqual(found("task 49"), [others[49]])
         XCTAssertEqual(found("OFFICE").count, 51)
+    }
+
+    func testARedrawComparesNoWordsAgain() {
+        var tasks = (0..<200).map { record("Task \($0)", harness: .codex) }
+        var search = ArchivedTaskSearch()
+        XCTAssertTrue(search.isEmpty(in: tasks, query: "notes") { _ in "Office" })
+        let once = search.compared
+        XCTAssertEqual(once, 202)
+        XCTAssertEqual(search.matches(tasks, query: "notes") { _ in "Office" }, [])
+        tasks.remove(at: 3)
+        XCTAssertEqual(search.matches(tasks, query: "notes") { _ in "Office" }, [])
+        XCTAssertEqual(search.compared, once)
+        let notes = record("Weekly notes", harness: .codex)
+        XCTAssertEqual(search.matches(tasks + [notes], query: "notes") { _ in "Office" }, [notes])
+        XCTAssertEqual(search.compared, once + 1, "only the new title")
+        XCTAssertEqual(search.matches(tasks + [notes], query: "task 7") { _ in "Office" }.count, 11)
+    }
+
+    func testAProjectIsNamedOnceForAllItsTasks() {
+        let projects = [Project(name: "Office", primaryRoot: URL(filePath: "C:/work"))]
+        var tasks = (0..<200).map { record("Task \($0)", harness: .codex) }
+        var names = ArchivedProjectNames(), asked = 0
+        func named(_ projects: [Project], as name: String) -> [UUID: String] {
+            names.names(of: tasks, in: projects) { _ in
+                asked += 1
+                return name
+            }
+        }
+        XCTAssertEqual(named(projects, as: "Office").count, 200)
+        XCTAssertEqual(asked, 1)
+        let gone = tasks.removeFirst()
+        XCTAssertNil(named(projects, as: "Wrong")[gone.id])
+        XCTAssertEqual(asked, 1, "a task that left asks for no name")
+        let renamed = [Project(name: "Home", primaryRoot: URL(filePath: "C:/work"))]
+        XCTAssertEqual(Set(named(renamed, as: "Home").values), ["Home"])
+        XCTAssertEqual(asked, 2)
     }
 
     func testReadingOnForASearchEndsWhenNothingMoreCanBeRead() async {

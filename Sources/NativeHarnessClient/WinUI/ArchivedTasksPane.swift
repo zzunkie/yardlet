@@ -21,6 +21,7 @@ final class ArchivedTasksPane {
     private(set) var reading: ArchivedTaskReading?
     private var opening: SessionRecord.ID?
     private var cache = ConversationProjectionCache()
+    private var projectNames = ArchivedProjectNames()
     private var isShown = false
     private var listGeneration = 0
     private var readingGeneration = 0
@@ -119,8 +120,9 @@ final class ArchivedTasksPane {
         let current = listGeneration
         let (archived, projects, error, restoring) = withObservationTracking {
             let archived = model.store.archivedSessions
-            let projects = Dictionary((archived ?? []).map { ($0.id, model.projects.displayName(for: $0.session)) },
-                                      uniquingKeysWith: { first, _ in first })
+            let projects = projectNames.names(of: archived ?? [], in: model.projects.projects) {
+                model.projects.displayName(for: $0)
+            }
             return (archived, projects, model.archivedTaskError, model.unarchivingSessionIDs)
         } onChange: { [weak self] in
             Task { @MainActor in

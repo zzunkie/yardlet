@@ -89,9 +89,7 @@ final class RemoteHostArchivePane {
 
     private var findsNothing: Bool {
         guard isShown, !list.query.isEmpty, let records = model.archivedTasks else { return false }
-        return ArchivedTaskList.matches(records, query: list.query) {
-            model.archiveProjectNames[$0.id] ?? L10n.string("Chats")
-        }.isEmpty
+        return list.findsNothing(in: records) { model.archiveProjectNames[$0.id] ?? L10n.string("Chats") }
     }
 
     private func readOn() {

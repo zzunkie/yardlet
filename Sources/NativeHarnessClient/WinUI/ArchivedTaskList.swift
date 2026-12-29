@@ -39,6 +39,7 @@ final class ArchivedTaskList {
     private var order: [ArchivedSessionRecord] = []
     private var state = State()
     private(set) var query = ""
+    private var found = ArchivedTaskSearch()
     var onSearch: () -> Void = {}
     private var limit = ArchivedTaskList.step
     private static let searchPause = Swift.Duration.milliseconds(120)
@@ -113,26 +114,13 @@ final class ArchivedTaskList {
         draw()
     }
 
-    static func matches(_ archived: [ArchivedSessionRecord], query: String,
-                        projectName: (SessionRecord) -> String) -> [ArchivedSessionRecord] {
-        guard !query.isEmpty else { return archived }
-        var shared: [String: Bool] = [:]
-        func isIn(_ name: String) -> Bool {
-            if let known = shared[name] { return known }
-            let found = name.localizedCaseInsensitiveContains(query)
-            shared[name] = found
-            return found
-        }
-        return archived.filter { record in
-            isIn(projectName(record.session)) || isIn(record.session.harness.displayName)
-                || record.session.title.localizedCaseInsensitiveContains(query)
-                || record.session.previousTitles.contains { $0.localizedCaseInsensitiveContains(query) }
-        }
+    func findsNothing(in archived: [ArchivedSessionRecord], projectName: (SessionRecord) -> String) -> Bool {
+        found.isEmpty(in: archived, query: query, projectName: projectName)
     }
 
     private func draw() {
         let projects = state.projects
-        let shown = Self.matches(state.records ?? [], query: query) { projects[$0.id] ?? "" }
+        let shown = found.matches(state.records ?? [], query: query) { projects[$0.id] ?? "" }
         WholeWords.show(state.problem ?? "", in: problem)
         problemLine.visibility = state.problem == nil ? .collapsed : .visible
         let isLoading = state.records == nil ? state.problem == nil : state.isReadingOn && shown.isEmpty
