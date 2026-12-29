@@ -213,7 +213,9 @@ vault.
 ## Where it is built
 
 `.github/workflows/linux-host.yml` builds the host and its tests for x86_64 and aarch64 in swift.org's Ubuntu 22.04
-image, pinned by digest, for every pull request that changes more than documents and for `main`. It runs the tests of
+image, pinned by digest, on `main` whenever anything the Linux host builds changes, and runs x86_64 plus Ubuntu 24.04
+on pull requests that change the Linux host, POSIX layer, MCP/remote targets, packaging, relay or host scripts
+(`linux-engine.yml` still builds the shared engine on every engine pull request). It runs the tests of
 the Linux layer and of the file access it shares with the Mac (`Tests/YardletHostTests/`) in a home of their own, the keyring's in a D-Bus session with gnome-keyring,
 then `scripts/linux/check-host.sh`, which starts the
 host as a person would, asks its status, adds a project, checks that a second host refuses to start and that SIGTERM

@@ -159,8 +159,9 @@ tar --exclude ./.build --exclude ./.git --exclude ./docs -cf - . | docker run -i
 
 On Windows (x64, Swift 6.4.1 from swift.org's installer) in GitHub Actions:
 `.github/workflows/windows-engine.yml` makes the same build for pull requests, `main` and `windows-*` branches when
-the engine, the Windows layer, the targets beside them or `Windows/` change; a commit a pull request's run built is
-not built again when it lands on `main`.
+the engine, the Windows layer, the targets beside them or `Windows/` change (pull requests that change only localization
+catalogs wait for `main`, and a `windows-*` branch's pull request does not build a second time); a commit a pull
+request's run built is not built again when it lands on `main`.
 It is a check to read, not a required one. A run's logs need a GitHub sign-in, so a failed run also reports its
 compiler errors in the check run's annotations, which the API gives without one. The macOS engine-only build cannot
 stand in for it: Apple's platforms have names the others lack (Combine's `objectWillChange`, for one).
@@ -1244,10 +1245,11 @@ file can hold.
 engine, as a check to read, and runs the Windows layer's own tests (`Tests/YardletWindowsTests/`) against it. They
 build with `YARDLET_WINDOWS_TESTS=1`, which declares their target and leaves out the release's windowed entry point:
 SwiftPM 6.4 hands an executable's linker settings to the test library in every configuration.
-`windows-app.yml` runs for pull requests, `main` and `windows-*` branches when what it builds changes (the engine and
-the Windows layer, the targets beside them, the relay, the package's manifest, the Windows scripts and the workflow;
-not the Mac's layers or documents), so each such commit on `main` has an installer to try, and a `windows-*` branch's
-pull request does not run it a second time. It builds a release, opens it on the
+`windows-app.yml` runs on `main` and `windows-*` branches whenever anything the Windows app builds changes (the engine
+and the Windows layer, the targets beside them, the relay, the package's manifest, the Windows scripts and the
+workflow; not the Mac's layers or documents), so each such commit on `main` has an installer to try, and on pull
+requests when the Windows app layer, Windows scripts, relay, package manifest or the workflow itself change (a
+`windows-*` branch's pull request does not run it a second time). It builds a release, opens it on the
 runner, measures it, types Korean into its composer through the Microsoft Korean IME, and checks that Shift+Enter
 starts a new line and sends nothing, and that the notification area icon is shown, closing the window hides it,
 a click on the icon shows it again and the icon's Quit command ends the app with exit code 0

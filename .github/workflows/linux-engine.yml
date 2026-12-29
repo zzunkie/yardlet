@@ -28,7 +28,28 @@ on:
       - '.github/workflows/linux-engine.yml'
       - '!**/*.md'
   pull_request:
-    paths: *linux-engine
+    paths:
+      - 'Sources/NativeHarnessClient/**'
+      - '!Sources/NativeHarnessClient/Views/**'
+      - '!Sources/NativeHarnessClient/Browser/**'
+      - '!Sources/NativeHarnessClient/Development/**'
+      - '!Sources/NativeHarnessClient/Platform/macOS/**'
+      - '!Sources/NativeHarnessClient/Platform/Windows/**'
+      - '!Sources/NativeHarnessClient/Platform/Terminal/**'
+      - '!Sources/NativeHarnessClient/Platform/Linux/**'
+      - '!Sources/NativeHarnessClient/Platform/POSIX/**'
+      - '!Sources/NativeHarnessClient/WinUI/**'
+      - '!Sources/NativeHarnessClient/NativeHarnessClientApp.swift'
+      - '!Sources/NativeHarnessClient/Resources/Mermaid/**'
+      - '!Sources/NativeHarnessClient/Resources/*.lproj/**'
+      - 'Sources/CSQLite/**'
+      - 'Sources/YardletAgentTools/**'
+      - 'Sources/YardletRemote/**'
+      - '!Sources/YardletRemote/RemoteSecureListener.swift'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - '.github/workflows/linux-engine.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 permissions:
