@@ -400,8 +400,9 @@ final class ConversationTurnElement {
         if let piece = pieces.element(id, from: source, make: { _ in make() }) { put(piece.element) }
     }
 
-    private func put<Source: Equatable>(line id: String, from source: Source, make: (FindableTexts) -> UIElement?) {
-        guard let piece = pieces.element(id, from: source, keepsTexts: true, make: make) else { return }
+    private func put<Source: Equatable>(line id: String, from source: Source, before: () -> FindableTexts? = { nil },
+                                        make: (FindableTexts) -> UIElement?) {
+        guard let piece = pieces.element(id, from: source, keepsTexts: true, before: before, make: make) else { return }
         selectable.append { [piece.texts] }
         put(piece.element)
     }
@@ -518,7 +519,8 @@ final class ConversationTurnElement {
         case let .notice(notice):
             put("item:" + item.id, from: item) { ConversationNotices.provider(notice) }
         default:
-            put(line: "item:" + item.id, from: item) { texts in
+            let before = { self.folds.values.lazy.compactMap { $0.texts(of: item.id) }.first }
+            put(line: "item:" + item.id, from: item, before: before) { texts in
                 let made = ConversationWorkFold.MadeToggle()
                 var context = lineContext
                 context.texts = texts

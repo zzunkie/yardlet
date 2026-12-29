@@ -756,7 +756,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   therefore keeps its block, only the runs that differ are changed (`WinUI/ProseRuns.swift`, `WinUI/MarkdownProse.swift`),
   and the same words are selected again. WinUI widens a selection to the whole text while the text waits for its layout,
   so `TextPositions.select` finishes the layout first. While the mouse button is held on a paragraph, its new words wait
-  for the release.
+  for the release. The line of a selected command hands its `FindableTexts` on when it is drawn again or leaves the live
+  line, so the selection gives the words that stand there now.
 - **Long names keep their end.** WinUI cuts a label only at its end, where the Mac cuts paths, addresses and names in the
   middle. Such a label of one line (`WinUI/MiddleLabel.swift`) shows its text whole while it fits. When it doesn't, two
   pieces stand in its place: the first is cut at its end and the second shows the file or folder name, or the last

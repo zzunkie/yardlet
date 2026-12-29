@@ -156,6 +156,8 @@ final class ConversationWorkFold {
 
     var itemIDs: [String] { items.map(\.id) }
 
+    func texts(of itemID: String) -> FindableTexts? { cells.first { $0.item.id == itemID }?.texts }
+
     var keyboard: Keyboard? {
         let head = toggle.focusState
         if head != .unfocused || !isOpen { return head == .unfocused ? nil : Keyboard(state: head) }

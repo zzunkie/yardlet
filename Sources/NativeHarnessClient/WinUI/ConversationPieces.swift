@@ -15,13 +15,13 @@ final class ConversationPieces {
     private var used: [String: Piece] = [:]
 
     func element<Source: Equatable>(_ id: String, from source: Source, keepsTexts: Bool = false,
-                                    make: (FindableTexts) -> UIElement?) -> (element: UIElement, texts: FindableTexts)? {
+                                    before: () -> FindableTexts? = { nil }, make: (FindableTexts) -> UIElement?) -> (element: UIElement, texts: FindableTexts)? {
         let id = unused(id)
         if let piece = kept[id], piece.source as? Source == source {
             used[id] = piece
             return (piece.element, piece.texts)
         }
-        let texts = (keepsTexts ? kept[id]?.texts.renewed() : nil) ?? FindableTexts()
+        let texts = (keepsTexts ? (kept[id]?.texts ?? before())?.renewed() : nil) ?? FindableTexts()
         guard let element = make(texts) else { return nil }
         used[id] = Piece(source: source, element: element, texts: texts)
         return (element, texts)
