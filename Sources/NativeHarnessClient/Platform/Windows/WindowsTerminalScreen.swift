@@ -8,6 +8,7 @@ final class WindowsTerminalScreen: @MainActor TerminalDelegate {
     private(set) var isCursorHidden = false
     var onAnswer: ((ArraySlice<UInt8>) -> Void)?
     var onCopy: ((String) -> Void)?
+    private(set) var scrolledRows = 0
     private var hasRung = false
     private(set) lazy var terminal = Terminal(
         delegate: self, options: TerminalOptions(cols: columns, rows: rows, cursorStyle: .steadyBlock, scrollback: scrollback))
@@ -19,6 +20,10 @@ final class WindowsTerminalScreen: @MainActor TerminalDelegate {
         self.scrollback = scrollback
         columns = size.columns
         rows = size.rows
+    }
+
+    func countScrolledRows() {
+        if !terminal.isCurrentBufferAlternate { scrolledRows = terminal.getTopVisibleRow() }
     }
 
     func clearAboveCursor() {

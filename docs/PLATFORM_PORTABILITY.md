@@ -670,7 +670,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   paired device with the Terminal permission opens and types into
   this PC's terminals as it does a Mac's (`Platform/Terminal/RemoteTerminalBridge.swift`, REMOTE_PROTOCOL.md §15.29): the
   shell is an ordinary tab of the task, has the size of the view used last, and waits for a device that reads slowly. A
-  shell taller than the panel shows the rows around its cursor. A task in a host's window has the same panel on the
+  shell taller than the panel shows the rows around its cursor. While a panel beside more than 1,000 rows of scrollback is
+  dragged, the shell gets its new width once the drag rests for 80 ms (`Platform/Windows/TerminalSizePace.swift`). A task in a host's window has the same panel on the
   host's terminals when the host allows them: `NativeTerminalSession` then runs over `RemoteTerminalHosting`
   (`Platform/Terminal/`, shared with the Mac) instead of a console here, and closing the window leaves the host's shells
   running. The host's own console answers what programs ask of the terminal, and its links open as those of the host's

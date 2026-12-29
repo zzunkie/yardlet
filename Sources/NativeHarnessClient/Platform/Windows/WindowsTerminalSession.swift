@@ -32,6 +32,9 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private(set) var screen: WindowsTerminalScreen
     @ObservationIgnored private(set) var size = TerminalGrid(columns: 80, rows: 24)
     @ObservationIgnored private var viewers = TerminalViewerSizes()
+    @ObservationIgnored private var sizePace = TerminalSizePace()
+    @ObservationIgnored private var waitingSize: (viewer: TerminalViewer, size: TerminalGrid)?
+    @ObservationIgnored private var sizeWait: Task<Void, Never>?
     @ObservationIgnored private var displays: [ObjectIdentifier: Display] = [:]
     @ObservationIgnored private var isRemoteOrigin = false
     @ObservationIgnored private var keyRecords = KeyRecordRequests()
@@ -161,6 +164,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     func hide(from viewer: AnyObject) {
         let id = ObjectIdentifier(viewer)
+        settleSize()
         displays[id] = nil
         Task {
             if displays[id] == nil { removeViewer(.view(id)) }
@@ -173,6 +177,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     func start() {
         guard !started, !hasEnded else { return }
+        settleSize()
         started = true
         exitCode = nil
         terminationSignal = nil
@@ -314,12 +319,41 @@ final class NativeTerminalSession: NativeSurfaceResource {
         applyViewerSize()
     }
 
+    func requestSoon(_ viewer: TerminalViewer, columns: Int, rows: Int) {
+        if let waitingSize, waitingSize.viewer != viewer { settleSize() }
+        let next = TerminalGrid.allowed(columns: columns, rows: rows), before = screen.terminal.cols
+        screen.countScrolledRows()
+        sizeWait?.cancel()
+        guard sizePace.waits(from: before, to: next.columns, scrollback: screen.scrolledRows) else {
+            waitingSize = nil
+            request(viewer, columns: columns, rows: rows)
+            if before != next.columns { sizePace.changed() }
+            return
+        }
+        waitingSize = (viewer, next)
+        sizePace.changed()
+        sizeWait = Task { [weak self] in
+            try? await Task.sleep(for: TerminalSizePace.pause)
+            if !Task.isCancelled { self?.settleSize() }
+        }
+    }
+
+    private func settleSize() {
+        sizeWait?.cancel()
+        guard let next = waitingSize else { return }
+        waitingSize = nil
+        request(next.viewer, columns: next.size.columns, rows: next.size.rows)
+        sizePace.changed()
+    }
+
     func bringForward(_ viewer: TerminalViewer) {
+        settleSize()
         viewers.bringForward(viewer)
         applyViewerSize()
     }
 
     func use(_ viewer: TerminalViewer) {
+        settleSize()
         if viewers.use(viewer) { applyViewerSize() }
     }
 
@@ -459,6 +493,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         keyRecords.follow(bytes)
         lastOutputAt = .now
         screen.terminal.feed(byteArray: bytes)
+        screen.countScrolledRows()
         if screen.takeBell() { displays.values.first?.ring() }
         onOutput?(bytes[...])
         screenChanged()

@@ -540,7 +540,7 @@ final class TerminalGridView {
         let width = view.actualWidth - Self.padding.left - Self.padding.right
         let height = view.actualHeight - Self.padding.top - Self.padding.bottom
         visibleRows = max(2, Int(height / cell.height))
-        if isAttached { session.request(viewer, columns: Int(width / cell.width), rows: visibleRows) }
+        if isAttached { session.requestSoon(viewer, columns: Int(width / cell.width), rows: visibleRows) }
         setNeedsDraw()
     }
 

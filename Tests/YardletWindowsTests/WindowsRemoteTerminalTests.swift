@@ -164,6 +164,40 @@ final class WindowsRemoteTerminalTests: XCTestCase {
         XCTAssertEqual(TerminalGrid.allowed(columns: 1, rows: 900), TerminalGrid(columns: 2, rows: 300))
     }
 
+    func testALongTerminalTakesTheLastSizeOfADrag() async {
+        let session = Fixture.session(), view = NSObject(), viewer = TerminalViewer.view(ObjectIdentifier(view))
+        var sizes: [Int] = []
+        session.onResize = { sizes.append($0.columns) }
+        session.show(on: view, .init(changed: {}, copy: { _ in }))
+        for columns in [100, 101, 102] { session.requestSoon(viewer, columns: columns, rows: 20) }
+        XCTAssertEqual(sizes, [100, 101, 102], "A short one follows every step")
+
+        session.screen.terminal.feed(text: String(repeating: "line\r\n", count: 1_500))
+        for columns in 103...140 { session.requestSoon(viewer, columns: columns, rows: 20) }
+        XCTAssertLessThan(sizes.count, 41)
+        await Self.wait(5) { session.size.columns == 140 }
+        XCTAssertEqual(session.screen.terminal.cols, 140)
+        XCTAssertEqual(sizes.last, 140)
+
+        for columns in 141...150 { session.requestSoon(viewer, columns: columns, rows: 20) }
+        session.type([], from: viewer)
+        XCTAssertEqual(sizes.last, 150, "What is typed finds the size on screen")
+        for columns in 151...160 { session.requestSoon(viewer, columns: columns, rows: 20) }
+        session.hide(from: view)
+        XCTAssertEqual(sizes.last, 160, "A closed panel leaves its last size")
+    }
+
+    func testOnlyALongTerminalWaitsBetweenTwoSizes() {
+        let start = ContinuousClock.now, long = TerminalSizePace.longScrollback + 1
+        var pace = TerminalSizePace()
+        XCTAssertFalse(pace.waits(from: 80, to: 90, scrollback: long, now: start))
+        pace.changed(at: start)
+        XCTAssertTrue(pace.waits(from: 90, to: 91, scrollback: long, now: start + .milliseconds(20)))
+        XCTAssertFalse(pace.waits(from: 90, to: 90, scrollback: long, now: start + .milliseconds(20)))
+        XCTAssertFalse(pace.waits(from: 90, to: 91, scrollback: 10, now: start + .milliseconds(20)))
+        XCTAssertFalse(pace.waits(from: 90, to: 91, scrollback: long, now: start + TerminalSizePace.pause))
+    }
+
     func testEachViewHasASizeOfItsOwn() async {
         let session = Fixture.session(), first = NSObject(), second = NSObject()
         let one = TerminalViewer.view(ObjectIdentifier(first)), two = TerminalViewer.view(ObjectIdentifier(second))
