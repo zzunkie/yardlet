@@ -278,6 +278,7 @@ final class RemoteBrowserPane {
     }
 
     private func drawBars(_ next: Bars, host: String) {
+        let held = KeptKeyboard(in: bars)
         bars.children.clear()
         handoffBar = nil
         if let request = next.handoff {
@@ -291,22 +292,23 @@ final class RemoteBrowserPane {
             let bar = BrowserPanelParts.handoff(next.reason, decline: { answer(.decline) }, done: { answer(.done) })
             handoffBar = bar
             showAnswering(next.isAnswering)
-            bars.children.append(bar)
+            BrowserPanelParts.append(bar, named: "handoff \(request)", to: bars)
         }
         if let permission = next.permission {
             let prompt = BrowserPermissionPrompt(id: permission.prompt, origin: permission.origin,
                                                  permissions: permission.permissions)
-            bars.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt, host: host)) { [weak self] in
+            BrowserPanelParts.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt, host: host)) { [weak self] in
                 guard let self, self.barPlace.takesPress else { return }
                 self.browser.answerPermission(RemoteTabPermissionAnswer($0), to: permission.prompt)
-            })
+            }, named: "permission \(permission.prompt)", to: bars)
         }
         if let wait = next.wait { bars.children.append(BrowserPanelParts.bar("\u{E7C9}", wait, actions: [])) }
         if let refusal = next.refusal {
-            bars.children.append(BrowserPanelParts.bar(ConversationStyle.Glyph.warning, refusal, actions: [
+            BrowserPanelParts.append(BrowserPanelParts.bar(ConversationStyle.Glyph.warning, refusal, actions: [
                 BrowserPanelParts.closeButton { [weak self] in self?.browser.refusal = nil }
-            ]))
+            ]), named: "refusal", to: bars)
         }
+        BrowserPanelParts.giveKeyboard(back: held, in: bars) { [weak self] in self?.page.focus() }
         let words = [next.handoff.map { _ in "handoff" }, next.permission.map { _ in "permission" }, next.wait.map { _ in "wait" },
                      next.refusal.map { _ in "refusal" }].compactMap { $0 }
         log.write("host page bars: \(words)")

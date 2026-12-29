@@ -26,6 +26,16 @@ enum BrowserPanelParts {
         (button.content as? FontIcon)?.foreground = (isEnabled ? WindowsTheme.text : WindowsTheme.tertiaryText).brush
     }
 
+    static func append(_ bar: Border, named name: String, to stack: StackPanel) {
+        for (index, control) in KeptKeyboard.controls(in: bar).enumerated() { KeptKeyboard.name(control, "\(name) \(index)") }
+        stack.children.append(bar)
+    }
+
+    static func giveKeyboard(back held: KeptKeyboard?, in bars: StackPanel, orPage focusPage: @escaping @MainActor () -> Void) {
+        guard let held, !held.returns(to: bars), !WindowKeyboard.waits(for: bars, focusPage) else { return }
+        focusPage()
+    }
+
     static func bar(_ glyph: String, color: ThemeColor = WindowsTheme.secondaryText, title: String? = nil, _ message: String? = nil,
                     tone: ConversationStyle.Tone = .primary, below: UIElement? = nil, isNarrow: Bool = false,
                     actions: [UIElement]) -> Border {

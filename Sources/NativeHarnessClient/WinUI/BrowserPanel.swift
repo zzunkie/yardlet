@@ -1282,27 +1282,30 @@ extension BrowserPanel {
         guard next != drawnBars else { return }
         if next.questions != drawnBars.questions { barPlace.appear() }
         drawnBars = next
+        let held = KeptKeyboard(in: barStack)
         barStack.children.clear()
         if next.isUnresponsive {
-            barStack.children.append(BrowserPanelParts.bar("\u{E823}", title: L10n.string("Page Unresponsive"), actions: [
+            BrowserPanelParts.append(BrowserPanelParts.bar("\u{E823}", title: L10n.string("Page Unresponsive"), actions: [
                 ConversationStyle.grayButton(L10n.string("Wait")) { [weak self] in
                     if let self, self.barPlace.takesPress, let tab = self.tab { self.client.waitForPage(tab) }
                 },
                 ConversationStyle.grayButton(L10n.string("Reload")) { [weak self] in
                     if let self, self.barPlace.takesPress, let tab = self.tab { self.reopen(tab) }
                 }
-            ]))
+            ]), named: "unresponsive", to: barStack)
         }
         if let prompt = next.permission {
-            barStack.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt)) { [weak self] result in
+            BrowserPanelParts.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt)) { [weak self] result in
                 guard let self, self.barPlace.takesPress else { return }
                 self.tab?.answerPermission(result, to: prompt.id)
                 self.draw()
-            })
+            }, named: "permission \(prompt.id)", to: barStack)
         }
-        if let question = next.app { barStack.children.append(appBar(question)) }
-        if next.chooser != nil {
-            barStack.children.append(BrowserPanelParts.bar(
+        if let question = next.app {
+            BrowserPanelParts.append(appBar(question), named: "app \(question.url)", to: barStack)
+        }
+        if let chooser = next.chooser {
+            BrowserPanelParts.append(BrowserPanelParts.bar(
                 "\u{E8A5}", title: L10n.string("The page asks for a file"),
                 L10n.string("The agent's action opened it. The agent can answer it, or you can choose."), tone: .secondary, actions: [
                     ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in
@@ -1311,18 +1314,19 @@ extension BrowserPanel {
                     ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in
                         if self?.barPlace.takesPress == true { self?.chooseFile() }
                     }
-                ]))
+                ]), named: "file \(chooser.id)", to: barStack)
         }
         if let handoff = next.handoff {
-            barStack.children.append(BrowserPanelParts.handoff(handoff.reason, decline: { [weak self] in
+            BrowserPanelParts.append(BrowserPanelParts.handoff(handoff.reason, decline: { [weak self] in
                 self?.answerHandoff(.declined)
-            }, done: { [weak self] in self?.answerHandoff(.done) }))
+            }, done: { [weak self] in self?.answerHandoff(.done) }), named: "handoff \(handoff.id)", to: barStack)
         }
         if let notice = next.notice {
-            barStack.children.append(BrowserPanelParts.bar("\u{E946}", notice, tone: .secondary, actions: [
+            BrowserPanelParts.append(BrowserPanelParts.bar("\u{E946}", notice, tone: .secondary, actions: [
                 BrowserPanelParts.closeButton { [weak self] in self?.closeNotice() }
-            ]))
+            ]), named: "notice", to: barStack)
         }
+        BrowserPanelParts.giveKeyboard(back: held, in: barStack) { [weak self] in self?.focusPage() }
         log.write("browser bars: \([next.isUnresponsive ? "unresponsive" : nil, next.permission.map { _ in "permission" }, next.app.map { _ in "app" }, next.chooser.map { _ in "file" }, next.handoff.map { _ in "handoff" }, next.notice.map { _ in "notice" }].compactMap { $0 })")
     }
 
@@ -1368,7 +1372,7 @@ extension BrowserPanel {
         draw()
     }
 
-    private func appBar(_ question: BrowserExternalAppQuestion) -> UIElement {
+    private func appBar(_ question: BrowserExternalAppQuestion) -> Border {
         let text = BrowserPanelText.externalApp(question)
         var box: CheckBox?
         if question.offersAlwaysAllow {
