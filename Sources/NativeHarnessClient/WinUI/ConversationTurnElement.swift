@@ -128,6 +128,8 @@ final class ConversationTurnElement {
     private var historyMarks: [@MainActor () -> Void] = []
     private var findable: [String: FindableTexts] = [:]
     private(set) var texts: [FindableTexts] = []
+    var selectableTexts: [FindableTexts] { selectable.flatMap { $0() } }
+    private var selectable: [@MainActor () -> [FindableTexts]] = []
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
     init(turn: ConversationTurn, part: Part, memory: ConversationTurnMemory, context: ConversationTurnContext) {
@@ -240,6 +242,7 @@ final class ConversationTurnElement {
         drawnPlanCards = []
         findable = [:]
         texts = []
+        selectable = []
         for unmark in historyMarks { unmark() }
         historyMarks = []
         liveDetail = nil
@@ -366,6 +369,17 @@ final class ConversationTurnElement {
         if let piece = pieces.element(id, from: source, make: { _ in make() }) { put(piece.element) }
     }
 
+    private func put<Source: Equatable>(line id: String, from source: Source, make: (FindableTexts) -> UIElement?) {
+        guard let piece = pieces.element(id, from: source, make: make) else { return }
+        selectable.append { [piece.texts] }
+        put(piece.element)
+    }
+
+    private func put(_ fold: ConversationWorkFold) {
+        selectable.append { fold.texts }
+        put(fold.view)
+    }
+
     private func put<Source: Equatable>(_ item: ConversationItem, message: String, from source: Source,
                                         make: (FindableTexts) -> UIElement?) {
         let piece = pieces.element("item:" + item.id, from: source) { texts in
@@ -382,6 +396,7 @@ final class ConversationTurnElement {
                                      harness: context.harness, links: context.links, answers: context.answers)
         message.details = item.copyDetails
         message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
+        if let label = message.labelTexts { selectable.append { [label] } }
         register(message.texts, of: item)
         put(message.view)
     }
@@ -389,16 +404,25 @@ final class ConversationTurnElement {
     private func register(_ texts: FindableTexts, of item: ConversationItem) {
         findable[item.id] = texts
         self.texts.append(texts)
+        selectable.append { [texts] }
         texts.menu?.selection = context.selection
     }
 
     private func place(_ card: CodexQuestionCard) {
         if let held = card.heldFocus { heldFocus.append(held) }
+        if let texts = card.texts {
+            texts.menu?.selection = context.selection
+            selectable.append { [texts] }
+        }
         put(card.claimed(by: view))
     }
 
     private func place(_ card: RequestCard) {
         if let held = card.heldFocus { heldFocus.append(held) }
+        if let texts = card.texts {
+            texts.menu?.selection = context.selection
+            selectable.append { [texts] }
+        }
         put(card.claimed(by: view))
     }
 
@@ -454,7 +478,11 @@ final class ConversationTurnElement {
         case let .notice(notice):
             put("item:" + item.id, from: item) { ConversationNotices.provider(notice) }
         default:
-            put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }
+            put(line: "item:" + item.id, from: item) { texts in
+                var context = lineContext
+                context.texts = texts
+                return ConversationWorkLines.line(for: item, context: context)
+            }
         }
     }
 
@@ -540,7 +568,7 @@ final class ConversationTurnElement {
                 fold.show(items, context: context, source: face, opensItself: opensItself,
                           startsOpen: startsOpen(choices.choice(key))) { ConversationWorkLines.groupHead(face) }
             }
-            put(fold.view)
+            put(fold)
         case .suggestions:
             offer(run)
         }
@@ -563,9 +591,9 @@ final class ConversationTurnElement {
             let id = stretch.id, foldID = "fold:" + id, hidden = stretch.hidden
             let title = ConversationWorkStretch.foldTitle(hiding: hidden, harness: context.harness)
             let pictures = isOpen ? [] : hidden.flatMap { $0.toolPictures(in: context.links.workspace) }
-            put(foldID, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer,
-                                         pictures: pictures.map(\.key))) {
-                let fold = workDetailsFold(title: title, isOpen: isOpen) { [weak self] open in
+            put(line: foldID, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer,
+                                               pictures: pictures.map(\.key))) { texts in
+                let fold = workDetailsFold(title: title, isOpen: isOpen, texts: texts) { [weak self] open in
                     self?.redraw(foldID) { element in
                         if open { element.memory.openedStretches.insert(id) } else { element.memory.openedStretches.remove(id) }
                         element.draw()
@@ -595,21 +623,22 @@ final class ConversationTurnElement {
 
     private func putHeader(canExpand: Bool) {
         let time = turn.showsWorkTime ? turn.workTimeTitle : nil
-        put("header", from: FoldSource(title: time, isOpen: memory.showsWork, canExpand: canExpand)) {
-            header(time: time, canExpand: canExpand)
+        put(line: "header", from: FoldSource(title: time, isOpen: memory.showsWork, canExpand: canExpand)) { texts in
+            header(time: time, canExpand: canExpand, texts: texts)
         }
     }
 
-    private func header(time: String?, canExpand: Bool) -> UIElement {
+    private func header(time: String?, canExpand: Bool, texts: FindableTexts) -> UIElement {
         let isOpen = memory.showsWork
         guard let time else {
-            let fold = workDetailsFold(isOpen: isOpen) { [weak self] open in self?.showWork(open) }
+            let fold = workDetailsFold(isOpen: isOpen, texts: texts) { [weak self] open in self?.showWork(open) }
             foldToggles["header"] = fold
             return fold
         }
         let title = ConversationStyle.text(time, size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
         title.verticalAlignment = .center
+        texts.add(line: title, at: .text, showing: time) { [title] }
         guard canExpand else {
             title.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             return title
@@ -623,12 +652,13 @@ final class ConversationTurnElement {
         return fold
     }
 
-    private func workDetailsFold(title: String? = nil, isOpen: Bool,
+    private func workDetailsFold(title: String? = nil, isOpen: Bool, texts: FindableTexts,
                                  toggle: @escaping @MainActor (Bool) -> Void) -> ToggleButton {
         let title = title ?? L10n.string("Work details")
         let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
         words.verticalAlignment = .center
+        texts.add(line: words, at: .text, showing: title) { [words] }
         let label = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11), words,
                                            ConversationStyle.caret(isOpen: isOpen)], shortening: 1)
         label.minHeight = 20
@@ -674,7 +704,7 @@ final class ConversationTurnElement {
                 fold.show(live.items, context: context, source: ConversationWorkLines.LiveFace(live, context: context),
                           opensItself: hasFailure, startsOpen: startsOpen, head: head)
             }
-            put(fold.view)
+            put(fold)
         } else {
             put("live", from: live.activity) {
                 let label = head().label

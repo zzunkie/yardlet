@@ -22,8 +22,19 @@ final class FindableTexts {
         let unfold: (@MainActor () -> Void)?
         let byLine: Bool
         let here: (@MainActor (Bool) -> Void)?
+
+        func showing(_ words: String) -> Entry {
+            Entry(block: block, part: part, shown: { words }, unfold: unfold, byLine: byLine, here: here)
+        }
     }
 
+    private struct Line {
+        let element: FrameworkElement
+        let words: String
+        let blocks: @MainActor () -> [TextBlock]
+    }
+
+    private var lines: [ConversationFindSegmentKey: Line] = [:]
     private var entries: [ConversationFindSegmentKey: Entry] = [:]
     private var selected: [ConversationFindSegmentKey: NSRange] = [:]
     private var marked: Set<ConversationFindSegmentKey> = []
@@ -43,6 +54,30 @@ final class FindableTexts {
         draw(key)
     }
 
+    func add(line element: FrameworkElement, at key: ConversationFindSegmentKey, showing words: String,
+             blocks: @escaping @MainActor () -> [TextBlock]) {
+        lines[key] = Line(element: element, words: words, blocks: blocks)
+    }
+
+    func change(_ shown: ShownText, on block: TextBlock, to words: String, by step: () -> [ConversationLinks.Placed]) {
+        let key = shown.key
+        guard let entry = entries[key], entry.block == block else {
+            _ = step()
+            return
+        }
+        let before = entry.shown()
+        let links = menu?.selection?.keep(block, during: step) ?? step()
+        entries[key] = entry.showing(words)
+        block.tag = ShownText(key, in: self, links: links, actions: shown.actions)
+        marks.forget(key)
+        if let range = selected[key], before != words {
+            let moved = ConversationTextSpan.moved(range, from: before, to: words)
+            selected[key] = moved
+            menu?.selection?.move(key, of: self, to: moved)
+        }
+        draw(key)
+    }
+
     func remove(under path: [Int], from index: Int) {
         for key in entries.keys where key.isInside(path, from: index) {
             entries[key] = nil
@@ -52,16 +87,21 @@ final class FindableTexts {
     }
 
     func selectable() -> [ConversationFindSegmentKey] {
-        entries.filter { $0.value.block.isTextSelectionEnabled && $0.value.part.isShown?() != false }
-            .map { ($0.key, $0.key.order) }
+        (entries.filter { $0.value.block.isTextSelectionEnabled && $0.value.part.isShown?() != false }.map(\.key) + lines.keys)
+            .map { ($0, $0.order) }
             .sorted { $0.1.lexicographicallyPrecedes($1.1) }
             .map(\.0)
     }
 
     func block(at key: ConversationFindSegmentKey) -> TextBlock? { entries[key]?.block }
 
+    func element(at key: ConversationFindSegmentKey) -> FrameworkElement? { entries[key]?.block ?? lines[key]?.element }
+
+    func isLine(_ key: ConversationFindSegmentKey) -> Bool { lines[key] != nil }
+
     func words(at key: ConversationFindSegmentKey) -> (text: String, marker: String)? {
-        entries[key].map { ($0.part.whole ?? $0.shown(), $0.part.marker) }
+        if let line = lines[key] { return (line.words, "") }
+        return entries[key].map { ($0.part.whole ?? $0.shown(), $0.part.marker) }
     }
 
     func select(_ ranges: [ConversationFindSegmentKey: NSRange]) {
@@ -114,7 +154,17 @@ final class FindableTexts {
         return ConversationFindEngine.occurrences(of: query, in: entry.shown()).count > location.occurrence
     }
 
+    private func draw(_ line: Line, at key: ConversationFindSegmentKey) {
+        for block in line.blocks() {
+            block.textHighlighters?.clear()
+            guard selected[key] != nil else { continue }
+            Self.highlight([NSRange(location: 0, length: WholeWords.plain(block.text).utf16.count)], in: block,
+                           background: block.selectionHighlightColor, foreground: Self.selectedText)
+        }
+    }
+
     private func draw(_ key: ConversationFindSegmentKey) {
+        if let line = lines[key] { return draw(line, at: key) }
         guard let entry = entries[key] else { return }
         if marked.remove(key) != nil { entry.block.textHighlighters?.clear() }
         markFound(key, in: entry)

@@ -702,7 +702,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   font. A paragraph without styles or links is given as the block's `text`, since a block that holds a run is laid out by
   XAML's own formatter, about four times as slow. The marks are in the shown text only: what is copied, found, selected across paragraphs or attached is the text as it was written,
   the block's accessible name too, and a double click chooses the whole word. A mouse drag that starts in the empty
-  space beside the messages selects from the nearest text on (`WinUI/ConversationTextSelection.swift`). While a screen
+  space beside the messages selects from the nearest text on (`WinUI/ConversationTextSelection.swift`). Such a selection takes work lines, the titles
+  of folded work and answered questions with their answers along, as on the Mac; a work line is taken whole, is no match
+  for the find bar and still opens by a press. A drag that starts with a double click goes on by words into the next
+  text, one that starts with a triple click by paragraphs; within one text WinUI selects by itself. While a screen
   reader is on, nothing is marked. Paths, commands, code and labels of one line show their text as it is. A label whose
   words change later gets them through `WholeWords.show`, never through `text`; a dialog's title and plain content
   through `ContentDialog.keepWordsWhole`, which `place(over:)` calls.

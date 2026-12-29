@@ -138,16 +138,28 @@ enum RequestParts {
         return (label, title)
     }
 
+    static func texts() -> FindableTexts {
+        let texts = FindableTexts()
+        texts.menu = MessageTextMenu(details: nil) { "" }
+        return texts
+    }
+
     static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?,
-                                links: ConversationLinks = ConversationLinks()) -> StackPanel {
+                                links: ConversationLinks = ConversationLinks(), texts: FindableTexts? = nil) -> StackPanel {
         let list = StackPanel()
         list.spacing = 12
-        for step in steps {
+        for (index, step) in steps.enumerated() {
             let block = StackPanel()
             block.spacing = 4
-            block.children.append(ConversationStyle.prose(step.text ?? step.header ?? L10n.string("Question"),
-                                                          size: ConversationStyle.captionSize, tone: .secondary))
-            if let answers { block.children.append(answerLine(answers[step.id], isSecret: step.isSecret)) }
+            let question = step.text ?? step.header ?? L10n.string("Question")
+            let words = ConversationStyle.prose(question, size: ConversationStyle.captionSize, tone: .secondary)
+            texts?.add(words, at: .block([2 * index]), showing: question)
+            block.children.append(words)
+            if let answers {
+                let answer = answerLine(answers[step.id], isSecret: step.isSecret)
+                texts?.add(answer.words, at: .block([2 * index + 1]), showing: answer.text)
+                block.children.append(answer.line)
+            }
             if let preview = step.preview(for: answers?[step.id]) {
                 list.children.append(QuestionPreview.answered(block, preview: box(MarkdownView.element(preview, links: links))))
             } else {
@@ -157,15 +169,16 @@ enum RequestParts {
         return list
     }
 
-    private static func answerLine(_ answer: ConversationQuestionAnswer?, isSecret: Bool) -> Grid {
+    private static func answerLine(_ answer: ConversationQuestionAnswer?, isSecret: Bool)
+        -> (line: Grid, words: TextBlock, text: String) {
         let given = answer.flatMap { $0.values.isEmpty ? nil : $0.text(isSecret: isSecret) }
-        let words = ConversationStyle.prose(given ?? L10n.string("Not answered"), size: ConversationStyle.calloutSize,
-                                            tone: given == nil ? .secondary : .primary)
+        let text = given ?? L10n.string("Not answered")
+        let words = ConversationStyle.prose(text, size: ConversationStyle.calloutSize, tone: given == nil ? .secondary : .primary)
         if given != nil { words.fontWeight = UWP.FontWeight(weight: 500) }
         let mark = ConversationStyle.icon(given == nil ? "\u{E738}" : ConversationStyle.Glyph.check, size: 12,
                                           brush: (given == nil ? WindowsTheme.secondaryText : WindowsTheme.accent).brush)
         let line = ConversationStyle.marked(mark, words, spacing: 6)
         mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
-        return line
+        return (line, words, text)
     }
 }

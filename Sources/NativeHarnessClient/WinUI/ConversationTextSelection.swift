@@ -12,8 +12,27 @@ final class ConversationTextSelection {
         let key: ConversationFindSegmentKey
 
         @MainActor var block: TextBlock? { texts.block(at: key) }
+        @MainActor var element: FrameworkElement? { texts.element(at: key) }
+        @MainActor var isLine: Bool { texts.isLine(key) }
         @MainActor func isSame(as text: ShownText) -> Bool { texts === text.texts && key == text.key }
         @MainActor func isSame(as other: Piece) -> Bool { texts === other.texts && key == other.key }
+    }
+
+    private struct Anchor {
+        let piece: Piece
+        var range: NSRange
+        var unit = ConversationTextUnit.character
+    }
+
+    private struct Release {
+        let time: ContinuousClock.Instant
+        let place: Point
+        let count: Int
+
+        func isFollowed(at place: Point) -> Bool {
+            ContinuousClock.now - time <= ConversationTextSelection.pause
+                && !ConversationTextSelection.isDrag(from: self.place, to: place)
+        }
     }
 
     private struct Native: Equatable {
@@ -38,7 +57,10 @@ final class ConversationTextSelection {
     var isMenuOpen = false
     private var focused: TextBlock?
     private var watch: EventCleanup?
-    private var anchor: (piece: Piece, index: Int)?
+    private var anchor: Anchor?
+    private var holder: Piece?
+    private var released: Release?
+    private var third: Task<Void, Never>?
     private var parts: [(piece: Piece, range: NSRange)] = []
     private var isDrawn = false
     private var settled = Native(nil)
@@ -54,6 +76,9 @@ final class ConversationTextSelection {
         area.gotFocus.addHandler { [weak self] _, args in self?.gotFocus(args?.originalSource as? TextBlock) }
         area.lostFocus.addHandler { [weak self] _, _ in self?.lostFocus() }
         scroller.pointerPressed.addHandler { [weak self] _, args in self?.pressed(args) }
+        area.pointerCaptureLost.addHandler { [weak self] _, args in
+            if args?.originalSource is TextBlock { self?.noteRelease() }
+        }
         WholeWords.followClicks(on: area)
         area.previewKeyDown.addHandler { [weak self] _, args in
             guard let args, !args.handled, self?.take(args.key) == true else { return }
@@ -83,9 +108,31 @@ final class ConversationTextSelection {
         known = nil
     }
 
+    func keep<Result>(_ block: TextBlock, during step: () -> Result) -> Result {
+        isClearing = true
+        defer {
+            isClearing = false
+            if focused == block { settled = Native(block) }
+            contentChanged()
+        }
+        return step()
+    }
+
+    func move(_ key: ConversationFindSegmentKey, of texts: FindableTexts, to range: NSRange) {
+        guard let index = parts.firstIndex(where: { $0.piece.texts === texts && $0.piece.key == key }) else { return }
+        let old = parts[index].range
+        parts[index].range = range
+        guard let held = anchor?.range, anchor?.piece.isSame(as: parts[index].piece) == true else { return }
+        anchor?.range.location = held.location == old.location ? range.location
+            : NSMaxRange(held) == NSMaxRange(old) ? max(0, NSMaxRange(range) - held.length) : held.location
+    }
+
     func forget() {
         follow?.cancel()
         follow = nil
+        third?.cancel()
+        third = nil
+        released = nil
         clear()
         anchor = nil
         known = nil
@@ -99,7 +146,7 @@ final class ConversationTextSelection {
         let pieces = pieces()
         let own = pieces.indices.filter { pieces[$0].texts === text.texts }
         guard let first = own.first, let last = own.last, last > first else { return clear() }
-        anchor = (pieces[first], 0)
+        anchor = Anchor(piece: pieces[first], range: NSRange())
         show(from: .init(piece: first, index: 0), to: .init(piece: last, index: length(of: last, in: pieces)),
              in: pieces)
         note()
@@ -138,23 +185,23 @@ final class ConversationTextSelection {
 
     private func follow(from start: Point, at place: Point) {
         follow = Task { [weak self] in
-            var held: (piece: Piece, index: Int)?
+            var isDragged = false
             while Self.isPressed, !Task.isCancelled {
                 try? await Task.sleep(for: Self.step)
                 guard let self, !Task.isCancelled else { return }
-                if held == nil { held = self.beginDrag(from: start, at: place) }
-                if let held { self.extend(from: held) }
+                if !isDragged { isDragged = self.beginDrag(from: start, at: place) }
+                if isDragged, let anchor = self.anchor { self.extend(from: anchor) }
             }
-            if held != nil { try? await Task.sleep(for: Self.step * 4) }
+            if isDragged { try? await Task.sleep(for: Self.step * 4) }
             if !Task.isCancelled { self?.settleDrag() }
         }
     }
 
-    private func beginDrag(from start: Point, at place: Point) -> (piece: Piece, index: Int)? {
+    private func beginDrag(from start: Point, at place: Point) -> Bool {
         guard let now = PointerPlace.over(scroller), Self.isDrag(from: start, to: now), let point = point(at: place)
-        else { return nil }
-        anchor = (pieces()[point.piece], point.index)
-        return anchor
+        else { return false }
+        anchor = Anchor(piece: pieces()[point.piece], range: NSRange(location: point.index, length: 0))
+        return true
     }
 
     nonisolated static func isDrag(from start: Point, to now: Point) -> Bool {
@@ -163,13 +210,20 @@ final class ConversationTextSelection {
 
     private func settleDrag() {
         defer { follow = nil }
-        guard let block = parts.first?.piece.block else { return }
+        guard let first = parts.first, let block = first.piece.block ?? textBeside(first.piece) else { return }
         if !block.selectedText.isEmpty { try? block.select(block.contentStart, block.contentStart) }
         settled = Native(block)
         follow = nil
         block.focusInPlace(.programmatic)
         draw(true)
         note()
+    }
+
+    private func textBeside(_ line: Piece) -> TextBlock? {
+        if let text = parts.first(where: { $0.piece.block != nil }) { return text.piece.block }
+        let pieces = pieces(), index = pieces.firstIndex { $0.isSame(as: line) } ?? 0
+        holder = pieces[..<index].last { $0.block != nil } ?? pieces[index...].first { $0.block != nil }
+        return holder?.block
     }
 
     private func take(_ key: UWP.VirtualKey) -> Bool {
@@ -195,7 +249,8 @@ final class ConversationTextSelection {
         watch = block.selectionChanged.addHandler { [weak self] _, _ in self?.nativeChanged() }
         if Self.isPressed, Self.isPointed(at: block) {
             begin()
-        } else if let text = block.tag as? ShownText, parts.contains(where: { $0.piece.isSame(as: text) }) {
+        } else if let text = block.tag as? ShownText,
+                  holder?.isSame(as: text) == true || parts.contains(where: { $0.piece.isSame(as: text) }) {
             settled = Native(block)
             draw(true)
         } else {
@@ -219,22 +274,53 @@ final class ConversationTextSelection {
         }
     }
 
-    private func begin() {
+    private func noteRelease() {
+        guard let place = PointerPlace.over(scroller) else { return released = nil }
+        if let last = released, last.isFollowed(at: place) {
+            released = Release(time: .now, place: place, count: last.count % 3 + 1)
+        } else {
+            released = focused?.selectedText.isEmpty == false ? nil : Release(time: .now, place: place, count: 1)
+        }
+    }
+
+    private func pressedUnit() -> ConversationTextUnit {
+        guard let released, focused?.selectedText.isEmpty == false, let place = PointerPlace.over(scroller),
+              released.isFollowed(at: place) else { return .character }
+        return ConversationTextUnit(clicks: released.count % 3 + 1)
+    }
+
+    private func awaitThird(at place: Point) {
+        third = Task { [weak self] in
+            let end = ContinuousClock.now + Self.pause
+            while ContinuousClock.now < end, !Task.isCancelled {
+                try? await Task.sleep(for: Self.step)
+                guard let self, !Task.isCancelled, self.follow == nil else { return }
+                guard Self.isPressed else { continue }
+                guard let now = PointerPlace.over(self.scroller), !Self.isDrag(from: place, to: now) else { return }
+                return self.begin(by: .paragraph)
+            }
+        }
+    }
+
+    private func begin(by unit: ConversationTextUnit? = nil) {
         guard follow == nil, let origin = focused?.tag as? ShownText else { return }
         let held = ComposerKeys.isShiftDown ? anchor.flatMap { $0.piece.isSame(as: origin) ? nil : $0 } : nil
+        let unit = unit ?? pressedUnit(), place = PointerPlace.over(scroller)
         if held == nil { clear() }
         contentChanged()
         follow = Task { [weak self] in
             while Self.isPressed, !Task.isCancelled {
                 try? await Task.sleep(for: Self.step)
-                self?.extend(from: origin, or: held)
+                self?.extend(from: origin, by: unit, or: held)
             }
             try? await Task.sleep(for: Self.step * 4)
-            if !Task.isCancelled { self?.settle(at: origin) }
+            guard !Task.isCancelled, let self else { return }
+            self.settle(at: origin, by: unit)
+            if unit == .word, self.parts.isEmpty, let place { self.awaitThird(at: place) }
         }
     }
 
-    private func extend(from origin: ShownText, or held: (piece: Piece, index: Int)?) {
+    private func extend(from origin: ShownText, by unit: ConversationTextUnit, or held: Anchor?) {
         guard let block = focused, let point = PointerPlace.over(block) else { return }
         if let held { return extend(from: held) }
         scrollAlong()
@@ -242,30 +328,51 @@ final class ConversationTextSelection {
             && point.y >= 0 && Double(point.y) <= block.actualHeight
         guard !isInside || !parts.isEmpty else { return }
         let pieces = pieces()
-        guard let place = PointerPlace.over(area), let target = self.point(at: place, in: pieces) else { return }
-        guard let index = pieces.firstIndex(where: { $0.isSame(as: origin) }) else { return }
+        guard let place = PointerPlace.over(area), let target = reach(place, by: unit, in: pieces),
+              let index = pieces.firstIndex(where: { $0.isSame(as: origin) }) else { return }
         guard target.piece != index else { return clear() }
-        let end = target.piece > index ? block.selectionStart : block.selectionEnd
+        let end = target.piece > index || unit != .character ? block.selectionStart : block.selectionEnd
         guard let pressed = positions(of: index, in: pieces)?.index(of: end) else { return }
-        anchor = (pieces[index], pressed)
-        show(from: .init(piece: index, index: pressed), to: target, in: pieces)
+        let anchor = Anchor(piece: pieces[index], range: self.unit(unit, at: pressed, of: pieces[index]), unit: unit)
+        self.anchor = anchor
+        show(from: (index, anchor.range), to: target, in: pieces)
     }
 
-    private func extend(from held: (piece: Piece, index: Int)) {
+    private func extend(from held: Anchor) {
         scrollAlong()
         let pieces = pieces()
-        guard let place = PointerPlace.over(area), let target = point(at: place, in: pieces),
+        guard let place = PointerPlace.over(area), let target = reach(place, by: held.unit, in: pieces),
               let index = pieces.firstIndex(where: { $0.isSame(as: held.piece) }) else { return }
-        show(from: .init(piece: index, index: held.index), to: target, in: pieces)
+        show(from: (index, held.range), to: target, in: pieces)
     }
 
-    private func settle(at origin: ShownText) {
+    private func show(from anchor: (piece: Int, range: NSRange), to focus: (piece: Int, range: NSRange), in pieces: [Piece]) {
+        let ends = ConversationTextSpan.ends(anchor, focus)
+        show(from: ends.start, to: ends.end, in: pieces)
+    }
+
+    private func reach(_ place: Point, by unit: ConversationTextUnit, in pieces: [Piece]) -> (piece: Int, range: NSRange)? {
+        guard let (point, isPast) = locate(place, in: pieces) else { return nil }
+        let piece = pieces[point.piece]
+        if isPast { return (point.piece, NSRange(location: point.index, length: 0)) }
+        if piece.isLine { return (point.piece, NSRange(location: 0, length: length(of: point.piece, in: pieces))) }
+        return (point.piece, self.unit(unit, at: point.index, of: piece))
+    }
+
+    private func unit(_ unit: ConversationTextUnit, at index: Int, of piece: Piece) -> NSRange {
+        guard unit != .character, let text = piece.texts.words(at: piece.key)?.text
+        else { return NSRange(location: index, length: 0) }
+        return unit.range(at: index, in: text)
+    }
+
+    private func settle(at origin: ShownText, by unit: ConversationTextUnit) {
         follow = nil
         settled = Native(focused)
         guard parts.isEmpty else { return note() }
         guard let texts = origin.texts, let block = focused, let index = TextPositions(block)?.index(of: block.selectionStart)
         else { return }
-        anchor = (Piece(message: 0, texts: texts, key: origin.key), index)
+        let piece = Piece(message: 0, texts: texts, key: origin.key)
+        anchor = Anchor(piece: piece, range: self.unit(unit, at: index, of: piece), unit: unit)
     }
 
     private func scrollAlong() {
@@ -304,7 +411,7 @@ final class ConversationTextSelection {
     }
 
     private func corner(of piece: Piece) -> Point? {
-        try? piece.block?.transformToVisual(area)?.transformPoint(Point(x: 0, y: 0))
+        try? piece.element?.transformToVisual(area)?.transformPoint(Point(x: 0, y: 0))
     }
 
     func point(at place: Point) -> ConversationTextPoint? {
@@ -313,6 +420,10 @@ final class ConversationTextSelection {
     }
 
     private func point(at place: Point, in pieces: [Piece]) -> ConversationTextPoint? {
+        locate(place, in: pieces)?.point
+    }
+
+    private func locate(_ place: Point, in pieces: [Piece]) -> (point: ConversationTextPoint, isPast: Bool)? {
         guard !pieces.isEmpty else { return nil }
         var low = 0, high = pieces.count
         while low < high {
@@ -320,7 +431,7 @@ final class ConversationTextSelection {
             guard let corner = corner(of: pieces[middle]) else { return nil }
             if corner.y <= place.y { low = middle + 1 } else { high = middle }
         }
-        guard low > 0 else { return .init(piece: 0, index: 0) }
+        guard low > 0 else { return (.init(piece: 0, index: 0), true) }
         var index = low - 1
         guard var corner = corner(of: pieces[index]) else { return nil }
         while index > 0, corner.x > place.x, let before = self.corner(of: pieces[index - 1]), abs(before.y - corner.y) <= 2 {
@@ -328,12 +439,13 @@ final class ConversationTextSelection {
             corner = before
         }
         let piece = pieces[index]
-        guard let block = piece.block, let text = piece.texts.words(at: piece.key)?.text else { return nil }
-        let inside = Point(x: place.x - corner.x, y: place.y - corner.y)
-        guard Double(inside.y) <= block.actualHeight, let positions = positions(of: index, in: pieces) else {
-            return .init(piece: index, index: length(of: index, in: pieces))
+        guard let element = piece.element, let text = piece.texts.words(at: piece.key)?.text else { return nil }
+        let inside = Point(x: place.x - corner.x, y: place.y - corner.y), isPast = Double(inside.y) > element.actualHeight
+        if piece.isLine, !isPast { return (.init(piece: index, index: 0), false) }
+        guard !isPast, let positions = positions(of: index, in: pieces) else {
+            return (.init(piece: index, index: length(of: index, in: pieces)), true)
         }
-        return .init(piece: index, index: ConversationTextSpan.whole(positions.index(at: inside), in: text))
+        return (.init(piece: index, index: ConversationTextSpan.whole(positions.index(at: inside), in: text)), false)
     }
 
     func show(from start: ConversationTextPoint, to end: ConversationTextPoint) {
@@ -362,6 +474,7 @@ final class ConversationTextSelection {
     private func clear() {
         let before = parts
         parts = []
+        holder = nil
         isDrawn = false
         draw(clearing: before)
     }
@@ -391,6 +504,12 @@ final class ConversationTextSelection {
         let x = Double(point.x), y = Double(point.y)
         return x >= -slack && y >= -slack && x <= block.actualWidth + slack && y <= block.actualHeight + slack
     }
+
+    static func isPressed(on block: TextBlock) -> Bool {
+        isPressed && ScreenReader.isInFront(block) && (block.focusState != .unfocused || isPointed(at: block))
+    }
+
+    private nonisolated static let pause = Swift.Duration.milliseconds(Int(GetDoubleClickTime()))
 
     static var isPressed: Bool {
         GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) == 0 ? VK_LBUTTON : VK_RBUTTON) < 0

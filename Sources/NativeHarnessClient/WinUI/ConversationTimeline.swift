@@ -200,7 +200,7 @@ final class ConversationTimeline {
         stack.lostFocus.addHandler { [weak self] _, _ in self?.focused = nil }
         selection.texts = { [weak self] in
             guard let self else { return [] }
-            return self.order.flatMap { self.drawn[$0]?.texts ?? [] }
+            return self.order.flatMap { self.drawn[$0]?.selectableTexts ?? [] }
         }
         hold.lineInView = { [weak self] in self?.lineInView }
         hold.offset = { [weak self] in self?.offset(of: $0) }

@@ -6,6 +6,7 @@ import WinUI
 final class RequestCard {
     let view = Border()
     private let content = StackPanel()
+    private(set) var texts: FindableTexts?
     private(set) var request: ConversationRequest
     private var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirm: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
@@ -92,6 +93,7 @@ final class RequestCard {
 
     private func draw() {
         content.children.clear()
+        texts = nil
         refreshers = []
         typing.finish()
         fields = []
@@ -225,7 +227,8 @@ final class RequestCard {
         case .choices, .freeText:
             let steps = request.form?.questionSteps ?? []
             let answers = request.recordedAnswers ?? sent.map { $0.answers(for: steps) }
-            content.children.append(RequestParts.questionSummary(steps, answers: answers, links: links))
+            texts = RequestParts.texts()
+            content.children.append(RequestParts.questionSummary(steps, answers: answers, links: links, texts: texts))
         case let .mcpForm(form):
             mcpForm(form, in: content)
         case let .planReview(plan):
@@ -664,7 +667,9 @@ final class RequestCard {
     }
 
     private func planReview(_ plan: String, in panel: StackPanel) {
-        let box = RequestParts.box(MarkdownView.element(plan, links: links), isOnPanel: request.state == .pending, side: 16)
+        let isPending = request.state == .pending
+        if !isPending { texts = RequestParts.texts() }
+        let box = RequestParts.box(MarkdownView.element(plan, texts: texts, links: links), isOnPanel: isPending, side: 16)
         try? AutomationProperties.setName(box, L10n.string("Proposed plan"))
         panel.children.append(box)
         guard answersForm else { return }
@@ -904,6 +909,7 @@ private final class RequestTyping {
 final class CodexQuestionCard {
     let view = Border()
     private let content = StackPanel()
+    private(set) var texts: FindableTexts?
     private let cardID = UUID().uuidString
     private var questions: [CodexAsyncQuestion]
     private var answers: [String: ConversationQuestionAnswer]?
@@ -977,6 +983,7 @@ final class CodexQuestionCard {
 
     private func draw() {
         content.children.clear()
+        texts = nil
         refreshers = []
         typing.finish()
         fields = []
@@ -990,7 +997,8 @@ final class CodexQuestionCard {
             RequestParts.dress(view, as: .answered)
             content.children.append(RequestParts.outcomeLine(ConversationStyle.Glyph.check,
                                                              "\(L10n.string("Answered")) · \(L10n.string("Questions"))"))
-            content.children.append(RequestParts.questionSummary(steps, answers: answered))
+            texts = RequestParts.texts()
+            content.children.append(RequestParts.questionSummary(steps, answers: answered, texts: texts))
             return
         }
 

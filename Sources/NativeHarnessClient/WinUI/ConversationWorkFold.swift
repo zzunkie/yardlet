@@ -7,6 +7,7 @@ final class ConversationWorkFold {
         let label: FrameworkElement
         let name: String
         var beside: FrameworkElement?
+        var texts: FindableTexts?
         let paint: @MainActor (Bool) -> Void
     }
 
@@ -15,9 +16,12 @@ final class ConversationWorkFold {
         let frame: Border?
         let toggle: ToggleButton?
         let output: CommandOutputBox
+        let texts: FindableTexts
     }
 
     let view = StackPanel()
+    var texts: [FindableTexts] { [headTexts].compactMap(\.self) + (isOpen ? cells.map(\.texts) : []) }
+    private var headTexts: FindableTexts?
     var onToggle: @MainActor (Bool) -> Void = { _ in }
     private let beside = Grid()
     private let steps = StackPanel()
@@ -80,6 +84,7 @@ final class ConversationWorkFold {
             beside.children.clear()
             if let element = head.beside { beside.children.append(element) }
             paint = head.paint
+            headTexts = head.texts
         }
         apply()
     }
@@ -132,7 +137,7 @@ final class ConversationWorkFold {
                 steps.children.append(cell)
                 return cell
             }
-            cells.append(Cell(item: item, frame: cell, toggle: next.toggle, output: next.output))
+            cells.append(Cell(item: item, frame: cell, toggle: next.toggle, output: next.output, texts: next.texts))
         }
     }
 
@@ -141,7 +146,7 @@ final class ConversationWorkFold {
         guard cell.item != item else { return true }
         if cell.item.differsOnlyInOutput(from: item) {
             cell.output.show(item)
-            cells[index] = Cell(item: item, frame: cell.frame, toggle: cell.toggle, output: cell.output)
+            cells[index] = Cell(item: item, frame: cell.frame, toggle: cell.toggle, output: cell.output, texts: cell.texts)
             return true
         }
         let next = make(item)
@@ -156,20 +161,22 @@ final class ConversationWorkFold {
         case (nil, nil): break
         default: return false
         }
-        cells[index] = Cell(item: item, frame: cell.frame, toggle: next.toggle, output: next.output)
+        cells[index] = Cell(item: item, frame: cell.frame, toggle: next.toggle, output: next.output, texts: next.texts)
         return true
     }
 
-    private func make(_ item: ConversationItem) -> (line: UIElement?, toggle: ToggleButton?, output: CommandOutputBox) {
-        let output = CommandOutputBox(item), made = MadeToggle()
+    private func make(_ item: ConversationItem)
+        -> (line: UIElement?, toggle: ToggleButton?, output: CommandOutputBox, texts: FindableTexts) {
+        let output = CommandOutputBox(item), made = MadeToggle(), texts = FindableTexts()
         var context = context
         context.output = output
         context.made = made
+        context.texts = texts
         context.isLiveThought = item.id == liveThought
         let line = ConversationWorkLines.line(for: item, context: context)
         let toggle = made.toggle
         made.toggle = nil
-        return (line, toggle, output)
+        return (line, toggle, output, texts)
     }
 
     @MainActor

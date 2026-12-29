@@ -51,6 +51,8 @@ final class MiddleLabel {
         }
     }
 
+    var texts: [TextBlock] { [whole] + Self.blocks(of: view) }
+
     func hideFromScreenReaders() { try? AutomationProperties.setAccessibilityView(whole, .raw) }
 
     func useCodeFont() {

@@ -113,4 +113,58 @@ final class WindowsConversationTextSpanTests: XCTestCase {
         XCTAssertTrue(ConversationFindSegmentKey.cell([2], row: 0, column: 0).isInside([2], from: 1))
         XCTAssertFalse(ConversationFindSegmentKey.text.isInside([], from: 0))
     }
+
+    private func units(_ unit: ConversationTextUnit, _ text: String, _ places: [Int]) -> [String] {
+        places.map { (text as NSString).substring(with: unit.range(at: $0, in: text)) }
+    }
+
+    func testClicksChooseHowASelectionGoesOn() {
+        XCTAssertEqual([1, 2, 3, 4].map(ConversationTextUnit.init(clicks:)), [.character, .word, .paragraph, .paragraph])
+        XCTAssertEqual(units(.character, "one two", [0, 5, 99]), ["", "", ""])
+    }
+
+    func testWordsAreTakenWhole() {
+        XCTAssertEqual(units(.word, "It's a_b, 3rd.", [0, 3, 4, 6, 8, 10, 13, 14]),
+                       ["It's", "It's", "It's", "a_b", "a_b", "3rd", "3rd", "3rd"])
+        XCTAssertEqual(units(.word, "\u{AC80}\u{C0AC}\u{B97C} \u{D588}\u{B2E4}", [1, 5, 6]),
+                       ["\u{AC80}\u{C0AC}\u{B97C}", "\u{D588}\u{B2E4}", "\u{D588}\u{B2E4}"])
+        XCTAssertEqual(units(.word, "\u{6771}\u{4EAC}\u{306B}\u{30D0}\u{30B9}", [0, 2, 3]),
+                       ["\u{6771}\u{4EAC}", "\u{306B}", "\u{30D0}\u{30B9}"])
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        XCTAssertEqual(units(.word, "- " + family, [2, 5]), [family, family])
+        XCTAssertEqual(units(.word, "", [0]), [""])
+    }
+
+    func testParagraphsEndAtTheirLines() {
+        XCTAssertEqual(units(.paragraph, "one two\nthree\r\n\nfour", [0, 7, 8, 13, 15, 16, 20]),
+                       ["one two", "one two", "three", "three", "", "four", "four"])
+    }
+
+    func testBothEndsAreWholeInEitherDirection() {
+        let first = NSRange(location: 4, length: 6), second = NSRange(location: 0, length: 8)
+        for (anchor, focus) in [((0, first), (2, second)), ((2, second), (0, first))] {
+            let ends = ConversationTextSpan.ends(anchor, focus)
+            XCTAssertEqual(ends.start, .init(piece: 0, index: 4))
+            XCTAssertEqual(ends.end, .init(piece: 2, index: 8))
+        }
+    }
+
+    func testASelectionStaysOnItsWordsWhenTheTextAroundThemChanges() throws {
+        let cases: [(old: String, words: String, new: String, now: String)] = [
+            ("Some words", "words", "Some words and more", "words"),
+            ("Some **bold", "bold", "Some bold", "bold"),
+            ("Some **bold", "Some", "Some bold text", "Some"),
+            ("Some **bold", "me **bo", "Some bold", "me bo"),
+            ("A [page](https://a.b", "page", "A page and", "page"),
+            ("one `two` three", "three", "one two three", "three"),
+            ("a bold word", "word", "a *bold* word", "word")
+        ]
+        for (old, words, new, now) in cases {
+            let range = (old as NSString).range(of: words)
+            let moved = ConversationTextSpan.moved(range, from: old, to: new)
+            XCTAssertEqual((new as NSString).substring(with: moved), now, old)
+        }
+        let gone = ConversationTextSpan.moved(NSRange(location: 2, length: 3), from: "a bcd", to: "a")
+        XCTAssertEqual(gone, NSRange(location: 1, length: 0))
+    }
 }

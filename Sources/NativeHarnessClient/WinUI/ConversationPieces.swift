@@ -80,6 +80,7 @@ struct ConversationMessageButtons: Equatable {
 final class ConversationAgentMessage {
     let view = Grid()
     let texts: FindableTexts
+    private(set) var labelTexts: FindableTexts?
     var details: String? {
         get { texts.menu?.details }
         set { texts.menu?.details = newValue }
@@ -117,7 +118,14 @@ final class ConversationAgentMessage {
         if !label.isEmpty {
             let words = isPhase ? ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .tertiary)
                 : ConversationStyle.prose(label, size: ConversationStyle.captionSize, tone: .secondary)
-            if isPhase { words.fontFamily = ConversationStyle.codeFont() }
+            if isPhase {
+                words.fontFamily = ConversationStyle.codeFont()
+            } else {
+                let labels = FindableTexts()
+                labels.menu = texts.menu
+                labels.add(words, at: .text, showing: label)
+                labelTexts = labels
+            }
             if isSummary {
                 try? ToolTipService.setToolTip(words, L10n.string(
                     "A summary that came as thinking. Claude's own wording did not come through."))
