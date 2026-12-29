@@ -13,6 +13,7 @@ final class MailThreadPane {
     }
 
     static let readingWidth: Double = 760
+    private static let blocksAtOnce = 20
 
     let view = Grid()
     private let center: MailboxCenter
@@ -41,6 +42,7 @@ final class MailThreadPane {
     private var expanded: Set<String> = []
     private var shown: State?
     private var page: HeldPage?
+    private var growing: Task<Void, Never>?
 
     init(center: MailboxCenter, window: MailWindowState, doors: MailPane.Doors) {
         self.center = center
@@ -61,6 +63,8 @@ final class MailThreadPane {
     var key: MailThreadKey? { shown?.thread.summary.id }
 
     func close() {
+        growing?.cancel()
+        growing = nil
         for block in blocks.values { block.close() }
     }
 
@@ -171,8 +175,10 @@ final class MailThreadPane {
 
     private func showMessages(_ state: State) {
         let lastID = answered(in: state.thread)?.id ?? state.thread.messages.last?.id
+        let all = state.thread.messages.map(\.id)
+        let made = Set(ListRowSteps.pass(all, made: Set(blocks.keys), atOnce: Self.blocksAtOnce))
         var next: [String: MailMessageBlock] = [:], ids: [String] = []
-        for message in state.thread.messages where next[message.id] == nil {
+        for message in state.thread.messages where next[message.id] == nil && made.contains(message.id) {
             let isLast = message.id == lastID
             let block = blocks[message.id] ?? makeBlock(message.id)
             block.show(.init(message: message, me: state.account.address,
@@ -186,6 +192,16 @@ final class MailThreadPane {
         messages.keepChildren(ids.compactMap { next[$0]?.view }, shown: order.compactMap { blocks[$0]?.view })
         blocks = next
         order = ids
+        growSoon(isDone: made.isSuperset(of: all))
+    }
+
+    private func growSoon(isDone: Bool) {
+        growing?.cancel()
+        growing = isDone ? nil : Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled, let self, let shown = self.shown else { return }
+            self.showMessages(shown)
+        }
     }
 
     private func makeBlock(_ id: String) -> MailMessageBlock {

@@ -55,4 +55,16 @@ final class WindowsListRowStepsTests: XCTestCase {
         XCTAssertEqual(grown(&steps, Array(0..<200), made: Set(0..<60)).last, Array(0..<200))
         XCTAssertFalse(steps.startsAtEnd)
     }
+
+    func testAnotherPageOnlyMakesItsOwnRows() {
+        var steps = ListRowSteps()
+        steps.reach(99)
+        XCTAssertEqual(grown(&steps, Array(0..<100), made: Set(0..<50), atOnce: 25), [Array(0..<75), Array(0..<100)])
+    }
+
+    func testALongThreadIsMadeFromTheTop() {
+        var steps = ListRowSteps()
+        XCTAssertEqual(grown(&steps, Array(0..<100), atOnce: 20).map(\.count), [20, 40, 60, 80, 100])
+        XCTAssertEqual(ListRowSteps.pass(Array(0..<20), made: [], atOnce: 20), Array(0..<20))
+    }
 }
