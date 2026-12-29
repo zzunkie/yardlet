@@ -945,7 +945,7 @@ final class ConversationTimeline {
         let line = hold.line
         let focus = ids == order ? nil : MovedFocus(focused)
         let placed = order.compactMap { drawn[$0]?.view }
-        let ends = letRowsChange(to: presentation.turns.filter { listed.contains($0.id) }, of: rows)
+        let (ends, moved) = letRowsChange(to: presentation.turns.filter { listed.contains($0.id) }, of: rows)
         for end in ends { drawn[end.id]?.update(end, part: Self.part(of: end.id, in: rows), context: context) }
         var next: [String: ConversationTurnElement] = [:]
         var activeQuestionKeys = Set<String>()
@@ -1017,6 +1017,11 @@ final class ConversationTimeline {
             try? view.updateLayout()
             focus.restore()
         }
+        if let moved, history.focusState != .unfocused {
+            try? view.updateLayout()
+            let parts = ids.filter { Self.turnID(ofRow: $0) == moved.turnID }.compactMap { next[$0] }
+            _ = parts.contains { $0.take(moved.keyboard) } || parts.contains { $0.takeAtHeader(moved.keyboard) }
+        }
         guard !followsEnd else {
             return bringsOlder && belowTop > 1 ? stand(belowTop, moves: !hidesOlder && (joins || earlierArrived)) : scrollToEnd()
         }
@@ -1082,24 +1087,31 @@ final class ConversationTimeline {
         _ = try? history.focus(.programmatic)
     }
 
-    private func letRowsChange(to next: [ConversationTurn], of rows: ConversationTurnRows) -> [ConversationTurn] {
+    private typealias MovedKeyboard = (turnID: String, keyboard: ConversationTurnElement.WorkKeyboard)
+
+    private func letRowsChange(to next: [ConversationTurn], of rows: ConversationTurnRows) -> ([ConversationTurn], MovedKeyboard?) {
         let listed = Set(next.map(\.id)), gone = order.filter { !listed.contains($0) }
         let came = listed.filter { drawn[$0] == nil }
-        guard !order.isEmpty, !gone.isEmpty || !came.isEmpty else { return [] }
+        guard !order.isEmpty, !gone.isEmpty || !came.isEmpty else { return ([], nil) }
         let before = Dictionary(order.map { (Self.turnID(ofRow: $0), $0) }) { _, last in last }
         let after = Dictionary(next.map { (rows.turnID(of: $0.id), $0) }) { _, last in last }
-        var ends: [ConversationTurn] = []
+        var ends: [ConversationTurn] = [], moved: MovedKeyboard?
         for turnID in Set((gone + came).map(Self.turnID(ofRow:))) {
             guard let old = before[turnID], let end = after[turnID] else { continue }
             if old != end.id, listed.contains(old), let part = drawn[old]?.part, part == Self.part(of: old, in: rows) { continue }
             memory(of: turnID).moving = .init()
             let element = drawn.removeValue(forKey: old)
-            for id in gone where Self.turnID(ofRow: id) == turnID { drawn.removeValue(forKey: id)?.leaveRow() }
-            drawn[end.id]?.leaveRow()
+            let left = gone.filter { Self.turnID(ofRow: $0) == turnID }.compactMap { drawn.removeValue(forKey: $0) }
+                + [drawn[end.id]].compactMap(\.self)
+            if let keyboard = left.lazy.compactMap(\.workKeyboard).first {
+                moved = (turnID, keyboard)
+                holdKeyboard()
+            }
+            for part in left { part.leaveRow() }
             drawn[end.id] = element
             ends.append(end)
         }
-        return ends
+        return (ends, moved)
     }
 
     private func memory(of turnID: String) -> ConversationTurnMemory {

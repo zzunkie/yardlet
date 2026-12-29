@@ -249,6 +249,12 @@ final class WindowsConversationPartsTests: XCTestCase {
         XCTAssertTrue(lines.hasMore(of: 400))
     }
 
+    func testTheLiveAndTheListedGroupOfARunKnowEachOther() {
+        XCTAssertEqual(WorkFoldID.turned("run:a"), WorkFoldID.live("run:a"))
+        XCTAssertEqual(WorkFoldID.turned(WorkFoldID.live("run:a")), "run:a")
+        XCTAssertNotEqual(WorkFoldID.live("run:a"), WorkFoldID.live("run:b"))
+    }
+
     func testNewCallsOfAnOpenGroupStayInSight() {
         var lines = WorkFoldLines()
         lines.follow(from: 30, made: 30, to: 31, isLive: false)

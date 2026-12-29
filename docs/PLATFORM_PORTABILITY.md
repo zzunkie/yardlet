@@ -494,7 +494,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   while the view is there. A turn that did not change keeps what it drew, and one that redraws leaves its question and
   request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. An open run of
   calls and the open live line keep their lines too (`WinUI/ConversationWorkFold.swift`): only a line that changed is drawn
-  again, and new output of a running command goes into the box that is open. An opened run shows its first 30 calls, with
+  again, and new output of a running command goes into the box that is open. The live line becomes a summary line between
+  two commands and comes back with the next one; the keyboard goes over from one to the other, and to the line that folds
+  the work when the turn ends, also from a row of a long turn that goes then (`ConversationTurnElement.WorkKeyboard`). An
+  opened run shows its first 30 calls, with
   30 more behind Show more; the running one shows all, and a call a link leads to is reached by itself. The opened work of a
   long turn is drawn in rows of about 30 lines (`ConversationTurnRows.splitOpened`), those in view first and the others as
   they are scrolled to. An opened edit makes the lines near its view, 20 at a time (`PreviewLineBlocks`), and a change of many

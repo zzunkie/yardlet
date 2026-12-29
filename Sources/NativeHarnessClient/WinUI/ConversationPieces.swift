@@ -51,6 +51,8 @@ final class ConversationPieces {
         used = [:]
     }
 
+    func shows(_ id: String) -> Bool { kept[id] != nil }
+
     func left() -> [String: Piece] {
         kept.filter { used[$0.key] == nil && ($0.key.hasPrefix("item:") || $0.key.hasPrefix("message:")) }
     }

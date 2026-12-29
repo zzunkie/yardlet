@@ -25,8 +25,21 @@ struct WorkFoldLines: Equatable {
     }
 }
 
+enum WorkFoldID {
+    private static let mark = "live:"
+
+    static func live(_ key: String) -> String { mark + key }
+
+    static func turned(_ id: String) -> String { id.hasPrefix(mark) ? String(id.dropFirst(mark.count)) : live(id) }
+}
+
 @MainActor
 final class ConversationWorkFold {
+    struct Keyboard {
+        var line: String?
+        let state: FocusState
+    }
+
     struct Head {
         let label: FrameworkElement
         let name: String
@@ -139,6 +152,23 @@ final class ConversationWorkFold {
         view.children.insertAt(0, notes.summary)
         view.children.insertAt(2, notes.thought)
         return notes
+    }
+
+    var itemIDs: [String] { items.map(\.id) }
+
+    var keyboard: Keyboard? {
+        let head = toggle.focusState
+        if head != .unfocused || !isOpen { return head == .unfocused ? nil : Keyboard(state: head) }
+        for cell in cells {
+            if let state = cell.toggle?.focusState, state != .unfocused { return Keyboard(line: cell.item.id, state: state) }
+        }
+        return nil
+    }
+
+    func take(_ keyboard: Keyboard) {
+        let line = isOpen ? keyboard.line.flatMap { id in cells.first { $0.item.id == id }?.toggle } : nil
+        try? view.updateLayout()
+        (line ?? toggle).focusInPlace(keyboard.state)
     }
 
     func reach(_ count: Int) { lines.reach(count) }
