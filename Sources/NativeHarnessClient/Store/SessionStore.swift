@@ -65,12 +65,16 @@ final class SessionStore {
         } else if let outline = try? await repository.loadArchivedOutline(), archivedSessions == nil {
             archivedOutline = Self.outline(outline)
         }
+        var interrupted: [UUID] = []
         for index in sessions.indices where
             sessions[index].status == .running || sessions[index].status == .waitingForApproval {
             sessions[index].status = .ready
             sessions[index].completionState = .interrupted
             sessions[index].updatedAt = Date()
-            try await repository.upsert(sessions[index])
+            interrupted.append(sessions[index].id)
+        }
+        for id in interrupted {
+            if let session = sessions.first(where: { $0.id == id }) { try? await repository.upsert(session) }
         }
         if let selectedSessionID,
            sessions.contains(where: { $0.id == selectedSessionID }) {

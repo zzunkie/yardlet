@@ -38,6 +38,24 @@ final class WindowsLateArchiveTests: XCTestCase {
         XCTAssertEqual(store.archivedParentIDs, [step.id: top.id])
     }
 
+    func testATaskThatCannotBeWrittenBackHoldsUpNothing() async throws {
+        var running = task("running"), waiting = task("waiting")
+        running.status = .running
+        waiting.status = .waitingForApproval
+        let old = task("old")
+        let repository = SlowArchiveRepository(sessions: [running, waiting, old], archived: [old.id])
+        await repository.refuse(running.id)
+        let store = SessionStore(repository: repository)
+        try await store.restore(readsArchive: false)
+        XCTAssertEqual(Set(store.sessions.map(\.status)), [.ready])
+        XCTAssertEqual(Set(store.sessions.map(\.completionState)), [.interrupted])
+        await store.loadArchivedSessionsIfNeeded()
+        XCTAssertEqual(store.archivedSessions?.map(\.id), [old.id])
+        let saved = try await repository.loadSessions()
+        XCTAssertEqual(saved.first { $0.id == waiting.id }?.status, .ready)
+        XCTAssertEqual(saved.first { $0.id == running.id }?.status, .running, "the next start tries again")
+    }
+
     func testAWriteComesBetweenTheSlicesOfALongRead() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "archive-slices-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -138,6 +156,7 @@ private actor SlowArchiveRepository: SessionRepository {
     private let base: InMemorySessionRepository
     private var gate: CheckedContinuation<Void, Never>?
     private var holds = false
+    private var refused: UUID?
     var isReading: Bool { gate != nil }
 
     init(sessions: [SessionRecord], archived: [UUID]) {
@@ -146,13 +165,18 @@ private actor SlowArchiveRepository: SessionRepository {
 
     func holdNextRead() { holds = true }
 
+    func refuse(_ id: UUID) { refused = id }
+
     func release() {
         gate?.resume()
         gate = nil
     }
 
     func loadSessions() async throws -> [SessionRecord] { try await base.loadSessions() }
-    func upsert(_ session: SessionRecord) async throws { try await base.upsert(session) }
+    func upsert(_ session: SessionRecord) async throws {
+        if session.id == refused { throw CocoaError(.fileWriteUnknown) }
+        try await base.upsert(session)
+    }
     func archive(id: UUID) async throws { try await base.archive(id: id) }
 
     func archive(id: UUID, providerArchived: Bool) async throws {
