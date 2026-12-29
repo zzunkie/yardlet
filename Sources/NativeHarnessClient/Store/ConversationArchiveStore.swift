@@ -392,6 +392,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             throw ConversationArchiveStoreError.openFailed("The archive can only be read")
         }
         database = handle
+        lastErrorCode = SQLITE_OK
         var needsUpgrade = false
         do {
             try executeLocked("PRAGMA busy_timeout = 5000;")

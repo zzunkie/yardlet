@@ -719,6 +719,49 @@ final class ConversationArchiveTests: XCTestCase {
         XCTAssertEqual(stored?.payload.toolCall?.output, "All tests passed with 금액을 verified")
     }
 
+    func testToolCallsAreFoundByTheirKeyArgumentsInEveryShape() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(taskID: taskID, harness: "codex", enrolledReason: .started))
+        let now = Date(timeIntervalSince1970: 1_750_800_000)
+        let grep = TranscriptEntry(
+            createdAt: now,
+            content: .activity(HarnessActivity(id: "g1", kind: "Grep", title: "Grep",
+                                               input: "upgradeLocked\n\npath: Sources/GrepTarget.swift",
+                                               output: "grep_output_body"), state: .completed)
+        )
+        let content = String(repeating: "large_content_body ", count: 400)
+        let items = [
+            CodexItemState(id: "f1", lifecycle: .completed, startedAt: now, completedAt: now,
+                           content: .fileChange(CodexFileChangeItem(changes: [
+                               .object(["path": .string("Sources/First.swift"), "diff": .string("+change_body")]),
+                               .object(["path": .string("Sources/Second.swift"), "diff": .string("+change_body")])
+                           ], status: "completed")), raw: .null),
+            CodexItemState(id: "m1", lifecycle: .completed, startedAt: now, completedAt: now,
+                           content: .mcpToolCall(CodexMCPToolItem(
+                               server: "files", tool: "write", status: "completed",
+                               arguments: .object(["content": .string(content), "file_path": .string("Sources/McpTarget.swift")]),
+                               result: .string("mcp_output_body"), error: nil, pluginID: nil, durationMilliseconds: nil
+                           )), raw: .null)
+        ]
+        let state = CodexTaskState(thread: CodexThreadState(
+            id: "thread-shapes", preview: "", status: .idle,
+            turns: [CodexTurnState(id: "turn-1", status: .completed, startedAt: now, completedAt: now,
+                                   itemsView: .full, items: items, raw: .null)],
+            raw: .null
+        ))
+        let records = ConversationArchiveProjection.records(from: [grep]) + ConversationArchiveProjection.records(from: state)
+        XCTAssertGreaterThan(content.utf8.count, ConversationArchiveTruncation.maxToolArgumentsBytes)
+        _ = try await store.syncItems(taskID: taskID, items: records, anchorKey: nil, droppedFromHead: 0,
+                                      isFullSnapshot: true, timestamp: now)
+
+        for (query, count) in [("GrepTarget.swift", 1), ("upgradeLocked", 1), ("First.swift", 1), ("Second.swift", 1),
+                               ("McpTarget.swift", 1), ("grep_output_body", 0), ("change_body", 0), ("mcp_output_body", 0)] {
+            let hits = try await store.search(ConversationArchiveSearchQuery(query: query, scope: .task(taskID)))
+            XCTAssertEqual(hits.filter { $0.kind == .toolCall }.count, count, query)
+        }
+    }
+
     func testPrependingEarlierHistoryMaintainsChronologicalOrderWithoutRewind() async throws {
         let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
         let taskID = UUID()

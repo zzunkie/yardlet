@@ -15,17 +15,27 @@ enum ConversationArchiveMigrationError: Error, Equatable {
 }
 
 struct ConversationArchiveMigration {
-    static let stagingSuffix = ".upgrading"
+    static let stagingMark = ".upgrading"
     private static let sidecars = ["-journal", "-wal", "-shm"]
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     let path: String
-    var stagingPath: String { path + Self.stagingSuffix }
+    let stagingPath: String
+
+    init(path: String) {
+        self.path = path
+        self.stagingPath = "\(path)\(Self.stagingMark)-\(UUID().uuidString)"
+    }
 
     func run() throws -> ConversationArchiveMigrationReport {
+        var hold: Link? = try holdOldFile()
+        defer { hold?.close() }
         do {
+            removeLeftovers()
             let report = try stage()
             try verify()
+            hold?.close()
+            hold = nil
             try swap()
             return report
         } catch {
@@ -38,6 +48,44 @@ struct ConversationArchiveMigration {
         for suffix in Self.sidecars + [""] {
             try? StateFile.remove(URL(filePath: stagingPath + suffix))
         }
+    }
+
+    private func holdOldFile() throws -> Link {
+        let link = try Link(path: path, staging: nil, busyMilliseconds: 2_000)
+        do {
+            let checkpoint = try link.integers("PRAGMA main.wal_checkpoint(TRUNCATE);")
+            guard checkpoint.count == 3, checkpoint[0] == 0, checkpoint[1] == -1 || checkpoint[1] == checkpoint[2] else {
+                throw ConversationArchiveMigrationError.stillWriting
+            }
+            try link.exec("BEGIN IMMEDIATE;")
+            guard try Self.size(of: path + "-wal") ?? 0 == 0 else { throw ConversationArchiveMigrationError.stillWriting }
+            return link
+        } catch let ConversationArchiveMigrationError.sqlite(code, _) where code == SQLITE_BUSY || code == SQLITE_LOCKED {
+            link.close()
+            throw ConversationArchiveMigrationError.stillWriting
+        } catch {
+            link.close()
+            throw error
+        }
+    }
+
+    private func removeLeftovers() {
+        let file = URL(filePath: path)
+        let folder = file.deletingLastPathComponent()
+        let mark = file.lastPathComponent + Self.stagingMark
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        for name in names where name.hasPrefix(mark) {
+            try? StateFile.remove(folder.appending(path: name))
+        }
+    }
+
+    private static func size(of path: String) throws -> Int64? {
+        let file = URL(filePath: path)
+        guard StateFile.exists(file) else { return nil }
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+        if let size = attributes[.size] as? NSNumber { return size.int64Value }
+        if let size = attributes[.size] as? Int { return Int64(size) }
+        throw ConversationArchiveMigrationError.stillWriting
     }
 
     func stage() throws -> ConversationArchiveMigrationReport {
@@ -122,7 +170,7 @@ struct ConversationArchiveMigration {
             }
             let payloadJSON = Link.text(read, 9)
             let text = (try? decoder.decode(ConversationArchivePayload.self, from: Data(payloadJSON.utf8)))
-                .map(ConversationArchiveIndexing.toolCallText) ?? Link.text(read, 10)
+                .map { ConversationArchiveIndexing.toolCallText($0) } ?? Link.text(read, 10)
             let norm = ConversationArchiveSearchTokenizer.normalize(text)
             sqlite3_bind_text(insert, 11, text, -1, Self.transient)
             sqlite3_bind_text(insert, 12, norm, -1, Self.transient)
@@ -196,29 +244,31 @@ struct ConversationArchiveMigration {
     }
 
     func swap() throws {
+        guard StateFile.exists(URL(filePath: stagingPath)) else { throw ConversationArchiveMigrationError.notStaged }
         let staged = try Link(path: stagingPath, staging: nil)
         let version = try staged.count("PRAGMA user_version;")
         staged.close()
         guard version == ConversationArchiveSchema.version else { throw ConversationArchiveMigrationError.notStaged }
-        let wal = URL(filePath: path + "-wal")
-        let walSize = (try? FileManager.default.attributesOfItem(atPath: wal.path(percentEncoded: false)))?[.size] as? Int ?? 0
-        guard walSize == 0 else { throw ConversationArchiveMigrationError.stillWriting }
-        for suffix in Self.sidecars { try StateFile.remove(URL(filePath: path + suffix)) }
+        guard !StateFile.exists(URL(filePath: path + "-journal")),
+              try Self.size(of: path + "-wal") ?? 0 == 0 else {
+            throw ConversationArchiveMigrationError.stillWriting
+        }
         try StateFile.move(URL(filePath: stagingPath), onto: URL(filePath: path))
+        for suffix in ["-wal", "-shm"] { try? StateFile.remove(URL(filePath: path + suffix)) }
         for suffix in Self.sidecars { try? StateFile.remove(URL(filePath: stagingPath + suffix)) }
     }
 
     private final class Link {
         private var handle: OpaquePointer?
 
-        init(path: String, staging: String?) throws {
+        init(path: String, staging: String?, busyMilliseconds: Int = 5_000) throws {
             let code = sqlite3_open_v2(path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
             guard code == SQLITE_OK else {
                 let error = failure()
                 close()
                 throw error
             }
-            try exec("PRAGMA busy_timeout = 5000;")
+            try exec("PRAGMA busy_timeout = \(busyMilliseconds);")
             guard let staging else { return }
             let attach = try prepare("ATTACH DATABASE ? AS next;")
             defer { sqlite3_finalize(attach) }
@@ -257,6 +307,13 @@ struct ConversationArchiveMigration {
             let statement = try prepare(sql)
             defer { sqlite3_finalize(statement) }
             return try step(statement) ? Int(sqlite3_column_int64(statement, 0)) : 0
+        }
+
+        func integers(_ sql: String) throws -> [Int64] {
+            let statement = try prepare(sql)
+            defer { sqlite3_finalize(statement) }
+            guard try step(statement) else { return [] }
+            return (0..<sqlite3_column_count(statement)).map { sqlite3_column_int64(statement, $0) }
         }
 
         static func text(_ statement: OpaquePointer, _ column: Int32) -> String {

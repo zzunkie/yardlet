@@ -8,20 +8,21 @@ enum ConversationArchiveIndexing {
     static func searchableText(
         kind: ConversationArchiveItemKind,
         payload: ConversationArchivePayload,
-        text: String
+        text: String,
+        keyArguments: String? = nil
     ) -> String {
         switch kind {
         case .reasoning: ""
-        case .toolCall: toolCallText(payload)
+        case .toolCall: toolCallText(payload, keyArguments: keyArguments)
         default: text
         }
     }
 
-    static func toolCallText(_ payload: ConversationArchivePayload) -> String {
+    static func toolCallText(_ payload: ConversationArchivePayload, keyArguments: String? = nil) -> String {
         var parts: [String?] = []
         if let call = payload.toolCall {
             parts.append(call.toolName)
-            parts.append(call.arguments.map(keyArguments))
+            parts.append(keyArguments ?? call.arguments.map(Self.keyArguments))
             if isFailed(call, metadata: payload.metadata) {
                 parts.append(call.output.flatMap(firstLine))
             }
@@ -49,25 +50,35 @@ enum ConversationArchiveIndexing {
     }
 
     static func keyArguments(_ arguments: String) -> String {
-        guard let object = try? JSONDecoder().decode([String: JSONValue].self, from: Data(arguments.utf8)) else {
-            return firstLine(arguments) ?? ""
-        }
-        let values = object.sorted { $0.key < $1.key }.compactMap { _, value -> String? in
-            switch value {
-            case let .string(text): firstLine(text)
-            case let .integer(number): String(number)
-            case let .number(number): String(number)
-            case .object, .array, .bool, .null: nil
+        let values: [String]
+        if let object = try? JSONDecoder().decode([String: JSONValue].self, from: Data(arguments.utf8)) {
+            values = object.sorted { $0.key < $1.key }.compactMap { _, value -> String? in
+                switch value {
+                case let .string(text): firstLine(text)
+                case let .integer(number): String(number)
+                case let .number(number): String(number)
+                case .object, .array, .bool, .null: nil
+                }
             }
+        } else {
+            var kept: [String] = [], used = 0
+            for line in lines(arguments) where used < maxToolArgumentBytes {
+                kept.append(ConversationArchiveTruncation.prefixUTF8(line, maxBytes: maxLineBytes))
+                used += kept[kept.count - 1].utf8.count + 1
+            }
+            values = kept
         }
         return ConversationArchiveTruncation.prefixUTF8(values.joined(separator: "\n"), maxBytes: maxToolArgumentBytes)
     }
 
     private static func firstLine(_ text: String) -> String? {
-        let line = text.split(whereSeparator: \.isNewline)
+        lines(text).first { _ in true }.map { ConversationArchiveTruncation.prefixUTF8($0, maxBytes: maxLineBytes) }
+    }
+
+    private static func lines(_ text: String) -> some Sequence<String> {
+        text.split(whereSeparator: \.isNewline)
             .lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.contains { $0.isLetter || $0.isNumber } }
-        return line.map { ConversationArchiveTruncation.prefixUTF8($0, maxBytes: maxLineBytes) }
+            .filter { $0.contains { $0.isLetter || $0.isNumber } }
     }
 }

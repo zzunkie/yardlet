@@ -141,6 +141,19 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         return rows
     }
 
+    private func leftovers(_ url: URL) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path(percentEncoded: false))) ?? []
+        return names.filter { $0.hasPrefix(url.lastPathComponent + ConversationArchiveMigration.stagingMark) }
+    }
+
+    private func bytes(_ url: URL) -> [String: Data] {
+        var files: [String: Data] = [:]
+        for suffix in ["", "-wal", "-journal"] {
+            files[suffix] = FileManager.default.contents(atPath: url.path(percentEncoded: false) + suffix)
+        }
+        return files
+    }
+
     private let storedColumns = """
         SELECT seq, task_id, item_key, version, order_key, kind, timestamp, is_final, content_hash, payload_json
         FROM archive_items ORDER BY seq;
@@ -163,7 +176,7 @@ final class ConversationArchiveMigrationTests: XCTestCase {
             SELECT g.gram, g.item_seq FROM archive_ngrams g JOIN archive_items i ON i.seq = g.item_seq
             WHERE i.kind NOT IN ('toolCall', 'reasoning') ORDER BY 1, 2;
             """), keptIndex)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path(percentEncoded: false) + ConversationArchiveMigration.stagingSuffix))
+        XCTAssertEqual(leftovers(url), [])
         XCTAssertEqual(log.map(\.itemKey), ["u1", "a1", "r1", "t1", "revision:1", "u1"])
         XCTAssertEqual(log.last?.version, 2)
         XCTAssertEqual(log[4].payload.revision?.kind, .edit)
@@ -208,7 +221,7 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         XCTAssertEqual(items.count, 6)
         XCTAssertEqual(query(url, "PRAGMA user_version;"), ["2"])
         XCTAssertEqual(query(url, storedColumns), before)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: migration.stagingPath))
+        XCTAssertEqual(leftovers(url), [])
         await store.close()
     }
 
@@ -261,5 +274,41 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         XCTAssertEqual(hits.map(\.itemKey).sorted(), ["x1", "x2"])
         XCTAssertEqual(query(url, "SELECT COUNT(*) FROM archive_items;"), ["9"])
         await store.close()
+    }
+
+    func testAWriterOrUnfinishedJournalOrWALStopsTheUpgradeAndLeavesEveryFile() async throws {
+        let url = makeDatabaseURL()
+        try makeVersionOneArchive(at: url)
+        let path = url.path(percentEncoded: false)
+
+        var writer: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &writer), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(writer, "BEGIN IMMEDIATE; UPDATE archive_tasks SET harness = 'busy';", nil, nil, nil), SQLITE_OK)
+        let held = bytes(url)
+        XCTAssertThrowsError(try ConversationArchiveMigration(path: path).run()) { error in
+            XCTAssertEqual(error as? ConversationArchiveMigrationError, .stillWriting)
+        }
+        XCTAssertEqual(bytes(url), held)
+        XCTAssertEqual(leftovers(url), [])
+        sqlite3_exec(writer, "ROLLBACK;", nil, nil, nil)
+        sqlite3_close(writer)
+
+        let before = query(url, storedColumns)
+        for (suffix, contents) in [("-journal", Data()), ("-wal", Data("frames".utf8))] {
+            let migration = ConversationArchiveMigration(path: path)
+            _ = try migration.stage()
+            try migration.verify()
+            let sidecar = URL(filePath: path + suffix)
+            try contents.write(to: sidecar)
+            let kept = bytes(url)
+            XCTAssertThrowsError(try migration.swap()) { error in
+                XCTAssertEqual(error as? ConversationArchiveMigrationError, .stillWriting, suffix)
+            }
+            XCTAssertEqual(bytes(url), kept, suffix)
+            migration.discardStaging()
+            try FileManager.default.removeItem(at: sidecar)
+        }
+        XCTAssertEqual(query(url, "PRAGMA user_version;"), ["1"])
+        XCTAssertEqual(query(url, storedColumns), before)
     }
 }

@@ -6,7 +6,7 @@ enum ConversationArchiveSchema {
     static func create(in schema: String) -> String {
         """
         CREATE TABLE IF NOT EXISTS \(schema).archive_tasks (
-            id INTEGER PRIMARY KEY,
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             task_id TEXT NOT NULL UNIQUE,
             harness TEXT NOT NULL,
             provider_session_id TEXT,
