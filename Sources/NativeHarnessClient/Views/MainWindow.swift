@@ -1531,7 +1531,7 @@ struct MainWindow: View {
 
     private var narrowWindowRoom: NarrowWindowLayout.Room {
         let width = windowSize.width
-        let sidebar = sidebarWidth.shown(inWindowWidth: knownWindowWidth) + 1
+        let sidebar = sidebarWidth.shown(inWindowWidth: knownWindowWidth) + SidebarWidth.chrome
         guard !hasStandIn else { return NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: sidebar) }
         let panel = panelOwnerID.flatMap { id -> TaskWorkspacePreferences? in
             let workspace = panelWorkspace(id)

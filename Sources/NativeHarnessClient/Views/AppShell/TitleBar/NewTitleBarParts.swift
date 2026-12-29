@@ -1,7 +1,8 @@
 import SwiftUI
 
 enum NewTitleBarMetrics {
-    static let trafficLights: CGFloat = 66
+    static let trafficLightsLead: CGFloat = 19
+    static let trafficLights: CGFloat = 78
     static let historyLead: CGFloat = ParitySpace.s12
     static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
@@ -34,14 +35,15 @@ struct NewTitleBarSidebarPart: View {
         Group {
             if part.isSidebarVisible {
                 HStack(spacing: ParitySpace.s8) {
-                    Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
+                    Color.clear.frame(width: NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset)
                     WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
                     if let activityToggle = part.activityToggle { NewActivityViewButton(toggle: activityToggle) }
                     newTaskTool
                     sidebarTool
                 }
                 .padding(.trailing, ParitySpace.s8)
-                .frame(width: part.width)
+                .frame(width: part.width, height: part.height - DesignMetrics.sidebarInset * 2)
+                .frame(height: part.height - DesignMetrics.sidebarInset, alignment: .top)
             } else {
                 HStack(spacing: 0) {
                     HStack(spacing: ParitySpace.s8) {
@@ -54,8 +56,8 @@ struct NewTitleBarSidebarPart: View {
                 .frame(width: NewTitleBarMetrics.sidebarCollapsedWidth(scale: interfaceScale))
             }
         }
-        .frame(height: part.height)
-        .background(part.isSidebarVisible ? ParityTheme.sidebar : ParityTheme.canvas)
+        .frame(height: part.isSidebarVisible ? nil : part.height)
+        .background(part.isSidebarVisible ? Color.clear : ParityTheme.canvas)
         .accessibilitySortPriority(ParityAccessibility.titleBar)
         .focusSection()
     }

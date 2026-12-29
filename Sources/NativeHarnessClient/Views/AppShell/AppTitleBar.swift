@@ -244,7 +244,8 @@ struct WindowChromeAlignmentAnchor: View {
     var rowHeight: CGFloat = ParityTheme.titleBarHeight
 
     var body: some View {
-        WindowChromeAlignment(targetCenterFromTop: rowHeight / 2)
+        WindowChromeAlignment(targetCenterFromTop: rowHeight / 2,
+                              leading: NewDesign.isOn ? NewTitleBarMetrics.trafficLightsLead : nil)
     }
 }
 
@@ -298,24 +299,28 @@ struct ActivityViewButton: View {
 
 private struct WindowChromeAlignment: NSViewRepresentable {
     let targetCenterFromTop: CGFloat
+    let leading: CGFloat?
 
     func makeNSView(context: Context) -> WindowChromeAlignmentView {
-        WindowChromeAlignmentView(targetCenterFromTop: targetCenterFromTop)
+        WindowChromeAlignmentView(targetCenterFromTop: targetCenterFromTop, leading: leading)
     }
 
     func updateNSView(_ nsView: WindowChromeAlignmentView, context: Context) {
         nsView.targetCenterFromTop = targetCenterFromTop
+        nsView.leading = leading
         nsView.applyAlignment()
     }
 }
 
 private final class WindowChromeAlignmentView: NSView {
     var targetCenterFromTop: CGFloat
+    var leading: CGFloat?
     private var isAligning = false
     private var observedButtons: [ObjectIdentifier] = []
 
-    init(targetCenterFromTop: CGFloat) {
+    init(targetCenterFromTop: CGFloat, leading: CGFloat?) {
         self.targetCenterFromTop = targetCenterFromTop
+        self.leading = leading
         super.init(frame: .zero)
     }
 
@@ -377,11 +382,14 @@ private final class WindowChromeAlignmentView: NSView {
             ? bounds.minY + targetCenterFromTop
             : bounds.maxY - targetCenterFromTop
         let targetCenterInWindow = convert(NSPoint(x: bounds.midX, y: targetYInHeader), to: nil)
-        for button in buttons {
+        let step = buttons.count > 1 ? buttons[1].frame.minX - buttons[0].frame.minX : 0
+        for (index, button) in buttons.enumerated() {
             guard button.window === window, let bar = button.superview else { continue }
             let originY = bar.convert(targetCenterInWindow, from: nil).y - button.frame.height / 2
-            guard abs(button.frame.origin.y - originY) > 0.25 else { continue }
-            button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: originY))
+            let originX = leading.map { bar.convert(NSPoint(x: $0, y: 0), from: nil).x + step * CGFloat(index) }
+                ?? button.frame.origin.x
+            guard abs(button.frame.origin.y - originY) > 0.25 || abs(button.frame.origin.x - originX) > 0.25 else { continue }
+            button.setFrameOrigin(NSPoint(x: originX, y: originY))
         }
     }
 }

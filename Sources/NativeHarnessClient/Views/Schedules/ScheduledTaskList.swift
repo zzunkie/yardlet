@@ -81,7 +81,7 @@ struct ScheduledTaskList: View {
             .padding(.vertical, 5)
             .disabled(!actions.canImport)
         }
-        .background(ParityTheme.sidebar)
+        .sidebarSurface()
         .onMacShortcutExit(perform: onBack)
         .focusSection()
         .onChange(of: selection, initial: true) { _, id in

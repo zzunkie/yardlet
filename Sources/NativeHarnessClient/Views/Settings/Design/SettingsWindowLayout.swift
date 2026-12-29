@@ -32,16 +32,18 @@ struct SettingsWindowLayout<Sidebar: View, Detail: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) { sidebar }
-                .padding(.top, SettingsWindowMetrics.headerHeight)
+                .padding(.top, SettingsWindowMetrics.headerHeight - DesignMetrics.sidebarInset)
                 .frame(width: SettingsWindowMetrics.sidebarWidth)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .background(ParityTheme.sidebar)
-                .overlay(alignment: .trailing) { DesignRule(isVertical: true) }
+                .designSidePlate()
+                .padding([.leading, .vertical], DesignMetrics.sidebarInset)
+                .zIndex(1)
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .safeAreaInset(edge: .top, spacing: 0) { header }
                 .background(ParityTheme.canvas)
         }
+        .background(ParityTheme.canvas)
         .foregroundStyle(ParityTheme.text)
         .tint(ParityTheme.accent)
         .environment(\.settingsWindowStyle, true)
@@ -219,7 +221,7 @@ private struct SettingsWindowRowBackground: View {
 
     var body: some View {
         if isSelected {
-            Color.clear.designPlate(ParityRadius.row)
+            RoundedRectangle(cornerRadius: ParityRadius.row, style: .continuous).fill(ParityTheme.selectedFill)
         } else if isHovering {
             RoundedRectangle(cornerRadius: ParityRadius.row, style: .continuous).fill(ParityTheme.hoverFill)
         }

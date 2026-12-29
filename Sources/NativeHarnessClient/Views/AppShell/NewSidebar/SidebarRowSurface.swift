@@ -6,13 +6,7 @@ struct SidebarRowSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         if NewDesign.isOn {
-            content.background {
-                if isSelected {
-                    Color.clear.designPlate(SidebarMetrics.rowCornerRadius)
-                } else {
-                    SidebarMetrics.rowShape().fill(fill)
-                }
-            }
+            content.background(isSelected ? ParityTheme.selectedFill : fill, in: SidebarMetrics.rowShape())
         } else {
             content
                 .background(isSelected ? ParityTheme.selectedFill : fill, in: SidebarMetrics.rowShape())

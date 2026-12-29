@@ -28,7 +28,7 @@ struct SidebarTabStrip: View {
             .background(ParityTheme.selectedFill, in: Capsule())
             .padding(.horizontal, SidebarMetrics.rowInset)
             .padding(.bottom, ParitySpace.s8)
-            .background(ParityTheme.sidebar)
+            .sidebarSurface()
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("Sidebar tabs"))
             .accessibilitySortPriority(ParityAccessibility.sidebarPrimary + 1)
