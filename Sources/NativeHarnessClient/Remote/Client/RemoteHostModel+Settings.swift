@@ -169,7 +169,7 @@ extension RemoteHostModel {
 
     private var changedInstructionsNotice: String {
         L10n.format(
-            "The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others.",
+            "The instructions on %@ were changed in the meantime. Edit the text here to save yours, or close settings to keep the others.",
             name)
     }
 

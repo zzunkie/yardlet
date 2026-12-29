@@ -37,7 +37,7 @@ final class WindowsHostInstructionsTests: XCTestCase {
         model.changedHostInstructions = "Changed there"
         model.checksHostInstructions = true
         model.commandError = L10n.format(
-            "The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others.",
+            "The instructions on %@ were changed in the meantime. Edit the text here to save yours, or close settings to keep the others.",
             model.name)
         model.closeSettings()
         XCTAssertNil(model.commandError, "the question is answered once settings are closed")
@@ -81,7 +81,7 @@ final class WindowsHostInstructionsTests: XCTestCase {
 
     func testAChangeOnTheHostBesideRefusedWordsIsAskedAbout() {
         let notice = L10n.format(
-            "The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others.",
+            "The instructions on %@ were changed in the meantime. Edit the text here to save yours, or close settings to keep the others.",
             "Host")
         let model = refusedModel()
         model.take(page("Changed there"))
