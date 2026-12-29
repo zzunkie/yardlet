@@ -703,8 +703,8 @@ homes, and stores the provider session ID, the `.native` scope and the account b
   Codex task imported from a search result, the match positions are asked only with `thread/searchOccurrences` on the
   App Server of the same account and scope. A conversation already imported (same harness, scope, provider ID and
   account, or for Claude an account that shares the history) opens the existing task.
-- **ACP agents in Import conversation… (the File menu and the account menu; on Windows, Import conversation below the
-  tasks):** besides Claude Code, Codex and Antigravity CLI, the sheet lists each other ACP agent that is installed
+- **ACP agents in Import conversation… (the File menu and the account menu; on Windows the account menu, New task and
+  the command palette):** besides Claude Code, Codex and Antigravity CLI, the sheet lists each other ACP agent that is installed
   (OpenCode, Kimi Code, Grok Build, Hermes Agent, Kiro CLI; `ACPSessionHistory.reads`). The list is the agent's own `session/list`
   (`cwd` the chosen project folder's real path, as `getcwd` gives it to a CLI started there and as the CLI saves its
   sessions: `/private/tmp/…` for `/tmp/…`, links resolved, no trailing slash, on Windows `C:\Users\me\proj` rather than

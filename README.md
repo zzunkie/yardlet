@@ -167,7 +167,8 @@ day, ISO week or month. It carries no device or install ID, account or conversat
 address ([relay/README.md](relay/README.md#edge-worker)). The app keeps only the last reported day, week and
 month. Turn it off in **Settings > General > Send anonymous usage counts**, which also forgets those three;
 development builds, QA runs and CI never send it.
-Task metadata, drafts and reading caches live under `~/.yardlet`; agent sessions stay in each agent's own store.
+Task metadata, drafts and reading caches live under `~/.yardlet`, on Windows mostly under `%LOCALAPPDATA%\Yardlet`
+([Where it keeps data](docs/WINDOWS_APP.md#where-it-keeps-data)); agent sessions stay in each agent's own store.
 
 If you pair a phone or another Mac with the remote and it is away from your network, its end-to-end encrypted messages pass
 through Yardlet's relay at `relay.yardlet.app`, which cannot read them and stores none

@@ -96,7 +96,7 @@ OAuth steps (the MCP authorization spec):
    (`error=access_denied`) is the same as "Cancel" in Yardlet and is not kept as an error
    (`ConnectorOAuthError.declined`).
    On Windows the listener is a Winsock socket on `127.0.0.1` (`WindowsOAuthLoopback`), the authorization page opens
-   through `ShellExecuteW`, and a sign-in on another site asks in a dialog in the main window. Google,
+   through `WindowsShellOpening`, and a sign-in on another site asks in a dialog in the main window. Google,
    Microsoft, Slack and Zoom share one fixed port, so a second sign-in says that another one still waits.
 7. A token request gets the access and refresh tokens, which are stored in Keychain, and then `initialize` and
    `tools/list` are sent again.
@@ -750,7 +750,7 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   (`WinUI/ConnectorProgramPage.swift`), with the Mac's rules and texts (`ConnectorRegistryRules`, `ConnectorProgramWords`,
   `ConnectorSetupTile`). The composer's
   "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
-  harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`).
+  harness's own servers, read-only (`WinUI/ComposerConnectorsFlyout.swift`, from `AppModel.composerConnectorList`).
 
 What the person does (per service):
 
@@ -1241,8 +1241,8 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 - Registry text is someone else's: it is shown as plain text and never reaches a model (the "Registries" section).
 - The loopback listener, Keychain, opening the browser, SHA-256, EventKit
   and Contacts, and the addresses of the privacy panes in System Settings belong to the macOS platform layer. Windows
-  needs its own Credential Manager store and loopback listener under the same contract, and has no Mac data or Xcode
-  connectors.
+  has its own under the same contract (`WindowsConnectorCredentialStore`, `WindowsOAuthLoopback`), and no Mac data or
+  Xcode connectors.
 
 ## 15. Code locations
 

@@ -102,7 +102,7 @@ in-memory one), so another store could sit under the same protocol.
 - Access: items Yardlet creates trust the designated requirement of the app that created them. The installed app is
   Developer ID signed and its requirement includes a team certificate condition (`codesign -d -r-` shows it), so
   another program signed with the same identifier cannot read them without a permission dialog. An ad-hoc development build's requirement is only the identifier, which any program of the same user could imitate, so
-  **the vault turns on only in team-signed builds** (`MacVault.isTeamSigned`; Settings shows the switch off and says
+  **the vault turns on only in team-signed builds** (`MacVault.signingCheck`; Settings shows the switch off and says
   so in other builds). A vault QA run (`--ui-fixture-browser-check-only=vault` or `YARDLET_VAULT_QA=1`, debug builds
   only) keeps its items in memory instead, and a QA bundle's own identifier keeps its keychain items apart.
 - Each secret also keeps the item's sites and agent policy as Yardlet saved them, so a change made to `items.json`

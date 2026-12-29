@@ -199,7 +199,7 @@ be a Mac or a Windows PC.
 | `Views/Calendar/` | The sidebar (`CalendarSidebar`), the days (`CalendarWorkspace`, `CalendarDaysView`), a day's runs (`CalendarDayRunsList`) and an event (`CalendarEventDetail`) |
 | `WinUI/Calendar*.swift` | The same on Windows: the place itself (`CalendarPane`), the list (`CalendarListRail`), the days (`CalendarDaysGrid`, `CalendarBlock`), a day's runs (`CalendarRunsList`) and an event (`CalendarEventPane`) |
 
-Tests: `GoogleConnectorTests` and `MicrosoftConnectorTests` (the transports against a fake Google and a fake Graph),
+Tests: `GoogleCalendarDriveConnectorTests` and `MicrosoftConnectorTests` (the transports against a fake Google and a fake Graph),
 `CalendarCenterTests` (one calendar reached two ways, the Mac's copy standing in, reading only what is shown and not
 again within five minutes, forgetting when turned off, answering an invitation on its own service) and
 `CalendarRenderingTests` (the sidebar's words, the week, an event, an answer, the hand-off and the day, with a heavy

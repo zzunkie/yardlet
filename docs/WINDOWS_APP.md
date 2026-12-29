@@ -16,14 +16,15 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
 - **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with bash mode, a command typed
   after `!` runs in PowerShell too.
 - **The browser** runs on Microsoft's WebView2 Runtime. Without the runtime Yardlet has no browser and no Settings ›
-  Browser ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).
+  Passwords, and Settings › Browser offers to get it ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).
 - **Passwords** saved in the browser open with Windows Hello, once each time Yardlet starts. Without Windows Hello,
   Settings › Passwords stays off. Passkeys that Yardlet makes and keeps are there too ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#44-on-windows)).
 - **Remote:** Settings › Remote serves this computer's tasks to a phone or another computer, and connects to another
   computer's Yardlet. Windows Defender Firewall asks once whether Yardlet may take connections.
 - **Mailbox and Calendar** are off until you turn them on in Settings › General.
-- **Behind a proxy**, connectors and the pictures in a conversation go through the one `HTTPS_PROXY` names (not to the
-  addresses in `NO_PROXY`), or else the one in Windows' settings. The remote goes by Windows' settings.
+- **Behind a proxy**, connectors and the pictures in a conversation go through the one `HTTPS_PROXY`, or else
+  `ALL_PROXY`, names (not to the addresses in `NO_PROXY`), or else the one in Windows' settings. The remote goes by
+  Windows' settings.
 
 ### Notification area
 
@@ -123,7 +124,7 @@ are refused. These are the defaults:
 | Message box: send the other way (steer or queue) | Ctrl+Enter |
 | Message box: bold · italic · code | Ctrl+B · Ctrl+I · Ctrl+E (fixed) |
 | Terminal: copy · paste · attach the selection to the message | Ctrl+Shift+C · Ctrl+Shift+V (fixed) · Ctrl+Shift+L |
-| Browser: address · reload · reload without cache | Ctrl+L or Alt+D · Ctrl+R or F5 · Ctrl+Shift+R or Ctrl+F5 |
+| Browser: address · reload · reload without cache | Ctrl+L or Alt+D · Ctrl+R or F5 · Ctrl+Shift+R, Ctrl+F5 or Shift+F5 |
 | Browser: tab 1 to 8 · last tab | Ctrl+1 to Ctrl+8 · Ctrl+9 |
 | Browser: print · developer tools | Ctrl+P · F12 or Ctrl+Shift+I |
 | Mail: send | Ctrl+Enter |
@@ -141,7 +142,7 @@ AltGr are never taken as shortcuts.
 - The notification area stands for the menu bar, and a number on the taskbar button for the Dock badge. Notifications
   and their sounds follow Windows' own settings.
 - Each main window has tabs of its own. The Mac's windows show the same tabs.
-- The side panel's tabs stand below the title bar, and text is never smaller than 12.
+- The side panel's tabs stand below the title bar, and text in a conversation is never smaller than 12.
 - Another computer's settings open as a page in its window.
 - **Interface font** offers System and Serif.
 - Pages open in WebView2 instead of the Chromium the Mac app carries, and only Firefox's sign-ins can be brought in
