@@ -2,12 +2,13 @@ import Foundation
 
 final class CachedCodexTimelineItemRepository: CodexTimelineItemRepository {
     private let base: any CodexTimelineItemRepository
-    private let writer: CodexCardWriter
+    private let writer: CodexRecordWriter<[CodexPersistedTimelineItem]>
     private var items: [UUID: [CodexPersistedTimelineItem]] = [:]
 
     init(_ base: any CodexTimelineItemRepository) {
         self.base = base
-        self.writer = CodexCardWriter(base)
+        nonisolated(unsafe) let files = base
+        writer = CodexRecordWriter(label: "Yardlet.CodexCards", save: { files.save($0, for: $1) }, remove: { files.remove(for: $0) })
     }
 
     func load(for sessionID: UUID) -> [CodexPersistedTimelineItem] {
@@ -37,19 +38,22 @@ final class CachedCodexTimelineItemRepository: CodexTimelineItemRepository {
     }
 }
 
-private final class CodexCardWriter: @unchecked Sendable {
+private final class CodexRecordWriter<Record: Sendable>: @unchecked Sendable {
     enum Write {
-        case save([CodexPersistedTimelineItem])
+        case save(Record)
         case remove
     }
 
-    private let base: any CodexTimelineItemRepository
-    private let queue = DispatchQueue(label: "Yardlet.CodexCards", qos: .utility)
+    private let save: @Sendable (Record, UUID) -> Void
+    private let remove: @Sendable (UUID) -> Void
+    private let queue: DispatchQueue
     private let lock = NSLock()
     private var waiting: [UUID: Write] = [:]
 
-    init(_ base: any CodexTimelineItemRepository) {
-        self.base = base
+    init(label: String, save: @escaping @Sendable (Record, UUID) -> Void, remove: @escaping @Sendable (UUID) -> Void) {
+        self.save = save
+        self.remove = remove
+        queue = DispatchQueue(label: label, qos: .utility)
     }
 
     func enqueue(_ write: Write, for sessionID: UUID) {
@@ -61,8 +65,8 @@ private final class CodexCardWriter: @unchecked Sendable {
         queue.async { [self] in
             guard let write = lock.withLock({ waiting.removeValue(forKey: sessionID) }) else { return }
             switch write {
-            case let .save(items): base.save(items, for: sessionID)
-            case .remove: base.remove(for: sessionID)
+            case let .save(record): save(record, sessionID)
+            case .remove: remove(sessionID)
             }
         }
     }
@@ -81,10 +85,14 @@ private final class CodexCardWriter: @unchecked Sendable {
 
 final class CachedCodexPendingServerRequestRepository: CodexPendingServerRequestRepository {
     private let base: any CodexPendingServerRequestRepository
+    private let writer: CodexRecordWriter<[CodexPendingServerRequest]>
     private var requests: [UUID: [CodexPendingServerRequest]] = [:]
 
     init(_ base: any CodexPendingServerRequestRepository) {
         self.base = base
+        nonisolated(unsafe) let saved = base
+        writer = CodexRecordWriter(label: "Yardlet.CodexRequests", save: { saved.save($0, for: $1) },
+                                   remove: { saved.remove(for: $0) })
     }
 
     func load(for sessionID: UUID) -> [CodexPendingServerRequest] {
@@ -96,11 +104,20 @@ final class CachedCodexPendingServerRequestRepository: CodexPendingServerRequest
 
     func save(_ requests: [CodexPendingServerRequest], for sessionID: UUID) {
         self.requests[sessionID] = requests
-        base.save(requests, for: sessionID)
+        writer.enqueue(.save(requests), for: sessionID)
     }
 
     func remove(for sessionID: UUID) {
         requests[sessionID] = []
-        base.remove(for: sessionID)
+        writer.enqueue(.remove, for: sessionID)
+    }
+
+    @MainActor
+    func flushed() async {
+        await writer.flushed()
+    }
+
+    func flush() {
+        writer.flush()
     }
 }

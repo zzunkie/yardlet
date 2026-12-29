@@ -2728,9 +2728,9 @@ final class AppModelTests: XCTestCase {
             response: .command(.acceptForSession),
             in: persistedSession
         )
+        await restoredModel.shutdown()
         let retained = try XCTUnwrap(pendingRepository.load(for: persistedSession.id).first)
         XCTAssertFalse(retained.isPending)
-        await restoredModel.shutdown()
 
         let resolvedAdapter = FakeHarnessAdapter(kind: .codex)
         let resolvedModel = AppModel(
@@ -2794,10 +2794,10 @@ final class AppModelTests: XCTestCase {
             message,
             L10n.string("Approval expired because the provider runtime stopped.")
         )
-        XCTAssertFalse(try XCTUnwrap(pendingRepository.load(for: expiredSession.id).first).isPending)
         let expiredDecisions = await expiredAdapter.permissionDecisions
         XCTAssertTrue(expiredDecisions.isEmpty)
         await expiredModel.shutdown()
+        XCTAssertFalse(try XCTUnwrap(pendingRepository.load(for: expiredSession.id).first).isPending)
     }
 
     func testInterruptedAnswerSurvivesMissingProviderItemAndYieldsToProviderHistory() async throws {

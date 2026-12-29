@@ -186,7 +186,7 @@ final class AppModel {
     var usesVisualFixture: Bool { isVisualFixture }
     let registry: HarnessRegistry
     let preferences: UserDefaults
-    private let codexPendingRequestRepository: any CodexPendingServerRequestRepository
+    private let codexPendingRequestRepository: CachedCodexPendingServerRequestRepository
     private let codexTimelineItemRepository: CachedCodexTimelineItemRepository
     let fileTaskIndex: FileTaskIndex?
     private let codexHistorySelectionRepository: any CodexHistorySelectionRepository
@@ -6228,6 +6228,7 @@ final class AppModel {
             if entries.isEmpty { transcriptSnapshots.remove(for: id) } else { transcriptSnapshots.saveSoon(entries, for: id) }
         }
         await transcriptSnapshots.flushed()
+        await codexPendingRequestRepository.flushed()
 
         for (adapter, handle) in attachments {
             await adapter.close(handle)
@@ -7934,6 +7935,10 @@ final class AppModel {
         keepStreamedAnswers()
         codexTimelineItemRepository.flush()
         transcriptSnapshots.flush()
+    }
+
+    func finishSavingCodexRequests() {
+        codexPendingRequestRepository.flush()
     }
 
     static let transcriptPublicationInterval: Duration = .milliseconds(100)
