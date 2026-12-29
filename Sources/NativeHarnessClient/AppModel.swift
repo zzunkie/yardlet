@@ -7235,7 +7235,7 @@ final class AppModel {
             }
             try await store.updateSession(
                 id: session.id,
-                status: .ready,
+                status: continuations.startLooks.contains(session.id) ? nil : .ready,
                 providerSessionID: handle.providerSessionID,
                 setProviderSessionID: true,
                 updatesRecency: false
