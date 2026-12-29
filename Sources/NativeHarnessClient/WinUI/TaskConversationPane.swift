@@ -35,8 +35,7 @@ final class TaskConversationPane {
 
     private struct Followed: Equatable {
         let id: SessionRecord.ID
-        let isAttached: Bool
-        let folder: URL
+        let state: ConversationFollows.State
     }
 
     init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog,
@@ -85,11 +84,14 @@ final class TaskConversationPane {
     }
 
     private func follow(_ session: SessionRecord?) {
-        let next = session.map { Followed(id: $0.id, isAttached: model.isAttached($0.id), folder: $0.workspaceURL) }
+        let next = session.map {
+            Followed(id: $0.id, state: .init(isAttached: model.isAttached($0.id), folder: $0.workspaceURL,
+                                             connection: $0.connection, program: $0.runtimeExecutableURL))
+        }
         guard next != followed else { return }
         if let followed, followed.id != next?.id { conversations.stopFollowing(followed.id, in: self) }
         followed = next
-        if let next { conversations.follow(next.id, isAttached: next.isAttached, folder: next.folder, in: self) }
+        if let next { conversations.follow(next.id, next.state, in: self) }
     }
 
     func setCover(_ width: Double) {

@@ -2,10 +2,16 @@ import Foundation
 
 @MainActor
 final class ConversationFollows {
+    struct State: Equatable {
+        var isAttached: Bool
+        var folder: URL
+        var connection: ProviderConnection?
+        var program: URL?
+    }
+
     private struct Follow {
         var places: Set<ObjectIdentifier>
-        let isAttached: Bool
-        let folder: URL
+        let state: State
         let work: [Task<Void, Never>]
 
         func stop() {
@@ -20,17 +26,17 @@ final class ConversationFollows {
         self.start = start
     }
 
-    func enter(_ id: SessionRecord.ID, isAttached: Bool, in folder: URL, from place: AnyObject) {
+    func enter(_ id: SessionRecord.ID, _ state: State, from place: AnyObject) {
         var places: Set = [ObjectIdentifier(place)]
         if let follow = follows[id] {
             places.formUnion(follow.places)
-            if follow.isAttached == isAttached, follow.folder == folder {
+            if follow.state == state {
                 follows[id]?.places = places
                 return
             }
             follow.stop()
         }
-        follows[id] = Follow(places: places, isAttached: isAttached, folder: folder, work: start(id))
+        follows[id] = Follow(places: places, state: state, work: start(id))
     }
 
     func leave(_ id: SessionRecord.ID, from place: AnyObject) {

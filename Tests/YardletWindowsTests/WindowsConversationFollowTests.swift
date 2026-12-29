@@ -41,9 +41,9 @@ final class WindowsConversationFollowTests: XCTestCase {
 
     func testPanesThatShowOneTaskFollowItOnce() {
         let started = Started(), follows = follows(started), task = UUID(), first = Pane(), second = Pane()
-        follows.enter(task, isAttached: false, in: folder, from: first)
-        follows.enter(task, isAttached: false, in: folder, from: second)
-        follows.enter(task, isAttached: false, in: folder, from: second)
+        follows.enter(task, .init(isAttached: false, folder: folder), from: first)
+        follows.enter(task, .init(isAttached: false, folder: folder), from: second)
+        follows.enter(task, .init(isAttached: false, folder: folder), from: second)
         XCTAssertEqual(started.tasks.count, 1)
 
         follows.leave(task, from: second)
@@ -56,11 +56,11 @@ final class WindowsConversationFollowTests: XCTestCase {
 
     func testATaskIsReadAgainEachTimeItOpens() {
         let started = Started(), follows = follows(started), task = UUID(), other = UUID(), pane = Pane()
-        follows.enter(task, isAttached: false, in: folder, from: pane)
+        follows.enter(task, .init(isAttached: false, folder: folder), from: pane)
         follows.leave(task, from: pane)
-        follows.enter(other, isAttached: false, in: folder, from: pane)
+        follows.enter(other, .init(isAttached: false, folder: folder), from: pane)
         follows.leave(other, from: pane)
-        follows.enter(task, isAttached: false, in: folder, from: pane)
+        follows.enter(task, .init(isAttached: false, folder: folder), from: pane)
         XCTAssertEqual(started.tasks.map(\.id), [task, other, task])
         XCTAssertEqual(started.running, [task])
         follows.leave(task, from: pane)
@@ -68,19 +68,36 @@ final class WindowsConversationFollowTests: XCTestCase {
 
     func testATaskThatMovesToAnotherFolderIsReadThere() {
         let started = Started(), follows = follows(started), task = UUID(), first = Pane(), second = Pane()
-        for pane in [first, second] { follows.enter(task, isAttached: false, in: folder, from: pane) }
+        for pane in [first, second] { follows.enter(task, .init(isAttached: false, folder: folder), from: pane) }
         let moved = folder.appending(path: "moved")
-        for pane in [first, second] { follows.enter(task, isAttached: false, in: moved, from: pane) }
+        for pane in [first, second] { follows.enter(task, .init(isAttached: false, folder: moved), from: pane) }
         XCTAssertEqual(started.tasks.count, 2)
         XCTAssertEqual(started.running, [task])
         for pane in [first, second] { follows.leave(task, from: pane) }
         XCTAssertEqual(started.running, [])
     }
 
+    func testATaskThatGoesOnWithAnotherAccountOrProgramIsFollowedAgain() {
+        let started = Started(), follows = follows(started), task = UUID(), pane = Pane()
+        var state = ConversationFollows.State(isAttached: false, folder: folder)
+        follows.enter(task, state, from: pane)
+        state.connection = ProviderConnection(id: "other", name: "other", harness: .claudeCode, providerID: nil, homePath: nil,
+                                              credentialSelector: nil)
+        follows.enter(task, state, from: pane)
+        follows.enter(task, state, from: pane)
+        XCTAssertEqual(started.tasks.count, 2)
+        state.program = URL(filePath: #"C:\other\claude.exe"#)
+        follows.enter(task, state, from: pane)
+        XCTAssertEqual(started.tasks.count, 3)
+        XCTAssertEqual(started.running, [task])
+        follows.leave(task, from: pane)
+        XCTAssertEqual(started.running, [])
+    }
+
     func testAProcessThatStartsOrEndsReadsItOnceForAllPanes() {
         let started = Started(), follows = follows(started), task = UUID(), first = Pane(), second = Pane()
-        for pane in [first, second] { follows.enter(task, isAttached: false, in: folder, from: pane) }
-        for pane in [first, second] { follows.enter(task, isAttached: true, in: folder, from: pane) }
+        for pane in [first, second] { follows.enter(task, .init(isAttached: false, folder: folder), from: pane) }
+        for pane in [first, second] { follows.enter(task, .init(isAttached: true, folder: folder), from: pane) }
         XCTAssertEqual(started.tasks.count, 2)
         XCTAssertEqual(started.running, [task])
         follows.leave(task, from: first)
