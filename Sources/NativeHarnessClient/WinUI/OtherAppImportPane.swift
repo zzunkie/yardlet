@@ -110,7 +110,13 @@ final class OtherAppImportPane {
         failures = [:]
         listing = OtherAppConversations()
         load()
-        Task { _ = try? await dialog.showAsync()?.get() }
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            if self.dialog === dialog {
+                dialog.content = nil
+                self.dialog = nil
+            }
+        }
         Task { [weak self] in
             await self?.model.connections.findUnsavedAccountHomes()
             self?.showPickers()

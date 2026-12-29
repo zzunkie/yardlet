@@ -640,6 +640,7 @@ final class TaskSidePanel {
 
     func forgetAll() {
         hostLayouts = [:]
+        remoteReviews = [:]
         show(nil)
     }
 

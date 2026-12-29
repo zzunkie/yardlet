@@ -189,7 +189,10 @@ final class TaskConversationPane {
     private func read() {
         missedDrawing = isPaused
         guard !isPaused else { return }
-        guard sessionID != nil || place == .task else { return leave() }
+        guard sessionID != nil || place == .task else {
+            onRead(nil)
+            return leave()
+        }
         pace.draw { draw() }
     }
 

@@ -65,7 +65,13 @@ final class ScheduleImportPane {
         done.visibility = .collapsed
         showList()
         load()
-        Task { _ = try? await dialog.showAsync()?.get() }
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            if self.dialog === dialog {
+                dialog.content = nil
+                self.dialog = nil
+            }
+        }
         log.write("schedule import opened")
     }
 
