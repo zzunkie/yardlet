@@ -2,6 +2,8 @@ import Foundation
 
 enum RemoteRequestLane: Hashable, Sendable {
     case task(String)
+    case turns(String)
+    case accountMoves(String)
     case controls(String)
     case history(String)
     case rail(String)
@@ -74,10 +76,28 @@ extension RemoteRequest {
         }
     }
 
-    var followsChanges: RemoteRequestLane? {
+    var begins: [RemoteRequestLane] {
         switch self {
-        case .stopTurn, .subtask, .cancelAccountMove: nil
-        default: if case let .task(id)? = lane { .changes(id) } else { changesFiles }
+        case let .sendMessage(id, _, _, _, _, _), let .answerApproval(id, _, _, _), let .answerQuestion(id, _, _),
+             let .reviewPlan(id, _, _, _), let .chooseAnswer(id, _, _, _, _), let .nextStep(id, _, _, _),
+             let .setAutoContinue(id, _), let .actOnQueued(id, _, _), let .actOnSuggestion(id, _, _, _),
+             let .editMessage(id, _, _): [.turns(id)]
+        case let .composerAction(id, action, _, _): ["resume", "retry"].contains(action) ? [.turns(id)] : []
+        case let .runComposerCommand(id, name, _): ["clear", "fork", "new"].contains(name) ? [] : [.turns(id)]
+        case let .continueWithAccount(id, _): [.turns(id), .accountMoves(id)]
+        case let .taskAction(id, action): action.kind == .chooseAccount ? [.accountMoves(id)] : []
+        default: []
+        }
+    }
+
+    var follows: [RemoteRequestLane] {
+        switch self {
+        case let .stopTurn(id): return [.turns(id)]
+        case let .cancelAccountMove(id): return [.accountMoves(id)]
+        case .subtask(_, _, stop: true): return []
+        default:
+            if case let .task(id)? = lane { return [.task(id), .changes(id)] }
+            return [lane, changesFiles].compactMap { $0 }
         }
     }
 }
@@ -88,17 +108,19 @@ extension RemoteServer {
     func answer(_ envelope: RemoteRequestEnvelope, of connection: Connection, in lane: RemoteRequestLane, bytes: Int,
                 on id: UUID) async {
         let request = envelope.request
-        let earlier = Set([lane, request.followsChanges].compactMap { $0 }).compactMap { connections[id]?.lanes[$0]?.last }
+        let earlier = request.follows.compactMap { connections[id]?.lanes[$0]?.last }
         guard let beside = connections[id], beside.requestsBeside < Self.maxRequestsBeside,
               beside.bytesBeside + bytes <= RemoteProtocol.maxQueuedBytes else {
             return await answer(envelope, of: connection, after: earlier, on: id)
         }
         laneNumber += 1
-        let number = laneNumber, lanes = [lane, request.changesFiles].compactMap { $0 }
+        let number = laneNumber, lanes = [lane] + request.begins + [request.changesFiles].compactMap { $0 }
+        let overtaken = connections[id]?.lanes[lane]?.last
         connections[id]?.requestsBeside += 1
         connections[id]?.bytesBeside += bytes
         let last = Task {
             await self.answer(envelope, of: connection, after: earlier, on: id)
+            await overtaken?.value
             self.left(lanes, number: number, bytes: bytes, on: id)
         }
         for lane in lanes { connections[id]?.lanes[lane] = RemoteServerLane(number: number, last: last) }

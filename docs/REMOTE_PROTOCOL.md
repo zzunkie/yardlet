@@ -235,7 +235,10 @@ each other. So a Stop is not held up by a file list, a new task or a mailbox, no
 The lanes:
 
 - For each task, everything that acts on it: messages, answers to its requests, Stop, its settings, its queue,
-  commands, edits, forks, archiving. A Stop sent after a message therefore stops the turn that message began.
+  commands, edits, forks, archiving. A Stop waits only for what can start a turn (a message, an edit, an answer, a command to the agent), so
+  a Stop sent after a message stops the turn that message began, and a slow fork, setting or account change does not
+  hold it up. Cancelling an account move waits only for the choice of the account, stopping an agent (`subtask`) for
+  nothing. What is sent after any of these still waits for all that came before it.
 - For each task, one lane each for: its side panel (`taskRail`), that panel's actions (`railAction`), its changes
   (`readReview`, `writeReview`), its files, its older turns (`loadOlder`), the choices of its message box
   (`taskSettings`, `composerCommands`), its agents' conversations (`subtask`), and the preview of a rewind.

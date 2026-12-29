@@ -110,6 +110,49 @@ final class WindowsHostLineTests: XCTestCase {
         XCTAssertEqual(commands, ["send B", "fork A", "send A"])
     }
 
+    func testAStopOvertakesWhatStartsNoTurnAndWhatComesAfterItStillWaits() async throws {
+        let line = try await HostLine()
+        let device = try await line.device()
+        await line.bridge.gate.hold("fork A")
+        await line.send(.forkTask(taskID: "A", turnID: nil), id: "fork", on: device)
+        try await line.until { await line.bridge.gate.waiting == ["fork A"] }
+        await line.send(.stopTurn(taskID: "A"), id: "stop", on: device)
+        await line.send(.stopTurn(taskID: "A"), id: "again", on: device)
+        await line.send(.cancelAccountMove(taskID: "A"), id: "cancel", on: device)
+        await line.send(.sendMessage(taskID: "A", text: "Run the tests"), id: "send", on: device)
+        for id in ["stop", "again", "cancel"] { try await line.answered(id, on: device) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(device.answers.contains("send"))
+        await line.send(.stopTurn(taskID: "A"), id: "last", on: device)
+        await line.bridge.gate.release("fork A")
+        try await line.answered("last", on: device)
+        let commands = await line.bridge.commands
+        XCTAssertEqual(commands.filter { $0 != "other" }, ["stop A", "stop A", "fork A", "send A", "stop A"])
+        try await line.beside(0, on: device)
+        let lanes = await line.server.connections[device.id]?.lanes.count
+        XCTAssertEqual(lanes, 0)
+    }
+
+    func testAStopFollowsWhatCanStartATurnAndACancelledMoveItsChoice() {
+        let starts: [RemoteRequest] = [
+            .sendMessage(taskID: "A", text: "x"), .editMessage(taskID: "A", turnID: "t", text: "x"),
+            .continueWithAccount(taskID: "A", accountID: "x"), .composerAction(taskID: "A", action: "resume", itemID: nil, value: nil),
+            .runComposerCommand(taskID: "A", command: "compact", arguments: nil)
+        ]
+        for request in starts { XCTAssertTrue(request.begins.contains(.turns("A")), request.type) }
+        let others: [RemoteRequest] = [
+            .setTaskSetting(taskID: "A", setting: "model", value: "x"), .forkTask(taskID: "A", turnID: nil),
+            .runComposerCommand(taskID: "A", command: "clear", arguments: nil), .archiveTask(taskID: "A"),
+            .taskAction(taskID: "A", action: .init(.chooseAccount, value: "x")), .stopTurn(taskID: "A")
+        ]
+        for request in others { XCTAssertFalse(request.begins.contains(.turns("A")), request.type) }
+        XCTAssertEqual(RemoteRequest.stopTurn(taskID: "A").follows, [.turns("A")])
+        XCTAssertEqual(RemoteRequest.subtask(taskID: "A", activityID: "x", stop: true).follows, [])
+        XCTAssertEqual(RemoteRequest.cancelAccountMove(taskID: "A").follows, [.accountMoves("A")])
+        XCTAssertEqual(RemoteRequest.taskAction(taskID: "A", action: .init(.chooseAccount, value: "x")).begins,
+                       [.accountMoves("A")])
+    }
+
     func testAChangedSettingIsNotOvertakenByWhatComesNext() async throws {
         let line = try await HostLine()
         let device = try await line.device()
