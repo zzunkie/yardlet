@@ -12,6 +12,7 @@ final class TokenUsageSettings {
     private let log: QAEventLog
     private let setting: CatalogSettingRows
     private let limits = StackPanel()
+    private var limitsAge: TextBlock?
     private let divider = Border()
     private let counting: TextBlock
     private let tokens = StackPanel()
@@ -112,7 +113,11 @@ final class TokenUsageSettings {
         let before = shown
         shown = state
         setting.refresh()
-        if before?.limits != state.limits || before?.limitsCheckedAt != state.limitsCheckedAt { drawLimits(state) }
+        if before?.limits != state.limits || before?.limitsCheckedAt != state.limitsCheckedAt {
+            drawLimits(state)
+        } else {
+            limitsAge?.text = Self.age(of: state)
+        }
         divider.visibility = state.limits.isEmpty || !state.isCounting ? .collapsed : .visible
         counting.visibility = state.isCounting && state.days.isEmpty ? .visible : .collapsed
         tokens.visibility = state.isCounting && !state.days.isEmpty ? .visible : .collapsed
@@ -137,13 +142,16 @@ final class TokenUsageSettings {
         }
     }
 
+    private static func age(of state: State) -> String {
+        state.limitsCheckedAt.map { L10n.format("Updated %@", $0.formatted(.relative(presentation: .named))) } ?? ""
+    }
+
     private func drawLimits(_ state: State) {
         limits.children.clear()
         limits.visibility = state.limits.isEmpty ? .collapsed : .visible
         guard !state.limits.isEmpty else { return }
-        let checked = SettingsGroup.text(state.limitsCheckedAt.map {
-            L10n.format("Updated %@", $0.formatted(.relative(presentation: .named)))
-        } ?? "")
+        let checked = SettingsGroup.text(Self.age(of: state))
+        limitsAge = checked
         limits.children.append(Self.heading(L10n.string("Plan limits"), trailing: checked))
         let now = Date(), rows = LimitRows(.page)
         for line in state.limits {
