@@ -152,6 +152,10 @@ actor ClaudeProcessTransport: ClaudeTransport {
             return arguments + ["--safe-mode", "--disable-slash-commands", "--strict-mcp-config"]
         }
         arguments.append(contentsOf: YardletInstructionsLaunch.claudeArguments(configuration.appendSystemPrompt))
+        if configuration.botPolicy?.blocksShellAndWeb == true {
+            arguments.removeAll { $0 == "--allow-dangerously-skip-permissions" }
+        }
+        arguments.append(contentsOf: HarnessBotLaunch.claudeArguments(configuration.botPolicy))
         if let settings = configuration.settings {
             arguments.append(contentsOf: ["--settings", settings])
         }
@@ -171,6 +175,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
         if configuration.clean {
             ExecutableLookup.current.set("CLAUDE_CODE_DISABLE_AUTO_MEMORY", to: "1", in: &environment)
         }
+        HarnessBotLaunch.claudeEnvironment(configuration.botPolicy, into: &environment)
         return environment
     }
 

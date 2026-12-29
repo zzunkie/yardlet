@@ -70,6 +70,8 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
     let repositoryURL: URL?
     let isLegacy: Bool
     let role: HarnessRole
+    let vendor: String
+    let bot: HarnessBotCapabilities
 
     var isPrimaryCodingHarness: Bool { role == .coding }
 
@@ -85,7 +87,9 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
         websiteURL: URL,
         repositoryURL: URL? = nil,
         isLegacy: Bool = false,
-        role: HarnessRole = .coding
+        role: HarnessRole = .coding,
+        vendor: String,
+        bot: HarnessBotCapabilities = .none
     ) {
         self.id = id
         self.displayName = displayName
@@ -99,6 +103,8 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
         self.repositoryURL = repositoryURL
         self.isLegacy = isLegacy
         self.role = role
+        self.vendor = vendor
+        self.bot = bot
     }
 }
 
@@ -113,7 +119,10 @@ enum HarnessCatalog {
             executableName: "codex",
             launchArguments: ["app-server", "--stdio"],
             relativeExecutablePaths: [".local/bin/codex"],
-            websiteURL: URL(string: "https://openai.com/codex/")!
+            websiteURL: URL(string: "https://openai.com/codex/")!,
+            vendor: "openai",
+            bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true)
         ),
         HarnessDescriptor(
             id: .claudeCode,
@@ -124,7 +133,10 @@ enum HarnessCatalog {
             executableName: "claude",
             launchArguments: [],
             relativeExecutablePaths: [".local/bin/claude"],
-            websiteURL: URL(string: "https://www.anthropic.com/claude-code")!
+            websiteURL: URL(string: "https://www.anthropic.com/claude-code")!,
+            vendor: "anthropic",
+            bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true)
         ),
         HarnessDescriptor(
             id: .museCode,
@@ -138,7 +150,8 @@ enum HarnessCatalog {
             websiteURL: URL(
                 string: "https://developer.meta.com/ai/resources/blog/build-with-muse-code/"
             )!,
-            repositoryURL: URL(string: "https://github.com/meta-models/muse-code-sdk")!
+            repositoryURL: URL(string: "https://github.com/meta-models/muse-code-sdk")!,
+            vendor: "meta"
         ),
         HarnessDescriptor(
             id: .openCode,
@@ -149,7 +162,8 @@ enum HarnessCatalog {
             executableName: "opencode",
             launchArguments: ["acp"],
             relativeExecutablePaths: [".opencode/bin/opencode", ".local/bin/opencode"],
-            websiteURL: URL(string: "https://opencode.ai/")!
+            websiteURL: URL(string: "https://opencode.ai/")!,
+            vendor: "opencode"
         ),
         HarnessDescriptor(
             id: .cursorAgent,
@@ -161,7 +175,8 @@ enum HarnessCatalog {
             launchArguments: ["--print", "--output-format", "stream-json"],
             relativeExecutablePaths: [".local/bin/cursor-agent"],
             websiteURL: URL(string: "https://cursor.com/cli")!,
-            isLegacy: true
+            isLegacy: true,
+            vendor: "cursor"
         ),
         HarnessDescriptor(
             id: .antigravityCLI,
@@ -172,7 +187,10 @@ enum HarnessCatalog {
             executableName: "agy",
             launchArguments: ["acp"],
             relativeExecutablePaths: [".local/bin/agy"],
-            websiteURL: URL(string: "https://antigravity.google/docs/cli/getting-started")!
+            websiteURL: URL(string: "https://antigravity.google/docs/cli/getting-started")!,
+            vendor: "google",
+            bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: false,
+                                        turnsOffConnectors: false, blocksShellAndWebExfiltration: false)
         ),
         HarnessDescriptor(
             id: .kimiCode,
@@ -183,7 +201,8 @@ enum HarnessCatalog {
             executableName: "kimi",
             launchArguments: ["acp"],
             relativeExecutablePaths: [".kimi-code/bin/kimi", ".local/bin/kimi"],
-            websiteURL: URL(string: "https://www.kimi.com/code/docs/en/")!
+            websiteURL: URL(string: "https://www.kimi.com/code/docs/en/")!,
+            vendor: "moonshot"
         ),
         HarnessDescriptor(
             id: .grokBuild,
@@ -194,7 +213,10 @@ enum HarnessCatalog {
             executableName: "grok",
             launchArguments: ["agent", "stdio"],
             relativeExecutablePaths: [".grok/bin/grok", ".local/bin/grok"],
-            websiteURL: URL(string: "https://docs.grok.com/build")!
+            websiteURL: URL(string: "https://docs.grok.com/build")!,
+            vendor: "xai",
+            bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: false, turnsOffMemoryPerSession: false,
+                                        turnsOffConnectors: false, blocksShellAndWebExfiltration: false)
         ),
         HarnessDescriptor(
             id: .hermes,
@@ -208,7 +230,8 @@ enum HarnessCatalog {
                                       HarnessCatalog.virtualEnvironmentProgram(".hermes/hermes-agent/venv", "hermes")],
             websiteURL: URL(string: "https://hermes-agent.nousresearch.com/")!,
             repositoryURL: URL(string: "https://github.com/NousResearch/hermes-agent")!,
-            role: .personalAgent
+            role: .personalAgent,
+            vendor: "nous-research"
         ),
         HarnessDescriptor(
             id: .kiroCLI,
@@ -219,7 +242,8 @@ enum HarnessCatalog {
             executableName: "kiro-cli",
             launchArguments: ["acp", "--agent-engine", "v3"],
             relativeExecutablePaths: [".local/bin/kiro-cli"],
-            websiteURL: URL(string: "https://kiro.dev/docs/cli/")!
+            websiteURL: URL(string: "https://kiro.dev/docs/cli/")!,
+            vendor: "amazon"
         ),
         HarnessDescriptor(
             id: .pi,
@@ -230,7 +254,10 @@ enum HarnessCatalog {
             executableName: "pi",
             launchArguments: ["--mode", "rpc"],
             relativeExecutablePaths: [".local/bin/pi", ".bun/bin/pi"],
-            websiteURL: URL(string: "https://pi.dev/")!
+            websiteURL: URL(string: "https://pi.dev/")!,
+            vendor: "pi",
+            bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: false, turnsOffMemoryPerSession: false,
+                                        turnsOffConnectors: false, blocksShellAndWebExfiltration: false)
         )
     ]
 

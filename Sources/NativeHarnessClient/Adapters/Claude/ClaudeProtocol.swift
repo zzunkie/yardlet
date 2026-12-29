@@ -47,6 +47,7 @@ struct ClaudeLaunchConfiguration: Equatable, Sendable {
     var keepsNoHistory = false
     var appendSystemPrompt: String? = nil
     var settings: String? = nil
+    var botPolicy: HarnessBotSessionPolicy? = nil
 }
 
 enum ClaudePermissionMode {

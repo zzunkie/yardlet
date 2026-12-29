@@ -1071,6 +1071,16 @@ enum ContextBundleBuilder {
             result.excludedOtherCount += 1
             return
         }
+        if let attached = YardletContextEnvelope.parse(rawText) {
+            guard !attached.message.isEmpty || !attachmentNames.isEmpty else {
+                result.excludedOtherCount += 1
+                return
+            }
+            appendClassifiedUserInput(rawText: attached.message, origin: origin, attachmentNames: attachmentNames,
+                                      itemKey: itemKey, turnIndex: turnIndex, into: &result, rawMessages: &rawMessages,
+                                      lastAgentOrReportText: &lastAgentOrReportText)
+            return
+        }
 
         if let taskMessage = TaskMessage.parse(rawText) {
             let cleanName = taskMessage.senderName

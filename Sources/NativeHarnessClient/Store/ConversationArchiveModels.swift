@@ -457,8 +457,10 @@ enum ConversationArchiveProjection {
             var metadata: [String: String] = [:]
             if let origin = entry.origin { metadata["origin"] = origin.rawValue }
             if entry.joinsRunningTurn == true { metadata["joinsRunningTurn"] = "true" }
+            let attached = YardletContextEnvelope.parse(scrubbed)
+            if let attached { metadata[YardletContextEnvelope.tag] = attached.envelope.source }
             let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments, metadata: metadata)
-            let searchable = joinSearchable([scrubbed] + attachmentSearchableParts(attachments))
+            let searchable = joinSearchable([attached?.message ?? scrubbed] + attachmentSearchableParts(attachments))
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,
@@ -691,8 +693,10 @@ enum ConversationArchiveProjection {
             guard !text.isEmpty || !sent.images.isEmpty, !CodexAsyncQuestionReply.isSkip(text) else { return nil }
             let scrubbed = CredentialText.scrub(text)
             let attachments = sent.images.isEmpty ? nil : sent.images.map(ConversationArchiveAttachment.from)
-            let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments)
-            let searchable = joinSearchable([scrubbed] + attachmentSearchableParts(attachments))
+            let attached = YardletContextEnvelope.parse(scrubbed)
+            let payload = ConversationArchivePayload(text: scrubbed, attachments: attachments,
+                                                     metadata: attached.map { [YardletContextEnvelope.tag: $0.envelope.source] })
+            let searchable = joinSearchable([attached?.message ?? scrubbed] + attachmentSearchableParts(attachments))
             return ConversationArchiveRecordInput(
                 itemKey: itemKey,
                 kind: .userMessage,

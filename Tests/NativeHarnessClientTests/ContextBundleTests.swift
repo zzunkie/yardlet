@@ -152,6 +152,27 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertFalse(bundle.manifest.hasOmissions)
     }
 
+    func testYardletAttachedContextIsNeverCountedAsThePersonsWords() throws {
+        let envelope = YardletContextEnvelope(source: "bot", sections: [
+            .init(id: "memories", title: "Memories", body: "- ATTACHED_MEMORY_SENTINEL")
+        ])
+        XCTAssertEqual(YardletContextEnvelope.parse(envelope.attached(to: "Book the train"))?.envelope, envelope)
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: envelope.attached(to: "Book the train"))),
+            TranscriptEntry(content: .assistant(text: "Booked.", isStreaming: false)),
+            TranscriptEntry(content: .user(text: envelope.text)),
+            TranscriptEntry(content: .assistant(text: "Noted.", isStreaming: false))
+        ]
+        let output = ContextBundleBuilder.buildDetailed(from: entries)
+        XCTAssertFalse(output.bundle.renderedText.contains("ATTACHED_MEMORY_SENTINEL"))
+        XCTAssertTrue(output.bundle.renderedText.contains("Book the train"))
+        let records = ConversationArchiveProjection.records(from: entries)
+        XCTAssertEqual(records.map { ConversationArchiveSpeaker.classify(kind: $0.kind, payload: $0.payload) },
+                       [.person, .assistant, .system, .assistant])
+        XCTAssertFalse(records[0].searchableText.contains("ATTACHED_MEMORY_SENTINEL"))
+        XCTAssertEqual(records[0].payload.metadata?[YardletContextEnvelope.tag], "bot")
+    }
+
     func testFiveThousandItemConversationRespectsTokenCapEvictionOrderAndSpeed() {
         let taskID = UUID()
         let baseDate = Date(timeIntervalSince1970: 1_800_000_000)

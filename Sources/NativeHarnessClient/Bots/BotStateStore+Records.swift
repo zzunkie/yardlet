@@ -3,7 +3,7 @@ import Foundation
 extension BotStateStore {
     private static let promiseColumns = """
         id, bot_id, title, task, when_spec, scheduled_task_id, source_task_id, source_position, status,
-        consecutive_failures, created_at, updated_at, last_fired_at, last_outcome
+        consecutive_failures, created_at, updated_at, last_fired_at, last_outcome, revision
         """
 
     @discardableResult
@@ -13,8 +13,9 @@ extension BotStateStore {
             try requireBot(botID)
             let created = now()
             let promise = BotPromise(id: UUID().uuidString, botID: botID, title: title, task: task, whenSpec: whenSpec,
-                                     scheduledTaskID: scheduledTaskID, source: source, createdAt: created, updatedAt: created)
-            try database.run("INSERT INTO promises (\(Self.promiseColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                                     scheduledTaskID: scheduledTaskID, source: source, createdAt: created, updatedAt: created,
+                                     revision: try bump("promise"))
+            try database.run("INSERT INTO promises (\(Self.promiseColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                              values(promise))
             return promise
         }
@@ -30,8 +31,9 @@ extension BotStateStore {
             promise.botID = original.botID
             promise.createdAt = original.createdAt
             promise.updatedAt = now()
+            promise.revision = try bump("promise")
             try database.run("DELETE FROM promises WHERE id = ?;", [.text(id)])
-            try database.run("INSERT INTO promises (\(Self.promiseColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+            try database.run("INSERT INTO promises (\(Self.promiseColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                              values(promise))
             return promise
         }
@@ -64,7 +66,7 @@ extension BotStateStore {
                        source: row[6].text.map { BotSourceRef(taskID: $0, position: row[7].int) },
                        status: BotPromiseStatus(rawValue: row[8].text ?? "") ?? .open, consecutiveFailures: row[9].int ?? 0,
                        createdAt: row[10].date ?? .distantPast, updatedAt: row[11].date ?? .distantPast,
-                       lastFiredAt: row[12].date, lastOutcome: row[13].text)
+                       lastFiredAt: row[12].date, lastOutcome: row[13].text, revision: row[14].int ?? 0)
         }
     }
 
@@ -72,7 +74,8 @@ extension BotStateStore {
         [.text(promise.id), .text(promise.botID), .text(promise.title), .text(promise.task), .text(promise.whenSpec),
          BotSQLValue(promise.scheduledTaskID), BotSQLValue(promise.source?.taskID), BotSQLValue(promise.source?.position),
          .text(promise.status.rawValue), BotSQLValue(promise.consecutiveFailures), BotSQLValue(promise.createdAt),
-         BotSQLValue(promise.updatedAt), BotSQLValue(promise.lastFiredAt), BotSQLValue(promise.lastOutcome)]
+         BotSQLValue(promise.updatedAt), BotSQLValue(promise.lastFiredAt), BotSQLValue(promise.lastOutcome),
+         BotSQLValue(promise.revision)]
     }
 
     @discardableResult
@@ -111,47 +114,6 @@ extension BotStateStore {
             BotActivity(id: row[0].text ?? "", botID: row[1].text ?? "", timestamp: row[2].date ?? .distantPast,
                         kind: row[3].text ?? "", summary: row[4].text ?? "", targetRef: row[5].text, idempotencyKey: row[6].text,
                         source: row[7].text.map { BotSourceRef(taskID: $0, position: row[8].int) })
-        }
-    }
-
-    func linkSession(_ link: BotSessionLink) throws {
-        try locked {
-            try requireBot(link.botID)
-            try database.run("DELETE FROM session_links WHERE bot_id = ? AND task_id = ?;", [.text(link.botID), .text(link.taskID)])
-            try database.run("""
-                INSERT INTO session_links (bot_id, task_id, harness_id, account_id, session_id,
-                last_delivered_definition_revision, last_delivered_memory_revision, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-                """, [.text(link.botID), .text(link.taskID), .text(link.harnessID), BotSQLValue(link.accountID),
-                      BotSQLValue(link.sessionID), BotSQLValue(link.lastDeliveredDefinitionRevision),
-                      BotSQLValue(link.lastDeliveredMemoryRevision), BotSQLValue(now())])
-        }
-    }
-
-    func markDelivered(botID: String, taskID: String, definitionRevision: Int?, memoryRevision: Int?) throws {
-        try locked {
-            let changed = try database.run("""
-                UPDATE session_links SET
-                    last_delivered_definition_revision = COALESCE(?, last_delivered_definition_revision),
-                    last_delivered_memory_revision = COALESCE(?, last_delivered_memory_revision),
-                    updated_at = ?
-                WHERE bot_id = ? AND task_id = ?;
-                """, [BotSQLValue(definitionRevision), BotSQLValue(memoryRevision), BotSQLValue(now()), .text(botID),
-                      .text(taskID)])
-            if changed == 0 { throw BotStateStoreError.notFound(taskID) }
-        }
-    }
-
-    func sessionLinks(botID: String) throws -> [BotSessionLink] {
-        try lock.withLock {
-            try database.rows("""
-                SELECT bot_id, task_id, harness_id, account_id, session_id, last_delivered_definition_revision,
-                last_delivered_memory_revision, updated_at FROM session_links WHERE bot_id = ? ORDER BY updated_at, task_id;
-                """, [.text(botID)]).map { row in
-                BotSessionLink(botID: row[0].text ?? "", taskID: row[1].text ?? "", harnessID: row[2].text ?? "",
-                               accountID: row[3].text, sessionID: row[4].text, lastDeliveredDefinitionRevision: row[5].int,
-                               lastDeliveredMemoryRevision: row[6].int, updatedAt: row[7].date ?? .distantPast)
-            }
         }
     }
 }
