@@ -86,6 +86,8 @@ final class RemoteNewTaskPane {
         var send: ComposerSendKeys.Choice
         var acceptsImages: Bool
         var acceptsFiles: Bool
+        var offersCommands: Bool
+        var isChat: Bool
 
         var acceptsAttachments: Bool { acceptsImages || acceptsFiles }
         var inputPolicy: HarnessComposerInputPolicy {
@@ -339,7 +341,8 @@ final class RemoteNewTaskPane {
             settings: form.options?.settings ?? [], picks: form.picks, options: form.sessionOptions,
             isStarting: form.isStarting, isStartHeld: form.isStartHeld,
             isConnected: model.isConnected, send: ComposerSendKeys.shared.choice,
-            acceptsImages: form.chosenHarness?.acceptsImages == true, acceptsFiles: form.chosenHarness?.acceptsFiles == true)
+            acceptsImages: form.chosenHarness?.acceptsImages == true, acceptsFiles: form.chosenHarness?.acceptsFiles == true,
+            offersCommands: form.offersCommands, isChat: form.isChat)
         let projects = form.projects
         let title = Title(kind: form.heroKind, isChat: form.isChat, projectID: form.projectID,
                           projects: projects.map { "\($0.id) \($0.kind) \($0.name)" })
@@ -451,7 +454,8 @@ final class RemoteNewTaskPane {
         ComposerParts.name(sendButton, L10n.string("Start task"), sending: controls.send.keys)
         card.leading.children.clear()
         attachments.show(policy: controls.inputPolicy)
-        attachments.plusButton.visibility = controls.acceptsAttachments ? .visible : .collapsed
+        attachments.plusButton.visibility = controls.acceptsAttachments || controls.offersCommands ? .visible : .collapsed
+        attachments.plusButton.isEnabled = controls.acceptsAttachments || !controls.isChat && !controls.isStarting
         card.leading.children.append(attachments.plusButton)
         if let checked = controls.worktree {
             worktree.isChecked = checked
