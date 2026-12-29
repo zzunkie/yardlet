@@ -351,7 +351,8 @@ final class TaskComposer {
         if previous?.suggestion != state.suggestion { showPrompt() }
         let queueChanged = previous?.queue != state.queue
         if queueChanged { followUpButton.show(count: personQueue.count) }
-        if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning
+        if previous?.options.withUsage(of: state.options) != state.options || (previous?.options != state.options && !showUsage(state))
+            || previous?.send != state.send || previous?.isRunning != state.isRunning
             || previous?.isShellMode != state.isShellMode || previous?.isShellRunning != state.isShellRunning
             || previous?.canSteer != state.canSteer || previous?.isAttached != state.isAttached
             || previous?.isStopping != state.isStopping
@@ -488,9 +489,15 @@ final class TaskComposer {
         }
     }
 
+    private func showUsage(_ shown: Shown) -> Bool {
+        guard let usageRing, let details = usageDetails(shown) else { return false }
+        usageRing.show(details)
+        return true
+    }
+
     private func redrawControls() {
         guard !chips.holdsForMenu(shown?.options) else {
-            if let shown, let details = usageDetails(shown) { usageRing?.show(details) }
+            if let shown { _ = showUsage(shown) }
             return
         }
         let held = card.heldControl

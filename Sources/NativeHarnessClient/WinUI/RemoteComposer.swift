@@ -280,7 +280,12 @@ final class RemoteComposer {
         if state.isRunning, previous?.isRunning == false { draft.nextMessageSuggestion = nil }
         var before = previous
         before?.suggestion = state.suggestion
-        if before != state { redrawControls() } else if previous != state { showPrompt() }
+        if let options = state.options, let own = before?.options { before?.options = own.withUsage(of: options) }
+        if before != state || (previous?.options != state.options && !showUsage(state)) {
+            redrawControls()
+        } else if previous?.suggestion != state.suggestion {
+            showPrompt()
+        }
         if previous?.queued != state.queued || previous?.isQueuePaused != state.isQueuePaused
             || previous?.extended != state.extended || previous?.policy != state.policy
             || previous?.isConnected != state.isConnected || previous?.isEditingQueued != state.isEditingQueued
@@ -350,9 +355,15 @@ final class RemoteComposer {
         }
     }
 
+    private func showUsage(_ shown: Shown) -> Bool {
+        guard let usageRing, let details = usageDetails(shown) else { return false }
+        usageRing.show(details)
+        return true
+    }
+
     private func redrawControls() {
         guard !chips.holdsForMenu(shown?.isConnected == true ? shown?.options : nil) else {
-            if let shown, let details = usageDetails(shown) { usageRing?.show(details) }
+            if let shown { _ = showUsage(shown) }
             return
         }
         let held = card.heldControl

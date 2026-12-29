@@ -99,6 +99,7 @@ final class HomeUsageBand {
     private let header = HomeRows.button()
     private let summary = ConversationStyle.steady(ComposerParts.label("", size: 12, weight: 400))
     private let details = Grid()
+    private var bars: FrameworkElement?, limits: FrameworkElement?
     private var onOpen: () -> Void = {}
     private var shown: Shown?
 
@@ -143,6 +144,7 @@ final class HomeUsageBand {
     func show(_ reading: Shown?, open: @escaping () -> Void) {
         onOpen = open
         guard reading != shown else { return }
+        let before = shown
         shown = reading
         view.visibility = reading == nil ? .collapsed : .visible
         guard let reading else { return }
@@ -151,8 +153,10 @@ final class HomeUsageBand {
         details.children.clear()
         details.columnDefinitions.clear()
         details.rowDefinitions.clear()
-        let bars = reading.days.isEmpty ? nil : Self.bars(reading.days)
-        let limits = reading.limits.isEmpty ? nil : Self.limits(reading.limits, now: Date())
+        if before?.days != reading.days { bars = reading.days.isEmpty ? nil : Self.bars(reading.days) }
+        if before?.limits != reading.limits || before?.minute != reading.minute {
+            limits = reading.limits.isEmpty ? nil : Self.limits(reading.limits, now: Date())
+        }
         let isWide = reading.columns > 1
         if isWide {
             SidebarStyle.columns(details, [SidebarStyle.pixels(reading.columns > 2 ? 360 : 260), SidebarStyle.star])

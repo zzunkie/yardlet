@@ -383,7 +383,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   comes back to it and the card says why. Once the task is shown or the window comes to the front and its folder is
   gone, the Mac's notice stands over the card with what can be done about it (`WinUI/FolderMissingLine.swift`,
   docs/NATIVE_SESSION_STORAGE.md, "Continuing after a task folder is removed"). The composer redraws its controls
-  only when what they show changes, not for every event a turn streams. As in the Mac's composer and the harnesses'
+  only when what they show changes, not for every event a turn streams. A new token count changes only the usage ring
+  (`ContextUsageRing.show`). As in the Mac's composer and the harnesses'
   own apps, Enter sends and Shift+Enter starts a new line, unless Send shortcut in Settings asks for Ctrl+Enter, always
   or for a text of more than one line (`WinUI/ComposerKeys.swift`). The Mac's Markdown keys work in every message box
   (`WinUI/ComposerMarkdownKeys.swift` over the shared `ComposerMarkdown`): Ctrl+B, Ctrl+I and Ctrl+E mark bold, italic

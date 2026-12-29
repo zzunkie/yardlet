@@ -24,6 +24,13 @@ struct ComposerSessionOptions: Equatable {
     var connectors: ComposerConnectorsSlot?
 
     var placeholder: String { L10n.format("Ask %@…", harnessName) }
+
+    func withUsage(of other: Self) -> Self {
+        var options = self
+        options.contextUsage = other.contextUsage
+        options.usageBreakdowns = other.usageBreakdowns
+        return options
+    }
 }
 
 enum ComposerCompactPath: Equatable, Sendable {
