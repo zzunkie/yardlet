@@ -483,8 +483,10 @@ final class RemoteComposer {
     }
 
     private func beginQueueEdit(_ itemID: String) {
-        guard queuedEdit == nil, let taskID, let item = shown?.queued.first(where: { $0.id == itemID }),
-              let edit = RemoteQueuedEdit.begin(item, unless: drafts.edits[taskID], in: drafts.draft(for: taskID)) else { return }
+        guard queuedEdit?.itemID != itemID else { return focus() }
+        guard let taskID, let item = shown?.queued.first(where: { $0.id == itemID }),
+              let edit = RemoteQueuedEdit.begin(item, unless: drafts.edits[taskID], or: queuedEdit,
+                                                in: drafts.draft(for: taskID)) else { return }
         drafts.queuedEdits[taskID] = edit
         redrawQueue()
         focus()
@@ -702,7 +704,7 @@ final class RemoteComposer {
             focus()
             return
         }
-        guard !isSending else { return }
+        guard !isSending else { return WindowsBeep.refuse() }
         if ComposerCommands.query(in: card.field.text) != nil { write("") }
         focus()
         run(remote.name)

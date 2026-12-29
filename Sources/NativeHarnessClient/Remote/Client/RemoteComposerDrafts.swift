@@ -105,6 +105,7 @@ struct RemoteQueuedEdit: Equatable {
     static func begin(_ item: RemoteItem, in draft: TaskComposerDraft) -> RemoteQueuedEdit {
         let edit = RemoteQueuedEdit(itemID: item.id, text: item.text ?? "", previousText: draft.text,
                                     previousAttachments: draft.attachments, previousMentions: draft.hostMentions)
+        draft.notice = nil
         draft.text = edit.text
         draft.attachments = []
         draft.hostMentions = []
@@ -112,8 +113,9 @@ struct RemoteQueuedEdit: Equatable {
     }
 
     @MainActor
-    static func begin(_ item: RemoteItem, unless editing: RemoteMessageEdit?, in draft: TaskComposerDraft) -> RemoteQueuedEdit? {
-        guard editing == nil else {
+    static func begin(_ item: RemoteItem, unless editing: RemoteMessageEdit?, or queued: RemoteQueuedEdit? = nil,
+                      in draft: TaskComposerDraft) -> RemoteQueuedEdit? {
+        guard editing == nil, queued == nil else {
             draft.notice = L10n.string("Send or clear the current draft before editing a queued message.")
             return nil
         }
@@ -137,6 +139,7 @@ struct RemoteQueuedEdit: Equatable {
 
     @MainActor
     func cancel(in draft: TaskComposerDraft) {
+        draft.notice = nil
         draft.text = previousText
         draft.attachments = previousAttachments
         draft.hostMentions = previousMentions

@@ -375,7 +375,8 @@ struct RemoteComposer: View {
     }
 
     private func beginQueueEdit(_ item: RemoteItem) {
-        guard queuedEdit == nil, let edit = RemoteQueuedEdit.begin(item, unless: editing, in: draft) else { return }
+        guard queuedEdit?.itemID != item.id,
+              let edit = RemoteQueuedEdit.begin(item, unless: editing, or: queuedEdit, in: draft) else { return }
         queuedEdit = edit
         isFocused = true
     }

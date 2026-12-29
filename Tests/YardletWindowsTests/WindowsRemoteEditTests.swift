@@ -123,7 +123,7 @@ final class WindowsRemoteEditTests: XCTestCase {
         XCTAssertEqual(draft.text, "Not sent yet\n\nBuild it again and test")
     }
 
-    func testAQueuedMessageWaitsForTheEditOfAnEarlierOne() {
+    func testAQueuedMessageWaitsForTheEditOfAnEarlierOne() throws {
         let draft = draft()
         let earlier = RemoteMessageEdit.begin(turnID: "1", text: "Build it", after: nil, in: draft)
         XCTAssertNil(RemoteQueuedEdit.begin(queuedItem("Test it"), unless: earlier, in: draft))
@@ -131,8 +131,13 @@ final class WindowsRemoteEditTests: XCTestCase {
         XCTAssertEqual(draft.notice, L10n.string("Send or clear the current draft before editing a queued message."))
         earlier.cancel(in: draft)
         XCTAssertEqual(draft.text, "Not sent yet")
-        XCTAssertNotNil(RemoteQueuedEdit.begin(queuedItem("Test it"), unless: nil, in: draft))
+        let first = try XCTUnwrap(RemoteQueuedEdit.begin(queuedItem("Test it"), unless: nil, in: draft))
+        draft.notice = nil
+        XCTAssertNil(RemoteQueuedEdit.begin(queuedItem("Ship it"), unless: nil, or: first, in: draft))
+        XCTAssertNotNil(draft.notice, "Another waiting message says why it isn't taken")
         XCTAssertEqual(draft.text, "Test it")
+        first.cancel(in: draft)
+        XCTAssertNil(draft.notice, "Nothing is being edited any more")
     }
 
     func testADraftUnderAnEditOfAnEarlierMessageIsSaved() throws {
