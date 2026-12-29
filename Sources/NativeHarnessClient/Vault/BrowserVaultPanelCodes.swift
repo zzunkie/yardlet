@@ -51,8 +51,12 @@ extension BrowserVaultPanel {
                 }
                 return
             }
-            guard let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)),
-                  self.tab === tab, await VaultPageScripts.shows(page, tab.devTools),
+            let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10))
+            if let frame, VaultSite.isUntrusted(frame.origin) {
+                if asked, self.tab === tab { vaultSays(Self.untrustedWords) }
+                return
+            }
+            guard let frame, self.tab === tab, await VaultPageScripts.shows(page, tab.devTools),
                   tab.vaultSetupAsk.map({ $0.answer != nil }) ?? true else { return }
             let site = new.count == 1 ? VaultSite.suggestion(for: frame.origin, suffixes: self.vault.suffixes) : nil
             self.vaultCodeOffer = nil

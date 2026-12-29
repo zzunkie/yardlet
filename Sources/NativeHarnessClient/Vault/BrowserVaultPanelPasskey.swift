@@ -16,6 +16,10 @@ extension BrowserVaultPanel {
             await making?.value
             guard !Task.isCancelled, let self,
                   let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
+            if VaultSite.isUntrusted(frame.origin) {
+                if self.tellsPasskey(of: tab) { self.vaultSays(Self.untrustedWords) }
+                return
+            }
             let wasClosed = self.vault.isClosed && VaultPasskeyAuthenticator.isSecure(frame.origin)
             if wasClosed {
                 guard await self.opensForPasskey(on: tab), !Task.isCancelled, self.tab === tab else { return }
@@ -67,9 +71,10 @@ extension BrowserVaultPanel {
         passkeySignIn.disarm()
         let next = L10n.string("The next passkey this site makes is saved in the password manager.")
         let isClosed = vault.isClosed
-        if !isClosed { showVaultNotice(next, for: VaultPasskeyEnrollment.window) }
         passkeyTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            guard await !self.tellsUntrusted(tab) else { return self.isMakingPasskey = false }
+            if !isClosed, !Task.isCancelled { self.showVaultNotice(next, for: VaultPasskeyEnrollment.window) }
             if isClosed {
                 guard await self.opensForPasskey(on: tab), !Task.isCancelled, self.tab === tab,
                       self.keepsPasskey(of: nil, on: tab, from: address) else { return self.isMakingPasskey = false }

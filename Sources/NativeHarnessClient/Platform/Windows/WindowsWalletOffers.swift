@@ -116,9 +116,7 @@ final class WindowsWalletOffers {
         guard let page, let offered = fillOffer else { return }
         offer(fill: nil, save: saveOffer)
         let turn = turn
-        if await fill(page, vault, offered.page) == .nothing, turn == self.turn {
-            tell(L10n.string("This page has no field to fill."))
-        }
+        if let words = await fill(page, vault, offered.page).words, turn == self.turn { tell(words) }
     }
 
     private func offer(fill: BrowserWalletFillOffer?, save: BrowserWalletSaveOffer?) {

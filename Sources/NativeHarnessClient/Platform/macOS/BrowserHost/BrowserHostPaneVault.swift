@@ -136,9 +136,7 @@ extension BrowserHostPaneController {
         let page = BrowserWalletPage(tab)
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if await fill(page, self.vault, offer.page) == .nothing {
-                self.showVaultNotice(L10n.string("This page has no field to fill."))
-            }
+            if let words = await fill(page, self.vault, offer.page).words { self.showVaultNotice(words) }
         }
     }
 

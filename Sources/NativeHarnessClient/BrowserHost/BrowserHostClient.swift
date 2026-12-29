@@ -1689,7 +1689,7 @@ final class BrowserTab {
         guard reached else { return }
         Task { [weak self] in
             guard let devTools = self?.devTools,
-                  let frame = try? await VaultPageScripts.mainFrame(devTools, timeout: .seconds(5)) else { return }
+                  let frame = try? await VaultPageScripts.shownFrame(devTools, timeout: .seconds(5)) else { return }
             self?.vaultFills.noteScriptedDocument(frame.loaderID)
         }
     }

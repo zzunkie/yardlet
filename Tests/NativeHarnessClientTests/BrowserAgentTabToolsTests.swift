@@ -24,8 +24,13 @@ final class BrowserAgentTabToolsTests: XCTestCase {
             }
             let reply = String(decoding: (try? JSONEncoder().encode(JSONValue.object(["id": .integer(id), "result": result]))) ?? Data(),
                                as: UTF8.self)
+            let asksCertificate = request["method"]?.stringValue == "Security.enable"
+            let trusted = #"{"method":"\#(VaultPageCertificate.event)","params":{"visibleSecurityState":{"certificateSecurityState":{}}}}"#
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: .text(reply))) }
+                MainActor.assumeIsolated {
+                    if asksCertificate { self?.eventHandler?(.devTools(tab: tab, message: .text(trusted))) }
+                    self?.eventHandler?(.devTools(tab: tab, message: .text(reply)))
+                }
             }
         }
         func terminate() {}

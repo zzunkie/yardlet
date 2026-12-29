@@ -180,9 +180,9 @@ extension BrowserAgentTools {
 
     func armPasskey(itemName: String?, on page: BrowserAgentPage, sessionID: UUID) async throws -> AgentToolResult {
         guard let vault else { throw BrowserAgentToolError("Yardlet's password manager is not available in this build.") }
-        let tree = try await send(page, "Page.getFrameTree")
-        let frame = tree["frameTree"]?["frame"]
-        let origin = VaultPageScripts.securityOrigin(of: frame) ?? frame?["url"]?.stringValue.flatMap(VaultSite.origin(of:)) ?? ""
+        guard page.dialog == nil else { throw BrowserAgentDialogOpened() }
+        let origin = try await VaultPageScripts.mainFrame(page.cdp, timeout: commandTimeout).origin
+        try refuseUntrusted([origin], .passkey, itemName: itemName, vault, sessionID: sessionID)
         let request = VaultFillRequest(sessionID: sessionID, itemName: itemName, kind: .passkey, origin: origin)
         let grant: VaultFillGrant
         switch await vault.authorize(request) {

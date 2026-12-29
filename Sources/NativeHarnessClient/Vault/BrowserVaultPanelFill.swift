@@ -21,7 +21,7 @@ extension BrowserVaultPanel {
         vaultPasswordOffer = nil
         guard let tab, vault.isAllowedBuild, vault.isEnabled else { return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, await !self.tellsUntrusted(tab) else { return }
             guard let field = await VaultPageScripts.newPasswordField(tab.devTools, suffixes: self.vault.suffixes) else {
                 guard self.tab === tab else { return }
                 return self.vaultSays(L10n.string("This page has no password field to fill."))
@@ -174,6 +174,7 @@ extension BrowserVaultPanel {
         vaultPickerQuery = ""
         guard !codes, let tab else { return showVaultPicker(codes ? .code : nil) }
         Task { @MainActor [weak self] in
+            guard await self?.tellsUntrusted(tab, timeout: .milliseconds(500)) != true else { return }
             let sites = self?.vaultItemsForPage(tab.currentURL).flatMap(\.sites) ?? []
             let kind = await VaultPageScripts.personFieldKind(tab.devTools, sites: sites, timeout: .milliseconds(500))
             guard let self, self.tab === tab else { return }
@@ -243,6 +244,10 @@ extension BrowserVaultPanel {
         Task { @MainActor [weak self] in
             let answered = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10))
             guard let self else { return }
+            if let answered, VaultSite.isUntrusted(answered.origin) {
+                if self.tab === tab { self.vaultSays(Self.untrustedWords) }
+                return
+            }
             guard let frame = answered,
                   origin.map({ VaultSite.origin(of: $0) == VaultSite.origin(of: frame.origin) }) ?? true else {
                 guard self.tab === tab else { return }
@@ -304,6 +309,7 @@ extension BrowserVaultPanel {
         guard let tab, let address = tab.currentURL,
               let site = VaultSite.suggestion(for: address, suffixes: vault.suffixes) else { return }
         Task { @MainActor [weak self] in
+            guard await self?.tellsUntrusted(tab) != true else { return }
             let username = await VaultPageScripts.typedUsername(tab.devTools)
             guard let self, self.tab === tab, self.vault.isEnabled else { return }
             self.vaultDraft = BrowserVaultDraft(sites: [site], username: username)

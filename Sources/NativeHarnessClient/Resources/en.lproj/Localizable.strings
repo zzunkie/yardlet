@@ -3262,6 +3262,7 @@
 "Update the saved password of %@ for %@?" = "Update the saved password of %@ for %@?";
 "Not for This Site" = "Not for This Site";
 "This page has no sign-in field to fill." = "This page has no sign-in field to fill.";
+"This page's certificate isn't trusted, so the password manager doesn't work on it." = "This page's certificate isn't trusted, so the password manager doesn't work on it.";
 "The page changed or didn't answer, so nothing was filled." = "The page changed or didn't answer, so nothing was filled.";
 "Add to Password Manager…" = "Add to Password Manager…";
 "Make a Yardlet Passkey" = "Make a Yardlet Passkey";

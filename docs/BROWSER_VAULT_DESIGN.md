@@ -331,8 +331,20 @@ section 5.3).
   `github.com` item also fills on `www.github.com` and `gist.github.com`, but not on `github-login.com` or other sites
   under `github.io` (the same as 1Password's default matching). Creating an item adds the page's site, and the person
   can add more (for services that sign in on a different domain: `notion.so` and `notion.com`).
-- Only https is accepted. CEF blocks certificate error pages. A local development server (`localhost`, `127.0.0.1`,
-  `[::1]`, over http or https) matches only by its exact origin (`http://localhost:3000`).
+- Only https with a certificate the browser trusts is accepted. A local development server (`localhost`, `127.0.0.1`,
+  `[::1]`, over http or https, also with a self-signed certificate) matches only by its exact origin
+  (`http://localhost:3000`).
+- The person can open a site in spite of its certificate ([BROWSER_HOST](BROWSER_HOST.md) section 3, "Certificate
+  errors"). While a tab's main frame shows such a page, the vault treats the tab like an http page, as Chrome's password
+  manager does: no offer, no fill for the person or an agent, nothing saved, no made password, code, passkey, address or
+  card. The key button, the page menu's items and an agent's `browser_fill_credential` answer that the certificate isn't
+  trusted. Before each use the vault asks the browser over DevTools (`VaultPageCertificate`: `Security.enable`, answered
+  by `Security.visibleSecurityStateChanged`) and never keeps the answer, so it holds for the document shown now.
+  `VaultPageScripts.mainFrame` and `frames` then give the page an origin no site matches (`VaultSite.untrusted`); code
+  that uses the vault takes the origin from them. `shownFrame` and `shownPlaces` give a document and its frames without an
+  origin, for what protects a secret already on the page, which goes on there. Without an answer an agent's fill is
+  refused, and the person's is told that the page changed or didn't answer. Chromium refuses a frame whose certificate it
+  doesn't trust, unless the person opened that site before; once a page has run such content, its frames take no fill.
 - The field's document must be on one of those sites (section 5.2). A field inside a frame fills only when the frame's
   origin and the origin of every frame around it, up to the tab's main frame, are each https pages of one item's
   sites. Sites that sign in inside a frame of their own (Apple's `account.apple.com` holds its sign-in in an

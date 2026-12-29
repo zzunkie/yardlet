@@ -290,7 +290,7 @@ final class BrowserAgentTabs: BrowserAgentTabDirectory {
             let linked = tab?.linkedTabs ?? []
             linked.forEach { $0.vaultFills.noteScript(in: nil) }
             for other in linked {
-                let frame = try? await VaultPageScripts.mainFrame(other.devTools, timeout: .seconds(5))
+                let frame = try? await VaultPageScripts.shownFrame(other.devTools, timeout: .seconds(5))
                 other.vaultFills.noteScriptedDocument(frame?.loaderID)
             }
         }

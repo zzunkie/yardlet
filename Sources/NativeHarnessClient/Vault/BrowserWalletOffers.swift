@@ -77,7 +77,17 @@ extension BrowserWalletSaveOffer {
 
 @MainActor
 struct BrowserWalletPage {
-    enum Fill { case filled, nothing, stopped }
+    enum Fill {
+        case filled, nothing, stopped, untrusted
+
+        @MainActor var words: String? {
+            switch self {
+            case .nothing: L10n.string("This page has no field to fill.")
+            case .untrusted: L10n.string("This page's certificate isn't trusted, so the password manager doesn't work on it.")
+            case .filled, .stopped: nil
+            }
+        }
+    }
 
     let devTools: any BrowserAgentCDP
     let fills: BrowserVaultFills
@@ -87,13 +97,15 @@ struct BrowserWalletPage {
 
     func fill(_ address: VaultAddress, in vault: VaultCenter, on page: String) async -> Fill {
         guard vault.offersWallet, let frame = await mainFrame(), await shows(page) else { return .stopped }
+        guard !VaultSite.isUntrusted(frame.origin) else { return .untrusted }
         return await fill(address.values, into: frame, isSecret: false)
     }
 
     func fill(_ card: VaultCard, in vault: VaultCenter, on page: String,
               noteValues: @MainActor ([String]) -> Void) async -> Fill {
-        guard vault.offersWallet, let frame = await mainFrame(), await shows(page),
-              await vault.confirmPerson(L10n.format("fill the card %@", card.label)), vault.offersWallet else { return .stopped }
+        guard vault.offersWallet, let frame = await mainFrame(), await shows(page) else { return .stopped }
+        guard !VaultSite.isUntrusted(frame.origin) else { return .untrusted }
+        guard await vault.confirmPerson(L10n.format("fill the card %@", card.label)), vault.offersWallet else { return .stopped }
         noteValues(card.spellings)
         guardValues(card.spellings.filter { $0.count >= 12 })
         return await fill(card.values, into: frame, isSecret: true)

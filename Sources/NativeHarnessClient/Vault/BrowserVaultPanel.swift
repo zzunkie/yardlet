@@ -55,6 +55,17 @@ extension BrowserVaultPanel {
 
     func vaultSays(_ text: String) { showVaultNotice(text, for: .seconds(6)) }
 
+    static var untrustedWords: String {
+        L10n.string("This page's certificate isn't trusted, so the password manager doesn't work on it.")
+    }
+
+    func tellsUntrusted(_ tab: BrowserTab, timeout: Duration = .seconds(10)) async -> Bool {
+        guard let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: timeout),
+              VaultSite.isUntrusted(frame.origin) else { return false }
+        if self.tab === tab { vaultSays(Self.untrustedWords) }
+        return true
+    }
+
     func watchVault(_ tab: BrowserTab) {
         if vaultFillObserver == nil {
             vaultFillObserver = NotificationCenter.default.addObserver(
@@ -153,8 +164,18 @@ extension BrowserVaultPanel {
                                account: BrowserVaultSignInOffer.account(fields["username"]))
         case "madeCleared": madePasswordCleared(on: tab)
         case "username": usernameStepTyped(fields["username"] ?? "", on: tab)
-        case "walletFocus", "card", "address": walletSaid(fields, on: tab)
+        case "walletFocus", "card", "address": walletFieldsSaid(fields, on: tab)
         default: personSignedIn(fields, on: tab)
+        }
+    }
+
+    private func walletFieldsSaid(_ fields: [String: String], on tab: BrowserTab) {
+        guard vault.offersWallet else { return }
+        if fields["kind"] == "card", let card = BrowserWalletSaveOffer.sentCard(fields) { noteVaultValues(card.spellings) }
+        Task { @MainActor [weak self] in
+            guard let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)),
+                  !VaultSite.isUntrusted(frame.origin), let self, self.tab === tab else { return }
+            self.walletSaid(fields, on: tab)
         }
     }
 

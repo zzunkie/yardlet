@@ -938,7 +938,7 @@ extension WebPage {
         "Network.requestWillBeSent", "Network.responseReceived", "Network.requestServedFromCache",
         "Network.loadingFinished", "Network.loadingFailed",
         "Target.attachedToTarget", "Target.detachedFromTarget",
-        "WebAuthn.credentialAdded", "WebAuthn.credentialAsserted",
+        "WebAuthn.credentialAdded", "WebAuthn.credentialAsserted", VaultPageCertificate.event,
         "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled", WebPageWatch.paintEvent
     ]
 

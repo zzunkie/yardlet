@@ -132,6 +132,18 @@ final class VaultTests: XCTestCase {
         for page in ["http://github.com", "https://github-login.com", "https://evilgithub.com", "https://github.com.evil.io"] {
             XCTAssertFalse(VaultSite.matches("github.com", origin: page), page)
         }
+        for page in ["https://github.com", "https://www.github.com:8443", "https://192.168.1.1"] {
+            let marked = VaultSite.untrusted(page)
+            XCTAssertTrue(VaultSite.isUntrusted(marked), page)
+            XCTAssertNil(VaultSite.suggestion(for: marked), page)
+            XCTAssertEqual(VaultSite.host(of: marked), VaultSite.host(of: page))
+            XCTAssertFalse(VaultPasskeyAuthenticator.isSecure(marked), page)
+            for site in ["github.com", "192.168.1.1", page] { XCTAssertFalse(VaultSite.matches(site, origin: marked), page) }
+        }
+        for page in ["https://localhost:3000", "https://127.0.0.1", "https://[::1]:8443", "http://github.com", ""] {
+            XCTAssertFalse(VaultSite.needsCertificate(page), page)
+            XCTAssertEqual(VaultSite.untrusted(page), page)
+        }
         XCTAssertTrue(VaultSite.matches("http://localhost:3000", origin: "http://localhost:3000"))
         XCTAssertFalse(VaultSite.matches("http://localhost:3000", origin: "http://localhost:3001"))
         XCTAssertEqual(VaultSite.suggestion(for: "https://192.168.1.1/login", suffixes: suffixes), "192.168.1.1")

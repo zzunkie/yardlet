@@ -3698,8 +3698,12 @@ final class AnsweringHostConnection: BrowserHostConnection {
         } }
         let answer = refuses.contains(method) ? #"{"id":\#(id),"error":{"code":-32000,"message":"refused"}}"#
             : #"{"id":\#(id),"result":\#(result)}"#
+        let trusted = #"{"method":"\#(VaultPageCertificate.event)","params":{"visibleSecurityState":{"certificateSecurityState":{}}}}"#
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: .text(answer))) }
+            MainActor.assumeIsolated {
+                if method == "Security.enable" { self?.eventHandler?(.devTools(tab: tab, message: .text(trusted))) }
+                self?.eventHandler?(.devTools(tab: tab, message: .text(answer)))
+            }
         }
     }
 

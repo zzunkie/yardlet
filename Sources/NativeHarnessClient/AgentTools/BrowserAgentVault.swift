@@ -983,7 +983,7 @@ enum VaultPageScripts {
 
     static func fillNewPassword(_ cdp: any BrowserAgentCDP, frame: VaultFillFrame, fills: BrowserVaultFills,
                                 into objectID: String, password: String, timeout: Duration = .seconds(10)) async -> NewPasswordFill {
-        guard (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.pageLoaderID else { return .nothing }
+        guard (try? await shownFrame(cdp, timeout: timeout))?.loaderID == frame.pageLoaderID else { return .nothing }
         let record = BrowserAgentVaultFill(loaderID: frame.pageLoaderID, eventMark: cdp.eventLogMark, frame: frame.recordedPlace)
         fills.record(record)
         let filled = try? await cdp.send("Runtime.callFunctionOn", [
@@ -998,7 +998,7 @@ enum VaultPageScripts {
             fills.withdraw(record)
             return .nothing
         }
-        if let now = try? await mainFrame(cdp, timeout: timeout), now.loaderID != frame.pageLoaderID {
+        if let now = try? await shownFrame(cdp, timeout: timeout), now.loaderID != frame.pageLoaderID {
             fills.record(BrowserAgentVaultFill(loaderID: now.loaderID, eventMark: record.eventMark))
         }
         return .filled
@@ -1071,7 +1071,7 @@ enum VaultPageScripts {
                            fills: BrowserVaultFills, values: [String: String], secret: Bool,
                            timeout: Duration = .seconds(10)) async -> [String]? {
         guard let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),
-              (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return nil }
+              (try? await shownFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return nil }
         let record = BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLogMark)
         if secret { fills.record(record) }
         let filled = try? await cdp.send("Runtime.callFunctionOn", [
@@ -1088,10 +1088,29 @@ enum VaultPageScripts {
 
     static func mainFrame(_ cdp: any BrowserAgentCDP, timeout: Duration) async throws
         -> (id: String, loaderID: String, origin: String) {
-        let tree = try await cdp.send("Page.getFrameTree", [:], timeout: timeout)
-        let frame = tree["frameTree"]?["frame"]
-        let origin = securityOrigin(of: frame) ?? frame?["url"]?.stringValue.flatMap(VaultSite.origin(of:)) ?? ""
-        return (frame?["id"]?.stringValue ?? "", frame?["loaderId"]?.stringValue ?? "", origin)
+        for _ in 0..<3 {
+            let mark = cdp.eventLogMark
+            let tree = try await cdp.send("Page.getFrameTree", [:], timeout: timeout)
+            let frame = tree["frameTree"]?["frame"]
+            var origin = shownOrigin(of: frame)
+            if VaultSite.needsCertificate(origin) {
+                let certificate = await VaultPageCertificate.read(cdp, timeout: timeout)
+                if cdp.events(since: mark).contains(where: BrowserVaultFills.isMainNavigation) { continue }
+                guard let certificate else { throw VaultPageCertificate.unread }
+                origin = certificate.origin(ofPage: origin)
+            }
+            return (frame?["id"]?.stringValue ?? "", frame?["loaderId"]?.stringValue ?? "", origin)
+        }
+        throw VaultPageCertificate.unread
+    }
+
+    static func shownFrame(_ cdp: any BrowserAgentCDP, timeout: Duration) async throws -> (id: String, loaderID: String) {
+        let frame = try await cdp.send("Page.getFrameTree", [:], timeout: timeout)["frameTree"]?["frame"]
+        return (frame?["id"]?.stringValue ?? "", frame?["loaderId"]?.stringValue ?? "")
+    }
+
+    private static func shownOrigin(of frame: JSONValue?) -> String {
+        securityOrigin(of: frame) ?? frame?["url"]?.stringValue.flatMap(VaultSite.origin(of:)) ?? ""
     }
 
     static func securityOrigin(of frame: JSONValue?) -> String? {
@@ -1099,6 +1118,15 @@ enum VaultPageScripts {
     }
 
     static func frames(_ cdp: any BrowserAgentCDP, sessions: [String]? = nil, timeout: Duration) async throws -> [VaultFrame] {
+        try await frames(cdp, sessions: sessions, readsCertificate: true, timeout: timeout)
+    }
+
+    static func shownPlaces(_ cdp: any BrowserAgentCDP, timeout: Duration) async throws -> [VaultFrame.Place] {
+        try await frames(cdp, sessions: nil, readsCertificate: false, timeout: timeout).map(\.place)
+    }
+
+    private static func frames(_ cdp: any BrowserAgentCDP, sessions: [String]?, readsCertificate: Bool, timeout: Duration) async throws
+        -> [VaultFrame] {
         let attached = cdp.frameSessions
         let remote = Set(attached.map(\.frameID))
         let sessionsByID = Dictionary(attached.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
@@ -1113,6 +1141,11 @@ enum VaultPageScripts {
                 if session == nil { throw error }
                 continue
             }
+        }
+        var certificate = VaultPageCertificate.trusted
+        if readsCertificate, VaultSite.needsCertificate(shownOrigin(of: trees[nil]?["frameTree"]?["frame"])) {
+            guard let read = await VaultPageCertificate.read(cdp, timeout: timeout) else { throw VaultPageCertificate.unread }
+            certificate = read
         }
         func parentFrameIDInTree(of frameID: String, parentSession: String?) -> String? {
             guard let tree = trees[parentSession], let root = tree["frameTree"] else { return nil }
@@ -1164,7 +1197,8 @@ enum VaultPageScripts {
                 defer { isRoot = false }
                 guard let frame = node["frame"], let id = frame["id"]?.stringValue, isRoot || !remote.contains(id) else { continue }
                 let main = session == nil && isRoot
-                let origin = securityOrigin(of: frame) ?? (main ? frame["url"]?.stringValue.flatMap(VaultSite.origin(of:)) : nil) ?? ""
+                let origin = main ? certificate.origin(ofPage: shownOrigin(of: frame))
+                    : certificate.origin(ofFrame: securityOrigin(of: frame) ?? "")
                 let parentID: String?
                 if main {
                     parentID = nil
@@ -1355,7 +1389,7 @@ enum VaultPageScripts {
               let frames = try? await fillFrames(cdp, sites: sites, timeout: timeout).filter({ !codeOnly || takesCode($0) }),
               frames.first?.pageLoaderID == frame.loaderID, frames.first?.frame.origin == frame.origin,
               let field = await personField(cdp, in: frames, target: target ?? personTarget(codeOnly: codeOnly), timeout: timeout),
-              (try? await mainFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return nil }
+              (try? await shownFrame(cdp, timeout: timeout))?.loaderID == frame.loaderID else { return nil }
         let code = takesCode(field.frame) ? code : nil
         let values: [String?] = codeOnly ? [nil, nil, code] : [username, password, code]
         let secretFields = codeOnly ? nil : secretFields
@@ -1374,7 +1408,7 @@ enum VaultPageScripts {
         guard secret else { return kinds }
         if let kinds, !kinds.contains(where: VaultPageScripts.secretKinds.contains) {
             fills.withdraw(record)
-        } else if let now = try? await mainFrame(cdp, timeout: timeout), now.loaderID != frame.loaderID {
+        } else if let now = try? await shownFrame(cdp, timeout: timeout), now.loaderID != frame.loaderID {
             fills.record(BrowserAgentVaultFill(loaderID: now.loaderID, eventMark: record.eventMark))
         }
         return kinds
@@ -1392,7 +1426,7 @@ enum VaultPageScripts {
     @discardableResult
     static func noteSecretsShown(_ secrets: [String], on cdp: any BrowserAgentCDP, fills: BrowserVaultFills,
                                  in place: VaultFrame.Place? = nil, timeout: Duration = .seconds(10)) async -> Bool {
-        guard let frame = try? await mainFrame(cdp, timeout: timeout) else { return false }
+        guard let frame = try? await shownFrame(cdp, timeout: timeout) else { return false }
         fills.record(BrowserAgentVaultFill(loaderID: frame.loaderID, eventMark: cdp.eventLogMark, frame: place))
         guard !secrets.isEmpty,
               let context = try? await vaultWorld(cdp, frame: place?.id ?? frame.id, session: place?.session, timeout: timeout) else {
@@ -1407,7 +1441,7 @@ enum VaultPageScripts {
     }
 
     static func hasCodeField(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> Bool {
-        guard let frame = try? await mainFrame(cdp, timeout: timeout),
+        guard let frame = try? await shownFrame(cdp, timeout: timeout),
               let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),
               let found = try? await cdp.send("Runtime.evaluate", [
                   "expression": .string(showsCodeField),
@@ -1417,7 +1451,7 @@ enum VaultPageScripts {
     }
 
     static func focusMayBePassword(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> Bool {
-        guard let frame = try? await mainFrame(cdp, timeout: timeout),
+        guard let frame = try? await shownFrame(cdp, timeout: timeout),
               let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),
               let found = try? await cdp.send("Runtime.evaluate", [
                   "expression": .string(focusedFieldScript), "contextId": .integer(context), "returnByValue": .bool(true)
@@ -1435,7 +1469,7 @@ enum VaultPageScripts {
         """
 
     static func typedUsername(_ cdp: any BrowserAgentCDP, timeout: Duration = .seconds(10)) async -> String {
-        guard let frame = try? await mainFrame(cdp, timeout: timeout),
+        guard let frame = try? await shownFrame(cdp, timeout: timeout),
               let context = try? await vaultWorld(cdp, frame: frame.id, timeout: timeout),
               let value = try? await cdp.send("Runtime.evaluate", [
                   "expression": .string(typedUsername), "contextId": .integer(context), "returnByValue": .bool(true)
@@ -1512,6 +1546,7 @@ extension BrowserAgentTools {
         let field = try await vaultField(ref, element, on: page)
         let frame = field.frame
         let objectID = field.objectID
+        try refuseUntrusted([frame.frame.origin] + frame.framedBy, kind, itemName: itemName, vault, sessionID: sessionID)
         if kind == .newPassword {
             return try await fillNewPassword(vault, itemName: itemName, ref: ref, objectID: objectID, frame: frame,
                                              submit: arguments["submit"]?.boolValue, on: page, sessionID: sessionID)
@@ -1617,6 +1652,15 @@ extension BrowserAgentTools {
         }
         return .text(kept + "Filled \(what) of “\(grant.item.name)” into the form on \(host)"
             + (submitted ? " and submitted it." : ".") + " The values are not shown to you." + chosen)
+    }
+
+    func refuseUntrusted(_ origins: [String], _ kind: VaultFillKind, itemName: String?, _ vault: VaultCenter,
+                         sessionID: UUID) throws {
+        guard let untrusted = origins.first(where: VaultSite.isUntrusted) else { return }
+        let message = "A certificate on this page (\(VaultSite.host(of: untrusted))) is not trusted, so Yardlet's password "
+            + "manager does not work here. Tell the person; do not ask them for the password."
+        vault.recordRefusal(VaultFillRequest(sessionID: sessionID, itemName: itemName, kind: kind, origin: untrusted), message)
+        throw BrowserAgentToolError(message, AgentToolFailure(.refused, retry: .no))
     }
 
     private func setupShown(on page: BrowserAgentPage, objectID: String, in frame: VaultFillFrame,
@@ -1881,7 +1925,7 @@ extension BrowserAgentTools {
         var places = [VaultFrame.Place(id: frame.id, session: nil)]
         let filled = Set(page.vaultFills.fills.compactMap(\.frame))
         if !filled.isEmpty {
-            guard let present = try? await VaultPageScripts.frames(page.cdp, timeout: commandTimeout).map(\.place) else { return nil }
+            guard let present = try? await VaultPageScripts.shownPlaces(page.cdp, timeout: commandTimeout) else { return nil }
             let attached = Set(page.cdp.frameSessions.map(\.id))
             let answered = Set(present.compactMap(\.session))
             guard filled.allSatisfy({ place in place.session.map { !attached.contains($0) || answered.contains($0) } ?? true }) else {
@@ -1934,12 +1978,11 @@ extension BrowserAgentTools {
         })()
         """
 
-    private func mainFrame(of page: BrowserAgentPage) async throws -> (id: String, loaderID: String, origin: String) {
+    private func mainFrame(of page: BrowserAgentPage) async throws -> (id: String, loaderID: String) {
         let tree = try await send(page, "Page.getFrameTree")
         let frame = tree["frameTree"]?["frame"]
         guard let id = frame?["id"]?.stringValue else { throw BrowserAgentToolError("The browser did not describe the page.") }
-        let origin = VaultPageScripts.securityOrigin(of: frame) ?? frame?["url"]?.stringValue.flatMap(VaultSite.origin(of:)) ?? ""
-        return (id, frame?["loaderId"]?.stringValue ?? "", origin)
+        return (id, frame?["loaderId"]?.stringValue ?? "")
     }
 
     private func vaultField(_ ref: String, _ element: BrowserAgentSnapshot.Ref, on page: BrowserAgentPage) async throws

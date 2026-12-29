@@ -69,8 +69,22 @@ enum VaultSite {
         guard let url = URL(string: address), let scheme = url.scheme?.lowercased(),
               let host = url.host(percentEncoded: false)?.lowercased(), !host.isEmpty else { return nil }
         let port = url.port.map { ":\($0)" } ?? ""
-        return "\(scheme)://\(host)\(port)"
+        let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(scheme)://\(name)\(port)"
     }
+
+    private static let untrustedMark = "untrusted-"
+
+    static func needsCertificate(_ origin: String) -> Bool {
+        guard let url = URL(string: origin), url.scheme?.lowercased() == "https" else { return false }
+        return !localHosts.contains(url.host(percentEncoded: false)?.lowercased() ?? "")
+    }
+
+    static func untrusted(_ origin: String) -> String {
+        needsCertificate(origin) ? untrustedMark + origin : origin
+    }
+
+    static func isUntrusted(_ origin: String) -> Bool { origin.hasPrefix(untrustedMark) }
 
     static func normalize(_ text: String, suffixes: PublicSuffixList = .bundled) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

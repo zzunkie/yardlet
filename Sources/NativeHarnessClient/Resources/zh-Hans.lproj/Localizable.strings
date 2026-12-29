@@ -3158,6 +3158,7 @@
 "Update the saved password of %@ for %@?" = "要更新 %2$@ 上 %1$@ 的已保存密码吗？";
 "Not for This Site" = "不用于此网站";
 "This page has no sign-in field to fill." = "此页面没有可填充的登录字段。";
+"This page's certificate isn't trusted, so the password manager doesn't work on it." = "此页面的证书不受信任，因此密码管理器在此页面上不可用。";
 "The page changed or didn't answer, so nothing was filled." = "页面已更改或没有响应，因此未填充任何内容。";
 "Add to Password Manager…" = "添加到密码管理器…";
 "Make a Yardlet Passkey" = "创建 Yardlet 通行密钥";

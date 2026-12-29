@@ -177,6 +177,22 @@ final class WindowsWalletTests: XCTestCase {
         XCTAssertEqual(fills.fills.count, 1)
     }
 
+    func testAPageWithAnUntrustedCertificateGetsNoCardAndSaysWhy() async throws {
+        let page = WalletCDP()
+        page.certificateError = "net::ERR_CERT_AUTHORITY_INVALID"
+        let vault = try center(InMemoryVaultSecretStore(wallet: VaultWallet(addresses: [address], cards: [card])), confirm: { _ in
+            XCTFail("a card asked")
+            return true
+        })
+        let wallet = BrowserWalletPage(devTools: page, fills: BrowserVaultFills()) { _ in XCTFail("guarded") }
+        let filledCard = await wallet.fill(card, in: vault, on: page.address) { _ in XCTFail("noted") }
+        let filledAddress = await wallet.fill(address, in: vault, on: page.address)
+        XCTAssertEqual(filledCard, .untrusted)
+        XCTAssertEqual(filledAddress, .untrusted)
+        XCTAssertNotNil(filledCard.words)
+        XCTAssertFalse(page.methods.contains("Runtime.callFunctionOn"))
+    }
+
     func testAPageThatChangedWhileThePersonConfirmedGetsNothing() async throws {
         let page = WalletCDP()
         let vault = try center(InMemoryVaultSecretStore(wallet: VaultWallet(cards: [card])), confirm: { _ in
@@ -409,7 +425,8 @@ private final class WalletCDP: BrowserAgentCDP {
     var kinds = ["cc-number", "cc-exp"]
     var sent: [(method: String, params: [String: JSONValue])] = []
     var mainFrameID: String?
-    var eventLog: [(method: String, params: JSONValue)] { [] }
+    var eventLog: [(method: String, params: JSONValue)] = []
+    var certificateError: String?
     var methods: [String] { sent.map(\.method) }
 
     func send(_ method: String, _ params: [String: JSONValue], timeout: Duration) async throws -> JSONValue {
@@ -420,6 +437,11 @@ private final class WalletCDP: BrowserAgentCDP {
                 "id": .string("main"), "loaderId": .string(loader), "url": .string(address),
                 "securityOrigin": .string("https://shop.example")
             ])])])
+        case "Security.enable":
+            let state: [String: JSONValue] = certificateError.map { ["certificateNetworkError": .string($0)] } ?? [:]
+            eventLog.append((VaultPageCertificate.event,
+                             .object(["visibleSecurityState": .object(["certificateSecurityState": .object(state)])])))
+            return .object([:])
         case "Page.createIsolatedWorld": return .object(["executionContextId": .integer(7)])
         case "Runtime.callFunctionOn":
             return .object(["result": .object(["value": .object(["kinds": .array(kinds.map(JSONValue.string))])])])

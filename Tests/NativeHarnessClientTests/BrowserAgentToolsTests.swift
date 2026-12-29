@@ -12,7 +12,13 @@ final class ScriptedCDP: BrowserAgentCDP {
     var eventLog: [(method: String, params: JSONValue)] = []
     var mainFrameID: String?
     var responders: [String: @MainActor ([String: JSONValue]) throws -> JSONValue] = [:]
-    var eventsAfter: [String: [(method: String, params: JSONValue)]] = [:]
+    var eventsAfter: [String: [(method: String, params: JSONValue)]] = ["Security.enable": [certificate()]]
+
+    static func certificate(error: String? = nil) -> (method: String, params: JSONValue) {
+        let state: [String: JSONValue] = error.map { ["certificateNetworkError": .string($0)] } ?? [:]
+        return (VaultPageCertificate.event, .object(["visibleSecurityState": .object(["certificateSecurityState": .object(state)])]))
+    }
+
     var suspendOn: Set<String> = []
     private var suspended: [CheckedContinuation<Void, Never>] = []
 
@@ -1848,6 +1854,16 @@ final class BrowserAgentToolsTests: XCTestCase {
 
         let elsewhere = await run(VaultToolCatalog.fillCredential, ["ref": .string(fifth), "item": .string("Other")])
         XCTAssertTrue(elsewhere.isError)
+
+        let fillsBefore = cdp.sent.filter { $0.params["functionDeclaration"]?.stringValue == BrowserAgentTools.fillFunction }.count
+        cdp.eventsAfter["Security.enable"] = [ScriptedCDP.certificate(error: "net::ERR_CERT_AUTHORITY_INVALID")]
+        let untrusted = await run(VaultToolCatalog.fillCredential, ["ref": .string(fifth)])
+        XCTAssertTrue(untrusted.isError && untrusted.text.contains("is not trusted"), untrusted.text)
+        cdp.eventsAfter["Security.enable"] = [(VaultPageCertificate.event, .object(["visibleSecurityState": .object([:])]))]
+        let unread = await run(VaultToolCatalog.fillCredential, ["ref": .string(fifth)])
+        XCTAssertTrue(unread.isError && unread.text.contains("could not check the page's certificate"), unread.text)
+        XCTAssertEqual(cdp.sent.filter { $0.params["functionDeclaration"]?.stringValue == BrowserAgentTools.fillFunction }.count, fillsBefore)
+        cdp.eventsAfter["Security.enable"] = [ScriptedCDP.certificate()]
 
         page.replaceRefs(["@e9": .init(node: 3, session: "frame-session")], eventMark: cdp.eventLog.count)
         let framed = await run(VaultToolCatalog.fillCredential, ["ref": .string("@e9")])
