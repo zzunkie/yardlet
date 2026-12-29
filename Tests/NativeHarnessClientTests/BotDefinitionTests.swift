@@ -7,7 +7,7 @@ final class BotDefinitionTests: XCTestCase {
     # A bot written by hand
     version: 1
     name: 하루
-    look: {shape: bloom, color: ochre, eyes: smile}   # or look: face.png
+    look: {style: clay, creature: owl, color: ochre}   # or look: face.png
     agent: agent-a
     device: Studio
 
@@ -44,7 +44,7 @@ final class BotDefinitionTests: XCTestCase {
         var document = try BotDefinitionDocument.parse(Self.example).get()
         let definition = document.definition
         XCTAssertEqual(definition.name, "하루")
-        XCTAssertEqual(definition.look, .parts(shape: "bloom", color: "ochre", eyes: "smile"))
+        XCTAssertEqual(definition.look, .parts(style: "clay", creature: "owl", color: "ochre"))
         XCTAssertEqual(definition.agent, "agent-a")
         XCTAssertEqual(definition.access["projects"], .all)
         XCTAssertEqual(definition.access["mail"], BotAccessGrant(isAll: false, names: ["개인"]))
@@ -164,9 +164,14 @@ final class BotDefinitionTests: XCTestCase {
             let document = try BotDefinitionDocument.parse("version: 1\nname: a\nlook: \(value)\n").get()
             return (document.definition.look, document.warnings.count)
         }
-        XCTAssertEqual(try look("{shape: star, color: ochre, eyes: wink}").0, .parts(shape: "bloom", color: "ochre", eyes: "smile"))
-        XCTAssertEqual(try look("{shape: star, color: ochre, eyes: wink}").1, 2)
-        XCTAssertEqual(try look("{shape: ears, color: sea, eyes: dot}").0, .parts(shape: "ears", color: "sea", eyes: "dot"))
+        XCTAssertEqual(try look("{style: watercolor, creature: dragon, color: ochre}").0,
+                       .parts(style: "clay", creature: "owl", color: "ochre"))
+        XCTAssertEqual(try look("{style: watercolor, creature: dragon, color: ochre}").1, 2)
+        XCTAssertEqual(try look("{style: fieldbook, creature: hedgehog, color: sea}").0,
+                       .parts(style: "fieldbook", creature: "hedgehog", color: "sea"))
+        XCTAssertEqual(try look("{creature: bee}").0, .parts(style: "clay", creature: "bee", color: "natural"))
+        XCTAssertEqual(try look("{style: print, creature: frog, color: neon}").0, .parts(style: "print", creature: "frog", color: "natural"))
+        XCTAssertEqual(BotLook.standard, .parts(style: "clay", creature: "owl", color: "natural"))
         XCTAssertEqual(try look("face.png").0, .image("face.png"))
         XCTAssertEqual(try look("../face.png").0, .standard)
         XCTAssertEqual(try look("rainbow").0, .standard)
@@ -320,7 +325,20 @@ extension BotDefinitionTests {
                 let text = reread["k\(offset)"]?.scalar?.text
                 XCTAssertEqual(text, value, "\(style) \(offset) in:\n\(written)")
             }
+            let flowValues = values.filter { !$0.isEmpty } + ["Bob's Mail", "15\" MacBook", "it's, odd", "{brace}"]
+            let flow = BotYAMLNode.map([
+                ("list", .sequence(flowValues.map { BotYAMLNode(value: .scalar(BotYAMLScalar(text: $0, style: style))) }, flow: true)),
+                ("map", .map(flowValues.enumerated().map { ("k\($0.offset)", BotYAMLNode(value: .scalar(BotYAMLScalar(text: $0.element, style: style)))) }, flow: true))
+            ])
+            let flowWritten = BotYAMLSerializer.serialize(flow)
+            let flowRead = try BotYAMLParser.parse(flowWritten)
+            XCTAssertEqual(flowRead["list"]?.items?.compactMap { $0.scalar?.text }, flowValues, "\(style) in:\n\(flowWritten)")
+            for (offset, value) in flowValues.enumerated() {
+                XCTAssertEqual(flowRead["map"]?["k\(offset)"]?.scalar?.text, value, "\(style) \(offset) in:\n\(flowWritten)")
+            }
         }
+        let handWritten = try BotYAMLParser.parse("mail: [Bob's Mail, 'it''s', Play '90s music]\n")
+        XCTAssertEqual(handWritten["mail"]?.items?.compactMap(\.string), ["Bob's Mail", "it's", "Play '90s music"])
         let comment = try BotYAMLParser.parse("name: Play '90s music  # my bot\nother: \"a # b\" # c\n")
         XCTAssertEqual(comment["name"]?.string, "Play '90s music")
         XCTAssertEqual(comment["other"]?.string, "a # b")
@@ -400,6 +418,18 @@ extension BotDefinitionTests {
         XCTAssertFalse(manager.fileExists(atPath: other.appending(path: "bot.yaml").path(percentEncoded: false)))
 
         try Data([7]).write(to: other.appending(path: "keep.txt"))
+        let nestedTarget = fixture.root.appending(path: "nested-target", directoryHint: .isDirectory)
+        try manager.createDirectory(at: nestedTarget, withIntermediateDirectories: true)
+        try Data([9]).write(to: nestedTarget.appending(path: "keep.txt"))
+        let inner = working.appending(path: "inner", directoryHint: .isDirectory)
+        try manager.createDirectory(at: inner, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: inner.appending(path: "linked-folder"), withDestinationURL: nestedTarget)
+        try fixture.state.setWorkingFolder(working, botID: "day")
+        try store.deleteBot(try store.deletionPreview(botID: "day"))
+        XCTAssertFalse(BotFiles.exists(working))
+        XCTAssertTrue(manager.fileExists(atPath: nestedTarget.appending(path: "keep.txt").path(percentEncoded: false)))
+        try store.create(.new(BotDefinition(name: "Day")), instructions: "", workspaceID: "w", botID: "day")
+        try manager.createDirectory(at: working, withIntermediateDirectories: true)
         try fixture.state.setWorkingFolder(working, botID: "day")
         let swapped = try store.deletionPreview(botID: "day")
         try manager.removeItem(at: working)

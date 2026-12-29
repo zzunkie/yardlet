@@ -129,7 +129,7 @@ enum BotYAMLSerializer {
         if first == "-", text.count == 1 || text.dropFirst().first == " " { return false }
         if text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { return false }
         if text.contains(": ") || text.contains(" #") { return false }
-        if inFlow, text.contains(where: { ",[]{}".contains($0) }) { return false }
+        if inFlow, text.contains(where: { ",[]{}'\"".contains($0) }) { return false }
         return true
     }
 

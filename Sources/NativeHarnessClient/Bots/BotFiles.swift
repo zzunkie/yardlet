@@ -60,10 +60,27 @@ enum BotFiles {
     static func remove(_ url: URL) throws {
         guard exists(url) else { return }
         if isLink(url) {
-            if FileLinks.remove(at: url.nativePath) { return }
-            if FileLinks.removeEmptyFolder(at: url.nativePath) { return }
+            if FileLinks.remove(at: url.nativePath) || FileLinks.removeEmptyFolder(at: url.nativePath) { return }
+            if FileLinks.destination(at: url.nativePath) != nil { throw BotFilesError.linked(url.lastPathComponent) }
+            try FileManager.default.removeItem(at: url)
+            return
         }
+        try removeLinks(inside: url)
         try FileManager.default.removeItem(at: url)
+    }
+
+    private static func removeLinks(inside folder: URL) throws {
+        let manager = FileManager.default
+        guard (try? manager.attributesOfItem(atPath: folder.nativePath))?[.type] as? FileAttributeType == .typeDirectory,
+              let names = try? manager.contentsOfDirectory(atPath: folder.nativePath) else { return }
+        for name in names {
+            let child = folder.appending(path: name)
+            if isLink(child) {
+                try remove(child)
+            } else {
+                try removeLinks(inside: child)
+            }
+        }
     }
 
     static func entries(in folder: URL?) -> [Entry] {

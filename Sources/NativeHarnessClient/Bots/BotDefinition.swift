@@ -20,19 +20,20 @@ enum BotMemoryCleanup: String, CaseIterable, Equatable, Sendable {
 }
 
 enum BotLook: Equatable, Sendable {
-    case parts(shape: String, color: String, eyes: String)
+    case parts(style: String, creature: String, color: String)
     case image(String)
 
-    static let shapes = ["round", "pebble", "square", "arch", "drop", "cloud", "bloom", "ears"]
-    static let colors = ["ink", "mist", "moss", "sea", "indigo", "plum", "brick", "ochre"]
-    static let eyes = ["dot", "tall", "smile", "calm", "wide", "glasses"]
+    static let styles = ["clay", "figure", "print", "fieldbook"]
+    static let creatures = ["owl", "snail", "ladybug", "bee", "frog", "sparrow", "hedgehog", "mole", "caterpillar",
+                            "butterfly", "mushroom", "rabbit"]
+    static let colors = ["natural", "ink", "mist", "moss", "sea", "indigo", "plum", "brick", "ochre"]
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg"]
-    static let standard = BotLook.parts(shape: "bloom", color: "ochre", eyes: "smile")
+    static let standard = BotLook.parts(style: "clay", creature: "owl", color: "natural")
 
     var node: BotYAMLNode {
         switch self {
-        case let .parts(shape, color, eyes):
-            return .map([("shape", .string(shape)), ("color", .string(color)), ("eyes", .string(eyes))], flow: true)
+        case let .parts(style, creature, color):
+            return .map([("style", .string(style)), ("creature", .string(creature)), ("color", .string(color))], flow: true)
         case let .image(name):
             return .string(name)
         }

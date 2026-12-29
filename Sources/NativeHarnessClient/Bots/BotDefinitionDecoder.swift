@@ -102,7 +102,7 @@ struct BotDefinitionDecoder {
             warn(entry.line, "“\(name)” is not a look Yardlet knows; the standard look is used")
             return .standard
         }
-        guard entry.value.entries != nil, case let .parts(shape, color, eyes) = BotLook.standard else {
+        guard entry.value.entries != nil, case let .parts(style, creature, color) = BotLook.standard else {
             warn(entry.line, "“look” is not a look Yardlet knows; the standard look is used")
             return .standard
         }
@@ -112,8 +112,8 @@ struct BotDefinitionDecoder {
             warn(entry.value.entry(key)?.line ?? entry.line, "“\(value)” is not a \(key) Yardlet knows; “\(fallback)” is used")
             return fallback
         }
-        return .parts(shape: part("shape", BotLook.shapes, shape), color: part("color", BotLook.colors, color),
-                      eyes: part("eyes", BotLook.eyes, eyes))
+        return .parts(style: part("style", BotLook.styles, style), creature: part("creature", BotLook.creatures, creature),
+                      color: part("color", BotLook.colors, color))
     }
 
     private mutating func access(_ entry: BotYAMLEntry) -> [String: BotAccessGrant] {

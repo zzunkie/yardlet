@@ -16,17 +16,27 @@ struct BotYAMLFlowParser {
     }
 
     static func isBalanced(_ text: String) -> Bool {
+        let characters = Array(text)
         var depth = 0
         var quote: Character?
-        var escaped = false
-        for character in text {
+        var offset = 0
+        func startsToken(_ offset: Int) -> Bool {
+            var index = offset - 1
+            while index >= 0, characters[index] == " " || characters[index] == "\t" { index -= 1 }
+            return index < 0 || "[{,:".contains(characters[index])
+        }
+        while offset < characters.count {
+            let character = characters[offset]
+            offset += 1
             if let open = quote {
-                if escaped { escaped = false } else if open == "\"", character == "\\" { escaped = true }
-                else if character == open { quote = nil }
+                if open == "\"", character == "\\" { offset += 1 }
+                else if character == open {
+                    if open == "'", offset < characters.count, characters[offset] == "'" { offset += 1 } else { quote = nil }
+                }
                 continue
             }
             switch character {
-            case "\"", "'": quote = character
+            case "\"", "'": if startsToken(offset - 1) { quote = character }
             case "[", "{": depth += 1
             case "]", "}": depth -= 1
             default: break

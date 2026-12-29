@@ -29,7 +29,7 @@ folder.
 ```yaml
 version: 1
 name: Day
-look: {shape: bloom, color: ochre, eyes: smile}   # or look: face.png
+look: {style: clay, creature: owl, color: natural}   # or look: face.png
 agent: <agent id>
 device: <device name>
 access:                  # nothing unless listed
@@ -51,7 +51,7 @@ events:
 | --- | --- | --- |
 | `version` | required | `1`. A larger number is refused, so an older Yardlet never applies a newer format |
 | `name` | required | Text |
-| `look` | bloom, ochre, smile | Shape, color and eyes by name, or a PNG or JPEG file in the same folder. An unknown name or a path outside the folder falls back to the standard part with a warning, never an error |
+| `look` | clay, owl, natural | A style (`clay`, `figure`, `print`, `fieldbook`), a creature (`owl`, `snail`, `ladybug`, `bee`, `frog`, `sparrow`, `hedgehog`, `mole`, `caterpillar`, `butterfly`, `mushroom`, `rabbit`) and a color (`natural`, `ink`, `mist`, `moss`, `sea`, `indigo`, `plum`, `brick`, `ochre`) by name, or a PNG or JPEG file in the same folder. An unknown name or a path outside the folder falls back to the standard part with a warning, never an error |
 | `agent`, `device` | none | Opaque IDs. The bot engine never branches on which harness an ID names |
 | `access` | nothing | Each kind is `all`, `true`, `false`, a name or a list of names; nested maps become `kind.sub`, so an empty key or one with a dot in it is an error |
 | `speaks_first` | `when_needed` | `never` or `when_needed` |
@@ -122,5 +122,5 @@ characters outside ASCII letters and digits, or in letter case, gets the creatio
 saved sessions by the folder path with those characters replaced, and two such folders would share one.
 
 `deletionPreview` lists the definition files, the state records and the working folder's file count and
-size. `deleteBot` removes all three; a folder that was replaced by a link loses only the link. Shared `aboutMe` memories stay unless the caller asks to remove the
+size. `deleteBot` removes all three; a folder that was replaced by a link loses only the link, and links inside a removed folder are unlinked first, so nothing they point to is touched. Shared `aboutMe` memories stay unless the caller asks to remove the
 ones this bot wrote.
