@@ -136,6 +136,41 @@ final class WindowsSignInSessionTests: XCTestCase {
         }
     }
 
+    func testEachStageOfASignInIsToldOnceWithoutTheCode() {
+        typealias Phase = HarnessSignIn.Phase
+        var voice = SignInVoice(), last: Phase?
+        let now = ContinuousClock.now
+        func told(_ phase: Phase?, after seconds: Int = 0) -> String? {
+            voice.follow("one", phase, after: last, of: .codex, at: now)
+            last = phase
+            return voice.take("one", at: now + .seconds(seconds))
+        }
+        let name = HarnessKind.codex.displayName
+        let handoff = Phase.inside(SignInProgress(phase: .browserHandoff))
+        let withCode = Phase.inside(SignInProgress(phase: .browserHandoff, code: "ABCD-1234"))
+        XCTAssertEqual(told(handoff), L10n.string("Continue in your browser"))
+        XCTAssertNil(told(handoff))
+        let words = told(withCode)
+        XCTAssertTrue(words?.contains(L10n.string("Verification code")) == true)
+        XCTAssertFalse(words?.contains("ABCD") == true)
+        XCTAssertNil(told(handoff))
+        XCTAssertNil(told(withCode))
+        XCTAssertEqual(told(.notSignedIn("printed by the program")), L10n.format("%@ is still not signed in.", name))
+        XCTAssertEqual(told(handoff), L10n.string("Continue in your browser"))
+        XCTAssertNil(told(.signedIn, after: 600))
+        XCTAssertNil(told(nil))
+    }
+
+    func testAStageThatWasNotHeardWaitsForTheNewestOne() {
+        var voice = SignInVoice()
+        voice.follow("one", .browser, after: nil, of: .codex)
+        voice.follow("one", .signedIn, after: .browser, of: .codex)
+        XCTAssertTrue(voice.waits("one"))
+        XCTAssertFalse(voice.waits("two"))
+        XCTAssertEqual(voice.take("one"), L10n.format("Signed in to %@.", HarnessKind.codex.displayName))
+        XCTAssertFalse(voice.waits("one"))
+    }
+
     func testOnlyTheProgramsOwnProcessesAreEnded() {
         typealias Member = WindowsConsoleTree.Member
         let members: [Int32: Member] = [

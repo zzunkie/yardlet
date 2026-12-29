@@ -53,7 +53,9 @@ final class HarnessSignIn {
         var isAutomatic: Bool
     }
 
-    private(set) var phases: [String: Phase] = [:]
+    private(set) var phases: [String: Phase] = [:] {
+        didSet { listen(to: oldValue) }
+    }
     private(set) var offered: Set<String> = []
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var running: Set<String> = []
@@ -65,6 +67,9 @@ final class HarnessSignIn {
     @ObservationIgnored private var roots: [String: XamlRoot] = [:]
     @ObservationIgnored private var keyboards: [String: KeyboardPromise] = [:]
     @ObservationIgnored private var details: SignInDetailsDialog?
+    @ObservationIgnored private var harnesses: [String: HarnessKind] = [:]
+    @ObservationIgnored private var voice = SignInVoice()
+    @ObservationIgnored private var places: [String: [FrameworkElement]] = [:]
     @ObservationIgnored private let log = QAEventLog.shared
 
     init(model: AppModel) {
@@ -212,7 +217,34 @@ final class HarnessSignIn {
         Task {
             await dialog.show()
             if details === dialog { details = nil }
+            tellWaiting()
             if case let .inside(progress)? = phases[choice.id] { show(progress, of: choice) }
+        }
+    }
+
+    private func listen(to old: [String: Phase]) {
+        for (id, harness) in harnesses where old[id] != phases[id] {
+            voice.follow(id, phases[id], after: old[id], of: harness)
+            if !voice.waits(id) { places[id] = nil }
+        }
+    }
+
+    func tell(_ ids: [String], from place: FrameworkElement) {
+        let mayTell = !showsDetails || details?.title == place
+        for id in ids where voice.waits(id) {
+            if mayTell, place.isLoaded, ScreenReader.isInFront(place), let words = voice.take(id) {
+                places[id] = nil
+                ScreenReader.say(words, from: place)
+            } else if places[id]?.contains(where: { $0 == place }) != true {
+                places[id, default: []].append(place)
+            }
+        }
+    }
+
+    func tellWaiting() {
+        for (id, elements) in places {
+            if !voice.waits(id) { places[id] = nil }
+            for place in elements { tell([id], from: place) }
         }
     }
 
@@ -230,6 +262,7 @@ final class HarnessSignIn {
                          _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
         guard running.insert(choice.id).inserted else { return }
         begun[choice.id] = .now
+        harnesses[choice.id] = choice.harness
         roots[choice.id] = root
         keyboards[choice.id] = WindowKeyboard.promise()
         Task {
@@ -658,6 +691,7 @@ final class SignInRow {
         case let .notSignedIn(reason, _)?:
             draw(reason ?? L10n.format("%@ is still not signed in.", name), .start)
         }
+        signIn.tell([reading.account.id], from: words)
     }
 
     private func offer(_ choice: AccountChoice?) {

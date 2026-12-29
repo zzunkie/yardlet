@@ -260,6 +260,7 @@ final class HarnessAccountSettings {
         report.visibility = problem.visibility
         Self.show(state.empty, in: empty)
         list.show(state.sections)
+        computer?.signIn.tell(state.sections.flatMap { $0.map(\.id) }, from: refresh)
         drawFound(state.found)
         refreshSwitches()
     }

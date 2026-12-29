@@ -147,7 +147,7 @@ final class SignInDetailsDialog {
     private let session: WindowsSignInSession
     private let dialog = ContentDialog()
     private let state = Border()
-    private let title = SettingsGroup.text("", isTitle: true)
+    let title = SettingsGroup.text("", isTitle: true)
     private let grid: TerminalGridView
     private let keys = StackPanel()
     private let ways = SignInTerminalKeys(WindowsShortcutPreferences.shared.table)
@@ -208,6 +208,9 @@ final class SignInDetailsDialog {
         dialog.title = heading
         dialog.content = content
         dialog.begins { [weak self] in self?.grid.focus() }
+        dialog.opened.addHandler { [weak self] _, _ in
+            if let self { self.signIn.tell([self.choice.id], from: self.title) }
+        }
         dialog.place(over: root)
     }
 
@@ -292,6 +295,7 @@ final class SignInDetailsDialog {
         showOffers(phase.offers)
         dialog.secondaryButtonText = phase.canCancel ? L10n.string("Cancel") : ""
         dialog.closeButtonText = L10n.string(phase.isRunning ? "Hide CLI details" : "Close")
+        signIn.tell([choice.id], from: title)
     }
 
     private func showOffers(_ next: SignInOffers?) {

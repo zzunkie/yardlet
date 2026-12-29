@@ -330,6 +330,7 @@ final class HarnessSettings {
         detail.view.visibility = state.page == nil ? .collapsed : .visible
         if let shown = state.page {
             detail.show(shown)
+            computer?.signIn.tell([AccountChoice.nativeID(for: shown.harness)], from: detail.back)
             log.write("settings harness page: \(shown.harness.rawValue) \(shown.heading.state?.rawValue ?? "none") "
                 + "quotas \(shown.usage?.quotas.count ?? 0) totals \(shown.usage?.totals.count ?? 0)")
             return

@@ -23,6 +23,7 @@ final class NewTaskAccountPicker {
         var perform: @MainActor (AccountRowAction, AccountChoice, XamlRoot?) -> Void
         var add: (@MainActor () -> Void)?
         var manage: (@MainActor () -> Void)?
+        var tell: @MainActor (_ ids: [String], _ place: FrameworkElement) -> Void = { _, _ in }
     }
 
     private static let width: Double = 420
@@ -169,6 +170,7 @@ final class NewTaskAccountPicker {
         Self.show(state.empty, in: empty)
         showAutomatic(state.automatic)
         list.show(state.sections)
+        source.tell(state.sections.flatMap { $0.map(\.id) }, refresh)
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
@@ -290,7 +292,7 @@ extension NewTaskAccountPicker.Source {
                 default: break
                 }
             },
-            add: add, manage: { manage(false) })
+            add: add, manage: { manage(false) }, tell: { signIn.tell($0, from: $1) })
     }
 
     static func host(_ form: RemoteNewTaskForm, harness: HarnessKind, manage: @escaping @MainActor () -> Void) -> Self {

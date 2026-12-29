@@ -73,6 +73,7 @@ final class HarnessPage {
     }
 
     let view = StackPanel()
+    let back: Button
     private static let logoSize: Double = 42
     private let perform: @MainActor (Action) -> Void
     private let heading = Section()
@@ -86,7 +87,7 @@ final class HarnessPage {
     init(perform: @escaping @MainActor (Action) -> Void) {
         self.perform = perform
         view.spacing = 12
-        let back = SettingsGroup.button(L10n.string("Back")) { perform(.back) }
+        back = SettingsGroup.button(L10n.string("Back")) { perform(.back) }
         let words = SettingsGroup.text(L10n.string("Back"))
         words.foreground = WindowsTheme.text.brush
         back.content = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.chevronLeft, size: 9), words])

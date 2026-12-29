@@ -358,6 +358,7 @@ final class MainWindow {
                 self.keys?.windowCameForward(by: args?.windowActivationState)
                 self.settings?.windowBecameActive()
                 self.notices.windowCameForward()
+                self.signIn.tellWaiting()
                 self.agents?.center.windowCameForward()
             }
         }
