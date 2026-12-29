@@ -254,6 +254,7 @@ final class WebPage {
         try configure(core)
         try followDevTools(core)
         self.core = core
+        view.allowDrop = true
         followWatch()
     }
 
@@ -378,6 +379,7 @@ final class WebPage {
         downloads = [:]
         core = nil
         leaveHolder()
+        view.allowDrop = false
         try? view.close()
     }
 
@@ -854,6 +856,7 @@ extension WebPage {
     private func processFailed(_ args: CoreWebView2ProcessFailedEventArgs) {
         switch args.processFailedKind {
         case .browserProcessExited:
+            view.allowDrop = false
             owner?.browserEnded("0x" + String(UInt32(bitPattern: args.exitCode), radix: 16, uppercase: true))
         case .renderProcessExited:
             forgetQuestions()

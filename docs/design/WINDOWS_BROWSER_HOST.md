@@ -150,6 +150,10 @@ stays. When the last page is closed, the runtime ends its browser process too.
 | `devTools` | A receiver for each DevTools event the client reads |
 | `frame`, `popup`, `cursor`, `contextMenu`, `compositionBounds` | Do not occur: the control draws the page |
 
+Files and words dropped on a page reach it. WinUI's control passes a drag on, but only gets one with `allowDrop`, and it
+would go on passing it to a page that is gone. So `WebPage` sets it once the page is there and takes it back when the page
+is closed or its browser process ends.
+
 In a tab the person uses, a file chooser is WebView2's own, which is Windows' dialog. So is one an agent opens with
 `showOpenFilePicker`, which DevTools does not hold back in this mode. A frame of another site has a DevTools session of its
 own, and its choosers are held back there.
