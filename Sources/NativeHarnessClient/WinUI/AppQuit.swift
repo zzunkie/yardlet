@@ -23,6 +23,7 @@ final class AppQuit {
     var bringForward: @MainActor (FrameworkElement?) -> Void = { _ in }
     var onLeave: @MainActor () -> Void = {}
     var onEnd: @MainActor () -> Void = {}
+    var isSigningIn: @MainActor () -> Bool = { false }
     private(set) var reopens = false
     var isAsking: Bool { stage == .asking }
     var isLeaving: Bool { stage == .leaving || stage == .ended }
@@ -146,8 +147,8 @@ final class AppQuit {
     }
 
     private func waitForTasks() {
-        updater?.waitForTasks(activeTasks: { [weak model] in
-            (model?.activeLocalSessions.count ?? 0) + (DialogLeaving.holdsTyping ? 1 : 0)
+        updater?.waitForTasks(activeTasks: { [weak model, isSigningIn] in
+            (model?.activeLocalSessions.count ?? 0) + (DialogLeaving.holdsTyping || isSigningIn() ? 1 : 0)
         },
                               restart: { [weak self] in self?.leave(.unattended) })
     }

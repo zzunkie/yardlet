@@ -124,6 +124,10 @@ final class YardletApp: XamlApplication {
                                             installUpdate: { [weak quit] in quit?.offerUpdate() },
                                             quit: { [weak quit] in quit?.start() })
             quit.bringForward = { [weak windows] in windows?.bringForward($0) }
+            quit.isSigningIn = { [weak windows, weak model] in
+                windows?.signIn.holdsRestart == true || RemoteConnectorSetupClient.underWay > 0
+                    || model?.connectorCenter?.activity.values.contains(.waitingForBrowser) == true
+            }
             windows.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
             windows.onRestart = { [weak quit] in quit?.restart() }
             quit.onLeave = { [weak windows, weak tray, weak links] in

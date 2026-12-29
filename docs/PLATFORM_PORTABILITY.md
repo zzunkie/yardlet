@@ -1412,7 +1412,8 @@ made for the Mac alone in between does no harm. A downloaded update is offered w
 account at the foot of the sidebar (`WinUI/SidebarUpdateStrip.swift`), the account menu, the notification area's menu
 and Settings › General. With no task working, Yardlet restarts right away. Otherwise it asks
 (`YardletUpdateOffer`, `WinUI/AppQuit.swift`): Restart When Tasks Finish waits until no task has run for five seconds
-(`YardletUpdateWaitPolicy`) and no open dialog holds words that aren't saved (`DialogLeaving`), Install and Restart stops them now. Velopack then opens the new version; it shows its own
+(`YardletUpdateWaitPolicy`), no open dialog holds words that aren't saved (`DialogLeaving`), and no sign-in to an account
+or a connector is under way that began in the last ten minutes; Install and Restart stops them now. Velopack then opens the new version; it shows its own
 progress only when a person asked for the restart just now. An update nobody asked for still installs the next time
 Yardlet quits. In a debug build in the background test mode, `YARDLET_UPDATE_QA=<version>` stands in for a downloaded
 update. Velopack checks a download against the SHA-256 the feed lists; nothing

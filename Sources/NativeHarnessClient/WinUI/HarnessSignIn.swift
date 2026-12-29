@@ -45,6 +45,7 @@ final class HarnessSignIn {
     private(set) var phases: [String: Phase] = [:]
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private var running: Set<String> = []
+    @ObservationIgnored private var begun: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var browsers: [String: CodexBrowserSignIn] = [:]
     @ObservationIgnored private var sessions: [String: WindowsSignInSession] = [:]
     @ObservationIgnored private var cancelled: Set<String> = []
@@ -68,6 +69,14 @@ final class HarnessSignIn {
     }
 
     func phase(_ choice: AccountChoice) -> Phase? { phases[choice.id] }
+
+    static let holdsRestartFor: Duration = .seconds(10 * 60)
+
+    static func holdsRestart(_ phase: Phase, begun: ContinuousClock.Instant?, at time: ContinuousClock.Instant = .now) -> Bool {
+        phase.isRunning && begun.map { time - $0 < holdsRestartFor } == true
+    }
+
+    var holdsRestart: Bool { phases.contains { Self.holdsRestart($0.value, begun: begun[$0.key]) } }
 
     func newTaskAccount(_ harness: HarnessKind) -> AccountChoice { target(harness) }
 
@@ -175,11 +184,13 @@ final class HarnessSignIn {
     private func perform(for choice: AccountChoice, in root: XamlRoot?,
                          _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
         guard running.insert(choice.id).inserted else { return }
+        begun[choice.id] = .now
         roots[choice.id] = root
         keyboards[choice.id] = WindowKeyboard.promise()
         Task {
             await work(self)
             running.remove(choice.id)
+            begun[choice.id] = nil
             roots[choice.id] = nil
             keyboards[choice.id] = nil
         }

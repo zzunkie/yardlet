@@ -7,6 +7,8 @@ import YardletRemote
 final class RemoteConnectorSetupClient {
     typealias Request = @MainActor (RemoteConnectorSetupRequest) async -> RemoteResponse
 
+    private(set) static var underWay = 0
+
     private(set) var state: RemoteConnectorSetupState?
     private(set) var isRunning = false
     private(set) var error: String?
@@ -47,6 +49,7 @@ final class RemoteConnectorSetupClient {
         error = nil
         deviceCode = nil
         isRunning = true
+        Self.underWay += 1
         work = Task { [weak self] in
             await self?.run(.init(action: .start, operationID: id, draft: draft, connectorID: connectorID))
         }
@@ -91,6 +94,7 @@ final class RemoteConnectorSetupClient {
         listener = nil
         work = nil
         operationID = nil
+        if isRunning { Self.underWay -= 1 }
         isRunning = false
     }
 
