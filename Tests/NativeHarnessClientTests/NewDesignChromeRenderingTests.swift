@@ -26,16 +26,16 @@ final class NewDesignChromeRenderingTests: XCTestCase {
             defer { host.close() }
             host.settle(passes: 14)
             let capture = try host.capture()
-            let harness = try XCTUnwrap(frames(HarnessKind.codex.displayName, in: host).max { $0.minY < $1.minY })
-            let tab = try XCTUnwrap(frames(sessions[0].title, in: host).first)
-            let add = try XCTUnwrap(frames(L10n.string("Add project…"), in: host).first)
+            let harness = try XCTUnwrap(host.frames(labelled: HarnessKind.codex.displayName).max { $0.minY < $1.minY })
+            let tab = try XCTUnwrap(host.frames(labelled: sessions[0].title).first)
+            let add = try XCTUnwrap(host.frames(labelled: L10n.string("Add project…")).first)
             let measured = [
                 ("harness name", NSRect(x: harness.minX + 18, y: harness.minY, width: harness.width - 18, height: harness.height)),
                 ("unselected tab", NSRect(x: tab.minX + 36, y: tab.minY + 4, width: tab.width - 72, height: tab.height - 8)),
                 ("section title", NSRect(x: 8, y: add.minY, width: add.minX - 16, height: add.height)),
             ]
             for (name, rect) in measured {
-                let ratio = contrast(in: rect, of: capture, windowHeight: size.height)
+                let ratio = WindowlessRender.contrast(in: rect, of: capture, windowHeight: size.height)
                 print(String(format: "[contrast] %@ %@ %.2f:1", name, appearance.suffix, ratio))
                 XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(name) in \(appearance.suffix) reads at \(ratio):1")
             }
@@ -49,51 +49,16 @@ final class NewDesignChromeRenderingTests: XCTestCase {
         let host = makeHost(model, defaults: defaults, appearance: .light)
         defer { host.close() }
         host.settle(passes: 14)
-        func strip() throws -> NSRect { try XCTUnwrap(frames(L10n.string("Sidebar tabs"), in: host).first) }
-        XCTAssertTrue(frames(L10n.string("Tabs"), in: host).isEmpty)
+        func strip() throws -> NSRect { try XCTUnwrap(host.frames(labelled: L10n.string("Sidebar tabs")).first) }
+        XCTAssertTrue(host.frames(labelled: L10n.string("Tabs")).isEmpty)
         let oneTab = try strip()
         model.splits.openInNewTab(.session(sessions[1].id))
-        await host.settle(until: { !self.frames(L10n.string("Tabs"), in: host).isEmpty })
+        await host.settle(until: { !host.frames(labelled: L10n.string("Tabs")).isEmpty })
         XCTAssertEqual(try strip(), oneTab, "Showing the window tabs moved the sidebar")
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mail")))
-        await host.settle(until: { !self.frames(L10n.string("Connect your mail"), in: host).isEmpty })
+        await host.settle(until: { !host.frames(labelled: L10n.string("Connect your mail")).isEmpty })
         XCTAssertEqual(try strip(), oneTab, "Mail moved the sidebar")
         XCTAssertEqual(ParityTheme.windowTabBarHeight, ParityTheme.titleBarHeight)
-    }
-
-    private func contrast(in rect: NSRect, of capture: WindowlessRender.Capture, windowHeight: CGFloat) -> Double {
-        let bitmap = capture.bitmap, scale = capture.backingScaleFactor
-        let xs = Int((rect.minX * scale).rounded())..<Int((rect.maxX * scale).rounded())
-        let ys = Int(((windowHeight - rect.maxY) * scale).rounded())..<Int(((windowHeight - rect.minY) * scale).rounded())
-        var counts: [ThemeRGB: Int] = [:]
-        var pixels: [ThemeRGB] = []
-        for x in xs where x >= 0 && x < bitmap.pixelsWide {
-            for y in ys where y >= 0 && y < bitmap.pixelsHigh {
-                guard let color = bitmap.colorAt(x: x, y: y) else { continue }
-                let rgb = ThemeRGB(value: Int((color.redComponent * 255).rounded()) << 16
-                                   | Int((color.greenComponent * 255).rounded()) << 8 | Int((color.blueComponent * 255).rounded()))
-                counts[rgb, default: 0] += 1
-                pixels.append(rgb)
-            }
-        }
-        guard let ground = counts.max(by: { $0.value < $1.value })?.key else { return 0 }
-        return pixels.map { $0.contrast(with: ground) }.max() ?? 0
-    }
-
-    private func frames(_ label: String, in host: WindowlessRender.Host<AnyView>) -> [NSRect] {
-        WindowlessRender.withAccessibilityTree {
-            var found: [NSRect] = []
-            func visit(_ node: AnyObject) {
-                for case let child as AnyObject in (node.accessibilityChildren?() ?? nil) ?? [] {
-                    if (child.accessibilityLabel?() ?? nil) == label, let frame = child.accessibilityFrame?() {
-                        found.append(host.window.convertFromScreen(frame))
-                    }
-                    visit(child)
-                }
-            }
-            visit(host.hosting)
-            return found
-        }
     }
 
     private func makeHost(_ model: AppModel, defaults: UserDefaults,

@@ -8,6 +8,14 @@ struct MailComposeView: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
+        if NewDesign.isOn {
+            MailDesignCompose(center: center, window: window)
+        } else {
+            legacy
+        }
+    }
+
+    @ViewBuilder private var legacy: some View {
         if let composition = window.composition {
             VStack(spacing: 0) {
                 bar(composition)
@@ -179,13 +187,6 @@ struct MailComposeView: View {
     }
 
     private func attach() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        panel.begin { response in
-            guard response == .OK else { return }
-            let chosen = window.composition?.attachments ?? []
-            window.composition?.attachments = chosen + panel.urls.filter { !chosen.contains($0) }
-        }
+        MailAttachmentPicker.choose(for: window)
     }
 }

@@ -22,6 +22,11 @@ struct MailContent: View {
                 MailComposeView(center: center, window: window)
             } else if center.accounts.isEmpty {
                 noAccounts
+            } else if NewDesign.isOn, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
+                MailDesignThread(thread: thread, account: account,
+                                 role: window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox,
+                                 failure: window.failure?.message, actions: actions)
+                    .id(thread.summary.id)
             } else if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                 MailThreadView(thread: thread, account: account,
                                role: window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox,

@@ -13,12 +13,21 @@ struct MailWorkspace: View {
     @Environment(\.taskAreaHeader) private var areaHeader
 
     var body: some View {
+        if NewDesign.isOn {
+            MailDesignWorkspace(header: areaHeader, tools: MailDesignTools(center: center, window: window, actions: actions,
+                                                                           onNewMessage: newMessage)) { content($0) }
+        } else {
+            content(areaHeader)
+        }
+    }
+
+    @ViewBuilder private func content(_ areaHeader: TaskAreaHeader?) -> some View {
         if let panel {
             MailBrowserLayout(panel: panel) { mailSplit }
         } else if let areaHeader {
             VStack(spacing: 0) {
                 areaHeader.content
-                Rectangle().fill(ParityTheme.separator).frame(height: 1)
+                if !NewDesign.isOn { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
                 mailSplit
             }
         } else {
@@ -38,13 +47,7 @@ struct MailWorkspace: View {
                     MailListRail(
                         center: center,
                         window: window,
-                        onNewMessage: {
-                            if let onNewMessage {
-                                onNewMessage()
-                            } else if let account = center.accountForNewMail(in: window.mailbox) {
-                                window.write(.new, account: account, center: center)
-                            }
-                        },
+                        onNewMessage: newMessage,
                         onRefresh: {
                             if let onRefresh { onRefresh() } else { Task { await center.refresh() } }
                         },
@@ -59,6 +62,14 @@ struct MailWorkspace: View {
             }
         }
         .task(id: center.accounts.map(\.id)) { window.resume(in: center) }
+    }
+
+    private func newMessage() {
+        if let onNewMessage {
+            onNewMessage()
+        } else if let account = center.accountForNewMail(in: window.mailbox) {
+            window.write(.new, account: account, center: center)
+        }
     }
 }
 

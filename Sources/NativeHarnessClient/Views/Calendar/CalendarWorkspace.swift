@@ -19,8 +19,12 @@ struct CalendarWorkspace: View {
         let slots = center.showsSchedules
             ? CalendarScheduleSlot.slots(of: schedules, in: window.range, calendar: window.calendar) : []
         VStack(spacing: 0) {
-            titleBar(AnyView(titleRow))
-            Rectangle().fill(ParityTheme.separator).frame(height: 1)
+            if NewDesign.isOn {
+                titleBar(AnyView(CalendarDesignTitleRow(center: center, window: window)))
+            } else {
+                titleBar(AnyView(titleRow))
+                Rectangle().fill(ParityTheme.separator).frame(height: 1)
+            }
             HStack(spacing: 0) {
                 if showsList {
                     CalendarListRail(
@@ -47,8 +51,8 @@ struct CalendarWorkspace: View {
                                      window.show(day, as: .day)
                                      window.selection = nil
                                  })
-                    .padding(.leading, 6)
-                    .padding(.trailing, 12)
+                    .padding(.leading, NewDesign.isOn ? 0 : 6)
+                    .padding(.trailing, NewDesign.isOn ? 0 : 12)
                 if chosen == nil, window.span == .day, !slots.isEmpty {
                     CalendarDayRunsList(slots: slots, calendar: window.calendar, onOpenSchedule: onOpenSchedule)
                         .id(window.range.start)
