@@ -767,7 +767,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   account's note stands, the person sees the stage, the code with **Copy sign-in code**, **Continue in browser**, which
   opens an `https` address again only when pressed, **Show CLI details** and Cancel. The details
   (`WinUI/SignInDetails.swift`) are a dialog with the terminal; it opens by itself once, when the CLI asks for something
-  Yardlet doesn't type and the person has pressed nothing since the sign-in began. Hiding it leaves the sign-in running. Cancel and quitting end the console and the CLI's own
+  Yardlet doesn't type and the person has pressed nothing since the sign-in began. Tab and Esc belong to the CLI while it
+  runs; Ctrl+J, or the key chosen in its place, moves from the terminal to the dialog's buttons and back, and Tab goes
+  past it. A screen reader hears each stage once, without the code. Hiding it leaves the sign-in running. Cancel and quitting end the console and the CLI's own
   processes, and leave a program with windows that it opened, such as the browser (`WindowsConsoleTree`). Nothing the CLI
   prints is logged or saved; after a failure it can be read until the next sign-in. The CLI opens the browser itself, and
   the login is read again once the CLI ends, or while it runs for one that stays open after signing in (Antigravity, Pi),
