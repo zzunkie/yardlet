@@ -60,7 +60,7 @@ enum FilePreviews {
             button.previewKeyDown.addHandler { _, args in
                 guard let args, args.key == .c, ComposerKeys.isControlDown else { return }
                 args.handled = true
-                Task { if let data = await picture.originalData() { await ImageActions.copy(data) } }
+                Task { await ImageActions.copy(picture.originalData()) }
             }
             place.child = button
             ready(button)

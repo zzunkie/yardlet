@@ -263,7 +263,8 @@ final class PasswordItemDialog {
                 return
             }
             Task {
-                guard await self.isConfirmed(reason), let secret = await self.vault.secret(of: id) else { return }
+                guard await self.isConfirmed(reason) else { return }
+                guard let secret = await self.vault.secret(of: id) else { return WindowsBeep.refuse() }
                 entry.show(true, saved(secret))
                 name(button, L10n.string("Hide"))
             }
@@ -383,7 +384,8 @@ final class PasswordItemDialog {
         guard let id = original?.id else { return }
         Task {
             guard await isConfirmed(L10n.string("show the previous passwords")) else { return }
-            previous = await vault.secret(of: id)?.previousPasswords ?? []
+            guard let secret = await vault.secret(of: id) else { return WindowsBeep.refuse() }
+            previous = secret.previousPasswords
             drawPrevious()
         }
     }

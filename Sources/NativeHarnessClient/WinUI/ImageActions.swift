@@ -23,9 +23,13 @@ enum ImageActions {
     private static var saveTitle: String { L10n.string("Save Image…").trimmingCharacters(in: CharacterSet(charactersIn: "…")) }
 
     @discardableResult
-    static func copy(_ data: Data) async -> Bool {
-        guard let package = await package(DrawingPictures.picture(of: data)?.png ?? data) else { return false }
-        return WindowsKeptCopies.put(package)
+    static func copy(_ data: Data?) async -> Bool {
+        guard let data, let package = await package(DrawingPictures.picture(of: data)?.png ?? data),
+              WindowsKeptCopies.put(package) else {
+            WindowsBeep.refuse()
+            return false
+        }
+        return true
     }
 
     @discardableResult
@@ -53,13 +57,13 @@ enum ImageActions {
     static func add(to menu: MenuFlyout, name: String, root: @escaping @MainActor () -> XamlRoot?,
                     data: @escaping @MainActor () async -> Data?) {
         menu.items.append(TaskActions.item(L10n.string("Copy Image")) {
-            Task { if let data = await data() { await copy(data) } }
+            Task { await copy(data()) }
         })
         menu.items.append(TaskActions.item(L10n.string("Save Image…")) {
             Task {
                 let root = root()
-                guard let data = await data(), let error = await save(data, name: name, over: root) else { return }
-                tell(error, over: root)
+                guard let data = await data() else { return WindowsBeep.refuse() }
+                if let error = await save(data, name: name, over: root) { tell(error, over: root) }
             }
         })
     }
