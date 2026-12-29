@@ -119,7 +119,8 @@ final class SidebarHoverCard {
         card.width = place.width
         try? card.measure(Size(width: Float(card.width), height: .infinity))
         let margin = Double(SidebarHoverCardMetrics.margin)
-        let lowest = root.actualHeight - margin - Double(card.desiredSize.height)
+        let height = Double(card.desiredSize.height) - card.margin.top
+        let lowest = root.actualHeight - margin - height
         card.margin = Thickness(left: place.left,
                                 top: max(margin, min(shown.rowFrame.minY, lowest)), right: 0, bottom: 0)
     }
