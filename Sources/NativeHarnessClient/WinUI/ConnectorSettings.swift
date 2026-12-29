@@ -360,7 +360,10 @@ final class ConnectorSettings {
         guard entries[id] == nil, let now = controls[id], let first = now.first, before.first !== first else { return }
         let place = before.count == now.count ? place : nil
         try? view.updateLayout()
-        _ = ((place.map { [now[$0]] } ?? []) + now).first { (try? $0.focus(.programmatic)) == true }
+        let give: @MainActor () -> Void = {
+            _ = ((place.map { [now[$0]] } ?? []) + now).first { (try? $0.focus(.programmatic)) == true }
+        }
+        if !WindowKeyboard.waits(for: view, give) { give() }
     }
 
     private var usesClaudeAI: Bool {

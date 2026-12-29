@@ -750,6 +750,14 @@ extension BrowserPanel {
         tab.send(.focus(tab: tab.id, isFocused: true))
     }
 
+    private func focusShown() {
+        switch nextCover() {
+        case nil: focusPage()
+        case .elsewhere?: return
+        case .start?, .failure?, .noRuntime?: address.focus()
+        }
+    }
+
     private func openFind() {
         guard tab != nil else { return }
         let wasOpen = findRow.view.visibility == .visible
@@ -954,7 +962,7 @@ extension BrowserPanel {
         signInCard.cancel = { [weak self] in self?.endSignIn { host, _, tab in host.send(.closeChromiumWindows(tabs: [tab])) } }
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
         passwords?.endNotice = { [weak self] in self?.closeNotice() }
-        passwords?.focusPage = { [weak self] in self?.focusPage() }
+        passwords?.focusPage = { [weak self] in self?.focusShown() }
         wallet?.tell = { [weak self] in self?.showNotice($0) }
         wallet?.holdKeyboard = { [weak self] in self?.head.takeKeyboard() }
         wallet?.focusPage = { [weak self] in
@@ -1326,7 +1334,7 @@ extension BrowserPanel {
                 BrowserPanelParts.closeButton { [weak self] in self?.closeNotice() }
             ]), named: "notice", to: barStack)
         }
-        BrowserPanelParts.giveKeyboard(back: held, in: barStack) { [weak self] in self?.focusPage() }
+        BrowserPanelParts.giveKeyboard(back: held, in: barStack) { [weak self] in self?.focusShown() }
         log.write("browser bars: \([next.isUnresponsive ? "unresponsive" : nil, next.permission.map { _ in "permission" }, next.app.map { _ in "app" }, next.chooser.map { _ in "file" }, next.handoff.map { _ in "handoff" }, next.notice.map { _ in "notice" }].compactMap { $0 })")
     }
 

@@ -157,6 +157,11 @@ final class RemoteBrowserPane {
         try? address.selectAll()
     }
 
+    private func focusShown() {
+        guard let shown, shown.isHere else { return }
+        if shown.cover == .none { page.focus() } else { focusAddress() }
+    }
+
     private func follow() {
         guard !isStopped else { return }
         reads += 1
@@ -308,7 +313,7 @@ final class RemoteBrowserPane {
                 BrowserPanelParts.closeButton { [weak self] in self?.browser.refusal = nil }
             ]), named: "refusal", to: bars)
         }
-        BrowserPanelParts.giveKeyboard(back: held, in: bars) { [weak self] in self?.page.focus() }
+        BrowserPanelParts.giveKeyboard(back: held, in: bars) { [weak self] in self?.focusShown() }
         let words = [next.handoff.map { _ in "handoff" }, next.permission.map { _ in "permission" }, next.wait.map { _ in "wait" },
                      next.refusal.map { _ in "refusal" }].compactMap { $0 }
         log.write("host page bars: \(words)")

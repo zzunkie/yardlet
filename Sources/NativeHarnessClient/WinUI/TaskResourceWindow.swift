@@ -369,17 +369,20 @@ final class TaskResourceWindow {
         window.content = scaled.view
         WindowsTheme.follow(scaled.view)
         window.followTitleBarTheme(of: root)
-        window.activated.addHandler { [weak self] _, _ in
+        let handle = window.appWindow.id.value
+        window.activated.addHandler { [weak self] _, args in
+            _ = WindowKeyboard.comesTo(handle, by: args?.windowActivationState)
             Task { @MainActor in self?.monitor.setApplicationActive(WindowsForeground.isYardlet) }
         }
         window.closed.addHandler { [weak self] _, _ in
+            WindowKeyboard.forget(handle)
             guard let self else { return }
             self.table.stop()
             Self.opened = nil
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
         WindowPlacement.place(window, size: Self.size, minimum: Self.minimumSize, over: source)
-        WindowsHeldTitleBar.follow(window.appWindow.id.value)
+        WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)
         table.start()
     }

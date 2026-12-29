@@ -603,9 +603,9 @@ final class ConnectorAddDialog {
         draw()
         try? list.updateLayout()
         if let entryField, searchStandsIn || search.focusState == .unfocused {
-            _ = try? entryField.focus(.programmatic)
+            WindowKeyboard.give(to: entryField)
         } else if let held, !held.returns(to: list) {
-            searchStandsIn = (try? search.focus(.programmatic)) == true
+            searchStandsIn = WindowKeyboard.give(to: search)
         }
         guard failure?.row == row else { return }
         Task { try? problem?.startBringIntoView() }

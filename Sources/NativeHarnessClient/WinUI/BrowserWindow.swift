@@ -86,7 +86,9 @@ final class BrowserWindow {
                 Task { @MainActor in self.dock() }
             }
         }
+        window.activated.addHandler { _, args in _ = WindowKeyboard.comesTo(handle, by: args?.windowActivationState) }
         window.closed.addHandler { [weak self] _, _ in
+            WindowKeyboard.forget(handle)
             guard let self else { return }
             self.end()
             Task { @MainActor in withExtendedLifetime(self) {} }
