@@ -41,6 +41,18 @@ final class WindowsRemoteFileLineTests: XCTestCase {
         try await until { record.all.filter { $0 == "ended" }.count == most + 3 }
     }
 
+    func testFoldersThatHangDoNotHoldUpTheOthersForLong() async throws {
+        let line = RemoteFileLine(slowAfter: 0.05), record = Record(), gate = DispatchSemaphore(value: 0)
+        let most = RemoteFileLine.maxAtOnce
+        for index in 0..<most { line.add("\(index)") { gate.wait(); record.add("hung") } }
+        line.add("0") { record.add("after") }
+        line.add("well") { record.add("well") }
+        try await until { record.all == ["well"] }
+        for _ in 0..<most { gate.signal() }
+        try await until { record.all.count == most + 2 }
+        XCTAssertTrue(record.all.contains("after"))
+    }
+
     func testAFolderIsOnePlaceHoweverItIsWritten() {
         let one = RemoteFileScope(folder: URL(filePath: "C:/Work/App", directoryHint: .isDirectory))
         let same = RemoteFileScope(folder: URL(filePath: "c:/work/app"))
