@@ -4440,6 +4440,8 @@
 "Checks failed" = "Checks failed";
 "Pull request #%lld: checks failed" = "Pull request #%lld: checks failed";
 "Subtask" = "Subtask";
+"Parent task" = "Parent task";
+"External agent" = "External agent";
 "%lld running in the family" = "%lld running";
 "%lld to approve" = "%lld to approve";
 "%lld to answer" = "%lld to answer";

@@ -46,7 +46,18 @@ struct ConversationSentMessage: View {
         .modifier(ConversationMessageFrame(label: label, phase: phase, isHistoryMatch: isHistoryMatch))
     }
 
+    @ViewBuilder
     private func receivedFromTask(_ message: TaskMessage) -> some View {
+        if NewDesign.isOn {
+            ConversationDesignTaskMessage(itemID: itemID, text: text, message: message)
+                .modifier(ConversationMessageFrame(label: message.senderLabel, phase: phase,
+                                                   isHistoryMatch: isHistoryMatch))
+        } else {
+            legacyReceivedFromTask(message)
+        }
+    }
+
+    private func legacyReceivedFromTask(_ message: TaskMessage) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             taskMessageLabel(message)
             receivedText(clip: .sentMessage)

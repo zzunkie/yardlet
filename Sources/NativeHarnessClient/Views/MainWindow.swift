@@ -1802,6 +1802,7 @@ struct MainWindow: View {
         })
         .environment(\.taskSuggestionActions, model.taskSuggestionActions(
             for: session, askForFolder: { $0(NewTaskDestination.askForFolder()) }, openTask: { activateTask($0) }))
+        .environment(\.taskMessageSenders, model.taskMessageSenders(for: session))
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)
         .environment(\.openSettings, { presentSettings($0) })
         .environment(\.agentRunActions, agentRunActions(for: session, opensInPanel: !conversationOnly))
