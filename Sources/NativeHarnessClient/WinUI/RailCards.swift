@@ -439,18 +439,20 @@ struct RailCards {
 
     private func outputs(_ outputs: [SessionRailContent.Output]) -> UIElement {
         limited(outputs, to: 5) { output in
-            let date = output.writtenAt.map { writtenAt in
-                let label = Self.words("", color: WindowsTheme.tertiaryText)
-                let update = { label.text = RelativeTime.ago(writtenAt, relativeTo: Date(), named: true) }
-                update()
-                ticks.add(eachSecond: false, update)
-                return label
-            }
+            let date = output.writtenAt.map { _ in Self.words("", color: WindowsTheme.tertiaryText) }
             let openFile = actions.openFile, openInItsApp = actions.openInItsApp, reveal = actions.reveal
             let path = actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath
             let button = Self.button(Self.row(Self.glyph(output.url), output.name, trailing: date.map { [$0] } ?? [],
                                               offersWhole: false),
                                      name: output.name, help: path) { openFile(output.url) }
+            if let date, let writtenAt = output.writtenAt {
+                let update = {
+                    date.text = RelativeTime.ago(writtenAt, relativeTo: Date(), named: true)
+                    try? AutomationProperties.setItemStatus(button, date.text)
+                }
+                update()
+                ticks.add(eachSecond: false, update)
+            }
             var items = [MenuEntry(L10n.string("Open in its app")) { openInItsApp(output.url) }]
             if let reveal { items.append(MenuEntry(L10n.string("Show in File Explorer")) { reveal(output.url) }) }
             items.append(MenuEntry(L10n.string("Copy path")) { ConversationStyle.copy(path) })

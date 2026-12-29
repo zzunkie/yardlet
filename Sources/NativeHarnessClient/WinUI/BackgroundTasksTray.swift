@@ -203,10 +203,10 @@ final class BackgroundTasksTray {
             clocks.append((state, line.startedAt))
         }
         let glyph = line.opensConversation ? "\u{E77B}" : ConversationStyle.Glyph.terminal
-        let title = Self.nested(RailCards.row(glyph, Self.title(line), trailing: [state]), at: line.depth)
+        let title = Self.nested(RailCards.row(glyph, Self.title(line)), at: line.depth)
         let placed = Grid()
         placed.columnSpacing = 8
-        SidebarStyle.columns(placed, [SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(placed, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         placed.margin = Thickness(left: Double(line.depth) * 18, top: 0, right: 0, bottom: 0)
         if let open {
             let detail: TaskSideDetail = line.opensConversation ? .subtask(activityID: line.id, title: line.title)
@@ -219,6 +219,8 @@ final class BackgroundTasksTray {
         } else {
             placed.children.append(title)
         }
+        try? Grid.setColumn(state, 1)
+        placed.children.append(state)
         if line.canStop {
             let id = line.id
             let button = RailCards.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop this task")) { [weak self] in
@@ -226,7 +228,7 @@ final class BackgroundTasksTray {
             }
             KeptKeyboard.name(button, "stop \(id)")
             button.isEnabled = !line.isStopping
-            try? Grid.setColumn(button, 1)
+            try? Grid.setColumn(button, 2)
             placed.children.append(button)
         }
         guard let error = line.error else { return placed }

@@ -227,6 +227,8 @@ final class RemoteNewTaskPane {
         starting.height = 14
         starting.verticalAlignment = .center
         starting.visibility = .collapsed
+        try? AutomationProperties.setName(starting, L10n.string("Starting task…"))
+        try? ToolTipService.setToolTip(starting, L10n.string("Starting task…"))
         sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.start() } }
 
         chips.redraw = { [weak self] in self?.showControls() }

@@ -71,16 +71,26 @@ final class ConversationTurnMarks {
             column.children.removeAtEnd()
         }
         while buttons.count < next.count { add() }
-        for (index, mark) in next.enumerated() {
+        for index in next.indices {
             try? AutomationProperties.setName(buttons[index], L10n.format("Turn %lld of %lld", Int64(index + 1), Int64(next.count)))
-            try? AutomationProperties.setItemStatus(buttons[index], mark.status)
         }
+        tellStatus()
         if moved { drawFocus() }
+    }
+
+    private var current: Int? { CodexTimelineNavigation.focusedIndex(turnIDs: marks.map(\.id), focusedID: focused) }
+
+    private func tellStatus() {
+        for (index, mark) in marks.enumerated() {
+            let words = index == current ? [L10n.string("Selected"), mark.status] : [mark.status]
+            try? AutomationProperties.setItemStatus(buttons[index], words.filter { !$0.isEmpty }.joined(separator: ", "))
+        }
     }
 
     func focus(on turnID: String?) {
         guard turnID != focused else { return }
         focused = turnID
+        tellStatus()
         drawFocus()
     }
 
@@ -109,7 +119,7 @@ final class ConversationTurnMarks {
     }
 
     private func drawFocus() {
-        let current = CodexTimelineNavigation.focusedIndex(turnIDs: marks.map(\.id), focusedID: focused)
+        let current = current
         for (index, button) in buttons.enumerated() {
             let isFocused = index == current
             button.isTabStop = isFocused

@@ -192,7 +192,9 @@ extension RailCards {
             SessionJobText.detail(job, now: Date())
         }
         try? ToolTipService.setToolTip(row, job.prompt)
-        try? AutomationProperties.setName(row, "\(title), \(SessionJobText.detail(job, now: Date()))")
+        let tell = { _ = try? AutomationProperties.setName(row, "\(title), \(SessionJobText.detail(job, now: Date()))") }
+        tell()
+        ticks.add(eachSecond: false, tell)
         return row
     }
 
@@ -209,7 +211,9 @@ extension RailCards {
         let button = Self.button(row, name: schedule.name, help: L10n.format("Open %@ in Scheduled tasks", schedule.name)) {
             open(schedule.id)
         }
-        try? AutomationProperties.setItemStatus(button, detail())
+        let tell = { _ = try? AutomationProperties.setItemStatus(button, detail()) }
+        tell()
+        ticks.add(eachSecond: false, tell)
         return button
     }
 
@@ -229,21 +233,21 @@ extension RailCards {
         let icon = Self.icon(row.opensConversation ? "\u{E77B}" : "\u{E756}")
         let model = row.showsHarnessModel ? Self.words(reading.modelNames.label(model: row.activity.subtask?.model),
                                                        color: WindowsTheme.tertiaryText) : nil
-        let line = Self.named([turn, icon].compactMap { $0 }, Self.words(row.title), model: model, trailing: state)
+        let line = Self.named([turn, icon].compactMap { $0 }, Self.words(row.title), model: model)
         let id = row.activity.id, title = row.title
         let open = actions.opening(row.opensConversation ? .subtask(activityID: id, title: title)
             : .panel(.claudeTaskOutput(activityID: id, title: title)))
         let placed = Self.opening(line, name: row.title, hint: row.opensConversation ? "Open conversation" : "View output",
-                                  stop: stopButton, action: open)
+                                  state: state, stop: stopButton, action: open)
         placed.margin = Thickness(left: Double(row.depth) * 16, top: 0, right: 0, bottom: 0)
         return placed
     }
 
-    private static func opening(_ line: Grid, name: String, hint: String, stop: Button?,
+    private static func opening(_ line: Grid, name: String, hint: String, state: TextBlock? = nil, stop: Button?,
                                 action: (@MainActor () -> Void)?) -> Grid {
         let placed = Grid()
         placed.columnSpacing = 8
-        SidebarStyle.columns(placed, [SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(placed, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         if let action {
             let button = button(line, name: name, help: name, action: action)
             try? AutomationProperties.setHelpText(button, L10n.string(hint))
@@ -252,9 +256,10 @@ extension RailCards {
             try? ToolTipService.setToolTip(line, name)
             placed.children.append(line)
         }
-        if let stop {
-            try? Grid.setColumn(stop, 1)
-            placed.children.append(stop)
+        for (column, part) in [state, stop].enumerated() {
+            guard let part else { continue }
+            try? Grid.setColumn(part, Int32(column + 1))
+            placed.children.append(part)
         }
         return placed
     }
