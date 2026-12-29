@@ -108,9 +108,28 @@ enum WindowKeyboard {
 @MainActor
 private final class DialogArrival {
     var place = NewPlace()
+    var beginning = DialogBeginning()
 }
 
 extension ContentDialog {
+    @MainActor
+    func begins(at place: @escaping @MainActor () -> Void) {
+        let arrival = DialogArrival()
+        let begin: @MainActor () -> Void = {
+            guard arrival.beginning.promise == nil || WindowKeyboard.holds(arrival.beginning.promise) else { return }
+            arrival.beginning.began(WindowKeyboard.promise())
+            place()
+        }
+        opened.addHandler { _, _ in begin() }
+        guard let shown = content as? FrameworkElement else { return }
+        shown.loaded.addHandler { _, _ in Task { @MainActor in begin() } }
+        shown.gotFocus.addHandler { _, args in
+            guard (args?.originalSource as? UIElement)?.focusState == .programmatic,
+                  WindowKeyboard.holds(arrival.beginning.promise), arrival.beginning.takesBack() else { return }
+            place()
+        }
+    }
+
     @MainActor
     func leavesOutQuickPresses() {
         let arrival = DialogArrival()

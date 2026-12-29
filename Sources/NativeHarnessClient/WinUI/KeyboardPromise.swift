@@ -39,6 +39,25 @@ struct KeyboardPromise: Equatable {
     }
 }
 
+struct DialogBeginning {
+    private static let settling = Duration.seconds(1)
+    private static let most = 3
+    private(set) var promise: KeyboardPromise?
+    private var time: ContinuousClock.Instant?
+    private var returns = 0
+
+    mutating func began(_ promise: KeyboardPromise, at time: ContinuousClock.Instant = .now) {
+        self.promise = promise
+        self.time = time
+    }
+
+    mutating func takesBack(at now: ContinuousClock.Instant = .now) -> Bool {
+        guard returns < Self.most, let time, now - time < Self.settling else { return false }
+        returns += 1
+        return true
+    }
+}
+
 struct KeyboardAsks {
     enum Standing {
         case none, holds, void

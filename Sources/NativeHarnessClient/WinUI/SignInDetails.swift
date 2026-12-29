@@ -137,7 +137,7 @@ final class SignInDetailsDialog {
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
         dialog.title = heading
         dialog.content = content
-        dialog.opened.addHandler { [weak self] _, _ in self?.grid.focus() }
+        dialog.begins { [weak self] in self?.grid.focus() }
         dialog.place(over: root)
     }
 

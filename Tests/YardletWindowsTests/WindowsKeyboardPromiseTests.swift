@@ -36,6 +36,16 @@ final class WindowsKeyboardPromiseTests: XCTestCase {
         XCTAssertTrue(holds(promise()))
     }
 
+    func testADialogTakesItsBeginningBackAFewTimesAtMostAndOnlyAtFirst() {
+        var beginning = DialogBeginning()
+        XCTAssertFalse(beginning.takesBack(at: start))
+        beginning.began(promise(), at: start)
+        XCTAssertTrue(beginning.takesBack(at: start + .milliseconds(200)))
+        XCTAssertFalse(beginning.takesBack(at: start + .seconds(2)))
+        beginning.began(promise(), at: start + .seconds(3))
+        XCTAssertEqual((0..<5).map { _ in beginning.takesBack(at: start + .seconds(3)) }, [true, true, false, false, false])
+    }
+
     func testAKeyOfTheInputMethodVoidsIt() {
         let asked = promise()
         key(VK_PROCESSKEY)

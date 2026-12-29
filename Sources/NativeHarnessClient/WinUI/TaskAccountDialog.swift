@@ -86,7 +86,7 @@ final class TaskAccountDialog {
         dialog.content = content
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: owner.xamlRoot)
-        dialog.opened.addHandler { [weak self] _, _ in
+        dialog.begins { [weak self] in
             guard let self else { return }
             self.awaitsChoice = !self.list.focusFirstChoice()
         }
