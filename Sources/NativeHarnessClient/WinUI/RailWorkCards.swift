@@ -36,18 +36,24 @@ extension RailCards {
             line.children.append(dismiss)
         }
         let stack = Self.stack([line], spacing: 4)
-        func add(_ words: String, color: ThemeColor, lines: Int32, selectable: Bool = false) {
+        @discardableResult
+        func add(_ words: String, color: ThemeColor, lines: Int32, selectable: Bool = false) -> TextBlock {
             let block = Self.words(words, color: color)
             WholeWords.wrap(block, lines: lines)
             block.isTextSelectionEnabled = selectable
             WholeWords.offerCopy(on: block)
             block.margin = Thickness(left: Self.iconWidth + 8, top: 0, right: 0, bottom: 0)
             stack.children.append(block)
+            return block
         }
         let place = actions.suggestions?.startPlace(suggestion)
             ?? TaskSuggestionStartPlace(startsInWorktree: suggestion.startsInNewWorktree)
         let summary = place.summary(tldr: suggestion.tldr)
-        if !summary.isEmpty { add(summary, color: WindowsTheme.secondaryText, lines: 2) }
+        if !place.line.isEmpty {
+            try? AutomationProperties.setName(add(place.line, color: WindowsTheme.secondaryText, lines: 2), summary)
+        } else if !summary.isEmpty {
+            try? AutomationProperties.setHelpText(open, summary)
+        }
         if case let .failed(reason)? = progress { add(reason, color: SidebarStyle.red, lines: 3, selectable: true) }
         return stack
     }

@@ -138,4 +138,13 @@ final class WindowsRailCardsTests: XCTestCase {
         XCTAssertEqual(reads, 1)
         XCTAssertEqual(pauses.count, 2)
     }
+
+    func testASuggestedTasksLineLeavesItsDescriptionOut() {
+        let place = TaskSuggestionStartPlace(label: "Starts in web", startsInWorktree: true, settings: "Opus · High")
+        let whole = place.summary(tldr: "Mends the header")
+        XCTAssertEqual(whole, place.line + " · Mends the header")
+        XCTAssertFalse(place.line.contains("Mends"))
+        XCTAssertTrue(place.line.hasSuffix("Opus · High"))
+        XCTAssertTrue(TaskSuggestionStartPlace(startsInWorktree: false).line.isEmpty)
+    }
 }

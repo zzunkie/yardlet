@@ -24,6 +24,8 @@ struct TaskSuggestionStartPlace: Equatable {
         [label, startsInWorktree ? L10n.string("In a worktree") : nil].compactMap { $0 }
     }
 
+    var line: String { summary(tldr: nil) }
+
     func summary(tldr: String?) -> String {
         (words + [settings, tldr].compactMap { $0 }).joined(separator: " · ")
     }
