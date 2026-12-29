@@ -12,7 +12,13 @@ final class AppModelRemoteBridge: RemoteBridge {
     private(set) weak var model: AppModel?
     private(set) var changeHandler: (@Sendable (RemoteBridgeChange) -> Void)?
     private var cachedSnapshot: RemoteSnapshot?
-    private var cachedConversations: [ConversationKey: RemoteConversation] = [:]
+    private struct MadeConversation {
+        let conversation: RemoteConversation
+        let asked: Set<String>
+    }
+
+    private var cachedConversations: [ConversationKey: MadeConversation] = [:]
+    private var picturesAhead: [UUID: Set<String>] = [:]
     private var projectionCaches: [UUID: ConversationProjectionCache] = [:]
     private var turnMemos: [ConversationKey: [String: (turn: ConversationTurn, remote: RemoteTurn)]] = [:]
     private let previews: RemoteImagePreviews?
@@ -283,19 +289,37 @@ final class AppModelRemoteBridge: RemoteBridge {
     }
 
     func conversation(of taskID: String, detail: RemoteConversationDetail) -> RemoteConversation? {
+        conversation(of: taskID, detail: detail, within: nil)
+    }
+
+    func conversation(of taskID: String, detail: RemoteConversationDetail, reach: RemoteConversationReach) -> RemoteConversation? {
+        conversation(of: taskID, detail: detail, within: reach)
+    }
+
+    private func conversation(of taskID: String, detail: RemoteConversationDetail,
+                              within reach: RemoteConversationReach?) -> RemoteConversation? {
         guard let model, let id = UUID(uuidString: taskID) else { return nil }
         let key = ConversationKey(id: id, detail: detail)
-        if let cached = cachedConversations[key] { return cached }
+        if let cached = cachedConversations[key],
+           reach?.isHeld(by: cached.conversation, gone: cached.asked) ?? !cached.conversation.leavesOutOlder {
+            return cached.conversation
+        }
         let conversation = withObservationTracking {
-            listedSession(id).map { conversation(of: $0, detail: detail, in: model) }
+            listedSession(id).map { session in
+                let made = conversation(of: session, detail: detail, reach: reach, in: model)
+                guard let reach, !reach.isHeld(by: made, gone: reach.turnIDs) else { return made }
+                return conversation(of: session, detail: detail, reach: nil, in: model)
+            }
         } onChange: { [weak self] in
             Task { @MainActor in self?.conversationChanged(id) }
         }
-        if let conversation { cachedConversations[key] = conversation }
+        if let conversation {
+            cachedConversations[key] = MadeConversation(conversation: conversation, asked: reach?.turnIDs ?? [])
+        }
         return conversation
     }
 
-    private func conversation(of session: SessionRecord, detail: RemoteConversationDetail,
+    private func conversation(of session: SessionRecord, detail: RemoteConversationDetail, reach: RemoteConversationReach?,
                               in model: AppModel) -> RemoteConversation {
         if projectionCaches[session.id] == nil { projectionCaches[session.id] = ConversationProjectionCache() }
         var presentation = presentation(of: session, in: model)
@@ -306,22 +330,30 @@ final class AppModelRemoteBridge: RemoteBridge {
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
         let key = ConversationKey(id: session.id, detail: detail)
         var memos = turnMemos[key] ?? [:]
-        var kept: [String: (turn: ConversationTurn, remote: RemoteTurn)] = [:]
-        let conversation = RemoteConversationProjection.conversation(presentation, workspaceURL: session.workspaceURL) { turn in
-            if let memo = memos[turn.id], memo.turn == turn {
-                kept[turn.id] = memo
-                return memo.remote
-            }
+        let project = { [self] (turn: ConversationTurn) -> RemoteTurn in
+            if let memo = memos[turn.id], memo.turn == turn { return memo.remote }
             let remote = RemoteConversationProjection.turn(
                 turn, harness: presentation.harness, workspaceURL: session.workspaceURL,
                 full: detail == .full ? full(turn, of: session, in: model) : nil,
                 childTasks: childTasks(of: turn, in: session, model: model))
             projectedTurnCount += 1
-            kept[turn.id] = (turn, remote)
+            memos[turn.id] = (turn, remote)
             return remote
         }
-        memos = kept
+        let conversation = if let reach {
+            RemoteConversationProjection.conversation(presentation, reach: reach, project: project)
+        } else {
+            RemoteConversationProjection.conversation(presentation, workspaceURL: session.workspaceURL, project: project)
+        }
+        if memos.count > presentation.turns.count {
+            let ids = Set(presentation.turns.map(\.id))
+            memos = memos.filter { ids.contains($0.key) }
+        }
         turnMemos[key] = memos
+        if detail == .full, let reach, conversation.leavesOutOlder {
+            askForPicturesAhead(presentation.turns.dropLast(conversation.turns.count).suffix(reach.limits.maxTurns),
+                                of: session, in: model)
+        }
         var result = RemoteConversationProjection.queued(model.followUps.queue(for: session.id),
                                                          policy: FollowUpPolicy(harness: session.harness), into: conversation)
         for wait in model.browserHandoffWaits[session.id] ?? [] {
@@ -446,6 +478,12 @@ final class AppModelRemoteBridge: RemoteBridge {
         return full
     }
 
+    private func askForPicturesAhead(_ turns: ArraySlice<ConversationTurn>, of session: SessionRecord, in model: AppModel) {
+        for turn in turns where picturesAhead[session.id, default: []].insert(turn.id).inserted {
+            _ = full(turn, of: session, in: model)
+        }
+    }
+
     private func childTasks(of turn: ConversationTurn, in session: SessionRecord, model: AppModel) -> [String: String] {
         var tasks: [String: String] = [:]
         for item in turn.prompt + turn.notices + turn.work + turn.answers {
@@ -478,6 +516,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         for id in Array(namedFileIndexes.keys) where !watched.contains(id) { namedFileIndexes[id] = nil }
         for id in Array(projectionCaches.keys) where !watched.contains(id) {
             projectionCaches[id] = nil
+            picturesAhead[id] = nil
             for detail in [RemoteConversationDetail.basic, .full] {
                 turnMemos[ConversationKey(id: id, detail: detail)] = nil
                 cachedConversations[ConversationKey(id: id, detail: detail)] = nil

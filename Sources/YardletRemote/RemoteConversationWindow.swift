@@ -1,7 +1,60 @@
 import Foundation
 
+public struct RemoteConversationReach: Equatable, Sendable {
+    public var limits: RemoteConversationWindow.Limits
+    public var starts: Set<String>
+    public var olderThan: String?
+
+    public init(limits: RemoteConversationWindow.Limits = .init(), starts: Set<String> = [], olderThan: String? = nil) {
+        self.limits = limits
+        self.starts = starts
+        self.olderThan = olderThan
+    }
+
+    public var turnIDs: Set<String> { olderThan.map { starts.union([$0]) } ?? starts }
+
+    public func isHeld(by conversation: RemoteConversation, gone: Set<String> = []) -> Bool {
+        guard conversation.leavesOutOlder else { return true }
+        let turns = conversation.turns
+        guard turnIDs.subtracting(gone).isSubset(of: Set(turns.map(\.id))),
+              holdsPage(before: turns.endIndex, in: turns) else { return false }
+        guard let olderThan, let end = turns.firstIndex(where: { $0.id == olderThan }) else { return true }
+        return holdsPage(before: end, in: turns)
+    }
+
+    private func holdsPage(before end: Int, in turns: [RemoteTurn]) -> Bool {
+        var fill = RemotePageFill(limits: limits)
+        for turn in turns[..<end].reversed() where !fill.takes(turn) { return true }
+        return !fill.hasRoom
+    }
+}
+
+public struct RemotePageFill: Sendable {
+    private let limits: RemoteConversationWindow.Limits
+    private var turns = 0
+    private var items = 0
+    private var bytes = 0
+
+    public init(limits: RemoteConversationWindow.Limits) {
+        self.limits = limits
+    }
+
+    public var hasRoom: Bool { turns == 0 || turns < limits.maxTurns }
+
+    public mutating func takes(_ turn: RemoteTurn) -> Bool {
+        guard hasRoom else { return false }
+        let fitted = RemoteConversationWindow.fitted(turn.items, maxBytes: limits.maxTurnBytes)
+        let size = fitted.reduce(0) { $0 + RemoteConversationWindow.estimatedBytes($1) }
+        if turns > 0, items + fitted.count > limits.maxItems || bytes + size > limits.maxBytes { return false }
+        turns += 1
+        items += fitted.count
+        bytes += size
+        return true
+    }
+}
+
 public struct RemoteConversationWindow: Sendable {
-    public struct Limits: Sendable {
+    public struct Limits: Equatable, Sendable {
         public var maxTurns: Int
         public var maxItems: Int
         public var maxBytes: Int
@@ -59,6 +112,7 @@ public struct RemoteConversationWindow: Sendable {
             return .invalidCursor
         }
         guard current > 0 else {
+            if conversation.leavesOutOlder { return .invalidCursor }
             if conversation.hasEarlier { return .needsProvider }
             return .page(Page(items: [], cursor: nil, hasOlder: false))
         }
@@ -82,7 +136,7 @@ public struct RemoteConversationWindow: Sendable {
     }
 
     private func page(_ items: [RemoteItem], start: Int, conversation: RemoteConversation) -> Page {
-        let hasOlder = start > 0 || conversation.hasEarlier
+        let hasOlder = start > 0 || conversation.hasEarlier || conversation.leavesOutOlder
         let cursor = hasOlder && conversation.turns.indices.contains(start)
             ? Self.cursor(for: conversation.turns[start].id) : nil
         return Page(items: items, cursor: cursor, hasOlder: hasOlder && cursor != nil)
@@ -90,20 +144,8 @@ public struct RemoteConversationWindow: Sendable {
 
     private func pageStart(in turns: [RemoteTurn], before end: Int) -> Int {
         var start = end
-        var items = 0
-        var bytes = 0
-        while start > turns.startIndex {
-            let turn = Self.fitted(turns[start - 1].items, maxBytes: limits.maxTurnBytes)
-            let turnBytes = turn.reduce(0) { $0 + Self.estimatedBytes($1) }
-            let taken = end - start
-            if taken > 0, taken >= limits.maxTurns || items + turn.count > limits.maxItems
-                || bytes + turnBytes > limits.maxBytes {
-                break
-            }
-            start -= 1
-            items += turn.count
-            bytes += turnBytes
-        }
+        var fill = RemotePageFill(limits: limits)
+        while start > turns.startIndex, fill.takes(turns[start - 1]) { start -= 1 }
         return start
     }
 

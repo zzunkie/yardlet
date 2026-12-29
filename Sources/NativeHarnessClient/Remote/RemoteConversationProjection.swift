@@ -18,6 +18,47 @@ enum RemoteConversationProjection {
         RemoteConversation(turns: uniqued(presentation.turns.map(project)), hasEarlier: presentation.earlier != .none)
     }
 
+    static func conversation(
+        _ presentation: ConversationPresentation, reach: RemoteConversationReach, project: (ConversationTurn) -> RemoteTurn
+    ) -> RemoteConversation {
+        let turns = presentation.turns
+        var made: [RemoteTurn] = []
+        var start: Int { turns.count - made.count }
+        func makeOne() { made.append(project(turns[start - 1])) }
+        func makePage(before end: Int) {
+            var fill = RemotePageFill(limits: reach.limits)
+            var place = end
+            while place > 0, fill.hasRoom {
+                place -= 1
+                if place < start { makeOne() }
+                guard fill.takes(made[turns.count - 1 - place]) else { return }
+            }
+        }
+        makePage(before: turns.count)
+        let asked = reach.turnIDs
+        if let first = turns.firstIndex(where: { asked.contains($0.id) }) {
+            while start > first { makeOne() }
+        }
+        if let olderThan = reach.olderThan, let end = turns.firstIndex(where: { $0.id == olderThan }) { makePage(before: end) }
+        if start > 0 {
+            let names = turns[start...].reduce(into: Set<String>()) { $0.formUnion(self.names(in: $1)) }
+            if turns[..<start].contains(where: { !names.isDisjoint(with: self.names(in: $0)) }) {
+                while start > 0 { makeOne() }
+            }
+        }
+        return RemoteConversation(turns: uniqued(made.reversed()), hasEarlier: presentation.earlier != .none,
+                                  leavesOutOlder: start > 0)
+    }
+
+    private static func names(in turn: ConversationTurn) -> [String] {
+        var names = [turn.id] + turn.requests.map(\.id)
+        for item in turn.prompt + turn.notices + turn.work + turn.answers {
+            names.append(item.id)
+            if case let .request(request) = item.kind { names.append(request.id) }
+        }
+        return names
+    }
+
     static func turn(_ turn: ConversationTurn, harness: HarnessKind, workspaceURL: URL?, full: Full? = nil,
                      childTasks: [String: String] = [:]) -> RemoteTurn {
         var items: [RemoteItem] = []

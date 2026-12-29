@@ -640,10 +640,12 @@ public struct RemoteTurn: Equatable, Sendable {
 public struct RemoteConversation: Equatable, Sendable {
     public var turns: [RemoteTurn]
     public var hasEarlier: Bool
+    public var leavesOutOlder: Bool
 
-    public init(turns: [RemoteTurn], hasEarlier: Bool = false) {
+    public init(turns: [RemoteTurn], hasEarlier: Bool = false, leavesOutOlder: Bool = false) {
         self.turns = turns
         self.hasEarlier = hasEarlier
+        self.leavesOutOlder = leavesOutOlder
     }
 }
 

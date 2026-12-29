@@ -425,6 +425,20 @@ actor LineBridge: RemoteBridge {
         reads += 1
         return conversations[taskID]
     }
+    private var cuts = false
+    private(set) var leftOut = 0
+    func cutsOlder() { cuts = true }
+
+    func conversation(of taskID: String, detail: RemoteConversationDetail, reach: RemoteConversationReach) -> RemoteConversation? {
+        guard let whole = conversation(of: taskID, detail: detail), cuts else { return conversations[taskID] }
+        for start in whole.turns.indices.reversed() where start > 0 {
+            let cut = RemoteConversation(turns: Array(whole.turns[start...]), hasEarlier: whole.hasEarlier, leavesOutOlder: true)
+            guard reach.isHeld(by: cut) else { continue }
+            leftOut += 1
+            return cut
+        }
+        return whole
+    }
 
     func say(_ items: [RemoteItem], in taskID: String) {
         var turns: [RemoteTurn] = []

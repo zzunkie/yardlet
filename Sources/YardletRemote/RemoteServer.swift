@@ -100,6 +100,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func snapshot() async -> RemoteSnapshot
     func conversation(of taskID: String) async -> RemoteConversation?
     func conversation(of taskID: String, detail: RemoteConversationDetail) async -> RemoteConversation?
+    func conversation(of taskID: String, detail: RemoteConversationDetail, reach: RemoteConversationReach) async -> RemoteConversation?
     func prepareConversation(of taskID: String) async
     func loadEarlierConversation(of taskID: String) async
     func perform(_ command: RemoteCommand) async -> RemoteError?
@@ -222,6 +223,10 @@ extension RemoteBridge {
         .failure(RemoteError(.unavailable))
     }
     public func cancelConnectorSetups(owner: String) async {}
+    public func conversation(of taskID: String, detail: RemoteConversationDetail,
+                             reach: RemoteConversationReach) async -> RemoteConversation? {
+        await conversation(of: taskID, detail: detail)
+    }
     public func setWatchedRailTasks(_ taskIDs: Set<String>) async {}
     public func railDraft(taskID: String, confirmed: Bool) async -> Result<String, RemoteError> { .failure(RemoteError(.unavailable)) }
     public func taskRail(taskID: String) async -> Result<RemoteRailFacts, RemoteError> { .failure(RemoteError(.unavailable)) }
@@ -2543,7 +2548,7 @@ public actor RemoteServer {
             respond(.failure(requestID, RemoteError(.tooManySubscriptions)), to: id)
             return
         }
-        let (generation, conversation) = await fetch(taskID, detail: detail)
+        let (generation, conversation) = await fetch(taskID, detail: detail, reach: .init(limits: configuration.windowLimits))
         guard connections[id] != nil else { return }
         guard let conversation else {
             respond(.failure(requestID, RemoteError(.notFound, "No task \(taskID)")), to: id)
@@ -2573,7 +2578,9 @@ public actor RemoteServer {
         var askedProvider = false
         while true {
             let detail = connections[id]?.subscriptions[taskID]?.detail ?? .basic
-            let (generation, conversation) = await fetch(taskID, detail: detail)
+            let start = connections[id]?.subscriptions[taskID]?.window.startTurnID
+            let (generation, conversation) = await fetch(taskID, detail: detail, reach: .init(
+                limits: configuration.windowLimits, olderThan: start))
             guard var subscription = connections[id]?.subscriptions[taskID] else {
                 respond(.failure(requestID, RemoteError(.notSubscribed)), to: id)
                 return
@@ -2583,6 +2590,7 @@ public actor RemoteServer {
                 respond(.failure(requestID, RemoteError(.notFound)), to: id)
                 return
             }
+            if conversation.leavesOutOlder, subscription.window.startTurnID != start { continue }
             switch subscription.window.older(cursor, in: conversation) {
             case .invalidCursor:
                 respond(.failure(requestID, RemoteError(.invalidCursor, "Subscribe again")), to: id)
@@ -2616,10 +2624,27 @@ public actor RemoteServer {
         }
     }
 
-    private func fetch(_ taskID: String, detail: RemoteConversationDetail) async -> (Int, RemoteConversation?) {
+    private func fetch(_ taskID: String, detail: RemoteConversationDetail,
+                       reach: RemoteConversationReach) async -> (Int, RemoteConversation?) {
         fetchGeneration += 1
         let generation = fetchGeneration
-        return (generation, await bridge.conversation(of: taskID, detail: detail))
+        return (generation, await bridge.conversation(of: taskID, detail: detail, reach: reach))
+    }
+
+    private func fetchForEveryWindow(_ taskID: String, detail: RemoteConversationDetail) async -> (Int, RemoteConversation?) {
+        var reach = RemoteConversationReach(limits: configuration.windowLimits)
+        while true {
+            reach.starts.formUnion(windowStarts(of: taskID, detail: detail))
+            let (generation, conversation) = await fetch(taskID, detail: detail, reach: reach)
+            guard conversation?.leavesOutOlder == true,
+                  !windowStarts(of: taskID, detail: detail).isSubset(of: reach.starts) else { return (generation, conversation) }
+        }
+    }
+
+    private func windowStarts(of taskID: String, detail: RemoteConversationDetail) -> Set<String> {
+        Set(connections.values.compactMap { connection in
+            connection.subscriptions[taskID].flatMap { $0.detail == detail ? $0.window.startTurnID : nil }
+        })
     }
 
     private func refreshConversation(_ taskID: String) async {
@@ -2629,7 +2654,7 @@ public actor RemoteServer {
         defer { conversationPaces[taskID]?.end() }
         var ended = false
         for detail in [RemoteConversationDetail.basic, .full] where details.contains(detail) {
-            let (generation, conversation) = await fetch(taskID, detail: detail)
+            let (generation, conversation) = await fetchForEveryWindow(taskID, detail: detail)
             for (id, connection) in connections {
                 guard var subscription = connection.subscriptions[taskID], subscription.detail == detail,
                       subscription.generation < generation else { continue }

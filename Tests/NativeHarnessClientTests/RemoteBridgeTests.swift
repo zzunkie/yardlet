@@ -906,6 +906,34 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(made.value, 3)
     }
 
+    func testAPageProjectsOnlyItsTurnsAndIsTheSameAsAPageOfTheWholeConversation() async throws {
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-page", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Long", status: .completed)
+        let entries = (0..<300).flatMap { turn in
+            [TranscriptEntry(content: .user(text: "Message \(turn)")),
+             TranscriptEntry(content: .assistant(text: "Done \(turn)", isStreaming: false))]
+        }
+        let model = try Self.model(sessions: [session], transcripts: [session.id: entries])
+        let taskID = session.id.uuidString
+        let all = try XCTUnwrap(AppModelRemoteBridge(model: model).conversation(of: taskID, detail: .full))
+        let bridge = AppModelRemoteBridge(model: model)
+        var whole = RemoteConversationWindow(), page = RemoteConversationWindow()
+        func reached(_ reach: RemoteConversationReach) -> RemoteConversation? {
+            bridge.conversation(of: taskID, detail: .full, reach: reach)
+        }
+        let newest = try XCTUnwrap(reached(.init()))
+        let opened = page.open(newest), expected = whole.open(all)
+        XCTAssertEqual(opened, expected)
+        XCTAssertEqual(bridge.projectedTurnCount, 10)
+        let start = try XCTUnwrap(page.startTurnID)
+        let older = try XCTUnwrap(reached(.init(olderThan: start)))
+        let cursor = RemoteConversationWindow.cursor(for: start)
+        let before = page.older(cursor, in: older), expectedBefore = whole.older(cursor, in: all)
+        XCTAssertEqual(before, expectedBefore)
+        XCTAssertEqual(bridge.projectedTurnCount, 20)
+        await model.shutdown()
+    }
+
     func testTheSnapshotIsTheSidebarsTasksWithItsAttention() async throws {
         let folder = URL(filePath: "/tmp/remote-bridge-fixture", directoryHint: .isDirectory)
         let waiting = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
