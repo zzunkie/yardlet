@@ -160,6 +160,7 @@ extension AppModel: ScheduleToolHandling {
 
     private func listSchedulesForTool(_ arguments: JSONValue, caller: SessionToolCaller) async -> AgentToolResult {
         let asks = sessionToolAsksPerson(caller)
+        await store.loadArchivedSessionsIfNeeded()
         if arguments[ScheduleToolCatalog.Key.scheduleID] != nil {
             let schedule: ScheduledTask
             switch scheduleForTool(arguments) {

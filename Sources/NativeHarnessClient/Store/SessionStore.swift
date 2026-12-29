@@ -6,11 +6,14 @@ import Observation
 final class SessionStore {
     private(set) var sessions: [SessionRecord]
     private(set) var archivedSessions: [ArchivedSessionRecord]? {
+        didSet { archivedOutline = archivedSessions.map { Self.outline($0.map(ArchivedSessionOutline.init)) } }
+    }
+    private(set) var archivedOutline: [UUID: ArchivedSessionOutline]? {
         didSet {
-            archivedParentIDs = Dictionary(
-                (archivedSessions ?? []).compactMap { record in record.session.parentTaskID.map { (record.id, $0) } },
-                uniquingKeysWith: { first, _ in first })
-            archivedParentTaskIDs = Set(archivedParentIDs.values)
+            let parents = (archivedOutline ?? [:]).compactMapValues(\.parentTaskID)
+            guard parents != archivedParentIDs else { return }
+            archivedParentIDs = parents
+            archivedParentTaskIDs = Set(parents.values)
         }
     }
     private(set) var archivedParentIDs: [UUID: UUID] = [:]
@@ -24,6 +27,8 @@ final class SessionStore {
     @ObservationIgnored var onSelectionChange: ((SessionRecord.ID?) -> Void)?
     @ObservationIgnored var onStatusChange: ((SessionRecord.ID) -> Void)?
     @ObservationIgnored private var temporaryIDs: Set<UUID> = []
+    @ObservationIgnored private var archiveReads = 0
+    @ObservationIgnored private var changesDuringArchiveReads: [ArchiveChange] = []
     private let repository: any SessionRepository
     @ObservationIgnored private let resolveWorkspaceOrigin: @Sendable (URL) -> WorkspaceGitOrigin
 
@@ -53,9 +58,13 @@ final class SessionStore {
         }
     }
 
-    func restore() async throws {
+    func restore(readsArchive: Bool = true) async throws {
         sessions = try await repository.loadSessions()
-        if let archived = try? await repository.loadArchivedSessions() { archivedSessions = archived }
+        if readsArchive {
+            try? await loadArchivedSessions()
+        } else if let outline = try? await repository.loadArchivedOutline(), archivedSessions == nil {
+            archivedOutline = Self.outline(outline)
+        }
         for index in sessions.indices where
             sessions[index].status == .running || sessions[index].status == .waitingForApproval {
             sessions[index].status = .ready
@@ -369,9 +378,8 @@ final class SessionStore {
         var updated = archived.session
         updated.connection = connection
         try await repository.upsert(updated)
-        guard let index = archivedSessions?.firstIndex(where: { $0.id == id }) else { return }
-        archivedSessions?[index] = ArchivedSessionRecord(session: updated, archivedAt: archived.archivedAt,
-                                                         isProviderArchived: archived.isProviderArchived)
+        changeArchive(.replaced(ArchivedSessionRecord(session: updated, archivedAt: archived.archivedAt,
+                                                      isProviderArchived: archived.isProviderArchived)))
     }
 
     func archiveSession(id: UUID, providerArchived: Bool = false) async throws {
@@ -379,12 +387,9 @@ final class SessionStore {
         let record = sessions.first { $0.id == id }
         try await repository.archive(id: id, providerArchived: providerArchived)
         removeFromIndex(id)
-        if let record, archivedSessions != nil {
-            archivedSessions?.removeAll { $0.id == id }
-            archivedSessions?.insert(
-                ArchivedSessionRecord(session: record, archivedAt: Date(), isProviderArchived: providerArchived),
-                at: 0
-            )
+        if let record {
+            changeArchive(.added(ArchivedSessionRecord(session: record, archivedAt: Date(),
+                                                       isProviderArchived: providerArchived)))
         }
     }
 
@@ -394,20 +399,51 @@ final class SessionStore {
     }
 
     func loadArchivedSessions() async throws {
-        archivedSessions = try await repository.loadArchivedSessions()
+        let known = changesDuringArchiveReads.count
+        archiveReads += 1
+        defer {
+            archiveReads -= 1
+            if archiveReads == 0 { changesDuringArchiveReads = [] }
+        }
+        var archived = try await repository.loadArchivedSessions()
+        for change in changesDuringArchiveReads[known...] { change.apply(to: &archived) }
+        archivedSessions = archived
+    }
+
+    func loadArchivedSessionsIfNeeded() async {
+        if archivedSessions == nil { try? await loadArchivedSessions() }
+    }
+
+    private func changeArchive(_ change: ArchiveChange) {
+        if archiveReads > 0 { changesDuringArchiveReads.append(change) }
+        if var archived = archivedSessions {
+            change.apply(to: &archived)
+            archivedSessions = archived
+        } else {
+            switch change {
+            case let .added(record), let .replaced(record):
+                archivedOutline?[record.id] = ArchivedSessionOutline(record)
+            case let .removed(id):
+                archivedOutline?[id] = nil
+            }
+        }
+    }
+
+    private static func outline(_ archived: [ArchivedSessionOutline]) -> [UUID: ArchivedSessionOutline] {
+        Dictionary(archived.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     @discardableResult
     func unarchiveSession(id: UUID) async throws -> SessionRecord? {
         guard var restored = try await repository.unarchive(id: id) else {
-            archivedSessions?.removeAll { $0.id == id }
+            changeArchive(.removed(id))
             return nil
         }
         if restored.status == .running || restored.status == .waitingForApproval {
             restored.status = .ready
             try await repository.upsert(restored)
         }
-        archivedSessions?.removeAll { $0.id == id }
+        changeArchive(.removed(id))
         sessions.removeAll { $0.id == id }
         let index = sessions.firstIndex { $0.updatedAt < restored.updatedAt } ?? sessions.endIndex
         sessions.insert(restored, at: index)
@@ -463,5 +499,23 @@ final class SessionStore {
         let current = sessions[index]
         if current != updated { try await save(current) }
         return current
+    }
+}
+
+private enum ArchiveChange {
+    case added(ArchivedSessionRecord)
+    case replaced(ArchivedSessionRecord)
+    case removed(UUID)
+
+    func apply(to archived: inout [ArchivedSessionRecord]) {
+        switch self {
+        case let .added(record):
+            archived.removeAll { $0.id == record.id }
+            archived.insert(record, at: 0)
+        case let .replaced(record):
+            if let index = archived.firstIndex(where: { $0.id == record.id }) { archived[index] = record }
+        case let .removed(id):
+            archived.removeAll { $0.id == id }
+        }
     }
 }

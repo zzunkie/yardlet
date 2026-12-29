@@ -522,7 +522,7 @@ final class AppModel {
         guard restoresIndexOnLaunch, !hasRestoredIndex else { return }
         isRestoringIndex = true
         do {
-            try await store.restore()
+            try await store.restore(readsArchive: false)
             if again { bootstrapError = nil }
             importFolderPreferencesIfNeeded(legacyFolderPreferences)
             taskWorkspaces.restoreSelection(in: store)
@@ -530,8 +530,8 @@ final class AppModel {
                 knownSessionIDs: Set(store.sessions.map(\.id)),
                 fallbackSessionID: store.selectedSessionID
             )
-            if let archived = store.archivedSessions {
-                composerDrafts.retainSessions(Set(store.sessions.map(\.id)).union(archived.map(\.id)))
+            if let archived = store.archivedOutline {
+                composerDrafts.retainSessions(Set(store.sessions.map(\.id)).union(archived.keys))
             }
             let listed = store.sessions.map(\.id)
             transcriptBuilders.expect(listed, readsWhenAsked: showsTasksUnread)
@@ -545,8 +545,10 @@ final class AppModel {
             handlePendingNotificationResponses()
             handlePendingExternalLinks()
             onListed()
+            let archive = Task { await store.loadArchivedSessionsIfNeeded() }
             await loadPersistedTranscripts(listed)
             await loadPersistedGrokSessionMetadata()
+            await archive.value
             admitQueuedSessionToolStarts()
             sessionListFollowIsReady = true
             hasRestoredIndex = true
@@ -4849,7 +4851,7 @@ final class AppModel {
             }, nextCursor: page.nextCursor)
         case .antigravityCLI:
             let store = antigravityConversationStore
-            let startedByYardlet = antigravityFoldersStartedByYardlet()
+            let startedByYardlet = await antigravityFoldersStartedByYardlet()
             let conversations = try await Task.detached(priority: .userInitiated) {
                 try store.conversations(in: workspaceURL, startedByYardlet: startedByYardlet())
             }.value
@@ -4876,7 +4878,8 @@ final class AppModel {
         }
     }
 
-    func antigravityFoldersStartedByYardlet() -> @Sendable () -> [String: URL] {
+    func antigravityFoldersStartedByYardlet() async -> @Sendable () -> [String: URL] {
+        await store.loadArchivedSessionsIfNeeded()
         var tasks: [String: URL] = [:]
         for session in store.sessions where session.harness == .antigravityCLI {
             if let id = session.providerSessionID { tasks[id.lowercased()] = session.workspaceURL }
@@ -4908,6 +4911,7 @@ final class AppModel {
         historySelection: CodexHistorySearchSelection? = nil
     ) async -> SessionRecord? {
         let asked = splitWindows.askedPlace
+        await store.loadArchivedSessionsIfNeeded()
         do {
             let task = try await importTask(conversation, connection: connection)
             select(task.id, askedIn: asked)
@@ -4930,6 +4934,7 @@ final class AppModel {
         onEach: (ImportableConversation) -> Void = { _ in }
     ) async -> [String: String] {
         var failures: [String: String] = [:]
+        await store.loadArchivedSessionsIfNeeded()
         let enclosing = await importEnclosingRoots(among: conversations)
         for conversation in conversations {
             let connection: ProviderConnection? = switch conversation.harness {
@@ -5206,7 +5211,7 @@ final class AppModel {
         }
         if runtimeSelections.selectedURL(for: .antigravityCLI) != nil {
             let store = antigravityConversationStore
-            let startedByYardlet = antigravityFoldersStartedByYardlet()
+            let startedByYardlet = await antigravityFoldersStartedByYardlet()
             do {
                 result.antigravity = try await Task.detached(priority: .userInitiated) {
                     try store.conversations(startedByYardlet: startedByYardlet())
@@ -6563,7 +6568,7 @@ final class AppModel {
     func accountTasks(on connection: ProviderConnection) -> AccountTaskCount {
         let listed = store.listedSessions.filter { $0.connection?.id == connection.id }
         return AccountTaskCount(listed: listed.count,
-            archived: (store.archivedSessions ?? []).count(where: { $0.session.connection?.id == connection.id }),
+            archived: (store.archivedOutline ?? [:]).values.count(where: { $0.connectionID == connection.id }),
             working: listed.count(where: Self.isWorking))
     }
 

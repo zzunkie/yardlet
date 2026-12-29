@@ -7,6 +7,7 @@ protocol SessionRepository: Sendable {
     func archive(id: UUID) async throws
     func archive(id: UUID, providerArchived: Bool) async throws
     func loadArchivedSessions() async throws -> [ArchivedSessionRecord]
+    func loadArchivedOutline() async throws -> [ArchivedSessionOutline]
     func unarchive(id: UUID) async throws -> SessionRecord?
     func discard(id: UUID) async throws
     func loadContextUsage() async throws -> [UUID: TaskContextUsageSnapshot]
@@ -20,6 +21,10 @@ extension SessionRepository {
     }
 
     func loadArchivedSessions() async throws -> [ArchivedSessionRecord] { [] }
+
+    func loadArchivedOutline() async throws -> [ArchivedSessionOutline] {
+        try await loadArchivedSessions().map(ArchivedSessionOutline.init)
+    }
 
     func unarchive(id: UUID) async throws -> SessionRecord? { nil }
 
@@ -45,6 +50,22 @@ struct ArchivedSessionRecord: Identifiable, Hashable, Sendable {
     let isProviderArchived: Bool
 
     var id: UUID { session.id }
+}
+
+struct ArchivedSessionOutline: Identifiable, Hashable, Sendable {
+    let id: UUID
+    let parentTaskID: UUID?
+    let connectionID: String?
+
+    init(id: UUID, parentTaskID: UUID?, connectionID: String?) {
+        self.id = id
+        self.parentTaskID = parentTaskID
+        self.connectionID = connectionID
+    }
+
+    init(_ record: ArchivedSessionRecord) {
+        self.init(id: record.id, parentTaskID: record.session.parentTaskID, connectionID: record.session.connection?.id)
+    }
 }
 
 enum SessionRepositoryError: Error, Equatable, Sendable, LocalizedError {
@@ -114,6 +135,33 @@ actor SQLiteSessionRepository: SessionRepository {
             ))
         }
         return archived
+    }
+
+    func loadArchivedOutline() async throws -> [ArchivedSessionOutline] {
+        try ensureOpen()
+        let statement = try prepare("""
+            SELECT id, parent_task_id, connection_binding
+            FROM sessions
+            WHERE archived = \(IndexState.archived.rawValue);
+            """)
+        defer { sqlite3_finalize(statement) }
+        var connectionIDs: [String: String] = [:]
+        var outline: [ArchivedSessionOutline] = []
+        while try hasRow(statement) {
+            guard let id = UUID(uuidString: text(statement, column: 0)) else {
+                throw SessionRepositoryError.invalidRow("Invalid session identity or enum value")
+            }
+            var connectionID: String?
+            if let binding = optionalText(statement, column: 2) {
+                connectionID = try connectionIDs[binding]
+                    ?? JSONDecoder().decode(ProviderConnection.self, from: Data(binding.utf8)).id
+                connectionIDs[binding] = connectionID
+            }
+            outline.append(ArchivedSessionOutline(
+                id: id, parentTaskID: optionalText(statement, column: 1).flatMap(UUID.init(uuidString:)),
+                connectionID: connectionID))
+        }
+        return outline
     }
 
     private func hasRow(_ statement: OpaquePointer) throws -> Bool {
@@ -548,14 +596,14 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     private func decodeStringList(_ value: String) -> [String] {
-        guard let data = value.data(using: .utf8),
+        guard !value.isEmpty, value != "[]", let data = value.data(using: .utf8),
               let values = try? JSONDecoder().decode([String].self, from: data)
         else { return [] }
         return values
     }
 
     private func decodeProviderOptions(_ value: String) -> [String: String] {
-        guard let data = value.data(using: .utf8),
+        guard !value.isEmpty, value != "{}", let data = value.data(using: .utf8),
               let options = try? JSONDecoder().decode([String: String].self, from: data)
         else { return [:] }
         return options
