@@ -3990,6 +3990,7 @@
 "Attach files…" = "파일 첨부…";
 "Discard message" = "메일 지우기";
 "Discard this message?" = "이 메일을 지울까요?";
+"The draft could not be discarded: %@" = "초안을 지우지 못했습니다: %@";
 "What you wrote is deleted, also from Drafts." = "작성한 내용이 임시보관함에서도 삭제됩니다.";
 "Close and keep as draft" = "닫고 임시보관함에 두기";
 "This message has not been sent yet. Check it and send it again." = "이 메일은 아직 보내지 않았습니다. 확인한 뒤 다시 보내세요.";

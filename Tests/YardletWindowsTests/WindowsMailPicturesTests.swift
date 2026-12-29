@@ -32,6 +32,15 @@ private struct PictureGraph: ConnectorHTTPTransport {
     }
 }
 
+private struct RefusingGraph: ConnectorHTTPTransport {
+    let status: Int
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try XCTUnwrap(request.url)
+        return (Data(), try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)))
+    }
+}
+
 final class WindowsMailPicturesTests: XCTestCase {
     private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
 
@@ -64,6 +73,22 @@ final class WindowsMailPicturesTests: XCTestCase {
         """
         let message = IMAPMailSession.message(MIMEMessage.parse(Data(raw.utf8)), id: "1", flags: [], date: Date())
         XCTAssertEqual(message.html?.contains(shown), true)
+    }
+
+    func testADraftThatIsGoneCountsAsDiscarded() async throws {
+        let base = try XCTUnwrap(URL(string: "https://mail.example.com/v1.0/"))
+        for (status, isRefused) in [(404, false), (403, true)] {
+            let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .outlook)
+            let session = OAuthAPISession(id: account.id, credentials: InMemoryConnectorCredentialStore(),
+                                          http: RefusingGraph(status: status), now: { Date() })
+            await session.use(ConnectorCredential(kind: .oauth, accessToken: "token", expiresAt: .distantFuture))
+            do {
+                try await OutlookMailTransport(api: GraphAPI(base: base, session: session), account: account).discardDraft("d1")
+                XCTAssertFalse(isRefused)
+            } catch {
+                XCTAssertTrue(isRefused, error.localizedDescription)
+            }
+        }
     }
 
     func testOutlookShowsNamedPicturesAndListsTheOthers() async throws {

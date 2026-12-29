@@ -3990,6 +3990,7 @@
 "Attach files…" = "添加附件…";
 "Discard message" = "舍弃邮件";
 "Discard this message?" = "要舍弃此邮件吗？";
+"The draft could not be discarded: %@" = "无法舍弃草稿：%@";
 "What you wrote is deleted, also from Drafts." = "您撰写的内容将被删除，草稿中的也会一并删除。";
 "Close and keep as draft" = "关闭并保留为草稿";
 "This message has not been sent yet. Check it and send it again." = "这封邮件尚未发送。请检查后重新发送。";

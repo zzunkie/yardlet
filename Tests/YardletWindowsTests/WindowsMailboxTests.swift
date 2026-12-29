@@ -96,7 +96,10 @@ private actor WritingMailbox: MailAccountTransport {
         return MailSentDraft(draftKept: false)
     }
 
-    func discardDraft(_ draftID: String) async throws { drafts[draftID] = nil }
+    func discardDraft(_ draftID: String) async throws {
+        if refusesDrafts { throw MailFailure(kind: .unavailable, message: "The server did not answer.") }
+        drafts[draftID] = nil
+    }
 
     func draftID(forMessage messageID: String) async throws -> String {
         draftReads += 1
@@ -473,6 +476,33 @@ final class WindowsMailboxTests: XCTestCase {
         window.close(in: center)
         try await settle { await transport.drafts.count == 1 && center.writing.kept.isEmpty }
         XCTAssertNil(window.composition)
+    }
+
+    func testADraftThatCouldNotBeDiscardedIsTold() async throws {
+        let transport = WritingMailbox()
+        let center = await center([(first, transport)])
+        let window = MailWindowState()
+        window.write(.new, account: first, center: center)
+        window.composition?.subject = "Offer"
+        await window.save(in: center)
+        let saved = await transport.drafts.count
+        XCTAssertEqual(saved, 1)
+        await transport.refuseDrafts(true)
+        window.discard(in: center)
+        XCTAssertNil(window.composition)
+        try await settle { window.composition != nil }
+        XCTAssertEqual(window.composition?.subject, "Offer")
+        XCTAssertEqual(window.writingFailure, L10n.format("The draft could not be discarded: %@", "The server did not answer."))
+
+        await transport.refuseDrafts(false)
+        window.discard(in: center)
+        XCTAssertNil(window.composition)
+        for _ in 0..<500 {
+            guard await transport.drafts.isEmpty == false else { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let left = await transport.drafts.count
+        XCTAssertEqual(left, 0)
     }
 
     func testAMessageOnItsWayIsNeitherReplacedNorThrownAway() async throws {

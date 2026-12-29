@@ -395,7 +395,10 @@ final class MailboxCenter {
     }
 
     func discard(_ composition: MailComposition) async throws {
-        guard let id = composition.draftID, let transport = transports[composition.accountID] else { return }
+        guard let id = composition.draftID else { return }
+        guard let transport = transports[composition.accountID] else {
+            throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
+        }
         try await transport.discardDraft(id)
         await afterWriting(composition)
     }
@@ -869,11 +872,19 @@ final class MailWindowState {
         writingFailure = nil
         center.writing.forget(current.id)
         let previous = lastSave
-        Task { [weak self] in
+        let isSaved = !isChanged(current)
+        Task {
             await previous?.value
             var current = current
-            if current.draftID == nil { current.draftID = self?.drafts[current.accountID]?[current.id]?.draftID }
-            try? await center.discard(current)
+            if current.draftID == nil { current.draftID = drafts[current.accountID]?[current.id]?.draftID }
+            do {
+                try await center.discard(current)
+            } catch {
+                guard center.account(current.accountID) != nil else { return }
+                let reason = L10n.format("The draft could not be discarded: %@", error.localizedDescription)
+                comeBack(withDraftState(current), MailFailure(kind: .unavailable, message: reason), wasLeaving: false, in: center)
+                if isSaved, composition?.id == current.id { drafts[current.accountID]?[current.id]?.openedContent = current.content }
+            }
         }
         resume(in: center)
     }

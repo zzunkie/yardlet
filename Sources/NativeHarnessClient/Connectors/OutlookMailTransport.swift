@@ -377,7 +377,9 @@ struct OutlookMailTransport: MailAccountTransport {
     }
 
     func discardDraft(_ draftID: String) async throws {
-        try await api.delete(["me", "messages", try GraphAPI.segment(draftID)])
+        do {
+            try await api.delete(["me", "messages", try GraphAPI.segment(draftID)])
+        } catch GraphAPI.Failure.http(status: 404, message: _) {}
     }
 
     func draftID(forMessage messageID: String) async throws -> String { messageID }

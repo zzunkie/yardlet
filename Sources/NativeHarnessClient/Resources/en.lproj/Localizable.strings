@@ -4133,6 +4133,7 @@
 "Attach files…" = "Attach files…";
 "Discard message" = "Discard message";
 "Discard this message?" = "Discard this message?";
+"The draft could not be discarded: %@" = "The draft could not be discarded: %@";
 "What you wrote is deleted, also from Drafts." = "What you wrote is deleted, also from Drafts.";
 "Close and keep as draft" = "Close and keep as draft";
 "This message has not been sent yet. Check it and send it again." = "This message has not been sent yet. Check it and send it again.";

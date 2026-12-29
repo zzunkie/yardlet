@@ -164,7 +164,9 @@ struct GmailMailTransport: MailAccountTransport {
     }
 
     func discardDraft(_ draftID: String) async throws {
-        try await api.delete("users/me/drafts/\(try GmailAPI.segment(draftID))")
+        do {
+            try await api.delete("users/me/drafts/\(try GmailAPI.segment(draftID))")
+        } catch GmailAPI.Failure.http(status: 404, message: _) {}
     }
 
     func draftID(forMessage messageID: String) async throws -> String {

@@ -3990,6 +3990,7 @@
 "Attach files…" = "ファイルを添付…";
 "Discard message" = "メッセージを破棄";
 "Discard this message?" = "このメッセージを破棄しますか？";
+"The draft could not be discarded: %@" = "下書きを破棄できませんでした: %@";
 "What you wrote is deleted, also from Drafts." = "書いた内容は下書きからも削除されます。";
 "Close and keep as draft" = "閉じて下書きとして保存";
 "This message has not been sent yet. Check it and send it again." = "このメールはまだ送信されていません。内容を確認して、もう一度送信してください。";
