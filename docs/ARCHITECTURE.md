@@ -197,7 +197,7 @@ Some rules are kept by tests that read the source, so a change that breaks one f
 | --- | --- |
 | `SourceCommentLintTests` | Swift, C, Objective-C and header files in `Sources/`, `Apps/` and `Tests/` contain only tool directives and license headers in comments. |
 | `EnginePortabilityTests` | Engine code uses no macOS-only frameworks or APIs. |
-| `HarnessBranchLintTests` | The Mac views, the Windows app and the remote bridge compare no harnesses; what differs is decided in a projection (a file named `…Projection.swift`). |
+| `HarnessBranchLintTests` | The Mac views, the Windows app and the remote bridge compare no harnesses; what differs is decided in a projection (a file named `…Projection.swift`). The bot engine (`Bots/`) also names no harness, `HarnessKind` or harness ID: it reads agents as opaque IDs. |
 | `AppModelStateLintTests` | `AppModel` gains no stored properties and no dictionaries keyed by an ID; a feature's state gets an owner of its own. |
 | `TaskRuntimeLintTests` | Only `AppModel+TaskRuntime.swift` decides which CLI a task runs. |
 | `ViewSourceLintTests` | Every prominent button takes the accent; only `DesignGlass.swift` draws glass, since it also holds the solid surface for macOS 15 and Reduce Transparency; no view makes the agent tool service while it is made or in a modifier, before the launch read of its settings ends; the browser panel's views reach the vault only through `preparedVault`; a Windows event handler in `WinUI/` holds no control but `self` weakly, since swift-winui releases the Swift wrapper of a control once the window holds it, and takes the control from the event's sender instead; no view sizes its content with a panel's width constant less an inset (`.frame(width: SessionRailPlacement.width - …)`), which runs under a legacy scroller: content takes the width its scroll view gives it; and the Settings and diff views write no `ParitySpace` or `ParityRadius` value as a number. |
@@ -330,6 +330,7 @@ current.
 | [FEATURES](FEATURES.md) | Index of current capabilities by product area, each linked to its owning section |
 | [ACCOUNT_SELECTION_UX](ACCOUNT_SELECTION_UX.md) | How the person sees signed-in accounts and picks one for a task |
 | [AGENT_BROWSER_TOOLS](AGENT_BROWSER_TOOLS.md) | The Yardlet MCP server, its tools, injection per harness, IPC, code locations and security |
+| [BOTS](BOTS.md) | The bot engine: definition files, approval of widening changes, revisions, the state store and working folders |
 | [BROWSER_HOST](BROWSER_HOST.md) | The in-window browser on macOS: the CEF host process, the panel, input, accessibility, build and signing |
 | [BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) | Browser profiles (shared, named, per task and temporary), cookie copying and import from other browsers |
 | [BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md) | The vault (Passwords): sign-ins, codes, passkeys and cards, filled without showing values to the model |

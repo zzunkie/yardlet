@@ -84,6 +84,48 @@ final class HarnessBranchLintTests: XCTestCase {
         XCTAssertEqual(try Self.comparisons(in: sample).count, 5)
     }
 
+    func testBotEngineTreatsHarnessesAsOpaqueIDs() throws {
+        let sources = try Self.sources(in: ["Bots/"], skippingProjections: false)
+        XCTAssertTrue(sources.keys.contains("Bots/BotDefinitionStore.swift"), "The bot engine was not scanned")
+        let names = try Self.harnessNames()
+        XCTAssertTrue(names.contains("codex") && names.contains("claudeCode"), "The harness list was not read")
+        for (path, text) in sources.sorted(by: { $0.key < $1.key }) {
+            let found = try Self.comparisons(in: text) + Self.harnessMentions(in: text, names: names)
+            XCTAssertTrue(found.isEmpty, "\(path) names a harness: \(found.joined(separator: " | ")). "
+                + "Bot code reads agents as opaque IDs; put what differs in the harness's descriptor.")
+        }
+        let sample = """
+        if definition.agent == HarnessKind.codex.rawValue { }
+        let id = "claude-code"
+        guard kind != .antigravityCLI else { return }
+        let agent = definition.agent ?? "opaque"
+        """
+        XCTAssertEqual(try Self.harnessMentions(in: sample, names: names).count, 3)
+    }
+
+    private static func harnessNames() throws -> Set<String> {
+        let text = try String(contentsOf: root().appending(path: "Domain/HarnessKind.swift"), encoding: .utf8)
+        let pattern = try NSRegularExpression(pattern: #"static let (\w+) = HarnessKind\(rawValue: "([^"]+)"\)"#)
+        var names = Set<String>()
+        for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            for group in 1...2 {
+                if let range = Range(match.range(at: group), in: text) { names.insert(String(text[range])) }
+            }
+        }
+        return names
+    }
+
+    private static func harnessMentions(in source: String, names: Set<String>) throws -> [String] {
+        let words = names.sorted().map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        let brands = "claude|codex|antigravity|gemini|opencode|kimi|grok|hermes|kiro"
+        let expression = try NSRegularExpression(
+            pattern: #"\bHarnessKind\b|\.(?:\#(words))\b|"(?:\#(words))"|(?i:\#(brands))"#)
+        return source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .filter { expression.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
     private static func comparisons(in source: String) throws -> [String] {
         let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
             .map(String.init)
@@ -95,10 +137,14 @@ final class HarnessBranchLintTests: XCTestCase {
         }.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private static func sources() throws -> [String: String] {
-        let root = URL(filePath: #filePath)
+    private static func root() -> URL {
+        URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources/NativeHarnessClient", directoryHint: .isDirectory).standardizedFileURL
+    }
+
+    private static func sources(in folders: [String] = folders, skippingProjections: Bool = true) throws -> [String: String] {
+        let root = root()
         let rootPath = root.path(percentEncoded: false)
         var sources: [String: String] = [:]
         for folder in folders {
@@ -107,7 +153,7 @@ final class HarnessBranchLintTests: XCTestCase {
                 continue
             }
             for case let url as URL in enumerator
-            where url.pathExtension == "swift" && !url.lastPathComponent.hasSuffix("Projection.swift") {
+            where url.pathExtension == "swift" && !(skippingProjections && url.lastPathComponent.hasSuffix("Projection.swift")) {
                 let path = String(url.standardizedFileURL.path(percentEncoded: false).dropFirst(rootPath.count))
                 sources[path] = try String(contentsOf: url, encoding: .utf8)
             }
