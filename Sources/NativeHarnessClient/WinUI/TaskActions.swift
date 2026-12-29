@@ -538,7 +538,7 @@ final class TaskActions {
         try? AutomationProperties.setName(field, L10n.string("Task title"))
         Self.takeKeyboard(field)
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
-            isDefault: true, typing: field) { [weak self] in
+            isDefault: true, typing: field, needsWords: true) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let self, !title.isEmpty, let session = self.session(id) else { return }
             self.log.write("renamed: \(QAEventLog.masked(title))")
@@ -816,7 +816,7 @@ final class TaskActions {
     }
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
-                     typing field: TextBox? = nil, action: @escaping @MainActor () async -> Void) {
+                     typing field: TextBox? = nil, needsWords: Bool = false, action: @escaping @MainActor () async -> Void) {
         guard let root = host()?.xamlRoot else { return }
         let dialog = ContentDialog()
         dialog.title = title
@@ -824,10 +824,15 @@ final class TaskActions {
         dialog.primaryButtonText = confirm
         if cancels { dialog.closeButtonText = L10n.string("Cancel") }
         dialog.defaultButton = isDefault ? .primary : .close
+        let typing = needsWords ? field?.textChanged.addHandler { sender, _ in
+            let words = (sender as? TextBox)?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            dialog.isPrimaryButtonEnabled = !words.isEmpty
+        } : nil
         dialog.place(over: root)
         let opened = field?.text
         Task {
             let result = await DialogLeaving.answer(of: dialog) { field?.text != opened }
+            typing?.dispose()
             guard let result, result == .primary || !cancels else { return }
             let end = WindowKeyboard.ask()
             await action()
