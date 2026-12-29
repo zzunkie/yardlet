@@ -300,8 +300,8 @@ final class TaskActions {
         noteQueuedChildTasks(of: tasks, in: content)
         ask(title: L10n.string("Archive tasks with merged pull requests?"), content: content,
             confirm: L10n.string("Archive tasks")) { [weak self] in
+            guard await model.archiveUnlessHeld(tasks) else { return WindowsBeep.refuse() }
             self?.log.write("archived merged: \(tasks.count) tasks")
-            await model.archiveUnlessHeld(tasks)
         }
     }
 

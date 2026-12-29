@@ -357,8 +357,11 @@ final class TaskArchiveTests: XCTestCase {
                                               isHeld: { model.isArchiveHeld($0) }), "No item when all are held")
 
         model.composerDrafts.tasks.draft(for: later.id).text = "One more thing"
-        await model.archiveUnlessHeld([done, later])
+        let archived = await model.archiveUnlessHeld([done, later])
+        XCTAssertTrue(archived)
         XCTAssertEqual(Set(model.store.sessions.map(\.id)), Set([running, waiting, drafted, queued, later].map(\.id)))
+        let held = await model.archiveUnlessHeld([later])
+        XCTAssertFalse(held, "Nothing was left to archive")
         XCTAssertEqual(model.composerDrafts.tasks.existingDraft(for: later.id)?.text, "One more thing")
     }
 

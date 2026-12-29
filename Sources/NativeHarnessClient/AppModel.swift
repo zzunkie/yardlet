@@ -3453,7 +3453,8 @@ final class AppModel {
         return archiveRefusal(for: session) != nil
     }
 
-    func archiveUnlessHeld(_ sessions: [SessionRecord]) async {
+    @discardableResult
+    func archiveUnlessHeld(_ sessions: [SessionRecord]) async -> Bool {
         var free: [SessionRecord] = []
         for session in sessions {
             guard let listed = store.sessions.first(where: { $0.id == session.id }),
@@ -3463,8 +3464,9 @@ final class AppModel {
                   archiveRefusal(for: current) == nil else { continue }
             free.append(current)
         }
-        guard !free.isEmpty else { return }
+        guard !free.isEmpty else { return false }
         await archive(free)
+        return true
     }
 
     struct MissingFolderArchivePlan {
