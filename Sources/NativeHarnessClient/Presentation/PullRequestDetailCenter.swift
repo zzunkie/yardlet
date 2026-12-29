@@ -42,7 +42,7 @@ final class PullRequestDetailCenter {
     @ObservationIgnored private var remoteShown: Set<UUID> = []
     @ObservationIgnored private var others: [UUID: Set<UUID>] = [:]
     @ObservationIgnored private var listed: [UUID: Set<UUID>] = [:]
-    @ObservationIgnored private var asking: Set<UUID> = []
+    @ObservationIgnored private var asking: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var delivering: Set<UUID> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
 
@@ -146,9 +146,19 @@ final class PullRequestDetailCenter {
     }
 
     func refresh(_ taskID: UUID) async {
-        guard asking.insert(taskID).inserted else { return }
-        defer { asking.remove(taskID) }
-        while let asked = await ask(taskID), let current = states[taskID], current.url != asked {}
+        guard asking[taskID] == nil else { return }
+        let read = Task {
+            while let asked = await ask(taskID), let current = states[taskID], current.url != asked {}
+            asking[taskID] = nil
+        }
+        asking[taskID] = read
+        await read.value
+    }
+
+    private func refreshAfterChange(_ taskID: UUID) async {
+        await asking[taskID]?.value
+        guard let newer = asking[taskID] else { return await refresh(taskID) }
+        await newer.value
     }
 
     private func ask(_ taskID: UUID) async -> URL? {
@@ -219,7 +229,7 @@ final class PullRequestDetailCenter {
             current.actionError = error
             states[taskID] = current
         }
-        await refresh(taskID)
+        await refreshAfterChange(taskID)
     }
 
     static var changedSinceAsked: String {
@@ -262,14 +272,18 @@ final class PullRequestDetailCenter {
         let request = PullRequestMergeRequest(url: detail.url, kind: kind, headSHA: head)
         record(request.arguments)
         let result = await client.merge(request, in: state.folder)
-        if var current = states[taskID], current.url == state.url {
-            current.runningAction = nil
-            if case let .failure(problem) = result { current.actionError = problem.message }
-            states[taskID] = current
-        }
-        await refresh(taskID)
+        if case let .failure(problem) = result { endMerge(of: state.url, taskID: taskID, error: problem.message) }
+        await refreshAfterChange(taskID)
+        if case .success = result { endMerge(of: state.url, taskID: taskID) }
         if kind != .disableAuto, case .failure = result, let current = states[taskID], current.url == state.url,
            current.pendingMerge == nil, current.detail?.headSHA != head { refuseMerge(taskID: taskID) }
+    }
+
+    private func endMerge(of url: URL, taskID: UUID, error: String? = nil) {
+        guard var state = states[taskID], state.url == url else { return }
+        state.runningAction = nil
+        if let error { state.actionError = error }
+        states[taskID] = state
     }
 
     func setAutoFix(_ on: Bool, taskID: UUID) {

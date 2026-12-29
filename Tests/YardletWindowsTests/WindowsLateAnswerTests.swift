@@ -99,6 +99,47 @@ final class WindowsLateAnswerTests: XCTestCase {
         XCTAssertTrue(controls.state(in: "task").stopping.isEmpty)
     }
 
+    @MainActor
+    private final class Merging: GitHubCLIRunning {
+        let gate = Gate()
+        private(set) var commands: [String] = []
+        private var isMerged = false
+
+        func run(_ arguments: [String], in directory: URL, timeout: Duration) async throws -> GitHubCLIOutput {
+            let command = arguments.prefix(2).joined(separator: " ")
+            commands.append(command)
+            if command == "pr merge" { isMerged = true }
+            let state = isMerged ? "MERGED" : "OPEN"
+            if command == "pr view", commands.count > 1 { await gate.pass() }
+            let answer = switch command {
+            case "pr view": "{\"number\":7,\"url\":\"\(arguments[2])\",\"title\":\"Tidy\",\"state\":\"\(state)\",\"headRefOid\":\"abc\"}"
+            case "repo view": #"{"mergeCommitAllowed":false,"rebaseMergeAllowed":true,"squashMergeAllowed":true}"#
+            default: ""
+            }
+            return GitHubCLIOutput(status: 0, output: Data(answer.utf8), errorText: "")
+        }
+    }
+
+    func testAMergeReadsAgainAfterAReadThatIsOlder() async throws {
+        let github = Merging(), center = PullRequestDetailCenter(), task = Foundation.UUID()
+        center.start(GitHubPullRequestDetailClient(cli: github), looking: false)
+        center.setState(.init(url: try page(7), folder: folder), for: task)
+        await center.refresh(task)
+        XCTAssertEqual(center.state(for: task)?.detail?.isOpen, true)
+        let older = Task { await center.refresh(task) }
+        await until { github.gate.asked == 1 }
+        center.requestMerge(taskID: task, .merge(.squash))
+        let merging = Task { await center.confirmMerge(taskID: task) }
+        await until { github.commands.contains("pr merge") }
+        XCTAssertEqual(center.state(for: task)?.runningAction, "merge")
+        github.gate.open()
+        await older.value
+        await merging.value
+        XCTAssertEqual(github.commands.suffix(2), ["pr merge", "pr view"])
+        XCTAssertEqual(center.state(for: task)?.detail?.isOpen, false)
+        XCTAssertNil(center.state(for: task)?.runningAction)
+    }
+
     func testAForgottenPullRequestDoesNotComeBack() async throws {
         let gate = Gate(), center = center(gate, slow: "repo view"), task = Foundation.UUID()
         center.setState(.init(url: try page(7), folder: folder), for: task)
