@@ -35,7 +35,7 @@ final class CalendarBlock {
 
     let view = Button()
     var onChoose: @MainActor () -> Void = {}
-    private let kind: Kind
+    let kind: Kind
     private let plate = WinUI.Rectangle()
     private let stripes = WinUI.Rectangle()
     private let bar = WinUI.Rectangle()
@@ -94,6 +94,16 @@ final class CalendarBlock {
         clip.cornerRadius = ConversationStyle.corners(6)
         clip.child = layers
         view.content = clip
+    }
+
+    var isInUse: Bool { view.focusState != .unfocused || view.isPressed }
+
+    func forget() {
+        onChoose = {}
+        drawn = nil
+        try? ToolTipService.setToolTip(view, nil)
+        view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        view.tabIndex = Int32.max
     }
 
     func show(_ state: State) {

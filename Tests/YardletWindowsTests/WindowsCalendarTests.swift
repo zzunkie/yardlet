@@ -61,6 +61,36 @@ final class WindowsCalendarTests: XCTestCase {
         XCTAssertEqual(large.grid([at(0)], today: at(0), events: [], slots: [], now: at(12)).scale, 2)
     }
 
+    func testAWeekOfEventsIsMadeAFewBlocksAtATimeAndTheNextOneUsesThemAgain() {
+        var spares = SpareParts<CalendarBlock.Kind, Int>(limit: 90), made = 0
+        func fill(_ count: Int) -> [Int] {
+            var left = count, passes: [Int] = [], shown: [Int] = []
+            while left > 0 {
+                var steps = CalendarBlockSteps(), placed = 0
+                while left > 0, steps.hasRoom {
+                    let spare = spares.take(.event)
+                    if spare == nil { made += 1 }
+                    steps.take(isNew: spare == nil)
+                    shown.append(spare ?? made)
+                    (left, placed) = (left - 1, placed + 1)
+                }
+                passes.append(placed)
+            }
+            XCTAssertEqual(Set(shown).count, count)
+            XCTAssertNil(spares.take(.run))
+            XCTAssertEqual(shown.map { spares.give($0, .event) }.count { $0 }, min(count, 90))
+            return passes
+        }
+        XCTAssertEqual(fill(15), [15])
+        XCTAssertEqual(fill(100), [30, 20, 20, 20, 10])
+        XCTAssertEqual(made, 100)
+        XCTAssertEqual(fill(80), [60, 20])
+        XCTAssertEqual(made, 100)
+        var whole = CalendarBlockSteps(isWhole: true)
+        for _ in 0..<500 { whole.take(isNew: true) }
+        XCTAssertTrue(whole.hasRoom)
+    }
+
     func testADayHoldsItsEventsSideBySideAndItsOneOffRuns() throws {
         let long = event("long", from: at(9), to: at(11))
         let short = event("short", from: at(10), to: at(10.25), response: .needsAction)

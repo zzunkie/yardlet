@@ -63,6 +63,8 @@ final class CalendarDaysGrid {
     private var placedOffset: Double?
     private var hasPlacedHour = false
     private var scale = 1.0
+    private var supply = CalendarBlockSupply()
+    private var growing: Task<Void, Never>?
 
     init(choose: @escaping @MainActor (Choice) -> Void) {
         self.choose = choose
@@ -93,7 +95,11 @@ final class CalendarDaysGrid {
         }
         showAllDay(rows: state.rows)
         if scale != before { keepHour(offset * scale / before) }
-        for (column, day) in zip(columns, state.days) { column.show(day) }
+        var steps = CalendarBlockSteps()
+        for (column, day) in zip(columns, state.days) { column.clear(for: day) }
+        for (column, day) in zip(columns, state.days) { column.show(day, &steps) }
+        for column in columns { column.fill(&steps) }
+        growSoon()
         if let now = state.now, let index = state.days.firstIndex(where: \.isToday) {
             try? Grid.setColumn(nowLine, Int32(index + 1))
             nowLine.margin = Thickness(left: -3.5, top: now * perHour - 3.5, right: 0, bottom: 0)
@@ -111,10 +117,25 @@ final class CalendarDaysGrid {
 
     func focus(_ event: CalendarEventKey) -> Bool {
         let id = DeskTodayItem.eventID(event)
+        var steps = CalendarBlockSteps(isWhole: true)
+        for column in columns { column.fill(&steps) }
         return columns.contains { $0.focus(id) }
     }
 
     private var perHour: Double { Self.perHour * scale }
+
+    private func growSoon() {
+        growing?.cancel()
+        growing = nil
+        guard columns.contains(where: { !$0.isWhole }) else { return }
+        growing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(8))
+            guard !Task.isCancelled, let self else { return }
+            var steps = CalendarBlockSteps()
+            for column in self.columns { column.fill(&steps) }
+            self.growSoon()
+        }
+    }
 
     private func keepHour(_ offset: Double) {
         guard hasPlacedHour, offset > 0 else { return }
@@ -180,7 +201,8 @@ final class CalendarDaysGrid {
         words.verticalAlignment = .top
         words.margin = Thickness(left: 0, top: 6, right: 8, bottom: 0)
         allDay.children.append(words)
-        columns = (0..<count).map { _ in CalendarDayColumn(scale: scale, choose: choose) }
+        supply = CalendarBlockSupply()
+        columns = (0..<count).map { _ in CalendarDayColumn(scale: scale, supply: supply, choose: choose) }
         for (index, column) in columns.enumerated() {
             let parts: [(Grid, FrameworkElement)] = [(names, column.name), (allDay, column.allDay), (hours, column.shade)]
             for (grid, part) in parts {
@@ -229,12 +251,32 @@ final class CalendarDaysGrid {
 }
 
 @MainActor
+final class CalendarBlockSupply {
+    private static let limit = 150
+    private var spares = SpareParts<CalendarBlock.Kind, CalendarBlock>(limit: CalendarBlockSupply.limit)
+
+    func block(_ kind: CalendarBlock.Kind, scale: Double, _ steps: inout CalendarBlockSteps) -> CalendarBlock {
+        let spare = spares.take(kind)
+        steps.take(isNew: spare == nil)
+        return spare ?? CalendarBlock(kind: kind, scale: scale)
+    }
+
+    func giveBack(_ blocks: [CalendarBlock]) {
+        for block in blocks {
+            block.forget()
+            _ = spares.give(block, block.kind)
+        }
+    }
+}
+
+@MainActor
 final class CalendarDayColumn {
     let name = StackPanel()
     let allDay = Border()
     let shade = Border()
     let hours = Grid()
     private let scale: Double
+    private let supply: CalendarBlockSupply
     private let choose: @MainActor (CalendarDaysGrid.Choice) -> Void
     private let weekday = SidebarStyle.label("", size: 12)
     private let number = ConversationStyle.steady(SidebarStyle.label("", size: 15))
@@ -244,10 +286,12 @@ final class CalendarDayColumn {
     private var allDayParts: [UIElement] = []
     private var allDayBlocks: [String: CalendarBlock] = [:]
     private var blocks: [String: CalendarBlock] = [:]
+    private(set) var isWhole = true
     private var drawn: CalendarDaysGrid.Day?
 
-    init(scale: Double, choose: @escaping @MainActor (CalendarDaysGrid.Choice) -> Void) {
+    init(scale: Double, supply: CalendarBlockSupply, choose: @escaping @MainActor (CalendarDaysGrid.Choice) -> Void) {
         self.scale = scale
+        self.supply = supply
         self.choose = choose
         name.orientation = .horizontal
         name.spacing = 5
@@ -276,7 +320,7 @@ final class CalendarDayColumn {
         hours.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
     }
 
-    func show(_ day: CalendarDaysGrid.Day) {
+    func show(_ day: CalendarDaysGrid.Day, _ steps: inout CalendarBlockSteps) {
         guard day != drawn else { return }
         weekday.text = day.weekday
         weekday.foreground = (day.isToday ? WindowsTheme.accentText : WindowsTheme.secondaryText).brush
@@ -292,7 +336,7 @@ final class CalendarDayColumn {
         shade.background = day.isToday ? CalendarParts.brush(day.accent, day.isDark ? 0.065 : 0.04)
             : day.isWeekend ? WindowsTheme.subtleFill.brush : ComposerParts.clear
         drawn = day
-        showAllDay(day)
+        showAllDay(day, &steps)
         showItems(day)
     }
 
@@ -301,47 +345,81 @@ final class CalendarDayColumn {
         return (try? block.view.focus(.programmatic)) == true
     }
 
-    private func block(_ item: CalendarDaysGrid.Item, among kept: inout [String: CalendarBlock],
-                       next: inout [String: CalendarBlock]) -> CalendarBlock? {
-        guard next[item.id] == nil else { return nil }
-        let block = kept.removeValue(forKey: item.id) ?? CalendarBlock(kind: item.block.kind, scale: scale)
-        block.onChoose = { [choose] in choose(item.choice) }
-        block.show(item.block)
-        next[item.id] = block
-        return block
+    func clear(for day: CalendarDaysGrid.Day) {
+        guard day != drawn else { return }
+        let wanted = Dictionary(day.items.map { ($0.id, $0.block.kind) }, uniquingKeysWith: { first, _ in first })
+        remove(blocks.filter { wanted[$0.key] != $0.value.kind }.map(\.key), from: &blocks, in: hours)
+        let above = Dictionary(day.allDay.map { ($0.id, $0.block.kind) }, uniquingKeysWith: { first, _ in first })
+        remove(allDayBlocks.filter { above[$0.key] != $0.value.kind }.map(\.key), from: &allDayBlocks, in: allDayList)
+        allDayParts = allDayParts.filter { part in
+            part === more || allDayBlocks.values.contains { $0.view === part }
+        }
     }
 
-    private func showAllDay(_ day: CalendarDaysGrid.Day) {
-        var kept = allDayBlocks, next: [String: CalendarBlock] = [:]
-        var parts: [UIElement] = []
-        for item in day.allDay {
+    private func remove(_ ids: [String], from blocks: inout [String: CalendarBlock], in panel: WinUI.Panel) {
+        var spares: [CalendarBlock] = []
+        for id in ids {
+            guard let block = blocks.removeValue(forKey: id) else { continue }
+            let isInUse = block.isInUse
+            var index: UInt32 = 0
+            if panel.children.indexOf(block.view, &index) { panel.children.removeAt(index) }
+            if isInUse { block.onChoose = {} } else { spares.append(block) }
+        }
+        supply.giveBack(spares)
+    }
+
+    private func show(_ item: CalendarDaysGrid.Item, in block: CalendarBlock) {
+        block.onChoose = { [choose] in choose(item.choice) }
+        block.show(item.block)
+    }
+
+    private func showAllDay(_ day: CalendarDaysGrid.Day, _ steps: inout CalendarBlockSteps) {
+        var parts: [UIElement] = [], seen: Set<String> = []
+        for item in day.allDay where seen.insert(item.id).inserted {
             if item.block.kind == .recurring, day.more > 0 { parts.append(more) }
-            if let block = block(item, among: &kept, next: &next) { parts.append(block.view) }
+            let block = allDayBlocks[item.id] ?? supply.block(item.block.kind, scale: scale, &steps)
+            allDayBlocks[item.id] = block
+            show(item, in: block)
+            parts.append(block.view)
         }
         if day.more > 0, !parts.contains(where: { $0 === more }) { parts.append(more) }
         more.text = L10n.format("%lld more", day.more)
         allDayList.keepChildren(parts, shown: allDayParts)
         allDayParts = parts
-        allDayBlocks = next
     }
 
     private func showItems(_ day: CalendarDaysGrid.Day) {
-        var kept = blocks, next: [String: CalendarBlock] = [:]
-        for (index, item) in day.items.enumerated() {
-            let isNew = kept[item.id] == nil
-            guard let block = block(item, among: &kept, next: &next) else { continue }
+        var seen: Set<String> = []
+        for (index, item) in day.items.enumerated() where seen.insert(item.id).inserted {
+            guard let block = blocks[item.id] else { continue }
+            show(item, in: block)
             block.view.tabIndex = Int32(index)
-            if isNew {
-                block.view.horizontalAlignment = .left
-                block.view.verticalAlignment = .top
-                hours.children.append(block.view)
+        }
+        isWhole = seen.count == blocks.count
+        place()
+    }
+
+    func fill(_ steps: inout CalendarBlockSteps) {
+        guard !isWhole, steps.hasRoom, let day = drawn else { return }
+        var before: CalendarBlock?
+        for (index, item) in day.items.enumerated() {
+            if let block = blocks[item.id] {
+                before = block
+                continue
             }
+            guard steps.hasRoom else { return place() }
+            let block = supply.block(item.block.kind, scale: scale, &steps)
+            show(item, in: block)
+            block.view.tabIndex = Int32(index)
+            block.view.horizontalAlignment = .left
+            block.view.verticalAlignment = .top
+            blocks[item.id] = block
+            var position: UInt32 = 0
+            if let before, hours.children.indexOf(before.view, &position) { position += 1 } else { position = 0 }
+            hours.children.insertAt(position, block.view)
+            before = block
         }
-        for old in kept.values {
-            var index: UInt32 = 0
-            if hours.children.indexOf(old.view, &index) { hours.children.removeAt(index) }
-        }
-        blocks = next
+        isWhole = true
         place()
     }
 
