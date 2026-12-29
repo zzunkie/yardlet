@@ -268,6 +268,62 @@ final class WindowsConnectorSetupTests: XCTestCase {
         XCTAssertTrue(center.connectors.isEmpty)
     }
 
+    func testConnectingAgainEndsTheWaitingSignInAndStartsAnother() async throws {
+        let server = SlowServer()
+        let connector = ConnectorRecord(name: "Notes", slug: "notes",
+                                        serverURL: try XCTUnwrap(URL(string: "https://notes.example/mcp")),
+                                        authorization: .oauth, status: .signInRequired)
+        let center = ConnectorCenter(environment: ConnectorCenter.Environment(
+            repository: InMemoryConnectorRepository(records: [connector]), credentials: InMemoryConnectorCredentialStore(),
+            http: server, userAgent: SignedInAgent(), sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1"))
+        func waitForAttempts(_ count: Int) async throws {
+            for _ in 0..<1_500 {
+                guard await server.asked < count else { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let asked = await server.asked
+            XCTAssertEqual(asked, count)
+        }
+        center.connect(connector.id)
+        try await waitForAttempts(1)
+        center.reconnect(connector.id)
+        try await waitForAttempts(2)
+        XCTAssertTrue(center.isConnecting(connector.id))
+
+        center.reconnect(connector.id)
+        center.cancelConnect(connector.id)
+        await center.waitForConnection(connector.id)
+        XCTAssertFalse(center.isConnecting(connector.id))
+        let ended = await server.asked
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(center.isConnecting(connector.id))
+        let asked = await server.asked
+        XCTAssertEqual(asked, ended)
+    }
+
+    func testConnectingAgainKeepsAnAccountThatIsNotSignedInYet() async throws {
+        let server = SlowServer()
+        let center = ConnectorCenter(environment: ConnectorCenter.Environment(
+            repository: InMemoryConnectorRepository(
+                records: [], microsoftApp: MicrosoftOAuth.App(clientID: "11111111-2222-3333-4444-555555555555", tenant: nil)),
+            credentials: InMemoryConnectorCredentialStore(), http: server, userAgent: SignedInAgent(),
+            sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1"))
+        let account = try XCTUnwrap(center.addAccount(services: [.outlookMail]))
+        for attempt in 1...2 {
+            if attempt == 2 { center.reconnect(account.id) }
+            for _ in 0..<1_500 {
+                guard await server.asked < attempt else { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let asked = await server.asked
+            XCTAssertEqual(asked, attempt)
+            XCTAssertEqual(center.accounts(.microsoft).count, 1)
+        }
+        center.cancelConnect(account.id)
+        await center.waitForConnection(account.id)
+        XCTAssertTrue(center.connectors.isEmpty)
+    }
+
     func testEveryServiceWithStepsHasAPage() throws {
         for id in ["gmail", "google-ads", "outlook-mail", "microsoft-teams", "slack", "zoom-meetings", "app-store-connect",
                    "imap-mail"] {

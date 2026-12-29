@@ -440,6 +440,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     @ObservationIgnored private var imapSessions: [UUID: IMAPMailSession] = [:]
     @ObservationIgnored private var stdioClients: [UUID: MCPStdioClient] = [:]
     @ObservationIgnored private var connectTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var restarts: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var calendarSignIns: [UUID: Task<Void, Error>] = [:]
     @ObservationIgnored private var toolRefreshes: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingCredentialChange: Task<Void, Never>?
@@ -959,11 +960,21 @@ final class ConnectorCenter: ConnectorToolProviding {
         guard let record = record(id) else { return }
         let refusedACall = record.authorization != .token && record.status == .signInRequired
         guard record.authorization == .oauth || refusedACall else { return connect(id) }
+        let key = taskKey(id)
+        let ending = connectTasks[key], calendar = calendarSignIns[key]
         cancelConnect(id)
-        connect(id, signingInAgain: true)
+        guard ending != nil || calendar != nil else { return connect(id, signingInAgain: true) }
+        restarts[key] = Task { [weak self] in
+            await ending?.value
+            _ = await calendar?.result
+            guard !Task.isCancelled, let self else { return }
+            restarts[key] = nil
+            connect(id, signingInAgain: true)
+        }
     }
 
     func waitForConnection(_ id: UUID) async {
+        await restarts[taskKey(id)]?.value
         await connectTasks[taskKey(id)]?.value
     }
 
@@ -972,6 +983,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
     func cancelConnect(_ id: UUID) {
+        restarts.removeValue(forKey: taskKey(id))?.cancel()
         connectTasks[taskKey(id)]?.cancel()
         calendarSignIns[taskKey(id)]?.cancel()
     }
@@ -1285,7 +1297,7 @@ final class ConnectorCenter: ConnectorToolProviding {
             ConnectorSignInContext.onAccountSettled?(target)
         } catch let error where Task.isCancelled || Self.isCancellation(error) {
             ConnectorSignInContext.onCancel?()
-            if address == nil {
+            if address == nil, restarts[accountID] == nil {
                 for record in accountRecords(accountID) where record.account == nil { remove(record.id) }
             }
             return
