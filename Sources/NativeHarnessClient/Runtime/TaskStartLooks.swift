@@ -8,8 +8,15 @@ struct TaskStartLook: Equatable {
 
 struct TaskStartLooks {
     private var looks: [UUID: TaskStartLook] = [:]
+    private var stopped: Set<UUID> = []
 
     func contains(_ id: UUID) -> Bool { looks[id] != nil }
+
+    func isStopped(_ id: UUID) -> Bool { stopped.contains(id) }
+
+    mutating func stop(_ id: UUID) {
+        if contains(id) { stopped.insert(id) }
+    }
 
     mutating func begin(_ id: UUID, from look: TaskStartLook) -> Bool {
         guard looks[id] == nil, look.status != .running, look.status != .waitingForApproval else { return false }
@@ -17,7 +24,10 @@ struct TaskStartLooks {
         return true
     }
 
-    mutating func end(_ id: UUID) -> TaskStartLook? { looks.removeValue(forKey: id) }
+    mutating func end(_ id: UUID) -> TaskStartLook? {
+        stopped.remove(id)
+        return looks.removeValue(forKey: id)
+    }
 }
 
 extension AppModel {

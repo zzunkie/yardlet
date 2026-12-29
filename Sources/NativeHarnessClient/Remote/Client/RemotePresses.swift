@@ -21,6 +21,8 @@ struct RemotePressedAsks: Equatable {
         waits(key, mark: mark) && asks[key]?.isLate == true
     }
 
+    func number(_ key: String) -> Int? { asks[key]?.number }
+
     func isUnderWay(_ key: String, _ number: Int) -> Bool { asks[key]?.number == number }
 
     mutating func begin(_ key: String, mark: String = "", again: Bool = false) -> Int? {
@@ -90,6 +92,10 @@ final class RemotePresses {
             try? await Task.sleep(for: linger)
             self?.end(key, number)
         }
+    }
+
+    func drop(_ key: String) {
+        if let number = asks.number(key) { end(key, number) }
     }
 
     private func end(_ key: String, _ number: Int) {

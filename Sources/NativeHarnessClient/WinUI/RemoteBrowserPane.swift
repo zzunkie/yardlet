@@ -44,6 +44,7 @@ final class RemoteBrowserPane {
     var onLeave: @MainActor () -> Void = {}
     private(set) var hasKeyboard = false
     private var barPlace = NewPlace()
+    private var handoffBar: Border?
     private let id = Foundation.UUID()
     private let model: RemoteHostModel
     private let taskID: String
@@ -199,7 +200,13 @@ final class RemoteBrowserPane {
         if let words = next.note?.words { WholeWords.show(words, in: noteText) }
         note.visibility = next.note == nil ? .collapsed : .visible
         if before?.bars.questions != next.bars.questions { barPlace.appear() }
-        if before?.bars != next.bars || before?.host != next.host { drawBars(next.bars, host: next.host) }
+        var answered = before?.bars
+        answered?.isAnswering = next.bars.isAnswering
+        if answered == next.bars, before?.host == next.host {
+            showAnswering(next.bars.isAnswering)
+        } else {
+            drawBars(next.bars, host: next.host)
+        }
         drawCover(next)
     }
 
@@ -266,8 +273,14 @@ final class RemoteBrowserPane {
         ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.browser.tryAgain() }
     }
 
+    private func showAnswering(_ isAnswering: Bool) {
+        handoffBar?.isHitTestVisible = !isAnswering
+        handoffBar?.opacity = isAnswering ? 0.5 : 1
+    }
+
     private func drawBars(_ next: Bars, host: String) {
         bars.children.clear()
+        handoffBar = nil
         if let request = next.handoff {
             let answer: @MainActor (RemoteHandoffAnswer) -> Void = { [weak self] answer in
                 guard let self, self.barPlace.takesPress else { return }
@@ -277,8 +290,8 @@ final class RemoteBrowserPane {
                 }
             }
             let bar = BrowserPanelParts.handoff(next.reason, decline: { answer(.decline) }, done: { answer(.done) })
-            bar.isHitTestVisible = !next.isAnswering
-            bar.opacity = next.isAnswering ? 0.5 : 1
+            handoffBar = bar
+            showAnswering(next.isAnswering)
             bars.children.append(bar)
         }
         if let permission = next.permission {

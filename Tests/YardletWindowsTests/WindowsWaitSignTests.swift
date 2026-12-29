@@ -79,9 +79,15 @@ final class WindowsWaitSignTests: XCTestCase {
         XCTAssertFalse(looks.begin(task, from: TaskStartLook(status: .running, completionState: .none, submittedAt: nil)))
         XCTAssertTrue(looks.begin(task, from: before))
         XCTAssertFalse(looks.begin(task, from: TaskStartLook(status: .failed, completionState: .failed, submittedAt: nil)))
+        XCTAssertFalse(looks.isStopped(task))
+        looks.stop(task)
+        XCTAssertTrue(looks.isStopped(task))
         XCTAssertEqual(looks.end(task), before)
         XCTAssertNil(looks.end(task))
         XCTAssertFalse(looks.contains(task))
+        XCTAssertFalse(looks.isStopped(task), "The next start isn't stopped by an old press")
+        looks.stop(task)
+        XCTAssertFalse(looks.isStopped(task), "Nothing starts")
     }
 
     func testAMessageIsReadForEditingOnceAtATime() {

@@ -56,7 +56,7 @@ final class RemoteBrowserModel {
         didSet { holdMayHaveEnded() }
     }
     private(set) var heldPresses = 0
-    let presses = RemotePresses(limit: .seconds(10))
+    let presses = RemotePresses(linger: .milliseconds(700), limit: .seconds(10))
     private var takenTabID: String?
     private(set) var frame: Frame?
     private(set) var isListed = false
@@ -393,6 +393,7 @@ final class RemoteBrowserModel {
         case .browserTabsChanged:
             tabs = event.tabs ?? []
             isUnlisted = false
+            for tab in tabs where tab.loading == true { presses.drop(Self.loadKey(tab.tabId)) }
             if let tabID, !tabs.contains(where: { $0.tabId == tabID }) {
                 watch(tabs.first { $0.active == true }?.tabId ?? tabs.first?.tabId)
             } else if tabID == nil, !tabs.isEmpty {
@@ -404,15 +405,17 @@ final class RemoteBrowserModel {
     }
 
     func isAskedToLoad(_ tab: RemoteBrowserTab) -> Bool {
-        presses.isLate("tab \(tab.tabId)", mark: Self.loadMark(tab))
+        presses.isLate(Self.loadKey(tab.tabId), mark: Self.loadMark(tab))
     }
+
+    private static func loadKey(_ tabID: String) -> String { "tab \(tabID)" }
 
     private static func loadMark(_ tab: RemoteBrowserTab?) -> String {
         "\(tab?.url ?? "") \(tab?.loading == true) \(tab?.canGoBack == true) \(tab?.canGoForward == true)"
     }
 
     private func askToLoad(_ tabID: String) -> @MainActor (Bool) -> Void {
-        let key = "tab \(tabID)", presses = presses
+        let key = Self.loadKey(tabID), presses = presses
         let number = presses.begin(key, mark: Self.loadMark(tabs.first { $0.tabId == tabID }), again: true)
         return { isTaken in if let number { presses.answer(key, number, isTaken: isTaken) } }
     }

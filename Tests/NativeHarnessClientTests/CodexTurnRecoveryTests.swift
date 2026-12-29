@@ -140,6 +140,49 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
+    func testAStopWhileCodexStillChecksARetryStopsTheTurnItStarts() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.RetryStop.\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appending(path: "codex")
+        try Data("#!/bin/sh\nprintf 'codex-cli 0.160.0\\n'\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        var fixture = responses()
+        fixture["thread/start"] = [threadResult(turns: [turn()])]
+        fixture["thread/resume"] = [threadResult(turns: [turn()])]
+        fixture["thread/read"] = [threadResult(turns: [turn()])]
+        fixture["thread/turns/list"] = [page([turn()])]
+        fixture["turn/interrupt"] = [.object([:])]
+        let transport = FakeCodexTransport(responses: fixture)
+        let adapter = makeAdapter(transport: transport, routed: false, executable: executable)
+        let session = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
+                                    title: "Stopped retry", providerSessionID: "original", environmentScope: .yardlet)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests.RetryStop")))
+        let model = AppModel(
+            store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults), registry: HarnessRegistry { _, _ in adapter },
+            codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults),
+            codexPendingRequestRepository: UserDefaultsCodexPendingServerRequestRepository(defaults: defaults),
+            codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
+            codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
+            transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+            restoresIndexOnLaunch: false)
+        await model.resume(session)
+        try await waitUntil { model.codexPresentationBySessionID[session.id]?.thread?.turns.last != nil }
+        await transport.suspendNextRequest("thread/read")
+        let retry = Task { await model.retryTurn("failed", in: session) }
+        try await waitUntil { await transport.isRequestSuspended }
+        await model.interrupt(try XCTUnwrap(model.store.sessions.first))
+        let early = await transport.requests
+        XCTAssertFalse(early.contains { $0.method == "turn/interrupt" }, "nothing runs yet")
+        await transport.releaseSuspendedRequest()
+        await retry.value
+        let requests = await transport.requests
+        XCTAssertEqual(requests.filter { $0.method == "turn/start" }.count, 1)
+        XCTAssertEqual(requests.filter { $0.method == "turn/interrupt" }.count, 1)
+        await model.shutdown()
+    }
+
     func testRetryAfterTheRuntimeEndedToSaveMemoryHearsOnlyTheNewRuntime() async throws {
         for routed in [false, true] {
             let root = FileManager.default.temporaryDirectory.appending(path: "Yardlet.Retry.\(UUID().uuidString)")

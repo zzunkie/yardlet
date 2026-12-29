@@ -91,6 +91,16 @@ final class WindowsHostWaitsTests: XCTestCase {
         var settings: [String] { ids { if case .setTaskSetting = $0 { true } else { false } } }
         var options: [String] { ids { if case .newTaskOptions = $0 { true } else { false } } }
         var starts: [String] { ids { if case .createTask = $0 { true } else { false } } }
+        var snapshots: [String] { ids { if case .snapshot = $0 { true } else { false } } }
+        var rails: [String] { ids { if case .taskRail = $0 { true } else { false } } }
+        var railActions: [String] { ids { if case .railAction = $0 { true } else { false } } }
+
+        func answerRail(_ id: String, autoFix: Bool) {
+            var response = RemoteResponse(re: id), facts = RemoteRailFacts()
+            facts.autoFixOn = autoFix
+            response.rail = facts
+            model.handle(.response(response))
+        }
 
         func answer(_ id: String, _ settings: [RemoteSetting]) {
             var response = RemoteResponse(re: id)
@@ -195,5 +205,70 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertTrue(presses.waits("taken"))
         XCTAssertNotNil(presses.begin("silent"))
         try await settle { !presses.waits("taken") && !presses.waits("silent") }
+        let seen = try XCTUnwrap(presses.begin("seen"))
+        presses.drop("other")
+        XCTAssertTrue(presses.waits("seen"))
+        presses.drop("seen")
+        XCTAssertFalse(presses.waits("seen"), "what it waited for has begun")
+        presses.answer("seen", seen, isTaken: true)
+        XCTAssertFalse(presses.waits("seen"))
+    }
+
+    func testAnAutoFixChangeWaitsUntilTheCardHasReadIt() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        var snapshot = RemoteResponse(re: host.snapshots[0])
+        snapshot.taskRail = true
+        model.handle(.response(snapshot))
+        model.select(.task("A"))
+        try await settle { host.rails.count == 1 }
+        host.answerRail(host.rails[0], autoFix: false)
+        try await settle { model.taskRailFacts["A"]?.autoFixOn == false }
+        model.performRailAction("A", action: "setAutoFix", targetID: "true")
+        try await settle { host.railActions.count == 1 }
+        var changed = RemoteEvent(.taskRailChanged)
+        changed.taskId = "A"
+        model.handle(.event(changed))
+        try await settle { host.rails.count == 2 }
+        model.handle(.response(RemoteResponse(re: host.railActions[0])))
+        try await Task.sleep(for: .milliseconds(30))
+        host.answerRail(host.rails[1], autoFix: false)
+        try await settle { host.rails.count == 3 }
+        XCTAssertTrue(model.isRunningRailAction("setAutoFix", targetID: "true", in: "A"),
+                      "the switch would show the old value and could be pressed")
+        host.answerRail(host.rails[2], autoFix: true)
+        try await settle { !model.isRunningRailAction("setAutoFix", targetID: "true", in: "A") }
+        XCTAssertEqual(model.taskRailFacts["A"]?.autoFixOn, true)
+    }
+
+    func testACardThatGoesOnChangingHoldsAPressForOneReadingOnly() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        var snapshot = RemoteResponse(re: host.snapshots[0])
+        snapshot.taskRail = true
+        model.handle(.response(snapshot))
+        model.select(.task("A"))
+        try await settle { host.rails.count == 1 }
+        host.answerRail(host.rails[0], autoFix: false)
+        try await settle { model.taskRailFacts["A"]?.autoFixOn == false }
+        var changed = RemoteEvent(.taskRailChanged)
+        changed.taskId = "A"
+        model.handle(.event(changed))
+        try await settle { host.rails.count == 2 }
+        model.performRailAction("A", action: "setAutoFix", targetID: "true")
+        try await settle { host.railActions.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.railActions[0])))
+        try await Task.sleep(for: .milliseconds(30))
+        host.answerRail(host.rails[1], autoFix: false)
+        try await settle { host.rails.count == 3 }
+        model.handle(.event(changed))
+        try await Task.sleep(for: .milliseconds(30))
+        host.answerRail(host.rails[2], autoFix: true)
+        try await settle { host.rails.count == 4 }
+        try await settle { !model.isRunningRailAction("setAutoFix", targetID: "true", in: "A") }
+        XCTAssertEqual(model.taskRailFacts["A"]?.autoFixOn, true, "the fourth reading has no answer yet")
+        host.answerRail(host.rails[3], autoFix: true)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(host.rails.count, 4)
     }
 }

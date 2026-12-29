@@ -286,7 +286,7 @@ final class ConnectorSettings {
             var still = row
             still.isOn = false
             return KeyedRows<Line>.Entry(id: row.id.uuidString, row: Line(row: still, entry: state.entries[row.id],
-                                                                          isEditable: state.host?.isEditable != false && !row.isAsked))
+                                                                          isEditable: state.host?.isEditable != false))
         })
         if let held { Task { held.restore() } }
         if let pressed { keepKeyboard(in: pressed.key, from: pressed.value, at: place) }
@@ -384,6 +384,7 @@ final class ConnectorSettings {
             switches[row.id] = toggle
             toggle.toggled.addHandler { [weak self] sender, _ in
                 guard let self, let toggle = sender as? ToggleSwitch, toggle.isOn != self.isOn(row.id) else { return }
+                guard !row.isAsked else { return toggle.isOn = self.isOn(row.id) }
                 if self.host == nil {
                     self.center.setConnector(row.id, on: toggle.isOn)
                 } else {
@@ -402,7 +403,7 @@ final class ConnectorSettings {
             controls.append(cancel)
         } else if let action = row.action, entry == nil {
             let button = SettingsGroup.button(action) { [weak self] in
-                if self?.cancelPlace.takesPress == true { self?.signIn(row.id) }
+                if !row.isAsked, self?.cancelPlace.takesPress == true { self?.signIn(row.id) }
             }
             try? AutomationProperties.setName(button, "\(row.displayName), \(action)")
             button.isEnabled = isEditable && !isWorking
@@ -412,6 +413,7 @@ final class ConnectorSettings {
         if !row.menu.isEmpty {
             let more = more(row, canReconnect: !isWorking)
             ConnectorSetupParts.enable(more, isEditable)
+            if row.isAsked { more.flyout = nil }
             pressed.append(more)
             controls.append(more)
         }
@@ -419,6 +421,8 @@ final class ConnectorSettings {
         self.controls[row.id] = pressed
         let line = ConnectorSetupParts.line(spacing: 10, controls)
         line.verticalAlignment = .center
+        line.isHitTestVisible = !row.isAsked
+        line.opacity = row.isAsked ? 0.5 : 1
         try? Grid.setColumn(line, 1)
         grid.children.append(line)
         SettingsGroup.wrapControl(of: grid)

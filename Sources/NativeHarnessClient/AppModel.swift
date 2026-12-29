@@ -2539,8 +2539,10 @@ final class AppModel {
         defer { endConversationChange(of: session.id) }
         do {
             let (adapter, _, handle) = try await codexProviderLookingStarted(for: session)
-            await endStartLook(of: session.id, hasStarted: false)
-            guard canRetryCodexTurn(turnID, in: session, allowingMutation: true) else { return }
+            guard !continuations.startLooks.isStopped(session.id),
+                  canRetryCodexTurn(turnID, in: session, allowingMutation: true) else {
+                return await endStartLook(of: session.id, hasStarted: false)
+            }
             guard let recovery = adapter as? any CodexTurnRecovering else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("Retry is unavailable for this Codex runtime."))
             }
@@ -2548,10 +2550,13 @@ final class AppModel {
                 throw HarnessAdapterError.capabilityUnavailable(message)
             }
             await markSubmissionStarted(for: session.id)
+            await endStartLook(of: session.id, hasStarted: true)
             guard matchingSession(session) != nil else { return }
             try checkPlanLimit(session)
             try await recovery.retryFailedTurn(turnID, in: handle)
+            if continuations.stoppedByPerson.contains(session.id) { try? await adapter.interrupt(handle) }
         } catch {
+            await endStartLook(of: session.id, hasStarted: false)
             guard matchingSession(session) != nil else { return }
             if store.sessions.first(where: { $0.id == session.id })?.status == .running,
                codexPresentationBySessionID[session.id]?.activeTurnID == nil {
@@ -2589,7 +2594,7 @@ final class AppModel {
 
     private func canRetryCodexTurn(_ turnID: String, in source: SessionRecord, allowingMutation: Bool = false) -> Bool {
         guard let session = matchingSession(source), session.harness == .codex,
-              session.status == .ready || session.status == .failed,
+              session.status == .ready || session.status == .failed || continuations.startLooks.contains(session.id),
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse),
               allowingMutation || !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               composerDrafts.tasks.draft(for: session.id).editState == nil,
@@ -2827,6 +2832,7 @@ final class AppModel {
 
     func interrupt(_ session: SessionRecord, byPerson: Bool = true) async {
         if byPerson {
+            continuations.startLooks.stop(session.id)
             if stopQueuedChildTask(session.id, tellsCaller: true), !isRunning(session.id) { return }
             if isRunning(session.id), handlesBySessionID[session.id] != nil {
                 continuations.stoppedByPerson.insert(session.id)
@@ -8460,9 +8466,10 @@ final class AppModel {
         _ session: SessionRecord, allowing approval: PlanLimit? = nil,
         _ start: (any CodexCapabilityProviding, HarnessSessionHandle) async throws -> Void
     ) async throws -> Bool {
-        let (_, provider, handle) = try await codexProviderLookingStarted(for: session)
+        let (adapter, provider, handle) = try await codexProviderLookingStarted(for: session)
         do {
-            guard matchingSession(session, allowingInitialAttachment: true) != nil else {
+            guard matchingSession(session, allowingInitialAttachment: true) != nil,
+                  !continuations.startLooks.isStopped(session.id) else {
                 await endStartLook(of: session.id, hasStarted: false)
                 return false
             }
@@ -8473,7 +8480,9 @@ final class AppModel {
             await endStartLook(of: session.id, hasStarted: false)
             throw error
         }
+        let wasStopped = continuations.startLooks.isStopped(session.id)
         await endStartLook(of: session.id, hasStarted: true)
+        if wasStopped { try? await adapter.interrupt(handle) }
         return true
     }
 

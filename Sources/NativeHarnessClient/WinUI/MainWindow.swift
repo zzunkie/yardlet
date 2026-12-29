@@ -75,6 +75,7 @@ final class MainWindow {
     private var agentsLoading: Task<Void, Never>?
     private let updater: WindowsUpdater?
     private enum Shown { case task, newTask, remote, agent, other }
+    private var pagesShown = 0
     private var shown = Shown.task {
         didSet {
             model.setShowsTasks(showsTasks && !isInTray, inWindow: windowID)
@@ -436,6 +437,7 @@ final class MainWindow {
     }
 
     private func showOther(_ element: UIElement) {
+        pagesShown += 1
         header?.show(nil)
         setBody(element)
         shownItem = nil
@@ -1495,7 +1497,7 @@ final class MainWindow {
         }
         actions.shownPlace = { [weak self] in
             guard let self else { return "" }
-            return "\(self.shown) \(self.splitContent)"
+            return "\(self.shown) \(self.pagesShown) \(self.splitContent)"
         }
         actions.onOpenRemoteTask = { [weak self] in
             self?.show(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: $0)))

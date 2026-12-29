@@ -15,13 +15,13 @@ final class RemoteHostSettingsPane {
     private let permission = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
     private let navigation: SettingsNavigation
-    private let waiting = Border()
+    private let waiting = StackPanel()
     private let ring = ConversationStyle.spinner()
-    private var isRefused = false
-    private lazy var again = ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.readAgain() }
+    private var again = Button()
     private var section = SettingsSection.general
     private var wanted: SettingsSection?
     private var drawn: SettingsSection?
+    private var waitsAt: SettingsSection?
     private var pages: [SettingsSection: Page] = [:]
     private var isShown = false
     private var watchesAccounts = false
@@ -54,12 +54,17 @@ final class RemoteHostSettingsPane {
             words.visibility = .collapsed
         }
         problem.foreground = ComposerParts.orange.brush
-        waiting.child = ring
+        ring.horizontalAlignment = .left
+        waiting.spacing = 8
         waiting.horizontalAlignment = .left
         let doors = Doors()
         navigation = SettingsNavigation(sections: Self.sections(of: model), section: .general) { doors.items() }
         doors.items = { [weak self] in self?.searchItems ?? [] }
         navigation.onOpen = { [weak self] in self?.open($0) }
+        again = ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.readAgain() }
+        again.visibility = .collapsed
+        waiting.children.append(again)
+        waiting.children.append(ring)
         frame.add(navigation)
     }
 
@@ -70,6 +75,7 @@ final class RemoteHostSettingsPane {
     func show() {
         guard !isShown else { return }
         isShown = true
+        again.visibility = .collapsed
         model.commandError = nil
         model.openSettings()
         follow()
@@ -114,8 +120,10 @@ final class RemoteHostSettingsPane {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let (settings, refusal, sections, _, _) = withObservationTracking {
-            (model.hostSettings, model.commandError, Self.sections(of: model), model.name, model.isConnected)
+        let (settings, refusal, sections, isReading, _, _) = withObservationTracking {
+            (model.hostSettings, model.commandError, Self.sections(of: model),
+             model.hostSettings == nil && model.readingHostSettings, model.name,
+             model.isConnected)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -128,22 +136,26 @@ final class RemoteHostSettingsPane {
             drawn = nil
             Self.show(nil, in: permission)
             navigation.choose(section)
-            showWaiting(isRefused: refusal != nil && model.isConnected && !model.readingHostSettings)
+            showWaiting(isRefused: refusal != nil && model.isConnected && !isReading)
+            guard waitsAt != section else { return }
+            waitsAt = section
             frame.show(section, page: SettingsPage(body: waiting))
             return
         }
+        waitsAt = nil
         let next = wanted.flatMap { sections.contains($0) ? $0 : nil } ?? (sections.contains(section) ? section : .general)
         wanted = nil
         draw(next, settings)
     }
 
     private func showWaiting(isRefused: Bool) {
-        guard isRefused != self.isRefused else { return }
-        self.isRefused = isRefused
-        waiting.child = isRefused ? again : ring
+        if isRefused { again.visibility = .visible }
+        again.opacity = isRefused ? 1 : 0.5
+        ring.visibility = isRefused ? .collapsed : .visible
     }
 
     private func readAgain() {
+        guard !model.readingHostSettings else { return }
         model.commandError = nil
         Task { [model] in await model.readHostSettings() }
     }

@@ -15,18 +15,20 @@ extension RemoteHostModel {
     func readTaskRail(_ taskID: String) async {
         guard offersTaskRail, isConnected, isShowingTask(taskID) else { return }
         guard readingTaskRails.insert(taskID).inserted else {
-            dirtyTaskRails.insert(taskID)
-            return
+            return await withCheckedContinuation { taskRailReaders[taskID, default: []].append($0) }
         }
-        defer { readingTaskRails.remove(taskID) }
-        repeat {
-            dirtyTaskRails.remove(taskID)
-            let answer: RemoteResponse = await withCheckedContinuation { continuation in
-                requestInOrder(.taskRail(taskID: taskID)) { continuation.resume(returning: $0) }
-            }
-            guard isShowingTask(taskID), offersTaskRail else { return }
-            if answer.ok, taskRailFacts[taskID] != answer.rail { taskRailFacts[taskID] = answer.rail }
-        } while dirtyTaskRails.contains(taskID) && isConnected
+        let answer: RemoteResponse = await withCheckedContinuation { continuation in
+            requestInOrder(.taskRail(taskID: taskID)) { continuation.resume(returning: $0) }
+        }
+        readingTaskRails.remove(taskID)
+        if isShowingTask(taskID), offersTaskRail, answer.ok, taskRailFacts[taskID] != answer.rail {
+            taskRailFacts[taskID] = answer.rail
+        }
+        guard let cameMeanwhile = taskRailReaders.removeValue(forKey: taskID) else { return }
+        Task {
+            await readTaskRail(taskID)
+            cameMeanwhile.forEach { $0.resume() }
+        }
     }
 
     func railComposerOptions(_ taskID: String) -> ComposerSessionOptions? {

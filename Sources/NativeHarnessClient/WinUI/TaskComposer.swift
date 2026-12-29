@@ -344,6 +344,7 @@ final class TaskComposer {
         if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning
             || previous?.isShellMode != state.isShellMode || previous?.isShellRunning != state.isShellRunning
             || previous?.canSteer != state.canSteer || previous?.isAttached != state.isAttached
+            || previous?.isStopping != state.isStopping
             || previous?.isEditing != state.isEditing
             || previous?.queue.isEmpty != state.queue.isEmpty
             || (previous?.accountMove == nil) != (state.accountMove == nil) {

@@ -61,7 +61,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var forkAsks = RemoteForkAsks()
     let presses = TaskPresses()
     @ObservationIgnored var readingTaskRails: Set<String> = []
-    @ObservationIgnored var dirtyTaskRails: Set<String> = []
+    @ObservationIgnored var taskRailReaders: [String: [CheckedContinuation<Void, Never>]] = [:]
     var showsSchedules = false
     let schedules = RemoteHostSchedules()
     let terminals = RemoteTerminalModel()
@@ -90,7 +90,7 @@ final class RemoteHostModel: Identifiable {
     var showsSettings = false
     var requestedSettingsSection: String?
     var hostSettings: RemoteHostSettings?
-    @ObservationIgnored var readingHostSettings = false
+    var readingHostSettings = false
     @ObservationIgnored var dirtyHostSettings = false
     @ObservationIgnored var instructionsSaveTask: Task<Void, Never>?
     @ObservationIgnored var unsavedInstructions: String? {

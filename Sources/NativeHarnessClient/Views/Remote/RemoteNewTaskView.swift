@@ -84,6 +84,8 @@ struct RemoteNewTaskView: View {
         .task(id: form.optionsKey) {
             await form.readOptions()
         }
+        .onChange(of: form.isStartHeld) { form.dropHeldStart(ifChanged: true) }
+        .onDisappear { form.dropHeldStart() }
     }
 
     private func projectsView(viewport: GeometryProxy) -> some View {
@@ -191,7 +193,7 @@ struct RemoteNewTaskView: View {
                             isDisabled: form.isStarting, onChoose: form.choose, onPrepare: form.readOptions,
                             shortensModelToFit: true)
                     }
-                    NewTaskStartControl(canStart: form.canStart, isStarting: form.isStarting,
+                    NewTaskStartControl(canStart: form.canStart, isStarting: form.isStarting || form.isStartHeld,
                         commandMenuOpen: showsCommands || showsTypedCommands, onStart: form.start)
                 }
             }

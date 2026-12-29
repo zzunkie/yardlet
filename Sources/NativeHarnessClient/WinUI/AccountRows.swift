@@ -234,9 +234,10 @@ final class AccountEntryView {
 
     var isPressed: Bool { controls.contains { $0.isPressed } }
 
-    func focus(_ index: Int) {
-        guard let control = controls.indices.contains(index) ? controls[index] : controls.last else { return }
-        _ = try? control.focus(.programmatic)
+    @discardableResult
+    func focus(_ index: Int) -> Bool {
+        guard let control = controls.indices.contains(index) ? controls[index] : controls.last else { return false }
+        return (try? control.focus(.programmatic)) == true
     }
 
     private func fit() {
@@ -812,11 +813,15 @@ final class AccountListRows {
             showSelection(slots[index])
             if let focused {
                 try? view.updateLayout()
-                row.focus(focused)
+                if !row.focus(focused) { focusNeighbour(of: index) }
             }
             changed = true
         }
         if changed { onDrawn(entries) }
+    }
+
+    private func focusNeighbour(of index: Int) {
+        _ = (slots[(index + 1)...] + slots[..<index].reversed()).first { $0.row.focus(0) }
     }
 
     private func showSelection(_ slot: Slot) {

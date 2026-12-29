@@ -278,7 +278,7 @@ struct RailPullRequest {
                 actions.draftFix(PullRequestAutoFixPolicy.draft(for: detail, logs: logs))
             }
             RailCards.shrink(fix)
-            fix.isEnabled = !isAsked
+            waitWhileAsked(fix)
             try? ToolTipService.setToolTip(fix, L10n.string("Put a request to fix the failing checks in the composer"))
             buttons.append(parts.keep(fix, at: .fix))
         }
@@ -303,6 +303,11 @@ struct RailPullRequest {
         try? Grid.setColumn(merge, 1)
         line.children.append(merge)
         return line
+    }
+
+    private func waitWhileAsked(_ control: WinUI.Control) {
+        control.isHitTestVisible = !isAsked
+        control.opacity = isAsked ? 0.5 : 1
     }
 
     private func mergeMenu(_ detail: PullRequestDetail) -> MenuFlyout {
@@ -345,9 +350,10 @@ struct RailPullRequest {
         let title = L10n.string("Auto-fix CI")
         let toggle = SettingsGroup.toggle(named: title)
         toggle.isOn = isOn
-        toggle.isEnabled = !isAsked
-        toggle.toggled.addHandler { sender, _ in
+        waitWhileAsked(toggle)
+        toggle.toggled.addHandler { [isAsked] sender, _ in
             guard let toggle = sender as? ToggleSwitch, toggle.isOn != isOn else { return }
+            guard !isAsked else { return toggle.isOn = isOn }
             set(toggle.isOn)
         }
         toggle.verticalAlignment = .center

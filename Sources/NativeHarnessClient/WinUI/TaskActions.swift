@@ -482,7 +482,8 @@ final class TaskActions {
     }
 
     func archive(_ id: UUID) {
-        guard let session = session(id), !source.presses.holds(id) else { return }
+        guard let session = session(id) else { return }
+        guard !source.presses.holds(id) else { return WindowsBeep.refuse() }
         log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
@@ -673,7 +674,8 @@ final class TaskActions {
         let key = source.isAttached(session) ? "Delete attached Codex task confirmation" : "Delete task confirmation"
         ask(title: L10n.string("Delete task?"), content: Self.text(L10n.format(key, session.title)),
             confirm: L10n.string("Delete task")) { [weak self] in
-            guard let self, let session = self.session(id), !self.source.presses.holds(id) else { return }
+            guard let self, let session = self.session(id) else { return }
+            guard !self.source.presses.holds(id) else { return WindowsBeep.refuse() }
             self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)
