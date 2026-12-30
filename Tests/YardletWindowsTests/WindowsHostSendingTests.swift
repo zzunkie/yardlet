@@ -74,9 +74,9 @@ final class WindowsHostSendingTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
 
-    private func file(_ name: String) throws -> CodexUserInput {
+    private func file(_ name: String, _ data: Data? = nil) throws -> CodexUserInput {
         let url = folder.appending(path: name)
-        try Data(name.utf8).write(to: url)
+        try (data ?? Data(name.utf8)).write(to: url)
         return .mention(name: name, path: url)
     }
 
@@ -353,6 +353,82 @@ final class WindowsHostSendingTests: XCTestCase {
             "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice.",
             host.model.name))
         XCTAssertTrue(draft.awaitsAnswer(to: messageID))
+    }
+
+    private func startWithAFile(_ data: Data? = nil, on host: Host, _ draft: TaskComposerDraft) async throws -> RemoteNewTaskForm {
+        try await settle { host.model.isListCurrent }
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt", data)]
+        let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        form.appear()
+        let read = Task { await form.readOptions() }
+        try await settle { host.options.count == 1 }
+        var described = RemoteResponse(re: host.options[0])
+        described.harness = "codex"
+        described.harnesses = [RemoteHarnessOption(harness: "codex", harnessName: "Codex", acceptsFiles: true)]
+        host.model.handle(.response(described))
+        await read.value
+        form.start()
+        try await settle { host.parts.count == 1 }
+        XCTAssertTrue(form.isStarting)
+        XCTAssertTrue(host.starts.isEmpty, "the file goes first")
+        return form
+    }
+
+    func testAStartWithAFileSendsTheFileAndThenTheTask() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        let form = try await startWithAFile(on: host, draft)
+        var opened: [String] = []
+        form.openTask = { opened.append($0) }
+        host.take(0)
+        try await settle { host.starts.count == 1 }
+        XCTAssertEqual(host.starts[0].start.files, [host.parts[0].part.uploadID])
+        XCTAssertEqual(host.starts[0].start.text, "Read this")
+        XCTAssertEqual(host.starts[0].start.projectID, "A")
+        var response = RemoteResponse(re: host.starts[0].id)
+        response.taskId = "new"
+        host.model.handle(.response(response))
+        try await settle { !form.isStarting }
+        XCTAssertEqual(opened, ["new"])
+        XCTAssertEqual(draft.text, "")
+        XCTAssertTrue(draft.attachments.isEmpty)
+        XCTAssertNil(draft.notice)
+    }
+
+    func testAStartGoesOnAfterALossInTheMiddleOfItsFile() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        let form = try await startWithAFile(Data(repeating: 7, count: RemoteProtocol.maxUploadPartBytes + 5), on: host, draft)
+        host.take(0)
+        try await settle { host.parts.count == 2 }
+        host.lose()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(host.parts.count, 2, "not while the line is down")
+        XCTAssertTrue(form.isStarting)
+        host.connect()
+        try await settle { host.parts.count == 3 }
+        XCTAssertEqual(host.parts[2].part, host.parts[1].part, "only the lost part goes again")
+        XCTAssertEqual(host.parts[2].part.offset, RemoteProtocol.maxUploadPartBytes)
+        host.take(2)
+        try await settle { host.starts.count == 1 }
+        XCTAssertEqual(host.starts[0].start.files, [host.parts[0].part.uploadID])
+        XCTAssertNil(draft.notice)
+        XCTAssertNil(host.model.commandError)
+        var response = RemoteResponse(re: host.starts[0].id)
+        response.taskId = "new"
+        host.model.handle(.response(response))
+        try await settle { !form.isStarting }
+    }
+
+    func testAStartIsHeldBackWhenAChoiceChangesWhileItsFileIsSent() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        let form = try await startWithAFile(on: host, draft)
+        form.pick("model", "b")
+        host.take(0)
+        try await settle { !form.isStarting }
+        XCTAssertTrue(host.starts.isEmpty)
+        XCTAssertEqual(draft.notice, changed)
+        XCTAssertEqual(draft.text, "Read this")
+        XCTAssertEqual(draft.attachments.count, 1)
     }
 
     private var unanswered: String {
