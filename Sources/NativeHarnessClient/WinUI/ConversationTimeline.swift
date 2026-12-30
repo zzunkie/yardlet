@@ -122,6 +122,7 @@ final class ConversationTimeline {
     }
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
+    private var leftAt: ConversationPlaces.Place?
     var reading: (position: TranscriptReadingPosition, earlier: TranscriptReadingPosition?)?
     private var startedReading: TranscriptReadingPosition?
     private lazy var hold = PageHold<HeldLine>(history, followsEnd: true)
@@ -412,38 +413,15 @@ final class ConversationTimeline {
               isLoading: Bool = false, requestNote: String? = nil) {
         if conversationID != self.conversationID {
             rememberPlace()
-            leaveOpening()
-            keepAnswers()
-            keepQuestionAnswers()
-            shown = nil
-            rows = nil
+            clearRows()
             self.conversationID = conversationID
             EmbeddedPages.shared.parkForgotten()
-            opensAtEnd = true
             news = ConversationNews()
             speech = ConversationSpeech()
-            chosenTurn = nil
             returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
             startedReading = nil
-            planDock.show(nil, of: nil)
-            window = ConversationTurnWindow()
-            selection.forget()
-            dock.show(nil, count: 0)
-            self.placeholder = nil
-            turnsPanel.children.clear()
-            drawn = [:]
-            order = []
-            cards = [:]
-            questionCards = [:]
-            writtenCards = [:]
-            rowCache = ConversationTurnRowCache()
-            rowCache.splitsFolded = { [weak self] in self?.memories[$0.id]?.showsWork != true }
-            rowCache.splitsOpened = { [weak self] in self?.memories[$0.id]?.showsWork == true }
             memories = [:]
             useFind(of: conversationID)
-            topLoading = TranscriptTopLoading()
-            webImages = TranscriptWebImages()
-            hold.begin()
             if conversationID != nil { times = ConversationOpeningTimes(began: pressed ?? .now) }
         } else if let pressed {
             times = ConversationOpeningTimes(began: pressed, isKept: true)
@@ -540,6 +518,41 @@ final class ConversationTimeline {
         if !showHistoryMatch(in: rows.presentation, keepsPlace: keepsPlace) { followPlace() }
         noteDrawing()
         drawSlices()
+    }
+
+    private func clearRows() {
+        leaveOpening()
+        keepAnswers()
+        keepQuestionAnswers()
+        shown = nil
+        rows = nil
+        opensAtEnd = true
+        chosenTurn = nil
+        planDock.show(nil, of: nil)
+        window = ConversationTurnWindow()
+        selection.forget()
+        dock.show(nil, count: 0)
+        placeholder = nil
+        turnsPanel.children.clear()
+        drawn = [:]
+        order = []
+        cards = [:]
+        questionCards = [:]
+        writtenCards = [:]
+        rowCache = ConversationTurnRowCache()
+        rowCache.splitsFolded = { [weak self] in self?.memories[$0.id]?.showsWork != true }
+        rowCache.splitsOpened = { [weak self] in self?.memories[$0.id]?.showsWork == true }
+        topLoading = TranscriptTopLoading()
+        webImages = TranscriptWebImages()
+        hold.begin()
+    }
+
+    func letRowsGo() -> Bool {
+        guard isPaused, shown != nil, !order.isEmpty, KeptKeyboard(in: view) == nil else { return false }
+        if returnsTo == nil { returnsTo = leftAt }
+        clearRows()
+        find.letSourceGo()
+        return true
     }
 
     private func drawSlices() {
@@ -781,8 +794,9 @@ final class ConversationTimeline {
     func rememberPlace() {
         guard let conversationID, shown != nil, !order.isEmpty, returnsTo == nil else { return }
         saveReading()
+        leftAt = hold.isResting ? nil : placeInView
         guard !hold.isResting else { return ConversationPlaces.shared.forget(conversationID) }
-        guard let place = placeInView else { return }
+        guard let place = leftAt else { return }
         ConversationPlaces.shared.keep(place, of: conversationID)
     }
 
@@ -794,6 +808,11 @@ final class ConversationTimeline {
     private func startReading(in presentation: ConversationPresentation) {
         guard let reading else { return }
         guard reading.position !== startedReading else {
+            if order.isEmpty, let place = returnsTo {
+                let isRenamed = place.found(in: presentation, threadID: threadID) == nil
+                if isRenamed { returnsTo = ConversationPlaces.Place(reading.position.bookmark) ?? place }
+                return
+            }
             let isRenamed = !order.isEmpty && presentation.turns.last { drawn[$0.id] != nil } == nil
             if isRenamed, !hold.isResting, returnsTo == nil { returnsTo = ConversationPlaces.Place(reading.position.bookmark) }
             return

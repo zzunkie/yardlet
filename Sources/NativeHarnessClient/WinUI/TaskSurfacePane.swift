@@ -70,6 +70,7 @@ final class TaskSurfacePane {
     ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }
     private(set) var isPaused = false
     private(set) var isResting = false
+    private let keptRows = KeptRows()
     var emphasis = ComposerCard.Emphasis.alone {
         didSet { for conversation in [conversation] + besides.map(\.conversation) { conversation.composer.emphasis = emphasis } }
     }
@@ -98,6 +99,7 @@ final class TaskSurfacePane {
             composer.refreshFolder()
         }
         isResting = false
+        keptRows.comeBack()
         conversation.show(id)
         pauseConversations()
         rail.setPaused(isPaused)
@@ -115,11 +117,19 @@ final class TaskSurfacePane {
         sidePanel.show(nil)
         terminal.show(nil)
         rail.leaveTask()
+        keptRows.leave { [weak self] in self?.letRowsGo() }
+    }
+
+    private func letRowsGo() {
+        guard isResting else { return }
+        for conversation in [conversation] + besides.map(\.conversation) { conversation.letRowsGo() }
+        conversations.letUnusedGo()
     }
 
     func end() {
         onShow = { _ in }
         rest()
+        keptRows.comeBack()
         sidePanel.show(nil)
         for conversation in [conversation] + besides.map(\.conversation) { conversation.end() }
     }

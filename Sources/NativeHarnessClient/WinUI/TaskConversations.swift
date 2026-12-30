@@ -4,8 +4,7 @@ import Foundation
 final class TaskConversations {
     private let model: AppModel
     private let log: QAEventLog
-    private var caches: [(id: SessionRecord.ID, cache: ConversationProjectionCache)] = []
-    private static let keptCaches = 12
+    private var caches = KeptProjections<ConversationProjectionCache>(limit: 12)
     private lazy var follows = ConversationFollows { [weak self] in self?.startFollowing($0) ?? [] }
 
     init(model: AppModel, log: QAEventLog) {
@@ -19,6 +18,11 @@ final class TaskConversations {
 
     func stopFollowing(_ id: SessionRecord.ID, in pane: TaskConversationPane) {
         follows.leave(id, from: pane)
+        caches.note(id, at: .now)
+    }
+
+    func letUnusedGo() {
+        caches.letGo(unusedFor: KeptRows.time, at: .now, except: { follows.holds($0) })
     }
 
     private func startFollowing(_ id: SessionRecord.ID) -> [Task<Void, Never>] {
@@ -64,11 +68,7 @@ final class TaskConversations {
     }
 
     private func cache(of id: SessionRecord.ID) -> ConversationProjectionCache {
-        if let last = caches.last, last.id == id { return last.cache }
-        let kept = caches.firstIndex { $0.id == id }.map { caches.remove(at: $0).cache } ?? ConversationProjectionCache()
-        caches.append((id, kept))
-        if caches.count > Self.keptCaches { caches.removeFirst() }
-        return kept
+        caches.take(id, at: .now) { ConversationProjectionCache() }
     }
 
     func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse, in session: SessionRecord) {

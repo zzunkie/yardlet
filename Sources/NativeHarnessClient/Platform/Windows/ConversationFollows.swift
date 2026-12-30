@@ -26,6 +26,8 @@ final class ConversationFollows {
         self.start = start
     }
 
+    func holds(_ id: SessionRecord.ID) -> Bool { follows[id] != nil }
+
     func enter(_ id: SessionRecord.ID, _ state: State, from place: AnyObject) {
         var places: Set = [ObjectIdentifier(place)]
         if let follow = follows[id] {

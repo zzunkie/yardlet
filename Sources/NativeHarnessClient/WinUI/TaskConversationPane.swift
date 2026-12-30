@@ -84,6 +84,12 @@ final class TaskConversationPane {
         onResume()
     }
 
+    func letRowsGo() {
+        guard isPaused, timeline.letRowsGo() else { return }
+        missedDrawing = true
+        log.write("a task left for a while let go of its rows")
+    }
+
     private func follow(_ session: SessionRecord?) {
         let next = session.map {
             Followed(id: $0.id, state: .init(isAttached: model.isAttached($0.id), folder: $0.workspaceURL,
