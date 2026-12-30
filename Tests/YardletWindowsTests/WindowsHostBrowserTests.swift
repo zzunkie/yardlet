@@ -364,6 +364,50 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(RemotePageFit(width: 0, height: 800, area: (640, 400)))
     }
 
+    func testAPageStaysInItsPlaceWhenAPictureLeavesTheScrollBarOut() throws {
+        func fit(_ width: Double, _ height: Double, in area: (Double, Double), _ sheet: RemotePageSheet) throws -> [Double] {
+            let fit = try XCTUnwrap(RemotePageFit(width: width, height: height, area: area, sheet: sheet))
+            return [fit.left, fit.width, fit.height]
+        }
+        let whole = (600.0, 900.0)
+        var sheet = RemotePageSheet()
+        sheet.take((600, 900), area: whole)
+        XCTAssertEqual(try fit(600, 900, in: whole, sheet), [0, 600, 900])
+        sheet.take((585, 900), area: whole)
+        XCTAssertEqual(try fit(585, 900, in: whole, sheet), [0, 585, 900])
+        sheet.take((585, 885), area: whole)
+        XCTAssertEqual(try fit(585, 885, in: whole, sheet), [0, 585, 885])
+        sheet.take((500, 900), area: whole)
+        XCTAssertEqual(try fit(500, 900, in: whole, sheet), [50, 500, 900])
+        sheet.take((600, 900), area: whole)
+        XCTAssertEqual(try fit(595, 900, in: whole, sheet), [2.5, 595, 900])
+        XCTAssertEqual(try fit(585, 900, in: (585, 900), sheet), [0, 585, 900])
+
+        let half = (640.0, 900.0)
+        sheet.take((1_280, 800), area: half)
+        sheet.take((1_265, 800), area: half)
+        XCTAssertEqual(try fit(1_265, 800, in: half, sheet), [0, 632.5, 400])
+    }
+
+    func testAPressCountsInThePictureThatIsShown() {
+        let browser = RemoteBrowserModel()
+        XCTAssertNil(browser.pagePoint(x: 10, y: 10, drawnWidth: 640, pageWidth: 1_280))
+        browser.show(taskID: "task", tabID: "tab")
+        var event = RemoteEvent(.tabFrame)
+        (event.taskId, event.tabId, event.frame, event.image) = ("task", "tab", 1, Data([1]))
+        (event.width, event.height, event.viewportWidth, event.viewportHeight) = (1_265, 800, 1_265, 800)
+        browser.receive(event)
+        XCTAssertEqual(browser.pagePoint(x: 640, y: 10, drawnWidth: 640, pageWidth: 1_280)?.x, 1_280)
+        XCTAssertEqual(browser.pagePoint(x: 640, y: 10, drawnWidth: 640)?.x, 1_265)
+    }
+
+    func testAPictureHoldsThePageWithItsScrollBars() {
+        XCTAssertEqual(RemoteTabBridge.withScrollBar(1_265, whole: 1_280), 1_280)
+        XCTAssertEqual(RemoteTabBridge.withScrollBar(605.33, whole: 605), 605.33)
+        XCTAssertEqual(RemoteTabBridge.withScrollBar(1_265, whole: nil), 1_265)
+        XCTAssertEqual(RemoteTabBridge.withScrollBar(1_265, whole: 9_000), 1_265)
+    }
+
     private func browser(_ tabs: [RemoteBrowserTab], task: String) -> RemoteBrowserModel {
         let browser = RemoteBrowserModel()
         var event = RemoteEvent(.browserTabsChanged)

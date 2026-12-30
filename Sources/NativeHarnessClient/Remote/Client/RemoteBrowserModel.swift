@@ -577,9 +577,9 @@ final class RemoteBrowserModel {
         }
     }
 
-    func pagePoint(x: Double, y: Double, drawnWidth: Double) -> (x: Double, y: Double)? {
-        guard let frame, drawnWidth > 0, frame.viewportWidth > 0 else { return nil }
-        let factor = frame.viewportWidth / drawnWidth
+    func pagePoint(x: Double, y: Double, drawnWidth: Double, pageWidth: Double? = nil) -> (x: Double, y: Double)? {
+        guard let width = pageWidth ?? frame?.viewportWidth, frame != nil, drawnWidth > 0, width > 0 else { return nil }
+        let factor = width / drawnWidth
         return (x * factor, y * factor)
     }
 

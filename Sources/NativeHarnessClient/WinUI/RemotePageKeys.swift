@@ -63,17 +63,41 @@ struct RemotePageClicks {
     }
 }
 
+struct RemotePageSheet {
+    typealias Size = (width: Double, height: Double)
+
+    private static let scrollBar = 10.0...20.0
+    private var held: Size?
+
+    mutating func take(_ picture: Size, area: Size) { held = size(for: picture, area: area) }
+
+    func size(for picture: Size, area: Size) -> Size {
+        guard let held, Self.lacksOnlyBars(picture, of: held), !Self.fills(picture, area) else { return picture }
+        return held
+    }
+
+    private static func lacksOnlyBars(_ picture: Size, of whole: Size) -> Bool {
+        [whole.width - picture.width, whole.height - picture.height].allSatisfy { abs($0) < 0.5 || scrollBar.contains($0) }
+    }
+
+    private static func fills(_ picture: Size, _ area: Size) -> Bool {
+        let fit = min(area.width / picture.width, area.height / picture.height)
+        return area.width - picture.width * fit < 1 && area.height - picture.height * fit < 1
+    }
+}
+
 struct RemotePageFit: Equatable {
     let left: Double
     let width: Double
     let height: Double
 
-    init?(width: Double, height: Double, area: (width: Double, height: Double)) {
+    init?(width: Double, height: Double, area: (width: Double, height: Double), sheet: RemotePageSheet = .init()) {
         guard width > 0, height > 0, area.width > 0, area.height > 0 else { return nil }
-        let fit = min(area.width / width, area.height / height)
+        let whole = sheet.size(for: (width, height), area: area)
+        let fit = min(area.width / whole.width, area.height / whole.height)
         self.width = width * fit
         self.height = height * fit
-        left = (area.width - self.width) / 2
+        left = (area.width - whole.width * fit) / 2
     }
 
     func point(x: Double, y: Double) -> (x: Double, y: Double)? {

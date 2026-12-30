@@ -2010,6 +2010,23 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(shot["quality"]?.integerValue, RemoteTabBridge.jpegQuality)
         XCTAssertEqual(shot["clip"]?["y"]?.doubleValue, 120)
         XCTAssertEqual(shot["clip"]?["scale"]?.doubleValue, 0.25, "half the page's CSS pixels, at a device scale of 2")
+        connection.layout.width = 1265
+        connection.scrollBars.width = 15
+        let scrolled = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 1600).get()
+        XCTAssertEqual([scrolled.viewportWidth, scrolled.viewportHeight, Double(scrolled.width)], [1280, 800, 640],
+                       "a picture has the same size with a scroll bar as without one")
+        XCTAssertEqual(connection.calls.last { $0.method == "Page.captureScreenshot" }?.params["clip"]?["width"]?.doubleValue, 1280)
+        connection.layout.ratio = 1
+        connection.screenshotData = try XCTUnwrap(Self.makeSolidJPEG(width: 1280, height: 800))
+        let earlier = connection.calls.count
+        let whole = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 1280, maxHeight: 1600).get()
+        XCTAssertEqual([whole.width, whole.height], [1280, 800])
+        let pictures = connection.calls.dropFirst(earlier).filter { $0.method == "Page.captureScreenshot" }
+        XCTAssertEqual(pictures.map { $0.params["clip"] == nil }, [true], "one picture of the whole view, also with a scroll bar")
+        connection.screenshotData = nil
+        connection.layout.ratio = 2
+        connection.layout.width = 1280
+        connection.scrollBars.width = 0
         connection.eventHandler?(.frame(tab: signIn.id, frame: Self.frame))
         XCTAssertEqual(signals.changes.filter { if case .tabPainted = $0 { true } else { false } }.count, 2,
                        "told again after the picture")
@@ -3779,6 +3796,7 @@ final class AnsweringHostConnection: BrowserHostConnection {
     private(set) var sent: [BrowserHostCommand] = []
     private(set) var calls: [(method: String, params: JSONValue)] = []
     var layout = (width: 1280.0, height: 800.0, pageY: 0.0, ratio: 2.0)
+    var scrollBars = (width: 0.0, height: 0.0)
     var answersFrameTree = true
     var frameTree: String?
     var focusedField = "other"
@@ -3804,6 +3822,8 @@ final class AnsweringHostConnection: BrowserHostConnection {
         case "Page.getFrameTree" where answersFrameTree && frameTree != nil: frameTree ?? ""
         case "Runtime.evaluate" where object["params"]?["expression"]?.stringValue?.contains("navigator.userAgent") == true:
             #"{"result":{"type":"object","value":["Mozilla/5.0 (Macintosh) Chrome/154.0.0.0 Safari/537.36",[]]}}"#
+        case "Runtime.evaluate" where object["params"]?["expression"]?.stringValue?.contains("innerWidth") == true:
+            #"{"result":{"type":"object","value":[\#(layout.ratio),\#(layout.width + scrollBars.width),\#(layout.height + scrollBars.height)]}}"#
         case "Runtime.evaluate": #"{"result":{"type":"number","value":\#(layout.ratio)}}"#
         case "Page.captureScreenshot": #"{"data":"\#((screenshotData ?? Data("JPEG".utf8)).base64EncodedString())"}"#
         case "Runtime.callFunctionOn" where object["params"]?["functionDeclaration"]?.stringValue?.contains("ClipboardEvent") == true:

@@ -508,13 +508,17 @@ final class RemoteTabBridge {
         do {
             let metrics = try await tab.devTools.send("Page.getLayoutMetrics", timeout: Self.captureTimeout)
             let visual = metrics["cssVisualViewport"]
-            let width = visual?["clientWidth"]?.doubleValue ?? 0
-            let height = visual?["clientHeight"]?.doubleValue ?? 0
+            let view = try await tab.devTools.send("Runtime.evaluate", [
+                "expression": .string("[devicePixelRatio, +innerWidth, +innerHeight]"), "returnByValue": .bool(true)
+            ], timeout: Self.captureTimeout)["result"]?["value"]?.arrayValue ?? []
+            let isZoomed = (visual?["scale"]?.doubleValue ?? 1) != 1
+            func side(_ name: String, _ whole: Int) -> Double {
+                Self.withScrollBar(visual?[name]?.doubleValue ?? 0,
+                                   whole: isZoomed || view.count <= whole ? nil : view[whole].doubleValue)
+            }
+            let width = side("clientWidth", 1), height = side("clientHeight", 2)
             guard width >= 1, height >= 1 else { return .failure(RemoteError(.unavailable, "Nothing is visible")) }
-            let ratio = try await tab.devTools.send("Runtime.evaluate", [
-                "expression": .string("devicePixelRatio"), "returnByValue": .bool(true)
-            ], timeout: Self.captureTimeout)["result"]?["value"]?.doubleValue ?? 1
-            let pixelRatio = max(ratio, 0.1)
+            let pixelRatio = max(view.first?.doubleValue ?? 1, 0.1)
             let fit = min(Double(maxWidth) / width, Double(maxHeight) / height, pixelRatio)
             func shoot(clipped: Bool) async throws -> Data? {
                 var parameters: [String: JSONValue] = ["format": .string("jpeg"), "quality": .integer(quality)]
@@ -532,7 +536,7 @@ final class RemoteTabBridge {
             let expectedWidth = width * pixelRatio
             let expectedHeight = height * pixelRatio
             let tolerance = max(2.0, pixelRatio * 2.0)
-            if fit >= pixelRatio, (visual?["scale"]?.doubleValue ?? 1) == 1, let whole = try await shoot(clipped: false),
+            if fit >= pixelRatio, !isZoomed, let whole = try await shoot(clipped: false),
                let pixels = Self.jpegSize(whole), pixels.width <= maxWidth, pixels.height <= maxHeight,
                abs(Double(pixels.width) - expectedWidth) <= tolerance,
                abs(Double(pixels.height) - expectedHeight) <= tolerance {
@@ -697,6 +701,13 @@ final class RemoteTabBridge {
     static let motionWindow: Duration = .milliseconds(180)
     static var coarseAfter: Duration = .seconds(2)
     static let settleDelay: Duration = .milliseconds(180)
+
+    nonisolated static let widestScrollBar = 40.0
+
+    nonisolated static func withScrollBar(_ visible: Double, whole: Double?) -> Double {
+        guard let whole, whole > visible, whole - visible <= widestScrollBar else { return visible }
+        return whole
+    }
 
     nonisolated static func jpegSize(_ data: Data) -> (width: Int, height: Int)? {
         data.withUnsafeBytes { bytes -> (width: Int, height: Int)? in

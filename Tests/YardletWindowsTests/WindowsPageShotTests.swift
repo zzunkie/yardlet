@@ -23,6 +23,9 @@ final class WindowsPageShotTests: XCTestCase {
         let (scaled, bounds) = try XCTUnwrap(WebPageShot.bounds(of: part, in: (1_455, 908)))
         XCTAssertEqual([scaled.width, scaled.height], [970, 605])
         XCTAssertEqual([bounds.x, bounds.y, bounds.width, bounds.height], [0, 0, 955, 605], "Without the scroll bar")
+        let barred = try XCTUnwrap(WebPageShot(params(x: 0, y: 30, width: 970, height: 605.3333740234375))?.part(ofPageWith: metrics()))
+        let withBar = try XCTUnwrap(WebPageShot.bounds(of: barred, in: (1_455, 908))).bounds
+        XCTAssertEqual([withBar.x, withBar.y, withBar.width, withBar.height], [0, 0, 970, 605], "With the scroll bar")
         let element = try XCTUnwrap(WebPageShot(params(x: 20, y: 60, width: 200.4, height: 90.6))?.part(ofPageWith: metrics()))
         let cut = try XCTUnwrap(WebPageShot.bounds(of: element, in: (1_455, 908))).bounds
         XCTAssertEqual([cut.x, cut.y, cut.width, cut.height], [20, 30, 200, 91])
@@ -33,6 +36,9 @@ final class WindowsPageShotTests: XCTestCase {
     func testWhatIsNotAllInViewIsLeftToTheBrowser() throws {
         let long = try XCTUnwrap(WebPageShot(params(x: 0, y: 0, width: 954, height: 3_040, more: #","captureBeyondViewport":true"#)))
         XCTAssertNil(long.part(ofPageWith: metrics(pageY: 0)))
+        let little = try XCTUnwrap(WebPageShot(params(x: 0, y: 0, width: 954, height: 620, more: #","captureBeyondViewport":true"#)))
+        XCTAssertNil(little.part(ofPageWith: metrics(pageY: 0)), "A page a little longer than the view has no scroll bar there")
+        XCTAssertNil(WebPageShot(params(x: 20, y: 30, width: 950, height: 100))?.part(ofPageWith: metrics()))
         let below = try XCTUnwrap(WebPageShot(params(x: 0, y: 700, width: 100, height: 100)))
         XCTAssertNil(below.part(ofPageWith: metrics()))
         let seen = try XCTUnwrap(WebPageShot(params(x: 0, y: 30, width: 100, height: 100)))

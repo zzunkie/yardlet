@@ -2034,7 +2034,10 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   "mediaType": "image/jpeg", "width": 1080, "height": 675, "viewportWidth": 1280, "viewportHeight": 800}`: the watched
   tab's visible page. `image` is JPEG from the Mac (the fixture sends PNG), `width` by `height` pixels, scaled to fit the
   watch's largest picture and never past the page's own pixels; `viewportWidth` by `viewportHeight` is the visible page
-  in CSS pixels (the phone's own size while the tab is drawn at it), the space `tabInput` counts in. The first comes at
+  in CSS pixels (the phone's own size while the tab is drawn at it), the space `tabInput` counts in. Its scroll bars are
+  part of it. Up to 0.11.37 they were only in the pictures copied from the screen, not in those the browser was asked for,
+  so the size of one page went back and forth by a scroll bar; the Windows client keeps such a page where it stood
+  (`RemotePageSheet`). The first comes at
   once. A frame comes only while fewer of the connection's frames than the watch's `framesInFlight` (1 unless it asks
   for 2) wait for their acknowledgement (`tabFrameAck`; a frame sent 10 s ago no longer waits), only when the page drew
   something different, and at most about ten a second (a tenth of a second after the last picture began); a page that

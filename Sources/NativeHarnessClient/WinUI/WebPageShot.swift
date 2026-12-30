@@ -62,13 +62,15 @@ struct WebPageShot: Equatable, Sendable {
     let scale: Double
     let format: Format
     let isWhole: Bool
+    private let goesBeyond: Bool
 
     init?(_ params: String, ofWholeView: Bool = false) {
         guard let asked = Self.value(params), asked["fromSurface"]?.boolValue != false else { return nil }
         let clip = asked["clip"]
         isWhole = clip == nil
+        goesBeyond = asked["captureBeyondViewport"]?.boolValue == true
         if clip == nil {
-            guard ofWholeView, asked["captureBeyondViewport"]?.boolValue != true else { return nil }
+            guard ofWholeView, !goesBeyond else { return nil }
         }
         let x = isWhole ? 0 : clip?["x"]?.doubleValue, y = isWhole ? 0 : clip?["y"]?.doubleValue
         let width = isWhole ? 1 : clip?["width"]?.doubleValue, height = isWhole ? 1 : clip?["height"]?.doubleValue
@@ -96,7 +98,8 @@ struct WebPageShot: Equatable, Sendable {
         let ratio = pixels / wide
         if isWhole { return view.flatMap { whole($0, ratio: ratio) } }
         let left = x - pageX, top = y - pageY
-        guard left > -1, top > -1, left + width < wide + 1, top + height < tall + 1 else { return nil }
+        let bar = !goesBeyond && abs(left) < 1 && abs(top) < 1 ? RemoteTabBridge.widestScrollBar : 0
+        guard left > -1, top > -1, left + width < wide + bar + 1, top + height < tall + bar + 1 else { return nil }
         var reduced = scale
         if let view {
             guard wide < view.width + 1, tall < view.height + 1 else { return nil }

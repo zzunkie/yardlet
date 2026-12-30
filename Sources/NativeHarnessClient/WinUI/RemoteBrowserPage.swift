@@ -47,6 +47,7 @@ final class RemoteBrowserPage {
     private let shrunk = RemoteShrunkPages()
     private var draws = 0
     private var shown: (width: Double, height: Double)?
+    private var sheet = RemotePageSheet()
     private var decoding: RemoteBrowserModel.Frame?
     private var drawnFrame: RemoteBrowserModel.Frame?
     private var reads = 0
@@ -59,7 +60,7 @@ final class RemoteBrowserPage {
         view.background = WindowsTheme.subtleFill.brush
         for picture in pictures {
             picture.stretch = .fill
-            picture.horizontalAlignment = .center
+            picture.horizontalAlignment = .left
             picture.verticalAlignment = .top
             let id = ObjectIdentifier(picture)
             picture.imageOpened.addHandler { [weak self] _, _ in
@@ -125,6 +126,7 @@ final class RemoteBrowserPage {
         if tab != self.tab {
             if self.tab != nil { clearTyping() }
             self.tab = tab
+            sheet = RemotePageSheet()
         }
         show(frame)
     }
@@ -161,6 +163,7 @@ extension RemoteBrowserPage {
             drawing = nil
             shrunk.forget()
             shown = nil
+            sheet = RemotePageSheet()
             decoding = nil
             drawnFrame = nil
             sizes = [:]
@@ -212,7 +215,9 @@ extension RemoteBrowserPage {
         shrunk.shown(frame)
         decoding = frame
         let bitmap = BitmapImage()
-        sizes[ObjectIdentifier(picture)] = (frame.viewportWidth, frame.viewportHeight)
+        let size = (width: frame.viewportWidth, height: frame.viewportHeight)
+        sizes[ObjectIdentifier(picture)] = size
+        sheet.take(size, area: area)
         place(picture)
         picture.source = bitmap
         Task { [weak self] in
@@ -229,7 +234,7 @@ extension RemoteBrowserPage {
         try? stage.children.move(0, 1)
         if shown.map({ $0 != size }) ?? true {
             log.write("host page: \(Int(saturating: size.width)) x \(Int(saturating: size.height))")
-            if isOpen { pictures.first?.source = nil }
+            if isOpen, sheet.size(for: size, area: area) == size { pictures.first?.source = nil }
         }
         shown = size
         drawnFrame = decoding
@@ -239,13 +244,16 @@ extension RemoteBrowserPage {
 
     private func place(_ picture: Image) {
         guard let size = sizes[ObjectIdentifier(picture)], let fit = fit(of: size) else { return }
+        picture.margin = Thickness(left: fit.left, top: 0, right: 0, bottom: 0)
         picture.width = fit.width
         picture.height = fit.height
     }
 
     private func fit(of size: (width: Double, height: Double)) -> RemotePageFit? {
-        RemotePageFit(width: size.width, height: size.height, area: (view.actualWidth, view.actualHeight))
+        RemotePageFit(width: size.width, height: size.height, area: area, sheet: sheet)
     }
+
+    private var area: (width: Double, height: Double) { (view.actualWidth, view.actualHeight) }
 
     func fit() {
         guard !isStopped, view.actualWidth > 0, view.actualHeight > 0, let root = view.xamlRoot else { return }
@@ -293,7 +301,7 @@ extension RemoteBrowserPage {
     private func pagePoint(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {
         guard browser.takesInput(on: drawnFrame), let shown, let fit = fit(of: shown),
               let point = fit.point(x: x, y: y) else { return nil }
-        return browser.pagePoint(x: point.x, y: point.y, drawnWidth: fit.width)
+        return browser.pagePoint(x: point.x, y: point.y, drawnWidth: fit.width, pageWidth: shown.width)
     }
 
     private func moveSpot(to point: (x: Double, y: Double)) {
@@ -345,7 +353,7 @@ extension RemoteBrowserPage {
 
     private func wheelTurned(_ distance: Double, isSideways: Bool, at x: Double, _ y: Double) {
         guard let shown, let fit = fit(of: shown), let page = pagePoint(x, y),
-              let factor = browser.pagePoint(x: 1, y: 1, drawnWidth: fit.width)?.x else { return }
+              let factor = browser.pagePoint(x: 1, y: 1, drawnWidth: fit.width, pageWidth: shown.width)?.x else { return }
         if isSideways {
             browser.scroll(x: page.x, y: page.y, deltaX: distance * factor, deltaY: 0)
         } else if TaskKeys.isShiftDown {
