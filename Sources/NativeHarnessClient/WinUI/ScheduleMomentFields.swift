@@ -97,7 +97,7 @@ final class ScheduleTimeField {
         minute.textAlignment = .center
         minute.fontSize = 13
         minute.minWidth = 0
-        minute.width = 40
+        minute.width = TextScale.shared.value.width(40, holding: 13)
         minute.minHeight = ComposerParts.controlHeight
         minute.padding = Thickness(left: 4, top: 3, right: 4, bottom: 3)
         minute.verticalAlignment = .center

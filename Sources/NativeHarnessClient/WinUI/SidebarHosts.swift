@@ -4,9 +4,9 @@ import WinUI
 
 @MainActor
 enum SidebarHostStyle {
-    static let markWidth: Double = 16
+    static var markWidth: Double { TextScale.shared.value.room(16, holding: 11) }
     static let markLeading = SidebarStyle.labelLeading - SidebarStyle.rowInset - 2
-    static let titleLeading = markLeading + markWidth + 6
+    static var titleLeading: Double { markLeading + markWidth + 6 }
     static let subtitledHeight: Double = 36
     static let gap: Double = 12
     private static let connected = ThemeColor(light: UWP.Color(a: 255, r: 0x28, g: 0xCD, b: 0x41),

@@ -94,7 +94,7 @@ final class ConnectorSetupSteps {
     private final class Row {
         let id: ConnectorSetupAssistant.StepID
         let view = StackPanel()
-        private static let circleSize: Double = 18
+        private static var circleSize: Double { TextScale.shared.value.height(18, holding: 10, around: 2) }
         private let separator = Border()
         private let line = Grid()
         private let marker = Button()

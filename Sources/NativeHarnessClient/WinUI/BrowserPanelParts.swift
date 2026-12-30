@@ -338,8 +338,7 @@ final class BrowserFindRow {
         buttons.verticalAlignment = .center
         ComposerParts.styleFlat(matchCase, radius: 7)
         matchCase.content = matchCaseWord
-        matchCase.width = ComposerParts.buttonSize
-        matchCase.height = ComposerParts.buttonSize
+        SidebarStyle.leastSquare(ComposerParts.buttonSize, of: matchCase)
         matchCase.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         try? AutomationProperties.setName(matchCase, L10n.string("Match Case"))
         try? ToolTipService.setToolTip(matchCase, L10n.string("Match Case"))

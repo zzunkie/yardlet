@@ -41,6 +41,8 @@ enum ConnectorIcon {
         } else {
             ComposerParts.label(String(name.prefix(1)).uppercased(), size: size, weight: 600)
         }
+        (mark as? TextBlock)?.isTextScaleFactorEnabled = false
+        (mark as? FontIcon)?.isTextScaleFactorEnabled = false
         mark.horizontalAlignment = .center
         try? AutomationProperties.setAccessibilityView(mark, .raw)
         return mark

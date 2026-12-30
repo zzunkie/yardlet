@@ -90,6 +90,8 @@ final class SidebarAccountFooter {
         let sign: FrameworkElement = initial.isEmpty
             ? SidebarStyle.glyph("\u{E77B}", size: 10, color: WindowsTheme.secondaryText)
             : SidebarStyle.label(initial, size: 10.5, semibold: true)
+        (sign as? TextBlock)?.isTextScaleFactorEnabled = false
+        (sign as? FontIcon)?.isTextScaleFactorEnabled = false
         sign.horizontalAlignment = .center
         sign.verticalAlignment = .center
         mark.child = sign

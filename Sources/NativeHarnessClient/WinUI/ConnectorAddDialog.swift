@@ -547,8 +547,9 @@ final class ConnectorAddDialog {
     }
 
     private func customForm() -> StackPanel {
-        let name = field(L10n.string("Name"), key: "name", label: .beside(100))
-        let url = field(L10n.string("MCP server URL"), key: "url", placeholder: "https://", label: .beside(100))
+        let labels = TextScale.shared.value.width(100, holding: 12, atMost: 200)
+        let name = field(L10n.string("Name"), key: "name", label: .beside(labels))
+        let url = field(L10n.string("MCP server URL"), key: "url", placeholder: "https://", label: .beside(labels))
         entryField = failure?.row == Self.customID ? url.input : name.input
         let token = field(L10n.string("Access token"), key: "token", isSecret: true)
         let client = field(L10n.string("OAuth client ID"), key: "client")

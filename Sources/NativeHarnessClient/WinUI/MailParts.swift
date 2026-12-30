@@ -49,6 +49,7 @@ enum MailParts {
         let letter = TextBlock()
         letter.text = MailSenderMark.letter(of: address)
         letter.fontSize = max(10, size * 0.46)
+        letter.isTextScaleFactorEnabled = false
         letter.fontWeight = UWP.FontWeight(weight: 600)
         letter.foreground = ComposerParts.white.brush
         letter.horizontalAlignment = .center

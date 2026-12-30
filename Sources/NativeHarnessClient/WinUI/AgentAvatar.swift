@@ -68,6 +68,7 @@ final class AgentAvatar {
         view.width = size
         view.height = size
         letter.fontSize = size * 0.46
+        letter.isTextScaleFactorEnabled = false
         letter.fontWeight = UWP.FontWeight(weight: 600)
         letter.foreground = WindowsTheme.secondaryText.brush
         letter.horizontalAlignment = .center

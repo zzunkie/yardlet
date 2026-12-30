@@ -633,7 +633,7 @@ final class SidebarTaskRow {
         if before?.place != state.place || before?.subtitle != state.subtitle {
             let depth = Double(state.place?.depth ?? 0)
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
-            SidebarFamilyGuide.draw(state.place, in: guides, height: height)
+            SidebarFamilyGuide.draw(state.place, in: guides, height: height, holding: SidebarStyle.titleFontSize)
             reachNextRow(state.place?.continuingLevels.isEmpty == false, height: height)
         }
         if before?.isFamilyFolded != state.isFamilyFolded { showFamily(state.isFamilyFolded) }
@@ -726,10 +726,10 @@ enum SidebarStatusMark {
 
 @MainActor
 enum SidebarFamilyGuide {
-    static func draw(_ place: SidebarFamilyPlace?, in guides: Grid, height: Double) {
+    static func draw(_ place: SidebarFamilyPlace?, in guides: Grid, height: Double, holding words: Double) {
         guides.children.clear()
         guard let place else { return }
-        let middle = (height / 2).rounded(.down)
+        let middle = (TextScale.shared.value.height(height, holding: words, around: 0) / 2).rounded(.down)
         for level in place.continuingLevels.sorted() where level < place.depth {
             guides.children.append(line(x: x(level), top: -1, height: nil))
         }
@@ -785,7 +785,8 @@ final class SidebarFamilySummaryRow {
         let guides = Grid()
         guides.isHitTestVisible = false
         try? Grid.setColumnSpan(guides, 2)
-        SidebarFamilyGuide.draw(SidebarFamilyPlace(depth: 1), in: guides, height: SidebarStyle.secondaryLineHeight)
+        SidebarFamilyGuide.draw(SidebarFamilyPlace(depth: 1), in: guides, height: SidebarStyle.secondaryLineHeight,
+                                holding: SidebarStyle.labelFontSize)
         grid.children.append(guides)
         words.fontSize = SidebarStyle.labelFontSize
         words.foreground = WindowsTheme.secondaryText.brush

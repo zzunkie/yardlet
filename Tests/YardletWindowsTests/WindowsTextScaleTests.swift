@@ -77,4 +77,20 @@ final class WindowsTextScaleTests: XCTestCase {
         XCTAssertEqual(height, 40)
         XCTAssertLessThan(height, 48)
     }
+
+    func testAFamilyLineTurnsBesideTheMiddleOfItsWords() {
+        for (height, points) in [(30.0, 13.0), (42, 13), (28, 12)] {
+            XCTAssertEqual(WindowsTextScale().height(height, holding: points, around: 0), height)
+            XCTAssertEqual(WindowsTextScale(factor: 1.5).height(height, holding: points, around: 0), height)
+        }
+        XCTAssertEqual(WindowsTextScale(factor: 2.25).height(30, holding: 13, around: 0), 36)
+    }
+
+    func testAStepsCircleHoldsItsNumber() {
+        XCTAssertEqual(WindowsTextScale().height(18, holding: 10, around: 2), 18)
+        for factor in [1.25, 1.5, 2, 2.25] {
+            let scale = WindowsTextScale(factor: factor)
+            XCTAssertGreaterThanOrEqual(scale.height(18, holding: 10, around: 2), scale.size(10) * 4 / 3)
+        }
+    }
 }
