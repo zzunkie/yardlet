@@ -51,6 +51,18 @@ final class WindowsOldProgramTests: XCTestCase {
         XCTAssertEqual(RuntimeSelectionStore.installs([shim, other], for: .claudeCode).map(\.lastPathComponent), ["other.cmd"])
     }
 
+    func testALauncherThatCannotStartStandsBehindOneThatCan() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Yardlet-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let foreign = folder.appending(path: "claude.cmd"), program = folder.appending(path: "claude.exe")
+        try "@echo off\r\nother run %*\r\n".write(to: foreign, atomically: true, encoding: .utf8)
+        try Data().write(to: program)
+        XCTAssertEqual(RuntimeSelectionStore.startableFirst([foreign, program], searchPath: ""), [program, foreign])
+        XCTAssertEqual(RuntimeSelectionStore.startableFirst([program, foreign], searchPath: ""), [program, foreign])
+        XCTAssertEqual(RuntimeSelectionStore.startableFirst([foreign], searchPath: ""), [foreign])
+    }
+
     func testAMethodCodexLacksAsksForAnUpdate() {
         let words = L10n.string("This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates.")
         for (code, message) in [(Int64(-32601), "Method not found"),

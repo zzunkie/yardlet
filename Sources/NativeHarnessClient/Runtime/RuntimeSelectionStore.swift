@@ -87,7 +87,7 @@ final class RuntimeSelectionStore {
                 defaults.removeObject(forKey: Self.key(for: harness))
             }
             if discoversRuntimes {
-                let installs = Self.installs(candidates(harness), for: harness)
+                let installs = Self.startableFirst(Self.installs(candidates(harness), for: harness))
                 if let newest = Self.newest(of: installs, version: versions.cachedVersion(of:)) {
                     selections[harness] = newest
                 }
@@ -245,7 +245,7 @@ final class RuntimeSelectionStore {
     ) async -> [HarnessKind: Discovery] {
         var found: [HarnessKind: Discovery] = [:]
         for harness in HarnessCatalog.builtIns.map(\.id) {
-            let installs = installs(candidates(harness), for: harness)
+            let installs = startableFirst(Self.installs(candidates(harness), for: harness))
             let selection = selections[harness]
             let current = selection.flatMap { runtime(selecting: $0, for: harness) }
             found[harness] = Discovery(
@@ -395,6 +395,14 @@ final class RuntimeSelectionStore {
                   !NPMCommandShim.hasLostItsProgram(program) else { return nil }
             return files.insert(program.resolvingSymlinksInPath().path(percentEncoded: false)).inserted ? program : nil
         }
+    }
+
+    nonisolated static func startableFirst(
+        _ installs: [URL], searchPath: @autoclosure () -> String = ExecutableLookup.current.searchPath(in: RuntimeProcessEnvironment.app)
+    ) -> [URL] {
+        guard installs.count > 1 else { return installs }
+        let unknown = Set(installs.filter { NPMCommandShim.isUnknown($0, searchPath: searchPath()) })
+        return installs.filter { !unknown.contains($0) } + installs.filter(unknown.contains)
     }
 
     nonisolated static func newest(of installs: [URL], version: (URL) -> String?) -> URL? {

@@ -54,6 +54,18 @@ enum NPMCommandShim {
         return !fileManager.fileExists(atPath: script.path(percentEncoded: false))
     }
 
+    static func isUnknown(_ executable: URL, searchPath: @autoclosure () -> String, lookup: ExecutableLookup = .current) -> Bool {
+        guard lookup.isBatchFile(executable) else { return false }
+        do {
+            _ = try launch(executable, arguments: [], searchPath: searchPath(), lookup: lookup)
+            return false
+        } catch NPMCommandShimError.notAShim {
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private static func script(of target: Target, in folder: URL) -> URL {
         target.script.reduce(folder) { $0.appending(path: $1) }.standardizedFileURL
     }
