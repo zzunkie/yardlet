@@ -177,6 +177,52 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         XCTAssertGreaterThan(StateFile.freeSpace(at: folder) ?? 0, 0)
     }
 
+    private func makeTheCopyUnequal() {
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path(percentEncoded: false), &database), SQLITE_OK)
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(sqlite3_exec(database, "UPDATE archive_items SET searchable_norm = 'ab' || char(0) || 'cd' WHERE seq = 1;",
+                                    nil, nil, nil), SQLITE_OK)
+    }
+
+    private func triesToUpgrade(as version: String?) async -> Bool {
+        let log = Space(free: 0)
+        let store = SQLiteConversationArchiveStore(databaseURL: file, appVersion: version, log: { log.append($0) })
+        let kept = try? await texts(store)
+        XCTAssertNil(kept)
+        await store.close()
+        return log.lines.contains { $0.contains("upgrading") }
+    }
+
+    func testAnUnequalCopyIsMadeAgainOnlyByAnotherVersion() async throws {
+        makeTheCopyUnequal()
+        let attempts = [await triesToUpgrade(as: "1"), await triesToUpgrade(as: "1"), await triesToUpgrade(as: "2"),
+                        await triesToUpgrade(as: "2"), await triesToUpgrade(as: nil)]
+        XCTAssertEqual(attempts, [true, false, true, false, true])
+        let kept = try XCTUnwrap(ConversationArchiveUpgradeFailure.kept(beside: file))
+        XCTAssertEqual(kept.appVersion, "2")
+        XCTAssertEqual(kept.reason, "items")
+        XCTAssertFalse(kept.holdsBack("2", bytes: kept.bytes * 2))
+        XCTAssertTrue(kept.holdsBack("2", bytes: kept.bytes))
+    }
+
+    func testAnUpgradeThatWorksForgetsTheEarlierFailure() async throws {
+        ConversationArchiveUpgradeFailure(appVersion: "1", reason: "items", bytes: 1).keep(beside: file)
+        let store = SQLiteConversationArchiveStore(databaseURL: file, appVersion: "1")
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        XCTAssertNil(ConversationArchiveUpgradeFailure.kept(beside: file))
+        await store.close()
+    }
+
+    func testADamagedNoteOfAFailureIsPassedOver() async throws {
+        try Data("{\"half".utf8).write(to: ConversationArchiveUpgradeFailure.file(beside: file))
+        let store = SQLiteConversationArchiveStore(databaseURL: file, appVersion: "1")
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        await store.close()
+    }
+
     private var note: URL { ConversationArchiveDeletions(beside: file).file }
 
     private func noted() async throws -> [String] {

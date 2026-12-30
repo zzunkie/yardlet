@@ -232,7 +232,10 @@ read nothing in it, whatever mode the files inside have.
   Windows. An upgrade cut short, refused or found unequal leaves the old file and its companion files as they were,
   and is begun again from the start at the next launch; one that failed only because a file was held also when the
   archive is next needed, ten minutes later at the earliest and twice as long after each further failure, up to about
-  five hours.
+  five hours. When the comparison found the copy unequal, `conversation-archive-upgrade.json` beside the archive keeps the
+  app's version, which comparison failed and the old file's size (`ConversationArchiveUpgradeFailure`, nothing of a
+  conversation), and the upgrade is tried again only by another version of Yardlet, or once the old file's size has
+  changed by more than a tenth. A build without a version keeps no such file.
   An upgrade begins only with free space for three times the old file on its volume (the new file, and the working copy
   and rollback journal of its `VACUUM`); with less it is put off in the same way, and when the free space is not known
   it goes on.

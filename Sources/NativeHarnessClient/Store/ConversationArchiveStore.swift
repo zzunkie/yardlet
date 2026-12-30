@@ -114,15 +114,18 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private var nextUpgrade: Date?
     private var copiesInVain = 0
     private let upgradeWaits: ConversationArchiveUpgradeWaits
+    private let appVersion: String?
     private let upgradeLock = NSLock()
     private var upgradeRuns = false
 
     var isUpgrading: Bool { upgradeLock.withLock { upgradeRuns } }
 
     init(databaseURL: URL, upgradeWaits: ConversationArchiveUpgradeWaits = ConversationArchiveUpgradeWaits(),
+         appVersion: String? = ConversationArchiveUpgradeFailure.bundleVersion,
          log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.log = log
         self.upgradeWaits = upgradeWaits
+        self.appVersion = appVersion
         self.databasePath = databaseURL.standardizedFileURL.path(percentEncoded: false)
         self.isInMemory = false
         self.deletions = ConversationArchiveDeletions(beside: databaseURL.standardizedFileURL)
@@ -131,6 +134,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     init(inMemory: Bool = true) {
         self.log = { _ in }
         self.upgradeWaits = ConversationArchiveUpgradeWaits()
+        self.appVersion = nil
         self.databasePath = ":memory:"
         self.isInMemory = inMemory
         self.deletions = nil
@@ -480,16 +484,29 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         if let nextUpgrade, started < nextUpgrade {
             throw ConversationArchiveStoreError.openFailed("The archive could not be upgraded")
         }
+        let archive = URL(filePath: databasePath)
+        let bytes = (try? ConversationArchiveMigration.size(of: databasePath)) ?? 0
+        if let earlier = ConversationArchiveUpgradeFailure.kept(beside: archive), earlier.holdsBack(appVersion, bytes: bytes) {
+            nextUpgrade = .distantFuture
+            log("conversation archive: upgrade left out, this version found the copy unequal before (\(earlier.reason))")
+            throw ConversationArchiveStoreError.openFailed("The archive could not be upgraded")
+        }
         upgradeLock.withLock { upgradeRuns = true }
         defer { upgradeLock.withLock { upgradeRuns = false } }
         do {
             let report = try ConversationArchiveMigration(path: databasePath, waits: upgradeWaits).run {
                 log("conversation archive: upgrading \($0) bytes")
             }
+            ConversationArchiveUpgradeFailure.forget(beside: archive)
             let seconds = Int(Date().timeIntervalSince(started).rounded())
             log("conversation archive: upgraded \(report.itemCount) items of \(report.taskCount) tasks in \(seconds) s")
         } catch {
             if case let .sqlite(code, _) = error as? ConversationArchiveMigrationError { lastErrorCode = code }
+            if case let .mismatch(reason) = error as? ConversationArchiveMigrationError, let appVersion {
+                ConversationArchiveUpgradeFailure(
+                    appVersion: appVersion, reason: reason,
+                    bytes: (try? ConversationArchiveMigration.size(of: databasePath)) ?? bytes).keep(beside: archive)
+            }
             if case let .noRoom(needed, free) = error as? ConversationArchiveMigrationError {
                 log("conversation archive: upgrade put off, it needs \(needed) bytes and \(free) are free")
             } else {

@@ -43,6 +43,7 @@ extension AppModel {
                 ),
                 conversationArchiveStore: SQLiteConversationArchiveStore(
                     databaseURL: storageRootURL.appending(path: "conversation-archive.sqlite3"),
+                    appVersion: PrivateFeedbackContext.installedVersion,
                     log: { QAEventLog.append($0) }
                 ),
                 composerDraftRepository: FileComposerDraftRepository(
