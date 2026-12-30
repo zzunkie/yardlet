@@ -7,18 +7,26 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
     let isLocal = false
 
     func index(in workspace: URL) async throws -> WorkspaceFileIndex {
-        let response = await model.response(to: .workspaceFiles(taskID: taskID))
-        guard response.ok, let paths = response.filePaths else { throw WorkspaceFileError.notAFile }
+        let response = await model.responseToRead(.workspaceFiles(taskID: taskID))
+        guard response.ok, let paths = response.filePaths else {
+            throw response.error == RemoteHostModel.notConnected ? WorkspaceFileError.unreached : .notAFile
+        }
         return WorkspaceFileIndex(paths: paths, isLimited: response.filesLimited == true,
             workspaceURL: response.workspaceRoot.flatMap { $0.hasPrefix("/") ? URL(filePath: $0) : nil })
     }
 
     func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
-        let result = await model.files.copy(taskID: taskID, path: location.relativePath)
+        let unreached = RemoteHostFiles.Failure.unavailable(RemoteHostModel.notConnected)
+        var result = await model.files.copy(taskID: taskID, path: location.relativePath)
+        for _ in 0..<RemoteHostModel.readsAgain where !Task.isCancelled && model.isConnected {
+            guard case .failure(unreached) = result else { break }
+            result = await model.files.copy(taskID: taskID, path: location.relativePath)
+        }
         let url: URL
         switch result {
         case let .success(copy): url = copy
         case .failure(.tooLarge): throw WorkspaceFileError.tooLarge
+        case .failure(unreached): throw WorkspaceFileError.unreached
         case .failure: throw WorkspaceFileError.notAFile
         }
         guard !Task.isCancelled else {
@@ -48,6 +56,8 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
                                   highlight: .later(keeping: UUID()))
         }.value
     }
+
+    func discard(_ copy: WorkspaceFileMedia) { RemoteHostFiles.discard(copy.url) }
 
     static func isSavable(_ path: String) -> Bool {
         let names = PathRules.windows.names(path)

@@ -14,6 +14,7 @@ struct RemoteGitDiffReading: GitDiffReading {
             ? nil : L10n.string("Update Yardlet on the host to use this panel.")
         read = { [weak model] request in
             guard let model else { return .failure("", RemoteError(.unavailable)) }
+            if case .readReview = request { return await model.responseToRead(request) }
             return await model.response(to: request)
         }
     }

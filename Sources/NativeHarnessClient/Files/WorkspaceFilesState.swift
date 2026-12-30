@@ -170,7 +170,7 @@ final class WorkspaceFilesState {
         return paths.filter { path in !isCancelled() && words.allSatisfy { path.localizedCaseInsensitiveContains($0) } }
     }
 
-    func loadIndex(in workspace: URL, force: Bool = false) async {
+    func loadIndex(in workspace: URL, force: Bool = false, keepsShown: Bool = false) async {
         guard force || indexedWorkspace != workspace else { return }
         let id = UUID()
         indexing.removeAll { $0.workspace != workspace }
@@ -187,7 +187,11 @@ final class WorkspaceFilesState {
             resolvedWorkspace = result.workspaceURL ?? (isLocal ? workspace : nil)
             indexedWorkspace = result.workspaceURL ?? workspace
         } catch is CancellationError { }
-        catch { if indexing.last?.id == id { indexError = error.localizedDescription } }
+        catch {
+            let isUnreached = if case WorkspaceFileError.unreached = error { true } else { false }
+            let isKept = keepsShown && isUnreached && !index.paths.isEmpty
+            if !isKept, indexing.last?.id == id { indexError = error.localizedDescription }
+        }
         indexing.removeAll { $0.id == id }
         isIndexing = !indexing.isEmpty
     }
@@ -247,10 +251,15 @@ final class WorkspaceFilesState {
                 switch content {
                 case let .media(media): self.media = media
                 case let .document(file):
-                    self.document = shown ?? file
                     let failure = self.saveFailures.removeValue(forKey: file.path)
-                    self.saveError = draft.map { file.sourceDigest != $0.digest } == true
-                        ? WorkspaceFileError.changedOnDisk.localizedDescription : failure
+                    if let draft, self.dropsDraft(draft, writtenIn: file) {
+                        self.document = file
+                        self.saveError = nil
+                    } else {
+                        self.document = shown ?? file
+                        self.saveError = draft.map { file.sourceDigest != $0.digest } == true
+                            ? WorkspaceFileError.changedOnDisk.localizedDescription : failure
+                    }
                 }
                 self.isLoading = false
             } catch {
@@ -272,6 +281,74 @@ final class WorkspaceFilesState {
                 }
                 self.isLoading = false
             }
+        }
+    }
+
+    func readAgain(in workspace: URL, settle: @escaping @MainActor () -> Void = {}) {
+        guard let path = preferences.selectedPath else { return }
+        let location = WorkspaceFileLocation(relativePath: path)
+        guard document?.path == path || media != nil else { return open(location, in: workspace, refresh: true) }
+        loadTask?.cancel()
+        let id = UUID()
+        loadID = id
+        isLoading = true
+        let provider = provider, digest = document?.sourceDigest, held = media
+        loadTask = Task { [weak self] in
+            let read: Result<WorkspaceFileContent, any Error>
+            do { read = .success(try await provider.read(location, in: workspace)) } catch { read = .failure(error) }
+            var isSameMedia = false
+            if let held, case let .success(.media(copy)) = read { isSameMedia = await copy.isSame(as: held) }
+            guard let self, !Task.isCancelled, self.loadID == id else { return }
+            settle()
+            self.isLoading = false
+            switch read {
+            case let .success(.media(copy)):
+                guard !isSameMedia else { return provider.discard(copy) }
+                self.document = nil
+                self.media = copy
+            case let .success(.document(file)): self.take(file, readFrom: digest)
+            case let .failure(error): self.take(error, for: path)
+            }
+        }
+    }
+
+    private func take(_ file: WorkspaceFileDocument, readFrom digest: String?) {
+        if let document {
+            guard !isSaving, document.sourceDigest == digest else { return }
+            showsUnreadDraft = false
+            let failure = saveFailures.removeValue(forKey: file.path)
+            if let draft = preferences.drafts?[file.path] {
+                guard dropsDraft(draft, writtenIn: file) else {
+                    saveError = file.sourceDigest == draft.digest ? failure : WorkspaceFileError.changedOnDisk.localizedDescription
+                    return
+                }
+                saveError = nil
+            } else {
+                saveError = failure
+            }
+            guard !file.isSame(as: document) else { return }
+        }
+        media = nil
+        document = file
+    }
+
+    private func dropsDraft(_ draft: WorkspaceFileDraft, writtenIn file: WorkspaceFileDocument) -> Bool {
+        guard file.sourceDigest != draft.digest, file.text.isSameText(as: draft.text) else { return false }
+        preferences.drafts?.removeValue(forKey: file.path)
+        if preferences.drafts?.isEmpty == true { preferences.drafts = nil }
+        return true
+    }
+
+    private func take(_ error: any Error, for path: String) {
+        if case WorkspaceFileError.unreached = error { return }
+        let words = WorkspaceFileError.words(for: error)
+        if document != nil, preferences.drafts?[path] != nil {
+            showsUnreadDraft = true
+            saveError = words + "\n" + L10n.string("Your unsaved edits are kept.")
+        } else {
+            document = nil
+            media = nil
+            fileError = words
         }
     }
 

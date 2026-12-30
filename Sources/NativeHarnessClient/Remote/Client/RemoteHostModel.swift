@@ -987,6 +987,16 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
+    static let readsAgain = 2
+
+    func responseToRead(_ request: RemoteRequest) async -> RemoteResponse {
+        var answer = await response(to: request)
+        for _ in 0..<Self.readsAgain where answer.error == Self.notConnected && isConnected && !Task.isCancelled {
+            answer = await response(to: request)
+        }
+        return answer
+    }
+
     func send(_ request: RemoteRequest) {
         self.request(request) { [weak self] response in
             if !response.ok { self?.commandError = Self.message(for: response.error, host: self?.name ?? "") }

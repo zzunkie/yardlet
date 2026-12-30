@@ -33,6 +33,10 @@ final class DiffReviewPane {
         let root: URL?
         var target: GitDiffTarget?
         var turn: String?
+
+        func isSame(as other: Self) -> Bool {
+            scope == other.scope && repository == other.repository && root == other.root && target == other.target
+        }
     }
 
     static let listWidth: Double = 200
@@ -95,6 +99,7 @@ final class DiffReviewPane {
     var workspace: URL?
     private var remoteLastTurn: ReviewLastTurn?
     private var isLoading = false
+    private var isReadingAgain = false
     private var isMutating = false
     private var missedProblem: (scope: GitDiffScope, repository: String?, words: String)?
     private(set) var isStopped = false
@@ -328,7 +333,7 @@ final class DiffReviewPane {
     private func choose(_ change: (inout DiffReviewPreferences) -> Void) {
         var next = review
         change(&next)
-        guard next != review else { return drawBar() }
+        guard next != review, !isAway else { return drawBar() }
         review = next
         loadAnew()
     }
@@ -337,7 +342,19 @@ final class DiffReviewPane {
         shown = nil
         snapshot = DiffSnapshot(lines: [], isTruncated: false)
         forgetLines()
-        load()
+        if isAway { showAway() } else { load() }
+    }
+
+    var isAway: Bool {
+        guard case let .remote(model, _) = source else { return false }
+        return connected == false || !model.isConnected
+    }
+
+    private static var awayWords: String { L10n.string("Available when reconnected") }
+
+    private func showAway() {
+        drawBar()
+        showMessage(SidePanelParts.emptyState(title: L10n.string("Review"), detail: Self.awayWords, glyph: "\u{E8CD}"))
     }
 
     private func followChoice() {
@@ -381,7 +398,7 @@ final class DiffReviewPane {
     }
 
     private func drawBar() {
-        bar.visibility = Self.showsBar(isConnected: connected != false, isNotRepository: isNotRepository,
+        bar.visibility = Self.showsBar(isConnected: !isAway || shown != nil, isNotRepository: isNotRepository,
                                        offersLastTurn: lastTurn.isOffered) ? .visible : .collapsed
         let isLastTurn = review.scope == .lastTurn
         let repository = isLastTurn ? nil : chosenRepository
@@ -395,12 +412,13 @@ final class DiffReviewPane {
         waiting.discard.view.visibility = offersChange && review.scope == .unstaged && !snapshot.discardableFiles.isEmpty
             ? .visible : .collapsed
         waiting.unstage.view.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
-        let reason = reading.mutationUnavailableReason
+        for picker in [repositoryPicker, scopePicker, commitPicker] { picker.hold(isAway) }
+        let reason = reading.mutationUnavailableReason ?? (isAway ? Self.awayWords : nil)
         for part in [waiting.stage, waiting.discard, waiting.unstage] {
             part.show(isReady: !isLoading && !isMutating && reason == nil, reason: reason)
         }
         changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
-        headerState = (isLoading ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
+        headerState = (isLoading && !isReadingAgain ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
         fitBar()
     }
 
@@ -430,26 +448,27 @@ final class DiffReviewPane {
         }
         guard isConnected != connected else { return }
         connected = isConnected
+        if isConnected || refresh.focusState == .unfocused { refresh.isEnabled = isConnected }
+        refresh.opacity = isConnected ? 1 : 0.5
         if isConnected {
-            load()
+            load(again: shown != nil)
         } else {
+            if isLoading, !isReadingAgain, snapshot.isEmpty { shown = nil }
             ticket += 1
             loadTask?.cancel()
             isLoading = false
-            drawBar()
-            showMessage(SidePanelParts.emptyState(title: L10n.string("Review"),
-                                                  detail: L10n.string("Available when reconnected"), glyph: "\u{E8CD}"))
+            if shown == nil { showAway() } else { drawBar() }
         }
     }
 
-    private func load() {
+    private func load(again: Bool = false) {
         guard !isStopped else { return }
         if case .remote = source, connected != true { return }
         if remoteReading == nil, review.scope == .lastTurn {
             if lastTurn.isOffered { return readTurn() }
             review.scope = .unstaged
         }
-        startLoading()
+        startLoading(again: again)
         let current = ticket
         loadTask = Task { [weak self] in
             let isTurnKnown = await self?.read(current)
@@ -457,12 +476,13 @@ final class DiffReviewPane {
         }
     }
 
-    private func startLoading() {
+    private func startLoading(again: Bool = false) {
         ticket += 1
         loadTask?.cancel()
         isLoading = true
+        isReadingAgain = again
         showProblem(nil)
-        if shown == nil || snapshot.isEmpty { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
+        if !again, shown == nil || snapshot.isEmpty { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
         drawBar()
     }
 
@@ -535,6 +555,7 @@ final class DiffReviewPane {
             return true
         } catch {
             guard ticket == current, !Task.isCancelled else { return true }
+            if isAway { return true }
             show(error)
         }
         return isTurnKnown
@@ -599,6 +620,10 @@ final class DiffReviewPane {
             let isSameRepository = review.repositoryPath == repository
             if let words {
                 missedProblem = (scope, repository, words)
+                if isAway {
+                    if isSameRepository, review.scope == scope { showProblem(words) }
+                    return drawBar()
+                }
                 if isSameRepository, review.scope == scope { return load() }
             } else if isSameRepository, review.scope != .commit, review.scope != .lastTurn {
                 return load()
@@ -659,7 +684,9 @@ final class DiffReviewPane {
     }
 
     private func show(_ read: DiffReviewReading, as shown: Shown) {
-        let isNew = isLoading
+        let isNew = isLoading, before = self.shown
+        let isSame = isReadingAgain && before?.isSame(as: shown) == true && snapshot == read.snapshot
+        isReadingAgain = false
         if shown.scope != .lastTurn { isNotRepository = false }
         self.shown = shown
         snapshot = read.snapshot
@@ -670,6 +697,10 @@ final class DiffReviewPane {
         }
         log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
         drawBar()
+        guard !isSame else {
+            if review.rendersMarkdown == true, shownMarkdown == nil, !snapshot.isEmpty { drawDiff() }
+            return
+        }
         guard !snapshot.isEmpty else {
             fileTasks.show(nil)
             forgetLines()

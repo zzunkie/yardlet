@@ -7,6 +7,11 @@ protocol WorkspaceFiles {
     func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent
     func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
               in workspace: URL) async throws -> WorkspaceFileDocument
+    func discard(_ copy: WorkspaceFileMedia)
+}
+
+extension WorkspaceFiles {
+    func discard(_ copy: WorkspaceFileMedia) {}
 }
 
 enum WorkspaceFileContent: Sendable {

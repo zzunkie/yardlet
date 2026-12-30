@@ -56,6 +56,7 @@ final class WorkspaceFilesPane {
         var isSaving = false
         var error: String?
         var reading: String?
+        var isAway = false
     }
 
     private struct KeptEditor {
@@ -70,7 +71,8 @@ final class WorkspaceFilesPane {
 
     private struct Drawn: Equatable {
         enum Place: Equatable {
-            case unavailable(String), indexing, list, loading, file(UUID, WorkspaceFileView), media(String), fileError(String)
+            case unavailable(String), indexing, list, loading, file(UUID, WorkspaceFileView), media(String, URL),
+                 fileError(String)
         }
         let place: Place
     }
@@ -163,7 +165,7 @@ final class WorkspaceFilesPane {
         takeKeyboard()
     }
 
-    private func load(force: Bool) {
+    private func load(force: Bool, keepsShown: Bool = false) {
         guard !isStopped else { return }
         keepEdits()
         guard showsList else {
@@ -179,12 +181,14 @@ final class WorkspaceFilesPane {
         let state = state
         let workspace = workspace
         indexTask = Task { [weak self] in
-            await state.loadIndex(in: workspace, force: force)
+            await state.loadIndex(in: workspace, force: force, keepsShown: true)
             guard let self, !Task.isCancelled, !self.isStopped else { return }
             self.hasIndexed = true
             self.log.write("files: \(state.index.paths.count)")
             guard case .remote = self.source else { return }
-            if force, let path = state.preferences.selectedPath {
+            if keepsShown, state.preferences.selectedPath != nil {
+                state.readAgain(in: self.workspace) { [weak self] in self?.keepEdits() }
+            } else if force, let path = state.preferences.selectedPath {
                 state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace, refresh: true)
             } else {
                 self.openWanted()
@@ -199,7 +203,7 @@ final class WorkspaceFilesPane {
             view.rowDefinitions.append(row)
         }
         refresh.click.addHandler { [weak self] _, _ in
-            guard let self, !self.isReading else { return }
+            guard let self, !self.isReading, !self.isAway else { return }
             self.load(force: true)
         }
         makeFileBar()
@@ -260,7 +264,7 @@ final class WorkspaceFilesPane {
         }
         fileBar.list.click.addHandler { [weak self] _, _ in self?.showList() }
         fileBar.refresh.click.addHandler { [weak self] _, _ in
-            guard let self, !self.isReading else { return }
+            guard let self, !self.isReading, !self.isAway else { return }
             if self.edits?.isDirty == true { self.askToDiscard() } else { self.load(force: true) }
         }
         SidePanelParts.offerMenu(on: fileBar.view) { [weak self] in
@@ -308,7 +312,8 @@ final class WorkspaceFilesPane {
         next.error = next.error ?? notOpened
         guard next != edits else { return }
         edits = next
-        fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving)
+        fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving,
+                     away: next.isAway ? Self.awayWords : nil)
         editor?.box.isReadOnly = next.isSaving
         problem.child = (next.error ?? next.reading).map {
             let words = ConversationStyle.prose($0, size: ConversationStyle.calloutSize, tone: .secondary)
@@ -325,6 +330,7 @@ final class WorkspaceFilesPane {
 
     func save() {
         editor?.edited()
+        guard !isAway || !state.isDirty else { return tellNotOpened(Self.awayWords) }
         guard state.isDirty, edits?.canSave == true, let path = state.document?.path else { return }
         Task { [state, workspace, log] in
             await state.save(in: workspace)
@@ -337,6 +343,7 @@ final class WorkspaceFilesPane {
         AgentParts.confirm(L10n.string("Discard unsaved changes?"), path,
                            action: L10n.string("Discard changes"), over: view) { [weak self] in
             guard let self, self.state.document?.path == path else { return }
+            guard !self.isAway else { return self.tellNotOpened(Self.awayWords) }
             self.log.write("files: edits discarded")
             self.state.discard(in: self.workspace)
             self.takeKeyboard()
@@ -346,6 +353,8 @@ final class WorkspaceFilesPane {
     private typealias Reading = (Drawn.Place, Bool, Edits, Foundation.UUID, Bool)
 
     private var isReading: Bool { state.isLoading || state.isIndexing }
+    private var isAway: Bool { connected == false }
+    private static var awayWords: String { L10n.string("Available when reconnected") }
 
     private func hold(_ button: Button, _ isHeld: Bool) {
         if button.focusState == .unfocused { button.isEnabled = !isHeld }
@@ -357,12 +366,14 @@ final class WorkspaceFilesPane {
         let current = generation
         let (place, isConnected, edits, asked, isReading) = withObservationTracking { () -> Reading in
             let isReading = isReading
-            if case let .remote(model, _) = source, !model.isConnected {
-                return (.unavailable(L10n.string("Available when reconnected")), false, Edits(), state.navigationID, isReading)
+            let isConnected = if case let .remote(model, _) = source { model.isConnected } else { true }
+            guard let place = isConnected ? currentPlace() : heldPlace else {
+                return (.unavailable(Self.awayWords), false, Edits(), state.navigationID, isReading)
             }
             var edits = currentEdits()
             edits.reading = readingWords()
-            return (currentPlace(), true, edits, state.navigationID, isReading)
+            edits.isAway = !isConnected
+            return (place, isConnected, edits, state.navigationID, isReading)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -371,9 +382,12 @@ final class WorkspaceFilesPane {
         }
         let reconnected = connected == false && isConnected
         connected = isConnected
-        if reconnected { load(force: true) }
+        if reconnected {
+            if notOpened == Self.awayWords { notOpened = nil }
+            load(force: true, keepsShown: true)
+        }
         draw(Drawn(place: place))
-        for button in [refresh, fileBar.refresh] { hold(button, isReading) }
+        for button in [refresh, fileBar.refresh] { hold(button, isReading || !isConnected) }
         if asked != navigated { showRequestedLine() }
         show(edits)
         if let document = state.document, editor?.color(document) == false { fileSlot.child = source(document) }
@@ -389,23 +403,35 @@ final class WorkspaceFilesPane {
             if let document = state.document, document.path == path {
                 return .file(document.id, state.previewKind == nil ? .source : state.fileView)
             }
-            if state.media != nil { return .media(path) }
+            if let media = state.media { return .media(path, media.url) }
             if let error = state.fileError { return .fileError(error) }
             return .loading
         }
         guard showsList else { return state.fileError.map(Drawn.Place.fileError) ?? .loading }
         if let error = state.indexError { return .unavailable(error) }
         if state.isIndexing && state.index.paths.isEmpty { return .indexing }
+        return listPlace
+    }
+
+    private var listPlace: Drawn.Place {
         _ = state.index.paths.count
         _ = state.preferences.query
         return .list
     }
 
+    private var heldPlace: Drawn.Place? {
+        if let path = state.preferences.selectedPath {
+            return state.document?.path == path || state.media != nil ? currentPlace() : nil
+        }
+        return state.index.paths.isEmpty ? nil : listPlace
+    }
+
     private func showBar(for place: Drawn.Place, allowsPreview: Bool = true) {
         let path: String?, view: WorkspaceFileView?
         switch place {
+        case .unavailable where isAway && !state.index.paths.isEmpty: (path, view) = (state.preferences.selectedPath, nil)
         case .unavailable, .indexing, .list: (path, view) = (nil, nil)
-        case let .media(shown): (path, view) = (shown, nil)
+        case let .media(shown, _): (path, view) = (shown, nil)
         case let .file(_, shown):
             (path, view) = (state.document?.path, state.previewKind == nil ? nil : allowsPreview ? shown : .source)
         case .loading, .fileError: (path, view) = (state.preferences.selectedPath ?? "", nil)
@@ -436,7 +462,7 @@ final class WorkspaceFilesPane {
             showBar(for: next.place)
         }
         switch next.place {
-        case let .media(path): fileTasks.show(localFile(path))
+        case let .media(path, _): fileTasks.show(localFile(path))
         case .file: fileTasks.show(state.document.flatMap { localFile($0.path) })
         default: fileTasks.show(nil)
         }
@@ -457,7 +483,7 @@ final class WorkspaceFilesPane {
             guard changed else { return }
             showOnly(fileSlot)
             fileSlot.child = fileFrame(FilePreviews.loading())
-        case let .media(path):
+        case let .media(path, _):
             guard changed else { return }
             showOnly(fileSlot)
             fileSlot.child = fileFrame(media(path))
@@ -509,7 +535,7 @@ final class WorkspaceFilesPane {
         let name = PathRules.current.names(path).last ?? path
         previewsAsked += 1
         let ready: @MainActor (WinUI.Control) -> Void = { [weak self, asked = previewsAsked] control in
-            guard let self, self.previewsAsked == asked, self.drawn?.place == .media(path) else { return }
+            guard let self, self.previewsAsked == asked, case .media(path, _)? = self.drawn?.place else { return }
             self.offerKeyboard(to: control)
         }
         let without: @MainActor (String) -> UIElement = { [weak self] words in

@@ -125,6 +125,7 @@ extension DiffReviewPane {
                 self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
             case let .unavailable(words):
                 self.log.write("review markdown: unavailable")
+                if self.isAway { self.shownMarkdown = nil }
                 self.fileNote.child = PanelBand.make(words, glyph: "\u{F000}")
                 self.fileNote.visibility = .visible
                 self.showLines(file)

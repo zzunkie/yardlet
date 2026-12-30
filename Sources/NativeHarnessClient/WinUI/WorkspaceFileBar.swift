@@ -25,14 +25,16 @@ final class WorkspaceFileBar {
     private let namesFile: Bool
     private var chosen: WorkspaceFileView?
     private var isDirty = false
+    private lazy var waiting = (save: WaitingButton(save), discard: WaitingButton(discard))
 
     init(namesFile: Bool) {
         self.namesFile = namesFile
         segments.isTabStop = false
         try? ToolTipService.setToolTip(save, L10n.string("Save") + " (Ctrl+S)")
         try? ToolTipService.setToolTip(other, L10n.string("File view"))
-        let controls = ConversationStyle.row([segments, other, save, discard, web, list, refresh], spacing: 8)
-        for part in [segments, other, save] as [FrameworkElement] { part.verticalAlignment = .center }
+        let controls = ConversationStyle.row([segments, other, waiting.save.view, waiting.discard.view, web, list, refresh],
+                                             spacing: 8)
+        for part in [segments, other, save, waiting.save.view] as [FrameworkElement] { part.verticalAlignment = .center }
         let bar = Grid()
         bar.columnSpacing = 8
         SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
@@ -77,11 +79,11 @@ final class WorkspaceFileBar {
         fit()
     }
 
-    func show(isDirty: Bool, canSave: Bool, isSaving: Bool) {
+    func show(isDirty: Bool, canSave: Bool, isSaving: Bool, away: String? = nil) {
         self.isDirty = isDirty
-        for button in [save, discard] { button.visibility = isDirty ? .visible : .collapsed }
-        save.isEnabled = canSave
-        discard.isEnabled = !isSaving
+        for part in [waiting.save, waiting.discard] { part.view.visibility = isDirty ? .visible : .collapsed }
+        waiting.save.show(isReady: canSave && away == nil, reason: away)
+        waiting.discard.show(isReady: !isSaving && away == nil, reason: away)
         fit()
     }
 

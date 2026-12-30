@@ -50,11 +50,21 @@ final class WindowsLateAnswerTests: XCTestCase {
         let gate = Gate()
         var refuses = false
         var isGone = false
+        var isAway = false
+        var picture: URL?
+        var discarded: [URL] = []
         var saved: [String: String] = [:]
 
-        func index(in workspace: URL) async throws -> WorkspaceFileIndex { WorkspaceFileIndex(paths: [], isLimited: false) }
+        func index(in workspace: URL) async throws -> WorkspaceFileIndex {
+            if isAway { throw WorkspaceFileError.unreached }
+            return WorkspaceFileIndex(paths: saved.keys.sorted(), isLimited: false)
+        }
+
+        func discard(_ copy: WorkspaceFileMedia) { discarded.append(copy.url) }
 
         func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+            if isAway { throw WorkspaceFileError.unreached }
+            if let media = picture.flatMap(WorkspaceFileMedia.init) { return .media(media) }
             if isGone { throw CocoaError(.fileReadNoSuchFile) }
             let path = location.relativePath, text = saved[path] ?? "one"
             return .document(WorkspaceFileDocument(path: path, text: text, sourceDigest: text, encoding: .utf8))
@@ -84,6 +94,127 @@ final class WindowsLateAnswerTests: XCTestCase {
         let center = PullRequestDetailCenter()
         center.start(GitHubPullRequestDetailClient(cli: SlowGitHub(gate: gate, slow: slow)), looking: false)
         return center
+    }
+
+    private func opened(_ host: SlowFiles) async throws -> WorkspaceFilesState {
+        let state = WorkspaceFilesState(provider: host)
+        state.open(.init(relativePath: "a.txt"), in: folder)
+        await until { !state.isLoading }
+        return state
+    }
+
+    private func readAgain(_ state: WorkspaceFilesState, settle: @escaping @MainActor () -> Void = {}) async {
+        state.readAgain(in: folder, settle: settle)
+        await until { !state.isLoading }
+    }
+
+    func testAFileReadAgainAfterALossStaysAsItIsUnlessItChanged() async throws {
+        let host = SlowFiles(), state = try await opened(host), first = try XCTUnwrap(state.document?.id)
+        state.readAgain(in: folder)
+        XCTAssertEqual(state.document?.id, first, "it is shown while it is read")
+        await until { !state.isLoading }
+        XCTAssertEqual(state.document?.id, first)
+        host.isAway = true
+        await readAgain(state)
+        XCTAssertEqual(state.document?.id, first, "the line went again")
+        XCTAssertNil(state.fileError)
+
+        host.isAway = false
+        host.saved["a.txt"] = "two"
+        await readAgain(state)
+        XCTAssertEqual(state.document?.text, "two")
+        XCTAssertNotEqual(state.document?.id, first)
+        host.isGone = true
+        await readAgain(state)
+        XCTAssertNil(state.document)
+        XCTAssertNotNil(state.fileError)
+        host.isGone = false
+        await readAgain(state)
+        XCTAssertEqual(state.document?.text, "two")
+        XCTAssertNil(state.fileError)
+    }
+
+    func testUnsavedEditsStayWhenAFileIsReadAgainAfterALoss() async throws {
+        let host = SlowFiles(), state = try await opened(host), first = try XCTUnwrap(state.document?.id)
+        host.isAway = true
+        state.edit("mine")
+        await readAgain(state)
+        host.isAway = false
+        await readAgain(state) { state.edit("mine, typed last") }
+        XCTAssertEqual(state.document?.id, first)
+        XCTAssertEqual(state.document?.text, "mine, typed last")
+        XCTAssertNil(state.saveError)
+
+        host.saved["a.txt"] = "theirs"
+        await readAgain(state)
+        XCTAssertEqual(state.document?.text, "mine, typed last")
+        XCTAssertEqual(state.saveError, WorkspaceFileError.changedOnDisk.localizedDescription)
+        XCTAssertEqual(state.preferences.drafts?["a.txt"]?.digest, "one", "a save still finds that the file changed")
+        host.isGone = true
+        await readAgain(state)
+        XCTAssertEqual(state.document?.text, "mine, typed last")
+        XCTAssertTrue(state.saveError?.contains(L10n.string("Your unsaved edits are kept.")) == true)
+        host.isGone = false
+        host.saved["a.txt"] = "one"
+        await readAgain(state)
+        XCTAssertTrue(state.isDirty)
+        XCTAssertNil(state.saveError)
+
+        host.saved["a.txt"] = "theirs"
+        state.edit("one")
+        XCTAssertFalse(state.isDirty)
+        await readAgain(state) { state.edit("typed while it was read") }
+        XCTAssertEqual(state.document?.text, "typed while it was read")
+        XCTAssertEqual(state.saveError, WorkspaceFileError.changedOnDisk.localizedDescription)
+    }
+
+    func testASaveWhoseAnswerWasLostIsNoChangeBySomebodyElse() async throws {
+        let host = SlowFiles(), state = try await opened(host)
+        state.edit("mine")
+        host.saved["a.txt"] = "mine"
+        await readAgain(state)
+        XCTAssertFalse(state.isDirty)
+        XCTAssertNil(state.saveError)
+        XCTAssertEqual(state.document?.text, "mine")
+        XCTAssertEqual(state.document?.sourceDigest, "mine")
+
+        state.edit("mine too")
+        host.saved["a.txt"] = "mine too"
+        state.open(.init(relativePath: "a.txt"), in: folder, refresh: true)
+        await until { !state.isLoading }
+        XCTAssertFalse(state.isDirty)
+        XCTAssertNil(state.saveError)
+        XCTAssertEqual(state.document?.sourceDigest, "mine too")
+    }
+
+    func testAPictureAndTheListReadAgainAfterALossStay() async throws {
+        let place = FileManager.default.temporaryDirectory.appending(path: "yardlet-again-\(Foundation.UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: place) }
+        func copy(_ name: String, _ words: String) throws -> URL {
+            let folder = place.appending(path: name, directoryHint: .isDirectory), url = folder.appending(path: "a.png")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(words.utf8).write(to: url)
+            return url
+        }
+        let host = SlowFiles(), first = try copy("1", "picture"), second = try copy("2", "picture"), third = try copy("3", "another")
+        host.picture = first
+        host.saved = ["a.png": ""]
+        let state = try await opened(host)
+        host.picture = second
+        await readAgain(state)
+        XCTAssertEqual(state.media?.url, first)
+        XCTAssertEqual(host.discarded, [second])
+        host.picture = third
+        await readAgain(state)
+        XCTAssertEqual(state.media?.url, third)
+
+        await state.loadIndex(in: folder)
+        host.isAway = true
+        await state.loadIndex(in: folder, force: true, keepsShown: true)
+        XCTAssertEqual(state.index.paths, ["a.png"])
+        XCTAssertNil(state.indexError)
+        await state.loadIndex(in: folder, force: true)
+        XCTAssertNotNil(state.indexError)
     }
 
     func testStopCanBePressedAgainWhenNothingEnded() async {

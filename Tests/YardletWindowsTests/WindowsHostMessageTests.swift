@@ -106,6 +106,43 @@ final class WindowsHostMessageTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
     }
 
+    func testOnlyAReadIsAskedAgainWhenTheLineIsReplacedUnderIt() async throws {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        var asked = 0, answers = false
+        model.deliver = { [weak model] id, request in
+            await MainActor.run {
+                if case .workspaceFiles = request {
+                    asked += 1
+                    guard answers else { return true }
+                }
+                model?.handle(.response(RemoteResponse(re: id)))
+                return true
+            }
+        }
+        func settle(_ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(done())
+        }
+        func connect() { model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true)))) }
+        connect()
+        let read = Task { await model.responseToRead(.workspaceFiles(taskID: "A")) }
+        try await settle { asked == 1 }
+        answers = true
+        connect()
+        let isRead = await read.value.ok
+        XCTAssertTrue(isRead)
+        XCTAssertEqual(asked, 2)
+
+        answers = false
+        let lost = Task { await model.responseToRead(.workspaceFiles(taskID: "A")) }
+        try await settle { asked == 3 }
+        model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(5), reason: "Closed")))
+        let error = await lost.value.error
+        XCTAssertEqual(error, RemoteHostModel.notConnected)
+        XCTAssertEqual(asked, 3, "not while the line is down")
+    }
+
     func testANewTaskStartedAgainIsTheSameUntilAnotherChoiceIsMade() {
         func choices(_ picks: [String: String], project: String = "P", worktree: Bool? = nil) -> [String] {
             RemoteNewTaskForm.choices(projectID: project, harness: "codex", picks: picks, accountID: nil, worktree: worktree)

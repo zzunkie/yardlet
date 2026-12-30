@@ -109,16 +109,32 @@ struct WorkspaceFileMedia: Equatable, Sendable {
         self.kind = kind
         self.url = url
     }
+
+    func isSame(as other: Self) async -> Bool {
+        guard kind == other.kind else { return false }
+        return await Task.detached(priority: .utility) { [url, other = other.url] in
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  let held = try? Data(contentsOf: other, options: .mappedIfSafe) else { return false }
+            return data == held
+        }.value
+    }
+}
+
+extension WorkspaceFileDocument {
+    func isSame(as other: Self) -> Bool {
+        path == other.path && sourceDigest == other.sourceDigest && encoding == other.encoding && isPartial == other.isPartial
+            && isLossy == other.isLossy && isEditable == other.isEditable && text.isSameText(as: other.text)
+    }
 }
 
 enum WorkspaceFileError: LocalizedError {
-    case outsideWorkspace, tooLarge, unsupported, notAFile, changedOnDisk, notWritable
+    case outsideWorkspace, tooLarge, unsupported, notAFile, unreached, changedOnDisk, notWritable
     var errorDescription: String? {
         switch self {
         case .outsideWorkspace: L10n.string("Path is outside the task workspace")
         case .tooLarge: L10n.string("File is too large to preview")
         case .unsupported: L10n.string("Preview unavailable for this file")
-        case .notAFile: L10n.string("File unavailable")
+        case .notAFile, .unreached: L10n.string("File unavailable")
         case .changedOnDisk: L10n.string("This file changed on disk. Your edits are preserved.")
         case .notWritable: L10n.string("This file cannot be saved.")
         }

@@ -292,8 +292,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   rail, terminal or side panel of its own: files, pages and commands its answers name open at the task it stands beside.
   Hiding the panel or showing another tab keeps it; closing its tab ends it, as on the Mac. A host's task offers Review
   and Files only where the host does (`DesktopHostCapabilities`: `reviewReading` and
-  `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
-  once it is. Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
+  `workspaceFiles`). While the host is not connected, each keeps what it shows, with what needs the host off, and says that
+  it is available when reconnected where there is nothing to show. It reads again once the host is back, and the view
+  changes only when something else is read (`WorkspaceFilesState.readAgain`). Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
   from the host one after another (`WinUI/HostPictures.swift`). A link to an HTML file of a host opens as a page in the
   host's own browser, with the pictures and styles beside it, read again in the tab that already shows it unless an
   agent uses that tab (`RemoteBrowserModel.openFile`); the link's menu and a link

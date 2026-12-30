@@ -62,6 +62,10 @@ final class PanelPicker {
         describe(title, help: help ?? name)
     }
 
+    func hold(_ isHeld: Bool) {
+        if !isHeld || button.focusState == .unfocused { button.isEnabled = !isHeld }
+    }
+
     func show(path: String, of count: Int) {
         let needsPages = count > PagedChoices.page
         if needsPages != showsPages {
