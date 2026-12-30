@@ -253,6 +253,26 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.nothingChosenLine, gone)
     }
 
+    func testATaskThatCameBackAfterItWasPutAwayHereIsMissedAgain() async throws {
+        let host = Host(), model = host.model
+        host.connect()
+        try await settle { model.isListCurrent }
+        var event = RemoteEvent(.tasksChanged)
+        event.removedTaskIds = ["c"]
+        model.select(.task("a"))
+        model.request(.archiveTask(taskID: "c"))
+        model.handle(.event(event))
+        XCTAssertNil(model.task("c"))
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertNotNil(model.task("c"), "it was restored on the other computer")
+        model.select(.task("c"))
+        model.handle(.event(event))
+        XCTAssertEqual(model.selection, .none)
+        XCTAssertTrue(model.hasLostTask)
+    }
+
     func testAWaitThatBeganWhileTheLineWasDownIsAnnouncedOnce() async throws {
         let host = Host(), model = host.model
         var told: [String] = []

@@ -895,6 +895,7 @@ final class RemoteHostModel: Identifiable {
             if let shownTask { browser.show(taskID: shownTask) } else { browser.hide() }
         }
         guard case let .task(taskID) = selection else { return }
+        putAwayHere.remove(taskID)
         Task { await readTaskRail(taskID) }
         showsSchedules = false
         showsArchive = false
