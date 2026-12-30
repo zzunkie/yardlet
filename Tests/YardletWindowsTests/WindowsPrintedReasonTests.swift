@@ -80,6 +80,22 @@ final class WindowsPrintedReasonTests: XCTestCase {
         XCTAssertEqual(PrintedReason.words(in: String(repeating: "가", count: 2000))?.count, 800)
     }
 
+    func testALongLineThatNamesTheErrorIsShortened() throws {
+        let long = "Error: the answer was " + String(repeating: "x", count: 2000)
+        let told = try XCTUnwrap(PrintedReason.words(in: "Starting\n\(long)\nbye")).components(separatedBy: "\n")
+        XCTAssertEqual(told.first, long.prefix(799) + "…")
+        XCTAssertEqual(told.last, "bye")
+        let code = String(repeating: "x", count: 900) + " Error: no"
+        XCTAssertEqual(PrintedReason.words(in: "Starting\n\(code)\nbye"), "bye\nStarting\nbye")
+        let message = String(repeating: "y", count: 900)
+        XCTAssertEqual(PrintedReason.words(in: "thread 'main' panicked at a.rs:1:1:\n\(message)")?.hasPrefix("yyy"), true)
+    }
+
+    func testTheDetailsAreMadeOfWholeLines() {
+        let lines = (1...8).map { "\($0)" + String(repeating: "z", count: 299) }
+        XCTAssertEqual(PrintedReason.words(in: lines.joined(separator: "\n")), [lines[7], lines[6], lines[7]].joined(separator: "\n"))
+    }
+
     func testASignInPrintedBeforeALongEndIsStillSeen() {
         let printed = "Please run /login\n" + (1...20).map { "Error: line \($0)" }.joined(separator: "\n")
         let told = HarnessAdapterError.processExited(code: 1, message: printed).localizedDescription
