@@ -168,7 +168,10 @@ struct ScheduledTaskRun: Codable, Equatable, Identifiable, Sendable {
     enum SkipReason: String, Codable, Sendable {
         case previousRunActive
         case targetBusy
-        case offline
+
+        init(from decoder: any Decoder) throws {
+            self = try Self(rawValue: decoder.singleValueContainer().decode(String.self)) ?? .previousRunActive
+        }
     }
 
     enum Ending: String, Codable, Sendable {
@@ -190,6 +193,7 @@ struct ScheduledTaskRun: Codable, Equatable, Identifiable, Sendable {
     var endedAt: Date?
     var ending: Ending?
     var isCutOff: Bool?
+    var isOffline: Bool?
 }
 
 struct ScheduledTurn: Equatable, Sendable {

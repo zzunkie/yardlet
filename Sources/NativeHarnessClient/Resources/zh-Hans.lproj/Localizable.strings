@@ -2709,6 +2709,7 @@
 "Cut off: Yardlet closed while it was starting" = "已中断：启动过程中 Yardlet 已关闭";
 "Skipped: the previous run is still going" = "已跳过：上一次运行仍在进行中";
 "Skipped: the task was busy" = "已跳过：任务正忙";
+"Not started: no internet connection" = "未启动：没有互联网连接";
 "On schedule" = "按计划运行";
 "Missed, ran late" = "已错过，延迟运行";
 "Started by an event" = "由事件启动";
@@ -4232,6 +4233,7 @@
 "Not signed in" = "未登录";
 "This Yardlet server doesn't offer sign-in." = "此 Yardlet 服务器不提供登录功能。";
 "Not signed in. Sign in, then send your message again." = "尚未登录。请先登录，然后再重新发送你的消息。";
+"%@ could not check its sign-in because the computer is not connected to the internet. Send your message again once it is." = "电脑未连接互联网，%@ 无法检查登录状态。连接后请重新发送消息。";
 "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in." = "Claude Code 需要在此处进行一次登录。Claude 应用会保留其各自的登录状态。";
 "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here." = "你的 Shell 设置了 CLAUDE_CONFIG_DIR，因此“终端”中的 Claude Code 使用了另一个文件夹。请在“账户”中添加该文件夹，或在此处登录。";
 "Claude Code in Terminal signs in with %@ from your shell setup, which apps don't get. Sign in here once to use it in Yardlet." = "“终端”中的 Claude Code 会使用你 Shell 配置中的 %@ 登录，应用无法获取该信息。请在此处登录一次以在 Yardlet 中使用。";

@@ -2709,6 +2709,7 @@
 "Cut off: Yardlet closed while it was starting" = "중단됨: 시작하는 도중 Yardlet이 종료됨";
 "Skipped: the previous run is still going" = "건너뜀: 이전 실행이 아직 진행 중";
 "Skipped: the task was busy" = "건너뜀: 작업이 바빴음";
+"Not started: no internet connection" = "시작 안 됨: 인터넷에 연결되어 있지 않음";
 "On schedule" = "예약대로";
 "Missed, ran late" = "놓쳐서 늦게 실행";
 "Started by an event" = "이벤트로 시작됨";
@@ -4232,6 +4233,7 @@
 "Not signed in" = "로그인하지 않음";
 "This Yardlet server doesn't offer sign-in." = "이 Yardlet 서버는 로그인을 제공하지 않습니다.";
 "Not signed in. Sign in, then send your message again." = "로그인되어 있지 않습니다. 로그인한 뒤 메시지를 다시 보내세요.";
+"%@ could not check its sign-in because the computer is not connected to the internet. Send your message again once it is." = "컴퓨터가 인터넷에 연결되어 있지 않아 %@에서 로그인을 확인하지 못했습니다. 연결되면 메시지를 다시 보내세요.";
 "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in." = "여기서 Claude Code에 한 번 로그인해야 합니다. Claude 앱의 로그인은 따로 유지됩니다.";
 "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here." = "셸 설정의 CLAUDE_CONFIG_DIR 때문에 터미널의 Claude Code는 다른 폴더를 씁니다. 그 폴더를 계정에 추가하거나 여기서 로그인하세요.";
 "Claude Code in Terminal signs in with %@ from your shell setup, which apps don't get. Sign in here once to use it in Yardlet." = "터미널의 Claude Code는 셸 설정의 %@ 값으로 로그인합니다. 이 값은 앱에 전달되지 않으니, Yardlet에서 쓰려면 여기서 한 번 로그인하세요.";

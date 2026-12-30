@@ -354,17 +354,18 @@ extension AppModel: ScheduleToolHandling {
         case .expired:
             return .error("Missed: the task was unavailable for 24 hours.")
         case .skipped:
-            return .error("Not run: \(run.skipReason.map(Self.skipWords) ?? "it was skipped").")
+            return .error("Not run: \(Self.skipWords(run) ?? "it was skipped").")
         case .failed:
             return .error("The run of scheduled task \"\(name)\" did not start: \(run.failure ?? "no reason given")")
         }
     }
 
-    private static func skipWords(_ reason: ScheduledTaskRun.SkipReason) -> String {
-        switch reason {
+    private static func skipWords(_ run: ScheduledTaskRun) -> String? {
+        if run.isOffline == true { return "the computer could not reach the agent's service over the network" }
+        return switch run.skipReason {
+        case nil: nil
         case .previousRunActive: "the task its previous run started is still working or waiting on the person"
         case .targetBusy: "the task it continues is working, waiting on the person, or being edited"
-        case .offline: "the computer could not reach the agent's service over the network"
         }
     }
 
@@ -381,7 +382,7 @@ extension AppModel: ScheduleToolHandling {
             return ScheduleToolRun(
                 at: scheduleToolISO(run.at), scheduledFor: run.slot.map(scheduleToolISO),
                 trigger: run.trigger.rawValue, outcome: run.outcome.rawValue,
-                skipReason: run.skipReason.map(Self.skipWords), failure: run.failure,
+                skipReason: Self.skipWords(run), failure: run.failure,
                 taskId: run.taskID?.uuidString, taskTitle: task?.title,
                 taskLink: task.map { SessionToolText.link(title: $0.title, taskID: $0.id) })
         }

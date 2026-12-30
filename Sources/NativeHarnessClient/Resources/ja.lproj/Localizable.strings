@@ -2709,6 +2709,7 @@
 "Cut off: Yardlet closed while it was starting" = "中断: 開始中に Yardlet が終了しました";
 "Skipped: the previous run is still going" = "スキップ: 前回の実行がまだ進行中です";
 "Skipped: the task was busy" = "スキップ: タスクがビジー状態でした";
+"Not started: no internet connection" = "未開始: インターネットに接続されていません";
 "On schedule" = "予定どおり";
 "Missed, ran late" = "予定時刻を過ぎて遅延実行";
 "Started by an event" = "イベントで開始";
@@ -4232,6 +4233,7 @@
 "Not signed in" = "サインインしていません";
 "This Yardlet server doesn't offer sign-in." = "この Yardlet サーバーはサインインに対応していません。";
 "Not signed in. Sign in, then send your message again." = "サインインしていません。サインインしてから、メッセージをもう一度送信してください。";
+"%@ could not check its sign-in because the computer is not connected to the internet. Send your message again once it is." = "コンピュータがインターネットに接続されていないため、%@ はサインインを確認できませんでした。接続されたらメッセージをもう一度送信してください。";
 "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in." = "ここで Claude Code に一度サインインする必要があります。Claude アプリ側のサインイン状態はそのまま維持されます。";
 "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here." = "シェルで CLAUDE_CONFIG_DIR が設定されているため、ターミナルの Claude Code は別のフォルダを使用しています。そのフォルダを「アカウント」に追加するか、ここでサインインしてください。";
 "Claude Code in Terminal signs in with %@ from your shell setup, which apps don't get. Sign in here once to use it in Yardlet." = "ターミナルの Claude Code はシェル設定の %@ を使ってサインインしますが、アプリ側からはその値を取得できません。Yardlet で使うには、ここで一度サインインしてください。";

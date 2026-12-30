@@ -317,6 +317,30 @@ final class WindowsScheduleWaitTests: XCTestCase {
         XCTAssertEqual(center.schedules.first?.state.runs.map(\.ending), [.failed, .stopped], "also when it ends before it is recorded")
     }
 
+    func testARunWithoutANetworkIsSavedInWordsOlderVersionsRead() async throws {
+        let clock = Clock(), center = center(clock, Runs())
+        center.start = { _, _, _ in .offline("Authentication required") }
+        let task = once(clock.now.addingTimeInterval(60))
+        center.create(task)
+        clock.now += 61
+        await center.checkDue()
+        let schedule = try XCTUnwrap(center.schedule(id: task.id)), run = try XCTUnwrap(schedule.state.runs.first)
+        XCTAssertEqual(run.outcome, .skipped)
+        XCTAssertTrue(ScheduleText.latestRun(run, now: clock.now).hasSuffix(ScheduleText.offline))
+        XCTAssertEqual(ScheduledRunRow.rows(for: schedule, task: { _ in nil }).first?.stateText, ScheduleText.offline)
+
+        let saved = try JSONEncoder().encode(run)
+        let words = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertNil(words["skipReason"])
+        XCTAssertEqual(try JSONDecoder().decode(ScheduledTaskRun.self, from: saved), run)
+
+        var later = words
+        later["skipReason"] = "aWordOfALaterVersion"
+        let read = try JSONDecoder().decode(ScheduledTaskRun.self, from: JSONSerialization.data(withJSONObject: later))
+        XCTAssertEqual(read.skipReason, .previousRunActive)
+        XCTAssertEqual(read.id, run.id)
+    }
+
     @MainActor
     private final class SlowRepository: ScheduledTaskRepository {
         let kept = InMemoryScheduledTaskRepository()

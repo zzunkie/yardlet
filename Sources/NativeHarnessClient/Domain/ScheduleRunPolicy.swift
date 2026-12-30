@@ -107,11 +107,11 @@ enum ScheduleRunPolicy {
     static func holdOffline(_ run: ScheduledTaskRun, in schedule: ScheduledTask, claimedOver earlier: Date?,
                             now: Date) -> ScheduledTask {
         guard let slot = run.slot else { return record(run, in: schedule) }
-        let holds = schedule.state.runs.filter { $0.slot == slot && $0.skipReason == .offline }.count
+        let holds = schedule.state.runs.filter { $0.slot == slot && $0.isOffline == true }.count
         guard holds < offlineRetryLimit else {
             var failed = run
             failed.outcome = .failed
-            failed.skipReason = nil
+            failed.isOffline = nil
             return record(failed, in: schedule)
         }
         var schedule = schedule

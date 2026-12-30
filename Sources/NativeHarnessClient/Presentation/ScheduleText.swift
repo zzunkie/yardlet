@@ -196,6 +196,7 @@ enum ScheduleText {
         case .started: return when
         case .deferred: return L10n.string("Waiting until the task is available")
         case .expired: return L10n.string("Missed: the task was unavailable for 24 hours")
+        case .skipped where run.isOffline == true: return "\(when) · \(offline)"
         case .skipped: return "\(when) · \(skipReason(run.skipReason ?? .previousRunActive))"
         case .failed where run.isCutOff == true: return "\(when) · \(cutOff)"
         case .failed: return "\(when) · \(couldNotStart(run.failure ?? ""))"
@@ -206,9 +207,10 @@ enum ScheduleText {
         switch reason {
         case .previousRunActive: L10n.string("Skipped: the previous run is still going")
         case .targetBusy: L10n.string("Skipped: the task was busy")
-        case .offline: L10n.string("Not started: no internet connection")
         }
     }
+
+    static var offline: String { L10n.string("Not started: no internet connection") }
 
     static func couldNotStart(_ message: String) -> String {
         message.isEmpty ? L10n.string("Could not start") : L10n.format("Could not start: %@", message)

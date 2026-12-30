@@ -2,7 +2,7 @@ import Foundation
 
 struct ScheduledRunRow: Identifiable, Equatable {
     enum State: Equatable {
-        case deferred, expired, running, waiting, completed, stopped, failed, cutOff, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
+        case deferred, expired, running, waiting, completed, stopped, failed, cutOff, offline, skipped(ScheduledTaskRun.SkipReason), notStarted(String), gone
 
         init(_ ending: ScheduledTaskRun.Ending) {
             self = switch ending {
@@ -31,6 +31,7 @@ struct ScheduledRunRow: Identifiable, Equatable {
             switch run.outcome {
             case .deferred: state = .deferred
             case .expired: state = .expired
+            case .skipped where run.isOffline == true: state = .offline
             case .skipped: state = .skipped(run.skipReason ?? .previousRunActive)
             case .failed where run.isCutOff == true: state = .cutOff
             case .failed: state = .notStarted(run.failure ?? "")
@@ -80,6 +81,7 @@ struct ScheduledRunRow: Identifiable, Equatable {
         case .stopped: L10n.string("Stopped")
         case .failed: L10n.string("Run failed")
         case .cutOff: ScheduleText.cutOff
+        case .offline: ScheduleText.offline
         case let .skipped(reason): ScheduleText.skipReason(reason)
         case let .notStarted(message): ScheduleText.couldNotStart(message)
         case .gone: L10n.string("Its task is no longer in the sidebar")

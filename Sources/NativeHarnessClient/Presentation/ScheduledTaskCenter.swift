@@ -395,8 +395,8 @@ final class ScheduledTaskCenter {
         case let .offline(message, taskID):
             guard let current = self.schedule(id: schedule.id) else { return false }
             replace(ScheduleRunPolicy.holdOffline(
-                ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .skipped, skipReason: .offline,
-                                 failure: message, taskID: taskID),
+                ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .skipped, failure: message,
+                                 taskID: taskID, isOffline: true),
                 in: current, claimedOver: schedule.state.lastSlot, now: now()))
             return false
         case .cancelled:
