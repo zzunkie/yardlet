@@ -301,6 +301,23 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertNil(last.newTask.startChoices)
     }
 
+    func testChoicesSavedWithOtherWordsAreNotTaken() throws {
+        let drafts = RemoteComposerDrafts(), file = folder.appending(path: "drafts.json")
+        drafts.restore(from: folder)
+        drafts.newTask.text = "Run the tests"
+        drafts.newTask.startChoices = RemoteStartChoices(projectID: "B", harness: "codex")
+        drafts.save()
+        var words = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+        for (text, isTaken) in [("Write the notes", false), ("Run the tests", true)] {
+            words["new-task"] = text
+            try JSONEncoder().encode(words).write(to: file)
+            let again = RemoteComposerDrafts()
+            again.restore(from: folder)
+            XCTAssertEqual(again.newTask.text, text)
+            XCTAssertEqual(again.newTask.startChoices != nil, isTaken)
+        }
+    }
+
     func testAKeptAgentThatIsGoneFallsBackToTheHostsOwn() async throws {
         let host = Host(), draft = TaskComposerDraft()
         draft.text = "Run the tests"

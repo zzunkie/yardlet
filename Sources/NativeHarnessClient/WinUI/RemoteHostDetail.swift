@@ -576,11 +576,11 @@ final class RemoteHostDetail {
     }
 
     private var waitingLine: String {
-        guard model.hasSnapshot else { return L10n.format("Connecting to %@…", model.name) }
+        guard model.hasSnapshot else { return model.awayLine }
         if selection == .newTask { return L10n.string("Can't start tasks from this computer") }
         guard let selectedTaskID else { return model.nothingChosenLine }
         return model.isConnected && model.task(selectedTaskID) == nil
-            ? L10n.format("This task is no longer on %@.", model.name) : L10n.format("Connecting to %@…", model.name)
+            ? L10n.format("This task is no longer on %@.", model.name) : model.awayLine
     }
 
     private func leave() {

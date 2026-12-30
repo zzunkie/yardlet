@@ -436,6 +436,7 @@ final class WindowsHostRestTests: XCTestCase {
             XCTAssertEqual(model.settledConnection, .unreachable(retryAt: nil))
             XCTAssertEqual(model.listedConnection, .offline)
             XCTAssertEqual(model.awayLine, L10n.format("Can't reach %@ right now.", model.name))
+            XCTAssertEqual(model.nothingChosenLine, model.awayLine)
         }
         model.reconnectNow()
         XCTAssertEqual(model.settledConnection, .connecting, "a try somebody asked for is told")

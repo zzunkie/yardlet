@@ -16,14 +16,20 @@ struct RemoteStartChoices: Codable, Equatable {
         self.worktree = worktree
     }
 
-    init?(saved: String?) {
-        guard let saved, let read = try? JSONDecoder().decode(Self.self, from: Data(saved.utf8)) else { return nil }
-        self = read
+    private struct Saved: Codable {
+        let text: String
+        let choices: RemoteStartChoices
     }
 
-    var saved: String? {
+    init?(saved: String?, with text: String?) {
+        guard let saved, let read = try? JSONDecoder().decode(Saved.self, from: Data(saved.utf8)), read.text == text
+        else { return nil }
+        self = read.choices
+    }
+
+    func saved(with text: String) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) }
+        return (try? encoder.encode(Saved(text: text, choices: self))).map { String(decoding: $0, as: UTF8.self) }
     }
 }

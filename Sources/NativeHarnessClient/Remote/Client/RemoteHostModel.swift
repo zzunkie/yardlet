@@ -915,7 +915,7 @@ final class RemoteHostModel: Identifiable {
     }
 
     var nothingChosenLine: String {
-        guard hasSnapshot else { return behindLine }
+        guard hasSnapshot else { return awayLine }
         return hasLostTask ? L10n.format("This task is no longer on %@.", name)
             : L10n.format("Choose a task on %@, or start a new one.", name)
     }

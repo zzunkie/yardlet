@@ -67,7 +67,9 @@ final class RemoteComposerDrafts {
             let draft = key == Self.newTaskKey ? newTask : draft(for: key)
             if draft.text.isEmpty { draft.text = text }
         }
-        if newTask.startChoices == nil { newTask.startChoices = RemoteStartChoices(saved: words[Self.startChoicesKey]) }
+        if newTask.startChoices == nil {
+            newTask.startChoices = RemoteStartChoices(saved: words[Self.startChoicesKey], with: words[Self.newTaskKey])
+        }
     }
 
     func stopSaving() {
@@ -89,7 +91,7 @@ final class RemoteComposerDrafts {
         let newText = RemoteComposerMentionIndex.message(newTask.text, mentions: newTask.hostMentions)
         if !newText.isEmpty {
             words[Self.newTaskKey] = newText
-            words[Self.startChoicesKey] = newTask.startChoices?.saved
+            words[Self.startChoicesKey] = newTask.startChoices?.saved(with: newText)
         }
         guard words != savedWords else { return }
         guard let data = try? JSONEncoder().encode(words),
