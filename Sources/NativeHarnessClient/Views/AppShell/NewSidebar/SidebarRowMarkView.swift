@@ -20,7 +20,7 @@ struct SidebarRowMarkView: View {
         case .needsAnswer:
             Text(mark.title)
                 .font(.parity(.caption, weight: .semibold, scale: interfaceScale))
-                .foregroundStyle(ParityTheme.accent)
+                .foregroundStyle(ParityTheme.text)
         case .blocked:
             Text(mark.title)
                 .font(.parity(.caption, weight: .medium, scale: interfaceScale))

@@ -251,16 +251,18 @@ struct TaskSidebar: View {
 
             if let personalAgents { personalAgents }
 
-            HStack(spacing: 4) {
-                SidebarSearchField(placeholder: L10n.string("Search tasks"), text: $searchText)
-                if let grouping {
-                    SidebarGroupingMenu(grouping: grouping)
-                        .disabled(activity != nil)
+            if !NewDesign.isOn {
+                HStack(spacing: 4) {
+                    SidebarSearchField(placeholder: L10n.string("Search tasks"), text: $searchText)
+                    if let grouping {
+                        SidebarGroupingMenu(grouping: grouping)
+                            .disabled(activity != nil)
+                    }
                 }
+                .padding(.horizontal, SidebarMetrics.rowInset)
+                .padding(.top, 8)
+                .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 1)
             }
-            .padding(.horizontal, SidebarMetrics.rowInset)
-            .padding(.top, 8)
-            .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 1)
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -395,6 +397,11 @@ struct TaskSidebar: View {
 
     private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    private var headerGroupingMenu: AnyView? {
+        guard NewDesign.isOn, let grouping else { return nil }
+        return AnyView(SidebarGroupingMenu(grouping: grouping, isCompact: true))
+    }
+
     @ViewBuilder
     private var localEntries: some View {
         if grouping?.wrappedValue == .state {
@@ -413,12 +420,13 @@ struct TaskSidebar: View {
             }
 
             SidebarProjectsTitle(
-                isListed: !layout.sections.isEmpty || (layout.pinned.isEmpty && layout.chats == nil),
+                isListed: !layout.sections.isEmpty || (layout.pinned.isEmpty && layout.chats == nil)
+                    || (NewDesign.isOn && grouping != nil),
                 onAdd: onAddProject ?? onNewTask,
                 addLabel: L10n.string(onAddProject == nil ? "New task" : "Add project…"),
                 topPadding: layout.pinned.isEmpty && layout.chats == nil ? 0 : 16,
                 taskToMakeProject: taskToMakeProject, onMakeProject: onMakeProject,
-                chatDrag: onMakeProject == nil ? nil : chatDrag)
+                chatDrag: onMakeProject == nil ? nil : chatDrag, accessory: headerGroupingMenu)
 
             if layout.sections.isEmpty, layout.pinned.isEmpty, layout.chats == nil, !searchText.isEmpty {
                 Text(L10n.string("No matching tasks."))
@@ -525,7 +533,8 @@ struct TaskSidebar: View {
     @ViewBuilder
     private func stateEntry(_ section: SidebarStateSection) -> some View {
         SidebarStateHeader(title: section.title, isCollapsed: section.isCollapsed,
-                           isFirst: section.id == layout.states.first?.id && layout.pinned.isEmpty) {
+                           isFirst: section.id == layout.states.first?.id && layout.pinned.isEmpty,
+                           accessory: section.id == layout.states.first?.id ? headerGroupingMenu : nil) {
             toggle(section.disclosureKey)
         }
         if !section.isCollapsed {
@@ -727,6 +736,7 @@ private struct SidebarActivityHeader: View {
 
 private struct SidebarGroupingMenu: View {
     @Binding var grouping: SidebarGrouping
+    var isCompact = false
     @State private var isHovering = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -747,7 +757,8 @@ private struct SidebarGroupingMenu: View {
                 .font(.system(size: 12 * interfaceScale, weight: .semibold))
                 .foregroundStyle(isEnabled ? .secondaryText : .tertiaryText)
                 .opacity(NewDesign.isOn && !isEnabled ? 0.4 : 1)
-                .frame(width: 28 * interfaceScale, height: SidebarMetrics.rowHeight * interfaceScale)
+                .frame(width: (isCompact ? 22 : 28) * interfaceScale,
+                       height: isCompact ? 22 : SidebarMetrics.rowHeight * interfaceScale)
                 .background(isHovering && isEnabled ? ParityTheme.hoverFill : .clear, in: SidebarMetrics.rowShape())
                 .contentShape(Rectangle())
         }
@@ -767,11 +778,23 @@ struct SidebarStateHeader: View {
     let title: String
     let isCollapsed: Bool
     let isFirst: Bool
+    var accessory: AnyView? = nil
     let onToggle: () -> Void
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
+        if let accessory {
+            header.overlay(alignment: .trailing) {
+                accessory.padding(.trailing, SidebarMetrics.rowInset + SidebarMetrics.rowTrailingPadding - 4)
+                    .padding(.top, isFirst ? 0 : SidebarMetrics.projectHeaderTopSpacing)
+            }
+        } else {
+            header
+        }
+    }
+
+    private var header: some View {
         Button(action: onToggle) {
             HStack(spacing: 4) {
                 Text(title)
@@ -1518,7 +1541,7 @@ struct SidebarSearchField: View {
                     .font(.system(size: 12 * interfaceScale, weight: .medium))
                     .foregroundStyle(.secondaryText)
             }
-            TextField(placeholder, text: $text)
+            TextField(designPrompt: placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.parity(.control, scale: interfaceScale))
                 .accessibilityLabel(placeholder)
@@ -2186,11 +2209,13 @@ private struct SidebarProjectsTitle: View {
     let taskToMakeProject: (UUID) -> SessionRecord?
     let onMakeProject: ((SessionRecord) -> Void)?
     var chatDrag: SidebarChatDrag?
+    var accessory: AnyView? = nil
     @State private var isDropTargeted = false
 
     var body: some View {
         if isListed || chatDrag?.isDragging == true {
-            ParitySectionTitle(title: L10n.string("Projects"), trailingAction: onAdd, trailingLabel: addLabel)
+            ParitySectionTitle(title: L10n.string("Projects"), trailingAction: onAdd, trailingLabel: addLabel,
+                               accessory: accessory)
                 .padding(.horizontal, 9)
                 .background(isDropTargeted ? ParityTheme.selectedFill : .clear, in: SidebarMetrics.rowShape())
                 .padding(.horizontal, 4)

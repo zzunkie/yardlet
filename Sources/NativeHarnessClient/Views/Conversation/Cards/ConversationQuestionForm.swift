@@ -215,7 +215,7 @@ struct ConversationQuestionStepsView<Finish: View>: View {
             if step.isSecret {
                 SecureField(placeholder, text: text)
             } else {
-                TextField(placeholder, text: text, axis: .vertical)
+                TextField(designPrompt: placeholder, text: text, axis: .vertical)
                     .lineLimit(1...4)
                     .wrapsBetweenWords()
             }

@@ -488,7 +488,7 @@ struct ConnectionCenterContent: View {
             VStack(alignment: .leading, spacing: ParitySpace.s12) {
                 HStack(spacing: ParitySpace.s8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
-                    TextField(L10n.string("Search harnesses"), text: $searchText)
+                    TextField(designPrompt: L10n.string("Search harnesses"), text: $searchText)
                         .textFieldStyle(.plain)
                     if !searchText.isEmpty {
                         Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }

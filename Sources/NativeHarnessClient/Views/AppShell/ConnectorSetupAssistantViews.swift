@@ -175,9 +175,9 @@ struct ConnectorValidatedField: View {
             HStack(spacing: 6) {
                 Group {
                     if secure {
-                        SecureField(title, text: $text)
+                        SecureField(designPrompt: title, text: $text)
                     } else {
-                        TextField(title, text: $text)
+                        TextField(designPrompt: title, text: $text)
                     }
                 }
                 .textFieldStyle(.roundedBorder)

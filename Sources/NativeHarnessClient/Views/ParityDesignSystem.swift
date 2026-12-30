@@ -699,6 +699,7 @@ struct ParitySectionTitle: View {
     let title: String
     var trailingAction: (() -> Void)?
     var trailingLabel = L10n.string("New task")
+    var accessory: AnyView? = nil
 
     var body: some View {
         HStack(spacing: 8) {
@@ -706,6 +707,7 @@ struct ParitySectionTitle: View {
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
                 .foregroundStyle(.secondaryText)
             Spacer()
+            if let accessory { accessory }
             if let trailingAction {
                 Button(action: trailingAction) {
                     Image(systemName: "plus")

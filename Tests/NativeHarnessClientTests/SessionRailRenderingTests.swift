@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
+import YardletRemote
 
 @MainActor
 final class SessionRailRenderingTests: XCTestCase {
@@ -256,6 +257,20 @@ final class SessionRailRenderingTests: XCTestCase {
         }
         XCTAssertTrue(try Self.claudeContent(pullRequestState: Self.failingState).changes?.asksAboutAutoFix == true)
         XCTAssertFalse(try Self.claudeContent(pullRequestState: Self.failingState, autoFix: on).changes?.asksAboutAutoFix == true)
+    }
+
+    func testALongLimitNameMovesAboveItsMeterInsteadOfBeingCut() {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        func height(_ names: [String]) -> CGFloat {
+            let limits = names.enumerated().map {
+                SessionRailInfoUsage.Limit(id: "\($0.offset)", name: $0.element, remaining: UsageLimitRemaining(usedFraction: 0.4))
+            }
+            return NSHostingView(rootView: SessionRailInfoLimits(limits: limits).frame(width: DesignMetrics.info - 24)).fittingSize.height
+        }
+        let short = height(["5 hour limit", "7 day limit"])
+        XCTAssertLessThanOrEqual(short, 54)
+        XCTAssertGreaterThan(height(["Claude Opus 5.6 weekly all models limit", "7 day limit"]), short + 16)
     }
 
     func testTheNextDesignsRailCarriesItsToggleOnlyWhileInline() throws {

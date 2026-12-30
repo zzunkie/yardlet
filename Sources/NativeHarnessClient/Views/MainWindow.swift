@@ -92,6 +92,7 @@ struct MainWindow: View {
     @State private var connectorAddStart: ConnectorAddSheet.Start?
     @State private var settingsRoute: (destination: SettingsDestination, harness: HarnessKind?, startsAddingAccount: Bool)?
     @State private var isPresentingCommandPalette = false
+    @State private var shellHistory = ShellHistory()
     @State private var isPresentingImport = false
     @State private var isPresentingOtherAppImport = false
     @State private var pendingCommand: CommandPaletteItem?
@@ -442,6 +443,18 @@ struct MainWindow: View {
         pendingCommand = nil
         command?.action()
         finishShellModal()
+    }
+
+    private var commandPaletteLayer: some View {
+        DesignCommandPaletteLayer(palette: DesignCommandPalette(
+            items: commandPaletteItems, tasks: commandPaletteTasks, notes: commandPaletteNotes,
+            settings: commandPaletteSettings, taskSearch: commandPaletteTaskSearch, onSelect: { pendingCommand = $0 },
+            close: {
+                isPresentingCommandPalette = false
+                if searchQuery == nil { searchMemo.clear() }
+                finishCommandPalette()
+            }))
+        .onAppear { if tabSwitches.isShown(.notes) { noteBook.refresh() } }
     }
 
     private func addProject() {
@@ -1099,6 +1112,7 @@ struct MainWindow: View {
     private var showsScreenStandIn: Bool { schedulesWindow.isShowing || showsBot }
 
     private var goBack: (() -> Void)? {
+        if NewDesign.isOn { return shellStep(forward: false) }
         guard sidebarSection == .tasks, hasStandIn || model.splits.canGoBack else { return nil }
         return {
             shellFocusBookmark = nil
@@ -1108,17 +1122,69 @@ struct MainWindow: View {
     }
 
     private var titleBarHistory: TitleBarHistory? {
-        guard sidebarSection == .tasks else { return nil }
+        guard NewDesign.isOn || sidebarSection == .tasks else { return nil }
         return TitleBarHistory(goBack: goBack, goForward: goForward)
     }
 
     private var goForward: (() -> Void)? {
+        if NewDesign.isOn { return shellStep(forward: true) }
         guard sidebarSection == .tasks, model.splits.canGoForward else { return nil }
         return {
             shellFocusBookmark = nil
             closeStandIns()
             model.splits.goForward()
             focusCurrentContent()
+        }
+    }
+
+    private var shellPlace: ShellHistory.Place {
+        let stop: ShellStop = switch sidebarSection {
+        case .tasks: .tasks
+        case .mail: .mail(mailWindow.selection)
+        case .calendar: .calendar
+        case .notes: .notes(noteBook.selection)
+        }
+        return ShellHistory.Place(stop: stop, task: model.splits.selection)
+    }
+
+    private func shellStep(forward: Bool) -> (() -> Void)? {
+        let place = shellPlace
+        if !forward, sidebarSection == .tasks, hasStandIn {
+            return { shellFocusBookmark = nil; closeStandIns(); focusCurrentContent() }
+        }
+        let can = forward ? shellHistory.canGoForward(at: place, tasksCanGoForward: model.splits.canGoForward)
+            : shellHistory.canGoBack(at: place, tasksCanGoBack: model.splits.canGoBack)
+        guard can else { return nil }
+        return {
+            shellFocusBookmark = nil
+            let step = forward ? shellHistory.goForward(from: shellPlace, tasksCanGoForward: model.splits.canGoForward)
+                : shellHistory.goBack(from: shellPlace, tasksCanGoBack: model.splits.canGoBack)
+            switch step {
+            case .tasks?:
+                closeStandIns()
+                if forward { model.splits.goForward() } else { model.splits.goBack() }
+            case let .stop(stop, movesTasks)?:
+                if movesTasks, !forward, model.splits.canGoBack { model.splits.goBack() }
+                restore(stop)
+                if movesTasks, forward, model.splits.canGoForward { model.splits.goForward() }
+            case nil:
+                return
+            }
+            shellHistory.settle(at: shellPlace)
+            focusCurrentContent()
+        }
+    }
+
+    private func restore(_ stop: ShellStop) {
+        switch stop {
+        case .tasks: showTasksSection()
+        case let .mail(key):
+            if sidebarSection != .mail { showMail() }
+            mailWindow.select(key, in: model.mailbox)
+        case .calendar: if sidebarSection != .calendar { showCalendar() }
+        case let .notes(name):
+            if sidebarSection != .notes { showNotes() }
+            if let name { noteBook.open(name) }
         }
     }
 
@@ -1507,8 +1573,28 @@ struct MainWindow: View {
                 MenuBarMenu.UpdateLine(ready: stagedUpdate?.ready, sparkleVersion: sparkle?.readyVersion,
                                        isWaiting: updateWait?.isWaiting ?? false)
             },
+            activity: NewDesign.isOn ? sidebarActivityToggle : nil,
             onSelect: openAccountMenuDestination
         )
+    }
+
+    private var sidebarActivityToggle: ActivityViewToggle {
+        ActivityViewToggle(isOn: isActivityShown, needsAttention: model.attentionBadgeCount > 0, toggle: toggleActivity)
+    }
+
+    private var sidebarTopActions: SidebarTopActions {
+        SidebarTopActions(search: { rememberShellFocus(); isPresentingCommandPalette = true },
+                          new: SidebarNewAction.shown(in: sidebarSection, canWriteMail: unlinkedSidebarTab == nil
+                                                          && !model.mailbox.accounts.isEmpty && !mailWindow.isLeaving),
+                          perform: performSidebarNew)
+    }
+
+    private func performSidebarNew(_ action: SidebarNewAction) {
+        switch action {
+        case .task: showNewTask()
+        case .mail: writeNewMail()
+        case .note: createNote()
+        }
     }
 
     private func openAccountMenuDestination(_ destination: SidebarAccountMenu.Destination) {
@@ -2477,8 +2563,13 @@ struct MainWindow: View {
             }
         }
         .overlay { WindowDragPreviewLayer(drag: windowDrag) }
+        .overlay { if NewDesign.isOn, isPresentingCommandPalette { commandPaletteLayer } }
+        .environment(\.sidebarTopActions, NewDesign.isOn ? sidebarTopActions : nil)
         .environment(\.windowDrag, windowDrag)
-        .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
+        .onAppear {
+            windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) }
+            if NewDesign.isOn { focusCurrentContent() }
+        }
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
         .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
         .background { TaskObservationScope { personalAgentHooks } }
@@ -2549,11 +2640,7 @@ struct MainWindow: View {
             width: sidebarWidth.shown(inWindowWidth: knownWindowWidth),
             onToggleSidebar: toggleSidebar,
             onNewTask: showNewTask,
-            activityToggle: ActivityViewToggle(
-                isOn: isActivityShown,
-                needsAttention: model.attentionBadgeCount > 0,
-                toggle: toggleActivity
-            ),
+            activityToggle: sidebarActivityToggle,
             height: windowTopRowHeight
         )
     }
@@ -2868,7 +2955,7 @@ struct MainWindow: View {
                                    initialSection: host.requestedSettingsSection, remoteHost: host)
             }
         }
-        .sheet(isPresented: $isPresentingCommandPalette, onDismiss: finishCommandPalette) {
+        .sheet(isPresented: NewDesign.isOn ? .constant(false) : $isPresentingCommandPalette, onDismiss: finishCommandPalette) {
             CommandPaletteView(items: commandPaletteItems, tasks: commandPaletteTasks, notes: commandPaletteNotes,
                                settings: commandPaletteSettings, onSelect: { pendingCommand = $0 })
                 .onAppear { if NewDesign.isOn, tabSwitches.isShown(.notes) { noteBook.refresh() } }
@@ -2916,6 +3003,7 @@ struct MainWindow: View {
         }
         .onAppear(perform: reportTaskSurface)
         .onChange(of: sidebarSection) { _, _ in reportTaskSurface() }
+        .onChange(of: NewDesign.isOn ? shellPlace : nil, initial: true) { _, place in place.map { shellHistory.observe($0) } }
         .onChange(of: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { _, isEmpty in
             if isEmpty { searchMemo.clear() }
         }
@@ -3082,7 +3170,7 @@ struct MainWindow: View {
             get: { splitToRename != nil },
             set: { if !$0 { splitToRename = nil } }
         )) {
-            TextField(L10n.string("Split view name"), text: $splitRenameTitle)
+            TextField(designPrompt: L10n.string("Split view name"), text: $splitRenameTitle)
             Button(L10n.string("Cancel"), role: .cancel) { splitToRename = nil }
             Button(L10n.string("Save")) {
                 guard let split = splitToRename else { return }
@@ -3270,6 +3358,8 @@ struct MainWindow: View {
                     subtitle: projects.displayName(for: session),
                     systemName: "text.bubble",
                     isTask: true,
+                    harness: session.harness,
+                    date: session.updatedAt,
                     action: { activateTask(session.id) }
                 ))
             }
@@ -3284,11 +3374,40 @@ struct MainWindow: View {
                     subtitle: L10n.format("%@ · %@", host.name, host.sidebar.place(of: session)),
                     systemName: "desktopcomputer",
                     isTask: true,
+                    harness: session.harness,
+                    date: session.updatedAt,
                     action: { openRemoteTask(ref, .here) }
                 ))
             }
         }
         return (local + remote).sorted { $0.0 > $1.0 }.map(\.1)
+    }
+
+    private func commandPaletteTaskSearch(_ query: String) -> [CommandPaletteItem] {
+        let listed = model.store.listedSessions
+        let groups = projects.visibleGroups(sessions: listed)
+        let local = CommandPaletteTaskSearch.found(
+            groups: groups, chats: projects.chats(sessions: listed), query: query,
+            projectNames: projects.projectNames(for: groups),
+            conversationMatches: conversationMatches
+        ).map { found in
+            CommandPaletteItem(id: "task-\(found.session.id)", title: found.session.title,
+                               subtitle: projects.displayName(for: found.session), systemName: "text.bubble", isTask: true,
+                               harness: found.session.harness, date: found.session.updatedAt, isMessage: found.byMessage,
+                               action: { activateTask(found.session.id) })
+        }
+        let remote = (model.remoteHosts?.sidebarHosts ?? []).flatMap { host in
+            let mirror = host.sidebar
+            return CommandPaletteTaskSearch.found(groups: mirror.groups, chats: mirror.chats, query: query,
+                                                  projectNames: projects.projectNames(for: mirror.groups)).map { found in
+                let ref = RemoteTaskRef(hostID: host.id, taskID: found.session.id)
+                return CommandPaletteItem(id: "remote-task-\(host.id)-\(found.session.id)", title: found.session.title,
+                                          subtitle: L10n.format("%@ · %@", host.name, mirror.place(of: found.session)),
+                                          systemName: "desktopcomputer", isTask: true, harness: found.session.harness,
+                                          date: found.session.updatedAt, action: { openRemoteTask(ref, .here) })
+            }
+        }
+        return local.filter { !$0.isMessage } + remote + local.filter(\.isMessage)
     }
 
     private func commandPaletteSettings(_ query: String) -> [CommandPaletteItem] {

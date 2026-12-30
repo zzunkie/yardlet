@@ -59,7 +59,7 @@ struct DiffCommentCard: View {
 
     @ViewBuilder
     private var editor: some View {
-        TextField(L10n.string("Add a comment…"), text: $editedText, axis: .vertical)
+        TextField(designPrompt: L10n.string("Add a comment…"), text: $editedText, axis: .vertical)
             .wrapsBetweenWords()
             .focused($isFocused)
             .onSubmit(save)

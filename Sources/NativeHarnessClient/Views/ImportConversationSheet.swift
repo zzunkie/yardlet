@@ -185,7 +185,7 @@ struct ImportConversationSheet: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
-            TextField(L10n.string("Search Codex history"), text: $searchTerm)
+            TextField(designPrompt: L10n.string("Search Codex history"), text: $searchTerm)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(L10n.string("Search Codex history"))
                 .accessibilityHint(L10n.string("Searches Codex history when submitted."))

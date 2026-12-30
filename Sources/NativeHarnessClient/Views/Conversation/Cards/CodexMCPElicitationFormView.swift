@@ -88,7 +88,7 @@ struct CodexMCPElicitationFormView: View {
                 .conversationRequestField()
                 .accessibilityLabel(field.label)
         case .text, .number:
-            TextField(CodexMCPElicitationForm.placeholder(field.kind), text: text(field))
+            TextField(designPrompt: CodexMCPElicitationForm.placeholder(field.kind), text: text(field))
                 .conversationRequestField()
                 .accessibilityLabel(field.label)
         case .boolean:

@@ -175,34 +175,62 @@ struct SessionRailInfoLimits: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) {
-            ForEach(limits) { limit in
-                GridRow {
-                    Text(limit.label)
-                        .foregroundStyle(ParityTheme.text2)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(minWidth: 0, maxWidth: 104 * interfaceScale, alignment: .leading)
-                        .layoutPriority(-1)
-                    DesignMeter(label: limit.name, value: limit.fraction, warns: limit.isLow)
-                        .frame(minWidth: 44 * interfaceScale)
-                    Text(limit.text)
-                        .fontWeight(limit.isLow ? .semibold : .regular)
-                        .monospacedDigit()
-                        .foregroundStyle(limit.isLow ? ParityTheme.statusWarning : ParityTheme.text)
-                        .frame(minWidth: 34 * interfaceScale, alignment: .trailing)
-                        .fixedSize()
-                        .gridColumnAlignment(.trailing)
+        ViewThatFits(in: .horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) {
+                ForEach(limits) { limit in
+                    GridRow {
+                        Text(limit.label)
+                            .foregroundStyle(ParityTheme.text2)
+                            .lineLimit(1)
+                            .fixedSize()
+                        meter(limit)
+                        percent(limit)
+                    }
+                    .frame(minHeight: 26 * interfaceScale)
+                    .limitHelp(limit)
                 }
-                .frame(minHeight: 26 * interfaceScale)
-                .help(limit.resetsAt.map { "\(limit.name) · " + L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }
-                      ?? limit.name)
-                .accessibilityElement(children: .combine)
+            }
+            VStack(alignment: .leading, spacing: 4 * interfaceScale) {
+                ForEach(limits) { limit in
+                    VStack(alignment: .leading, spacing: 2 * interfaceScale) {
+                        Text(limit.label)
+                            .foregroundStyle(ParityTheme.text2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            meter(limit)
+                            percent(limit)
+                        }
+                        .frame(minHeight: 22 * interfaceScale)
+                    }
+                    .limitHelp(limit)
+                }
             }
         }
         .font(.parity(.control, scale: interfaceScale))
         .padding(.leading, SessionRailInfoLayout.titleLeading(interfaceScale))
         .padding(.trailing, ParitySpace.s12)
+    }
+
+    private func meter(_ limit: SessionRailInfoUsage.Limit) -> some View {
+        DesignMeter(label: limit.name, value: limit.fraction, warns: limit.isLow)
+            .frame(minWidth: 44 * interfaceScale)
+    }
+
+    private func percent(_ limit: SessionRailInfoUsage.Limit) -> some View {
+        Text(limit.text)
+            .fontWeight(limit.isLow ? .semibold : .regular)
+            .monospacedDigit()
+            .foregroundStyle(limit.isLow ? ParityTheme.statusWarning : ParityTheme.text)
+            .frame(minWidth: 34 * interfaceScale, alignment: .trailing)
+            .fixedSize()
+    }
+}
+
+private extension View {
+    func limitHelp(_ limit: SessionRailInfoUsage.Limit) -> some View {
+        help(limit.resetsAt.map { "\(limit.name) · " + L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }
+             ?? limit.name)
+            .accessibilityElement(children: .combine)
     }
 }
 

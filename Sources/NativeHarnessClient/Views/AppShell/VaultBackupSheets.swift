@@ -77,7 +77,7 @@ struct VaultBackupKeySheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L10n.string("Enter the recovery key Yardlet showed when it made this backup."))
                     .fixedSize(horizontal: false, vertical: true)
-                SecureField(L10n.string("Recovery key"), text: $key)
+                SecureField(designPrompt: L10n.string("Recovery key"), text: $key)
                     .font(.system(size: 15, design: .monospaced))
                     .textFieldStyle(.roundedBorder)
                     .focused($isKeyFocused)

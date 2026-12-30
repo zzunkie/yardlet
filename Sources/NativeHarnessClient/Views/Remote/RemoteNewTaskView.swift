@@ -346,7 +346,7 @@ struct RemoteNewTaskView: View {
             .popover(isPresented: $showsCommands) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L10n.string("Slash commands")).font(.callout.weight(.semibold))
-                    TextField(L10n.string("Search commands"), text: $commandSearch).textFieldStyle(.roundedBorder)
+                    TextField(designPrompt: L10n.string("Search commands"), text: $commandSearch).textFieldStyle(.roundedBorder)
                     ComposerCommandPicker(commands: form.commandRows, query: commandSearch, isLoading: form.loadingCommands,
                                           onSelect: insertCommand)
                 }.padding(8).frame(width: 340)

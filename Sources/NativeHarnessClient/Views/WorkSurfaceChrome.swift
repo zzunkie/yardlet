@@ -624,7 +624,7 @@ struct WorkSurfaceEmptyState<Actions: View>: View {
             }
             Text(title)
                 .font(.yardlet(.callout, scale: interfaceScale).weight(systemName == nil ? .regular : .semibold))
-                .foregroundStyle(systemName == nil ? .secondaryText : AnyShapeStyle(.primary))
+                .foregroundStyle(systemName == nil ? .secondaryText : NewDesign.isOn ? AnyShapeStyle(ParityTheme.text) : AnyShapeStyle(.primary))
                 .multilineTextAlignment(.center)
             if let message {
                 Text(message)

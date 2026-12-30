@@ -203,7 +203,7 @@ struct TerminalPane: View {
         .alert(L10n.string("Rename terminal"), isPresented: Binding(
             get: { renaming != nil }, set: { if !$0 { renaming = nil } }
         )) {
-            TextField(renaming.map(TerminalTabTitle.defaultTitle) ?? "", text: $renameText)
+            TextField(designPrompt: renaming.map(TerminalTabTitle.defaultTitle) ?? "", text: $renameText)
             Button(L10n.string("Cancel"), role: .cancel) { renaming = nil }
             Button(L10n.string("Rename")) {
                 let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)

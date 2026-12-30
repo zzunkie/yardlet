@@ -74,7 +74,7 @@ struct ConversationRequestCard: View {
             case let .planReview(plan):
                 planBody(plan, onPanel: true)
                 if answersForm(responses) {
-                    TextField(L10n.string("Tell Claude what to change"), text: $input.reason, axis: .vertical)
+                    TextField(designPrompt: L10n.string("Tell Claude what to change"), text: $input.reason, axis: .vertical)
                         .lineLimit(1...4)
                         .wrapsBetweenWords()
                         .conversationRequestField()

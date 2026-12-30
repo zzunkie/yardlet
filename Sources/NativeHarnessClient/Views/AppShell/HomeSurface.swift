@@ -1192,7 +1192,7 @@ private struct NewTaskComposer: View {
     private var commandsPage: some View {
         VStack(alignment: .leading, spacing: 6) {
             ComposerMenuBackHeader(title: L10n.string("Slash commands")) { addMenuPage = .additions }
-            TextField(L10n.string("Search commands"), text: $commandSearch).textFieldStyle(.roundedBorder)
+            TextField(designPrompt: L10n.string("Search commands"), text: $commandSearch).textFieldStyle(.roundedBorder)
                 .onSubmit {
                     if let command = ComposerCommands.matching(commands, query: commandSearch).first { insertCommand(command) }
                 }

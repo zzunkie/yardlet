@@ -132,7 +132,7 @@ struct DesignRequestCard: View {
 
     private var denialReason: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
-            TextField(L10n.string("Tell Claude why"), text: $input.reason, axis: .vertical)
+            TextField(designPrompt: L10n.string("Tell Claude why"), text: $input.reason, axis: .vertical)
                 .lineLimit(1...4)
                 .textFieldStyle(.plain)
                 .font(.parity(.control, scale: interfaceScale))

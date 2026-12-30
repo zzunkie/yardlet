@@ -59,7 +59,7 @@ struct PrivateFeedbackSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                TextField(L10n.string("Email for a reply (optional)"), text: $form.email)
+                TextField(designPrompt: L10n.string("Email for a reply (optional)"), text: $form.email)
                     .textFieldStyle(.roundedBorder)
                     .textContentType(.emailAddress)
                     .disabled(form.state == .sending)

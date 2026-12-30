@@ -300,7 +300,7 @@ struct FilesPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
-                TextField(L10n.string("Find files"), text: $state.preferences.query)
+                TextField(designPrompt: L10n.string("Find files"), text: $state.preferences.query)
                     .textFieldStyle(.plain).focused($isSearchFocused)
                     .onSubmit { if let path = state.matches.first { open(path) } }
             }

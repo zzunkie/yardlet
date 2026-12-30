@@ -70,7 +70,7 @@ struct KeyboardShortcutsSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s12) {
             HStack(spacing: ParitySpace.s8) {
-                TextField(L10n.string("Search commands"), text: $editor.query)
+                TextField(designPrompt: L10n.string("Search commands"), text: $editor.query)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(L10n.string("Search commands"))
                 Button(L10n.string("Restore all")) {

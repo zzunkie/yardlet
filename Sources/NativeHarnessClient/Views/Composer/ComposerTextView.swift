@@ -51,6 +51,7 @@ struct ComposerTextField: NSViewRepresentable {
         controller.minHeight = minHeight
         controller.apply(style: style)
         controller.textView.placeholder = placeholder
+        controller.textView.placeholderColor = Self.placeholderColor(in: context.environment)
         controller.isUpdatingFromSwiftUI = true
         defer { controller.isUpdatingFromSwiftUI = false }
         controller.replaceText(with: text)
@@ -70,6 +71,8 @@ struct ComposerTextField: NSViewRepresentable {
         }
         controller.apply(style: style)
         if textView.placeholder != placeholder { textView.placeholder = placeholder }
+        let placeholderColor = Self.placeholderColor(in: context.environment)
+        if textView.placeholderColor != placeholderColor { textView.placeholderColor = placeholderColor }
         textView.setAccessibilityLabel(accessibilityLabel)
         textView.setAccessibilityHelp(accessibilityHint)
         controller.isUpdatingFromSwiftUI = true
@@ -78,6 +81,13 @@ struct ComposerTextField: NSViewRepresentable {
             controller.replaceText(with: text)
         }
         controller.setEnabled(context.environment.isEnabled)
+    }
+
+    static func placeholderColor(in environment: EnvironmentValues) -> NSColor? {
+        guard NewDesign.isOn else { return nil }
+        let color = ParityTheme.text2.resolve(in: environment)
+        return NSColor(srgbRed: CGFloat(color.red), green: CGFloat(color.green), blue: CGFloat(color.blue),
+                       alpha: CGFloat(color.opacity))
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: ComposerTextScrollView, context: Context) -> CGSize? {
@@ -317,6 +327,7 @@ class ComposerMarkdownTextView: NSTextView {
     weak var controller: ComposerTextController?
     var placeholder = "" { didSet { if string.isEmpty { needsDisplay = true } } }
     var placeholderFont: NSFont?
+    var placeholderColor: NSColor? { didSet { if string.isEmpty { needsDisplay = true } } }
     private var showsPlaceholder = true
     var markdownEditing = true
 
@@ -561,7 +572,7 @@ class ComposerMarkdownTextView: NSTextView {
         guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: placeholderFont ?? font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
-            .foregroundColor: NSColor.placeholderTextColor,
+            .foregroundColor: placeholderColor ?? NSColor.placeholderTextColor,
             .paragraphStyle: ComposerMarkdownStyler.wrappingParagraph
         ]
         let origin = textContainerOrigin

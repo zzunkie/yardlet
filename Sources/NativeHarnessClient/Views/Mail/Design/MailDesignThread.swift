@@ -91,6 +91,7 @@ struct MailDesignThread: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity)
+            .background { MailDesignBarFade() }
         }
     }
 
@@ -136,5 +137,17 @@ struct MailDesignThread: View {
         .padding(.trailing, 10)
         .frame(height: 52 * scale)
         .designFloating(in: Capsule())
+    }
+}
+
+struct MailDesignBarFade: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: ParityTheme.canvas.opacity(0), location: 0),
+                               .init(color: ParityTheme.canvas, location: 0.3)],
+                       startPoint: .top, endPoint: .bottom)
+            .padding(.top, -28)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

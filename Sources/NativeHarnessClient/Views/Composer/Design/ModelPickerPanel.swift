@@ -157,9 +157,10 @@ struct ModelPickerPanel: View {
                                          runtimeSelections: accounts.runtimeSelections, onManage: accounts.onManage,
                                          onAdd: accounts.onAdd, onConnect: accounts.onConnect, isCapsule: true)
             }
-        } else if let name = rail?.account()?.name {
+        } else if let current = rail?.account() {
+            let name = current.name
             if let menu = rail?.accountMenu {
-                Menu { SessionRailAccountMenuItems(menu: menu, currentName: name) } label: { ModelPickerCapsule(title: name) }
+                Menu { SessionRailAccountMenuItems(menu: menu, currentName: name) } label: { ModelPickerCapsule(title: current.label) }
                     .menuStyle(.button)
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
@@ -168,7 +169,7 @@ struct ModelPickerPanel: View {
                     .accessibilityLabel(L10n.string("Account"))
                     .accessibilityValue(name)
             } else {
-                ModelPickerCapsule(title: name, isInteractive: false)
+                ModelPickerCapsule(title: current.label, isInteractive: false)
                     .accessibilityLabel(L10n.string("Account"))
                     .accessibilityValue(name)
             }

@@ -20,7 +20,7 @@ struct ProjectEditSheet: View {
                 Text(L10n.string("Project name"))
                     .font(.callout)
                     .foregroundStyle(.secondaryText)
-                TextField(L10n.string("Project name"), text: $name)
+                TextField(designPrompt: L10n.string("Project name"), text: $name)
                     .textFieldStyle(.roundedBorder)
                     .onMacShortcutSubmit(.confirmDialog, perform: done)
             }

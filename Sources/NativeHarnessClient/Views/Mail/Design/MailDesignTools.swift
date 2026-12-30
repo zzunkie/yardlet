@@ -57,7 +57,6 @@ struct MailDesignTools: View {
     let center: MailboxCenter
     @Bindable var window: MailWindowState
     let actions: MailActions
-    let onNewMessage: () -> Void
     var trim = Trim.none
     @Environment(\.yardletInterfaceScale) private var scale
 
@@ -71,16 +70,8 @@ struct MailDesignTools: View {
         HStack(spacing: 8) {
             if let composition = window.composition {
                 composeTools(composition)
-            } else {
-                if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
-                    threadTools(thread, account: account)
-                }
-                if trim < .extras, !center.accounts.isEmpty {
-                    DesignGlassBar(standsAlone: true) {
-                        DesignGlassTool(systemName: "square.and.pencil", help: L10n.string("New message"), action: onNewMessage)
-                    }
-                    .fixedSize()
-                }
+            } else if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
+                threadTools(thread, account: account)
             }
         }
         .fixedSize()

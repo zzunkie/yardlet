@@ -24,7 +24,7 @@ struct DesignField: View {
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: kind == .search ? DesignMetrics.button * interfaceScale / 2 : ParityRadius.row,
-                         style: .continuous)
+                         style: kind == .search ? .circular : .continuous)
     }
 
     private var fill: Color {
@@ -49,6 +49,7 @@ struct DesignField: View {
                 }
                 input
                     .textFieldStyle(.plain)
+                    .focusEffectDisabled()
                     .focused(focused)
                     .accessibilityLabel(label)
                     .accessibilityHint(error ?? "")
@@ -111,5 +112,29 @@ struct DesignField: View {
         .parityPointer()
         .accessibilityLabel(L10n.string("Clear search"))
         .help(L10n.string("Clear search"))
+    }
+}
+
+extension TextField where Label == Text {
+    init(designPrompt title: String, text: Binding<String>, axis: Axis = .horizontal) {
+        if NewDesign.isOn {
+            self.init(title, text: text, prompt: Text(title).foregroundStyle(ParityTheme.text2), axis: axis)
+        } else {
+            self.init(title, text: text, axis: axis)
+        }
+    }
+}
+
+extension Text {
+    var designPrompt: Text { NewDesign.isOn ? foregroundStyle(ParityTheme.text2) : self }
+}
+
+extension SecureField where Label == Text {
+    init(designPrompt title: String, text: Binding<String>) {
+        if NewDesign.isOn {
+            self.init(title, text: text, prompt: Text(title).foregroundStyle(ParityTheme.text2))
+        } else {
+            self.init(title, text: text)
+        }
     }
 }

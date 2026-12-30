@@ -556,7 +556,7 @@ struct SettingsCenterView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(.secondaryText)
                 .accessibilityHidden(true)
-            TextField(L10n.string("Search"), text: $searchText)
+            TextField(designPrompt: L10n.string("Search"), text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.parity(.control, scale: 1))
                 .focused($isSearchFocused)

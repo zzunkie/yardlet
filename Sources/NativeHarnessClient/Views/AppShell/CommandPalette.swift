@@ -28,7 +28,7 @@ struct CommandPaletteView: View {
             HStack(spacing: 8) {
                 Image(systemName: "command")
                     .foregroundStyle(.secondaryText)
-                TextField(L10n.string("Search tasks and commands"), text: $query)
+                TextField(designPrompt: L10n.string("Search tasks and commands"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .focused($isSearchFocused)

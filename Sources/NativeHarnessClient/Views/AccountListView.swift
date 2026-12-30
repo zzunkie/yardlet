@@ -68,6 +68,26 @@ struct AccountList: View {
     }
 
     @ViewBuilder private func header(choices: [AccountChoice]) -> some View {
+        if NewDesign.isOn, mode == .manage {
+            designHeader(choices: choices)
+        } else {
+            legacyHeader(choices: choices)
+        }
+    }
+
+    private func designHeader(choices: [AccountChoice]) -> some View {
+        AccountManageHeader(
+            search: $search,
+            isChecking: store.isChecking(anyOf: AccountListProjection.harnesses(mode, manageHarnesses: manageHarnesses)),
+            canAdd: !(harnessFilter.wrappedValue.map {
+                !HarnessConnectionCapabilities.capabilities(for: $0).supportsSeparateHome
+            } ?? false),
+            refresh: { Task { await check(choices: choices, policy: .refresh) } },
+            add: onAdd.map { onAdd in { onAdd(harnessFilter.wrappedValue) } },
+            done: onDone)
+    }
+
+    @ViewBuilder private func legacyHeader(choices: [AccountChoice]) -> some View {
         HStack(alignment: .center, spacing: ParitySpace.s12) {
             switch mode {
             case let .newTask(harness):
@@ -81,7 +101,7 @@ struct AccountList: View {
                 }
                 Spacer(minLength: 8)
             case .manage:
-                TextField(L10n.string("Search accounts"), text: $search).textFieldStyle(.roundedBorder)
+                TextField(designPrompt: L10n.string("Search accounts"), text: $search).textFieldStyle(.roundedBorder)
             }
             Button { Task { await check(choices: choices, policy: .refresh) } } label: {
                 Image(systemName: "arrow.clockwise")
@@ -111,6 +131,14 @@ struct AccountList: View {
                 Spacer()
                 if let onManage { Button(L10n.string("Manage accounts"), action: onManage) }
             }.font(.callout)
+        } else if mode == .manage, NewDesign.isOn {
+            AccountManageSettingsCard(
+                picksNewTaskAccount: Binding(get: { store.picksNewTaskAccount }, set: { store.setPicksNewTaskAccount($0) }),
+                canChooseAccounts: canChooseAccounts,
+                showsClaudeCodeSettings: showsClaudeCodeSettings,
+                showsAccountMoveSetting: showsAccountMoveSetting,
+                continuesAtUsageLimit: continuesAtUsageLimit,
+                movesTasksToAccountWithRoom: movesTasksToAccountWithRoom)
         } else if mode == .manage {
             Divider()
             HStack(spacing: ParitySpace.s12) {

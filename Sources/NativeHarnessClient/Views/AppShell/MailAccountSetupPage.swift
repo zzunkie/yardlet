@@ -120,7 +120,7 @@ struct MailAccountSetupPage: View {
                        focus: FocusState<Bool>.Binding? = nil) -> some View {
         HStack(spacing: 8) {
             Text(label).font(.caption).foregroundStyle(.secondaryText).frame(width: 110, alignment: .leading)
-            let field = TextField("", text: text, prompt: Text(prompt))
+            let field = TextField("", text: text, prompt: Text(prompt).designPrompt)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .accessibilityLabel(label)

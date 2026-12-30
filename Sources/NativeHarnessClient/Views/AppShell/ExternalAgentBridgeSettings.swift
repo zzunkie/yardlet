@@ -20,7 +20,7 @@ struct ExternalAgentBridgeSettings: View {
                 Divider()
                 SettingsRow(title: L10n.string("Agent name"),
                             detail: L10n.string("Shown on the approval card. Give each agent its own name.")) {
-                    TextField(L10n.string("Agent name"), text: $clientName)
+                    TextField(designPrompt: L10n.string("Agent name"), text: $clientName)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .frame(width: 160)

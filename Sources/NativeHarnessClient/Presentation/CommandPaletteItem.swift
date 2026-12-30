@@ -10,6 +10,9 @@ struct CommandPaletteItem: Identifiable {
     var keys: String? = nil
     var isNote = false
     var searchText: String? = nil
+    var harness: HarnessKind? = nil
+    var date: Date? = nil
+    var isMessage = false
     let action: () -> Void
 
     var spokenName: String { isTask || isSetting || isNote ? "\(title), \(subtitle)" : title }
@@ -56,6 +59,7 @@ enum CommandPaletteSelection {
 
     static func shown(commands: [CommandPaletteItem], tasks: [CommandPaletteItem], notes: [CommandPaletteItem] = [],
                       settings: (String) -> [CommandPaletteItem] = { _ in [] },
+                      taskSearch: ((String) -> [CommandPaletteItem])? = nil,
                       query: String) -> [CommandPaletteItem] {
         let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
         guard !normalized.isEmpty else { return commands + tasks.prefix(recentTaskCount) }
@@ -63,8 +67,22 @@ enum CommandPaletteSelection {
             item.title.localizedLowercase.contains(normalized) || item.subtitle.localizedLowercase.contains(normalized)
                 || item.searchText?.localizedLowercase.contains(normalized) == true
         }
-        return Array(tasks.filter(matches).prefix(taskLimit)) + notes.filter(matches).prefix(noteLimit)
+        let found = taskSearch.map { $0(query) } ?? Array(tasks.filter(matches).prefix(taskLimit))
+        return found + notes.filter(matches).prefix(noteLimit)
             + commands.filter(matches) + settings(query).prefix(settingLimit)
+    }
+
+    static func heading(of item: CommandPaletteItem, after previous: CommandPaletteItem?) -> String? {
+        let title = groupTitle(item)
+        return previous.map(groupTitle) == title ? nil : title
+    }
+
+    private static func groupTitle(_ item: CommandPaletteItem) -> String {
+        if item.isMessage { return L10n.string("Conversation content") }
+        if item.isTask { return L10n.string("Tasks") }
+        if item.isNote { return L10n.string("Notes") }
+        if item.isSetting { return L10n.string("Settings") }
+        return L10n.string("Commands")
     }
 
     static func movedIndex(currentIndex: Int?, count: Int, offset: Int) -> Int? {
