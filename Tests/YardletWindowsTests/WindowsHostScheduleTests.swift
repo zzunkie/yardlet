@@ -219,6 +219,35 @@ final class WindowsHostScheduleTests: XCTestCase {
         XCTAssertNil(options.problem)
     }
 
+    func testAScheduleKeepsAModelTheListNoLongerHas() throws {
+        let nowhere = FileManager.default.temporaryDirectory.appending(path: "yardlet-none-\(UUID().uuidString)")
+        let catalogs = HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
+            claudeConfigDirectory: nowhere, codexHome: nowhere, codexYardletHome: nowhere), environment: [:])
+        catalogs.recordClaude([HarnessModelOption(value: "fixture-new", name: "New", effortLevels: ["low", "high"])], for: nil)
+        for harness in [HarnessKind.claudeCode, .codex] {
+            let start = NewTaskModelChoice(model: "fixture-old")
+            func chosen(_ picks: [String: String]) -> Result<NewTaskModelChoice?, RemoteError> {
+                AppModelRemoteBridge.choosingSchedule(picks, harness: harness, from: start, catalogs: catalogs,
+                                                      connection: nil, folder: nil)
+            }
+            let shown = AppModelRemoteBridge.scheduleSettings(ComposerSessionOptionsProjection.newTask(
+                harness: harness, choice: start, catalogs: catalogs, connection: nil, workspaceURL: nil))
+            XCTAssertEqual(shown.first { $0.id == "model" }?.value, "fixture-old")
+            let kept = try chosen(Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0.value) })).get()
+            XCTAssertEqual(kept?.model, "fixture-old")
+            guard case let .failure(error) = chosen(["model": "fixture-other"]) else {
+                XCTFail("A model that isn't listed was taken")
+                continue
+            }
+            XCTAssertEqual(error, RemoteError(.notAllowed, error.message, reason: .setting, setting: "model"))
+        }
+        let next = try AppModelRemoteBridge.choosingSchedule(
+            ["model": "fixture-new", "effort": "high"], harness: .claudeCode, from: NewTaskModelChoice(model: "fixture-old"),
+            catalogs: catalogs, connection: nil, folder: nil).get()
+        XCTAssertEqual(next?.model, "fixture-new")
+        XCTAssertEqual(next?.effort, "high")
+    }
+
     func testARefusalIsSaidOnceAndALostConnectionAsksAgain() async {
         answer = { _ in RemoteResponse(re: "1", ok: false, error: RemoteError(.notAllowed, "no")) }
         let options = options(), target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)

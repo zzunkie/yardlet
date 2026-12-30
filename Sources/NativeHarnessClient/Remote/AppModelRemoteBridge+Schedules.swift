@@ -134,7 +134,8 @@ extension AppModelRemoteBridge {
     }
 
     static func choosingSchedule(_ picks: [String: String], harness: HarnessKind, from start: NewTaskModelChoice?,
-                                 model: AppModel, connection: ProviderConnection?, folder: URL?) -> Result<NewTaskModelChoice?, RemoteError> {
+                                 catalogs: HarnessModelCatalogStore, connection: ProviderConnection?,
+                                 folder: URL?) -> Result<NewTaskModelChoice?, RemoteError> {
         guard picks.count <= 16, picks.allSatisfy({ $0.key.utf8.count <= 100 && $0.value.utf8.count <= 1_000 }) else {
             return .failure(RemoteError(.badRequest))
         }
@@ -142,19 +143,20 @@ extension AppModelRemoteBridge {
         var remaining = picks
         while !remaining.isEmpty {
             let offered = scheduleSettings(ComposerSessionOptionsProjection.newTask(
-                harness: harness, choice: choice, catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder))
+                harness: harness, choice: choice, catalogs: catalogs, connection: connection, workspaceURL: folder))
             guard let setting = offered.first(where: { remaining[$0.id] != nil }),
                   let value = remaining.removeValue(forKey: setting.id) else {
                 return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that setting now",
                                             reason: .setting, setting: remaining.keys.sorted().first))
             }
-            guard setting.choices.contains(where: { $0.value == value }),
-                  let selected = NewTaskModelProjection.choosing(setting.id, value: value, harness: harness, choice: choice,
-                      catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder) else {
+            if setting.choices.contains(where: { $0.value == value }),
+               let selected = NewTaskModelProjection.choosing(setting.id, value: value, harness: harness, choice: choice,
+                   catalogs: catalogs, connection: connection, workspaceURL: folder) {
+                choice = selected
+            } else if value != setting.value {
                 return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that choice now",
                                             reason: .setting, setting: setting.id))
             }
-            choice = selected
         }
         return .success(choice)
     }
@@ -201,7 +203,7 @@ extension AppModelRemoteBridge {
                 await Self.prepareModels(menu, in: model, harness: harness, connection: connection, folder: folder)
             }
             let choice = try Self.choosingSchedule(picked, harness: harness, from: baseline,
-                model: model, connection: connection, folder: folder).get()
+                catalogs: model.modelCatalogs, connection: connection, folder: folder).get()
             let options = ComposerSessionOptionsProjection.newTask(harness: harness, choice: choice, catalogs: model.modelCatalogs,
                 connection: connection, workspaceURL: folder)
             if let folder { await RememberedFolders.shared.refresh(folder) }
@@ -272,7 +274,7 @@ extension AppModelRemoteBridge {
                 let folder = destination.workspaceURL
                 let baseline = changedAccount ? nil : (existing?.destination.harness == harness ? existing?.destination.modelChoice : model.composerDrafts.home.modelChoices[harness])
                 destination.modelChoice = try Self.choosingSchedule(settings, harness: harness, from: baseline,
-                    model: model, connection: connection, folder: folder).get()
+                    catalogs: model.modelCatalogs, connection: connection, folder: folder).get()
                 let options = ComposerSessionOptionsProjection.newTask(harness: harness, choice: destination.modelChoice,
                     catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder)
                 if !confirmed, Self.newTaskRequiresConfirmation(options) {
