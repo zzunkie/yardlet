@@ -78,6 +78,8 @@ struct SessionRailInfoUsage: Equatable, Sendable {
         var name: String
         var fraction: Double
         var resetsAt: Date?
+
+        var label: String { SessionRailContent.shortWindowName(name) }
     }
 
     struct Tokens: Equatable, Sendable, Identifiable {
@@ -136,17 +138,28 @@ extension SessionRailContent {
 }
 
 enum SessionRailAccountLabel {
-    static func short(_ name: String, among names: [String]) -> String {
-        guard let at = name.firstIndex(of: "@"), at != name.startIndex else { return name }
-        let local = name[..<at]
-        let shared = names.contains { other in
-            guard other != name, let otherAt = other.firstIndex(of: "@") else { return false }
-            return other[..<otherAt] == local
+    static func label(_ choice: AccountChoice, among choices: [AccountChoice]) -> String {
+        var others = choices
+        if let index = others.firstIndex(of: choice) { others.remove(at: index) }
+        let title = choice.title
+        guard let local = localPart(title) else { return choice.fullTitle }
+        let sharesLocal = others.contains { other in
+            other.title.caseInsensitiveCompare(title) != .orderedSame
+                && localPart(other.title)?.caseInsensitiveCompare(local) == .orderedSame
         }
-        return shared ? name : String(local)
+        let base = sharesLocal ? title : local
+        let sharesEmail = others.contains { $0.title.caseInsensitiveCompare(title) == .orderedSame }
+        guard sharesEmail, let organization = choice.organizationTitle else { return base }
+        return "\(base) (\(organization))"
     }
 
-    static func names(_ connections: [ProviderConnection], of kind: HarnessKind) -> [String] {
-        connections.filter { $0.harness == kind }.map(\.name)
+    static func label(named name: String, among choices: [AccountChoice]) -> String {
+        guard let choice = choices.first(where: { $0.fullTitle == name }) else { return name }
+        return label(choice, among: choices)
+    }
+
+    private static func localPart(_ title: String) -> String? {
+        guard let at = title.firstIndex(of: "@"), at != title.startIndex else { return nil }
+        return String(title[..<at])
     }
 }

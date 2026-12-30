@@ -1155,6 +1155,7 @@ struct RemoteTaskView: View {
     @State private var standingAnswer: (requestID: String, action: PermissionRequestAction)?
     @AppStorage(TerminalLocation.key) private var terminalLocation = TerminalLocation.bottom.rawValue
     @State private var width: CGFloat = 0
+    @State private var railFits = true
     @State private var preview: URL?
     @State private var changesSelectionID = UUID()
     @State private var selectedSubtask: HarnessActivity?
@@ -1189,6 +1190,7 @@ struct RemoteTaskView: View {
             showsTrailing: panels.trailingSurfaceID != nil, showsTerminal: panels.isTerminalPresented && model.offersTerminals,
             preferences: $layout,
             wantsRail: showsRail && railSession != nil,
+            onRailFitChange: { railFits = $0 },
             onReturnToChat: closeSidePanel, onCloseTrailing: closeSidePanel, onCloseTerminal: closeTerminal,
             chat: {
                 VStack(spacing: 0) {
@@ -1268,19 +1270,26 @@ struct RemoteTaskView: View {
                 session: session, projectName: projectName, options: settingsOptions, outputs: outputs,
                 hostName: model.name, facts: facts,
                 fallbackAccountName: task?.accountName,
+                accountChoices: model.hostAccountChoices(session.harness),
                 connectors: model.composerStates[conversation.taskID]?.connectorList,
                 suggestions: conversation.openSuggestions,
                 preview: model.railBrowser(conversation.taskID),
-                hostActions: model.railActions(conversation.taskID, harness: session.harness, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },
-                    draftFix: { text in
-                        let typed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        draft.text = typed.isEmpty ? text : draft.text + "\n\n" + text
-                    }),
+                hostActions: railActions(session),
                 preferences: railPreferences, folds: $railFolds,
                 choose: { [model, taskID = conversation.taskID] in model.chooseTaskSetting(taskID, $0) },
                 prepareSettings: { [model, taskID = conversation.taskID] in await model.readTaskSettings(taskID, prepare: true) },
                 open: { open($0, .viewer) }, openInItsApp: { open($0, .itsApp) }, revealInFinder: { open($0, .finder) })
         }
+    }
+
+    private func railActions(_ session: SessionRecord) -> SessionRailActions {
+        var actions = model.railActions(conversation.taskID, harness: session.harness, openChanges: { openSidePanel(TaskSurface.diff.rawValue) },
+            draftFix: { text in
+                let typed = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                draft.text = typed.isEmpty ? text : draft.text + "\n\n" + text
+            })
+        if NewDesign.isOn { actions.toggleInfo = { showsRail.toggle() } }
+        return actions
     }
 
     @ViewBuilder
@@ -1522,6 +1531,7 @@ struct RemoteTaskView: View {
             Color.clear.frame(minWidth: 8, maxWidth: .infinity)
         }
         TaskSurfaceControls(showsSessionRail: showsRail, onToggleSessionRail: { showsRail.toggle() }, panelState: $panels,
+                            railCarriesItsToggle: NewDesign.isOn && railFits && railSession != nil,
                             unavailableSurfaces: unavailableSurfaces, find: find)
     }
 

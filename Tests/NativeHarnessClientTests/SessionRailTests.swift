@@ -434,7 +434,7 @@ final class SessionRailTests: XCTestCase {
         XCTAssertTrue(claude.switchesAccountMidTask)
         XCTAssertTrue(claude.showsConnectorsInfo)
         XCTAssertEqual(claude.infoUsage.context, SessionRailInfoUsage.Context(usedTokens: 120_000, fraction: 0.6))
-        XCTAssertEqual(claude.infoUsage.limits.map(\.name), ["5 hour limit"])
+        XCTAssertEqual(claude.infoUsage.limits.map(\.label), ["5 hour"])
         XCTAssertEqual(claude.infoUsage.tokens.map(\.label), [L10n.string("Last reported")])
 
         var preferences = SessionRailPreferences()
@@ -449,9 +449,28 @@ final class SessionRailTests: XCTestCase {
         XCTAssertEqual(claude.infoGroups(reordered), [.work, .running, .outputs])
         reordered.setHidden(.work, true)
         XCTAssertTrue(claude.infoGroups(reordered).contains(.work))
-        XCTAssertEqual(SessionRailAccountLabel.short("jpark@example.com", among: ["jpark@example.com", "me@work.dev"]), "jpark")
-        XCTAssertEqual(SessionRailAccountLabel.short("jpark@example.com", among: ["jpark@example.com", "jpark@work.dev"]),
-                       "jpark@example.com")
+        func snapshot(_ id: String, _ email: String, _ organization: String? = nil) -> HarnessAccountSnapshot {
+            HarnessAccountSnapshot(id: id, harness: .claudeCode, providerID: nil, state: .signedIn, accountLabel: email,
+                                   accountOrganization: organization, detail: "", credentialOwner: "Claude",
+                                   checkedAt: .distantPast, usage: [], canLogin: false, canLogout: false)
+        }
+        func choices(_ added: [(String, String?)]) -> [AccountChoice] {
+            let connections = added.indices.map {
+                ProviderConnection(id: "c\($0)", name: "Claude Code account \($0 + 2)", harness: .claudeCode, providerID: nil,
+                                   homePath: "/tmp/c\($0)", credentialSelector: nil)
+            }
+            return AccountChoiceProjection.choices(harnesses: [.claudeCode], connections: connections,
+                defaults: [.claudeCode: snapshot("native", "jpark@example.com")],
+                snapshots: Dictionary(uniqueKeysWithValues: added.indices.map { ("c\($0)", snapshot("c\($0)", added[$0].0, added[$0].1)) }))
+        }
+        let alone = choices([("dana@example.org", nil)])
+        XCTAssertEqual(alone.map { SessionRailAccountLabel.label($0, among: alone) }, ["jpark", "dana"])
+        let shared = choices([("jpark@example.org", "Acme")])
+        XCTAssertEqual(shared.map { SessionRailAccountLabel.label($0, among: shared) }, ["jpark@example.com", "jpark@example.org"])
+        let organizations = choices([("jpark@example.org", "Acme"), ("jpark@example.org", "Beta")])
+        XCTAssertEqual(SessionRailAccountLabel.label(organizations[1], among: organizations), "jpark@example.org (Acme)")
+        XCTAssertEqual(SessionRailAccountLabel.label(named: shared[1].fullTitle, among: shared), "jpark@example.org")
+        XCTAssertEqual(SessionRailAccountLabel.label(named: "jpark@example.org", among: []), "jpark@example.org")
 
         let cursorOptions = ComposerSessionOptions(harnessName: "Cursor Agent",
                                                    input: HarnessComposerInputPolicy(harness: .cursorAgent),

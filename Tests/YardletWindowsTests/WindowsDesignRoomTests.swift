@@ -76,28 +76,28 @@ final class WindowsDesignRoomTests: XCTestCase {
     }
 
     func testTheInfoRailShowsOnlyGroupsWithSomethingInThem() {
-        XCTAssertEqual(content(.cursorAgent).infoGroups(SessionRailPreferences()), [.place])
+        XCTAssertEqual(content(.cursorAgent).infoGroups(SessionRailPreferences()), [.work, .harness])
         var claude = content(.claudeCode)
-        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()), [.place, .settings])
+        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()), [.work, .harness])
         claude.usage = SessionRailAccount(name: "Work", windows: [
             AccountLimitWindow(id: "w", name: "Weekly", remainingPercent: nil, resetsAt: nil, evidence: .exactQuota),
         ])
-        XCTAssertFalse(claude.hasInfo(.usage))
+        XCTAssertTrue(claude.infoUsage.limits.isEmpty)
         claude.usage?.windows.append(
             AccountLimitWindow(id: "5h", name: "5 hours", remainingPercent: 64, resetsAt: nil, evidence: .exactQuota))
-        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()), [.place, .settings, .usage])
+        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()), [.work, .harness])
         XCTAssertEqual(claude.infoUsage.limits.map(\.name), ["5 hours"])
         XCTAssertEqual(claude.infoUsage.limits.first?.fraction ?? 0, 0.36, accuracy: 0.001)
     }
 
     func testAGroupIsHiddenOnlyWhenAllItsCardsAre() {
-        var content = content(.claudeCode)
-        content.outputs = [.init(url: URL(filePath: "C:/work/shop/report.pdf"), writtenAt: nil)]
+        let content = content(.claudeCode)
         var preferences = SessionRailPreferences()
-        preferences.setHidden(.preview, true)
-        XCTAssertTrue(content.infoGroups(preferences).contains(.outputs))
-        preferences.setHidden(.outputs, true)
-        XCTAssertFalse(content.infoGroups(preferences).contains(.outputs))
+        let kinds = SessionRailInfoGroup.harness.kinds
+        for kind in kinds.dropLast() { preferences.setHidden(kind, true) }
+        XCTAssertTrue(content.infoGroups(preferences).contains(.harness))
+        preferences.setHidden(kinds[kinds.count - 1], true)
+        XCTAssertFalse(content.infoGroups(preferences).contains(.harness))
     }
 
     private func tool(_ id: String, _ kind: String) -> ConversationItem {

@@ -28,6 +28,7 @@ struct SessionRailAgents: Equatable {
         var kind: Kind
         var title: String
         var harnessLabel: String?
+        var harness: HarnessKind?
         var model: String?
         var status: Status
         var startedAt: Date?
@@ -154,11 +155,12 @@ struct SessionRailAgents: Equatable {
         agents += yardletAgents(harness: harness, entries: entries, codexState: codexState, runs: runs, read: calls)
         agents += children.map { child in
             Agent(id: "task:\(child.id.uuidString)", kind: .childTask(child.id), title: child.title,
-                  harnessLabel: child.harness == harness ? nil : child.harness.displayName,
+                  harnessLabel: child.harness == harness ? nil : child.harness.displayName, harness: child.harness,
                   status: child.status, startedAt: child.createdAt, canStop: child.status == .pending, requests: child.requests,
                   questions: child.questions, waitingFor: child.waitingFor)
         }
         guard !agents.isEmpty else { return nil }
+        for index in agents.indices where agents[index].harness == nil { agents[index].harness = harness }
         return SessionRailAgents(agents: ordered(agents))
     }
 
@@ -449,6 +451,7 @@ struct SessionRailAgents: Equatable {
                      kind: .yardletAgent(agentID: agentID, prompt: prompt),
                      title: ConversationSubagent.name(asked: prompt) ?? AgentRun.label(harness: agentHarness, model: model),
                      harnessLabel: AgentRun.harnessLabel(harness: agentHarness ?? harness, model: model),
+                     harness: agentHarness ?? harness,
                      model: model, status: status,
                      startedAt: run?.startedAt ?? call?.startedAt,
                      canStop: run != nil && status.isUnderWay, requests: requests,

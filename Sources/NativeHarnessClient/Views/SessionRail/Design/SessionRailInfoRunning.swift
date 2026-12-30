@@ -113,7 +113,7 @@ struct SessionRailInfoRunning: View {
                     .foregroundStyle(ParityTheme.statusBad)
                     .lineLimit(2)
                     .textSelection(.enabled)
-                    .padding(.leading, 40 * interfaceScale)
+                    .padding(.leading, SessionRailInfoLayout.titleLeading(interfaceScale))
                     .padding(.trailing, ParitySpace.s12)
             }
         }
@@ -144,40 +144,58 @@ struct SessionRailInfoElapsed: View {
     }
 }
 
-struct SessionRailInfoActivityRow<Trailing: View>: View {
-    let systemName: String
+struct SessionRailInfoActivityRow<Icon: View, Trailing: View>: View {
     let title: String
     var isStrong = false
     var open: (() -> Void)?
     var stop: (() -> Void)?
     var stopHelp = L10n.string("Stop")
+    @ViewBuilder var icon: () -> Icon
     @ViewBuilder var trailing: () -> Trailing
 
     @State private var isHovering = false
-    @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @FocusState private var isStopFocused: Bool
+
+    private var showsStop: Bool { stop != nil && (isHovering || isStopFocused) }
 
     var body: some View {
-        SessionRailInfoFace(isHovering: isHovering && open != nil) {
-            SessionRailInfoSymbol(systemName: systemName)
+        Group {
+            if let open {
+                Button(action: open) { face(isHovering: isHovering).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .parityPointer()
+            } else {
+                face(isHovering: false)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if let stop {
+                DesignIconButton(systemName: "stop.fill", help: stopHelp, size: 22, action: stop)
+                    .focused($isStopFocused)
+                    .opacity(showsStop ? 1 : 0)
+                    .padding(.trailing, ParitySpace.s12 - 3)
+            }
+        }
+        .onHover { isHovering = $0 }
+        .help(title)
+    }
+
+    private func face(isHovering: Bool) -> some View {
+        SessionRailInfoFace(isHovering: isHovering) {
+            icon()
         } title: {
             Text(title).fontWeight(isStrong ? .semibold : .regular)
         } trailing: {
-            if isHovering, let stop {
-                DesignIconButton(systemName: "stop.fill", help: stopHelp, size: 22, action: stop)
-            } else {
-                trailing().fixedSize()
-            }
+            trailing().fixedSize().opacity(showsStop ? 0 : 1)
         }
-        .contentShape(Rectangle())
-        .onTapGesture { open?() }
-        .onHover { isHovering = $0 }
-        .pointerStyle(open == nil ? nil : .link)
-        .help(title)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(open == nil ? [] : .isButton)
-        .accessibilityAction { open?() }
-        .accessibilityActions {
-            if let stop { Button(stopHelp, action: stop) }
-        }
+    }
+}
+
+extension SessionRailInfoActivityRow where Icon == SessionRailInfoSymbol {
+    init(systemName: String, title: String, isStrong: Bool = false, open: (() -> Void)? = nil, stop: (() -> Void)? = nil,
+         stopHelp: String = L10n.string("Stop"), @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.init(title: title, isStrong: isStrong, open: open, stop: stop, stopHelp: stopHelp,
+                  icon: { SessionRailInfoSymbol(systemName: systemName) }, trailing: trailing)
     }
 }

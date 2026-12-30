@@ -143,7 +143,7 @@ final class RailFeed: RailSource {
             session: session, projectName: model.projects.displayName(for: session), instructionSources: sources,
             git: git, options: options,
             connectors: model.composerConnectorList(for: session, slot: options.connectors),
-            account: SessionRailAccount(choice: model.connections.choice(for: session.harness, connection: session.connection)),
+            account: model.connections.railAccount(for: session.harness, connection: session.connection),
             entries: entries, codexPlan: codex?.thread?.turns.last(where: { $0.plan != nil })?.plan,
             pullRequest: model.pullRequests.pullRequest(for: id), otherPullRequests: otherPullRequests(of: id),
             pullRequestState: model.pullRequestDetails.state(for: id), autoFix: model.pullRequestDetails.autoFix.record(for: id),

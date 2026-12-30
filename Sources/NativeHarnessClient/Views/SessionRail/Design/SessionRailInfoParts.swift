@@ -41,6 +41,13 @@ extension SessionRailInfoRow where Trailing == EmptyView {
     }
 }
 
+enum SessionRailInfoLayout {
+    static let icon: CGFloat = 18
+    static let iconGap: CGFloat = 10
+
+    static func titleLeading(_ scale: CGFloat) -> CGFloat { ParitySpace.s12 + icon * scale + iconGap }
+}
+
 struct SessionRailInfoFace<Icon: View, Title: View, Trailing: View>: View {
     var isHovering = false
     @ViewBuilder let icon: () -> Icon
@@ -49,8 +56,8 @@ struct SessionRailInfoFace<Icon: View, Title: View, Trailing: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        HStack(spacing: 10) {
-            Color.clear.frame(width: 18 * interfaceScale, height: 1).overlay { icon() }
+        HStack(spacing: SessionRailInfoLayout.iconGap) {
+            Color.clear.frame(width: SessionRailInfoLayout.icon * interfaceScale, height: 1).overlay { icon() }
             title()
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -163,32 +170,38 @@ struct SessionRailInfoSplit: View {
     }
 }
 
-struct SessionRailInfoLimit: View {
-    let title: String
-    let fraction: Double
-    var help: String?
+struct SessionRailInfoLimits: View {
+    let limits: [SessionRailInfoUsage.Limit]
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        let isHigh = fraction >= 0.8
-        HStack(spacing: 10) {
-            Text(title)
-                .foregroundStyle(ParityTheme.text2)
-                .lineLimit(1)
-                .fixedSize()
-            DesignMeter(label: title, value: fraction)
-            Text(verbatim: "\(Int((fraction * 100).rounded()))%")
-                .fontWeight(isHigh ? .semibold : .regular)
-                .monospacedDigit()
-                .foregroundStyle(isHigh ? ParityTheme.statusWarning : ParityTheme.text)
-                .frame(minWidth: 34 * interfaceScale, alignment: .trailing)
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) {
+            ForEach(limits) { limit in
+                let isHigh = limit.fraction >= 0.8
+                GridRow {
+                    Text(limit.label)
+                        .foregroundStyle(ParityTheme.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 104 * interfaceScale, alignment: .leading)
+                    DesignMeter(label: limit.name, value: limit.fraction)
+                        .frame(minWidth: 44 * interfaceScale)
+                    Text(verbatim: "\(Int((limit.fraction * 100).rounded()))%")
+                        .fontWeight(isHigh ? .semibold : .regular)
+                        .monospacedDigit()
+                        .foregroundStyle(isHigh ? ParityTheme.statusWarning : ParityTheme.text)
+                        .fixedSize()
+                        .frame(minWidth: 34 * interfaceScale, alignment: .trailing)
+                }
+                .frame(minHeight: 26 * interfaceScale)
+                .help(limit.resetsAt.map { "\(limit.name) · " + L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }
+                      ?? limit.name)
+                .accessibilityElement(children: .combine)
+            }
         }
         .font(.parity(.control, scale: interfaceScale))
-        .padding(.leading, 40 * interfaceScale)
+        .padding(.leading, SessionRailInfoLayout.titleLeading(interfaceScale))
         .padding(.trailing, ParitySpace.s12)
-        .frame(minHeight: 26 * interfaceScale)
-        .help(help ?? "")
-        .accessibilityElement(children: .combine)
     }
 }
 

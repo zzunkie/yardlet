@@ -27,10 +27,18 @@ struct SessionRailInfoAgentRow: View {
         return isChildTask ? "bubble.left.and.text.bubble.right" : "person.crop.circle"
     }
 
+    @ViewBuilder private var icon: some View {
+        if agent.depth == 0, let descriptor = agent.harness.flatMap(HarnessCatalog.descriptor(for:)) {
+            HarnessLogoView(descriptor: descriptor, size: 17 * interfaceScale)
+        } else {
+            SessionRailInfoSymbol(systemName: symbol)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
-            SessionRailInfoActivityRow(systemName: symbol, title: agent.title, isStrong: agent.status == .waiting,
-                                       open: open, stop: stop, stopHelp: L10n.string("Stop agent")) { status }
+            SessionRailInfoActivityRow(title: agent.title, isStrong: agent.status == .waiting, open: open, stop: stop,
+                                       stopHelp: L10n.string("Stop agent"), icon: { icon }, trailing: { status })
             let answers = requestActions
             ForEach(agent.requests) { request in
                 ConversationRequestCard(request: request, actions: answers).padding(.horizontal, ParitySpace.s12)

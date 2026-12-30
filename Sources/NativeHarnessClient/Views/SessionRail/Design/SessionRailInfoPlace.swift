@@ -41,20 +41,23 @@ struct SessionRailInfoPlace: View {
         }
         if !environment.additionalRoots.isEmpty {
             Section(L10n.string("Additional folders")) {
-                ForEach(environment.additionalRoots, id: \.self) { root in
-                    let url = URL(filePath: root)
-                    Button(ProjectSidebarPresentation.abbreviatedPath(for: url)) { actions.revealInFinder(url) }
-                }
+                ForEach(environment.additionalRoots, id: \.self, content: pathItem)
             }
         }
         let sources = environment.instructionSources
         if !sources.isEmpty {
             Section(L10n.string(sources.origin == .provider ? "Applied instruction files" : "Found instruction files")) {
-                ForEach(sources.paths, id: \.self) { path in
-                    let url = URL(filePath: path)
-                    Button(ProjectSidebarPresentation.abbreviatedPath(for: url)) { actions.revealInFinder(url) }
-                }
+                ForEach(sources.paths, id: \.self, content: pathItem)
             }
+        }
+    }
+
+    @ViewBuilder private func pathItem(_ path: String) -> some View {
+        let url = URL(filePath: path)
+        if environment.folderURL == nil {
+            Text(ProjectSidebarPresentation.abbreviatedPath(for: url))
+        } else {
+            Button(ProjectSidebarPresentation.abbreviatedPath(for: url)) { actions.revealInFinder(url) }
         }
     }
 }

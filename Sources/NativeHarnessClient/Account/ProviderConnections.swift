@@ -1402,6 +1402,11 @@ final class ProviderConnectionStore {
         return snapshot(for: harness, connection: connection)?.state == .paymentRequired || cache.entries[key]?.state == .paymentRequired
     }
 
+    func railAccount(for harness: HarnessKind, connection: ProviderConnection?) -> SessionRailAccount {
+        SessionRailAccount(choice: choice(for: harness, connection: connection),
+                           among: choices(for: [harness], includingMoving: true))
+    }
+
     func choice(for harness: HarnessKind, connection: ProviderConnection?) -> AccountChoice {
         let saved = connection.map { connection in connections.first { $0.id == connection.id } ?? connection }
         return markRegistration(AccountChoice(harness: harness, connection: saved,

@@ -12,16 +12,12 @@ struct SessionRailInfoHarness: View {
 
     private var harness: HarnessKind { content.environment.harness }
     private var account: String? { content.settings?.accountName }
+    private var accountLabel: String? { content.settings?.accountLabel ?? account }
     private var usage: SessionRailInfoUsage { content.infoUsage }
     private var hasUsageDetails: Bool {
         usage.limits.contains { $0.resetsAt != nil } || !usage.tokens.isEmpty || usage.costUSD != nil
     }
     private var hasItems: Bool { account != nil || content.showsConnectorsInfo || hasUsageDetails }
-
-    private var accountNames: [String] {
-        guard case let .local(session, store, _, _, _)? = actions.accountMenu else { return [] }
-        return SessionRailAccountLabel.names(store.connections, of: session.harness)
-    }
 
     var body: some View {
         Group {
@@ -39,9 +35,8 @@ struct SessionRailInfoHarness: View {
         }
         .accessibilityLabel(harness.displayName)
         .accessibilityValue(account ?? "")
-        ForEach(usage.limits) { limit in
-            SessionRailInfoLimit(title: limit.name, fraction: limit.fraction,
-                                 help: limit.resetsAt.map { L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) })
+        if !usage.limits.isEmpty {
+            SessionRailInfoLimits(limits: usage.limits)
         }
         switch detail {
         case .connectors?:
@@ -63,7 +58,7 @@ struct SessionRailInfoHarness: View {
 
     @ViewBuilder private var accountValue: some View {
         if let account {
-            SessionRailInfoValue(text: SessionRailAccountLabel.short(account, among: accountNames),
+            SessionRailInfoValue(text: accountLabel ?? account,
                                  picks: content.switchesAccountMidTask && actions.accountMenu != nil)
         } else {
             SessionRailInfoValue(text: "", picks: true)

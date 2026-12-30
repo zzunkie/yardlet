@@ -10,6 +10,7 @@ struct RemoteTaskRail: View {
     var hostName: String? = nil
     var facts: RemoteRailFacts? = nil
     var fallbackAccountName: String? = nil
+    var accountChoices: [AccountChoice] = []
     var connectors: ComposerConnectorList? = nil
     var suggestions: [ConversationTaskSuggestion] = []
     var preview: SessionRailPreview? = nil
@@ -39,7 +40,8 @@ struct RemoteTaskRail: View {
     var content: SessionRailContent {
         var content = RemoteRailProjection.content(session: session, projectName: projectName, options: options,
                                                    outputs: outputs, hostName: hostName, facts: facts, connectors: connectors,
-                                                   suggestions: suggestions, fallbackAccountName: fallbackAccountName)
+                                                   suggestions: suggestions, fallbackAccountName: fallbackAccountName,
+                                                   accountChoices: accountChoices)
         content.preview = preview
         return content
     }
