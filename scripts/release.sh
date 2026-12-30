@@ -181,12 +181,17 @@ commit=$(/usr/bin/git -C "$PROJECT_ROOT" rev-parse HEAD)
 cat <<EOF
 
 Ready, not published. To publish $version, in this order (the appcasts point at the release):
+  git push origin ${commit}:refs/tags/v$version
+  gh workflow run windows-app.yml --repo $repository --ref v$version
+    (gathers the Windows app from this commit; it takes up to three hours, and windows-app-bin is there once the
+    app is gathered. On a Windows PC with this commit checked out, pack it with
+    Windows/scripts/pack.ps1 -Release -Binaries <windows-app-bin> -OutDirectory <an empty folder>)
   gh release create v$version "${images[arm64]}" "${images[x86_64]}" --repo $repository --title "Yardlet $version" --draft --target $commit
   gh release upload v$version <the Linux host's files> <the Windows app's files> --repo $repository
-    (README.md sends people to both on this release; docs/PLATFORM_PORTABILITY.md, "Installing and updating the
-    Windows app", says how the Windows files are packed from this commit)
+    (README.md sends people to both on this release. The Windows app's files are all that pack.ps1 wrote)
   gh workflow run release-check.yml --repo $repository -f release=v$version
-    (macOS 15 and 26 open the draft's images and start the app and its browser host; publish only when it passes)
+    (macOS 15 and 26 open the draft's images and start the app and its browser host, and the Windows files are
+    compared with each other; publish only when it passes)
   gh release edit v$version --repo $repository --draft=false
   cp "${appcasts[arm64]}" "${appcasts[x86_64]}" <yardlet-site checkout>/, then commit and push the site.
   Homebrew cask: version "$version"

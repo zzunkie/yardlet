@@ -78,7 +78,7 @@ brew install --cask zzunkie/tap/yardlet
 
 ### Windows（Preview）
 
-從 [Releases](https://github.com/zzunkie/yardlet/releases/latest) 下載 `YardletApp-win-Setup.exe`。它不需要系統管理員權限，為目前的 Windows 使用者安裝 Yardlet，之後會自動更新。同一頁面上的 `YardletApp-win-Portable.zip` 無需安裝，可在任何資料夾中執行，同樣會自動更新。Windows App 的功能以及與 Mac 的差異請見 [docs/WINDOWS_APP.md](../WINDOWS_APP.md)。
+從 [Releases](https://github.com/zzunkie/yardlet/releases/latest) 下載 `YardletApp-win-Setup.exe`。它不需要系統管理員權限，為目前的 Windows 使用者安裝 Yardlet，之後會自動更新。同一頁面上的 `YardletApp-win-Portable.zip` 無需安裝：請將其全部解壓縮到自己的資料夾，再開啟其中的 `Yardlet.exe`。它同樣會自動更新。Windows App 的功能以及與 Mac 的差異請見 [docs/WINDOWS_APP.md](../WINDOWS_APP.md)。
 
 ### Linux 主機（Preview）
 

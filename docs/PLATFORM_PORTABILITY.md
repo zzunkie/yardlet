@@ -1413,10 +1413,11 @@ never ran, and opens the app with `YARDLET_QA_HARNESS_CHECK=codex`: the probe st
 environment a task gives it, Codex's home among it, for `initialize` and one page of `thread/list`, which need no
 sign-in, and Codex ends at once unless that home is a folder written as Windows writes it
 (`Windows/scripts/check-codex.ps1`). The run
-gathers the app with its resource folder and the Swift runtime beside it, opens what it gathered from another folder with the
-build folder out of reach, checks that XAML loads from the latest compatible stable runtime or later, and uploads it
-(`windows-app-bin`) with the Windows App Runtime's packages it puts in place, to open on a PC that has no Swift. Last, it packs the app, installs it, updates it and removes it (`Windows/scripts/check-install.ps1`, "Installing
-and updating the Windows app" below), and uploads the first installer it packed (`windows-app-setup`).
+gathers the app with its resource folder, the Swift runtime and the Windows App Runtime's packages it puts in place beside
+it, to open on a PC that has no Swift, and uploads it (`windows-app-bin`). It opens what it gathered from another folder with
+the build folder out of reach and checks that XAML loads from the latest compatible stable runtime or later. Last, it packs the app, installs it, updates it and removes it (`Windows/scripts/check-install.ps1`, "Installing
+and updating the Windows app" below), and uploads the first installer it packed
+(`windows-app-ci-test-only`: its feed is a folder on the runner, so a copy installed from it never finds an update).
 
 **Checking a window while someone uses the PC.** With `YARDLET_QA_BACKGROUND=1`, as on the Mac, the app opens its
 windows to the left of every screen and does not activate them (`WinUI/QABackground.swift`). Whatever drives the app
@@ -1496,6 +1497,9 @@ file descriptions. The same update puts `Windows/app.manifest` in, which asks Wi
 running app gives more of its memory back with it. A build that isn't packed has no manifest and runs on the usual heap.
 The window draws its own title bar with Yardlet's mark (`WinUI/WindowChrome.swift`).
 
+The package says that it needs Windows 11 (`--runtime win11-x64`), so its installer refuses an older Windows with a message
+instead of installing an app nobody tries there. The portable zip asks nothing.
+
 The icon is also packed beside the executable as `Yardlet.ico`, for notification registration. Packed builds pass
 the name `Yardlet` and this icon to `AppNotificationManager.Register`: the Windows App SDK's automatic shortcut
 lookup can fail, and its process fallback uses the executable's filename, even with a version resource. Each
@@ -1559,19 +1563,35 @@ signing service's own tool puts one there (`/sha1 <thumbprint> /fd sha256 /tr <t
 for its path. `vpk` signs every executable and library it packs that no one Windows trusts has signed, so Microsoft's
 keep their signatures, and then Setup.exe. Without either nothing is signed.
 
-A release is packed where its certificate is. `windows-app.yml`, run on the release's tag, gathers the app
-(`windows-app-bin`: the executable, its libraries and resource folder, the Swift runtime, the relay it was built with
-and the Windows App Runtime's packages). On a Windows computer that holds the certificate, with this repository
-checked out at that tag and the .NET SDK for `vpk`, but no Swift, `pack.ps1 -Binaries <that folder> -OutDirectory
-<folder> -UpdateFeed https://github.com/zzunkie/yardlet -SignParameters '…'` writes the signed installer, the portable
-zip, the package and `releases.win.json`, which go on the release beside the Mac's disk images. `scripts/release.sh`,
-which prepares the Mac's, does not do this part.
+A release is packed where its certificate is. `windows-app.yml`, started by hand on the release's tag (a pushed tag
+doesn't start it), gathers the app (`windows-app-bin`: the executable, its libraries and resource folder, the Swift
+runtime, the relay it was built with, the Windows App Runtime's packages, and `commit.txt` with the commit it was built
+from), and keeps it before the checks that follow. On a Windows computer that holds the certificate, with this
+repository checked out at that commit and the .NET SDK for `vpk`, but no Swift, `pack.ps1 -Release -Binaries <that
+folder> -OutDirectory <an empty folder> -SignParameters '…'` writes the signed installer, the portable zip, the package
+and `releases.win.json`, which go on the release beside the Mac's disk images. `-Release` names the repository as the
+feed, and stops when the app was built from another commit than the one checked out, when the version isn't
+`Packaging/Info.plist`'s, when the folder isn't empty (an older package in it adds a delta to the feed), or when the app
+would lack its relay or the sign-in of GitHub, Google or Microsoft: `Packaging/GoogleOAuthClient.json` and
+`MicrosoftOAuthClient.json` aren't in the repository, so they have to be put into that checkout. When the Windows files
+have to come from a later commit than the tag, the tag stays where the Mac's and Linux's files were made, and the
+release's notes name the Windows commit. `scripts/release.sh`, which prepares the Mac's files, prints this order but does
+not do this part.
+
+Before a release is published, `release-check.yml` compares its Windows files (`scripts/check-windows-release.py`): the
+installer, the zip and the feed are there under the names the links use, the feed names packages that are there with
+their size and checksum, the version is the release's and no test version, the installer and the zip hold the feed's
+package, and the app inside has its update feed, its relay, all three sign-ins and the commit it was built from
+(`commit.txt`, which `pack.ps1 -Release` puts into it). A missing signature is a warning, and so is another commit than the
+one the release's tag names. A release that carries the last Windows version again is checked with
+`-f windows_version=<that version>`.
 
 Removing the app takes its notifications with it: before Velopack deletes the app, its uninstall hook clears what
 the app left in Windows' notification center and lets go of its notifications' registration, the
 `HKCU\Software\Classes\AppUserModelId\velopack.YardletApp` entry, the activator's `CLSID` and the notification
 platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), its entry for launch at login
-(`Platform/Windows/WindowsLaunchAtLogin.swift`), and the `yardlet-remote` link
+(`Platform/Windows/WindowsLaunchAtLogin.swift`; a copy that finds there a program that is gone from a fixed drive, as after
+its portable folder was moved, puts itself in its place at its start and leaves the switch as it was), and the `yardlet-remote` link
 registration and the registration as a browser when they name the app's folder (`Platform/Windows/WindowsLinks.swift`,
 `Platform/Windows/WindowsBrowserRegistration.swift`), since none of it means anything once the
 app is gone. The Windows App SDK offers notifications only to a process that is not elevated, so an app only ever run

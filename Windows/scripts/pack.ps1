@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)] [string] $OutDirectory,
     [string] $Version,
     [string] $UpdateFeed,
+    [switch] $Release,
     [string] $SignParameters = $env:YARDLET_WINDOWS_SIGN_PARAMETERS,
     [string] $SignTemplate = $env:YARDLET_WINDOWS_SIGN_TEMPLATE
 )
@@ -10,6 +11,31 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
 $work = Join-Path $root 'Windows/.work'
 New-Item -ItemType Directory -Force $work | Out-Null
+
+$plist = [xml](Get-Content (Join-Path $root 'Packaging/Info.plist') -Raw)
+$keys = $plist.plist.dict.ChildNodes
+for ($i = 0; $i -lt $keys.Count; $i++) {
+    if ($keys[$i].InnerText -eq 'CFBundleShortVersionString') { $ownVersion = $keys[$i + 1].InnerText; break }
+}
+if (-not $Version) { $Version = $ownVersion }
+if (-not $Version) { throw 'No version given, and none in Packaging/Info.plist' }
+
+# A release's own rules: what everyone installs updates itself, signs in to every service and reaches the
+# relay, carries the version its commit names, and was built from the commit that is checked out here.
+if ($Release) {
+    if (-not $UpdateFeed) { $UpdateFeed = 'https://github.com/zzunkie/yardlet' }
+    if ($Version -ne $ownVersion) { throw "A release has the version in Packaging/Info.plist, $ownVersion, not $Version" }
+    if ((Test-Path $OutDirectory) -and (Get-ChildItem $OutDirectory -Force)) {
+        throw "$OutDirectory isn't empty: with an older package in it the feed lists a delta too, which the release wouldn't carry"
+    }
+    $gathered = Join-Path $Binaries 'commit.txt'
+    if (-not (Test-Path $gathered)) { throw "No commit.txt in $Binaries, which windows-app.yml writes into windows-app-bin" }
+    $built = (Get-Content $gathered -TotalCount 1).Trim()
+    $here = (git -C $root rev-parse HEAD).Trim()
+    if ($built -ne $here) { throw "The app in $Binaries was built from $built, but $here is checked out here" }
+    if (git -C $root status --porcelain --untracked-files=no) { throw 'This checkout has changes that are not committed' }
+    "Release: $Version from $here"
+}
 
 $velopack = '1.2.161'
 $libraryHash = '31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20'
@@ -26,15 +52,6 @@ if (-not (Test-Path (Join-Path $library 'lib'))) {
     $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($hash -ne $libraryHash) { throw "velopack_libc_$velopack.zip has SHA-256 $hash, not $libraryHash" }
     Expand-Archive $zip $library -Force
-}
-
-if (-not $Version) {
-    $plist = [xml](Get-Content (Join-Path $root 'Packaging/Info.plist') -Raw)
-    $keys = $plist.plist.dict.ChildNodes
-    for ($i = 0; $i -lt $keys.Count; $i++) {
-        if ($keys[$i].InnerText -eq 'CFBundleShortVersionString') { $Version = $keys[$i + 1].InnerText; break }
-    }
-    if (-not $Version) { throw 'No version given, and none in Packaging/Info.plist' }
 }
 
 $stage = Join-Path $work 'pack'
@@ -65,8 +82,17 @@ if ($env:YARDLET_RELAY_URL -or (Test-Path (Join-Path $root 'Packaging/RelayURL')
     if (Test-Path (Join-Path $stage 'YardletRelayURL')) { 'Relay: the one beside the app' } else { 'Relay: none built in' }
 }
 & (Join-Path $PSScriptRoot 'place-sign-ins.ps1') -Destination $stage
+if ($Release) {
+    $signIns = Get-Content (Join-Path $stage 'YardletSignIns.json') -Raw | ConvertFrom-Json
+    $missing = @('GitHub', 'Google', 'Microsoft' | Where-Object { -not $signIns."Yardlet${_}OAuthClientID" })
+    if ($missing) {
+        throw "No sign-in for $($missing -join ' and '): put Packaging/GoogleOAuthClient.json and MicrosoftOAuthClient.json in this checkout"
+    }
+    if (-not (Test-Path (Join-Path $stage 'YardletRelayURL'))) { throw 'No relay beside the app: set YARDLET_RELAY_URL' }
+}
 Copy-Item (Join-Path $library 'lib/velopack_libc_win_x64_msvc.dll') $stage
 Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD_PARTY_NOTICES.md') $stage
+if ($Release) { Copy-Item $gathered $stage }
 if ($UpdateFeed) {
     Set-Content -Path (Join-Path $stage 'YardletUpdateFeed') -Value $UpdateFeed -NoNewline -Encoding ascii
     'Updates: from the feed given'
@@ -84,7 +110,7 @@ Get-ChildItem $stage -Recurse -File | Measure-Object -Property Length -Sum |
 
 $arguments = @(
     'pack', '--packId', 'YardletApp', '--packVersion', $Version, '--packTitle', 'Yardlet', '--packAuthors', 'Yardlet',
-    '--packDir', $stage, '--mainExe', $main, '--runtime', 'win-x64', '--icon', $icon, '--shortcuts', 'StartMenuRoot',
+    '--packDir', $stage, '--mainExe', $main, '--runtime', 'win11-x64', '--icon', $icon, '--shortcuts', 'StartMenuRoot',
     '--outputDir', $OutDirectory
 )
 if ($SignTemplate) {
@@ -93,6 +119,8 @@ if ($SignTemplate) {
 } elseif ($SignParameters) {
     $arguments += @('--signParams', $SignParameters)
     "Signing: with signtool's arguments given"
+} elseif ($Release) {
+    Write-Warning 'Signing: none. Windows warns everyone who opens this installer'
 } else {
     'Signing: none'
 }

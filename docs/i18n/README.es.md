@@ -78,7 +78,7 @@ Para compilar desde el código fuente, consulta [Desarrollo](#desarrollo).
 
 ### Windows (Preview)
 
-Descarga `YardletApp-win-Setup.exe` desde [Releases](https://github.com/zzunkie/yardlet/releases/latest). Instala Yardlet para tu usuario de Windows sin permisos de administrador y lo mantiene actualizado. `YardletApp-win-Portable.zip`, en la misma página, se ejecuta desde cualquier carpeta sin instalar nada y también se actualiza solo. Qué hace la app de Windows y en qué se diferencia de la de Mac está en [docs/WINDOWS_APP.md](../WINDOWS_APP.md).
+Descarga `YardletApp-win-Setup.exe` desde [Releases](https://github.com/zzunkie/yardlet/releases/latest). Instala Yardlet para tu usuario de Windows sin permisos de administrador y lo mantiene actualizado. `YardletApp-win-Portable.zip`, en la misma página, no necesita instalación: extráelo entero en una carpeta tuya y abre ahí `Yardlet.exe`. También se actualiza solo. Qué hace la app de Windows y en qué se diferencia de la de Mac está en [docs/WINDOWS_APP.md](../WINDOWS_APP.md).
 
 ### Host de Linux (Preview)
 

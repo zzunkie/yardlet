@@ -123,8 +123,8 @@ To build from source, see [Development](#development).
 
 Download `YardletApp-win-Setup.exe` from [Releases](../../releases/latest). It installs Yardlet for your
 Windows user without administrator rights and keeps it updated. `YardletApp-win-Portable.zip` on the same
-page runs from any folder without installing, and updates itself too unless **Settings > General >
-Automatically check for updates** is off. What the Windows app does and how it differs from the Mac is in
+page needs no installing: extract all of it into a folder of your own and open `Yardlet.exe` there. It updates
+itself too, unless **Settings > General > Automatically check for updates** is off. What the Windows app does and how it differs from the Mac is in
 [Yardlet on Windows](docs/WINDOWS_APP.md).
 
 ### Linux host (Preview)

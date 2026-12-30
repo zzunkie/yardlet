@@ -33,6 +33,7 @@ source scripts/heavy-lock.sh && take_heavy_lock "${0:A}" "${arguments[@]}"
 python3 -B scripts/perf-bench/test_report.py
 python3 -B scripts/test_xctest_batches.py
 python3 -B scripts/l10n_test.py
+python3 -B scripts/test_check_windows_release.py
 
 if (( ! skip_build )); then
   # No -j: SwiftPM writes its value into every module's compile command, so building with another one

@@ -1,4 +1,4 @@
-name: Check a release's disk images
+name: Check a release's files
 
 # Before a release is published, macOS 15 (the oldest major version Yardlet supports) on Apple silicon
 # and on Intel, and macOS 26 on Intel, open the Developer ID disk images of the draft release and start
@@ -7,12 +7,19 @@ name: Check a release's disk images
 # version, the host would not start there at all and the browser panel would stay empty for everyone
 # on it, which launch.yml's ad hoc bundles cannot show. Run it by hand on the draft that release.sh's
 # publishing steps make: gh workflow run release-check.yml -f release=v<version>.
+#
+# The Windows files are checked as a set (scripts/check-windows-release.py): installed copies read
+# releases.win.json from the newest releases and download what it names, so a missing or mixed-up file
+# stops every Windows copy's updates without a word anywhere.
 on:
   workflow_dispatch:
     inputs:
       release:
-        description: Tag of the draft release whose images to check, such as v0.12.0
+        description: Tag of the draft release whose files to check, such as v0.12.0
         required: true
+      windows_version:
+        description: The Windows version it carries, when it brings no new one, such as 0.12.0
+        required: false
 
 # A draft release and its files are visible only with write access to the repository's contents. Only
 # the download step is given the token.
@@ -20,6 +27,35 @@ permissions:
   contents: write
 
 jobs:
+  windows:
+    name: Windows files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/check-windows-release.py
+          sparse-checkout-cone-mode: false
+      - name: Download them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          gh release download "$RELEASE" --repo "$GITHUB_REPOSITORY" --dir windows-files \
+            --pattern 'YardletApp-*' --pattern '*.win.json'
+          ls -l windows-files
+      - name: Check that they belong together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          VERSION: ${{ inputs.windows_version || inputs.release }}
+        run: |
+          target=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE" --jq .sha 2>/dev/null) ||
+            target=$(gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)
+          python3 -I scripts/check-windows-release.py windows-files --version "$VERSION" --commit "$target" \
+            --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+
   check:
     name: ${{ matrix.name }}
     strategy:

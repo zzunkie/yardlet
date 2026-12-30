@@ -51,14 +51,20 @@ rights. It adds a Start menu shortcut and an entry in Windows' list of installed
 An installed copy looks for an update when it opens and every four hours, unless Settings › General › **Automatically
 check for updates** is off. It downloads an update in the background and installs it when Yardlet quits. **Restart to
 update** above the account, in the account menu, in the notification area's menu and in Settings › General does it at
-once, and asks first while tasks run. The portable copy (`YardletApp-win-Portable.zip`) updates itself the same way. A
-copy built from source says in Settings › General that it does not update itself. A release looks for updates among this
+once, and asks first while tasks run. A check that fails is tried again after a quarter of an hour, up to four times.
+After a week in which none worked, Settings › General says so with the reason, and it says when an update couldn't be put
+in place. A copy built from source says in Settings › General that it does not update itself. A release looks for updates among this
 repository's GitHub releases and checks a download against the SHA-256 listed there
 ([details](PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app)).
 
-Remove Yardlet in Windows' Settings › Apps › Installed apps. That takes the app, its shortcut, its notifications,
+The portable copy (`YardletApp-win-Portable.zip`) updates itself the same way. Extract the whole zip into a folder of your
+own that isn't synced, by OneDrive for instance, and open `Yardlet.exe` there: opened from inside the zip it lacks its
+other files. When the folder was moved, open it once from its new place, and **Launch at login** leads there again.
+
+Quit Yardlet first (**Quit Yardlet** in the notification area's menu), then remove it in Windows' Settings › Apps ›
+Installed apps. That takes the app, its shortcut, its notifications,
 its link and browser registrations and its **Launch at login** entry. For a portable copy turn **Launch at login** off,
-quit Yardlet and delete its folder. Either way everything under [Where it keeps data](#where-it-keeps-data) stays.
+then quit Yardlet and delete its folder. Either way everything under [Where it keeps data](#where-it-keeps-data) stays.
 
 ### Default browser
 
