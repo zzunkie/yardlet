@@ -72,13 +72,15 @@ private struct RemoteScheduleOptionsKey: Equatable {
     let accountID: String?
     let settings: [String: String]
     let connected: Bool
+    let reading: Int
 
-    init(_ draft: ScheduleDraft, settings: [String: String], connected: Bool) {
+    init(_ draft: ScheduleDraft, settings: [String: String], connected: Bool, reading: Int) {
         place = draft.place
         harness = draft.harness
         accountID = draft.accountID
         self.settings = settings
         self.connected = connected
+        self.reading = reading
     }
 }
 
@@ -95,6 +97,8 @@ struct RemoteScheduleEditor: View {
     @State private var validatedOptions: RemoteScheduleOptionsKey?
     @State private var consentedOptions: RemoteScheduleOptionsKey?
     @State private var editorError: String?
+    @State private var refusal: String?
+    @State private var reading = 0
 
     init(model: RemoteHostModel, request: ScheduledTasksWindowState.EditorRequest, initialOptions: RemoteResponse? = nil, loadsOptions: Bool = true) {
         self.model = model
@@ -102,7 +106,7 @@ struct RemoteScheduleEditor: View {
         self.loadsOptions = loadsOptions
         _options = State(initialValue: initialOptions)
         _validatedOptions = State(initialValue: initialOptions == nil ? nil :
-            RemoteScheduleOptionsKey(request.draft, settings: [:], connected: model.isConnected))
+            RemoteScheduleOptionsKey(request.draft, settings: [:], connected: model.isConnected, reading: 0))
     }
 
     var body: some View {
@@ -111,13 +115,14 @@ struct RemoteScheduleEditor: View {
             tasks: model.sidebar.sessions.sorted { $0.updatedAt > $1.updatedAt },
             destinationChoices: { draft in AnyView(RemoteScheduleDestination(model: model, draft: draft, options: $options, settings: $settings, hasPicked: $hasPicked,
                     validatedOptions: $validatedOptions, consentedOptions: $consentedOptions, editorError: $editorError,
+                    refusal: $refusal, reading: reading,
                     existing: request.existing.flatMap { model.schedules.schedule($0.id.uuidString) }, loadsOptions: loadsOptions)) },
             calendar: model.schedules.calendar,
             projectName: { task in model.projects.first { $0.id == task.projectID?.uuidString }?.name ?? L10n.string("Chats") },
             onCancel: { model.schedules.window.editor = nil }, onSave: save,
             canSave: { draft in
                 model.isConnected && (draft.mode == .continueTask ||
-                    validatedOptions == RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected))
+                    validatedOptions == RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected, reading: reading))
             }, errorMessage: editorError)
             .environment(\.timeZone, model.schedules.calendar.timeZone)
             .disabled(saving)
@@ -158,13 +163,21 @@ struct RemoteScheduleEditor: View {
         var schedule = edited.schedule
         if schedule.destination.workspacePath != "yardlet-host-folder" { schedule.destination.workspacePath = nil }
         guard let definition = try? JSONEncoder().encode(schedule) else { return }
+        let isNewTask = schedule.destination.mode == .newTask
         saving = true
         editorError = nil
         model.request(.saveScheduledTask(scheduleID: request.existing?.id.uuidString, definition: definition,
                                          settings: edited.picks, confirmed: confirmed)) { response in
             saving = false
             model.schedules.refused(response)
-            if !response.ok { editorError = RemoteHostModel.message(for: response.error, host: model.name) }
+            if !response.ok {
+                let words = model.schedules.refusal(response.error, of: request.existing)
+                editorError = words
+                if response.error?.code == .notAllowed, isNewTask {
+                    refusal = words
+                    reading += 1
+                }
+            }
             if response.ok {
                 model.schedules.window.editor = nil
                 model.schedules.load()
@@ -183,10 +196,11 @@ private struct RemoteScheduleDestination: View {
     @Binding var validatedOptions: RemoteScheduleOptionsKey?
     @Binding var consentedOptions: RemoteScheduleOptionsKey?
     @Binding var editorError: String?
+    @Binding var refusal: String?
+    let reading: Int
     let existing: RemoteSchedule?
     let loadsOptions: Bool
     @State private var seeded = false
-    @State private var refusal: String?
 
     private var projectID: String { if case let .project(id) = draft.place { return id.uuidString }; return RemoteTaskProjection.chatsProjectID }
 
@@ -261,13 +275,13 @@ private struct RemoteScheduleDestination: View {
                 }
             }
         }
-        .task(id: RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)) {
+        .task(id: RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected, reading: reading)) {
             guard loadsOptions else { return }
             validatedOptions = nil
             guard model.isConnected else { return }
             editorError = refusal
             refusal = nil
-            let requestKey = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)
+            let requestKey = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected, reading: reading)
             let response = await model.response(to: .scheduledTaskOptions(projectID: projectID, harness: draft.harness?.rawValue, settings: settings, scheduleID: existing?.id, accountID: draft.accountID))
             guard !Task.isCancelled else { return }
             if response.ok {
@@ -301,8 +315,8 @@ private struct RemoteScheduleDestination: View {
                 model.schedules.refused(response)
                 if !settings.isEmpty, response.refusesSetting {
                     refusal = editorError
-                    settings = [:]
-                    hasPicked = false
+                    if let named = response.error?.setting, settings[named] != nil { settings[named] = nil } else { settings = [:] }
+                    if settings.isEmpty { hasPicked = false }
                 }
             }
         }
@@ -312,7 +326,7 @@ private struct RemoteScheduleDestination: View {
     }
     private var selectedAccountID: String? { draft.accountID ?? options?.accountId }
     private var optionsAreCurrent: Bool {
-        validatedOptions == RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)
+        validatedOptions == RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected, reading: reading)
     }
     private var currentSettings: [RemoteSetting] {
         (options?.settings ?? []).map { setting in
@@ -334,7 +348,7 @@ private struct RemoteScheduleDestination: View {
             settings[id] = value
             hasPicked = true
             if options?.settings?.first(where: { $0.id == id })?.choices.first(where: { $0.value == value })?.confirm != nil {
-                consentedOptions = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)
+                consentedOptions = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected, reading: reading)
             }
         }
     }
