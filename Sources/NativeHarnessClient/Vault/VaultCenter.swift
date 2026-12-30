@@ -133,7 +133,9 @@ final class FileVaultRepository: VaultRepository {
 
     func loadItems() -> [VaultItem] {
         do {
-            let items = try StateFile.readUnlessHeld(itemsURL) { try Self.decoder.decode([VaultItem].self, from: $0) }
+            let items = try StateFile.readUnlessHeld(itemsURL) {
+                StateFile.entries(try Self.decoder.decode(SavedEntries<VaultItem>.self, from: $0), of: itemsURL)
+            }
             isUnread = false
             return items ?? []
         } catch {

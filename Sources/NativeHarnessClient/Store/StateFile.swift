@@ -56,6 +56,18 @@ enum StateFile {
         reportUnreadable(file)
     }
 
+    static func setPartAside(_ file: URL) {
+        KeptFile.setAside(file)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { StateFileFailures.shared.notePartUnreadable(file) }
+        }
+    }
+
+    static func entries<Entry>(_ saved: SavedEntries<Entry>, of file: URL) -> [Entry] {
+        if !saved.isWhole { setPartAside(file) }
+        return saved.entries
+    }
+
     static func data(_ file: URL) throws -> Data? { try KeptFile.read(file) }
 
     static func exists(_ file: URL) -> Bool { KeptFile.exists(file) }
@@ -142,6 +154,7 @@ final class StateFileFailures {
     static let shared = StateFileFailures()
 
     private(set) var unreadable: [URL] = []
+    private(set) var partlyUnreadable: [URL] = []
     private(set) var unsaved: [URL] = []
     @ObservationIgnored var isOn = NSClassFromString("XCTestCase") == nil
     @ObservationIgnored private var held: Set<URL> = []
@@ -152,6 +165,11 @@ final class StateFileFailures {
         guard !unreadable.contains(file) else { return }
         unreadable.append(file)
         if isHeld { held.insert(file) }
+    }
+
+    func notePartUnreadable(_ file: URL) {
+        guard isOn, !partlyUnreadable.contains(file) else { return }
+        partlyUnreadable.append(file)
     }
 
     func noteReadable(_ file: URL) {
@@ -166,6 +184,7 @@ final class StateFileFailures {
 
     func reset() {
         unreadable = []
+        partlyUnreadable = []
         held = []
         unsaved = []
     }
@@ -175,6 +194,10 @@ final class StateFileFailures {
         if !unreadable.isEmpty {
             sentences.append(L10n.format("Yardlet couldn't read %@, so what it holds isn't shown. A copy is kept in the same folder.",
                                          Self.names(unreadable)))
+        }
+        if !partlyUnreadable.isEmpty {
+            sentences.append(L10n.format("Yardlet couldn't read a part of %@, so that part isn't shown. A copy of the whole file is kept in the same folder.",
+                                         Self.names(partlyUnreadable)))
         }
         if !unsaved.isEmpty {
             sentences.append(L10n.format("Yardlet couldn't save %@. Changes made since then are lost when Yardlet quits.",

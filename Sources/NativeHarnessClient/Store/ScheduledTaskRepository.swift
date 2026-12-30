@@ -42,10 +42,14 @@ struct FileScheduledTaskRepository: ScheduledTaskRepository {
     }
 
     func load() throws -> ScheduleSnapshot? {
-        try StateFile.readUnlessHeld(fileURL) { data in
-            let snapshot = try JSONDecoder().decode(ScheduleSnapshot.self, from: data)
-            guard snapshot.version == 1 else { throw CocoaError(.coderReadCorrupt) }
-            return snapshot
+        struct Saved: Decodable {
+            let version: Int
+            let schedules: SavedEntries<ScheduledTask>
+        }
+        return try StateFile.readUnlessHeld(fileURL) { data in
+            let saved = try JSONDecoder().decode(Saved.self, from: data)
+            guard saved.version == 1 else { throw CocoaError(.coderReadCorrupt) }
+            return ScheduleSnapshot(schedules: StateFile.entries(saved.schedules, of: fileURL))
         }
     }
 

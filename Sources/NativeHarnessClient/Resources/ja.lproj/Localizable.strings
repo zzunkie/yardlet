@@ -1495,6 +1495,7 @@
 "Tools of the services you connect here work in every task, whichever harness or account it uses." = "ここで接続したサービスのツールは、使用するハーネスやアカウントを問わず、すべてのタスクで利用できます。";
 "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits." = "Yardlet が %@ を読み込めなかったため、保存済みのコネクタは表示されていません。ファイルはそのまま残されますが、ここで行った変更は Yardlet を終了すると失われます。";
 "Yardlet couldn't read %@, so what it holds isn't shown. A copy is kept in the same folder." = "Yardlet が %@ を読み込めなかったため、その内容は表示されていません。同じフォルダにコピーが保持されています。";
+"Yardlet couldn't read a part of %@, so that part isn't shown. A copy of the whole file is kept in the same folder." = "Yardlet が %@ の一部を読み込めなかったため、その部分は表示されていません。ファイル全体のコピーが同じフォルダに保持されています。";
 "Yardlet couldn't save %@. Changes made since then are lost when Yardlet quits." = "Yardlet が %@ を保存できませんでした。それ以降に行った変更は Yardlet を終了すると失われます。";
 "Your connectors" = "登録済みのコネクタ";
 "No connectors yet" = "コネクタはまだありません";

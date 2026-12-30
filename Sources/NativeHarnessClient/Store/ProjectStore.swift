@@ -70,10 +70,16 @@ struct FileProjectRepository: ProjectRepository {
     }
 
     func load() throws -> ProjectSnapshot? {
-        try StateFile.readUnlessHeld(fileURL) { data in
-            let snapshot = try JSONDecoder().decode(ProjectSnapshot.self, from: data)
-            guard snapshot.version == 1 else { throw CocoaError(.coderReadCorrupt) }
-            return snapshot
+        struct Saved: Decodable {
+            let version: Int?
+            let projects: SavedEntries<Project>?
+            let didImportFolderPreferences: Bool?
+        }
+        return try StateFile.readUnlessHeld(fileURL) { data in
+            let saved = try JSONDecoder().decode(Saved.self, from: data)
+            guard saved.version ?? 1 == 1 else { throw CocoaError(.coderReadCorrupt) }
+            return ProjectSnapshot(projects: saved.projects.map { StateFile.entries($0, of: fileURL) } ?? [],
+                                   didImportFolderPreferences: saved.didImportFolderPreferences ?? false)
         }
     }
 

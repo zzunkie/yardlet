@@ -1495,6 +1495,7 @@
 "Tools of the services you connect here work in every task, whichever harness or account it uses." = "此处连接的服务工具可在所有任务中使用，无论任务使用哪个引擎或账号。";
 "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits." = "Yardlet 无法读取 %@，因此未显示你保存的连接器。该文件保持原样，在此处所做的更改将在 Yardlet 退出后丢失。";
 "Yardlet couldn't read %@, so what it holds isn't shown. A copy is kept in the same folder." = "Yardlet 无法读取 %@，因此未显示其内容。同一文件夹中保留了一份副本。";
+"Yardlet couldn't read a part of %@, so that part isn't shown. A copy of the whole file is kept in the same folder." = "Yardlet 无法读取 %@ 的一部分，因此未显示该部分。整个文件的副本保留在同一文件夹中。";
 "Yardlet couldn't save %@. Changes made since then are lost when Yardlet quits." = "Yardlet 无法保存 %@。此后所做的更改将在 Yardlet 退出后丢失。";
 "Your connectors" = "你的连接器";
 "No connectors yet" = "暂无连接器";

@@ -102,8 +102,11 @@ final class RemoteHostFiles {
 
     private func savedPanels(in file: URL) -> [String: WorkspaceFilePreferences] {
         do {
-            let read = try StateFile.readUnlessHeld(file) {
-                try JSONDecoder().decode([String: WorkspaceFilePreferences].self, from: $0)
+            let read = try StateFile.readUnlessHeld(file) { data in
+                let saved = try JSONDecoder().decode([String: SavedEntry<WorkspaceFilePreferences>].self, from: data)
+                let readable = saved.compactMapValues(\.entry)
+                if readable.count < saved.count { StateFile.setPartAside(file) }
+                return readable
             }
             isUnread = false
             return read ?? [:]

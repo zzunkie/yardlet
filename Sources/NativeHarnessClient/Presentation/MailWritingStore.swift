@@ -33,7 +33,9 @@ final class MailWritingStore {
     private func takeSaved() {
         guard let file else { return }
         do {
-            let read = try StateFile.readUnlessHeld(file) { try JSONDecoder().decode([MailWriting].self, from: $0) } ?? []
+            let read = try StateFile.readUnlessHeld(file) {
+                StateFile.entries(try JSONDecoder().decode(SavedEntries<MailWriting>.self, from: $0), of: file)
+            } ?? []
             isUnread = false
             let known = Set(kept.map(\.composition.id))
             kept = read.filter { !known.contains($0.composition.id) } + kept

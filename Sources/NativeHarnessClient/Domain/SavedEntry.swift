@@ -17,3 +17,31 @@ struct SavedEntry<Entry: Decodable>: Decodable {
         }
     }
 }
+
+struct SavedEntries<Entry: Decodable>: Decodable {
+    let entries: [Entry]
+    let isWhole: Bool
+
+    init(from decoder: any Decoder) throws {
+        let saved = try [SavedEntry<Entry>](from: decoder)
+        entries = saved.compactMap(\.entry)
+        isWhole = entries.count == saved.count
+    }
+}
+
+struct SavedEntriesByID<Entry: Decodable>: Decodable {
+    let entries: [UUID: Entry]
+    let isWhole: Bool
+
+    init(from decoder: any Decoder) throws {
+        var list = try decoder.unkeyedContainer()
+        var found: [UUID: Entry] = [:], isWhole = true
+        while !list.isAtEnd {
+            let id = try list.decode(SavedEntry<UUID>.self).entry
+            let entry = list.isAtEnd ? nil : try list.decode(SavedEntry<Entry>.self).entry
+            if let id, let entry { found[id] = entry } else { isWhole = false }
+        }
+        entries = found
+        self.isWhole = isWhole
+    }
+}

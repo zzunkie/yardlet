@@ -849,7 +849,7 @@ final class VaultTests: XCTestCase {
         let aside = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("items-unreadable-") }
         XCTAssertEqual(aside.count, 1, "Kept once, however often it was read")
         XCTAssertEqual(try String(contentsOf: folder.appending(path: try XCTUnwrap(aside.first)), encoding: .utf8), later)
-        try await waitUntil { failures.unreadable.contains(file) }
+        try await waitUntil { failures.partlyUnreadable.contains(file) }
         XCTAssertEqual(failures.notice?.contains("/vault/items.json"), true)
 
         let blocker = root.appending(path: "blocked")

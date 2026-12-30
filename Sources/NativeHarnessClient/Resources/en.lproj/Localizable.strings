@@ -1555,6 +1555,7 @@
 "Tools of the services you connect here work in every task, whichever harness or account it uses." = "Tools of the services you connect here work in every task, whichever harness or account it uses.";
 "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits." = "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.";
 "Yardlet couldn't read %@, so what it holds isn't shown. A copy is kept in the same folder." = "Yardlet couldn't read %@, so what it holds isn't shown. A copy is kept in the same folder.";
+"Yardlet couldn't read a part of %@, so that part isn't shown. A copy of the whole file is kept in the same folder." = "Yardlet couldn't read a part of %@, so that part isn't shown. A copy of the whole file is kept in the same folder.";
 "Yardlet couldn't save %@. Changes made since then are lost when Yardlet quits." = "Yardlet couldn't save %@. Changes made since then are lost when Yardlet quits.";
 "Your connectors" = "Your connectors";
 "No connectors yet" = "No connectors yet";
