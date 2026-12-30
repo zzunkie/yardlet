@@ -2539,6 +2539,7 @@
 "Install GitHub CLI (gh) to see checks and reviews." = "GitHub CLI(gh)를 설치하면 검사와 리뷰가 보입니다.";
 "GitHub rate limit reached." = "GitHub 요청 한도에 도달했습니다.";
 "GitHub didn't answer in time." = "GitHub이 제때 답하지 않았습니다.";
+"%@ hasn't answered yet. You can start the task again unchanged: it won't start twice." = "%@이(가) 아직 답하지 않았습니다. 내용을 바꾸지 않고 다시 시작하면 두 번 시작되지 않습니다.";
 "gh exited with status %lld." = "gh가 종료 코드 %lld(으)로 끝났습니다.";
 "gh could not start." = "gh를 시작할 수 없습니다.";
 "gh gave an answer Yardlet can't read." = "gh가 Yardlet이 읽을 수 없는 답을 주었습니다.";

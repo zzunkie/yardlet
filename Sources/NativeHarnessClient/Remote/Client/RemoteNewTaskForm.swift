@@ -26,7 +26,10 @@ final class RemoteNewTaskForm {
     @ObservationIgnored private var readRefusal: (words: String, key: OptionsKey?)?
     @ObservationIgnored var openTask: ((String) -> Void)?
 
-    init(model: RemoteHostModel, draft: TaskComposerDraft) {
+    @ObservationIgnored private let startLimit: Duration
+
+    init(model: RemoteHostModel, draft: TaskComposerDraft, startLimit: Duration = .seconds(90)) {
+        self.startLimit = startLimit
         self.model = model
         self.draft = draft
     }
@@ -310,15 +313,20 @@ final class RemoteNewTaskForm {
         let confirmed = !asking.isEmpty && asking.allSatisfy { confirmedChoices[$0.id] == settings[$0.id] }
         let messageID = draft.messageID(with: Self.choices(projectID: projectID, harness: harness, picks: picks,
                                                            accountID: accountID, worktree: worktree))
-        draft.isStartingTask = true
+        let number = draft.beginStart()
         Task {
-            defer { draft.isStartingTask = false }
+            defer { draft.endStart(number) }
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
                                                              acceptsFiles: acceptsFiles, telling: draft) else { return }
+            let words = L10n.format("%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.", model.name)
+            let limit = limitStart(number, saying: words)
+            defer { limit.cancel() }
             let response = await model.response(to: .createTask(RemoteTaskStart(
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
                 images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed,
                 clientMessageID: messageID)))
+            guard draft.isLatestStart(number) else { return }
+            if model.commandError == words { model.commandError = nil }
             guard response.ok, let taskID = response.taskId else {
                 model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
                 if let error = response.error, error.code == .notAllowed, error.reason != .terminal {
@@ -326,11 +334,23 @@ final class RemoteNewTaskForm {
                 }
                 return
             }
+            guard draft.isStartingTask || draft.text == originalText else { return }
             if draft.text == originalText { draft.text = "" }
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { mentions.contains($0) }
             RemoteAttachments.discard(attachments)
             if let open = self.openTask { open(taskID) } else { model.select(.task(taskID)) }
+        }
+    }
+}
+
+extension RemoteNewTaskForm {
+    private func limitStart(_ number: Int, saying words: String) -> Task<Void, Never> {
+        Task { [model, draft, startLimit] in
+            try? await Task.sleep(for: startLimit)
+            guard !Task.isCancelled, model.offersMessageIDs, draft.isLatestStart(number) else { return }
+            draft.endStart(number)
+            model.commandError = words
         }
     }
 }

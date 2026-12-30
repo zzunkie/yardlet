@@ -2539,6 +2539,7 @@
 "Install GitHub CLI (gh) to see checks and reviews." = "安装 GitHub CLI (gh) 后即可查看检查和审查。";
 "GitHub rate limit reached." = "已达到 GitHub 速率限制。";
 "GitHub didn't answer in time." = "GitHub 未及时响应。";
+"%@ hasn't answered yet. You can start the task again unchanged: it won't start twice." = "%@ 尚未响应。你可以不作修改再次开始任务，不会重复启动。";
 "gh exited with status %lld." = "gh 已退出，状态码为 %lld。";
 "gh could not start." = "无法启动 gh。";
 "gh gave an answer Yardlet can't read." = "gh 返回了 Yardlet 无法读取的内容。";

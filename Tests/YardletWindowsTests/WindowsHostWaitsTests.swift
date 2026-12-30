@@ -264,6 +264,48 @@ final class WindowsHostWaitsTests: XCTestCase {
         }
     }
 
+    func testAStartThatIsNotAnsweredCanBePressedAgainWithoutASecondTask() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        var list = RemoteResponse(re: host.snapshots[0])
+        list.clientMessageIds = true
+        model.handle(.response(list))
+        let draft = TaskComposerDraft()
+        draft.text = "Run the tests"
+        let form = RemoteNewTaskForm(model: model, draft: draft, startLimit: .milliseconds(100))
+        var opened: [String] = []
+        form.openTask = { opened.append($0) }
+        form.start()
+        try await settle { host.starts.count == 1 && !form.isStarting }
+        XCTAssertNotNil(model.commandError)
+        XCTAssertTrue(form.canStart)
+        XCTAssertEqual(draft.text, "Run the tests")
+        form.start()
+        try await settle { host.starts.count == 2 }
+        let ids = host.asked.compactMap { if case let .createTask(start) = $0.request { start.clientMessageID } else { nil } }
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertEqual(Set(ids).count, 1)
+        for id in host.starts {
+            var response = RemoteResponse(re: id)
+            response.taskId = "new"
+            model.handle(.response(response))
+        }
+        try await settle { !opened.isEmpty }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(opened, ["new"])
+        XCTAssertNil(model.commandError)
+    }
+
+    func testAStartOnAComputerThatMayStartItTwiceWaitsOn() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Run the tests"
+        let form = RemoteNewTaskForm(model: host.model, draft: draft, startLimit: .milliseconds(50))
+        form.start()
+        try await settle { host.starts.count == 1 }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(form.isStarting)
+    }
+
     func testAStartRefusedForAStaleChoiceReadsTheChoicesAgain() async throws {
         let host = Host(), form = form(host)
         let read = Task { await form.readOptions() }

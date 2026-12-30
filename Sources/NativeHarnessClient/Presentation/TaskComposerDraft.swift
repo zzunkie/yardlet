@@ -26,7 +26,8 @@ final class TaskComposerDraft {
     var blockedAction: CodexComposerAction?
     private(set) var isCheckingFiles = false
     private(set) var isReadingEdit = false
-    var isStartingTask = false
+    private(set) var isStartingTask = false
+    @ObservationIgnored private var startNumber = 0
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
@@ -42,6 +43,18 @@ final class TaskComposerDraft {
         unansweredMessageID = id
         unansweredChoices = choices
         return id
+    }
+
+    func beginStart() -> Int {
+        isStartingTask = true
+        startNumber += 1
+        return startNumber
+    }
+
+    func isLatestStart(_ number: Int) -> Bool { startNumber == number }
+
+    func endStart(_ number: Int) {
+        if isLatestStart(number) { isStartingTask = false }
     }
 
     var selection: Range<String.Index>? {

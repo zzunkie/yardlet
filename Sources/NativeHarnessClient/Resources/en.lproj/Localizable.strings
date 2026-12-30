@@ -2624,6 +2624,7 @@
 "Install GitHub CLI (gh) to see checks and reviews." = "Install GitHub CLI (gh) to see checks and reviews.";
 "GitHub rate limit reached." = "GitHub rate limit reached.";
 "GitHub didn't answer in time." = "GitHub didn't answer in time.";
+"%@ hasn't answered yet. You can start the task again unchanged: it won't start twice." = "%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.";
 "gh exited with status %lld." = "gh exited with status %lld.";
 "gh could not start." = "gh could not start.";
 "gh gave an answer Yardlet can't read." = "gh gave an answer Yardlet can't read.";
