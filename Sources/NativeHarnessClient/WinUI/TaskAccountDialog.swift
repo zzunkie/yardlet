@@ -27,13 +27,9 @@ final class TaskAccountDialog {
                                             onClosed: { [weak self] in self?.follow() },
                                             onDrawn: { [weak self] in self?.write($0) },
                                             perform: { [weak self] in self?.perform($0, on: $1) })
-    private var hostAccounts: [RemoteAccount]?
-    private var hostProblem: String?
-    private var choiceProblem: String?
+    private let host: HostTaskAccounts?
     private var shownProblem: String?
     private var toldProblem: String?
-    private var isReading = false
-    private var isChoosing = false
     private var isOpen = true
     private var awaitsChoice = false
     private var generation = 0
@@ -55,6 +51,8 @@ final class TaskAccountDialog {
         self.log = log
         self.continuing = continuing
         self.manage = source.showsAccountSettings ? manage : nil
+        host = if case let .remote(model) = source { HostTaskAccounts(model: model, taskID: task.id.uuidString) } else { nil }
+        host?.onChange = { [weak self] in self?.follow() }
     }
 
     func show(in owner: FrameworkElement) {
@@ -140,7 +138,7 @@ final class TaskAccountDialog {
         report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
         list.show(state.sections)
-        PressUnderWay.show(isChoosing, on: list.view)
+        PressUnderWay.show(host?.isChoosing == true, on: list.view)
         takeChoice()
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
     }
@@ -186,12 +184,12 @@ final class TaskAccountDialog {
                          empty: AccountListProjection.emptyText(mode, choices: choices), problem: store.errorMessage,
                          isChecking: store.isChecking(anyOf: AccountListProjection.harnesses(mode)))
         case .remote:
-            let accounts = hostAccounts ?? []
-            let hasNoOther = hostAccounts != nil && accounts.allSatisfy { $0.current == true }
+            let accounts = host?.accounts ?? []
+            let hasNoOther = host?.accounts != nil && accounts.allSatisfy { $0.current == true }
             return State(sections: accounts.map { [AccountListEntry.entry($0, harness: task.harness)] },
                          empty: hasNoOther ? AccountListProjection.noOtherAccountText(for: task.harness) : nil,
-                         problem: choiceProblem ?? hostProblem, isChecking: isReading || isChoosing,
-                         isLoading: hostAccounts == nil && hostProblem == nil)
+                         problem: host?.problem, isChecking: host?.isReading == true || host?.isChoosing == true,
+                         isLoading: host?.isLoading == true)
         }
     }
 
@@ -222,46 +220,8 @@ final class TaskAccountDialog {
                                                   rechecksSubscription: policy == .refresh,
                                                   runtimeSelections: model.runtimeSelections)
             }
-        case let .remote(model):
-            readHostAccounts(from: model, refresh: policy == .refresh)
-        }
-    }
-
-    private func readHostAccounts(from model: RemoteHostModel, refresh: Bool) {
-        guard !isReading else { return }
-        isReading = true
-        if refresh { hostProblem = nil }
-        follow()
-        Task {
-            await askHost(model, refresh: refresh)
-            isReading = false
-            follow()
-        }
-    }
-
-    private func askHost(_ model: RemoteHostModel, refresh: Bool) async {
-        do {
-            hostAccounts = try await model.readTaskAccounts(task.id.uuidString, refresh: refresh)
-            hostProblem = nil
-        } catch {
-            hostProblem = RemoteHostModel.message(for: error, host: model.name)
-        }
-    }
-
-    private func choose(_ account: RemoteAccount, on model: RemoteHostModel) {
-        guard !isChoosing else { return }
-        isChoosing = true
-        choiceProblem = nil
-        follow()
-        Task {
-            if await model.chooseTaskAccount(account.id, taskID: task.id.uuidString) {
-                log.write("task account: chosen")
-                try? dialog.hide()
-            } else {
-                choiceProblem = model.commandError
-            }
-            isChoosing = false
-            follow()
+        case .remote:
+            Task { [host] in await host?.read(refresh: policy == .refresh) }
         }
     }
 
@@ -275,9 +235,13 @@ final class TaskAccountDialog {
             try? dialog.hide()
             if let continuing { return continuing(connection) }
             Task { await model.chooseAccount(connection, for: session) }
-        case let .remote(model):
-            guard let account = hostAccounts?.first(where: { $0.id == choice.snapshot?.id }) else { return }
-            choose(account, on: model)
+        case .remote:
+            guard let host, let account = host.accounts?.first(where: { $0.id == choice.snapshot?.id }) else { return }
+            Task {
+                guard await host.choose(account.id) else { return }
+                log.write("task account: chosen")
+                try? dialog.hide()
+            }
         }
     }
 

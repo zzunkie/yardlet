@@ -94,6 +94,8 @@ final class WindowsHostWaitsTests: XCTestCase {
         var snapshots: [String] { ids { if case .snapshot = $0 { true } else { false } } }
         var rails: [String] { ids { if case .taskRail = $0 { true } else { false } } }
         var railActions: [String] { ids { if case .railAction = $0 { true } else { false } } }
+        var accountLists: [String] { ids { if case .taskAccounts = $0 { true } else { false } } }
+        var actions: [String] { ids { if case .taskAction = $0 { true } else { false } } }
         var older: [String] { ids { if case .loadOlder = $0 { true } else { false } } }
 
         func answerRail(_ id: String, autoFix: Bool) {
@@ -243,6 +245,38 @@ final class WindowsHostWaitsTests: XCTestCase {
         try await settle { host.starts.count == 2 }
         guard case let .createTask(start) = host.asked.last?.request else { return XCTFail("no second start") }
         XCTAssertEqual(start.settings, ["effort": "b"])
+    }
+
+    func testARefusedAccountReadsTheListAgain() async throws {
+        let host = Host(), accounts = HostTaskAccounts(model: host.model, taskID: "A")
+        func list(_ id: String, _ names: [String]) {
+            var response = RemoteResponse(re: id)
+            response.taskAccounts = names.map { RemoteAccount(id: $0, name: $0, current: nil, available: true) }
+            host.model.handle(.response(response))
+        }
+        XCTAssertTrue(accounts.isLoading)
+        let first = Task { await accounts.read(refresh: false) }
+        try await settle { host.accountLists.count == 1 }
+        list(host.accountLists[0], ["work", "home"])
+        await first.value
+        let choice = Task { await accounts.choose("work") }
+        try await settle { host.actions.count == 1 }
+        XCTAssertTrue(accounts.isChoosing)
+        host.refuse(host.actions[0])
+        try await settle { host.accountLists.count == 2 }
+        XCTAssertNotNil(accounts.problem)
+        XCTAssertFalse(accounts.isChoosing)
+        list(host.accountLists[1], ["home"])
+        let isTaken = await choice.value
+        XCTAssertFalse(isTaken)
+        XCTAssertEqual(accounts.accounts?.map(\.id), ["home"])
+        XCTAssertNotNil(accounts.problem, "the reason stays to be read")
+        let refresh = Task { await accounts.read(refresh: true) }
+        try await settle { host.accountLists.count == 3 }
+        XCTAssertNil(accounts.problem)
+        list(host.accountLists[2], ["home"])
+        await refresh.value
+        XCTAssertNil(accounts.problem)
     }
 
     func testAProjectThatWentIsLeft() async throws {
