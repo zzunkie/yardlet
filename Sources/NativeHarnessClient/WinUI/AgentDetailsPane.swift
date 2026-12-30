@@ -121,6 +121,7 @@ final class AgentDetailsPane {
     private var failed: Failed?
     private var lookingBy: String?
     private var unreadActivity: UnreadActivity?
+    private var activityBefore: Set<String>?
     private var startedOutputs: ObjectIdentifier?
     private var isFollowing = false
     private var reads = 0
@@ -156,6 +157,7 @@ final class AgentDetailsPane {
             failed = nil
             lookingBy = nil
             unreadActivity = nil
+            activityBefore = nil
             editor = nil
             memory.show(nil)
             _ = try? view.changeView(nil, 0, nil, true)
@@ -355,12 +357,18 @@ final class AgentDetailsPane {
     private func rows(of reading: Activity) -> UIElement? {
         part(reading.items, empty: L10n.string("No activity yet")) { items in
             guard !items.isEmpty else { return nil }
+            if let before = activityBefore, let new = items.first(where: { !before.contains($0.id) }) {
+                activityBefore = nil
+                activity.next = Self.key(new)
+            }
             let stack = RailCards.stack(items.map { item in
                 let line = RailCards.row(AgentParts.glyph(item), item.title, trailing: Self.ago(item.updatedAt),
                                          offersWhole: false)
-                return Self.opening(line, name: item.title,
+                let button = Self.opening(line, name: item.title,
                              help: item.preview ?? item.title, status: [PersonalAgentDetailWords.status(item)],
                              isOpened: item.id == reading.opened) { [center] in center.openActivity(item.id) }
+                KeptKeyboard.name(button, Self.key(item))
+                return button
             })
             if reading.more == .failed {
                 stack.children.append(Self.problem(L10n.string("Could not load this."), nil, key: Self.moreKey) { [weak self] in
@@ -378,11 +386,15 @@ final class AgentDetailsPane {
 
     private func loadMoreActivity() {
         guard let details = center.details, !details.isLoadingMoreActivity, let asked = UnreadActivity(details) else { return }
+        activityBefore = Set((details.activity.value ?? []).map(\.id))
         Task { [weak self, center] in
             await center.loadMoreActivity()
-            guard let self, center.details === details, asked == UnreadActivity(details) else { return }
-            self.unreadActivity = asked
+            guard let self, center.details === details else { return }
+            let isUnread = asked == UnreadActivity(details)
+            if isUnread { self.unreadActivity = asked }
             self.follow()
+            self.activityBefore = nil
+            guard isUnread else { return }
             ScreenReader.say(L10n.string("Could not load this."), from: self.activity.view)
         }
     }
@@ -535,6 +547,8 @@ final class AgentDetailsPane {
     }
 
     private static func key(_ output: PersonalAgentOutput) -> String { "output \(output.id)" }
+
+    private static func key(_ item: PersonalAgentActivity) -> String { "activity \(item.id)" }
 
     private static func glyph(_ output: PersonalAgentOutput) -> String {
         switch output.kind {
