@@ -218,11 +218,11 @@ final class AppModelRemoteBridge: RemoteBridge {
     }
 
     static func newTaskHarness(in model: AppModel) -> HarnessKind? {
-        guard let harness = model.composerDrafts.home.harness, model.runtimeSelections.knownURL(for: harness) != nil,
-              HarnessCatalog.descriptor(for: harness)?.isPrimaryCodingHarness != false else {
-            return nil
+        if let harness = model.composerDrafts.home.harness, model.runtimeSelections.knownURL(for: harness) != nil,
+           HarnessCatalog.descriptor(for: harness)?.isPrimaryCodingHarness != false {
+            return harness
         }
-        return harness
+        return model.runtimeSelections.newTaskDescriptors.first?.id
     }
 
     static func requestSummary(of session: SessionRecord, in model: AppModel,
@@ -944,7 +944,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             }
             return .success(harness)
         }
-        guard let harness = newTaskHarness(in: model) ?? offered.first else {
+        guard let harness = newTaskHarness(in: model) else {
             return .failure(RemoteError(.unavailable, "No harness can start a task", reason: .harness))
         }
         return .success(harness)

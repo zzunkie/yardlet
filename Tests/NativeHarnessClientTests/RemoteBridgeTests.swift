@@ -561,6 +561,21 @@ final class RemoteBridgeTests: XCTestCase {
                       "An inherited elevated choice also needs confirmation on the client")
     }
 
+    func testAnotherAgentIsOfferedWhenTheChosenOneIsGone() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteNewTaskHarness")))
+        let model = AppModel(store: SessionStore(sessions: [], repository: InMemorySessionRepository(sessions: [])),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false),
+            preferences: defaults, restoresIndexOnLaunch: false)
+        model.composerDrafts.home.harness = .claudeCode
+        XCTAssertNil(AppModelRemoteBridge.newTaskHarness(in: model))
+        model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .codex)
+        XCTAssertEqual(AppModelRemoteBridge.newTaskHarness(in: model), .codex)
+        model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .claudeCode)
+        XCTAssertEqual(AppModelRemoteBridge.newTaskHarness(in: model), .claudeCode)
+        model.composerDrafts.home.harness = nil
+        XCTAssertNotNil(AppModelRemoteBridge.newTaskHarness(in: model))
+    }
+
     func testNewTaskComposerChecksConfirmationAndKeepsTheHostsChoices() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "remote-new-task-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
