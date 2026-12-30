@@ -1657,7 +1657,7 @@ struct RemoteTaskView: View {
         guard !path.isEmpty else { return }
         let taskID = conversation.taskID
         Task {
-            switch await model.files.copy(taskID: taskID, path: path) {
+            switch await model.files.copy(taskID: taskID, path: path, isAsked: true) {
             case let .success(copy):
                 switch opening {
                 case .viewer: preview = copy

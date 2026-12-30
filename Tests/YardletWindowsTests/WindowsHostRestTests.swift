@@ -24,6 +24,7 @@ final class WindowsHostRestTests: XCTestCase {
         var attention = RemoteAttention.idle
         var keepsTerminals = false
         var opensTerminals = true
+        var holdsFiles = false
 
         init(sentFull: Bool? = nil, cache: RemoteHostCache? = nil, offered: Bool? = nil) {
             var saved = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
@@ -81,6 +82,9 @@ final class WindowsHostRestTests: XCTestCase {
                 response.hasOlder = true
             case let .unsubscribeTask(taskID):
                 sent.append("unsubscribe \(taskID)")
+            case let .readFile(_, path, _):
+                sent.append("file \(path)")
+                guard !holdsFiles else { return true }
             case let .openTerminal(_, _, _, _, terminalID, _):
                 sent.append("terminal \(terminalID ?? "new")")
                 guard opensTerminals else { return true }
@@ -161,6 +165,23 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.revoked))
         XCTAssertEqual(model.listedConnection, .offline)
         XCTAssertEqual(model.shownConnection, .removed)
+    }
+
+    func testAFileIsToldToBeReadOnlyWhenSomebodyAskedForItAndItTakesAWhile() async throws {
+        let host = Host(), model = host.model
+        defer { model.files.removeAll() }
+        host.holdsFiles = true
+        host.connect()
+        try await settle { model.isListCurrent }
+        let quiet = Task { await model.files.copy(taskID: "a", path: "notes/open.md") }
+        try await settle { host.sent.contains("file notes/open.md") }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(model.files.reading, "the panel read it again")
+        let asked = Task { await model.files.copy(taskID: "a", path: "notes/plan.md", isAsked: true) }
+        try await settle { model.files.reading == "plan.md" }
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        _ = await (quiet.value, asked.value)
+        XCTAssertNil(model.files.reading)
     }
 
     func testAShellSaysThatItConnectsOnlyOnceItTakesAWhile() async throws {

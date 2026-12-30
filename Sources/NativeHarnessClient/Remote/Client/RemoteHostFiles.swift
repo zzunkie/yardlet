@@ -28,7 +28,11 @@ final class RemoteHostFiles {
     @ObservationIgnored private var panels: [String: WorkspaceFilePreferences]?
     @ObservationIgnored weak var model: RemoteHostModel?
     @ObservationIgnored private(set) lazy var opening = HostFileOpening { [weak self] file in
-        await self?.copy(taskID: file.taskID, path: file.path) ?? .failure(.unavailable(nil))
+        await self?.copy(taskID: file.taskID, path: file.path, isAsked: true) ?? .failure(.unavailable(nil))
+    }
+    @ObservationIgnored private var asked: [(id: UUID, name: String)] = []
+    @ObservationIgnored private lazy var askedSign = LateSign { [weak self] in
+        self?.reading = $0 ? self?.asked.last?.name : nil
     }
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let panelsFile: URL?
@@ -117,12 +121,24 @@ final class RemoteHostFiles {
         }
     }
 
-    func copy(taskID: String, path: String) async -> Result<URL, Failure> {
+    func copy(taskID: String, path: String, isAsked: Bool = false) async -> Result<URL, Failure> {
+        let id = UUID()
+        if isAsked { asked.append((id, URL(filePath: path).lastPathComponent)) }
+        tellAsked()
+        defer {
+            asked.removeAll { $0.id == id }
+            tellAsked()
+        }
         let result = await read(taskID: taskID, path: path)
         if case .failure(.notServed) = result, let range = path.firstRange(of: /:[0-9]+(:[0-9]+)?$/) {
             return await read(taskID: taskID, path: String(path[..<range.lowerBound]))
         }
         return result
+    }
+
+    private func tellAsked() {
+        askedSign.show(!asked.isEmpty)
+        if askedSign.isShown, reading != asked.last?.name { reading = asked.last?.name }
     }
 
     func removeAll() {
@@ -135,8 +151,6 @@ final class RemoteHostFiles {
 
     private func read(taskID: String, path: String) async -> Result<URL, Failure> {
         guard let model else { return .failure(.unavailable(nil)) }
-        reading = URL(filePath: path).lastPathComponent
-        defer { reading = nil }
         var restarts = 0
         var waits = 0
         restart: while restarts < 3 {
