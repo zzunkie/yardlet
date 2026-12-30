@@ -138,7 +138,7 @@ final class ImageViewer {
         for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
         _ = dialog.resources?.insert("ContentDialogTopOverlay", Self.clear)
         try? AutomationProperties.setName(dialog, L10n.string("Image preview"))
-        dialog.begins { [weak self] in _ = try? self?.scroller.focus(.programmatic) }
+        dialog.begins { [weak self] in _ = try? self?.scroller.focus(.pointer) }
     }
 
     private func header() -> Grid {
