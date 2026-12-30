@@ -117,10 +117,24 @@ import XCTest
             ("segments", AnyView(DesignSegments(label: "Look", options: ["Light", "Dark", "Auto"], selection: choice.binding) { $0 })),
         ]
         for (name, control) in controls {
+            let given = WindowlessRender.Host(control.padding(20), size: NSSize(width: 300, height: 80), isKey: true)
+            given.settle()
+            let resting = try given.capture().bitmap.tiffRepresentation
+            try deliver(try XCTUnwrap(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: given.window.windowNumber, context: nil, subtype: 0, data1: 0, data2: 0)))
+            given.window.makeFirstResponder(given.hosting)
+            given.window.selectNextKeyView(nil)
+            given.settle()
+            XCTAssertEqual(try given.capture().bitmap.tiffRepresentation, resting, "\(name) draws no ring for a focus the app gave")
+            given.close()
+
             let host = WindowlessRender.Host(control.padding(20), size: NSSize(width: 300, height: 80), isKey: true)
             defer { host.close() }
             host.settle()
-            let resting = try host.capture().bitmap.tiffRepresentation
+            try deliver(try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\u{F710}", charactersIgnoringModifiers: "\u{F710}",
+                isARepeat: false, keyCode: 105)))
             host.window.makeFirstResponder(host.hosting)
             host.window.selectNextKeyView(nil)
             host.settle()
@@ -200,6 +214,11 @@ import XCTest
         defer { host.close() }
         host.settle(until: { drawn.value > 0 })
         return drawn.value
+    }
+
+    private func deliver(_ event: NSEvent) throws {
+        NSApp.postEvent(event, atStart: true)
+        NSApp.sendEvent(try XCTUnwrap(NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true)))
     }
 
     private func press(_ characters: String, _ code: UInt16, in window: NSWindow) throws {

@@ -7,6 +7,7 @@ extension RemoteHostView {
     }
 
     func remoteShellStep(forward: Bool) -> (() -> Void)? {
+        if !forward, !showsMail, !showsCalendar, model.showsSchedules { return tasksGoBack }
         let tasksStep = { forward ? tasksGoForward : tasksGoBack }
         let place = remoteShellPlace
         let can = forward ? shell.history.canGoForward(at: place, tasksCanGoForward: tasksStep() != nil)

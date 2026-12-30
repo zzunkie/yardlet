@@ -596,6 +596,7 @@ struct MainWindow: View {
     private func showNotes() {
         closeStandIns()
         closeArchivedTasks()
+        if NewDesign.isOn { noteBook.start() }
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
             revealSidebar()
             sidebarSection = .notes
@@ -749,7 +750,7 @@ struct MainWindow: View {
     }
 
     private func focusComposer() {
-        guard sidebarSection == .tasks else { return }
+        guard sidebarSection == .tasks, !hasPresentedModal, !hasStandIn else { return }
         if let id = model.store.selectedSessionID {
             model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface).keyboardFocus.move(to: .chat)
         } else {
@@ -759,6 +760,10 @@ struct MainWindow: View {
 
     private func settleShellHistory() {
         DispatchQueue.main.async { shellHistory.reset(at: shellPlace) }
+    }
+
+    private func adoptWaitingMail(_ thread: MailThreadKey) {
+        shellHistory.settle(at: ShellHistory.Place(stop: .mail(thread), task: shellPlace.task))
     }
 
     private func focusCurrentContent() {
@@ -2593,7 +2598,8 @@ struct MainWindow: View {
         .environment(\.mailbox, model.mailbox)
         .environment(\.calendarCenter, model.calendar)
         .keepsSidebarTabs(section: sidebarSection, mail: mailWindow, calendar: calendarWindow, mailbox: model.mailbox,
-                          select: selectSection, restored: settleShellHistory)
+                          select: selectSection, restored: settleShellHistory,
+                          adopt: adoptWaitingMail)
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }

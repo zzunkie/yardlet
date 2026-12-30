@@ -38,7 +38,6 @@ struct ShellHistory: Equatable {
         guard let old = shown, old != place else { return }
         let step: Step
         if old.stop != place.stop {
-            if old.stop == .notes(nil), place.stop.section == .notes { return }
             step = .stop(old.stop, movesTasks: old.task != place.task && place.stop == .tasks)
         } else if place.stop == .tasks {
             step = .tasks

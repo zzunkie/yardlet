@@ -30,19 +30,31 @@ extension View {
     }
 
     func designFocusRing<S: InsettableShape>(in shape: S, isFocused: Bool) -> some View {
-        focusEffectDisabled().overlay { if isFocused { DesignFocusOutline(shape: shape) } }
+        modifier(DesignFocusGate(shape: shape, isFocused: isFocused))
     }
 }
 
 private struct DesignFocusRing<S: InsettableShape>: ViewModifier {
     let shape: S
     @FocusState private var isFocused: Bool
-    @State private var cameByKeyboard = false
 
     func body(content: Content) -> some View {
-        content.focused($isFocused)
-            .designFocusRing(in: shape, isFocused: isFocused && cameByKeyboard)
-            .onChange(of: isFocused) { _, focused in cameByKeyboard = focused && ParityInteraction.currentEventIsKeyboard }
+        content.focused($isFocused).designFocusRing(in: shape, isFocused: isFocused)
+    }
+}
+
+private struct DesignFocusGate<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let isFocused: Bool
+    @State private var cameByKeyboard = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    func body(content: Content) -> some View {
+        content.focusEffectDisabled()
+            .overlay { if isFocused, cameByKeyboard || voiceOver { DesignFocusOutline(shape: shape) } }
+            .onChange(of: isFocused, initial: true) { _, focused in
+                cameByKeyboard = focused && ParityInteraction.currentEventIsKeyboard
+            }
     }
 }
 
