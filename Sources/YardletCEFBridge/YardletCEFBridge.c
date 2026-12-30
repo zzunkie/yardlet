@@ -247,13 +247,15 @@ static const char kPublicWebProfilePrefix[] = "ephemeral:public-web/";
 enum { kMaximumContexts = kMaximumBrowsers + 32 };
 static ContextSlot g_contexts[kMaximumContexts];
 static cef_request_context_handler_t g_context_handlers[kMaximumContexts];
+static cef_request_context_handler_t g_public_context_handlers[kMaximumContexts];
 static char *g_accept_languages;
 
 static void make_waiting_browsers(int handle);
 
 static void CEF_CALLBACK context_initialized(cef_request_context_handler_t *self,
                                              cef_request_context_t *request_context) {
-    int index = (int)(self - g_context_handlers);
+    int index = self >= g_public_context_handlers && self < g_public_context_handlers + kMaximumContexts
+        ? (int)(self - g_public_context_handlers) : (int)(self - g_context_handlers);
     ContextSlot *slot = index >= 0 && index < kMaximumContexts && g_contexts[index].inUse ? &g_contexts[index] : NULL;
     if (slot && slot->context && request_context) {
         request_context->base.base.add_ref(&request_context->base.base);
@@ -337,11 +339,7 @@ static int acquire_context(const char *path) {
         set_string(&settings.accept_language_list, g_accept_languages);
         int publicWeb = strncmp(path, kPublicWebProfilePrefix, sizeof(kPublicWebProfilePrefix) - 1) == 0;
         g_contexts[index] = (ContextSlot){1, strdup(path), NULL, 1, 0, ephemeral, publicWeb};
-        cef_request_context_handler_t *handler = &g_context_handlers[index];
-        memset(handler, 0, sizeof(*handler));
-        init_base(&handler->base, sizeof(*handler));
-        handler->on_request_context_initialized = context_initialized;
-        handler->get_resource_request_handler = publicWeb ? public_web_resource_handler : NULL;
+        cef_request_context_handler_t *handler = publicWeb ? &g_public_context_handlers[index] : &g_context_handlers[index];
         cef_request_context_t *context = p_cef_request_context_create_context(&settings, handler);
         p_cef_string_utf16_clear(&settings.cache_path);
         p_cef_string_utf16_clear(&settings.accept_language_list);
@@ -2483,6 +2481,18 @@ static cef_browser_process_handler_t *CEF_CALLBACK app_get_browser_process_handl
 static cef_app_t g_app;
 
 static void prepare_handlers(void) {
+    for (int index = 0; index < kMaximumContexts; index++) {
+        cef_request_context_handler_t *plain = &g_context_handlers[index];
+        cef_request_context_handler_t *publicWeb = &g_public_context_handlers[index];
+        memset(plain, 0, sizeof(*plain));
+        init_base(&plain->base, sizeof(*plain));
+        plain->on_request_context_initialized = context_initialized;
+        memset(publicWeb, 0, sizeof(*publicWeb));
+        init_base(&publicWeb->base, sizeof(*publicWeb));
+        publicWeb->on_request_context_initialized = context_initialized;
+        publicWeb->get_resource_request_handler = public_web_resource_handler;
+    }
+
     memset(&g_app, 0, sizeof(g_app));
     init_base(&g_app.base, sizeof(g_app));
     g_app.on_before_command_line_processing = app_on_before_command_line_processing;

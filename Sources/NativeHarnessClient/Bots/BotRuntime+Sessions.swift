@@ -108,6 +108,8 @@ extension BotRuntime {
             return stopped(work)
         }
         let handoff = reason == .firstSession && history.isEmpty ? nil : handoffText(role, history: history)
+        let access = BotAccess(role.definition)
+        let carriesPrivate = access.readsMailOrCalendar || handoff != nil && !access.opensWebTools && privateCut() != nil
         guard let input = try? deliveryInput(role, profile, link: nil, handoff: handoff) else {
             await runner.stop(candidate)
             launchedRevision = savedLaunch
@@ -134,7 +136,7 @@ extension BotRuntime {
                                   lastDeliveredMemoryRevision: payload.marks.memoryRevision,
                                   lastDeliveredPromiseRevision: payload.marks.promiseRevision,
                                   needsFullDelivery: result.events.contains(.compacted), updatedAt: now(),
-                                  readPrivate: BotAccess(role.definition).readsMailOrCalendar)
+                                  readPrivate: carriesPrivate)
         do {
             try store.linkSession(link)
             try store.confirmVendor(profile.vendor, botID: botID)
@@ -197,7 +199,8 @@ extension BotRuntime {
         let input = BotSessionHandoff.Input(role: role,
                                             memories: (try? store.memories(forBot: botID)) ?? [],
                                             promises: (try? store.promises(botID: botID, statuses: [.open])) ?? [],
-                                            activity: (try? store.activity(botID: botID, since: max(window, cut ?? window))) ?? [],
+                                            activity: ((try? store.activity(botID: botID, since: window)) ?? [])
+                                                .filter { item in cut.map { item.timestamp > $0 } ?? true },
                                             conversation: history.filter { item in cut.map { item.timestamp > $0 } ?? true },
                                             now: now())
         return BotSessionHandoff.bundle(input).renderedText

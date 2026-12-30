@@ -135,8 +135,11 @@ actor BotDraftGate {
             guard current.content.fingerprint == shownFingerprint else {
                 return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
             }
-            guard await channelAllowed(current.content), try owned(draftID).content == current.content else {
-                throw BotDraftRefusal.channelUnavailable
+            guard await channelAllowed(current.content) else { throw BotDraftRefusal.channelUnavailable }
+            let after = try owned(draftID)
+            guard after.status == .waiting || after.status == .failed else { throw BotDraftRefusal.notOpen(after.status) }
+            guard after.content == current.content else {
+                return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
             }
             try definitions.turnOnSendByWord(botID: botID)
             return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)

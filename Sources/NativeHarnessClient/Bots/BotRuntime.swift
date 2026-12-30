@@ -181,7 +181,10 @@ actor BotRuntime {
             return BotTurnReport(work: work, result: BotTurnResult(outcome: .failed("\(error)"), reply: ""))
         }
         let link = try? store.currentSession(botID: botID)
-        if active == nil, let link, link.readPrivate, BotAccess(role.definition).opensWebTools {
+        if BotAccess(role.definition).opensWebTools, active.map({ readPrivate($0) }) ?? (link?.readPrivate == true) {
+            if let active { await runner.stop(active) }
+            active = nil
+            pendingReplacement = nil
             return await replace(.leftPrivateForWeb, work: work, role: role, previous: nil)
         }
         if active == nil, let link, let session = link.sessionID {

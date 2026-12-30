@@ -426,8 +426,9 @@ that is not listed is not there: no tool, no account in a list, no name in an er
 - **Mail never reaches the web.** A session that ran while the bot could read mail or calendars is marked
   (`BotSessionLink.readPrivate`, kept in the bot's state, so a restart keeps it). When the bot's access opens the web
   tools, such a session is never resumed: the next turn starts a new one, and its handoff leaves out the conversation
-  and activity from before the bot stopped reading mail and calendars. Memories and promises still carry over; the
-  person sees them and approves the access change.
+  and activity from before the bot stopped reading mail and calendars. A session whose handoff carried that
+  conversation is marked too, so the mark survives a fresh start or a change of agent in between. Memories and
+  promises still carry over; the person sees them and approves the access change.
 - **Sending.** `BotDraftSender` is the channel for mail and invitations. For mail it copies each attachment into a
   folder of the app's own, checks the copy's size and SHA-256 digest against the approved draft, and sends the copy
   through the account's mail transport (`MailAccountTransport`: save the draft, then send it), so a file changed after
