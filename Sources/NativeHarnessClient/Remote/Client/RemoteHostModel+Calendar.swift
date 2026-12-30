@@ -56,8 +56,9 @@ extension RemoteHostModel {
             if missed { Task { await calendar.refresh() } }
             return
         }
+        let zone: @Sendable () async -> TimeZone? = { [weak self] in await self?.calendarZone }
         calendar.setAccounts(read.accounts.map { account in
-            (account, RemoteCalendarTransport(accountID: account.id) { [weak self] action, data in
+            (account, RemoteCalendarTransport(accountID: account.id, hostZone: zone) { [weak self] action, data in
                 guard let self else { throw CalendarFailure(kind: .unavailable, message: "") }
                 return try await self.calendarCall(action, data)
             })
@@ -71,8 +72,11 @@ extension RemoteHostModel {
             return nil
         }
         calendar.accountsReading = .known
+        toldCalendarZone = read.timeZone
         return read
     }
+
+    var calendarZone: TimeZone? { (toldCalendarZone ?? schedules.timeZone).flatMap { TimeZone(identifier: $0) } }
 
     var needsMailCalendarPermission: Bool { mailCalendarState.map { !$0.permitted } ?? false }
 
@@ -94,6 +98,7 @@ extension RemoteHostModel {
 
 struct RemoteCalendarTransport: CalendarAccountTransport {
     let accountID: UUID
+    var hostZone: @Sendable () async -> TimeZone? = { nil }
     let call: @Sendable (String, Data?) async throws -> Data
 
     func calendars() async throws -> [CalendarInfo] {
@@ -101,13 +106,18 @@ struct RemoteCalendarTransport: CalendarAccountTransport {
     }
 
     func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] {
-        let arguments = RemoteCalendarWire.Call(accountID: accountID, calendar: calendar, from: start, to: end)
-        return try decode([CalendarEvent].self, try await call("events", RemoteCalendarWire.encode(arguments)))
+        let days = await zones(), asked = days.asked(from: start, to: end)
+        let arguments = RemoteCalendarWire.Call(accountID: accountID, calendar: calendar, from: asked.from, to: asked.to)
+        return try decode([CalendarEvent].self, try await call("events", RemoteCalendarWire.encode(arguments))).map(days.shown)
     }
 
     func respond(to event: CalendarEvent, _ response: CalendarResponse) async throws {
-        _ = try await call("respond", RemoteCalendarWire.encode(RemoteCalendarWire.Call(accountID: accountID, event: event,
-                                                                                        response: response)))
+        let arguments = RemoteCalendarWire.Call(accountID: accountID, event: await zones().sent(event), response: response)
+        _ = try await call("respond", RemoteCalendarWire.encode(arguments))
+    }
+
+    private func zones() async -> RemoteCalendarDays {
+        RemoteCalendarDays(host: await hostZone() ?? .current, here: .current)
     }
 
     private func decode<Value: Decodable>(_ type: Value.Type, _ data: Data) throws -> Value {

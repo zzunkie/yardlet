@@ -7,6 +7,7 @@ import WinUI
 final class CalendarPane {
     struct Doors {
         var schedules: @MainActor () -> [ScheduledTask]
+        var schedulesCalendar: @MainActor () -> Foundation.Calendar? = { nil }
         var openSchedule: (@MainActor (UUID) -> Void)?
         var askAgent: @MainActor (String) -> Void
         var openLink: @MainActor (URL) -> Void
@@ -216,7 +217,8 @@ final class CalendarPane {
         let range = window.range, calendar = window.calendar
         let events = center.events(in: range)
         let schedules = center.showsSchedules ? doors.schedules() : []
-        let kept = keptSlots.slots(of: schedules, in: [range, window.upcomingRange], calendar: calendar)
+        let kept = keptSlots.slots(of: schedules, in: [range, window.upcomingRange],
+                                   calendar: doors.schedulesCalendar() ?? calendar)
         let slots = kept[0]
         let colors = CalendarParts.colors(of: center)
         let chosen = window.selection.flatMap { key in events.first { $0.id == key } }

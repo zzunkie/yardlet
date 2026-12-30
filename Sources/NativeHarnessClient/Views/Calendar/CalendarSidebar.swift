@@ -4,6 +4,7 @@ struct CalendarListRail: View {
     let center: CalendarCenter
     let window: CalendarWindowState
     let schedules: [ScheduledTask]
+    var schedulesCalendar: Calendar? = nil
     let onSelectEvent: (CalendarEvent) -> Void
     let onOpenConnectors: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
@@ -34,7 +35,8 @@ struct CalendarListRail: View {
     private var upcoming: some View {
         let days = CalendarUpcomingDay.days(of: center.events(in: window.upcomingRange),
                                             schedules: center.showsSchedules ? schedules : [],
-                                            in: window.upcomingRange, now: Date(), calendar: window.calendar)
+                                            in: window.upcomingRange, now: Date(), calendar: window.calendar,
+                                            schedulesCalendar: schedulesCalendar)
         if days.isEmpty {
             Text(L10n.string(center.loading.isEmpty ? "Nothing in the coming days" : "Reading the calendar…"))
                 .font(.system(size: 12 * scale))

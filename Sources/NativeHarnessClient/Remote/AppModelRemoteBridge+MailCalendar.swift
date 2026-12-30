@@ -56,7 +56,8 @@ extension AppModelRemoteBridge {
         do {
             if action == "accounts" {
                 return .success(RemoteCalendarWire.encode(RemoteCalendarWire.Accounts(
-                    accounts: center.accounts, choices: center.choices, showsSchedules: center.showsSchedules)))
+                    accounts: center.accounts, choices: center.choices, showsSchedules: center.showsSchedules,
+                    timeZone: TimeZone.current.identifier)))
             }
             let call = try RemoteCalendarWire.decode(RemoteCalendarWire.Call.self, data)
             guard let account = center.account(call.accountID), let transport = center.transport(for: account.id) else {

@@ -775,8 +775,7 @@ final class MailWindowState {
         composition = nil
         writingFailure = nil
         guard waits || isSending || unsentNote != nil || isChanged(current) else { return center.writing.forget(current.id) }
-        let doubt = L10n.string("This message may already have been sent. Check your sent mail before you send it again.")
-        center.writing.keep(current, failure: isSending ? doubt : unsentNote, wasLeaving: waits || isSending || unsentNote != nil)
+        center.writing.keep(current, failure: isSending ? MailFailure.perhapsSent : unsentNote, wasLeaving: waits || isSending || unsentNote != nil)
     }
 
     private func comeBack(_ written: MailComposition, _ error: any Error, wasLeaving: Bool, in center: MailboxCenter) {

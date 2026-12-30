@@ -405,7 +405,7 @@ final class RemoteNewTaskForm {
                 if mayBeRepeated {
                     model.commandError = words
                 } else if isLost, wentOut {
-                    model.commandError = L10n.format("The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again.", model.name)
+                    model.commandError = model.mayHaveStarted
                 } else {
                     model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
                 }

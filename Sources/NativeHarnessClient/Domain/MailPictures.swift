@@ -66,14 +66,23 @@ enum MailPictures {
     }
 
     static func fitting(_ thread: MailThread, bytes limit: Int) -> MailThread {
-        guard thread.messages.reduce(0, { $0 + ($1.html?.utf8.count ?? 0) }) > limit else { return thread }
+        var size = thread.messages.reduce(0) { $0 + ($1.html?.utf8.count ?? 0) }
+        guard size > limit else { return thread }
         var thread = thread
-        for index in thread.messages.indices {
-            thread.messages[index].html = thread.messages[index].html?.replacingOccurrences(
-                of: "data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*", with: "cid:", options: .regularExpression)
+        for index in thread.messages.indices where size > limit {
+            guard let html = thread.messages[index].html else { continue }
+            let bare = NSMutableString(string: html)
+            let pictures = data?.matches(in: html, range: NSRange(location: 0, length: bare.length)) ?? []
+            for picture in pictures.reversed() where size > limit {
+                bare.replaceCharacters(in: picture.range, with: "cid:")
+                size -= picture.range.length - 4
+            }
+            thread.messages[index].html = String(bare)
         }
         return thread
     }
+
+    private static let data = try? NSRegularExpression(pattern: "data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]*")
 
     private static func places(in html: String) -> [NSTextCheckingResult] {
         pattern?.matches(in: html, range: NSRange(location: 0, length: (html as NSString).length)) ?? []

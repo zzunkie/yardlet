@@ -146,6 +146,10 @@ struct MailFailure: Error, Hashable, Sendable {
 
     var kind: Kind
     var message: String
+
+    static var perhapsSent: String {
+        L10n.string("This message may already have been sent. Check your sent mail before you send it again.")
+    }
 }
 
 extension MailFailure: LocalizedError {

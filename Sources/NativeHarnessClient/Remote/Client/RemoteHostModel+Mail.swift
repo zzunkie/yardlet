@@ -42,17 +42,22 @@ extension RemoteHostModel {
     }
 
     func mailCall(_ action: String, _ data: Data?, files: [URL] = []) async throws -> Data {
-        var uploads: [String] = []
-        for file in files {
-            let mediaType = FileTypes.mimeType(forExtension: file.pathExtension) ?? "application/octet-stream"
-            guard let id = await upload(file, mediaType: mediaType) else {
-                throw MailFailure(kind: .unavailable, message: commandError ?? L10n.string("The file is too large to send."))
-            }
-            uploads.append(id)
+        let limit = RemoteProtocol.maxFiles
+        guard files.count <= limit else {
+            let refusal = AttachmentRefusal.tooMany(files[limit].lastPathComponent, limit: limit)
+            throw MailFailure(kind: .unavailable, message: refusal.localizedDescription)
         }
-        let answer = await response(to: .mail(action: action, data: data, files: uploads))
+        let sent = try await mailUploads(files), couldReach = isConnected
+        var answer = await response(to: .mail(action: action, data: data, files: sent.ids))
+        if sent.isKept, let error = answer.error, Self.lacksUpload(error) {
+            mailFiles.forget()
+            answer = await response(to: .mail(action: action, data: data, files: try await mailUploads(files).ids))
+        }
         if answer.ok { return answer.data ?? Data() }
-        if answer.error == Self.notConnected { missedMail = true }
+        if answer.error == Self.notConnected {
+            missedMail = true
+            if action == "sendDraft", couldReach { throw MailFailure(kind: .unavailable, message: MailFailure.perhapsSent) }
+        }
         switch answer.error?.reason {
         case .signIn?:
             throw MailFailure(kind: .signInRequired,
@@ -63,6 +68,60 @@ extension RemoteHostModel {
             throw MailFailure(kind: .unavailable, message: Self.message(for: answer.error, host: name))
         }
     }
+
+    private static func lacksUpload(_ error: RemoteError) -> Bool {
+        switch error.code {
+        case .busy: true
+        case .notFound: error.reason == .upload || error.message.contains("upload")
+        default: false
+        }
+    }
+
+    private func mailUploads(_ files: [URL]) async throws -> (ids: [String], isKept: Bool) {
+        guard !files.isEmpty else { return ([], false) }
+        var ids: [String] = [], isKept = false
+        mailFiles.keepOnly(files)
+        for file in files {
+            let stamp = await RemoteKeptUploads.Stamp.of(file)
+            if let id = mailFiles.id(of: file, stamp), !ids.contains(id) {
+                ids.append(id)
+                isKept = true
+                continue
+            }
+            let mediaType = FileTypes.mimeType(forExtension: file.pathExtension) ?? "application/octet-stream"
+            guard let id = await upload(file, mediaType: mediaType) else {
+                throw MailFailure(kind: .unavailable, message: commandError ?? L10n.string("The file is too large to send."))
+            }
+            ids.append(id)
+            mailFiles.note(id, of: file, stamp)
+        }
+        return (ids, isKept)
+    }
+}
+
+struct RemoteKeptUploads {
+    struct Stamp: Equatable, Sendable {
+        let size: Int
+        let changed: Date
+
+        static func of(_ file: URL) async -> Stamp? {
+            await DiskLook.answer(at: file) {
+                guard let found = try? FileManager.default.attributesOfItem(atPath: file.resolvingSymlinksInPath().path),
+                      let size = (found[.size] as? NSNumber)?.intValue, let changed = found[.modificationDate] as? Date else { return nil }
+                return Stamp(size: size, changed: changed)
+            }
+        }
+    }
+
+    private var kept: [URL: (stamp: Stamp, id: String)] = [:]
+
+    func id(of file: URL, _ stamp: Stamp?) -> String? { kept[file].flatMap { $0.stamp == stamp ? $0.id : nil } }
+
+    mutating func note(_ id: String, of file: URL, _ stamp: Stamp?) { kept[file] = stamp.map { ($0, id) } }
+
+    mutating func keepOnly(_ files: [URL]) { kept = kept.filter { files.contains($0.key) } }
+
+    mutating func forget() { kept = [:] }
 }
 
 struct RemoteMailTransport: MailAccountTransport {

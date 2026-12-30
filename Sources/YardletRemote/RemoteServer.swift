@@ -2208,14 +2208,11 @@ public actor RemoteServer {
                     case let .success(found): files = found
                     case let .failure(error): return error
                     }
-                    switch await self.bridge.mail(action: action, data: data, files: files) {
-                    case let .success(data):
-                        self.uploads.release(ids)
-                        answer = data
-                        return nil
-                    case let .failure(error):
-                        self.uploads.unclaim(ids, now: self.steady())
-                        return error
+                    let result = await self.bridge.mail(action: action, data: data, files: files)
+                    self.uploads.unclaim(ids, now: self.steady())
+                    switch result {
+                    case let .success(data): answer = data; return nil
+                    case let .failure(error): return error
                     }
                 } answer: { if self.permissionError(.mailCalendar, on: id) == nil { $0.data = answer } }
             } else {

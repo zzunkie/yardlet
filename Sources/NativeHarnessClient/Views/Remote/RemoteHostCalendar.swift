@@ -28,6 +28,7 @@ extension RemoteHostView {
         } else {
             CalendarWorkspace(
                 center: model.calendar, window: shell.calendarWindow, schedules: model.schedules.definitions,
+                schedulesCalendar: model.schedules.calendar,
                 titleBar: { accessory in
                     AnyView(VStack(spacing: 0) {
                         RemoteTitleBar(context: titleBarContext) { accessory }

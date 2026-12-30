@@ -39,9 +39,12 @@ final class RemoteHostSchedules {
     func runNow(_ id: String) {
         guard !starting.contains(id) else { return }
         starting.insert(id)
+        let wentOut = model?.isConnected == true
         model?.requestOnceBack(.runScheduledTask(scheduleID: id)) { [weak self] response in
-            self?.starting.remove(id)
-            self?.refused(response)
+            guard let self else { return }
+            starting.remove(id)
+            guard wentOut, response.error == RemoteHostModel.notConnected, let model else { return refused(response) }
+            model.commandError = model.mayHaveStarted
         }
     }
 

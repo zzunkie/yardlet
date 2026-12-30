@@ -4,6 +4,7 @@ struct CalendarWorkspace: View {
     let center: CalendarCenter
     @Bindable var window: CalendarWindowState
     let schedules: [ScheduledTask]
+    var schedulesCalendar: Calendar? = nil
     let titleBar: (AnyView) -> AnyView
     let onOpenSchedule: (UUID) -> Void
     var showsList = true
@@ -17,7 +18,7 @@ struct CalendarWorkspace: View {
         let colors = CalendarColors.byCalendar(center)
         let chosen = window.selection.flatMap { key in events.first { $0.id == key } }
         let slots = center.showsSchedules
-            ? CalendarScheduleSlot.slots(of: schedules, in: window.range, calendar: window.calendar) : []
+            ? CalendarScheduleSlot.slots(of: schedules, in: window.range, calendar: schedulesCalendar ?? window.calendar) : []
         VStack(spacing: 0) {
             if NewDesign.isOn {
                 titleBar(AnyView(CalendarDesignTitleRow(center: center, window: window)))
@@ -31,6 +32,7 @@ struct CalendarWorkspace: View {
                         center: center,
                         window: window,
                         schedules: schedules,
+                        schedulesCalendar: schedulesCalendar,
                         onSelectEvent: { event in
                             if let onSelectEvent {
                                 onSelectEvent(event)

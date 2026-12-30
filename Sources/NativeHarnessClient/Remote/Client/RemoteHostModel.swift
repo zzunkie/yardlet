@@ -147,6 +147,8 @@ final class RemoteHostModel: Identifiable {
     var mailCalendarState: RemoteMailCalendarState?
     @ObservationIgnored var mailCalendarReads = 0
     @ObservationIgnored var missedCalendar = false
+    @ObservationIgnored var toldCalendarZone: String?
+    @ObservationIgnored var mailFiles = RemoteKeptUploads()
     @ObservationIgnored var missedMail = false
     let calendar = CalendarCenter(defaults: nil)
     private(set) var offersHostMail = false
@@ -586,6 +588,7 @@ final class RemoteHostModel: Identifiable {
             offersSubtasks = response.subtasks == true
             offersFileRewind = response.fileRewind == true
             offersSchedules = response.scheduledTasks == true
+            if let zone = response.scheduleTimeZone { schedules.timeZone = zone }
             offersTaskFiles = response.taskFiles == true
             offersReview = response.reviewReading == true
             offersReviewChanges = response.reviewWriting == true

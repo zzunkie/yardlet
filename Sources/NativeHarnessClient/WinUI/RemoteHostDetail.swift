@@ -660,7 +660,7 @@ final class RemoteHostDetail {
 
     private func makeCalendar() -> CalendarPane {
         let pane = CalendarPane(center: model.calendar, doors: .init(
-            schedules: { [model] in model.schedules.definitions },
+            schedules: { [model] in model.schedules.definitions }, schedulesCalendar: { [model] in model.schedules.calendar },
             openSchedule: { [weak self] in self?.showSchedule($0) }, askAgent: { [weak self] in self?.ask($0) },
             openLink: { WindowsBrowser.openLink($0) }, openConnectors: connectorsDoor), log: log)
         calendar = pane

@@ -398,9 +398,9 @@ struct HostLine {
         await server.start()
     }
 
-    func device(named name: String = "Laptop") async throws -> LineChannel {
+    func device(named name: String = "Laptop", allowing permission: RemoteDevicePermission? = nil) async throws -> LineChannel {
         let key = Data(RemoteRandom.bytes(32)), channel = LineChannel()
-        _ = await devices.addSecure(name: name, publicKey: key, platform: nil)
+        let device = await devices.addSecure(name: name, publicKey: key, platform: nil)
         guard case let .accepted(id, _) = await server.acceptHandshake(RemoteHandshakeHello(name: name), publicKey: key,
                                                                       channel: channel, path: .local) else {
             throw LineFailure(what: "The handshake was refused")
@@ -408,6 +408,7 @@ struct HostLine {
         channel.id = id
         await send(.ping, id: "proof", on: channel)
         try await answered("proof", on: channel)
+        if let permission { try await server.setPermission(permission, allowed: true, for: device.id) }
         return channel
     }
 
@@ -507,6 +508,12 @@ actor LineBridge: RemoteBridge {
                        projectId: "P", attention: .active, indicator: .running, running: true, lastActivityAt: 2)
         },
         newTask: RemoteNewTask(harness: "codex", harnessName: "Codex"))
+
+    private(set) var mailed: [[String]] = []
+    func mail(action: String, data: Data?, files: [RemoteFile]) -> Result<Data, RemoteError> {
+        mailed.append(files.map { (try? String(contentsOf: $0.url, encoding: .utf8)) ?? "gone" })
+        return .success(Data("{}".utf8))
+    }
 
     func setChangeHandler(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) { self.handler = handler }
     func snapshot() -> RemoteSnapshot { current }

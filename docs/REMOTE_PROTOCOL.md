@@ -1623,7 +1623,7 @@ in parts first, then a message or a new task names it.
   its `size`, at most 500 MiB; a part takes the bytes at `offset` and the answer says how many the Mac holds. A part
   at another offset than `received` adds nothing and gets the same answer, so after a dropped connection the phone
   sends from `received` again. The Mac keeps an unfinished upload for 30 minutes after its last part, and a finished
-  one until a message takes it or 30 minutes pass; when Yardlet starts again it removes whatever no message took.
+  one until a message takes it or 30 minutes pass (a mail draft's files stay for its next save, §15.38); when Yardlet starts again it removes whatever no message took.
   An `uploadId` is used once: a first part under an ID used before is refused. A part the Mac fails to write ends
   the upload, and the phone starts the file again under a new ID. Not a command. At most 4 uploads are open per device
   and 40 finished files wait for a message: a phone does not say when it gives up on a file, so a first part past
@@ -3159,7 +3159,7 @@ Phones and older clients may ignore the flags and the event.
 
 | `action` | `data` | Answer |
 |---|---|---|
-| `accounts` | none | `{accounts, choices, showsSchedules}`: the host's calendar accounts, and which calendars the person showed or hid there |
+| `accounts` | none | `{accounts, choices, showsSchedules, timeZone?}`: the host's calendar accounts, which calendars the person showed or hid there, and the host's time zone (an IANA name) |
 | `calendars` | `{accountID}` | the account's calendars |
 | `events` | `{accountID, calendar, from, to}` | the calendar's events overlapping the range, which spans at most 62 days |
 | `respond` | `{accountID, event, response}` | `{}` once the host's calendar answered the invitation on its service (`accepted`, `declined` or `tentative`) |
@@ -3168,6 +3168,10 @@ Phones and older clients may ignore the flags and the event.
   range out of bounds, an answer for an account whose service cannot answer invitations (`badRequest`), and any call
   while its calendar is off (`unavailable`). A service that refuses the account's sign-in answers `unavailable` with
   reason `signIn`; any other failure of the service answers `unavailable` with reason `failed` and the host's own words.
+- An all-day event starts and ends at midnight of the host's time zone. A client in another zone shows it on the same
+  dates of its own: it moves both ends, asks for one day more on each side of a range (never more than the 62 days), and
+  sends `respond` the event with the host's own times. A host that tells no `timeZone` here tells it with its snapshot
+  and its schedules (`scheduleTimeZone`, §15.35). A host's daily and weekly runs in that calendar are worked out in the host's zone too.
 - `respond` is a command (§4.4): the audit log records its kind, device, result and the action, never an event, an
   address or a title. Reads are not written to the audit log; a refused permission is, as every refusal is.
 - `mail` (`action`, optional `data`, and for `saveDraft` optional `files`) is one call of the host's mailbox, in the
@@ -3190,7 +3194,10 @@ Phones and older clients may ignore the flags and the event.
 - A draft's `composition` is what is written without its files: recipients, subject, words, the thread and message it
   answers or forwards, and whether the draft's own files stay. Its new files are this device's finished uploads (§15.20),
   named in `files` by upload ID, which the host attaches as the upload's own file under its own name; no path of the
-  client or the host travels. They are claimed for the call and released once it succeeds.
+  client or the host travels. They are claimed for the call and wait for the next one afterwards, as an upload no message
+  took does (30 minutes), so a draft saved again names the same uploads. Hosts up to 0.11.37 let them go once a call
+  succeeds: when a call that names an upload used before answers `notFound`, the client uploads the files again and makes
+  the call once more. At most 20 files.
 - `change`, `saveDraft`, `sendDraft` and `discardDraft` are commands, audited by kind and action only, never an
   address, a subject or a word of a message.
 - The client keeps what it reads in memory only, as the host's own calendar and mailbox do, and an unsent message

@@ -30,9 +30,9 @@ struct CalendarUpcomingDay: Equatable, Sendable {
     static let limit = 8
 
     static func days(of events: [CalendarEvent], schedules: [ScheduledTask], in range: DateInterval, now: Date,
-                     calendar: Calendar) -> [CalendarUpcomingDay] {
+                     calendar: Calendar, schedulesCalendar: Calendar? = nil) -> [CalendarUpcomingDay] {
         let toCome = DateInterval(start: min(max(now, range.start), range.end), end: range.end)
-        return days(of: events, slots: CalendarScheduleSlot.slots(of: schedules, in: toCome, calendar: calendar),
+        return days(of: events, slots: CalendarScheduleSlot.slots(of: schedules, in: toCome, calendar: schedulesCalendar ?? calendar),
                     in: range, now: now, calendar: calendar)
     }
 

@@ -44,6 +44,10 @@ extension RemoteHostModel {
         }
     }
 
+    var mayHaveStarted: String {
+        L10n.format("The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again.", name)
+    }
+
     func requestOnceBack(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
         guard comesBackSoon || heldRequestCount > 0 else { return self.request(request, onResponse: onResponse) }
         let previous = heldRequests
