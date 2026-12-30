@@ -261,6 +261,21 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertEqual(PanelTabMetrics.offset(revealing: 1, widths: widths, from: 0, room: 400), 0)
     }
 
+    func testATabTooNarrowForALetterOfItsNameShowsNone() {
+        XCTAssertTrue(SidePanelTabView.holds(90, in: 90))
+        XCTAssertTrue(SidePanelTabView.holds(90, in: 24))
+        XCTAssertFalse(SidePanelTabView.holds(90, in: 7))
+        XCTAssertTrue(SidePanelTabView.holds(12, in: 12))
+    }
+
+    func testTheButtonsOfABandGoBelowWordsThatWouldTakeThreeLines() {
+        XCTAssertTrue(PanelBand.standsBelow(words: 330, buttons: 223, width: 420))
+        XCTAssertFalse(PanelBand.standsBelow(words: 330, buttons: 223, width: 520))
+        XCTAssertFalse(PanelBand.standsBelow(words: 90, buttons: 223, width: 420))
+        XCTAssertTrue(PanelBand.standsBelow(words: 90, buttons: 223, width: 300))
+        XCTAssertFalse(PanelBand.standsBelow(words: 200, buttons: 60, width: 300))
+    }
+
     func testAFileIsKnownByItsPathAlsoWhenItIsListedTwice() {
         let keys = DiffFileList.keys(of: ["a", "b", "a"])
         XCTAssertEqual(Set(keys).count, 3)

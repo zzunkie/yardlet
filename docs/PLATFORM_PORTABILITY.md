@@ -250,7 +250,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/SidePanelStrip.swift`) at the conversation's right: Review, Files, a tab for each open file and browser page,
   the side chat, other tasks and the terminal where Settings puts it there. **+** and the New tab page
   (`WinUI/SidePanelLauncherPane.swift`) open them. The row starts below the window's title bar, where the Mac's stands
-  in the header's row. The panel takes its room by the Mac's rule (`SidePanelRoom`, `WinUI/SidePanelFrame.swift`):
+  in the header's row. A shown tab too narrow for a letter of its name leaves the name out; the hover hint tells it.
+  The panel takes its room by the Mac's rule (`SidePanelRoom`, `WinUI/SidePanelFrame.swift`):
   beside the conversation, over its edge where that would get too narrow, over the whole of it in a narrower window, or
   in its place once expanded. It leaves the session
   rail its room where there is any, is dragged by the line beside it, closes when dragged past half its least width,

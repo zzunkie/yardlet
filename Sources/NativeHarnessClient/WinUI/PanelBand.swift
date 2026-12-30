@@ -6,14 +6,20 @@ import WinUI
 enum PanelBand {
     typealias Action = (title: String, run: @MainActor () -> Void)
 
-    private static let leastWords = 180.0
+    private nonisolated static let leastWords = 150.0
+    private nonisolated static let side = 10.0
+    private nonisolated static let gap = 10.0
+
+    nonisolated static func standsBelow(words: Double, buttons: Double, width: Double) -> Bool {
+        width - 2 * side - gap - buttons < min(words, max(leastWords, words * 0.6))
+    }
 
     static func make(_ text: String, glyph: String? = nil, size: Double = ConversationStyle.captionSize,
                      actions: [Action] = []) -> Grid {
         let band = Grid()
         band.background = WindowsTheme.subtleFill.brush
-        band.padding = Thickness(left: 10, top: 7, right: 10, bottom: 7)
-        band.columnSpacing = 10
+        band.padding = Thickness(left: side, top: 7, right: side, bottom: 7)
+        band.columnSpacing = gap
         SidebarStyle.columns(band, [SidebarStyle.star, SidebarStyle.auto])
         for _ in 0..<2 {
             let row = RowDefinition()
@@ -30,11 +36,13 @@ enum PanelBand {
         } else {
             band.children.append(words)
         }
-        if !actions.isEmpty { place(actions, beside: band) }
+        if !actions.isEmpty, let said = band.children.getAt(0) {
+            place(actions, beside: band, words: HomeRows.width(said))
+        }
         return band
     }
 
-    private static func place(_ actions: [Action], beside band: Grid) {
+    private static func place(_ actions: [Action], beside band: Grid, words: Double) {
         let buttons = ConversationStyle.row(actions.map { action in
             let label = ConversationStyle.text(action.title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
             label.foreground = WindowsTheme.accentText.brush
@@ -45,7 +53,8 @@ enum PanelBand {
         band.children.append(buttons)
         band.sizeChanged.addHandler { _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
-            let isBelow = Double(buttons.desiredSize.width) + leastWords > Double(change.newSize.width)
+            let isBelow = standsBelow(words: words, buttons: Double(buttons.desiredSize.width),
+                                      width: Double(change.newSize.width))
             buttons.margin = Thickness(left: 0, top: isBelow ? 4 : 0, right: 0, bottom: 0)
             try? Grid.setRow(buttons, isBelow ? 1 : 0)
             try? Grid.setColumn(buttons, isBelow ? 0 : 1)

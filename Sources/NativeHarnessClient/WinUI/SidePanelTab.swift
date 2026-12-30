@@ -25,6 +25,8 @@ final class SidePanelTabView {
     private let menu = MenuFlyout()
     private var drawn: SidePanelStrip.Item?
     private var isTitled = true
+    private var titleWidth: Double = 0
+    private var roomForTitle = Double.infinity
     private var isUnderPointer = false
     private var hasKeyboard = false
     private static let line: Double = 1
@@ -34,6 +36,7 @@ final class SidePanelTabView {
     private static var smallButton: Double { TextScale.shared.value.room(20, holding: 11) }
     private static let end: Double = 3
     private static let pixelRounding: Double = 2
+    private nonisolated static let leastTitle: Double = 20
 
     init(_ id: String, kind: SidePanelStrip.Kind) {
         self.id = id
@@ -148,7 +151,8 @@ final class SidePanelTabView {
 
     private func measure(_ item: SidePanelStrip.Item) {
         title.view.visibility = .visible
-        naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + HomeRows.width(title.view).rounded(.up)
+        titleWidth = HomeRows.width(title.view).rounded(.up)
+        naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + titleWidth
             + trailing(offersClose: item.isShown) + Self.pixelRounding
         layOut()
     }
@@ -156,6 +160,7 @@ final class SidePanelTabView {
     func fit(_ width: Double) {
         view.width = width
         isTitled = width >= min(Double(PanelTabMetrics.titledWidth), naturalWidth) - 0.5
+        roomForTitle = width - naturalWidth + titleWidth
         layOut()
     }
 
@@ -197,7 +202,7 @@ final class SidePanelTabView {
         view.background = item.isShown ? WindowsTheme.raisedTab.brush
             : isUnderPointer ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
         view.borderBrush = item.isShown ? WindowsTheme.separator.brush : SidebarStyle.clear
-        title.view.visibility = isTitled ? .visible : .collapsed
+        title.view.visibility = isTitled && Self.holds(titleWidth, in: roomForTitle) ? .visible : .collapsed
         close.visibility = isTitled ? .visible : .collapsed
         close.opacity = offersClose ? 1 : 0
         close.isHitTestVisible = offersClose
@@ -207,6 +212,8 @@ final class SidePanelTabView {
             ? Thickness(left: Self.side, top: 0, right: trailing(offersClose: offersClose), bottom: 0)
             : Thickness(left: (Double(PanelTabMetrics.markWidth) - Self.iconSize) / 2 - Self.line, top: 0, right: 0, bottom: 0)
     }
+
+    nonisolated static func holds(_ title: Double, in room: Double) -> Bool { room + 0.5 >= min(title, leastTitle) }
 
     private func trailing(offersClose: Bool) -> Double {
         let buttons = (offersClose ? Self.smallButton : 0) + (canMute ? Self.smallButton : 0)
