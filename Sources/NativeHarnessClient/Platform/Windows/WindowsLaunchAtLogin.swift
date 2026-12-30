@@ -15,7 +15,9 @@ final class LaunchAtLogin {
 
     static func live() -> LaunchAtLogin? {
         guard !QABackground.isOn, let command = WindowsStartupEntry.command(for: Bundle.main.executableURL) else { return nil }
-        return LaunchAtLogin(entry: WindowsStartupEntry(command: command))
+        let entry = WindowsStartupEntry(command: command)
+        if entry.followMove() { QAEventLog.append("startup entry: leads to this copy again") }
+        return LaunchAtLogin(entry: entry)
     }
 
     func refresh() {
@@ -53,13 +55,23 @@ struct WindowsStartupEntry {
         return (read(approved, kind: DWORD(RRF_RT_REG_BINARY))?.first ?? 0) & 1 == 0
     }
 
-    func add() -> Bool {
+    func add() -> Bool { write() && delete(approved) }
+
+    func followMove(exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.nativePath) }) -> Bool {
+        guard let kept = WindowsRegistry.text(run, name: name), let program = WindowsRegistry.program(of: kept),
+              let drive = program.wholeMatch(of: /([A-Za-z]:)[\\\/].*/)?.1,
+              "\(drive)\\".withCString(encodedAs: UTF16.self, { GetDriveTypeW($0) }) == UINT(DRIVE_FIXED),
+              !exists(URL(filePath: program)) else { return false }
+        return write()
+    }
+
+    private func write() -> Bool {
         var words = Array(command.utf16) + [0]
         let size = DWORD(words.count * 2)
         let status = run.withCString(encodedAs: UTF16.self) { key in
             name.withCString(encodedAs: UTF16.self) { RegSetKeyValueW(HKEY_CURRENT_USER, key, $0, DWORD(REG_SZ), &words, size) }
         }
-        return status == ERROR_SUCCESS && delete(approved)
+        return status == ERROR_SUCCESS
     }
 
     func remove() -> Bool {

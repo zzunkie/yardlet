@@ -60,6 +60,21 @@ final class WindowsLaunchAtLoginTests: XCTestCase {
         XCTAssertFalse(entry.isOn)
     }
 
+    func testTheEntryFollowsACopyThatWasMoved() throws {
+        let moved = WindowsStartupEntry(run: entry.run, approved: entry.approved, command: "\"C:\\Tools\\Yardlet\\Yardlet.exe\"")
+        XCTAssertFalse(moved.followMove(exists: { _ in false }), "Nobody turned it on")
+        XCTAssertTrue(entry.add())
+        XCTAssertFalse(moved.followMove(exists: { _ in true }), "Another copy that is still there keeps it")
+        XCTAssertEqual(WindowsRegistry.text(entry.run, name: "Yardlet"), entry.command)
+        approve(3)
+        XCTAssertTrue(moved.followMove(exists: { _ in false }))
+        XCTAssertEqual(WindowsRegistry.text(entry.run, name: "Yardlet"), moved.command)
+        XCTAssertFalse(moved.isOn, "Turned off in Task Manager stays off")
+        let away = WindowsStartupEntry(run: entry.run, approved: entry.approved, command: "\"\\\\nas\\team\\Yardlet.exe\"")
+        XCTAssertTrue(away.add())
+        XCTAssertFalse(moved.followMove(exists: { _ in false }), "A place that may only be away for now keeps it")
+    }
+
     func testOnlyAnInstalledCopyCanStartAtLogin() {
         let installed = URL(filePath: "C:\\Users\\a\\AppData\\Local\\YardletApp\\current\\NativeHarnessClient.exe")
         XCTAssertEqual(WindowsStartupEntry.command(for: installed, exists: { _ in true }),
