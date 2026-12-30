@@ -274,12 +274,20 @@ extension AppModel: TaskSuggestionToolHandling {
 
     func taskMessageSenders(for session: SessionRecord) -> TaskMessageSenderLookup {
         TaskMessageSenderLookup(
-            receiver: .init(id: session.id, startedFromTaskID: session.startedFromTaskID),
-            peer: { id in
-                self.store.sessions.first { $0.id == id }.map {
-                    TaskMessageSender.Peer(title: $0.title, harness: $0.harness, startedFromTaskID: $0.startedFromTaskID)
-                }
-            })
+            receiver: {
+                let peer = self.taskMessagePeer(session.id)
+                return .init(id: session.id, startedFromTaskID: peer.map(\.startedFromTaskID) ?? session.startedFromTaskID)
+            },
+            peer: { self.taskMessagePeer($0) })
+    }
+
+    private func taskMessagePeer(_ id: UUID) -> TaskMessageSender.Peer? {
+        if let live = store.sessions.first(where: { $0.id == id }) {
+            return .init(title: live.title, harness: live.harness, startedFromTaskID: live.startedFromTaskID)
+        }
+        return store.archivedOutline?[id].map {
+            .init(title: $0.title, harness: $0.harness, startedFromTaskID: $0.startedFromTaskID)
+        }
     }
 
     func taskSuggestionActions(for session: SessionRecord, askForFolder: @escaping (@escaping (URL?) -> Void) -> Void,

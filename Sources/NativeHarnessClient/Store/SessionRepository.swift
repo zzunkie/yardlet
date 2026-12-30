@@ -56,15 +56,24 @@ struct ArchivedSessionOutline: Identifiable, Hashable, Sendable {
     let id: UUID
     let parentTaskID: UUID?
     let connectionID: String?
+    var title = ""
+    var harness: HarnessKind?
+    var startedFromTaskID: UUID?
 
-    init(id: UUID, parentTaskID: UUID?, connectionID: String?) {
+    init(id: UUID, parentTaskID: UUID?, connectionID: String?, title: String = "", harness: HarnessKind? = nil,
+         startedFromTaskID: UUID? = nil) {
         self.id = id
         self.parentTaskID = parentTaskID
         self.connectionID = connectionID
+        self.title = title
+        self.harness = harness
+        self.startedFromTaskID = startedFromTaskID
     }
 
     init(_ record: ArchivedSessionRecord) {
-        self.init(id: record.id, parentTaskID: record.session.parentTaskID, connectionID: record.session.connection?.id)
+        self.init(id: record.id, parentTaskID: record.session.parentTaskID, connectionID: record.session.connection?.id,
+                  title: record.session.title, harness: record.session.harness,
+                  startedFromTaskID: record.session.startedFromTaskID)
     }
 }
 
@@ -166,7 +175,8 @@ actor SQLiteSessionRepository: SessionRepository {
     func loadArchivedOutline() async throws -> [ArchivedSessionOutline] {
         try ensureOpen()
         let statement = try prepare("""
-            SELECT id, parent_task_id, connection_binding
+            SELECT id, parent_task_id, connection_binding, harness, title, title_origin, workspace_path,
+                lineage_detached, placed_started_from_task_id
             FROM sessions
             WHERE archived = \(IndexState.archived.rawValue);
             """)
@@ -183,9 +193,17 @@ actor SQLiteSessionRepository: SessionRepository {
                     ?? JSONDecoder().decode(ProviderConnection.self, from: Data(binding.utf8)).id
                 connectionIDs[binding] = connectionID
             }
+            let parentTaskID = optionalText(statement, column: 1).flatMap(UUID.init(uuidString:))
+            let harness = text(statement, column: 3)
+            let titleOrigin = SessionTitleOrigin(rawValue: text(statement, column: 5)) ?? .legacy
+            let title = SessionTitleProjection.storedTitle(
+                text(statement, column: 4), origin: titleOrigin,
+                workspaceURL: URL(filePath: text(statement, column: 6)), home: chatWorkspaceHome)
+            let startedFromTaskID = sqlite3_column_int(statement, 7) != 0
+                ? optionalText(statement, column: 8).flatMap(UUID.init(uuidString:)) : parentTaskID
             outline.append(ArchivedSessionOutline(
-                id: id, parentTaskID: optionalText(statement, column: 1).flatMap(UUID.init(uuidString:)),
-                connectionID: connectionID))
+                id: id, parentTaskID: parentTaskID, connectionID: connectionID, title: title,
+                harness: harness.isEmpty ? nil : HarnessKind(rawValue: harness), startedFromTaskID: startedFromTaskID))
         }
         return outline
     }

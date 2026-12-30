@@ -2400,6 +2400,7 @@ struct MainWindow: View {
                                     isUnarchiving: model.unarchivingSessionIDs.contains(archivedReading.record.id),
                                     onUnarchive: { unarchiveShownTask(archivedReading.record) },
                                     onReadEarlier: { Task { await model.readEarlierArchivedHistory(archivedReading) } })
+                                .environment(\.taskMessageSenders, model.taskMessageSenders(for: archivedReading.session))
                             }
                             .onChange(of: model.store.archivedSessions) { _, archived in
                                 guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }

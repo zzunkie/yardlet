@@ -91,14 +91,14 @@ struct TaskMessageSender: Equatable {
 }
 
 struct TaskMessageSenderLookup {
-    var receiver: TaskMessageSender.Receiver
+    var receiver: @MainActor () -> TaskMessageSender.Receiver
     var peer: @MainActor (UUID) -> TaskMessageSender.Peer?
     var isBot: @MainActor (String) -> Bool = { _ in false }
 
     @MainActor
     func sender(of message: TaskMessage, canOpen: Bool) -> TaskMessageSender {
         let peer = UUID(uuidString: message.senderID).flatMap(peer)
-        return TaskMessageSender.resolve(message, receiver: receiver, peer: peer, isBot: isBot(message.senderID),
+        return TaskMessageSender.resolve(message, receiver: receiver(), peer: peer, isBot: isBot(message.senderID),
                                          canOpen: canOpen)
     }
 }

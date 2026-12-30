@@ -46,6 +46,7 @@ struct ConversationDesignTaskMessage: View {
                     .foregroundStyle(ParityTheme.text2)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .layoutPriority(1)
             }
         }
         .frame(maxWidth: Self.maximumWidth, alignment: .leading)
@@ -58,7 +59,6 @@ struct ConversationDesignTaskMessage: View {
             .foregroundStyle(ParityTheme.text)
             .lineLimit(1)
             .truncationMode(.middle)
-            .layoutPriority(1)
         if let id = sender.openableTaskID, let open = taskActions?.openTask {
             Button { open(id) } label: { label.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
@@ -66,7 +66,6 @@ struct ConversationDesignTaskMessage: View {
                 .help(L10n.string("Open the task that sent this message"))
                 .accessibilityHint(L10n.string("Opens the task that sent this message"))
                 .conversationLinkMenu(TaskLink.url(id), text: sender.name) { open(id) }
-                .layoutPriority(1)
         } else {
             label
         }
@@ -162,7 +161,7 @@ struct ConversationDesignToldBox: View {
                         .environment(\.conversationFindSlot, slot)
                         .textSelection(.enabled)
                 } else {
-                    folded(prefix.text, query: slot?.query)
+                    folded(prefix.text, slot: slot)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -185,7 +184,10 @@ struct ConversationDesignToldBox: View {
         }
         .accessibilityAction(named: L10n.string("Copy message")) { TranscriptClipboard.copy(text) }
         .onChange(of: slot?.active, initial: true) { _, active in
-            if active != nil, folds, !isExpanded { isExpanded = true }
+            if active != nil, !isExpanded { isExpanded = true }
+        }
+        .onChange(of: find?.scrollRequest?.token) {
+            if slot?.active != nil, !isExpanded { isExpanded = true }
         }
     }
 
@@ -193,12 +195,14 @@ struct ConversationDesignToldBox: View {
         !isWhole || (foldedHeight > 0 && wholeHeight > foldedHeight + 1)
     }
 
-    private func folded(_ words: String, query: String?) -> some View {
+    private func folded(_ words: String, slot: ConversationFindSlot?) -> some View {
         var attributed = AttributedString(words)
-        _ = ConversationFindStyle.mark(&attributed, query: query, active: nil, key: .text, scheme: colorScheme)
+        let fraction = ConversationFindStyle.mark(&attributed, query: slot?.query, active: slot?.active, key: .text,
+                                                  scheme: colorScheme)
         return prose(Text(attributed))
             .lineLimit(Self.lineLimit)
             .truncationMode(.tail)
+            .conversationFindAnchor(fraction)
     }
 
     private func prose(_ text: Text) -> some View {

@@ -89,16 +89,23 @@ extension RemoteHostModel {
     }
 
     func taskMessageSenders(in conversation: RemoteConversationModel) -> TaskMessageSenderLookup {
-        let receiver = task(conversation.taskID)
+        let taskID = conversation.taskID
         return TaskMessageSenderLookup(
-            receiver: .init(id: UUID(uuidString: conversation.taskID),
-                            startedFromTaskID: receiver?.parentTaskId.flatMap(UUID.init(uuidString:)), device: name),
-            peer: { id in
-                self.task(id.uuidString).map {
-                    TaskMessageSender.Peer(title: $0.title, harness: HarnessKind(rawValue: $0.harness),
-                                           startedFromTaskID: $0.parentTaskId.flatMap(UUID.init(uuidString:)))
-                }
-            })
+            receiver: {
+                .init(id: UUID(uuidString: taskID), startedFromTaskID: self.taskMessagePeer(taskID)?.startedFromTaskID,
+                      device: self.name)
+            },
+            peer: { self.taskMessagePeer($0.uuidString) })
+    }
+
+    private func taskMessagePeer(_ id: String) -> TaskMessageSender.Peer? {
+        if let live = task(id) {
+            return .init(title: live.title, harness: HarnessKind(rawValue: live.harness),
+                         startedFromTaskID: live.parentTaskId.flatMap(UUID.init(uuidString:)))
+        }
+        return archivedTasks?.first { $0.id.uuidString == id }.map {
+            .init(title: $0.session.title, harness: $0.session.harness, startedFromTaskID: $0.session.startedFromTaskID)
+        }
     }
 
     func suggestionActions(in conversation: RemoteConversationModel,
