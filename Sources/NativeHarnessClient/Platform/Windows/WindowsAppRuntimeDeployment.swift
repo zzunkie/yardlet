@@ -17,6 +17,7 @@ enum WindowsAppRuntimeDeployment {
 
         var familyName: String { "\(name)_\(publisherID)" }
         var isSingleton: Bool { name.contains(".Singleton") }
+        private var isOncePerPerson: Bool { isSingleton || name.contains(".Main") }
 
         var order: Int {
             if name.contains(".Main") { return 1 }
@@ -37,7 +38,7 @@ enum WindowsAppRuntimeDeployment {
 
         func isSatisfied(by fullName: String) -> Bool {
             guard let installed = Package(file: "", fullName: fullName), installed.familyName == familyName,
-                  installed.architecture == architecture || installed.architecture == "neutral" else { return false }
+                  installed.architecture == architecture || installed.architecture == "neutral" || isOncePerPerson else { return false }
             return installed.version.lexicographicallyPrecedes(version) == false
         }
 
