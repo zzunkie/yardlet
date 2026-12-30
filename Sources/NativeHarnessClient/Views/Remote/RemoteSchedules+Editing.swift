@@ -283,7 +283,7 @@ private struct RemoteScheduleDestination: View {
             editorError = refusal
             refusal = nil
             let requestKey = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected, reading: reading)
-            let response = await model.response(to: .scheduledTaskOptions(projectID: projectID, harness: draft.harness?.rawValue, settings: settings, scheduleID: existing?.id, accountID: draft.accountID))
+            let response = await model.responseToRead(.scheduledTaskOptions(projectID: projectID, harness: draft.harness?.rawValue, settings: settings, scheduleID: existing?.id, accountID: draft.accountID))
             guard !Task.isCancelled else { return }
             if response.ok {
                 options = response

@@ -59,7 +59,8 @@ struct RemoteTaskAccounts: View {
             }
         }
         .lineSpacing(3)
-        .padding(20).frame(width: 660).disabled(choosing).task { await refresh() }
+        .padding(20).frame(width: 660).disabled(choosing)
+        .task(id: model.isConnected) { if model.isConnected || accounts == nil { await refresh() } }
         .modalInitialFocus($isListFocused)
         .modalKeyboardScope(isBusy: choosing) { dismiss() }
     }

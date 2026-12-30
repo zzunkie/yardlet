@@ -122,6 +122,7 @@ final class TaskAccountDialog {
         let state = withObservationTracking {
             var state = read()
             state.move = pendingMove()
+            _ = host?.isReached
             return state
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -140,6 +141,7 @@ final class TaskAccountDialog {
         list.show(state.sections)
         PressUnderWay.show(host?.isChoosing == true, on: list.view)
         takeChoice()
+        host?.readLost()
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
     }
 

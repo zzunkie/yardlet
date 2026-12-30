@@ -75,12 +75,13 @@ final class WindowsHostWaitsTests: XCTestCase {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Studio", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
         var asked: [(id: String, request: RemoteRequest)] = []
+        var delivers = true
 
         init() {
             model.deliver = { [weak self] id, request in
                 await MainActor.run {
                     self?.asked.append((id, request))
-                    return true
+                    return self?.delivers ?? true
                 }
             }
             model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true))))
@@ -584,6 +585,70 @@ final class WindowsHostWaitsTests: XCTestCase {
         list(host.accountLists[2], ["home"])
         await refresh.value
         XCTAssertNil(accounts.problem)
+    }
+
+    func testAccountsThatCouldNotBeReachedAreReadOnceTheLineIsBack() async throws {
+        let host = Host(), accounts = HostTaskAccounts(model: host.model, taskID: "A")
+        accounts.onChange = { [weak accounts] in accounts?.readLost() }
+        let choice = Task { await accounts.choose("work") }
+        try await settle { host.actions.count == 1 }
+        host.delivers = false
+        host.loseLine()
+        let isTaken = await choice.value
+        XCTAssertFalse(isTaken)
+        XCTAssertNotNil(accounts.problem)
+        let before = host.accountLists.count
+        host.delivers = true
+        host.comeBack()
+        accounts.readLost()
+        try await settle { host.accountLists.count == before + 1 }
+        var response = RemoteResponse(re: host.accountLists[before])
+        response.taskAccounts = [RemoteAccount(id: "work", name: "work", current: nil, available: true)]
+        host.model.handle(.response(response))
+        try await settle { accounts.accounts != nil }
+        XCTAssertNil(accounts.problem)
+        accounts.readLost()
+        XCTAssertFalse(accounts.isReading)
+    }
+
+    func testALostSaveIsLookedForInTheList() async throws {
+        let host = Host(), text = "Sum up the notes", old = schedule("Other"), made = schedule(text)
+        let saving = try await lostCreation(on: host, text, beside: old)
+        let first = Task { await saving.lookForLost() }
+        try await settle { host.schedules.count == 2 }
+        host.list(host.schedules[1], [old])
+        let missing = await first.value
+        XCTAssertEqual(missing, .missing)
+        let second = Task { await saving.lookForLost() }
+        try await settle { host.schedules.count == 3 }
+        host.list(host.schedules[2], [old, made])
+        let found = await second.value
+        XCTAssertEqual(found, .saved(made.id.uuidString))
+        XCTAssertEqual(host.saves.count, 1)
+    }
+
+    func testALostChangeThatTheListCannotTellIsNotCalledSaved() async throws {
+        for (typed, expected) in [("Sum up", false), ("Sum up the notes", true)] {
+            let host = Host(), old = schedule("Sum up")
+            host.model.schedules.load()
+            try await settle { host.schedules.count == 1 }
+            host.list(host.schedules[0], [old])
+            try await settle { host.model.schedules.list != nil }
+            var changed = old
+            changed.prompt = typed
+            let saving = RemoteScheduleSaving(model: host.model, existing: old), sent = changed
+            let save = Task { await saving.save(sent, settings: ["model": "b"], confirmed: false) }
+            try await settle { host.saves.count == 1 }
+            host.loseLine()
+            _ = await save.value
+            host.comeBack()
+            let asked = host.schedules.count
+            let look = Task { await saving.lookForLost() }
+            try await settle { host.schedules.count > asked }
+            for id in host.schedules[asked...] { host.list(id, [changed]) }
+            let found = await look.value
+            XCTAssertEqual(found, expected ? .saved(old.id.uuidString) : .missing)
+        }
     }
 
     private func schedule(_ prompt: String) -> ScheduledTask {

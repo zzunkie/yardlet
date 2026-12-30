@@ -459,7 +459,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   from all tasks with a search field (`WinUI/ScheduleTaskPicker.swift`), and Ctrl+Enter saves. A new task has its account, model, permissions and browser profile there too
   (`WinUI/ScheduleRunChoices.swift`). Over a host's schedules the same editor asks the host what it offers each time a
   choice changes (`RemoteScheduleOptions`, `WinUI/RemoteScheduleDesk.swift`), saves there, and stays open with the
-  reason when the host refuses.
+  reason when the host refuses. After a save whose answer was lost with the line it looks once in the host's list when
+  the line is back, and closes only when what was sent is found there.
 - **Import conversation.** Import conversation…, New task's link as on the Mac's home, opens a dialog over the window
   with the Mac's sheet's look (`WinUI/ImportConversationPane.swift`) and continues a conversation a harness's own CLI
   or app started, as the Mac's File › Import conversation… does (docs/NATIVE_SESSION_STORAGE.md, "Importing

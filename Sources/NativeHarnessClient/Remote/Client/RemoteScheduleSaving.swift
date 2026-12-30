@@ -24,10 +24,17 @@ final class RemoteScheduleSaving {
         }
     }
 
+    enum Found: Equatable {
+        case saved(String)
+        case missing
+        case unreached
+    }
+
     private let model: RemoteHostModel
     private var savedID: String?
     private var unanswered: [Attempt] = []
     private var known: Set<String>?
+    private var listedBefore: RemoteSchedule?
 
     init(model: RemoteHostModel, existing: ScheduledTask?) {
         self.model = model
@@ -55,6 +62,7 @@ final class RemoteScheduleSaving {
                 unanswered = []
             }
         }
+        listedBefore = savedID.flatMap { id in model.schedules.list?.first { $0.id == id } }
         let answer = await model.response(to: .saveScheduledTask(scheduleID: savedID, definition: definition,
                                                                  settings: settings, confirmed: confirmed))
         if answer.ok {
@@ -63,6 +71,20 @@ final class RemoteScheduleSaving {
             unanswered.append(attempt)
         }
         return answer
+    }
+
+    func lookForLost() async -> Found {
+        guard let last = unanswered.last else { return .missing }
+        let list = await model.responseToRead(.scheduledTasks)
+        guard list.ok else { return .unreached }
+        let listed = list.schedules ?? []
+        if let savedID {
+            guard let listedBefore, !last.stands(in: listedBefore),
+                  listed.contains(where: { $0.id == savedID && last.stands(in: $0) }) else { return .missing }
+            return .saved(savedID)
+        }
+        guard let made = created(in: listed), made.attempt.isSame(as: last) else { return .missing }
+        return .saved(made.id)
     }
 
     private func created(in list: [RemoteSchedule]) -> (id: String, attempt: Attempt)? {

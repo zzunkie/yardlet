@@ -26,12 +26,20 @@ protocol ScheduleEditorDesk: AnyObject {
     func firstAccount(for harness: HarnessKind) -> String?
     func isReady(_ picks: ScheduleRunChoices.Picks, mode: ScheduleDestination.Mode) -> Bool
     func save(_ schedule: ScheduledTask, confirmed: Bool) async -> ScheduleSaveOutcome
+    var isReached: Bool { get }
+    func lookForLostSave() async -> ScheduleSaveOutcome
+}
+
+extension ScheduleEditorDesk {
+    var isReached: Bool { true }
+    func lookForLostSave() async -> ScheduleSaveOutcome { .failed(L10n.string("What you typed here is not saved yet.")) }
 }
 
 enum ScheduleSaveOutcome {
     case saved(UUID)
     case asks(ComposerPermissionSlot.Confirmation)
     case failed(String)
+    case unreached(String)
 }
 
 @MainActor

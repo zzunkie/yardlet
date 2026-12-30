@@ -14,13 +14,14 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
     private let options: RemoteScheduleOptions
     private let choices: RemoteScheduleChoices
     private let saving: RemoteScheduleSaving
+    private var sentPicks: [String: String] = [:]
 
     init(model: RemoteHostModel, draft: ScheduleDraft, existing: ScheduledTask?, log: QAEventLog) {
         self.model = model
         self.existing = existing
         calendar = model.schedules.calendar
         saving = RemoteScheduleSaving(model: model, existing: existing)
-        options = RemoteScheduleOptions(existing: existing, ask: { await model.response(to: $0) },
+        options = RemoteScheduleOptions(existing: existing, ask: { await model.responseToRead($0) },
                                         explain: { model.schedules.refusal($0, of: existing) })
         choices = RemoteScheduleChoices(model: model, options: options, picks: .init(draft, projects: []),
                                         accountName: existing.flatMap { model.schedules.context.accountName($0) }, log: log)
@@ -56,13 +57,28 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
         var (schedule, picks) = model.schedules.edited(schedule, openedAs: existing, picks: options.picks,
                                                        hasPicked: options.hasPicked)
         if schedule.destination.workspacePath != AppModelRemoteBridge.hostFolder { schedule.destination.workspacePath = nil }
+        sentPicks = options.picks
         let response = await saving.save(schedule, settings: isNewTask ? picks : [:], confirmed: question != nil)
         guard response.ok else {
             if response.error?.code == .notAllowed { options.readAgain() }
-            return .failed(model.schedules.refusal(response.error, of: existing))
+            let reason = model.schedules.refusal(response.error, of: existing)
+            return response.error == RemoteHostModel.notConnected ? .unreached(reason) : .failed(reason)
         }
         model.schedules.load()
         return .saved(response.scheduleId.flatMap(UUID.init(uuidString:)) ?? schedule.id)
+    }
+
+    var isReached: Bool { model.isConnected }
+
+    func lookForLostSave() async -> ScheduleSaveOutcome {
+        switch await saving.lookForLost() {
+        case let .saved(id):
+            model.schedules.load()
+            if options.picks == sentPicks, let id = UUID(uuidString: id) { return .saved(id) }
+        case .missing: break
+        case .unreached: return .unreached(RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name))
+        }
+        return .failed(L10n.string("What you typed here is not saved yet."))
     }
 }
 

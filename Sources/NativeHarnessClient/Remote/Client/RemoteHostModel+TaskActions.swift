@@ -45,7 +45,7 @@ struct RemoteArchiveReading {
 
 extension RemoteHostModel {
     func readTaskAccounts(_ taskID: String, refresh: Bool = false) async throws(RemoteError) -> [RemoteAccount] {
-        let response = await response(to: .taskAccounts(taskID: taskID, refresh: refresh))
+        let response = await responseToRead(.taskAccounts(taskID: taskID, refresh: refresh))
         guard response.ok, let accounts = response.taskAccounts else { throw response.error ?? RemoteError(.unavailable) }
         return accounts
     }

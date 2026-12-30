@@ -33,6 +33,10 @@ final class ScheduleEditorDialog {
     private var mustWait: Bool { savingSince.map { .now - $0 < Self.longestSave } ?? false }
     private var held: (keyboard: KeptKeyboard, promise: KeyboardPromise)?
     private var failure: String?
+    private var lost: ScheduleDraft?
+    private var hasLooked = false
+    private var isLooking = false
+    private var isClosed = false
     private var offered: Offered?
 
     private struct Offered: Equatable {
@@ -100,6 +104,7 @@ final class ScheduleEditorDialog {
         Task { [weak self] in
             guard let self else { return }
             _ = try? await self.dialog.showAsync()?.get()
+            self.isClosed = true
             self.desk.rows.close()
             self.onClose()
             self.log.write("schedule editor: closed")
@@ -116,9 +121,11 @@ final class ScheduleEditorDialog {
 
     private func save(confirmed: Bool) {
         takeTyped()
-        guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return check() }
+        guard !isSaving, !isLooking, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return check() }
         savingSince = .now
+        lost = nil
         changed()
+        let sent = draft
         let schedule = draft.schedule(
             projects: desk.projects, existing: existing, now: desk.now(), calendar: calendar,
             targetHarness: draft.mode == .continueTask ? targetTask?.harness : nil)
@@ -144,6 +151,41 @@ final class ScheduleEditorDialog {
                 return
             case let .failed(reason):
                 self.failure = reason
+            case let .unreached(reason):
+                self.failure = reason
+                self.lost = sent
+                self.hasLooked = false
+            }
+            self.check()
+        }
+    }
+
+    private func lookForLostSave() {
+        if !desk.isReached { hasLooked = false }
+        guard let sent = lost, desk.isReached, !hasLooked, !isLooking, !isSaving, !isClosed else { return }
+        hasLooked = true
+        isLooking = true
+        failure = nil
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.desk.lookForLostSave()
+            self.isLooking = false
+            guard !self.isClosed else { return }
+            self.takeTyped()
+            switch outcome {
+            case let .saved(id):
+                self.log.write("scheduled task: found after a lost answer")
+                self.lost = nil
+                if self.draft == sent {
+                    self.leaving.finish()
+                    return self.onSaved(id)
+                }
+                self.failure = L10n.string("What you typed here is not saved yet.")
+            case let .failed(reason):
+                self.lost = nil
+                self.failure = reason
+            case let .unreached(reason): self.failure = reason
+            case .asks: break
             }
             self.check()
         }
@@ -493,6 +535,7 @@ final class ScheduleEditorDialog {
     }
 
     private func check() {
+        lookForLostSave()
         holdStill()
         let now = desk.now()
         let issue = problemText() ?? failure ?? (isSaving ? L10n.string("Saving…") : nil)
@@ -503,7 +546,7 @@ final class ScheduleEditorDialog {
         problem.margin = Thickness(left: 0, top: issue == nil ? 0 : 12, right: 0, bottom: 0)
         problem.visibility = issue == nil ? .collapsed : .visible
         if !leaving.isAsking {
-            dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
+            dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && !isLooking && desk.isReady(picks, mode: draft.mode)
         }
         let next = problemText() == nil ? draft.nextRun(now: now, calendar: calendar) : nil
         let coming = next.map { L10n.format("Next run %@", ScheduleText.moment($0, relativeTo: now, calendar: calendar)) }
