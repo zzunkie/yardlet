@@ -92,7 +92,7 @@ enum HarnessRuntimeVersionProbe {
             NativeProcessTree.terminate(process: process)
             throw HarnessAdapterError.processExited(code: -1, message: L10n.string("Timed out"))
         }
-        let output = String(decoding: reading.wholeBlockingThread(), as: UTF8.self)
+        let output = PrintedErrors.text(reading.wholeBlockingThread())
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(

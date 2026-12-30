@@ -55,7 +55,7 @@ enum AccountCommandRunner {
             }
             return AccountCommandResult(
                 exitCode: exit.status,
-                output: String(decoding: data, as: UTF8.self)
+                output: PrintedErrors.text(data)
             )
         }.value
     }

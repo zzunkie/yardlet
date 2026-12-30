@@ -528,7 +528,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
                 L10n.string("Cursor did not create a chat in time")
             )
         case let .exited(status, output):
-            let text = String(decoding: output, as: UTF8.self)
+            let text = PrintedErrors.text(output)
             guard status == 0 else {
                 throw HarnessAdapterError.processExited(
                     code: status,
