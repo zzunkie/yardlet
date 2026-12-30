@@ -896,6 +896,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
     func setAuthentication(_ id: UUID, token: String?, tokenHeader: String?, clientID: String?, clientSecret: String?) async throws {
+        await pendingCredentialChange?.value
         guard let record = record(id), record.localService == nil, record.program == nil, !isConnecting(id) else {
             throw CancellationError()
         }

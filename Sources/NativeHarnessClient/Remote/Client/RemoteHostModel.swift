@@ -537,8 +537,9 @@ final class RemoteHostModel: Identifiable {
     }
 
     private func saveHost() {
-        if let saved = store?.host(id) { host.autoConnect = saved.autoConnect }
-        store?.save(host)
+        guard let store, let saved = store.host(id) else { return }
+        host.autoConnect = saved.autoConnect
+        store.save(host)
     }
 
     private func resync() {
