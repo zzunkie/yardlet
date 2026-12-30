@@ -627,6 +627,31 @@ final class PiRPCAdapterTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testAProgramThatEndsWhileItIsStoppedCountsAsStopped() async throws {
+        let transport = FakePiRPCTransport(sessionFile: "/tmp/pi-ended-stop.jsonl", deferPromptResponses: true)
+        let adapter = PiRPCAdapter(kind: .pi, executableURL: URL(filePath: "/tmp/fake-pi"), transportFactory: { _ in transport })
+        let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/project"), initialPrompt: nil))
+        let stream = await adapter.events(for: handle)
+        let collected = Task {
+            var payloads: [HarnessEventPayload] = []
+            for await event in stream { payloads.append(event.payload) }
+            return payloads
+        }
+        try await adapter.send("Run the tests", to: handle)
+        try await waitUntil { await transport.pendingPromptCount == 1 }
+        await transport.holdAbort()
+        let stop = Task { try await adapter.interrupt(handle) }
+        try await waitUntil { await transport.requestTypes.contains("abort") }
+        await transport.exit()
+        try await stop.value
+        let payloads = await collected.value
+        XCTAssertEqual(payloads.filter { $0 == .turnStopped }.count, 1)
+        XCTAssertFalse(payloads.contains { if case .error = $0 { true } else { false } })
+        XCTAssertFalse(payloads.contains(.sessionStatusChanged(.failed)))
+        await adapter.close(handle)
+    }
+
     private func textDelta(_ text: String) -> JSONValue {
         .object([
             "type": .string("message_update"),

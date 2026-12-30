@@ -84,6 +84,35 @@ final class WindowsEndedAgentTests: XCTestCase {
         }
     }
 
+    func testPiThatEndsWhileItIsStoppedCountsAsStopped() async throws {
+        for holdsPrompt in [false, true] {
+            let agent = EndingPi()
+            await agent.holdStops(andPrompts: holdsPrompt)
+            let adapter = PiRPCAdapter(kind: .pi, executableURL: URL(filePath: #"C:\none\pi.exe"#), transportFactory: { _ in agent })
+            let handle = try await adapter.createSession(request)
+            let payloads = await collected(adapter, handle)
+            try await adapter.send("Build it", to: handle)
+            if holdsPrompt { try await waitUntil { await agent.waitingCount == 1 } }
+            let stop = Task { try await adapter.interrupt(handle) }
+            try await waitUntil { await agent.stops == 1 }
+            await agent.die(ending)
+            try await stop.value
+            assertStopped(await payloads.value)
+        }
+    }
+
+    func testPiThatEndsInTheTurnAfterAStopTellsItsReason() async throws {
+        let agent = EndingPi()
+        let adapter = PiRPCAdapter(kind: .pi, executableURL: URL(filePath: #"C:\none\pi.exe"#), transportFactory: { _ in agent })
+        let handle = try await adapter.createSession(request)
+        let payloads = await collected(adapter, handle)
+        try await adapter.send("Build it", to: handle)
+        try await adapter.interrupt(handle)
+        try await adapter.send("Now test it", to: handle)
+        await agent.die(ending)
+        assertFailed(await payloads.value)
+    }
+
     private var request: CreateHarnessSessionRequest {
         CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory),
                                     initialPrompt: nil)
@@ -99,6 +128,17 @@ final class WindowsEndedAgentTests: XCTestCase {
         let all = await payloads.value
         XCTAssertEqual(all.last, .sessionStatusChanged(.failed))
         return errors(in: all)
+    }
+
+    private func assertStopped(_ payloads: [HarnessEventPayload], line: UInt = #line) {
+        XCTAssertEqual(errors(in: payloads), [], line: line)
+        XCTAssertFalse(payloads.contains(.sessionStatusChanged(.failed)), line: line)
+        XCTAssertEqual(payloads.filter { $0 == .turnStopped }.count, 1, line: line)
+    }
+
+    private func assertFailed(_ payloads: [HarnessEventPayload], line: UInt = #line) {
+        XCTAssertEqual(errors(in: payloads), [told], line: line)
+        XCTAssertFalse(payloads.contains(.turnStopped), line: line)
     }
 
     private func collected(_ adapter: any HarnessAdapter, _ handle: HarnessSessionHandle) async -> Task<[HarnessEventPayload], Never> {
@@ -169,11 +209,21 @@ private actor EndingPi: PiRPCTransport {
     private let frames = AsyncStream<PiRPCRawFrame>.makeStream()
     private var ended: HarnessAdapterError?
     private var endOfStop: HarnessAdapterError?
+    private var held: Set<String> = []
+    private var waiting: [CheckedContinuation<JSONValue, Error>] = []
+    private(set) var stops = 0
+
+    var waitingCount: Int { waiting.count }
+
+    func holdStops(andPrompts holdsPrompts: Bool) { held = holdsPrompts ? ["abort", "prompt"] : ["abort"] }
 
     func start(_ configuration: PiRPCLaunchConfiguration) async throws {}
 
     func request(_ value: JSONValue, id: String) async throws -> JSONValue {
-        .object(["data": .object(["sessionFile": .string(#"C:\work\session.jsonl"#), "agentInvoked": .bool(true)])])
+        let type = value["type"]?.stringValue ?? ""
+        if type == "abort" { stops += 1 }
+        if held.contains(type) { return try await withCheckedThrowingContinuation { waiting.append($0) } }
+        return .object(["data": .object(["sessionFile": .string(#"C:\work\session.jsonl"#), "agentInvoked": .bool(true)])])
     }
 
     func send(_ value: JSONValue) async throws {}
@@ -188,6 +238,8 @@ private actor EndingPi: PiRPCTransport {
 
     func die(_ ending: HarnessAdapterError?) {
         ended = ending
+        for request in waiting { request.resume(throwing: ending ?? .processExited(code: 0, message: "")) }
+        waiting = []
         frames.continuation.finish()
     }
 }

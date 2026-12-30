@@ -272,22 +272,24 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
 
     func interrupt(_ session: HarnessSessionHandle) async throws {
         let transport = try transport(for: session)
+        let stopsRunningTurn = runningSessionIDs.contains(session.localSessionID)
+        if stopsRunningTurn { limitStop(of: session.localSessionID, over: transport) }
         let pendingRequestIDs = permissions.compactMap { requestID, context in
             context.localSessionID == session.localSessionID ? requestID : nil
         }
-        for requestID in pendingRequestIDs {
-            guard let context = permissions[requestID] else { continue }
-            try await transport.send(
-                PiRPCProtocol.cancelExtensionUI(id: context.providerRequestID)
-            )
-            permissions.removeValue(forKey: requestID)
-        }
-        if runningSessionIDs.contains(session.localSessionID) { limitStop(of: session.localSessionID, over: transport) }
-        let id = takeRequestID(prefix: "abort")
         do {
+            for requestID in pendingRequestIDs {
+                guard let context = permissions[requestID] else { continue }
+                try await transport.send(
+                    PiRPCProtocol.cancelExtensionUI(id: context.providerRequestID)
+                )
+                permissions.removeValue(forKey: requestID)
+            }
+            let id = takeRequestID(prefix: "abort")
             _ = try await transport.request(PiRPCProtocol.abort(id: id), id: id)
         } catch {
             guard transports[session.localSessionID] === transport else { return }
+            if stopsRunningTurn, case HarnessAdapterError.processExited = error { return }
             liftStopLimit(of: session.localSessionID)
             throw error
         }
@@ -311,12 +313,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
 
     private func endUnansweringProgram(of localSessionID: UUID, over transport: any PiRPCTransport) async {
         guard !Task.isCancelled, transports[localSessionID] === transport,
-              runningSessionIDs.remove(localSessionID) != nil else { return }
-        for var activity in (activities[localSessionID] ?? [:]).values.sorted(by: { $0.id < $1.id }) {
-            activity.outcome = .stopped
-            emit(.activityCompleted(activity), for: localSessionID)
-        }
-        emit(.turnStopped, for: localSessionID)
+              runningSessionIDs.contains(localSessionID) else { return }
         await transportEnded(transport, for: localSessionID, ending: nil)
     }
 
@@ -570,6 +567,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
             }
             if failed {
                 runningSessionIDs.remove(localSessionID)
+                liftStopLimit(of: localSessionID)
                 promptTasks.removeValue(forKey: localSessionID)?.cancel()
                 activities.removeValue(forKey: localSessionID)
                 emit(.sessionStatusChanged(.failed), for: localSessionID, rawData: frame.data)
@@ -677,10 +675,12 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     }
 
     private func failTurn(_ error: Error, for localSessionID: UUID) {
+        if stopLimits[localSessionID] != nil, case HarnessAdapterError.processExited = error { return }
         promptTasks.removeValue(forKey: localSessionID)
         activities.removeValue(forKey: localSessionID)
         guard handles[localSessionID] != nil else { return }
         runningSessionIDs.remove(localSessionID)
+        liftStopLimit(of: localSessionID)
         emit(.error(message: error.localizedDescription, recoverable: true), for: localSessionID)
         emit(.sessionStatusChanged(.failed), for: localSessionID)
     }
@@ -689,11 +689,18 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
                                 ending: HarnessAdapterError?) async {
         guard transports[localSessionID] === ended else { return }
         transports.removeValue(forKey: localSessionID)
-        stopLimits.removeValue(forKey: localSessionID)
+        let isStopping = stopLimits.removeValue(forKey: localSessionID) != nil
         messageTasks.removeValue(forKey: localSessionID)
         promptTasks.removeValue(forKey: localSessionID)?.cancel()
         statsTasks.removeValue(forKey: localSessionID)?.cancel()
-        if runningSessionIDs.remove(localSessionID) != nil {
+        let wasRunning = runningSessionIDs.remove(localSessionID) != nil
+        if wasRunning, isStopping {
+            for var activity in (activities[localSessionID] ?? [:]).values.sorted(by: { $0.id < $1.id }) {
+                activity.outcome = .stopped
+                emit(.activityCompleted(activity), for: localSessionID)
+            }
+            emit(.turnStopped, for: localSessionID)
+        } else if wasRunning {
             let message = ending?.localizedDescription ?? L10n.format("Connection to %@ ended.", kind.displayName)
             emit(.error(message: message, recoverable: true), for: localSessionID)
             emit(.sessionStatusChanged(.failed), for: localSessionID)
