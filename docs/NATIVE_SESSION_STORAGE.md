@@ -237,8 +237,8 @@ read nothing in it, whatever mode the files inside have.
   and rollback journal of its `VACUUM`); with less it is put off in the same way, and when the free space is not known
   it goes on.
   While the archive is being upgraded or cannot be opened, `read_task` searches and pages the conversation in the
-  task's own records, as for a task the archive does not hold, and says that the archive could not be read only when
-  those hold nothing.
+  task's own records, as for a task the archive does not hold, and says that these may hold less than the archive. When
+  they hold nothing, it answers that the archive could not be read.
   What could not be written, for example while another program holds the file on Windows, is written whole with the
   conversation's next message. Quitting waits only briefly for the archive and closes it. An archive of a newer schema
   version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new

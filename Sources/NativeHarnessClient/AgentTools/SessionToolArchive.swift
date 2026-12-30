@@ -10,6 +10,8 @@ enum SessionToolArchive {
     static let neighborCharacterLimit = 16_000
     static let neighborToolArgumentsLimit = 300
     static let neighborToolOutputLimit = 600
+    static let ownRecordsNote = "The conversation archive can't be read now, so this comes from the task's own records, "
+        + "which may hold less than the archive and number its positions differently."
 
     enum Request: Equatable, Sendable {
         case search(query: String, limit: Int)

@@ -186,6 +186,7 @@ extension AppModel {
 
         if records.isEmpty, let unopened { return unopened }
         let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
+            + (unopened == nil ? "" : "\n\n" + SessionToolArchive.ownRecordsNote)
         let projected = SessionToolArchive.inMemoryItems(taskID: id, records: records)
         switch request {
         case let .search(query, limit):
