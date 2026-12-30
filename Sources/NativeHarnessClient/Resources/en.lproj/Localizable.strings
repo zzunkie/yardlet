@@ -2305,6 +2305,7 @@
 "That account can't be used on %@ now." = "That account can't be used on %@ now.";
 "This harness doesn't take these pictures or files." = "This harness doesn't take these pictures or files.";
 "%@ no longer has this message's files. Send it again." = "%@ no longer has this message's files. Send it again.";
+"%@ doesn't have enough free disk space for this file." = "%@ doesn't have enough free disk space for this file.";
 "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready." = "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready.";
 "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice." = "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice.";
 "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again." = "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again.";

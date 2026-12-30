@@ -184,6 +184,19 @@ final class WindowsHostSendingTests: XCTestCase {
             "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready.")
     }
 
+    func testAHostWithoutRoomForAFileSaysSo() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt")]
+        let files = prepare(draft, for: host)
+        try await settle { host.parts.count == 1 }
+        host.refuse(0, .tooLarge)
+        let sent = await files.value
+        XCTAssertNil(sent)
+        XCTAssertEqual(host.model.commandError,
+                       L10n.format("%@ doesn't have enough free disk space for this file.", host.model.name))
+    }
+
     func testTheLimitCountsFromTheLastPartThatArrived() async throws {
         let draft = TaskComposerDraft()
         let sending = RemoteFileSending(draft: draft, messageID: draft.messageID()) { true }

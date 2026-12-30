@@ -1186,6 +1186,8 @@ final class RemoteHostModel: Identifiable {
             break
         case .failure(.tooLarge):
             commandError = L10n.string("The file is too large to send.")
+        case let .failure(.refused(error)) where error?.code == .tooLarge:
+            commandError = L10n.format("%@ doesn't have enough free disk space for this file.", name)
         case let .failure(.refused(error)):
             commandError = Self.message(for: error, host: name)
         case .failure(.unreadable):
