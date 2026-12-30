@@ -53,6 +53,10 @@ final class WindowsTaskErrorTests: XCTestCase {
     func testAnErrorAboutPaymentLinksItsBillingPage() {
         XCTAssertEqual(ProviderSignIn.billingPage(in: unpaid, harness: .claudeCode)?.absoluteString,
                        "https://claude.ai/settings/billing")
+        let free = "Claude Code isn't included in your plan · Upgrade to Pro to keep going: https://claude.ai/upgrade"
+            + " (if you just paid, try again shortly)"
+        XCTAssertEqual(ProviderSignIn.billingPage(in: free, harness: .claudeCode).map(ProviderSignIn.shownAddress),
+                       "claude.ai/upgrade")
         XCTAssertNil(ProviderSignIn.billingPage(in: unpaid, harness: .codex))
         XCTAssertNil(ProviderSignIn.billingPage(in: "Your payment is past due", harness: .claudeCode))
         XCTAssertNil(ProviderSignIn.billingPage(in: "See https://claude.ai/settings/billing", harness: .claudeCode))

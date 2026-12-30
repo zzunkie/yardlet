@@ -51,7 +51,7 @@ struct TranscriptErrorCard: View {
             }
             if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
                 if let url = ProviderSignIn.billingPage(in: message, harness: harness) {
-                    Link("claude.ai/settings/billing", destination: url).font(.callout)
+                    Link(ProviderSignIn.shownAddress(of: url), destination: url).font(.callout)
                 }
                 if let failure = providerNotices?.switchError {
                     Text(failure).font(.caption).foregroundStyle(ConversationDesign.secondary)

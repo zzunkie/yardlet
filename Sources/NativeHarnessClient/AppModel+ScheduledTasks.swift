@@ -183,6 +183,7 @@ extension AppModel {
 
     private func moveToAccountWithRoom(_ task: SessionRecord) async -> AccountAssignment? {
         if movesTasksToAccountsWithRoom, planLimit(for: task) == nil,
+           connections.snapshot(for: task.harness, connection: task.connection)?.state != .paymentRequired,
            Date() < task.updatedAt.addingTimeInterval(AccountRouting.promptCacheLifetime) { return nil }
         let account = await accountReplacing(
             task.connection, harness: task.harness, model: Self.modelOption(task.providerOptions, harness: task.harness)) {

@@ -31,15 +31,20 @@ enum ProviderSignIn {
         let text = message.lowercased().replacingOccurrences(of: "’", with: "'")
         return text.contains("can't use your claude subscription")
             || text.contains("payment is past due")
+            || text.contains("claude code isn't included in your plan")
             || (text.contains("subscription") && text.contains("claude.ai/settings/billing")
                 && ["pay or renew", "renew your subscription", "subscription is inactive",
                     "subscription has expired"].contains(where: text.contains))
     }
 
     static func billingPage(in message: String, harness: HarnessKind) -> URL? {
-        let address = "https://claude.ai/settings/billing"
-        guard needsSubscriptionPayment(message, harness: harness), message.contains(address) else { return nil }
-        return URL(string: address)
+        guard needsSubscriptionPayment(message, harness: harness) else { return nil }
+        return ["https://claude.ai/settings/billing", "https://claude.ai/upgrade"]
+            .first(where: message.contains).flatMap(URL.init(string:))
+    }
+
+    static func shownAddress(of page: URL) -> String {
+        (page.host() ?? "") + page.path()
     }
 
     static func neededHere(_ harness: HarnessKind) -> String {

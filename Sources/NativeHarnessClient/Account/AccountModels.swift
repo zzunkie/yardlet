@@ -304,6 +304,14 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
 
 extension HarnessAccountSnapshot {
     var quotas: [AccountUsageMetric] { usage.filter { $0.evidence == .exactQuota } }
+    func provesPaidSubscription(afterSignIn: Bool = false) -> Bool {
+        usageProbeFailed != true && (afterSignIn || !quotas.isEmpty)
+    }
+
+    func usageStillKnown(at now: Date) -> [AccountUsageMetric] {
+        guard usageProbeFailed == true else { return usage }
+        return usage.filter { metric in metric.resetsAt.map { $0 > now } ?? true }
+    }
 
     var usageTotals: [AccountUsageMetric] {
         usage.filter { $0.evidence != .exactQuota && !$0.id.hasPrefix(HarnessAccountBroker.dailyUsageIDPrefix) }

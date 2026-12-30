@@ -306,8 +306,8 @@ enum ConversationMessages {
         }
         card.children.append(WrappingRow(spacing: 8, buttons).view)
         if let page = ProviderSignIn.billingPage(in: error.message, harness: harness) {
-            card.children.append(links.text("claude.ai/settings/billing", to: page, size: ConversationStyle.calloutSize,
-                                            color: WindowsTheme.accentText))
+            card.children.append(links.text(ProviderSignIn.shownAddress(of: page), to: page,
+                                            size: ConversationStyle.calloutSize, color: WindowsTheme.accentText))
         }
         if let switchError, ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness) {
             card.children.append(ConversationStyle.prose(switchError, size: ConversationStyle.captionSize, tone: .secondary))

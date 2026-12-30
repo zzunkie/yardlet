@@ -1272,7 +1272,7 @@ final class ProviderConnectionStore {
                 let executable = runtimeSelections.selectedURL(for: harness)
                 let snapshot = await self.readDefault(descriptor, executableURL: executable)
                 guard isLatest(), runtimeSelections.selectedURL(for: harness) == executable else { return }
-                self.applyDefault(snapshot, rechecksSubscription: retry && snapshot.usageProbeFailed != true)
+                self.applyDefault(snapshot, rechecksSubscription: retry && snapshot.provesPaidSubscription(afterSignIn: policy == .restart))
             }
             if let task { running.append(task) }
         }
@@ -1283,7 +1283,7 @@ final class ProviderConnectionStore {
                 let value = await self.read(connection, executableURL: runtimeSelections.selectedURL(for: connection.harness),
                                             statusOnly: self.heldAccountReads.contains(connection.id))
                 guard isLatest(), self.connections.contains(connection) else { return }
-                self.apply(value, for: connection, rechecksSubscription: retry && value.usageProbeFailed != true)
+                self.apply(value, for: connection, rechecksSubscription: retry && value.provesPaidSubscription(afterSignIn: policy == .restart))
             }
             if let task { running.append(task) }
         }

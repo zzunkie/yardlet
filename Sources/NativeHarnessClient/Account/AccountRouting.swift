@@ -107,7 +107,9 @@ enum AccountRouting {
         }
         let read = candidates.filter { $0.offersModel != false && $0.choice.snapshot?.state != .paymentRequired }.enumerated().map { offset, candidate in
             Read(offset: offset, candidate: candidate,
-                 headroom: candidate.choice.snapshot.flatMap { headroom(of: $0.usage, model: model, now: now) })
+                 headroom: candidate.choice.snapshot.flatMap {
+                     headroom(of: $0.usageStillKnown(at: now), model: model, now: now)
+                 })
         }
         func earlier(_ lhs: Read, _ rhs: Read) -> Bool {
             if lhs.candidate.isNewTaskAccount != rhs.candidate.isNewTaskAccount { return lhs.candidate.isNewTaskAccount }

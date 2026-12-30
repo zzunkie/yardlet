@@ -380,7 +380,7 @@ final class HarnessSignIn {
         sessions[choice.id] = nil
         cancelled.remove(choice.id)
         phases[choice.id] = nil
-        Task { await recheck(choice) }
+        Task { await recheck(choice, signedIn: false) }
     }
 
     private func hasDetails(_ choice: AccountChoice) -> Bool { sessions[choice.id]?.hasWords == true }
@@ -396,8 +396,8 @@ final class HarnessSignIn {
         model.connections.snapshot(for: choice.harness, connection: choice.connection)?.state
     }
 
-    private func recheck(_ choice: AccountChoice) async {
-        await model.connections.check(choice, policy: .restart, rechecksSubscription: true,
+    private func recheck(_ choice: AccountChoice, signedIn: Bool = true) async {
+        await model.connections.check(choice, policy: .restart, rechecksSubscription: signedIn,
                                       runtimeSelections: model.runtimeSelections)
     }
 
@@ -435,7 +435,7 @@ final class HarnessSignIn {
             endCancelled(choice)
             return false
         }
-        await recheck(choice)
+        await recheck(choice, signedIn: false)
         log.write("sign-out ended: \(harness.rawValue)")
         guard !cancelled.contains(id) else {
             endCancelled(choice)

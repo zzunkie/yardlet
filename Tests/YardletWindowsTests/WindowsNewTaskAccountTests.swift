@@ -47,6 +47,46 @@ final class WindowsNewTaskAccountTests: XCTestCase {
                        HarnessKind.claudeCode.displayName)
     }
 
+    private func claude(_ id: String, used: Double, resetsIn seconds: Double, probeFailed: Bool?,
+                        now: Date) -> HarnessAccountSnapshot {
+        let window = AccountUsageMetric(id: "weekly", label: "7 day limit", usedFraction: used, detail: "",
+                                        resetsAt: now.addingTimeInterval(seconds), evidence: .exactQuota,
+                                        windowMinutes: 10_080)
+        return HarnessAccountSnapshot(id: id, harness: .claudeCode, providerID: nil, state: .signedIn,
+                                      accountLabel: "\(id)@example.test", usageProbeFailed: probeFailed, detail: "",
+                                      credentialOwner: "", checkedAt: now, usage: [window], canLogin: false, canLogout: false)
+    }
+
+    func testAnAccountThatCannotBeReadDoesNotWinWithALimitThatHasReset() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func candidate(_ snapshot: HarnessAccountSnapshot) -> AccountRouting.Candidate {
+            let saved = ProviderConnection(id: snapshot.id, name: snapshot.id, harness: .claudeCode, providerID: nil,
+                                           homePath: nil, credentialSelector: nil)
+            return AccountRouting.Candidate(choice: AccountChoice(harness: .claudeCode, connection: saved, snapshot: snapshot),
+                                            runningTasks: 0, isNewTaskAccount: false)
+        }
+        let busy = candidate(claude("busy", used: 0.6, resetsIn: 302_400, probeFailed: false, now: now))
+        func chosen(over probeFailed: Bool?, resetsIn seconds: Double) -> String? {
+            let other = candidate(claude("ended", used: 0.9, resetsIn: seconds, probeFailed: probeFailed, now: now))
+            return AccountRouting.ranked([other, busy], model: nil, now: now)?.choice.connection?.id
+        }
+        XCTAssertEqual(chosen(over: true, resetsIn: -60), "busy")
+        XCTAssertEqual(chosen(over: false, resetsIn: -60), "ended")
+        XCTAssertEqual(chosen(over: nil, resetsIn: -60), "ended")
+        XCTAssertEqual(claude("ended", used: 0.2, resetsIn: 60, probeFailed: true, now: now).usageStillKnown(at: now).count, 1)
+    }
+
+    func testOnlyAReadLimitProvesThatASubscriptionIsPaid() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let read = claude("read", used: 0.1, resetsIn: 60, probeFailed: false, now: now)
+        XCTAssertTrue(read.provesPaidSubscription())
+        XCTAssertFalse(read.replacingUsage([]).provesPaidSubscription())
+        XCTAssertTrue(read.replacingUsage([]).provesPaidSubscription(afterSignIn: true))
+        let kept = claude("kept", used: 0.1, resetsIn: 60, probeFailed: true, now: now)
+        XCTAssertFalse(kept.provesPaidSubscription())
+        XCTAssertFalse(kept.provesPaidSubscription(afterSignIn: true))
+    }
+
     func testANoticeGoesWithTheHarnessItWasAbout() {
         let draft = NewTaskDraft()
         draft.harness = .claudeCode

@@ -24,6 +24,7 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
 
     func testOnlyClaudeSubscriptionRefusalsIndicatePaymentIsRequired() {
         for refusal in ["Claude Code can’t use your Claude subscription", "Your payment is past due",
+                        "Claude Code isn't included in your plan · Upgrade to Pro to keep going: https://claude.ai/upgrade",
                         "Subscription has expired. Pay or renew at https://claude.ai/settings/billing"] {
             XCTAssertTrue(ProviderSignIn.needsSubscriptionPayment(refusal, harness: .claudeCode))
             XCTAssertFalse(ProviderSignIn.needsSubscriptionPayment(refusal, harness: .codex))
