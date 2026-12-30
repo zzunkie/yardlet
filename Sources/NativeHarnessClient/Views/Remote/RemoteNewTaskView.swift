@@ -84,6 +84,7 @@ struct RemoteNewTaskView: View {
         .task(id: form.optionsKey) {
             await form.readOptions()
         }
+        .onChange(of: form.projects.map(\.id)) { form.dropUnavailableProject() }
         .onChange(of: form.isStartHeld) { form.dropHeldStart(ifChanged: true) }
         .onDisappear { form.dropHeldStart() }
     }

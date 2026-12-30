@@ -245,6 +245,32 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertEqual(start.settings, ["effort": "b"])
     }
 
+    func testAProjectThatWentIsLeft() async throws {
+        let host = Host(), form = form(host)
+        func project(_ id: String) -> RemoteProject { RemoteProject(id: id, name: id, kind: .project, canCreateTask: true) }
+        form.projectID = "B"
+        form.dropUnavailableProject()
+        XCTAssertEqual(form.projectID, "B", "no list has come yet")
+        try await settle { host.snapshots.count == 1 }
+        var list = RemoteResponse(re: host.snapshots[0])
+        list.projects = [project("A"), project("B")]
+        host.model.handle(.response(list))
+        form.dropUnavailableProject()
+        XCTAssertEqual(form.projectID, "B")
+        for (left, expected) in [([project("A")], "A"), ([], nil)] {
+            var changed = RemoteEvent(.tasksChanged)
+            changed.projects = left
+            host.model.handle(.event(changed))
+            form.dropUnavailableProject()
+            XCTAssertEqual(form.projectID, expected)
+            XCTAssertEqual(form.draft.text, "Run the tests")
+        }
+        XCTAssertTrue(form.isChat)
+        form.projectID = RemoteTaskProjection.chatsProjectID
+        form.dropUnavailableProject()
+        XCTAssertEqual(form.projectID, RemoteTaskProjection.chatsProjectID)
+    }
+
     func testAnEnterIsForgottenWhenSomethingChangesTheReadFailsOrThePageIsLeft() async throws {
         for step in 0..<3 {
             let host = Host(), form = form(host)

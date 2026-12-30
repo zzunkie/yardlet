@@ -128,6 +128,11 @@ final class RemoteNewTaskForm {
         return true
     }
 
+    func dropUnavailableProject() {
+        guard model.hasSnapshot, let projectID, !projects.contains(where: { $0.id == projectID }) else { return }
+        self.projectID = projects.first { $0.kind != .chats }?.id
+    }
+
     func chooseHarness(_ id: String) {
         draft.notice = nil
         harness = id

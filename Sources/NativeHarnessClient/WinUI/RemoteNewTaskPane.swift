@@ -328,6 +328,7 @@ final class RemoteNewTaskPane {
         generation += 1
         let current = generation
         guard let form else { return }
+        form.dropUnavailableProject()
         let reading = withObservationTracking {
             read(form)
         } onChange: { [weak self] in
