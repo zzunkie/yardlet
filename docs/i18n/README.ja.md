@@ -61,6 +61,8 @@ Yardlet は Swift と SwiftUI で書いたネイティブアプリで、Web ビ�
 
 - macOS 15 以降（Apple シリコンまたは Intel）。Intel 版は追加されたばかりのビルドで、固有の制限があります（[既知の制限事項](#既知の制限事項)を参照してください）。
 - `codex` や `claude` など、サインイン済みのエージェント CLI が少なくとも 1 つインストールされていること。Yardlet は CLI 本来のサインイン状態をそのまま使い、別アプリからコピーしません。
+- Windows（Preview）：x64 PC の Windows 11。
+- Linux ホスト（Preview）：glibc 2.35 以降、libcurl、SQLite を備えた x86_64 または aarch64 の Linux。デスクトップアプリはまだなく、タスクは Mac アプリ、Windows アプリ、スマートフォンアプリから操作します。
 
 ## インストール
 
@@ -75,6 +77,22 @@ brew install --cask zzunkie/tap/yardlet
 `main` ブランチは最新リリースより先に進んでいる場合があるため、このリポジトリに書かれた機能がインストール済みのアプリにまだ入っていないことがあります。現在のバージョンは **Yardlet > Yardlet について** で確認でき、各バージョンの変更内容は [Releases](https://github.com/zzunkie/yardlet/releases) にまとまっています。
 
 ソースからビルドする場合は、[開発](#開発)を参照してください。
+
+### Windows（Preview）
+
+[リリース](https://github.com/zzunkie/yardlet/releases/latest)から `YardletApp-win-Setup.exe` をダウンロードしてください。管理者権限なしで現在の Windows ユーザーに Yardlet をインストールし、その後は自動でアップデートします。同じページの `YardletApp-win-Portable.zip` は任意のフォルダから実行でき、自動ではアップデートしません。Windows アプリでできることと Mac との違いは [docs/WINDOWS_APP.md](../WINDOWS_APP.md) にあります。
+
+### Linux ホスト（Preview）
+
+Linux では Yardlet は画面なしで動き、デスクトップアプリはまだありません。`yardlet host` がサーバー、仮想マシン、常時稼働のコンピュータにインストールされたエージェント CLI を実行し、そのタスクは Mac アプリ、Windows アプリ、スマートフォンアプリから操作します。root 権限なしで自分のアカウントにインストールされます。
+
+```sh
+curl -fsSL https://github.com/zzunkie/yardlet/releases/latest/download/yardlet-host-install.sh | sh
+yardlet host service install
+yardlet host pair
+```
+
+`yardlet host service install` はホストを systemd のユーザーサービスとして動かし続け、`yardlet host pair` はデバイスをペアリングするための QR コードとリンクを表示します。アップデート、削除、その他のコマンドは [docs/LINUX_HOST.md](../LINUX_HOST.md) にあります。
 
 ### アップデート
 

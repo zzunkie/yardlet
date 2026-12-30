@@ -59,6 +59,8 @@ Ces options vont plus loin que ce que Yardlet laisse habituellement intact. Chac
 
 - macOS 15 ou ultérieur, sur Apple Silicon ou Intel. La version Intel est récente et présente ses propres limites (voir [Limites connues](#limites-connues)).
 - Au moins un CLI d’agent installé et connecté, par exemple `codex` ou `claude`. Yardlet utilise la connexion propre au CLI et ne la copie jamais depuis d’autres applications.
+- Windows (Preview) : Windows 11 sur un PC x64.
+- Hôte Linux (Preview) : Linux sur x86_64 ou aarch64 avec glibc 2.35 ou ultérieur, libcurl et SQLite. Il n’a pas encore d’app de bureau : ses tâches s’utilisent depuis l’app Mac, l’app Windows ou l’app pour téléphone.
 
 ## Installation
 
@@ -73,6 +75,22 @@ Dans les deux cas, Yardlet se met ensuite à jour tout seul (voir [Mises à jour
 La branche `main` peut avoir de l’avance sur la dernière version publiée ; une fonctionnalité décrite dans ce dépôt peut donc ne pas encore figurer dans l’application installée. **Yardlet > À propos de Yardlet** affiche la version installée, et [Releases](https://github.com/zzunkie/yardlet/releases) détaille le contenu de chaque version.
 
 Pour compiler depuis les sources, voir [Développement](#développement).
+
+### Windows (Preview)
+
+Téléchargez `YardletApp-win-Setup.exe` depuis [Releases](https://github.com/zzunkie/yardlet/releases/latest). Il installe Yardlet pour votre utilisateur Windows sans droits d’administrateur et le tient à jour. `YardletApp-win-Portable.zip`, sur la même page, s’exécute depuis n’importe quel dossier et ne se met pas à jour tout seul. Ce que fait l’app Windows et en quoi elle diffère du Mac est décrit dans [docs/WINDOWS_APP.md](../WINDOWS_APP.md).
+
+### Hôte Linux (Preview)
+
+Sous Linux, Yardlet s’exécute sans interface et n’a pas encore d’app de bureau : `yardlet host` lance les CLI d’agents installées sur un serveur, une machine virtuelle ou un ordinateur qui reste allumé, et vous travaillez avec ses tâches depuis l’app Mac, l’app Windows ou l’app pour téléphone. Il s’installe dans votre propre compte, sans root :
+
+```sh
+curl -fsSL https://github.com/zzunkie/yardlet/releases/latest/download/yardlet-host-install.sh | sh
+yardlet host service install
+yardlet host pair
+```
+
+`yardlet host service install` le garde en marche comme service utilisateur systemd, et `yardlet host pair` affiche un code QR et un lien pour associer un appareil. La mise à jour, la suppression et les autres commandes sont décrites dans [docs/LINUX_HOST.md](../LINUX_HOST.md).
 
 ### Mises à jour
 

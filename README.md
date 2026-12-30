@@ -23,7 +23,7 @@ first launch and 214 MiB with ten tasks streaming at once, not counting the agen
 0.11.10 on an M1 Pro MacBook Pro with macOS 15.6, November 2026). It does not replace the agents or
 proxy their accounts: it starts the CLI you already use, with the account you already signed in to.
 
-This page describes the Mac app. The Windows app in this repository has the same engine and screens of its
+This page describes the Mac app; [Install](#install) also covers the Windows app and the Linux host. The Windows app in this repository has the same engine and screens of its
 own; [Yardlet on Windows](docs/WINDOWS_APP.md) says what it does, where it keeps data, its keyboard shortcuts
 and how it differs.
 
@@ -95,6 +95,9 @@ and turning it off undoes it.
   (see [Known limitations](#known-limitations)).
 - At least one agent CLI installed and signed in, for example `codex` or `claude`. Yardlet uses the
   CLI's own sign-in and never copies it from other apps.
+- Windows (Preview): Windows 11 on an x64 PC.
+- Linux host (Preview): Linux on x86_64 or aarch64 with glibc 2.35 or later, libcurl and SQLite. It
+  has no desktop app yet: you use its tasks from the Mac app, the Windows app or the phone app.
 
 ## Install
 
@@ -115,6 +118,29 @@ not be in the app you installed yet. **Yardlet > About Yardlet** shows the insta
 [Releases](../../releases) lists what each version contains.
 
 To build from source, see [Development](#development).
+
+### Windows (Preview)
+
+Download `YardletApp-win-Setup.exe` from [Releases](../../releases/latest). It installs Yardlet for your
+Windows user without administrator rights and keeps it updated. `YardletApp-win-Portable.zip` on the same
+page runs from any folder and does not update itself. What the Windows app does and how it differs from
+the Mac is in [Yardlet on Windows](docs/WINDOWS_APP.md).
+
+### Linux host (Preview)
+
+On Linux, Yardlet runs headless, with no desktop app yet: `yardlet host` runs the agent CLIs installed on
+a server, a virtual machine or a computer that stays on, and you work with its tasks from the Mac app, the
+Windows app or the phone app. It installs for your own account, without root:
+
+```sh
+curl -fsSL https://github.com/zzunkie/yardlet/releases/latest/download/yardlet-host-install.sh | sh
+yardlet host service install
+yardlet host pair
+```
+
+`yardlet host service install` keeps it running as a systemd user service, and `yardlet host pair` shows a
+QR code and a link that pair a device with it. Updating, removing and the other commands are in
+[The Linux host](docs/LINUX_HOST.md).
 
 ### Updates
 
@@ -523,6 +549,9 @@ once that passes; both appcasts on the site; and the Homebrew cask's two hashes.
 
 - Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Packaging/Info.plist` and commit
   first: Sparkle orders updates by `CFBundleVersion`.
+- Every release also carries the Linux host built from its commit and the files of the latest Windows
+  release, and none is marked as a pre-release
+  ([docs/PLATFORM_PORTABILITY.md](docs/PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app)).
 - Run the performance bench on that commit first; no budget may fail
   ([docs/PERFORMANCE_BENCH.md](docs/PERFORMANCE_BENCH.md), "Before a release").
 - The EdDSA key, once per maintainer: `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account yardlet`
