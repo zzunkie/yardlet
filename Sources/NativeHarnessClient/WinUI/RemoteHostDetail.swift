@@ -501,7 +501,7 @@ final class RemoteHostDetail {
             return (taskID, selection == .newTask && model.newTask != nil, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
                     model.hasSnapshot && model.newTask != nil && selection != .newTask, model.commandError,
                     Shown(selection: selection, session: place == nil ? shownSession : nil, hostName: model.name,
-                          connection: DesktopHostConnectionState(model.connection), place: place),
+                          connection: model.listedConnection, place: place),
                     !model.needsMailCalendarPermission, model.offersTerminals)
         } onChange: { [weak self] in
             Task { @MainActor in

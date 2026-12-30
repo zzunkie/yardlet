@@ -111,6 +111,58 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertFalse(model.isBehind)
     }
 
+    func testAShortLossLeavesTheListAsItWas() async throws {
+        let host = Host(), model = host.model
+        XCTAssertEqual(model.listedConnection, .offline)
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(model.listedConnection, .connected)
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        XCTAssertFalse(model.isConnected)
+        XCTAssertEqual(model.listedConnection, .connected, "gone for a moment")
+        host.connect()
+        XCTAssertEqual(model.listedConnection, .connected)
+        try await settle { model.isListCurrent }
+        model.handle(.state(.connecting))
+        XCTAssertEqual(model.listedConnection, .connected, "a new line is no loss")
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        try await settle { model.isBehind }
+        XCTAssertEqual(model.listedConnection, .reconnecting)
+        model.handle(.state(.revoked))
+        XCTAssertEqual(model.listedConnection, .offline)
+    }
+
+    func testAComputerOutOfReachStaysSoWhileItIsTriedAgain() async throws {
+        let host = Host(), model = host.model
+        let later = Date().addingTimeInterval(60)
+        model.handle(.state(.connecting))
+        XCTAssertEqual(model.listedConnection, .reconnecting)
+        for _ in 0..<2 {
+            model.handle(.state(.waiting(retryAt: later, reason: "No answer")))
+            XCTAssertEqual(model.listedConnection, .offline)
+            model.handle(.state(.connecting))
+            XCTAssertEqual(model.connection, .connecting)
+            XCTAssertEqual(model.settledConnection, .unreachable(retryAt: nil))
+            XCTAssertEqual(model.listedConnection, .offline)
+            XCTAssertEqual(model.awayLine, L10n.format("Can't reach %@ right now.", model.name))
+        }
+        model.reconnectNow()
+        XCTAssertEqual(model.settledConnection, .connecting, "a try somebody asked for is told")
+        XCTAssertEqual(model.listedConnection, .reconnecting)
+        model.handle(.state(.waiting(retryAt: later, reason: "No answer")))
+        XCTAssertEqual(model.listedConnection, .offline)
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertFalse(model.isOutOfReach)
+        XCTAssertEqual(model.listedConnection, .connected)
+        model.handle(.state(.waiting(retryAt: later, reason: "Closed")))
+        XCTAssertEqual(model.listedConnection, .connected, "gone for a moment")
+        try await settle { model.isBehind }
+        XCTAssertEqual(model.listedConnection, .offline)
+        model.stop()
+        XCTAssertFalse(model.isOutOfReach)
+    }
+
     func testATaskNoPaneShowsIsLetGoAfterAWhileAndTakenAgainAtOnce() async throws {
         let pane = UUID()
         let host = try await shown("a", in: pane, turns: 30), model = host.model

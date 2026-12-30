@@ -134,7 +134,7 @@ final class RemoteHostDirectory {
 
     private func sidebarHost(_ saved: RemoteSavedHost) -> MultiHostSidebarProjection.RemoteHost {
         let live = models[saved.id]
-        let state = live.map { DesktopHostConnectionState($0.connection) } ?? .offline
+        let state = live?.listedConnection ?? .offline
         guard let live, live.hasSnapshot else {
             return Self.sidebarHost(saved, state: state, live: nil, cached: cachedSidebars[saved.id])
         }

@@ -3385,7 +3385,8 @@ connect on their own at launch and after sleep unless the person turns that off 
   first 30 s after a wake-up up to three times at once. After either, a connection that heard nothing for 75 s, sleep
   counted, is replaced without asking, since the host has let go of it (§13.3); a younger one is asked with a `ping` and
   replaced after 5 s without an answer, or at the next change of the network. Its window says after half a second that it
-  is connecting, as long as what it shows is from before; a
+  is connecting, as long as what it shows is from before, and keeps saying that the host can't be reached while it is
+  tried again on its own; a
   refused snapshot is asked again after 1 s to 30 s. After every new connection it reads the conversation shown and
   then the snapshot again. A host can be set not to connect on its own: opening it or Try Again makes one attempt, and
   it is not retried after that. The engine can also connect each other paired host in the background and pause those

@@ -94,7 +94,7 @@ private struct RemoteInlineTaskContent: View {
     private var context: RemoteTitleBarContext {
         var context = titleBar
         context.banner = AnyView(RemoteConnectionBanner(model: model, directory: directory))
-        context.hostBadge = AnyView(RemoteHostBadge(name: model.name, connection: DesktopHostConnectionState(model.connection)))
+        context.hostBadge = AnyView(RemoteHostBadge(name: model.name, connection: model.listedConnection))
         return context
     }
 

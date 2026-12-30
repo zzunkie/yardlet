@@ -997,7 +997,7 @@ struct RemoteConnectionBanner: View {
     }
 
     private var text: String? {
-        switch model.connection {
+        switch model.settledConnection {
         case .unreachable:
             switch model.closingReason {
             case "disabled": return L10n.format("%@ turned off remote connections.", model.name)

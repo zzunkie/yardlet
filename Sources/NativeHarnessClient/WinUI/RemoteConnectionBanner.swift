@@ -69,14 +69,15 @@ final class RemoteConnectionBanner {
         generation += 1
         let current = generation
         let (connection, reason, isBehind) = withObservationTracking {
-            (model.connection, model.closingReason ?? model.connectionFailure, model.isBehind)
+            (model.settledConnection, model.closingReason ?? model.connectionFailure, model.isBehind)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
-        let text = Self.text(connection, reason: reason, host: model.name) ?? (isBehind ? model.behindLine : nil)
+        let isTrying = isBehind || connection == .connecting && shown != nil
+        let text = Self.text(connection, reason: reason, host: model.name) ?? (isTrying ? model.behindLine : nil)
         guard text != shown else { return }
         shown = text
         if text == nil || connection == .removed && !removes, action.focusState != .unfocused { giveKeyboard() }

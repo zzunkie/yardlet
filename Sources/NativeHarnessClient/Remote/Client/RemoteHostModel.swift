@@ -35,6 +35,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var hasSnapshot = false
     private(set) var isListCurrent = false
     private(set) var isBehind = false
+    private(set) var isOutOfReach = false
     @ObservationIgnored private var isLineInDoubt = false
     @ObservationIgnored private var behindNotice: Task<Void, Never>?
     @ObservationIgnored private static let behindGrace: Duration = .milliseconds(500)
@@ -220,8 +221,17 @@ final class RemoteHostModel: Identifiable {
         return false
     }
 
+    var settledConnection: Connection {
+        connection == .connecting && isOutOfReach ? .unreachable(retryAt: nil) : connection
+    }
+
+    var listedConnection: DesktopHostConnectionState {
+        let isShortLoss = hasSnapshot && !isBehind && connection != .removed && connection != .stopped
+        return isShortLoss ? .connected : DesktopHostConnectionState(settledConnection)
+    }
+
     var awayLine: String {
-        switch connection {
+        switch settledConnection {
         case .unreachable, .removed: L10n.format("Can't reach %@ right now.", name)
         case .connecting, .connected, .stopped: behindLine
         }
@@ -284,6 +294,7 @@ final class RemoteHostModel: Identifiable {
         failPending()
         clearAttentionTasks()
         connection = .stopped
+        reviewReach()
         reviewBehind()
         files.savePanels()
         files.removeAll()
@@ -294,6 +305,7 @@ final class RemoteHostModel: Identifiable {
     }
 
     func reconnectNow() {
+        if isOutOfReach { isOutOfReach = false }
         doubtLine()
         askLine()
     }
@@ -310,6 +322,15 @@ final class RemoteHostModel: Identifiable {
     private func doubtLine() {
         isLineInDoubt = isConnected
         reviewBehind()
+    }
+
+    private func reviewReach() {
+        let isOut = switch connection {
+        case .unreachable: true
+        case .connecting: isOutOfReach
+        case .connected, .removed, .stopped: false
+        }
+        if isOutOfReach != isOut { isOutOfReach = isOut }
     }
 
     private func reviewBehind() {
@@ -355,6 +376,7 @@ final class RemoteHostModel: Identifiable {
     }
 
     private func handle(_ state: RemoteHostConnection.State) {
+        defer { reviewReach() }
         switch state {
         case .idle, .connecting:
             if !isConnected {
