@@ -410,10 +410,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             emit(.sessionStatusChanged(.ready), for: localSessionID)
             return
         }
-        let detail = String(
-            decoding: stderrBySessionID.removeValue(forKey: localSessionID) ?? Data(),
-            as: UTF8.self
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = PrintedErrors.text(stderrBySessionID.removeValue(forKey: localSessionID) ?? Data())
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if status == 0 {
             guard terminalSessionIDs.remove(localSessionID) == nil else { return }
             emit(
@@ -693,7 +691,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         let errorData = standardError.wholeBlockingThread()
         let ended = exit.waitBlockingThread(timeout: .seconds(10))
         let output = String(decoding: outputData, as: UTF8.self)
-        let error = String(decoding: errorData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let error = PrintedErrors.text(errorData).trimmingCharacters(in: .whitespacesAndNewlines)
         guard ended else {
             NativeProcessTree.terminate(process: process)
             throw HarnessAdapterError.processExited(code: -1, message: error.isEmpty ? output : error)

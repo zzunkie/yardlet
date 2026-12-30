@@ -67,7 +67,7 @@ enum ClaudeTitleRequest {
         let result = try? JSONDecoder().decode(JSONValue.self, from: output)
         let text = result?["result"]?.stringValue
         guard exitCode == 0, result?["is_error"]?.boolValue != true else {
-            let message = text ?? String(decoding: errorOutput, as: UTF8.self)
+            let message = text ?? PrintedErrors.text(errorOutput)
                 .split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
             throw HarnessAdapterError.processExited(code: exitCode, message: message)
         }

@@ -82,6 +82,21 @@ final class WindowsFileMarkTests: XCTestCase {
         XCTAssertEqual(WindowsLetters.printedText(Data(), onPCWith: 949), "")
     }
 
+    func testWhyATitleOrAModelListFailedIsReadInTheLettersOfThePC() async throws {
+        let printed = Data([0xB0, 0xA1, 0xB3, 0xAA]), words = WindowsLetters.printedText(printed)
+        XCTAssertThrowsError(try ClaudeTitleRequest.answer(fromOutput: Data(), exitCode: 1, errorOutput: printed)) {
+            XCTAssertEqual($0 as? HarnessAdapterError, .processExited(code: 1, message: words))
+        }
+        let folder = FileManager.default.temporaryDirectory, file = folder.appending(path: "yardlet-printed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try printed.write(to: file)
+        let failed = await StructuredHeadlessAdapter.runCatalogCommand(
+            URL(filePath: #"C:\Windows\System32\cmd.exe"#), ["/d", "/c", "type \(file.lastPathComponent) 1>&2& exit 1"], workspaceURL: folder)
+        XCTAssertThrowsError(try failed.get()) {
+            XCTAssertEqual($0 as? HarnessAdapterError, .processExited(code: 1, message: words))
+        }
+    }
+
     func testLettersOfNoKindSaySo() throws {
         let broken = try read([0x61, 0xFF, 0xFF, 0x2C, 0x81, 0x20, 0x0A], as: "broken.csv")
         XCTAssertTrue(broken.hasGaps)
