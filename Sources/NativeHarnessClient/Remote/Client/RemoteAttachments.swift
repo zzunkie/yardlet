@@ -11,6 +11,16 @@ enum RemoteAttachments {
         if !draft.attachments.contains(input) { draft.attachments.append(input) }
     }
 
+    static func addDropped(_ urls: [URL], to draft: TaskComposerDraft) {
+        for url in urls {
+            if ComposerAttachmentIntake.isDirectory(url) {
+                draft.refuseAttachment(L10n.string("Unsupported attachment type"))
+            } else {
+                add(url, to: draft)
+            }
+        }
+    }
+
     static var folder: URL {
         FileManager.default.temporaryDirectory.appending(path: "yardlet-remote-attachments", directoryHint: .isDirectory)
     }

@@ -405,7 +405,7 @@ struct RemoteComposer: View {
     private func receive(_ input: ComposerExternalInput) {
         switch input {
         case let .files(urls):
-            for url in urls { RemoteAttachments.add(url, to: draft) }
+            RemoteAttachments.addDropped(urls, to: draft)
         case let .image(data, type):
             guard let png = ComposerExternalInput.pngData(data, type: type), let url = RemoteAttachments.write(png) else { return }
             draft.attachments.append(.localImage(url))

@@ -109,6 +109,18 @@ final class WindowsAttachmentCheckTests: XCTestCase {
     }
 
     @MainActor
+    func testAFolderIsRefusedAtOnceWhereOnlyFilesCanGo() throws {
+        let folder = try folder(), note = try file("note.txt", Data("a".utf8), in: folder)
+        let draft = TaskComposerDraft()
+        draft.attachFiles([folder, note], policy: Self.claude, takesFolders: false)
+        XCTAssertEqual(draft.attachments, [.mention(name: "note.txt", path: note)])
+        XCTAssertEqual(draft.notice, L10n.string("Unsupported attachment type"))
+        draft.attachFiles([folder], policy: Self.claude)
+        XCTAssertEqual(draft.attachments.count, 2)
+        XCTAssertNil(draft.notice)
+    }
+
+    @MainActor
     func testADraftKeepsEverythingWhenAFileCannotBeSent() async throws {
         let folder = try folder()
         let draft = TaskComposerDraft()

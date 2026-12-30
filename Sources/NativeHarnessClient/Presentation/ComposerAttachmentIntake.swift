@@ -9,12 +9,16 @@ enum ComposerAttachmentIntake {
     static func inputs(
         forFiles urls: [URL],
         policy: HarnessComposerInputPolicy,
+        takesFolders: Bool = true,
         isDirectory: (URL) -> Bool = ComposerAttachmentIntake.isDirectory
     ) -> Result {
         var result = Result()
         for url in urls {
             let input: CodexUserInput?
-            switch isDirectory(url) ? .unsupported : CodexUserInput.localAttachmentKind(for: url) {
+            let isFolder = isDirectory(url)
+            switch isFolder ? .unsupported : CodexUserInput.localAttachmentKind(for: url) {
+            case _ where isFolder && !takesFolders:
+                input = nil
             case .image where policy.carriesImages,
                  .audio where policy.acceptsAudioAttachments:
                 input = CodexUserInput.localAttachment(for: url)

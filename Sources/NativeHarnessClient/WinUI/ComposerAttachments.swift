@@ -164,12 +164,13 @@ final class ComposerAttachments {
 
     private func receiver(_ how: String) -> ComposerDrop.Receiver? {
         guard let (draft, policy) = target(), policy.showsMentionControl else { return nil }
+        let takesFolders = offersFolders
         return { [log] input in
             if case let .files(urls) = input {
                 Task {
                     let urls = await WindowsShortcutFiles.followed(urls)
                     let folders = await ComposerAttachmentIntake.directories(among: urls)
-                    draft.attachFiles(urls, policy: policy, isDirectory: folders.contains)
+                    draft.attachFiles(urls, policy: policy, takesFolders: takesFolders, isDirectory: folders.contains)
                     log.write("\(how) files: \(QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", ")))")
                 }
             } else if case let .unsaved(names) = input {
