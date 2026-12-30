@@ -13,7 +13,13 @@ final class NewTaskDraft {
     }
     var suggestion: NewTaskSuggestionOrigin? { didSet { if suggestion != oldValue { onChange?() } } }
     var hostMentions: [WorkspaceFileMatch] = []
-    var attachments: [CodexUserInput] = [] { didSet { if attachments != oldValue { onChange?() } } }
+    var attachments: [CodexUserInput] = [] {
+        didSet {
+            guard attachments != oldValue else { return }
+            if refusedAttachments, !oldValue.allSatisfy(attachments.contains) { clearFailure() }
+            onChange?()
+        }
+    }
     var notice: String?
     @ObservationIgnored var attachmentNotice: String?
     var workspaceURL: URL? { didSet { if workspaceURL != oldValue { onChange?() } } }
@@ -133,6 +139,7 @@ final class NewTaskDraft {
 
     private(set) var creationFailed = false
     private(set) var creationError: String?
+    private var refusedAttachments = false
     private var pendingSubmission: Submission?
     private var hasPreparedWorkspace = false { didSet { if hasPreparedWorkspace != oldValue { onChange?() } } }
 
@@ -264,14 +271,21 @@ final class NewTaskDraft {
         blockedLimit = nil
         notice = nil
         pendingSubmission = submission
-        creationFailed = false
-        creationError = nil
+        clearFailure()
         return submission
     }
 
     func clearFailure() {
         creationFailed = false
         creationError = nil
+        refusedAttachments = false
+    }
+
+    func fail(_ submission: Submission, with error: any Error) {
+        guard pendingSubmission?.id == submission.id else { return }
+        complete(submission, succeeded: false, error: error.localizedDescription)
+        refusedAttachments = error is AttachmentRefusal
+        if refusedAttachments, !submission.attachments.allSatisfy(attachments.contains) { clearFailure() }
     }
 
     func complete(_ submission: Submission, succeeded: Bool, error: String? = nil) {
@@ -311,7 +325,7 @@ extension NewTaskDraft {
         guard !attachments.isEmpty, let options, options.submission == .providerInput,
               case let .refuse(why) = options.input.submission(for: .init(inputs: [.text(text)] + attachments))
         else { return false }
-        notice = why
+        refuseAttachment(why)
         return true
     }
 }

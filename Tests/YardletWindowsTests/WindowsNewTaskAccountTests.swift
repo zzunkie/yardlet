@@ -212,6 +212,48 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         XCTAssertNil(draft.notice)
     }
 
+    func testARefusedAttachmentLeavesTheFailureOnceItIsTakenOff() throws {
+        let draft = NewTaskDraft(), runtime = URL(filePath: "C:\\Tools\\claude.exe")
+        draft.chooseChat()
+        draft.harness = .claudeCode
+        draft.text = "Build it"
+        let files = [CodexUserInput.mention(name: "a.bin", path: URL(filePath: "C:\\a.bin")),
+                     .mention(name: "b.txt", path: URL(filePath: "C:\\b.txt"))]
+        let refusal = AttachmentRefusal.empty("a.bin")
+        draft.attachments = files
+        draft.fail(try XCTUnwrap(draft.beginSubmission(runtimeURL: runtime)), with: refusal)
+        XCTAssertEqual(draft.creationError, refusal.localizedDescription)
+        draft.attachments.append(.mention(name: "c.txt", path: URL(filePath: "C:\\c.txt")))
+        XCTAssertTrue(draft.creationFailed, "nothing was taken off")
+        draft.removeAttachment(at: 0)
+        XCTAssertFalse(draft.creationFailed)
+        XCTAssertNil(draft.creationError)
+
+        draft.attachments = files
+        let removedMeanwhile = try XCTUnwrap(draft.beginSubmission(runtimeURL: runtime))
+        draft.removeAttachment(at: 0)
+        draft.fail(removedMeanwhile, with: refusal)
+        XCTAssertFalse(draft.creationFailed)
+        XCTAssertFalse(draft.isCreating)
+
+        draft.attachments = files
+        draft.fail(try XCTUnwrap(draft.beginSubmission(runtimeURL: runtime)), with: ProviderConnectionError.paymentRequired)
+        draft.removeAttachment(at: 0)
+        XCTAssertTrue(draft.creationFailed, "another reason stays")
+    }
+
+    func testANoticeAboutAnAttachmentGoesWithIt() {
+        let draft = TaskComposerDraft()
+        draft.attachments = [.mention(name: "a.bin", path: URL(filePath: "C:\\a.bin"))]
+        draft.refuseAttachment("Too large")
+        draft.removeAttachment(at: 0)
+        XCTAssertNil(draft.notice)
+        draft.attachments = [.mention(name: "a.bin", path: URL(filePath: "C:\\a.bin"))]
+        draft.notice = "Something else"
+        draft.removeAttachment(at: 0)
+        XCTAssertEqual(draft.notice, "Something else")
+    }
+
     func testASearchThatFindsOnlyAccountsToAddDoesNotSayNothingMatches() {
         XCTAssertNil(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: true))
         XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: false),

@@ -43,6 +43,7 @@ extension ComposerDraftEditing {
     func removeAttachment(at index: Int) {
         guard attachments.indices.contains(index) else { return }
         attachments.remove(at: index)
+        dropAttachmentNotice()
     }
 
     func add(chosen inputs: [CodexUserInput]) {

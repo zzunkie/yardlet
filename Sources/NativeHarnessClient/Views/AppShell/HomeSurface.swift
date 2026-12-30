@@ -1080,7 +1080,7 @@ private struct NewTaskComposer: View {
             } catch let limit as PlanLimit {
                 draft.hold(submission, at: limit)
             } catch {
-                draft.complete(submission, succeeded: false, error: error.localizedDescription)
+                draft.fail(submission, with: error)
             }
         }
     }
