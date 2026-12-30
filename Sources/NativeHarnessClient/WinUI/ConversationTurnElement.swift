@@ -121,6 +121,8 @@ final class ConversationTurnElement {
     private var limitReset: Task<Void, Never>?
     private var usageResets: [UsageResetButton] = []
     private var signInRow: SignInRow?
+    private var heldRetry: WaitingButton?
+    private var heldPlan: WaitingButton?
     private var shownChildren: [UIElement] = []
     private var nextChildren: [UIElement] = []
     private var heldFocus: [HeldFocus] = []
@@ -289,7 +291,8 @@ final class ConversationTurnElement {
         }
         for item in turn.answers { add(item) }
         if let plan = turn.actions.planToImplement, context.implementPlan != nil {
-            put("implement", from: [plan, "\(context.isStartingTurn)", context.nextStepsWait ?? ""]) { waiting(planPrompt(plan)) }
+            put("implement", from: [plan, "\(context.isStartingTurn)"]) { waiting(planPrompt(plan)) }
+            showWait(on: heldPlan)
         }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
             place(make(turn, answered.questions, answered.answers, nil))
@@ -352,16 +355,15 @@ final class ConversationTurnElement {
             guard let self else { return }
             self.context.implementPlan?(self.turnID, plan)
         }
-        button.horizontalAlignment = .left
-        guard let wait = context.nextStepsWait else {
-            stack.children.append(button)
-            return stack
-        }
         let held = WaitingButton(button)
         held.view.horizontalAlignment = .left
-        held.show(isReady: false, reason: wait)
+        heldPlan = held
         stack.children.append(held.view)
         return stack
+    }
+
+    private func showWait(on held: WaitingButton?) {
+        held?.show(isReady: context.nextStepsWait == nil, reason: context.nextStepsWait)
     }
 
     private static func moreItems(_ turnID: String, load: @escaping @MainActor (String) -> Void) -> UIElement {
@@ -911,8 +913,9 @@ final class ConversationTurnElement {
                     ? context.notices?.movingAccount : nil,
                 isArchived: isTurnOutcome && context.notices?.unarchive != nil && CodexThreadArchived.explains(error.message),
                 opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil,
-                isStarting: canRetry && context.isStartingTurn, retryWait: canRetry ? context.nextStepsWait : nil)
+                isStarting: canRetry && context.isStartingTurn)
             put(id, from: source) { source.isStarting ? waiting(errorCard(source, signIn: row)) : errorCard(source, signIn: row) }
+            if source.retries { showWait(on: heldRetry) }
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
                                                      notices: context.notices, chooseAccount: context.chooseLimitAccount)
@@ -940,7 +943,7 @@ final class ConversationTurnElement {
             { [weak self] in self?.context.restoreRequest?(draft) }
         }
         return ConversationMessages.errorCard(error, harness: harness, retry: source.retries ? retry : nil,
-                                              retryWait: source.retryWait,
+                                              holdRetry: { [weak self] in self?.heldRetry = $0 },
                                               editRequest: editRequest,
                                               showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
                                               continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
@@ -1045,7 +1048,6 @@ final class ConversationTurnElement {
         let opensSettings: Bool
         let asksToSignIn: Bool
         let isStarting: Bool
-        let retryWait: String?
     }
 
     private struct FoldSource: Equatable {

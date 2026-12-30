@@ -235,7 +235,7 @@ enum ConversationMessages {
     }
 
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
-                          retryWait: String? = nil,
+                          holdRetry: (@MainActor (WaitingButton) -> Void)? = nil,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
                           signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
                           otherAccount: String? = nil, switchError: String? = nil, movingAccount: String? = nil,
@@ -278,9 +278,9 @@ enum ConversationMessages {
         buttons += signInButtons
         if let retry {
             let button = ConversationStyle.grayButton(L10n.string("Retry"), action: retry)
-            if let retryWait {
+            if let holdRetry {
                 let held = WaitingButton(button)
-                held.show(isReady: false, reason: retryWait)
+                holdRetry(held)
                 buttons.append(held.view)
             } else {
                 buttons.append(button)
