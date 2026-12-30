@@ -31,8 +31,8 @@ What the Windows app is built from besides its sources in `Sources/NativeHarness
 ## Building and testing
 
 The app builds on Windows (x64) only, with [Swift](https://www.swift.org/install/windows/) 6.4.1, the version CI uses,
-and Visual Studio's C++ tools and Windows SDK. Some paths are long, so clone with `git config --global core.longpaths
-true`. From the repository's folder, in PowerShell 7:
+and Visual Studio's C++ tools, its C++ CMake tools for Windows (CMake and Ninja) and a Windows SDK. Some paths are long,
+so clone with `git config --global core.longpaths true`. From the repository's folder, in PowerShell 7:
 
 ```powershell
 Windows/scripts/generate-bindings.ps1
@@ -55,7 +55,10 @@ $env:YARDLET_WINDOWS_TESTS = '1'
 swift build --build-tests --force-resolved-versions
 Windows/scripts/place-bootstrapper.ps1 -Binaries (swift build --show-bin-path)
 swift test --skip-build --force-resolved-versions
+Remove-Item Env:YARDLET_WINDOWS_TESTS
 ```
+
+With the variable still set, the app would be linked without its own linker settings.
 
 `windows-engine.yml` builds the app and runs these tests for every pull request that changes what they are built from,
 not the Mac's layers or documents, and `windows-app.yml` makes a release build, opens it, and packs, installs, updates

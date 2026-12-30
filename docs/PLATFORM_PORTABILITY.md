@@ -1570,7 +1570,7 @@ app is gone. The Windows App SDK offers notifications only to a process that is 
 elevated has none to take, and a removal run elevated leaves them. Removing the app leaves `%LOCALAPPDATA%\Yardlet`, its
 keys in Credential Manager and the firewall's permission, as moving the Mac app to the Trash leaves its data, and
 Velopack's log of its installs, updates and removal, `%LOCALAPPDATA%\velopack\velopack_YardletApp.log`. The chats'
-folders, `%USERPROFILE%\Documents\Yardlet\<date>\<name>`, stay as the person's own files, which the harnesses worked
+folders, `Yardlet\<date>\<name>` in the Documents folder, stay as the person's own files, which the harnesses worked
 in, as `~/Documents/Yardlet` stays on the Mac. The Windows App Runtime's packages stay too: they are Microsoft's,
 shared with every app that uses that release, as the Visual C++ runtime is. The
 harnesses' own folders, such as `%USERPROFILE%\.claude`, are theirs and are never touched.

@@ -78,7 +78,7 @@ brew install --cask zzunkie/tap/yardlet
 
 ### Windows(Preview)
 
-[릴리스 페이지](https://github.com/zzunkie/yardlet/releases/latest)에서 `YardletApp-win-Setup.exe`를 내려받으세요. 관리자 권한 없이 현재 Windows 사용자에게 Yardlet을 설치하고, 이후에는 스스로 업데이트합니다. 같은 페이지의 `YardletApp-win-Portable.zip`은 아무 폴더에서나 실행되며 스스로 업데이트하지 않습니다. Windows 앱이 하는 일과 Mac과 다른 점은 [docs/WINDOWS_APP.md](../WINDOWS_APP.md)에 있습니다.
+[릴리스 페이지](https://github.com/zzunkie/yardlet/releases/latest)에서 `YardletApp-win-Setup.exe`를 내려받으세요. 관리자 권한 없이 현재 Windows 사용자에게 Yardlet을 설치하고, 이후에는 스스로 업데이트합니다. 같은 페이지의 `YardletApp-win-Portable.zip`은 설치 없이 아무 폴더에서나 실행되며, 역시 스스로 업데이트합니다. Windows 앱이 하는 일과 Mac과 다른 점은 [docs/WINDOWS_APP.md](../WINDOWS_APP.md)에 있습니다.
 
 ### Linux 호스트(Preview)
 

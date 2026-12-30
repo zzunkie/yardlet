@@ -80,7 +80,7 @@ brew install --cask zzunkie/tap/yardlet
 
 ### Windows（Preview）
 
-[リリース](https://github.com/zzunkie/yardlet/releases/latest)から `YardletApp-win-Setup.exe` をダウンロードしてください。管理者権限なしで現在の Windows ユーザーに Yardlet をインストールし、その後は自動でアップデートします。同じページの `YardletApp-win-Portable.zip` は任意のフォルダから実行でき、自動ではアップデートしません。Windows アプリでできることと Mac との違いは [docs/WINDOWS_APP.md](../WINDOWS_APP.md) にあります。
+[リリース](https://github.com/zzunkie/yardlet/releases/latest)から `YardletApp-win-Setup.exe` をダウンロードしてください。管理者権限なしで現在の Windows ユーザーに Yardlet をインストールし、その後は自動でアップデートします。同じページの `YardletApp-win-Portable.zip` はインストールせずに任意のフォルダから実行でき、同じく自動でアップデートします。Windows アプリでできることと Mac との違いは [docs/WINDOWS_APP.md](../WINDOWS_APP.md) にあります。
 
 ### Linux ホスト（Preview）
 

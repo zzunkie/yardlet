@@ -249,9 +249,10 @@ package there:
 | Kiro CLI | `irm https://cli.kiro.dev/install.ps1 \| iex` | |
 | Pi | `irm https://pi.dev/install.ps1 \| iex` | |
 
-OpenCode publishes no installer script for Windows, so its dialog only opens the guide. The official installer comes
-first, since what WinGet installs waits for `winget upgrade` by default. WinGet's program is an app execution alias,
-which Foundation reports as missing; the listing of `%LOCALAPPDATA%\Microsoft\WindowsApps` says whether it is there.
+OpenCode and Cursor Agent have no installer script for Windows here, so their dialogs only open the guide. The
+official installer comes first, since what WinGet installs waits for `winget upgrade` by default. WinGet's program is an
+app execution alias, which Foundation reports as missing; the listing of `%LOCALAPPDATA%\Microsoft\WindowsApps` says
+whether it is there.
 
 The command runs in a terminal window of its own (`Platform/Windows/WindowsInstallConsole.swift`), where the installer's
 questions are answered; closing the window stops it. The window closes by itself when the command succeeds and waits for

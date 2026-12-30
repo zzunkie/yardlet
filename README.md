@@ -95,7 +95,7 @@ and turning it off undoes it.
   (see [Known limitations](#known-limitations)).
 - At least one agent CLI installed and signed in, for example `codex` or `claude`. Yardlet uses the
   CLI's own sign-in and never copies it from other apps.
-- Windows (Preview): Windows 11 on an x64 PC.
+- Windows (Preview): Windows 11 on an x64 PC. Review and worktrees need Git for Windows.
 - Linux host (Preview): Linux on x86_64 or aarch64 with glibc 2.35 or later, libcurl and SQLite. It
   has no desktop app yet: you use its tasks from the Mac app, the Windows app or the phone app.
 
@@ -123,8 +123,9 @@ To build from source, see [Development](#development).
 
 Download `YardletApp-win-Setup.exe` from [Releases](../../releases/latest). It installs Yardlet for your
 Windows user without administrator rights and keeps it updated. `YardletApp-win-Portable.zip` on the same
-page runs from any folder and does not update itself. What the Windows app does and how it differs from
-the Mac is in [Yardlet on Windows](docs/WINDOWS_APP.md).
+page runs from any folder without installing, and updates itself too unless **Settings > General >
+Automatically check for updates** is off. What the Windows app does and how it differs from the Mac is in
+[Yardlet on Windows](docs/WINDOWS_APP.md).
 
 ### Linux host (Preview)
 
@@ -164,6 +165,8 @@ login item, launch agent or system helper: its installer runs only while an upda
 
 ### Uninstall
 
+On Windows, see [Installing, updating and removing](docs/WINDOWS_APP.md#installing-updating-and-removing). On a Mac:
+
 Quit Yardlet and move it to the Trash, or run `brew uninstall --cask zzunkie/tap/yardlet`. Your
 agents, their sign-ins and their sessions do not change. If **Settings > General > Keep tasks
 working with the lid closed** is on, turn it off first: macOS keeps an app's background item after
@@ -187,9 +190,9 @@ remove Yardlet's own data as well:
 ## Privacy
 
 No server receives your work. The only usage data the app sends is an anonymous active count: a signed Mac release,
-or an installed Windows copy that updates itself, that has been open for 5 minutes posts its platform (`macos` or `windows`), architecture, Yardlet version and three
-yes-or-no flags to `yardlet.app/_p`, at most once per UTC day and only when it is the app's first report of that
-day, ISO week or month. It carries no device or install ID, account or conversation, and the server stores no IP
+or a released Windows copy, that has been open for 5 minutes posts its platform (`macos` or `windows`),
+architecture, Yardlet version and three yes-or-no flags to `yardlet.app/_p`, at most once per UTC day and only
+when it is the app's first report of that day, ISO week or month. It carries no device or install ID, account or conversation, and the server stores no IP
 address ([relay/README.md](relay/README.md#edge-worker)). The app keeps only the last reported day, week and
 month. Turn it off in **Settings > General > Send anonymous usage counts**, which also forgets those three;
 development builds, QA runs and CI never send it.
@@ -212,7 +215,7 @@ update checks by Yardlet version and architecture, and downloads through `dl.yar
 architecture. The counts hold no IP address, device, account, room or message
 ([relay/README.md](relay/README.md#what-is-counted)). Feedback you write and send from the app goes
 privately to the Yardlet team by email, with what the window shows it will include (the app version and
-screen, and for a problem report the macOS version, agent and error code). You can review the redacted
+screen, and for a problem report the macOS or Windows version, agent and error code). You can review the redacted
 error summary and choose whether to include it. To receive a reply, enter your email address.
 The relay forwards the report, keeps no copy and stores no IP address
 ([relay/README.md](relay/README.md#feedback)).

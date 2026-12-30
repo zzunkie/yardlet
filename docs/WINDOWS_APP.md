@@ -9,15 +9,17 @@ to build and test it in [Windows/README.md](../Windows/README.md#building-and-te
 
 What each feature does is in the document [FEATURES](FEATURES.md) names for it. On Windows:
 
-- **Agents** are found in `Path` and where their Windows installers and npm put them, and Settings › Harnesses
-  installs a missing one ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#installing-on-windows)). They run as you.
+- **Agents** are found in `Path` and where their Windows installers and npm put them; one installed only inside WSL is
+  not. Settings › Harnesses installs a missing one, or opens the guide for OpenCode and Cursor Agent
+  ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#installing-on-windows)). They run as you.
 - **Tasks** open in tabs, split panes and more than one window, with the session rail, find, and a side panel of tabs
   for review, files, browser pages, side chat, other tasks and the terminal.
 - **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with bash mode, a command typed
   after `!` runs in PowerShell too.
 - **The browser** runs on Microsoft's WebView2 Runtime. Without the runtime Yardlet has no browser and no Settings ›
   Passwords, and Settings › Browser offers to get it ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).
-- **Passwords** saved in the browser open with Windows Hello, once each time Yardlet starts. Without Windows Hello,
+- **Passwords** saved in the browser open with Windows Hello, once each time Yardlet starts. It asks again before a
+  password is shown, copied or exported, and for each sign-in that is set to ask every time. Without Windows Hello,
   Settings › Passwords stays off. Passkeys that Yardlet makes and keeps are there too ([BROWSER_VAULT_DESIGN](BROWSER_VAULT_DESIGN.md#44-on-windows)).
 - **Remote:** Settings › Remote serves this computer's tasks to a phone or another computer, and connects to another
   computer's Yardlet. Windows Defender Firewall asks once whether Yardlet may take connections.
@@ -40,19 +42,23 @@ Windows offers no notifications to a program that runs as administrator, so Yard
 
 ### Installing, updating and removing
 
-Yardlet is built for x64 and uses parts of Windows that came with Windows 10 version 1903.
+Yardlet needs Windows 11 on an x64 PC. Review and worktrees need Git for Windows too. The first start can take a few
+minutes on some PCs.
+
 `YardletApp-win-Setup.exe` installs for one Windows user into `%LOCALAPPDATA%\YardletApp`, without administrator
 rights. It adds a Start menu shortcut and an entry in Windows' list of installed apps.
 
 An installed copy looks for an update when it opens and every four hours, unless Settings › General › **Automatically
 check for updates** is off. It downloads an update in the background and installs it when Yardlet quits. **Restart to
 update** above the account, in the account menu, in the notification area's menu and in Settings › General does it at
-once, and asks first while tasks run. A copy that was not installed says in Settings › General that it does not update
-itself. A release looks for updates among this repository's GitHub releases and checks a download against the SHA-256
-listed there ([details](PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app)).
+once, and asks first while tasks run. The portable copy (`YardletApp-win-Portable.zip`) updates itself the same way. A
+copy built from source says in Settings › General that it does not update itself. A release looks for updates among this
+repository's GitHub releases and checks a download against the SHA-256 listed there
+([details](PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app)).
 
-Removing Yardlet takes the app, its shortcut, its notifications, its link and browser registrations and its **Launch
-at login** entry. It leaves everything under [Where it keeps data](#where-it-keeps-data).
+Remove Yardlet in Windows' Settings › Apps › Installed apps. That takes the app, its shortcut, its notifications,
+its link and browser registrations and its **Launch at login** entry. For a portable copy turn **Launch at login** off,
+quit Yardlet and delete its folder. Either way everything under [Where it keeps data](#where-it-keeps-data) stays.
 
 ### Default browser
 
@@ -74,7 +80,7 @@ itself goes to your default browser, and to Edge or another installed browser wh
 | `%USERPROFILE%\.yardlet` | Folders of accounts added in Yardlet, the connector list, Yardlet Instructions, Git worktrees made for tasks and earlier versions of updated CLIs |
 | `%USERPROFILE%\.yardlet\vault` | Saved passwords, addresses and cards, sealed with a key that only Windows Hello brings back |
 | `%USERPROFILE%\.yardlet\agent-runs` | What the subagents Yardlet ran for a task said and did |
-| `%USERPROFILE%\Documents\Yardlet` | The folders of chats without a project, by date |
+| `Yardlet` in your Documents folder, also where OneDrive has moved it | The folders of chats without a project, by date |
 | Credential Manager | The remote's keys and the Yardlet account's sign-in, under names that start with `com.zzunkie.yardlet.remote` |
 | `%LOCALAPPDATA%\velopack\velopack_YardletApp.log` | The log of installs, updates and removal |
 
@@ -133,9 +139,9 @@ are refused. These are the defaults:
 | Open model list: model 1 to 9 · agent's question: option 1 to 9 | 1 to 9 · 1 to 9 |
 
 The nearest place takes a key first: with the keyboard in a page Ctrl+T opens a browser tab, in a message box Ctrl+B
-is bold, and in the terminal Ctrl with a letter goes to the shell, except the key that shows the terminal. Settings ›
-General › **Send shortcut** can make Ctrl+Enter send; Ctrl+Shift+Enter then sends the other way. Characters typed with
-AltGr are never taken as shortcuts.
+is bold, and in the terminal Ctrl with a letter goes to the shell, except Ctrl+V, which pastes, Ctrl+C while text is
+selected, which copies, and the key that shows the terminal. Settings › General › **Send shortcut** can make Ctrl+Enter
+send; Ctrl+Shift+Enter then sends the other way. Characters typed with AltGr are never taken as shortcuts.
 
 ## Different from the Mac on purpose
 
