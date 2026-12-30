@@ -230,7 +230,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
                 )
             }
         case let .exited(code, stderr):
-            ended = Self.ending(code: code, printed: stderr)
+            ended = .ending(code: code, printed: stderr)
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()
         }
@@ -254,12 +254,6 @@ actor ClaudeProcessTransport: ClaudeTransport {
             return
         }
         messageContinuation.yield(ClaudeRawFrame(value: value, data: rawData))
-    }
-
-    static func ending(code: Int32, printed: String) -> HarnessAdapterError? {
-        let lines = printed.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        let last = String(lines.filter { !$0.isEmpty }.suffix(8).joined(separator: "\n").suffix(800))
-        return code == 0 && last.isEmpty ? nil : .processExited(code: code, message: last)
     }
 
     private func timeoutRequest(_ id: String) {

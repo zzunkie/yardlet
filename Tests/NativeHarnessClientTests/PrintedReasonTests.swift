@@ -1,0 +1,71 @@
+import XCTest
+@testable import NativeHarnessClient
+
+final class PrintedReasonTests: XCTestCase {
+    private let missingModule = """
+    node:internal/modules/cjs/loader:1143
+      throw err;
+      ^
+
+    Error: Cannot find module 'C:\\Tools\\agent\\cli.js'
+        at Module._resolveFilename (node:internal/modules/cjs/loader:1140:15)
+        at Module._load (node:internal/modules/cjs/loader:981:27)
+        at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:128:12)
+        at node:internal/main/run_main_module:28:49 {
+      code: 'MODULE_NOT_FOUND',
+      requireStack: []
+    }
+
+    Node.js v24.4.0
+    """
+
+    func testACrashOfNodeIsToldByItsErrorFirst() throws {
+        let told = try XCTUnwrap(PrintedReason.words(in: missingModule)).components(separatedBy: "\n")
+        XCTAssertEqual(told.count, 9)
+        XCTAssertEqual(told.first, #"Error: Cannot find module 'C:\Tools\agent\cli.js'"#)
+        XCTAssertEqual(told.last, "Node.js v24.4.0")
+        let error = HarnessAdapterError.processExited(code: 1, message: missingModule)
+        XCTAssertTrue(TranscriptRecoveryProjection.errorSummary(error.localizedDescription).contains("Cannot find module"))
+    }
+
+    func testTheLineThatNamesTheReasonIsFound() {
+        func first(_ printed: String) -> String? { PrintedReason.words(in: printed)?.components(separatedBy: "\n").first }
+        for line in ["error: unknown option '--stdio'", "TypeError [ERR_INVALID_ARG]: The path is wrong", "agent: error: no model",
+                     "Error loading config.toml", "[main] ERROR: no disk", "openai.AuthenticationError: 401"] {
+            XCTAssertEqual(first("Starting\n\(line)\nSee --help"), line)
+        }
+        for line in ["0 errors found", "const terror = 1", "throw new Error(message)", "error: {", "error: undefined,", "Errors were kept"] {
+            XCTAssertEqual(first("Starting\n\(line)\nSee --help"), "See --help", line)
+        }
+        XCTAssertEqual(first("Error: one\nError: two\nbye"), "Error: two")
+    }
+
+    func testOnlyTheLastPrintedLinesAreTold() {
+        XCTAssertNil(PrintedReason.words(in: " \r\n"))
+        XCTAssertEqual(PrintedReason.words(in: "one\r\n"), "one")
+        XCTAssertEqual(PrintedReason.words(in: "Error: one\r\n\r\n  two \n"), "Error: one\ntwo")
+        XCTAssertEqual(PrintedReason.words(in: "one\ntwo"), "two\none\ntwo")
+        XCTAssertEqual(PrintedReason.words(in: (1...20).map { "line \($0)" }.joined(separator: "\n"))?.hasPrefix("line 20\nline 13\n"), true)
+        XCTAssertEqual(PrintedReason.words(in: String(repeating: "가", count: 2000))?.count, 800)
+    }
+
+    func testASignInPrintedBeforeALongEndIsStillSeen() {
+        let printed = "Please run /login\n" + (1...20).map { "Error: line \($0)" }.joined(separator: "\n")
+        let told = HarnessAdapterError.processExited(code: 1, message: printed).localizedDescription
+        XCTAssertTrue(ProviderSignIn.asksToSignIn(told))
+        let code = String(repeating: "x", count: 900) + "Please run /login\nError: out of memory"
+        XCTAssertFalse(ProviderSignIn.asksToSignIn(HarnessAdapterError.processExited(code: 1, message: code).localizedDescription))
+    }
+
+    func testWhatAProgramPrintedLongBeforeItEndedIsNoReason() throws {
+        let earlier = "Failed to authenticate with a tool server\nError: no answer\n"
+        let printed = earlier + (1...60).map { "line \($0)" }.joined(separator: "\n")
+        let ending = try XCTUnwrap(HarnessAdapterError.ending(code: 1, printed: printed))
+        XCTAssertFalse(ProviderSignIn.asksToSignIn(ending.localizedDescription))
+        XCTAssertFalse(ending.localizedDescription.contains("no answer"))
+        XCTAssertEqual(HarnessAdapterError.ending(code: 1, printed: missingModule)?.localizedDescription,
+                       HarnessAdapterError.processExited(code: 1, message: missingModule).localizedDescription)
+        XCTAssertNil(HarnessAdapterError.ending(code: 0, printed: "\n"))
+        XCTAssertEqual(HarnessAdapterError.ending(code: 3, printed: ""), .processExited(code: 3, message: ""))
+    }
+}

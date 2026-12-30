@@ -553,8 +553,8 @@ actor ClaudeAdapter:
             emit(.turnStopped, for: localSessionID)
             emit(.turnCompleted, for: localSessionID)
         case let .failed(ending):
-            let words = [L10n.string("Claude Code transport ended unexpectedly"), ending?.localizedDescription]
-            emit(.error(message: words.compactMap { $0 }.joined(separator: "\n"), recoverable: true), for: localSessionID)
+            let words = ending?.localizedDescription ?? L10n.string("Claude Code transport ended unexpectedly")
+            emit(.error(message: words, recoverable: true), for: localSessionID)
             emit(.sessionStatusChanged(.failed), for: localSessionID)
         case nil:
             break
