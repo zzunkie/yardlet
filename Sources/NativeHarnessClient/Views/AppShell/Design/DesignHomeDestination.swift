@@ -5,12 +5,12 @@ struct DesignHomeDestinationMenu: View {
     let projects: [Project]
 
     var body: some View {
-        DesignHomeDestination(place: place, isChat: draft.startsChat) {
+        DesignHomeDestination(place: Self.place(draft, projects), isChat: draft.startsChat) {
             NewTaskDestinationMenuItems(draft: draft, projects: projects)
         }
     }
 
-    private var place: String {
+    static func place(_ draft: NewTaskDraft, _ projects: [Project]) -> String {
         if draft.startsChat { return L10n.string("Chat (no project)") }
         if let project = NewTaskDestination.project(for: draft, in: projects) { return project.name }
         return draft.workspaceURL?.lastPathComponent ?? L10n.string("Choose project")

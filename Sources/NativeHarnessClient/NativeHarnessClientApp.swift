@@ -514,6 +514,7 @@ struct NativeHarnessClientApp: App {
     @NSApplicationDelegateAdaptor(NativeHarnessClientAppDelegate.self) private var appDelegate
     @State private var model = AppModel.live()
     @State private var remoteHosts = RemoteHostDirectory.live()
+    @State private var bots: BotCenter?
 
     var body: some Scene {
         WindowGroup(id: "main") { [model] in
@@ -535,6 +536,7 @@ struct NativeHarnessClientApp: App {
                 .environment(\.yardletStagedUpdate, appDelegate.stagedUpdate)
                 .environment(\.yardletReportProblem, reportProblem)
                 .environment(\.yardletSendFeedback, sendFeedback)
+                .environment(\.botCenter, bots)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     model.resourceMonitor.setApplicationActive(true)
                     model.pullRequests.setApplicationActive(true)
@@ -696,6 +698,7 @@ struct NativeHarnessClientApp: App {
                         if !QABackground.isOn { model.startPersonalAgentWatch() }
                         if !QABackground.isOn { model.startMailbox() }
                         if !QABackground.isOn { model.startCalendar() }
+                        if NewDesign.isOn, bots == nil { bots = BotCenter.live(model: model) }
                         model.startSimulators(defaults: model.preferences)
                         MacAgentToolService.shared.computerUse.followPreference(in: model.preferences)
                         if !QABackground.isOn, !model.usesVisualFixture {

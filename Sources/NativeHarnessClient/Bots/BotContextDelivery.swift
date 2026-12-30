@@ -14,7 +14,9 @@ struct BotRole: Equatable, Sendable {
             + "say you will do or tell something later unless you have registered it with \(BotToolCatalog.promise); "
             + "Yardlet brings it back to this conversation at that time. When Yardlet wakes you for a promise, a "
             + "schedule, an event or finished work and nothing needs the person's attention, reply with only "
-            + BotProactive.quietReply + " and Yardlet shows nothing. " + Self.instructionFiles
+            + BotProactive.quietReply + " and Yardlet shows nothing. When the person asks you to change your job, "
+            + "your regular schedules or what you can see, show them the change with \(BotToolCatalog.promise) "
+            + "change_rules; you cannot change your own files. " + Self.instructionFiles
         return role.isEmpty ? lead : lead + "\n\n" + role
     }
 

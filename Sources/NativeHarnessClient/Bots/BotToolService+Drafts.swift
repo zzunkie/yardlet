@@ -79,7 +79,7 @@ extension BotToolService {
         .failure("\(key) is missing.", .invalidArguments, retry: .withChanges)
     }
 
-    private struct DraftProblem: Error {
+    struct DraftProblem: Error {
         var text: String
     }
 }

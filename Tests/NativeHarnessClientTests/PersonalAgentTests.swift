@@ -390,6 +390,32 @@ final class PersonalAgentTests: XCTestCase {
         await center.disconnect()
     }
 
+    func testSendingFromHomeSendsToThatAgentAndNeverOverwritesADraft() async throws {
+        let center = PersonalAgentCenter()
+        let atlas = fixtureAgent()
+        let juniper = PersonalAgent(id: .init(accountID: "account", userID: "person", agentID: "dot-2", roomID: "room-2"),
+                                    name: "Juniper", rootThreadID: nil, isPaused: false, isPrimary: false)
+        let reader = FixturePersonalAgentReader(agents: [atlas, juniper])
+        await center.connect(sourceKey: "account") { reader }
+        await center.select(atlas.id)
+        let atlasDraft = try XCTUnwrap(center.conversation?.draft)
+        atlasDraft.editor.text = "Half written"
+
+        let sent = await center.send("Hello from Home", to: juniper.id)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(center.selectedID, juniper.id)
+        let requests = await reader.sentRequests()
+        XCTAssertEqual(requests.map(\.text), ["Hello from Home"])
+        XCTAssertEqual(atlasDraft.editor.text, "Half written")
+
+        let kept = await center.send("And this", to: atlas.id)
+        XCTAssertFalse(kept)
+        XCTAssertEqual(atlasDraft.editor.text, "Half written\n\nAnd this")
+        let after = await reader.sentRequests()
+        XCTAssertEqual(after.count, 1)
+        await center.disconnect()
+    }
+
     func testUncertainDeliveryRetainsItsRequestAcrossRetryAndRefresh() async throws {
         let center = PersonalAgentCenter()
         let reader = FixturePersonalAgentReader(agents: [fixtureAgent()], losesFirstSend: true)

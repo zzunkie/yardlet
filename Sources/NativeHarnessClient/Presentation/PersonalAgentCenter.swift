@@ -1055,6 +1055,21 @@ final class PersonalAgentCenter {
         uploadQueues[ObjectIdentifier(draft)] = task
     }
 
+    @discardableResult
+    func send(_ text: String, to id: PersonalAgentIdentity) async -> Bool {
+        await select(id)
+        guard let draft = conversations[id]?.draft else { return false }
+        let isEmpty = draft.pending == nil && !draft.isSending && !draft.isAddingFiles && draft.files.isEmpty
+            && draft.editor.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard selectedID == id, isEmpty else {
+            draft.editor.text += draft.editor.text.isEmpty ? text : "\n\n" + text
+            return false
+        }
+        draft.editor.text = text
+        await send()
+        return true
+    }
+
     func send() async {
         guard let agent = selected, let reader = client, let state = conversation else { return }
         let current = generation

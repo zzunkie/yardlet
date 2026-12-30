@@ -11,6 +11,7 @@ final class PersonalAgentsWindowState {
         didSet { if isExpanded != oldValue { defaults.set(isExpanded, forKey: Self.shownKey) } }
     }
     var showsDetails = false
+    var joinsBots = false
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private let ownSplits: SplitStore?
     @ObservationIgnored private let defaults: UserDefaults
@@ -39,8 +40,14 @@ final class PersonalAgentsWindowState {
     var accountTitle: String? { accounts.first { $0.id == accountID }?.title }
 
     var isWanted: Bool {
-        isExpanded || splits.tabs.contains { $0.personalAgent != nil }
+        isExpanded || (joinsBots && hasUsedAgents) || splits.tabs.contains { $0.personalAgent != nil }
             || splits.splits.contains { $0.agent != nil }
+    }
+
+    private var hasUsedAgents: Bool {
+        providers != nil || defaults.object(forKey: Self.shownKey) != nil
+            || defaults.string(forKey: PersonalAgentNotificationPreference.accountKey) != nil
+            || model.runtimeSelections.knownURL(for: .hermes) != nil
     }
 
     var loadKey: String {

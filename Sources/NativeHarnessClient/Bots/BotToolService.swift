@@ -15,12 +15,15 @@ final class BotToolService: BotToolHandling, @unchecked Sendable {
     let now: @Sendable () -> Date
     let calendar: @Sendable () -> Calendar
     let draftGate: @Sendable (String) async -> BotDraftGate?
+    let rulesProposed: @Sendable (BotRuleProposal) async -> Bool
     private let promisesChanged: @Sendable () -> Void
 
     init(store: BotStateStore, turns: BotTurnContexts = .shared, now: @escaping @Sendable () -> Date = Date.init,
          calendar: @escaping @Sendable () -> Calendar = { Calendar.autoupdatingCurrent },
          draftGate: @escaping @Sendable (String) async -> BotDraftGate? = { _ in nil },
+         rulesProposed: @escaping @Sendable (BotRuleProposal) async -> Bool = { _ in false },
          promisesChanged: @escaping @Sendable () -> Void = {}) {
+        self.rulesProposed = rulesProposed
         self.store = store
         self.turns = turns
         self.now = now
@@ -45,7 +48,11 @@ final class BotToolService: BotToolHandling, @unchecked Sendable {
         do {
             switch name {
             case BotToolCatalog.memory: return try memory(arguments, botID: botID)
-            case BotToolCatalog.promise: return try promise(arguments, botID: botID)
+            case BotToolCatalog.promise:
+                if arguments[Key.action]?.stringValue == BotToolCatalog.PromiseAction.changeRules.rawValue {
+                    return try await changeRules(arguments, botID: botID)
+                }
+                return try promise(arguments, botID: botID)
             case BotToolCatalog.draft: return try await draft(arguments, botID: botID)
             default: return .failure("No bot tool named \(name).", .unknownTool, retry: .withChanges)
             }
@@ -101,6 +108,8 @@ final class BotToolService: BotToolHandling, @unchecked Sendable {
                                                  calendar: calendar()))
         case .add:
             return try addPromise(arguments, botID: botID)
+        case .changeRules:
+            return .failure("change_rules is not available here.", .refused, retry: .no)
         case .cancel:
             let id = arguments[Key.id]?.stringValue ?? ""
             guard let promise = try store.promise(id), promise.botID == botID, promise.status == .open else {
