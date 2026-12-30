@@ -165,6 +165,17 @@ final class WindowsEndedAgentTests: XCTestCase {
         XCTAssertEqual(CodexTurnErrorPresentation(otherTurn?.error)?.text, told)
     }
 
+    func testAStopStartsNoCodexOfItsOwn() async {
+        let transport = CodexProcessTransport(executableURL: URL(filePath: #"C:\none\codex.exe"#))
+        do {
+            _ = try await transport.request(CodexProtocol.interruptTurn(id: 1, threadID: "thread-1", turnID: "turn-1"))
+            XCTFail("Nothing runs that could be stopped")
+        } catch {
+            XCTAssertEqual(error as? HarnessAdapterError,
+                           .processExited(code: -1, message: "Codex App Server is not running"))
+        }
+    }
+
     func testCodexThatEndsInTheTurnAfterAStopTellsItsReason() async throws {
         let server = EndingCodex()
         let adapter = CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: server)

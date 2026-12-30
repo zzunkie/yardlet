@@ -104,7 +104,7 @@ actor CodexProcessTransport: CodexTransport {
     }
 
     func request(_ request: CodexRPCRequest) async throws -> CodexRPCIncomingMessage {
-        try await start()
+        if request.method == "turn/interrupt" { _ = try runningChannel() } else { try await start() }
         guard case let .integer(id) = request.id else {
             throw HarnessAdapterError.invalidProviderEvent("Client request ID must be numeric")
         }
