@@ -86,6 +86,9 @@ extension AppModel {
                 automaticAssignmentCandidates(harness: harness, model: nil).map(\.choice)
             }
             if let account { submission.connection = account.connection }
+            let waitsForNetwork = ScheduleRunPolicy.waitsForNetwork(
+                schedule, harness: harness, model: Self.modelOption(submission.providerOptions, harness: harness),
+                now: scheduledTasks.now())
             guard !Task.isCancelled, await scheduledTasks.claimStartingSlot(of: schedule.id) else { return .cancelled }
             let previousError = bootstrapError
             if let profiles = scheduledTasks.browserProfiles {
@@ -104,17 +107,18 @@ extension AppModel {
                     scheduledTasks.browserProfiles?.forgetChoice(of: taskID)
                     if store.sessions.contains(where: { $0.id == taskID }) {
                         return await unstarted(errorBySessionID[taskID] ?? L10n.string("The task could not start."),
-                                               taskID: taskID, harness: harness)
+                                               taskID: taskID, harness: harness, waitsForNetwork: waitsForNetwork)
                     }
                     let error = bootstrapError != previousError ? bootstrapError : nil
-                    return await unstarted(error ?? L10n.string("The task could not start."), harness: harness)
+                    return await unstarted(error ?? L10n.string("The task could not start."), harness: harness,
+                                           waitsForNetwork: waitsForNetwork)
                 }
                 if let account { accountAssignments.record(account.assignment, for: created.id) }
                 result = .started(taskID: created.id, account: account?.assignment)
             } catch {
                 scheduledTasks.browserProfiles?.forgetChoice(of: submission.taskID)
                 if error is PlanLimit || error is ProviderConnectionError { return .failed(error.localizedDescription) }
-                return await unstarted(error.localizedDescription, harness: harness)
+                return await unstarted(error.localizedDescription, harness: harness, waitsForNetwork: waitsForNetwork)
             }
         }
         if case let .started(taskID, _) = result, let task = store.sessions.first(where: { $0.id == taskID }),
@@ -127,8 +131,11 @@ extension AppModel {
         return result
     }
 
-    private func unstarted(_ reason: String, taskID: UUID? = nil, harness: HarnessKind) async -> ScheduleStartResult {
-        await continuations.canReach(harness) ? .failed(reason, taskID: taskID) : .offline(reason, taskID: taskID)
+    private func unstarted(_ reason: String, taskID: UUID? = nil, harness: HarnessKind,
+                           waitsForNetwork: Bool) async -> ScheduleStartResult {
+        guard waitsForNetwork else { return .failed(reason, taskID: taskID) }
+        if reason == ProviderSignIn.offline(harness) { return .offline(reason, taskID: taskID) }
+        return await continuations.canReach(harness) ? .failed(reason, taskID: taskID) : .offline(reason, taskID: taskID)
     }
 
     struct ScheduleStartFailure: Error, Equatable {

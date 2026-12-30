@@ -1241,7 +1241,7 @@ final class ScheduledTaskTests: XCTestCase {
         let model = makeModel(adapter: SuggestionRecordingAdapter(startFailure: refusal), clock: clock)
         let project = model.projects.ensureProject(forRoot: try folder("issues"), name: "Issues")
         model.scheduledTasks.create(dailySchedule(project: project))
-        let reach = Reach([true, false])
+        let reach = Reach([true, false, true])
         model.continuations.resolvesHost = { _ in reach.next() }
 
         clock.now = date(17, 9, 0, 30)
@@ -1253,8 +1253,10 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertEqual(schedule.state.wait?.reason, .network)
         let unstarted = try XCTUnwrap(held.taskID)
         XCTAssertEqual(model.errorBySessionID[unstarted], ProviderSignIn.offline(.openCode))
-        XCTAssertFalse(ProviderSignIn.asksToSignIn(model.errorBySessionID[unstarted] ?? ""))
+        XCTAssertFalse(ProviderSignIn.asksToSignIn(model.errorBySessionID[unstarted] ?? ""),
+                       "The name came back right after the refusal, and the run is still told and held as offline")
 
+        model.continuations.resolvesHost = { _ in false }
         await model.scheduledTasks.checkDue()
         XCTAssertEqual(model.scheduledTasks.schedules.first?.state.runs.count, 1, "It waits while the name does not resolve")
 

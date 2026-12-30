@@ -299,7 +299,9 @@ final class ScheduledTaskCenter {
     private func runWhenReachable(_ due: ScheduledTask, calendar: Calendar) async {
         var asked = due
         while true {
-            let reason = settlingLeft == nil ? await waitReason?(asked) : .network
+            var reason = settlingLeft == nil ? await waitReason?(asked) : .network
+            if isAsleep || hasSlept() { computerWoke() }
+            if settlingLeft != nil { reason = .network }
             guard !Task.isCancelled, let current = schedule(id: asked.id) else { return }
             guard case let .run(slot, trigger) = ScheduleRunPolicy.decide(current, now: now(), calendar: calendar) else {
                 return setWait(nil, for: asked.id)

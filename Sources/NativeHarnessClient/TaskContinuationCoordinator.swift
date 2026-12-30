@@ -31,7 +31,7 @@ final class TaskContinuationCoordinator {
     @ObservationIgnored private var sessionJobScan: Task<[UUID], Never>?
     private(set) var restartQuestions: [UUID: ConversationRequest] = [:]
     private(set) var isNetworkAvailable = true
-    var resolvesHost: (@Sendable (String) async -> Bool)?
+    @ObservationIgnored var resolvesHost: (@Sendable (String) async -> Bool)?
     private(set) var connectionResumes: [UUID: ConnectionResume] = [:]
     @ObservationIgnored private var connectionResumeWaits: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var connectionResumeSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
