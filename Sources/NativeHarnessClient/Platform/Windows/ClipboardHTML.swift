@@ -13,3 +13,10 @@ enum ClipboardHTML {
         return header([first, last + end.utf8.count, inside, last]) + start + fragment + end
     }
 }
+
+enum ClipboardWords {
+    static func windowsLines(_ text: String) -> String {
+        guard text.utf8.contains(10) else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n")
+    }
+}

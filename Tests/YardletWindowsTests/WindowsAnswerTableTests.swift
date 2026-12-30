@@ -19,6 +19,13 @@ final class WindowsAnswerTableTests: XCTestCase {
         XCTAssertEqual(try place("EndHTML"), bytes.count)
     }
 
+    func testCopiedWordsHaveTheLineEndsOfWindows() {
+        for (text, copied) in [("a\nb\n", "a\r\nb\r\n"), ("a\r\nb\nc", "a\r\nb\r\nc"), ("\n\n가\t😀", "\r\n\r\n가\t😀"),
+                               ("one line", "one line"), ("", "")] {
+            XCTAssertEqual(Array(ClipboardWords.windowsLines(text).utf8), Array(copied.utf8), "\(text.debugDescription)")
+        }
+    }
+
     @MainActor
     func testAColumnWithoutANameIsCalledByItsNumber() {
         let table = DelimitedFilePreview(headers: ["name", ""], rows: [["a", "b", "c"]])
