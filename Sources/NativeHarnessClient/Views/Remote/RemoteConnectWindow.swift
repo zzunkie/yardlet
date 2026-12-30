@@ -108,7 +108,7 @@ struct RemoteConnectWindow: View {
     private var linkForm: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                TextField(L10n.string("Connection link"), text: $link, prompt: Text(verbatim: "yardlet-remote://pair?…"))
+                TextField(L10n.string("Connection link"), text: $link, prompt: Text(verbatim: "yardlet-remote://pair?…").designPrompt)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(pair)
                     .accessibilityLabel(L10n.string("Connection link"))

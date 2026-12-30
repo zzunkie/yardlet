@@ -122,7 +122,20 @@ struct RemoteCommandPalette {
             .map { session in
                 CommandPaletteItem(id: "task-\(session.id)", title: session.title,
                                    subtitle: names[session.id] ?? L10n.string("Chats"), systemName: "text.bubble",
-                                   isTask: true, action: { commands.activate(.session(session.id)) })
+                                   isTask: true, harness: session.harness, date: session.updatedAt,
+                                   action: { commands.activate(.session(session.id)) })
+            }
+    }
+
+    func taskSearch(_ query: String) -> [CommandPaletteItem] {
+        let mirror = model.sidebar
+        let names = Dictionary(mirror.groups.map { ($0.workspaceURL, $0.displayName) }, uniquingKeysWith: { first, _ in first })
+        return CommandPaletteTaskSearch.found(groups: mirror.groups, chats: mirror.chats, query: query, projectNames: names)
+            .map { found in
+                CommandPaletteItem(id: "task-\(found.session.id)", title: found.session.title,
+                                   subtitle: mirror.place(of: found.session), systemName: "text.bubble", isTask: true,
+                                   harness: found.session.harness, date: found.session.updatedAt,
+                                   action: { commands.activate(.session(found.session.id)) })
             }
     }
 }

@@ -152,7 +152,7 @@ struct ConnectorRegistrySection: View {
     private func keyEntry(_ entry: MCPRegistryEntry, url: URL, header: MCPRegistryEntry.KeyHeader) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                SecureField(L10n.string("Paste your API key"), text: $key)
+                SecureField(designPrompt: L10n.string("Paste your API key"), text: $key)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(L10n.string("Paste your API key"))
                     .onSubmit { add(entry, url: url, header: header) }
@@ -318,9 +318,9 @@ struct ConnectorProgramPage: View {
                     .help(input.name)
                 Group {
                     if input.isSecret {
-                        SecureField(input.name, text: binding)
+                        SecureField(designPrompt: input.name, text: binding)
                     } else {
-                        TextField(input.name, text: binding)
+                        TextField(designPrompt: input.name, text: binding)
                     }
                 }
                 .textFieldStyle(.roundedBorder)

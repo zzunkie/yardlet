@@ -168,7 +168,7 @@ struct VaultSettingsView: View {
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
-            TextField(L10n.string("Search passwords"), text: $query)
+            TextField(designPrompt: L10n.string("Search passwords"), text: $query)
                 .textFieldStyle(.plain)
                 .accessibilityLabel(L10n.string("Search passwords"))
             if !query.isEmpty {
@@ -267,7 +267,7 @@ struct VaultSettingsView: View {
                         Spacer(minLength: 8)
                         TextField(L10n.string("Site"), text: Binding(get: { linkSites[item.id] ?? "" },
                                                                      set: { linkSites[item.id] = $0 }),
-                                  prompt: Text(verbatim: "example.com"))
+                                  prompt: Text(verbatim: "example.com").designPrompt)
                             .textFieldStyle(.roundedBorder)
                             .labelsHidden()
                             .frame(width: 180)

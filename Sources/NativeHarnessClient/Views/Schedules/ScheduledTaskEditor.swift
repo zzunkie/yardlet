@@ -63,7 +63,7 @@ struct ScheduledTaskEditor: View {
                         TextField(L10n.string("Name"), text: $draft.name,
                                   prompt: Text(SessionTitleProjection.provisionalTitle(from: draft.prompt).isEmpty
                                                ? L10n.string("Named after the instructions")
-                                               : SessionTitleProjection.provisionalTitle(from: draft.prompt)))
+                                               : SessionTitleProjection.provisionalTitle(from: draft.prompt)).designPrompt)
                             .textFieldStyle(.roundedBorder)
                             .onMacShortcutSubmit(.confirmDialog, perform: save)
                     }

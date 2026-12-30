@@ -60,7 +60,7 @@ struct RemoteBrowserPanel: View {
                 ParityIconButton(systemName: "arrow.clockwise", help: L10n.string("Reload")) { navigate("reload") }
                     .disabled(tab == nil)
             }
-            TextField(L10n.string("Search or enter address"), text: $address)
+            TextField(designPrompt: L10n.string("Search or enter address"), text: $address)
                 .textFieldStyle(.plain)
                 .font(.callout.monospaced()).fontDesign(nil)
                 .focused($addressFocused)

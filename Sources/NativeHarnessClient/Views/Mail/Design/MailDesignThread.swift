@@ -91,6 +91,7 @@ struct MailDesignThread: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity)
+            .background { DesignBarFade() }
         }
     }
 

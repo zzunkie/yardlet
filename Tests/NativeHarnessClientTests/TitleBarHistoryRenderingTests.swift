@@ -99,6 +99,62 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         await host.settle(until: { model.splits.selection == .session(sessions[1].id) })
     }
 
+    func testInTheNextDesignOneBackLeavesNotesAndBackFromANewNoteClosesIt() async throws {
+        NewDesign.isOn = true
+        let (model, sessions) = try makeModel()
+        model.splits.activate(.session(sessions[0].id))
+        let notes = FileManager.default.temporaryDirectory.appending(path: "yardlet-history-notes-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: notes) }
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        try "# Meeting notes\n".write(to: notes.appending(path: "meeting.md"), atomically: true, encoding: .utf8)
+        let size = NSSize(width: 1180, height: 640)
+        for remembers in [true, false] {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("HistoryNotes-\(UUID().uuidString)")))
+            NoteFolder.remember(notes, in: defaults)
+            if remembers { defaults.set("meeting.md", forKey: NoteBook.shownKey) }
+            let book = NoteBook(defaults: defaults)
+            let host = WindowlessRender.Host(AnyView(MainWindow(model: model, noteBook: book)
+                .frame(width: size.width, height: size.height).defaultAppStorage(defaults)), size: size, alpha: 0)
+            defer { host.close() }
+            host.settle(passes: 12)
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Notes")))
+            if remembers {
+                await host.settle(until: { book.selection == "meeting.md" })
+                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Back")))
+                await host.settle(until: { isEnabled(L10n.string("Back"), in: host.hosting) == false })
+                XCTAssertEqual(isEnabled(L10n.string("Forward"), in: host.hosting), true, "One Back left the notes tab")
+            } else {
+                await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("New note") } })
+                XCTAssertNil(book.selection)
+                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("New note")))
+                await host.settle(until: { book.selection != nil })
+                XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Back")))
+                await host.settle(until: { book.selection == nil })
+            }
+        }
+    }
+
+    func testInTheNextDesignTheComposerHasTheFocusOnceTheTasksAreRestored() async throws {
+        NewDesign.isOn = true
+        let (model, sessions) = try makeModel(restoresIndex: true)
+        model.splits.activate(.session(sessions[0].id))
+        let workspace = model.taskWorkspaces.state(for: sessions[0].id, initialSurface: model.initialTaskSurface)
+        var panels = workspace.panels
+        panels.trailingSurfaceID = TaskSurfaceNavigationProjection.launcherID
+        workspace.setPanels(panels)
+        let size = NSSize(width: 1280, height: 640)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("HistoryRestore-\(UUID().uuidString)")))
+        let host = WindowlessRender.Host(AnyView(MainWindow(model: model).frame(width: size.width, height: size.height)
+            .defaultAppStorage(defaults)), size: size, alpha: 0, isKey: true)
+        defer { host.close() }
+        host.settle(passes: 12)
+        XCTAssertTrue(model.isRestoringIndex)
+        await model.restoreIndex()
+        await host.settle(until: { host.window.firstResponder is ComposerMarkdownTextView })
+        XCTAssertNotNil(model.taskWorkspaces.state(for: sessions[0].id, initialSurface: model.initialTaskSurface)
+            .panels.trailingSurfaceID, "The side panel stayed open")
+    }
+
     func testPressingBackOrForwardInAnUnfocusedPaneLeavesTheFocusWhereItWas() async throws {
         let (model, sessions) = try makeModel()
         model.splits.activate(.session(sessions[2].id))
@@ -212,7 +268,7 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
         }
     }
 
-    private func makeModel() throws -> (AppModel, [SessionRecord]) {
+    private func makeModel(restoresIndex: Bool = false) throws -> (AppModel, [SessionRecord]) {
         let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-history-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let folder = root.appending(path: "yardlet", directoryHint: .isDirectory)
@@ -237,7 +293,7 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
             transcriptRepository: FileTranscriptRepository(directoryURL: root.appending(path: "transcripts")),
             sessionTitleResolver: { _ in nil },
             sessionTitleRetryCount: 0,
-            restoresIndexOnLaunch: false)
+            restoresIndexOnLaunch: restoresIndex)
         addTeardownBlock { await model.shutdown() }
         _ = model.projects.ensureProject(forRoot: folder)
         model.splits.restore(knownSessionIDs: Set(sessions.map(\.id)), fallbackSessionID: nil)

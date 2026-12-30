@@ -250,7 +250,7 @@ struct PromptComposer: View {
     private var commandsPage: some View {
         VStack(alignment: .leading, spacing: 6) {
             ComposerMenuBackHeader(title: L10n.string("Slash commands")) { showMenuPage(.attachments) }
-            TextField(L10n.string("Search commands"), text: $commandSearch)
+            TextField(designPrompt: L10n.string("Search commands"), text: $commandSearch)
                 .textFieldStyle(.roundedBorder)
                 .focused($focusedComposerControl, equals: .commandSearch)
                 .onSubmit {

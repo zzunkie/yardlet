@@ -213,9 +213,9 @@ struct ConversationQuestionStepsView<Finish: View>: View {
         )
         let field = Group {
             if step.isSecret {
-                SecureField(placeholder, text: text)
+                SecureField(designPrompt: placeholder, text: text)
             } else {
-                TextField(placeholder, text: text, axis: .vertical)
+                TextField(designPrompt: placeholder, text: text, axis: .vertical)
                     .lineLimit(1...4)
                     .wrapsBetweenWords()
             }

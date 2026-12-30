@@ -42,16 +42,20 @@ struct NewTitleBarHistory: View {
 struct NewTitleBarSidebarPart: View {
     let part: TitleBarSidebarPart
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.sidebarTopActions) private var top
+
+    private var activityToggle: ActivityViewToggle? { top?.search == nil ? part.activityToggle : nil }
 
     var body: some View {
         Group {
             if part.isSidebarVisible {
-                let toolScale = NewTitleBarMetrics.plateToolScale(width: part.width, tools: part.activityToggle == nil ? 2 : 3,
-                                                                  scale: interfaceScale)
+                let extra = activityToggle != nil || top?.search != nil
+                let toolScale = NewTitleBarMetrics.plateToolScale(width: part.width, tools: extra ? 3 : 2, scale: interfaceScale)
                 HStack(spacing: ParitySpace.s8) {
                     Color.clear.frame(width: NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset)
                     WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
-                    if let activityToggle = part.activityToggle { NewActivityViewButton(toggle: activityToggle) }
+                    if let activityToggle { NewActivityViewButton(toggle: activityToggle) }
+                    if let search = top?.search { searchTool(search) }
                     newTaskTool
                     sidebarTool
                 }
@@ -78,9 +82,19 @@ struct NewTitleBarSidebarPart: View {
     }
 
     private var newTaskTool: some View {
+        let new = top?.new ?? .task
+        return DesignGlassBar(standsAlone: true) {
+            DesignGlassTool(systemName: "square.and.pencil", help: new.title,
+                            shortcut: new == .task ? MacShortcut.newTask.binding : nil) {
+                if let top { top.perform(new) } else { part.onNewTask() }
+            }
+        }
+    }
+
+    private func searchTool(_ search: @escaping () -> Void) -> some View {
         DesignGlassBar(standsAlone: true) {
-            DesignGlassTool(systemName: "square.and.pencil", help: L10n.string("New task"),
-                            shortcut: MacShortcut.newTask.binding, action: part.onNewTask)
+            DesignGlassTool(systemName: "magnifyingglass", help: L10n.string("Search"),
+                            shortcut: MacShortcut.palette.binding, action: search)
         }
     }
 

@@ -25,15 +25,21 @@ final class MultiHostSidebarRenderingTests: XCTestCase {
     }
 
     private func sidebar(hosts: MultiHostSidebarContext?, disclosure: SidebarDisclosureStore,
-                         searchText: String = "") -> some View {
+                         searchText: String = "", grouping: SidebarGrouping? = nil,
+                         allPinned: Bool = false) -> some View {
         let projects = ProjectStore()
         _ = projects.ensureProject(forRoot: folder, name: "Yardlet")
-        let sessions = localSessions()
+        let sessions = localSessions().map { session in
+            var session = session
+            if allPinned { session.isPinned = true }
+            return session
+        }
         let groups = projects.visibleGroups(sessions: sessions)
         let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false,
-                                              disclosure: disclosure.disclosure)
+                                              disclosure: disclosure.disclosure,
+                                              state: grouping == .state ? { _ in .idle } : nil)
         return TaskSidebar(layout: layout, allGroups: groups, isRestoring: false, selection: .home,
-            searchText: .constant(searchText), onNewTask: {}, onActivate: { _ in }, onNewTaskInProject: { _ in },
+            searchText: .constant(searchText), grouping: grouping.map { .constant($0) }, onNewTask: {}, onActivate: { _ in }, onNewTaskInProject: { _ in },
             projects: projects, onEditProject: { _ in }, onArchiveProjectChats: { _ in }, onRemoveProject: { _ in },
             onTogglePinned: { _ in }, onArchive: { _ in }, onDelete: { _ in }, onRename: { _ in }, onMarkRead: { _ in },
             disclosure: disclosure, hosts: hosts)
@@ -179,6 +185,35 @@ final class MultiHostSidebarRenderingTests: XCTestCase {
             }
         }
         _ = try render("multi-host-headers", size: NSSize(width: ParityTheme.sidebarWidth, height: 160), headers)
+    }
+
+    func testTheGroupingMenuStaysWhenNothingIsListedUnderIt() async throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        let size = NSSize(width: ParityTheme.sidebarWidth, height: 520)
+        let groupBy = L10n.string("Group by")
+        let pinned = try disclosure("GroupingAllPinned")
+        let statesEmpty = sidebar(hosts: nil, disclosure: pinned, grouping: .state, allPinned: true)
+        _ = try render("grouping-states-empty", size: size, statesEmpty)
+        XCTAssertTrue(labels(statesEmpty, size: size).contains(groupBy), "Every task pinned leaves no state to hold the menu")
+
+        let cacheRoot = FileManager.default.temporaryDirectory.appending(path: "grouping-qa-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: cacheRoot) }
+        let store = RemoteHostStore(fileURL: nil)
+        let keys = RemoteMemoryClientKeys()
+        let offline = try offlineHost("Gaming PC", tasks: [], in: store, keys: keys, cacheRoot: cacheRoot)
+        let directory = RemoteHostDirectory(store: store, keys: keys, hello: hello, cacheRoot: cacheRoot)
+        try await waitUntil { directory.cachedSidebars[offline.id] != nil }
+        let closed = try disclosure("GroupingThisMacClosed")
+        HostDisclosure.toggle(.local, isCollapsed: false, in: closed)
+        for grouping in [SidebarGrouping.state, .project] {
+            let view = sidebar(hosts: MultiHostSidebarContext(directory: directory, disclosure: closed), disclosure: closed,
+                               grouping: grouping)
+            _ = try render("grouping-this-mac-closed-\(grouping)", size: size, view)
+            let shown = labels(view, size: size)
+            XCTAssertTrue(shown.contains(L10n.string("This Mac")), shown.description)
+            XCTAssertTrue(shown.contains(groupBy), "A closed This Mac keeps the menu in its header: \(shown)")
+        }
     }
 
     func testInlineRemoteTaskNamesItsComputerInTheHeader() async throws {

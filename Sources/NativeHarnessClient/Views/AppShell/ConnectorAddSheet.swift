@@ -212,7 +212,7 @@ struct ConnectorAddSheet: View {
         return VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
-                TextField(L10n.string("Search services"), text: $query)
+                TextField(designPrompt: L10n.string("Search services"), text: $query)
                     .textFieldStyle(.plain)
                     .accessibilityLabel(L10n.string("Search services"))
                     .focused($isSearchFocused)
@@ -663,7 +663,7 @@ struct ConnectorAddSheet: View {
             HStack(spacing: 6) {
                 let prompt = preset.tokenQueryParameter == nil ? L10n.string("Paste a personal access token")
                     : L10n.string("Paste your API key")
-                SecureField(prompt, text: $token)
+                SecureField(designPrompt: prompt, text: $token)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(prompt)
                     .onSubmit { addWithToken(preset) }
@@ -725,11 +725,11 @@ struct ConnectorAddSheet: View {
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                         GridRow {
                             Text(L10n.string("Name")).font(.caption)
-                            TextField(L10n.string("Name"), text: $customName)
+                            TextField(designPrompt: L10n.string("Name"), text: $customName)
                         }
                         GridRow {
                             Text(L10n.string("MCP server URL")).font(.caption)
-                            TextField("https://", text: $customAddress)
+                            TextField(designPrompt: "https://", text: $customAddress)
                         }
                     }
                     .textFieldStyle(.roundedBorder)
@@ -741,10 +741,10 @@ struct ConnectorAddSheet: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
-                            SecureField(L10n.string("Access token"), text: $token)
+                            SecureField(designPrompt: L10n.string("Access token"), text: $token)
                             HStack(spacing: 6) {
-                                TextField(L10n.string("OAuth client ID"), text: $clientID)
-                                SecureField(L10n.string("Client secret (optional)"), text: $clientSecret)
+                                TextField(designPrompt: L10n.string("OAuth client ID"), text: $clientID)
+                                SecureField(designPrompt: L10n.string("Client secret (optional)"), text: $clientSecret)
                             }
                             RedirectURIField()
                         }

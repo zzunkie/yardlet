@@ -100,8 +100,10 @@ struct MailListRail: View {
                 .parityPointer()
                 .accessibilityLabel(L10n.string("Mailboxes"))
                 Spacer()
-                headingButton(L10n.string("New message"), systemName: "square.and.pencil", action: onNewMessage)
-                    .disabled(window.isLeaving)
+                if !NewDesign.isOn {
+                    headingButton(L10n.string("New message"), systemName: "square.and.pencil", action: onNewMessage)
+                        .disabled(window.isLeaving)
+                }
                 if center.isLoading || window.isSearching || center.loadingFolders.contains(window.mailbox) {
                     ProgressView().controlSize(.mini).frame(width: 22, height: 22)
                 } else {

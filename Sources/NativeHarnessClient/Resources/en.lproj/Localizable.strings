@@ -5553,3 +5553,5 @@
 "Looked because of: %@" = "Looked because of: %@";
 "Stopped: %@" = "Stopped: %@";
 "Sent “%@” to %@" = "Sent “%@” to %@";
+"Conversation content" = "Conversation content";
+"Commands" = "Commands";

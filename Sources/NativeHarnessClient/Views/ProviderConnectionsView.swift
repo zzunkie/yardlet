@@ -45,10 +45,16 @@ struct ProviderConnectionPicker: View {
     private var display: ProviderConnectionDisplay {
         ProviderConnectionDisplay(choice: selectedChoice, automatic: store.startsNewTasksAutomatically(for: harness))
     }
+    private var capsuleTitle: String {
+        guard let selectedChoice, !store.startsNewTasksAutomatically(for: harness),
+              display.title == selectedChoice.title else { return display.title }
+        return SessionRailAccountLabel.label(selectedChoice, among: store.choices(for: [harness]))
+    }
+
     var body: some View {
         Group {
             if isCapsule {
-                Button { isPresented.toggle() } label: { ModelPickerCapsule(title: display.title) }
+                Button { isPresented.toggle() } label: { ModelPickerCapsule(title: capsuleTitle) }
                     .buttonStyle(.plain).parityPointer()
                     .help(display.accessibilityTitle)
                     .accessibilityLabel(L10n.string("Choose account"))
@@ -98,11 +104,36 @@ struct AccountHarnessButton<Selection: Equatable>: View {
     @Binding var selection: Selection
     @State private var isHovering = false
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if NewDesign.isOn {
+            designBody
+        } else {
+            legacyBody
+        }
+    }
+
+    private var designBody: some View {
+        let isSelected = option == selection
+        let showsTitle = harnessIcon == nil || showsHarnessName
+        return Button { selection = option } label: {
+            HStack(spacing: ParitySpace.s4) {
+                if let harnessIcon { HarnessIdentityIcon(harness: harnessIcon) }
+                if showsTitle { Text(title) }
+            }
+            .frame(minWidth: showsTitle ? nil : 14)
+        }
+        .designButton(isSelected ? .secondary : .quiet, height: DesignMetrics.small)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityValue(isSelected ? L10n.string("Selected") : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var legacyBody: some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.control)
         let isSelected = option == selection
         let showsTitle = harnessIcon == nil || showsHarnessName
-        Button { selection = option } label: {
+        return Button { selection = option } label: {
             HStack(spacing: ParitySpace.s4) {
                 if let harnessIcon { HarnessIdentityIcon(harness: harnessIcon) }
                 if showsTitle { Text(title).font(.callout) }
@@ -169,7 +200,7 @@ struct AddProviderConnectionView: View {
             if existingChoice == nil {
                 DisclosureGroup(L10n.string("Advanced"), isExpanded: $showsAdvanced) {
                     VStack(alignment: .leading, spacing: 14) {
-                        TextField(L10n.string("Account name (optional)"), text: $name)
+                        TextField(designPrompt: L10n.string("Account name (optional)"), text: $name)
                         Button(L10n.string("Choose existing account folder…")) {
                             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
                             panel.canCreateDirectories = false

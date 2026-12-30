@@ -52,6 +52,7 @@ struct NotesWorkspace: View {
                 NoteAskBar(request: $request, hasSelection: focus.selection.length > 0, asking: book.asking, harness: harness,
                            modelTitle: modelTitle, onSend: send, onDismissFailure: book.clearRevision)
                     .frame(maxWidth: .infinity)
+                    .background { DesignBarFade() }
             }
         }
     }

@@ -25,6 +25,7 @@ struct SettingsThemeSwatches: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("Color themes"))
         }
+        .settingsAnchor(YardletSetting.accent.id)
     }
 
     static func palette(for preset: YardletAccentPreference, in mode: ThemeMode) -> DesignPalette {

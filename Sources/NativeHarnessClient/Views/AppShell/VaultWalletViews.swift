@@ -190,14 +190,14 @@ struct VaultAddressSheet: View {
                               failure: failure, onDelete: delete, onCancel: onDone, onSave: save) {
             GridRow {
                 walletLabel(L10n.string("Name"))
-                TextField(L10n.string("Name"), text: $draft.address.name)
+                TextField(designPrompt: L10n.string("Name"), text: $draft.address.name)
                     .focused($isNameFocused)
                     .modalInitialFocus($isNameFocused)
             }
             row(L10n.string("Organization"), $draft.address.organization)
             GridRow {
                 walletLabel(L10n.string("Street"))
-                TextField(L10n.string("Street"), text: $draft.address.street, axis: .vertical).lineLimit(2...4)
+                TextField(designPrompt: L10n.string("Street"), text: $draft.address.street, axis: .vertical).lineLimit(2...4)
                     .wrapsBetweenWords()
             }
             row(L10n.string("City"), $draft.address.city)
@@ -212,7 +212,7 @@ struct VaultAddressSheet: View {
     private func row(_ title: String, _ value: Binding<String>) -> some View {
         GridRow {
             walletLabel(title)
-            TextField(title, text: value)
+            TextField(designPrompt: title, text: value)
         }
     }
 
@@ -253,7 +253,7 @@ struct VaultCardSheet: View {
                               failure: failure, onDelete: delete, onCancel: onDone, onSave: save) {
             GridRow {
                 walletLabel(L10n.string("Name on card"))
-                TextField(L10n.string("Name on card"), text: $draft.name)
+                TextField(designPrompt: L10n.string("Name on card"), text: $draft.name)
                     .focused($isNameFocused)
                     .modalInitialFocus($isNameFocused)
             }
@@ -266,14 +266,14 @@ struct VaultCardSheet: View {
             GridRow {
                 walletLabel(L10n.string("Expires"))
                 HStack(spacing: 6) {
-                    TextField(L10n.string("Month"), text: $draft.month, prompt: Text(verbatim: "MM")).frame(width: 56)
+                    TextField(L10n.string("Month"), text: $draft.month, prompt: Text(verbatim: "MM").designPrompt).frame(width: 56)
                     Text(verbatim: "/").foregroundStyle(.secondaryText)
-                    TextField(L10n.string("Year"), text: $draft.year, prompt: Text(verbatim: "YYYY")).frame(width: 72)
+                    TextField(L10n.string("Year"), text: $draft.year, prompt: Text(verbatim: "YYYY").designPrompt).frame(width: 72)
                 }
             }
             GridRow {
                 walletLabel(L10n.string("Nickname"))
-                TextField(L10n.string("Nickname"), text: $draft.nickname)
+                TextField(designPrompt: L10n.string("Nickname"), text: $draft.nickname)
             }
         }
     }

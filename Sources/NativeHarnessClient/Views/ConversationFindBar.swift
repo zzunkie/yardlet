@@ -48,7 +48,7 @@ struct ConversationFindBar: View {
                     }
                 }
                 .frame(width: 16, height: 16)
-                TextField(L10n.string("Search chat…"), text: $find.query)
+                TextField(designPrompt: L10n.string("Search chat…"), text: $find.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13 * interfaceScale))
                     .focused($isFieldFocused)

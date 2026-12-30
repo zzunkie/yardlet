@@ -139,7 +139,7 @@ struct RemoteConnectorAddSheet: View {
 
     private var directory: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField(L10n.string("Search services"), text: $query)
+            TextField(designPrompt: L10n.string("Search services"), text: $query)
                 .textFieldStyle(.roundedBorder)
                 .focused($isSearchFocused)
                 .modalInitialFocus($isSearchFocused)
@@ -201,9 +201,9 @@ struct RemoteConnectorAddSheet: View {
             }
             Group {
                 if form.isCustom, reconnecting == nil {
-                    field(L10n.string("Name")) { TextField(L10n.string("Connector name"), text: $form.name) }
+                    field(L10n.string("Name")) { TextField(designPrompt: L10n.string("Connector name"), text: $form.name) }
                         .disabled(existingID != nil)
-                    field(L10n.string("Server URL")) { TextField("https://example.com/mcp", text: $form.address) }
+                    field(L10n.string("Server URL")) { TextField(designPrompt: "https://example.com/mcp", text: $form.address) }
                         .disabled(existingID != nil)
                 }
                 if form.choosesAuthentication {
@@ -214,10 +214,10 @@ struct RemoteConnectorAddSheet: View {
                     }
                 }
                 if form.showsToken {
-                    field(L10n.string("Access token")) { SecureField(L10n.string("Access token"), text: $form.token) }
+                    field(L10n.string("Access token")) { SecureField(designPrompt: L10n.string("Access token"), text: $form.token) }
                     if form.isCustom {
                         field(L10n.string("Token header (optional)")) {
-                            TextField("Authorization", text: $form.tokenHeader)
+                            TextField(designPrompt: "Authorization", text: $form.tokenHeader)
                         }
                         detail(existingID == nil
                             ? L10n.string("Leave blank to send the token as Authorization: Bearer.")
@@ -234,11 +234,11 @@ struct RemoteConnectorAddSheet: View {
                     if form.isAccount && existingID == nil {
                         detail(L10n.string("Leave the app fields blank to use the OAuth app already configured on the host."))
                     }
-                    field(L10n.string("Client ID")) { TextField(L10n.string("Client ID"), text: $form.clientID) }
+                    field(L10n.string("Client ID")) { TextField(designPrompt: L10n.string("Client ID"), text: $form.clientID) }
                     if !form.asksForTenant {
-                        field(L10n.string("Client secret")) { SecureField(L10n.string("Client secret (optional)"), text: $form.clientSecret) }
+                        field(L10n.string("Client secret")) { SecureField(designPrompt: L10n.string("Client secret (optional)"), text: $form.clientSecret) }
                     } else {
-                        field(L10n.string("Directory (tenant) ID")) { TextField("common", text: $form.tenant) }
+                        field(L10n.string("Directory (tenant) ID")) { TextField(designPrompt: "common", text: $form.tenant) }
                     }
                     if !form.isAccount {
                         detail(L10n.string("Register this redirect URL with your OAuth app:"))

@@ -50,7 +50,7 @@ struct VaultPickerView: View {
     private func searchField(_ rows: [VaultItem]) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
-            TextField(L10n.string("Search passwords"), text: $query)
+            TextField(designPrompt: L10n.string("Search passwords"), text: $query)
                 .textFieldStyle(.plain)
                 .focused($isSearchFocused)
                 .accessibilityLabel(L10n.string("Search passwords"))

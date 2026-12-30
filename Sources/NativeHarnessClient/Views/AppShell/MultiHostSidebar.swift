@@ -93,6 +93,7 @@ struct HostSidebarHeader: View {
     let onToggle: () -> Void
     var onNewTask: (() -> Void)? = nil
     var menu: AnyView? = nil
+    var accessory: AnyView? = nil
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
@@ -145,8 +146,12 @@ struct HostSidebarHeader: View {
             .accessibilityValue(accessibilityValue)
             .accessibilityAddTraits(.isHeader)
 
+            if let accessory, !isHovering {
+                accessory.padding(.trailing, 3)
+            }
             if isHovering {
                 HStack(spacing: 0) {
+                    accessory
                     if let menu {
                         Menu { menu } label: {
                             Image(systemName: "ellipsis")
@@ -222,6 +227,7 @@ struct HostSidebarHeader: View {
 struct LocalHostSidebarHeader: View {
     let disclosure: SidebarDisclosureStore
     var isFirst = true
+    var accessory: AnyView? = nil
     let onNewTask: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -238,7 +244,7 @@ struct LocalHostSidebarHeader: View {
             withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
                 HostDisclosure.toggle(.local, isCollapsed: section.isCollapsed, in: disclosure)
             }
-        }, onNewTask: onNewTask)
+        }, onNewTask: onNewTask, accessory: section.isCollapsed ? accessory : nil)
     }
 }
 

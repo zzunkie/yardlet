@@ -287,12 +287,18 @@ struct TokenUsagePage: View {
             HStack(alignment: .center) {
                 Text(L10n.string("Token usage")).font(SettingsMetrics.groupTitleFont)
                 Spacer()
-                Picker(L10n.string("Range"), selection: $range) {
-                    ForEach(TokenUsageRange.allCases) { Text($0.title).tag($0) }
+                if NewDesign.isOn {
+                    DesignSegments(label: L10n.string("Range"), options: TokenUsageRange.allCases,
+                                   selection: $range, title: \.title)
+                        .fixedSize()
+                } else {
+                    Picker(L10n.string("Range"), selection: $range) {
+                        ForEach(TokenUsageRange.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
             }
 
             HStack(alignment: .top, spacing: ParitySpace.s32) {
@@ -393,12 +399,18 @@ struct TokenUsagePage: View {
                 Text(L10n.string("Where it went"))
                     .font(.parity(.caption, weight: .medium, scale: 1)).foregroundStyle(.secondaryText)
                 Spacer()
-                Picker(L10n.string("Group by"), selection: $grouping) {
-                    ForEach(TokenUsageGrouping.allCases) { Text($0.title).tag($0) }
+                if NewDesign.isOn {
+                    DesignSegments(label: L10n.string("Group by"), options: TokenUsageGrouping.allCases,
+                                   selection: $grouping, title: \.title)
+                        .fixedSize()
+                } else {
+                    Picker(L10n.string("Group by"), selection: $grouping) {
+                        ForEach(TokenUsageGrouping.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
             }
             Grid(alignment: .leading, horizontalSpacing: ParitySpace.s12, verticalSpacing: ParitySpace.s8) {
                 ForEach(shown) { row in

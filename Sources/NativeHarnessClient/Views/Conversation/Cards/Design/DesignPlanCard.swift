@@ -139,7 +139,7 @@ struct DesignPlanCard: View {
 
     private var changesField: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
-            TextField(L10n.string("What should change?"), text: $changes, axis: .vertical)
+            TextField(designPrompt: L10n.string("What should change?"), text: $changes, axis: .vertical)
                 .lineLimit(1...5)
                 .textFieldStyle(.plain)
                 .font(.parity(.control, scale: interfaceScale))

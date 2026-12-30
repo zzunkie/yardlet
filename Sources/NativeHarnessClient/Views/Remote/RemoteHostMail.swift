@@ -17,12 +17,7 @@ extension RemoteHostView {
         } else {
             MailWorkspace(
                 center: model.mailbox, window: shell.mailWindow, actions: mailActions, panel: nil,
-                onNewMessage: {
-                    let mailbox = model.mailbox
-                    guard let account = shell.mailWindow.mailbox.accountID.flatMap(mailbox.account)
-                        ?? mailbox.accounts.first else { return }
-                    shell.mailWindow.write(.new, account: account, center: mailbox)
-                },
+                onNewMessage: writeNewMail,
                 onRefresh: { Task { await model.mailbox.refresh() } }
             )
             .environment(\.taskAreaHeader, TaskAreaHeader(height: titleBarContext.rowHeight, isTitleBar: titleBarContext.tabs == nil,
@@ -38,6 +33,12 @@ extension RemoteHostView {
                     RemoteConnectionBanner(model: model, directory: directory)
                 })))
         }
+    }
+
+    func writeNewMail() {
+        let mailbox = model.mailbox
+        guard let account = shell.mailWindow.mailbox.accountID.flatMap(mailbox.account) ?? mailbox.accounts.first else { return }
+        shell.mailWindow.write(.new, account: account, center: mailbox)
     }
 
     private var mailActions: MailActions {

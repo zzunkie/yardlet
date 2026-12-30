@@ -16,6 +16,7 @@ struct SidebarAccountMenuContext {
     var canCheckForUpdates: () -> Bool = { true }
     var refreshing: () -> Bool = { false }
     var update: () -> MenuBarMenu.UpdateLine? = { nil }
+    var activity: ActivityViewToggle? = nil
     var onSelect: (SidebarAccountMenu.Destination) -> Void = { _ in }
 
     func menu() -> SidebarAccountMenu {
@@ -120,6 +121,7 @@ struct SidebarFooter: View {
     var body: some View {
         HStack(spacing: 2) {
             SidebarAccountButton(context: context)
+            if NewDesign.isOn, let activity = context.activity { SidebarActivityFooterButton(toggle: activity) }
             SidebarIconButton(systemName: "gearshape", title: L10n.string("Settings")) {
                 context.onSelect(.settings)
             }

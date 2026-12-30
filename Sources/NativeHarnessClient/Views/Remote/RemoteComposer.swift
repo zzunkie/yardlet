@@ -228,7 +228,7 @@ struct RemoteComposer: View {
     private var commandsPage: some View {
         VStack(alignment: .leading, spacing: 6) {
             ComposerMenuBackHeader(title: L10n.string("Slash commands")) { menu = .attachments }
-            TextField(L10n.string("Search commands"), text: $commandSearch)
+            TextField(designPrompt: L10n.string("Search commands"), text: $commandSearch)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit {
                     if let command = ComposerCommands.matching(listedCommands, query: commandSearch).first { chooseCommand(command) }

@@ -377,8 +377,8 @@ private struct ConnectorRow: View {
     private var clientEntry: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                TextField(L10n.string("OAuth client ID"), text: $clientID)
-                SecureField(L10n.string("Client secret (optional)"), text: $clientSecret)
+                TextField(designPrompt: L10n.string("OAuth client ID"), text: $clientID)
+                SecureField(designPrompt: L10n.string("Client secret (optional)"), text: $clientSecret)
             }
             .textFieldStyle(.roundedBorder)
             RedirectURIField()

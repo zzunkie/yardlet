@@ -53,7 +53,7 @@ struct SidePanelLauncher: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundStyle(.tertiaryText)
-                TextField(L10n.string("Search tasks"), text: $query)
+                TextField(designPrompt: L10n.string("Search tasks"), text: $query)
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .focused($isSearchFocused)

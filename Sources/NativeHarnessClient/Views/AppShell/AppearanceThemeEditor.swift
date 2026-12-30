@@ -36,29 +36,14 @@ struct AppearanceThemeEditor: View {
         _legacy = AppStorage(wrappedValue: "system", YardletPreferenceKeys.accent, store: model.defaults)
     }
 
+    @Environment(\.settingsWindowStyle) private var isWindowStyle
+
     var body: some View {
         SettingsGroup {
-            SettingsRow(title: YardletSetting.accent.title, anchor: YardletSetting.accent.id) {
-                Circle().fill(Color(nsColor: model.draft.accent(in: ThemeMode(scheme))))
-                    .overlay { Circle().strokeBorder(ParityTheme.strongSeparator) }
-                    .frame(width: 12, height: 12).accessibilityHidden(true)
-                Picker(YardletSetting.accent.title, selection: Binding(get: { model.draft.selectedPreset }, set: {
-                    if let preset = $0 { model.select(preset) }
-                })) {
-                    if model.draft.selectedPreset == nil {
-                        Text(L10n.string("Custom")).tag(nil as YardletAccentPreference?).disabled(true)
-                    }
-                    Text(YardletAccentPreference.system.title).tag(Optional(YardletAccentPreference.system))
-                    Section(L10n.string("Color themes")) {
-                        presetOptions(YardletAccentPreference.completePresets)
-                    }
-                    Section(L10n.string("Accent only")) {
-                        presetOptions(YardletAccentPreference.accentOnlyPresets)
-                    }
-                }
-                .labelsHidden().fixedSize()
+            if !isWindowStyle {
+                presetRow
+                Divider()
             }
-            Divider()
             SettingsRow(title: L10n.string("Interface font"), anchor: "ui_font") {
                 Picker(L10n.string("Interface font"), selection: $model.draft.font) {
                     ForEach(InterfaceFont.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -107,6 +92,29 @@ struct AppearanceThemeEditor: View {
         }
         .onChange(of: data) { model.refresh() }
         .onChange(of: legacy) { model.refresh() }
+    }
+
+    private var presetRow: some View {
+        SettingsRow(title: YardletSetting.accent.title, anchor: YardletSetting.accent.id) {
+            Circle().fill(Color(nsColor: model.draft.accent(in: ThemeMode(scheme))))
+                .overlay { Circle().strokeBorder(ParityTheme.strongSeparator) }
+                .frame(width: 12, height: 12).accessibilityHidden(true)
+            Picker(YardletSetting.accent.title, selection: Binding(get: { model.draft.selectedPreset }, set: {
+                if let preset = $0 { model.select(preset) }
+            })) {
+                if model.draft.selectedPreset == nil {
+                    Text(L10n.string("Custom")).tag(nil as YardletAccentPreference?).disabled(true)
+                }
+                Text(YardletAccentPreference.system.title).tag(Optional(YardletAccentPreference.system))
+                Section(L10n.string("Color themes")) {
+                    presetOptions(YardletAccentPreference.completePresets)
+                }
+                Section(L10n.string("Accent only")) {
+                    presetOptions(YardletAccentPreference.accentOnlyPresets)
+                }
+            }
+            .labelsHidden().fixedSize()
+        }
     }
 
     private func presetOptions(_ presets: [YardletAccentPreference]) -> some View {

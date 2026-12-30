@@ -6,6 +6,8 @@ struct SidebarTabKeeping: ViewModifier {
     let calendar: CalendarWindowState
     let mailbox: MailboxCenter
     let select: (ShellSection) -> Void
+    var restored: () -> Void = {}
+    var adopt: (MailThreadKey) -> Void = { _ in }
     private let switches = SidebarTabSwitches()
     @AppStorage(SidebarTabMemory.key) private var stored: Data?
     @State private var isRestored = false
@@ -51,6 +53,7 @@ struct SidebarTabKeeping: ViewModifier {
         let tab = switches.isShown(memory.tab) ? memory.tab : .tasks
         if tab != SidebarTab(section) { select(tab.section) }
         openWaitingMail()
+        restored()
     }
 
     private func openWaitingMail() {
@@ -65,7 +68,9 @@ struct SidebarTabKeeping: ViewModifier {
         }
         if let thread = waitingThread {
             waitingThread = nil
-            if mailbox.account(thread.accountID) != nil { mail.select(thread, in: mailbox) }
+            guard mailbox.account(thread.accountID) != nil, mail.selection == nil else { return }
+            if section == .mail { adopt(thread) }
+            mail.select(thread, in: mailbox)
         }
     }
 
@@ -86,9 +91,12 @@ private struct MailArrival: Hashable {
 extension View {
     @ViewBuilder
     func keepsSidebarTabs(section: ShellSection, mail: MailWindowState, calendar: CalendarWindowState,
-                          mailbox: MailboxCenter, select: @escaping (ShellSection) -> Void) -> some View {
+                          mailbox: MailboxCenter, select: @escaping (ShellSection) -> Void,
+                          restored: @escaping () -> Void = {},
+                          adopt: @escaping (MailThreadKey) -> Void = { _ in }) -> some View {
         if NewDesign.isOn {
-            modifier(SidebarTabKeeping(section: section, mail: mail, calendar: calendar, mailbox: mailbox, select: select))
+            modifier(SidebarTabKeeping(section: section, mail: mail, calendar: calendar, mailbox: mailbox, select: select,
+                                       restored: restored, adopt: adopt))
         } else {
             self
         }

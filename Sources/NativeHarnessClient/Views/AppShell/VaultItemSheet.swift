@@ -88,13 +88,13 @@ struct VaultItemSheet: View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             GridRow {
                 label(L10n.string("Name"))
-                TextField(L10n.string("Name"), text: $draft.name)
+                TextField(designPrompt: L10n.string("Name"), text: $draft.name)
                     .focused($isNameFocused)
                     .modalInitialFocus(secretLoad == .ready ? $isNameFocused : nil)
             }
             GridRow {
                 label(L10n.string("Sites"))
-                TextField(L10n.string("Sites"), text: $draft.sitesText, prompt: Text(verbatim: "example.com"))
+                TextField(L10n.string("Sites"), text: $draft.sitesText, prompt: Text(verbatim: "example.com").designPrompt)
                     .foregroundColor(sites == nil ? .red : nil)
                     .overlay {
                         if sites == nil {
@@ -104,7 +104,7 @@ struct VaultItemSheet: View {
             }
             GridRow {
                 label(L10n.string("Username"))
-                TextField(L10n.string("Username"), text: $draft.username)
+                TextField(designPrompt: L10n.string("Username"), text: $draft.username)
             }
             ForEach(draft.formFields.indices, id: \.self) { index in
                 GridRow {
@@ -112,7 +112,7 @@ struct VaultItemSheet: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 150, alignment: .trailing)
-                    TextField(draft.formFields[index].title, text: $draft.formFields[index].value)
+                    TextField(designPrompt: draft.formFields[index].title, text: $draft.formFields[index].value)
                 }
             }
             GridRow {
@@ -137,7 +137,7 @@ struct VaultItemSheet: View {
             ForEach($draft.secretFields) { $row in
                 GridRow {
                     if row.saved == nil {
-                        TextField(L10n.string("Field name"), text: $row.field.label, prompt: Text(L10n.string("Field name")))
+                        TextField(L10n.string("Field name"), text: $row.field.label, prompt: Text(L10n.string("Field name")).designPrompt)
                             .frame(width: 150)
                             .gridColumnAlignment(.trailing)
                     } else {
@@ -149,7 +149,7 @@ struct VaultItemSheet: View {
                     HStack(spacing: 6) {
                         Group {
                             if row.shows {
-                                TextField(row.field.title, text: $row.field.value)
+                                TextField(designPrompt: row.field.title, text: $row.field.value)
                             } else {
                                 SecureField(row.field.title, text: $row.field.value,
                                             prompt: unchangedPrompt(row.saved != nil) ?? Text(verbatim: ""))
@@ -174,7 +174,7 @@ struct VaultItemSheet: View {
                 label(L10n.string("Two-factor setup key"))
                 TextField(L10n.string("Two-factor setup key"), text: $draft.setupKey,
                           prompt: unchangedPrompt(original?.hasOneTimeCode == true && !draft.removesCode)
-                            ?? Text(L10n.string("Setup key or otpauth:// address")))
+                            ?? Text(L10n.string("Setup key or otpauth:// address")).designPrompt)
                     .foregroundColor(draft.oneTimeCode == nil ? .red : nil)
             }
             if let savedCode = draft.savedCode, draft.setupKey.isEmpty {
@@ -263,7 +263,7 @@ struct VaultItemSheet: View {
     }
 
     private func unchangedPrompt(_ hasValue: Bool?) -> Text? {
-        hasValue == true ? Text(L10n.string("Unchanged")) : nil
+        hasValue == true ? Text(L10n.string("Unchanged")).designPrompt : nil
     }
 
     private var recentUses: some View {
