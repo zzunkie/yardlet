@@ -615,20 +615,15 @@ final class ConversationTurnElement {
             let key = ConversationDisclosureChoices.runKey(items)
             let choices = self.choices, context = lineContext
             let showsWork = memory.showsWork
-            let startsOpen = { [turn] (choice: Bool?) in
-                ConversationWorkDisclosure.groupStartsOpen(
-                    items, turnIsRunning: !turn.status.isTerminal,
-                    workWasOpened: foldsWork && (showsWork || stretchWasOpened), choice: choice
-                )
-            }
-            let fold = fold(key ?? "run"), opensItself = startsOpen(nil)
+            let opening = ConversationWorkDisclosure.Opening(items, putAway: choices.putAway(key),
+                                                             workWasOpened: foldsWork && (showsWork || stretchWasOpened))
+            let fold = fold(key ?? "run")
             stand(fold, as: nil)
-            fold.onToggle = { open in choices.record(key, isOpen: open) }
+            fold.onToggle = { open in choices.record(key, isOpen: open, of: items) }
             keepLines(of: fold, key: key)
-            if !fold.shows(items, opensItself: opensItself) {
+            if !fold.shows(items, opening: opening) {
                 let face = ConversationWorkLines.GroupFace(items, context: context)
-                fold.show(items, context: context, source: face, opensItself: opensItself,
-                          startsOpen: startsOpen(choices.choice(key))) {
+                fold.show(items, context: context, source: face, opening: opening, choice: choices.choice(key)) {
                     ConversationWorkLines.groupHead(face, texts: fold.headTexts?.renewed() ?? FindableTexts())
                 }
             }
@@ -839,15 +834,14 @@ final class ConversationTurnElement {
             stand(fold, as: live)
             let single = live.items.count == 1 ? live.items[0].id : nil
             fold.onToggle = { open in
-                choices.record(key, isOpen: open)
+                choices.record(key, isOpen: open, of: live.items)
                 if let single { choices.record(single, isOpen: open) }
             }
             keepLines(of: fold, key: key)
-            let hasFailure = ConversationWorkDisclosure.groupHasFailure(live.items)
-            if liveActivity != live.activity || !fold.shows(live.items, opensItself: hasFailure) {
-                let startsOpen = ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
+            let opening = ConversationWorkDisclosure.Opening(live.items, putAway: choices.putAway(key))
+            if liveActivity != live.activity || !fold.shows(live.items, opening: opening) {
                 fold.show(live.items, context: context, source: ConversationWorkLines.LiveFace(live, context: context),
-                          opensItself: hasFailure, startsOpen: startsOpen, head: head)
+                          opening: opening, choice: choices.choice(key), head: head)
             }
             put(fold)
         } else {

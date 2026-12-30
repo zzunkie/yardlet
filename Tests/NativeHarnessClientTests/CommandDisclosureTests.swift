@@ -47,8 +47,8 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertFalse(opens([ran, read], running: false), "a finished summary starts folded")
         XCTAssertTrue(opens([ran, ran], running: false, opened: true),
                       "the person opened the finished turn's folded work to see it")
-        XCTAssertTrue(ConversationWorkDisclosure.groupHasFailure([ran, failed]))
-        XCTAssertFalse(ConversationWorkDisclosure.groupHasFailure([ran, running]))
+        XCTAssertEqual(ConversationWorkDisclosure.failures(in: [ran, failed]), [failed.id])
+        XCTAssertEqual(ConversationWorkDisclosure.failures(in: [ran, running]), [])
     }
 
     func testClaudeCodesShellTaskIsTheCommandsLine() throws {
@@ -342,6 +342,11 @@ final class CommandDisclosureTests: XCTestCase {
         XCTAssertFalse(ConversationWorkDisclosure.liveLineStartsOpen([ran, running], choice: nil), "live line folded")
         XCTAssertTrue(ConversationWorkDisclosure.liveLineStartsOpen([ran, running], choice: true))
         XCTAssertTrue(ConversationWorkDisclosure.liveLineStartsOpen([failed, running], choice: false))
+        XCTAssertFalse(ConversationWorkDisclosure.liveLineStartsOpen([failed, running], choice: false, putAway: ["c"]))
+        XCTAssertTrue(ConversationWorkDisclosure.liveLineStartsOpen([failed, item("d", .failed)], choice: false, putAway: ["c"]),
+                      "another failure opens it again")
+        XCTAssertFalse(ConversationWorkDisclosure.groupStartsOpen([failed, ran], turnIsRunning: true, workWasOpened: true,
+                                                                  choice: false, putAway: ["c"]))
 
         let choices = ConversationDisclosureChoices()
         let key = ConversationDisclosureChoices.runKey([ran, running])

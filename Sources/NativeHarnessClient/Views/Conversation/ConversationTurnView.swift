@@ -174,10 +174,12 @@ struct ConversationTurnView: View, Equatable {
     private func liveLine(_ live: ConversationLiveWork) -> some View {
         let key = ConversationDisclosureChoices.runKey(live.items)
         return ConversationLiveWorkLine(
-            live: live, startsOpen: ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key)),
+            live: live,
+            startsOpen: ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key),
+                                                                      putAway: choices.putAway(key)),
             startedAt: turn.timing.startedAt
         ) { isOpen in
-            choices.record(key, isOpen: isOpen)
+            choices.record(key, isOpen: isOpen, of: live.items)
             if live.items.count == 1 { choices.record(live.items[0].id, isOpen: isOpen) }
         } cell: { item in
             workLine(item, isLiveThought: item.id == live.thoughtID)
@@ -312,9 +314,9 @@ struct ConversationTurnView: View, Equatable {
                 startsOpen: ConversationWorkDisclosure.groupStartsOpen(
                     items, turnIsRunning: !turn.status.isTerminal,
                     workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened),
-                    choice: choices.choice(key)
+                    choice: choices.choice(key), putAway: choices.putAway(key)
                 ),
-                onToggle: { choices.record(key, isOpen: $0) }
+                onToggle: { choices.record(key, isOpen: $0, of: items) }
             )
             .equatable()
         case let .suggestions(items):

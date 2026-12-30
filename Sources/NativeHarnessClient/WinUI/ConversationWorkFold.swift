@@ -63,9 +63,10 @@ final class ConversationWorkFold {
     }
     private var source: (any Equatable)?
     private var paint: @MainActor (Bool) -> Void = { _ in }
-    private var opensItself: Bool?
+    private var opening: ConversationWorkDisclosure.Opening?
     private var isOpen = false
     private(set) var isLive = false
+    private var hasTurned = false
     private var items: [ConversationItem] = []
     private var context: ConversationLineContext
     private var cells: [Cell] = []
@@ -104,19 +105,20 @@ final class ConversationWorkFold {
         view.children.append(frame)
     }
 
-    func shows(_ items: [ConversationItem], opensItself: Bool) -> Bool {
-        source != nil && self.opensItself == opensItself && self.items == items
+    func shows(_ items: [ConversationItem], opening: ConversationWorkDisclosure.Opening) -> Bool {
+        source != nil && !hasTurned && self.opening == opening && self.items == items
     }
 
     func show<Source: Equatable>(_ items: [ConversationItem], context: ConversationLineContext, source: Source,
-                                 opensItself: Bool, startsOpen: Bool, head: () -> Head) {
+                                 opening: ConversationWorkDisclosure.Opening, choice: Bool?, head: () -> Head) {
         if isOpen { lines.follow(from: self.items.count, made: cells.count, to: items.count, isLive: isLive) }
         self.items = items
         self.context = context
-        if self.opensItself != opensItself {
-            self.opensItself = opensItself
-            isOpen = startsOpen
-            toggle.isChecked = startsOpen
+        if hasTurned || self.opening != opening {
+            isOpen = opening.startsOpen(choice) || (hasTurned && isOpen)
+            self.opening = opening
+            hasTurned = false
+            toggle.isChecked = isOpen
         }
         if isOpen, isLive { lines.reach(items.count) }
         if self.source as? Source != source {
@@ -135,7 +137,7 @@ final class ConversationWorkFold {
     func stand(as live: ConversationLiveWork?) {
         if isLive != (live != nil) {
             isLive = live != nil
-            opensItself = nil
+            hasTurned = source != nil
             raise()
         }
         liveThought = live?.thoughtID

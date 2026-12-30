@@ -81,8 +81,8 @@ struct ConversationLiveWorkLine<Cell: View>: View {
                 }
             }
         }
-        .onChange(of: ConversationWorkDisclosure.groupHasFailure(live.items)) { _, failed in
-            if failed { isOpen = true }
+        .onChange(of: ConversationWorkDisclosure.failures(in: live.items)) { seen, failed in
+            if !failed.isSubset(of: seen) { isOpen = true }
         }
     }
 

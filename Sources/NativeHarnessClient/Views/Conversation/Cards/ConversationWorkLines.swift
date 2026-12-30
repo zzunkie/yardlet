@@ -218,8 +218,8 @@ struct ConversationWorkGroup<Cell: View>: View {
                 }
             }
         }
-        .onChange(of: ConversationWorkDisclosure.groupHasFailure(items)) { _, failed in
-            if failed { isOpen = true }
+        .onChange(of: ConversationWorkDisclosure.failures(in: items)) { seen, failed in
+            if !failed.isSubset(of: seen) { isOpen = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title.text)

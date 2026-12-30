@@ -249,6 +249,31 @@ final class WindowsConversationPartsTests: XCTestCase {
         XCTAssertTrue(lines.hasMore(of: 400))
     }
 
+    func testARunClosedAfterItsFailureStaysClosed() {
+        func call(_ id: String, _ phase: ConversationItemPhase) -> ConversationItem {
+            ConversationItem(id: id, kind: .command(ConversationCommand(command: id, status: "")), phase: phase,
+                             source: .transcript(TranscriptEntry(content: .plan(id))))
+        }
+        let choices = ConversationDisclosureChoices()
+        let ran = call("a", .completed), failed = call("b", .failed), key = ConversationDisclosureChoices.runKey([ran])
+        func opens(_ items: [ConversationItem]) -> (listed: Bool, live: Bool) {
+            (ConversationWorkDisclosure.groupStartsOpen(items, turnIsRunning: true, workWasOpened: false,
+                                                        choice: choices.choice(key), putAway: choices.putAway(key)),
+             ConversationWorkDisclosure.liveLineStartsOpen(items, choice: choices.choice(key), putAway: choices.putAway(key)))
+        }
+        choices.record(key, isOpen: false, of: [ran])
+        XCTAssertTrue(opens([ran, ran]) == (false, false))
+        XCTAssertTrue(opens([ran, failed]) == (true, true), "a failure opens")
+        choices.record(key, isOpen: false, of: [ran, failed])
+        XCTAssertTrue(opens([ran, failed, ran]) == (false, false), "closed with its failure in it")
+        let seen = ConversationWorkDisclosure.Opening([ran, failed], putAway: [])
+        XCTAssertTrue(opens([ran, failed, call("c", .failed)]) == (true, true), "another failure opens it again")
+        XCTAssertNotEqual(ConversationWorkDisclosure.Opening([ran, failed, call("c", .failed)], putAway: choices.putAway(key)), seen,
+                          "also when the closing itself was not drawn")
+        choices.record(key, isOpen: true, of: [ran, failed])
+        XCTAssertTrue(opens([ran, failed]) == (true, true))
+    }
+
     func testNewCallsOfAnOpenGroupStayInSight() {
         var lines = WorkFoldLines()
         lines.follow(from: 30, made: 30, to: 31, isLive: false)
