@@ -40,6 +40,29 @@ final class WindowsPrintedReasonTests: XCTestCase {
         XCTAssertEqual(first("Error: one\nError: two\nbye"), "Error: two")
     }
 
+    func testACrashOfARustProgramIsToldByItsMessage() {
+        func first(_ printed: String) -> String? { PrintedReason.words(in: printed)?.components(separatedBy: "\n").first }
+        let place = "thread 'main' panicked at src\\session.rs:10:5:"
+        let hint = "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+        XCTAssertEqual(first("Starting\n\(place)\nno session is open\n\(hint)"), "no session is open")
+        XCTAssertEqual(first("error: old\n\(place)\nno session is open\nstack backtrace:\n   0: main\n\(hint)"), "no session is open")
+        XCTAssertEqual(first("\(place)\n\(hint)"), place)
+        XCTAssertEqual(first("thread 'main' panicked at 'no session is open', src\\session.rs:10:5\n\(hint)"),
+                       "thread 'main' panicked at 'no session is open', src\\session.rs:10:5")
+        XCTAssertNotNil(HarnessAdapterError.ending(code: 0, printed: "\(place)\nno session is open"))
+    }
+
+    func testAWarningIsToldOnlyWhenNothingElseWasPrinted() {
+        func first(_ printed: String) -> String? { PrintedReason.words(in: printed)?.components(separatedBy: "\n").first }
+        let warnings = ["(node:12) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.",
+                        "(Use `node --trace-deprecation ...` to show where the warning was created)",
+                        "(Use `node --trace-warnings ...` to show where the warning was created)", "Warning: the settings are old", "note: see --help"]
+        for warning in warnings {
+            XCTAssertEqual(first("gave up\n\(warning)"), "gave up")
+            XCTAssertEqual(first(warning), warning)
+        }
+    }
+
     func testOnlyTheLastPrintedLinesAreTold() {
         XCTAssertNil(PrintedReason.words(in: " \r\n"))
         XCTAssertEqual(PrintedReason.words(in: "one\r\n"), "one")
