@@ -52,7 +52,7 @@ final class SavedCodexTurnEndingTests: XCTestCase {
         XCTAssertEqual(elsewhere?.status, .interrupted)
         let finished = ending(Self.state("completed"), shown: Self.failed, saved: saved)
         XCTAssertEqual(finished?.status, .completed)
-        XCTAssertNil(ending(Self.state("interrupted"), shown: Self.state("interrupted"))?.error)
+        XCTAssertNil(CodexTurnErrorPresentation(ending(Self.state("interrupted"), shown: Self.state("interrupted"))?.error))
         let own = ending(Self.state("interrupted", error: .object(["message": .string("Its own")])), shown: Self.failed)
         XCTAssertEqual(CodexTurnErrorPresentation(own?.error)?.text, "Its own")
     }

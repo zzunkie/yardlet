@@ -15,6 +15,7 @@ final class WindowsHostRestTests: XCTestCase {
         var texts: [Int: String] = [:]
         var have: [[String: String]?] = []
         var arrived: [[String]] = []
+        var isAway = false
         var answersLighter = false
         var misnames = false
         var listed = ["a", "b", "c"]
@@ -46,6 +47,7 @@ final class WindowsHostRestTests: XCTestCase {
         func pass(_ seconds: TimeInterval) { model.reviewConversations(now: SteadyTime.now + seconds) }
 
         private func take(_ id: String, _ request: RemoteRequest) -> Bool {
+            guard !isAway else { return false }
             var response = RemoteResponse(re: id)
             switch request {
             case .snapshot:
@@ -182,9 +184,11 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertFalse(replies.replies.contains(reply))
         model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
         XCTAssertNil(model.nextStepsWait, "gone for a moment")
+        host.isAway = true
         let lost = await isTaken()
         XCTAssertFalse(lost)
         XCTAssertTrue(replies.replies.contains(reply))
+        host.isAway = false
         host.connect()
         try await settle { model.isListCurrent }
         let again = await isTaken()
