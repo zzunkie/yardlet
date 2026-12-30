@@ -118,6 +118,9 @@ actor ClaudeAdapter:
     private var followUpLifecycleWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var turnStopRequests: [UUID: TurnStopRequest] = [:]
     private var startupResumeMissing: [UUID: String] = [:]
+    private let stopAnswerLimit: Duration
+    private var stopLimits: [UUID: Task<Void, Never>] = [:]
+    private var endedUnanswering = Set<UUID>()
 
     private enum TurnStopRequest: Equatable {
         case requested
@@ -130,13 +133,15 @@ actor ClaudeAdapter:
         environmentOverrides: [String: String] = [:],
         transportFactory: (@Sendable (UUID) -> any ClaudeTransport)? = nil,
         asksForNextMessageSuggestions: @escaping @Sendable () -> Bool = { NextMessageSuggestionPreference.isOn() },
-        defaultContextLimit: @escaping @Sendable () -> UInt64? = { ClaudeContextLimitPreference.tokens() }
+        defaultContextLimit: @escaping @Sendable () -> UInt64? = { ClaudeContextLimitPreference.tokens() },
+        stopAnswerLimit: Duration = .seconds(30)
     ) {
         let executableURL = executableURL.standardizedFileURL
         self.executableURL = executableURL
         self.runtimeCompatibility = runtimeCompatibility
         self.asksForNextMessageSuggestions = asksForNextMessageSuggestions
         self.defaultContextLimit = defaultContextLimit
+        self.stopAnswerLimit = stopAnswerLimit
         self.environmentOverrides = environmentOverrides
         self.transportFactory = transportFactory ?? { localSessionID in
             ClaudeProcessTransport(executableURL: executableURL, environmentOverrides: environmentOverrides,
@@ -403,9 +408,15 @@ actor ClaudeAdapter:
               followUpsBeingCancelled.insert(messageID).inserted else { return false }
         defer { followUpsBeingCancelled.remove(messageID) }
         let requestID = takeRequestID(prefix: "cancel-message")
-        let response = try await transport.request(
-            ClaudeProtocol.cancelAsyncMessage(id: requestID, messageUUID: messageID), id: requestID
-        )
+        let response: JSONValue
+        do {
+            response = try await transport.request(
+                ClaudeProtocol.cancelAsyncMessage(id: requestID, messageUUID: messageID), id: requestID
+            )
+        } catch {
+            if endedUnanswering.contains(session.localSessionID) { return false }
+            throw error
+        }
         guard response["cancelled"]?.boolValue == true else { return false }
         unreadFollowUps[session.localSessionID]?.removeAll { $0 == messageID }
         queuedFollowUps[session.localSessionID]?.remove(messageID)
@@ -482,16 +493,54 @@ actor ClaudeAdapter:
         await cancelElicitations(in: localSessionID, over: transport)
         let stopsRunningTurn = foregroundSessions.contains(localSessionID)
         let earlier = turnStopRequests[localSessionID]
-        if stopsRunningTurn { turnStopRequests[localSessionID] = .requested }
+        if stopsRunningTurn {
+            turnStopRequests[localSessionID] = .requested
+            limitStop(of: session, over: transport)
+        }
         let requestID = takeRequestID(prefix: "interrupt")
         do {
             _ = try await transport.request(ClaudeProtocol.interrupt(id: requestID), id: requestID)
+            if stopsRunningTurn { liftStopLimit(of: localSessionID) }
         } catch {
+            if endedUnanswering.contains(localSessionID) || transports[localSessionID] !== transport { return }
+            if stopsRunningTurn { liftStopLimit(of: localSessionID) }
             if stopsRunningTurn, turnStopRequests[localSessionID] == .requested {
                 turnStopRequests[localSessionID] = earlier
             }
             throw error
         }
+    }
+
+    private func limitStop(of session: HarnessSessionHandle, over transport: any ClaudeTransport) {
+        guard stopLimits[session.localSessionID] == nil else { return }
+        stopLimits[session.localSessionID] = Task { [weak self, stopAnswerLimit] in
+            try? await Task.sleep(for: stopAnswerLimit, clock: .suspending)
+            guard !Task.isCancelled else { return }
+            await self?.endUnansweringProgram(of: session, over: transport)
+        }
+    }
+
+    private func liftStopLimit(of localSessionID: UUID) {
+        stopLimits.removeValue(forKey: localSessionID)?.cancel()
+    }
+
+    private func endUnansweringProgram(of session: HarnessSessionHandle, over transport: any ClaudeTransport) async {
+        let localSessionID = session.localSessionID
+        guard !Task.isCancelled, handles[localSessionID] == session, transports[localSessionID] === transport,
+              foregroundSessions.remove(localSessionID) != nil else { return }
+        stopLimits.removeValue(forKey: localSessionID)
+        endedUnanswering.insert(localSessionID)
+        turnStopRequests.removeValue(forKey: localSessionID)
+        messageTasks.removeValue(forKey: localSessionID)?.cancel()
+        for requestID in (permissions.removeValue(forKey: localSessionID) ?? [:]).keys.sorted() {
+            emit(.permissionExpired(requestID), for: localSessionID)
+        }
+        answeredElicitations.removeValue(forKey: localSessionID)
+        for payload in projections[localSessionID]?.processStopped() ?? [] { emit(payload, for: localSessionID) }
+        emit(.turnStopped, for: localSessionID)
+        emit(.turnCompleted, for: localSessionID)
+        eventChannel.finish(localSessionID)
+        await transport.stop()
     }
 
     func requireReadyForRewind(in session: HarnessSessionHandle) throws {
@@ -885,6 +934,8 @@ actor ClaudeAdapter:
         queuedFollowUps.removeValue(forKey: session.localSessionID)
         turnStopRequests.removeValue(forKey: session.localSessionID)
         startupResumeMissing.removeValue(forKey: session.localSessionID)
+        liftStopLimit(of: session.localSessionID)
+        endedUnanswering.remove(session.localSessionID)
         eventChannel.close(session.localSessionID)
     }
 
@@ -1157,6 +1208,7 @@ actor ClaudeAdapter:
         }
         if endsMainTurn {
             foregroundSessions.remove(localSessionID)
+            liftStopLimit(of: localSessionID)
             followUpsTakenAtTurnEnd.remove(localSessionID)
             if !lifecycleReportingSessions.contains(localSessionID) {
                 let taken = unreadFollowUps.removeValue(forKey: localSessionID) ?? []

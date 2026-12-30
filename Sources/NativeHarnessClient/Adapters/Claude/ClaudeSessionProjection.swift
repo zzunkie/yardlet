@@ -223,6 +223,18 @@ struct ClaudeSessionProjection: Sendable {
         return result
     }
 
+    mutating func processStopped() -> [HarnessEventPayload] {
+        var result = processEnded()
+        if isCompacting { result.append(.contextCompaction(HarnessContextCompaction(phase: .failed))) }
+        isCompacting = false
+        for var activity in activities.values.sorted(by: { $0.id < $1.id }) where activity.isBackground != true {
+            activity.outcome = .stopped
+            activities.removeValue(forKey: activity.id)
+            result.append(.activityCompleted(activity))
+        }
+        return result
+    }
+
     private mutating func rateLimitPayloads(from frame: JSONValue) -> [HarnessEventPayload] {
         guard let limit = ClaudeEventProjector.rateLimit(from: frame["rate_limit_info"]) else { return [] }
         latestRateLimit = limit

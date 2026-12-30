@@ -603,6 +603,30 @@ final class PiRPCAdapterTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testAStopThatIsNeverAnsweredEndsTheProgramAsAStop() async throws {
+        let transport = FakePiRPCTransport(sessionFile: "/tmp/pi-unanswered-stop.jsonl")
+        let adapter = PiRPCAdapter(kind: .pi, executableURL: URL(filePath: "/tmp/fake-pi"),
+                                   transportFactory: { _ in transport }, stopAnswerLimit: .milliseconds(100))
+        let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/project"), initialPrompt: nil))
+        let stream = await adapter.events(for: handle)
+        let collected = Task {
+            var payloads: [HarnessEventPayload] = []
+            for await event in stream { payloads.append(event.payload) }
+            return payloads
+        }
+        try await adapter.send("Run the tests", to: handle)
+        await transport.holdAbort()
+        try await adapter.interrupt(handle)
+        let payloads = await collected.value
+        XCTAssertTrue(payloads.contains(.turnStopped))
+        XCTAssertFalse(payloads.contains { if case .error = $0 { true } else { false } })
+        XCTAssertFalse(payloads.contains(.sessionStatusChanged(.failed)))
+        let stops = await transport.stopCount
+        XCTAssertEqual(stops, 1)
+        await adapter.close(handle)
+    }
+
     private func textDelta(_ text: String) -> JSONValue {
         .object([
             "type": .string("message_update"),
@@ -644,7 +668,11 @@ actor FakePiRPCTransport: PiRPCTransport {
     var pendingPromptCount: Int { promptContinuations.count }
     private var omitsSessionFile = false
 
+    private var holdsAbort = false
+    private var heldAbort: CheckedContinuation<Void, Never>?
+
     func forgetSessionFile() { omitsSessionFile = true }
+    func holdAbort() { holdsAbort = true }
 
     init(sessionFile: String, deferPromptResponses: Bool = false) {
         self.sessionFile = sessionFile
@@ -688,6 +716,7 @@ actor FakePiRPCTransport: PiRPCTransport {
         if type == "get_available_thinking_levels" {
             return response(id: id, command: type, data: .object(["levels": .array([.string("off"), .string("medium"), .string("high")])]))
         }
+        if type == "abort", holdsAbort { await withCheckedContinuation { heldAbort = $0 } }
         if type == "prompt" {
             if deferPromptResponses {
                 return try await withCheckedThrowingContinuation { continuation in
@@ -731,6 +760,8 @@ actor FakePiRPCTransport: PiRPCTransport {
     func messages() async -> AsyncStream<PiRPCRawFrame> { stream }
     func stop() async {
         stopCount += 1
+        heldAbort?.resume()
+        heldAbort = nil
         continuation.finish()
     }
 

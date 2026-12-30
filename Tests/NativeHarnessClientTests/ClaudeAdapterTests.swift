@@ -804,6 +804,7 @@ actor FakeClaudeTransport: ClaudeTransport {
 
     func stop() async {
         stopCount += 1
+        answerHeldInterrupt()
         continuation.finish()
     }
 

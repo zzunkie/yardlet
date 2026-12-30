@@ -601,7 +601,25 @@ import YardletRemote
         func holdNextHandshakes() { lock.withLock { holdsInitialize = true } }
     }
 
-    private func makeFixture(followUps mode: CodexFollowUpMode? = nil) async throws -> Fixture {
+    func testAStopThatIsNeverAnsweredKeepsTheQueueAndTheNextMessageStartsClaudeAgain() async throws {
+        let fixture = try await makeFixture(followUps: .queue, stopAnswerLimit: .milliseconds(100))
+        let model = fixture.model, task = fixture.task
+        await model.send(HarnessUserInput(text: "Then update the README"), to: task)
+        await fixture.transport.holdInterrupt()
+        await model.interrupt(task)
+        try await waitUntil { model.store.sessions.first?.status == .ready && model.handlesBySessionID[task.id] == nil }
+        XCTAssertNil(model.errorBySessionID[task.id])
+        XCTAssertNotNil(model.transcriptBySessionID[task.id]?.last?.turnStoppedAt)
+        XCTAssertEqual(model.followUps.queue(for: task.id).map(\.draft.text), ["Then update the README"])
+        XCTAssertTrue(model.followUps.isPaused(task.id))
+        await model.send(HarnessUserInput(text: "Go on"), to: task)
+        XCTAssertEqual(fixture.transports.all.count, 2)
+        let sent = await fixture.transports.all.last?.sentValues.last
+        XCTAssertEqual(sent?["message"]?["content"]?.stringValue, "Go on")
+    }
+
+    private func makeFixture(followUps mode: CodexFollowUpMode? = nil,
+                             stopAnswerLimit: Duration = .seconds(30)) async throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-follow-ups-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
@@ -621,7 +639,8 @@ import YardletRemote
             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
             registry: HarnessRegistry { _, url in
                 YHPProviderCompatibilityAdapter(
-                    adapter: ClaudeAdapter(executableURL: url, transportFactory: { _ in transports.make() }),
+                    adapter: ClaudeAdapter(executableURL: url, transportFactory: { _ in transports.make() },
+                                           stopAnswerLimit: stopAnswerLimit),
                     manifest: HarnessProtocolCompatibilityManifest.claude()
                 )
             },

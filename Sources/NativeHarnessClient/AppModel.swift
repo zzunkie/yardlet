@@ -1871,7 +1871,7 @@ final class AppModel {
         }
         followUps.finish(itemID)
         if store.sessions.contains(where: { $0.id == session.id }),
-           handlesBySessionID[session.id] != nil,
+           handlesBySessionID[session.id] != nil || pendingStopAndSendItemBySessionID[session.id] == itemID,
            !interruptFailed || !isRunning(session.id) {
             scheduleFollowUpDrain(for: session.id)
         }
@@ -2168,6 +2168,21 @@ final class AppModel {
             }
             return false
         }
+    }
+
+    private func withdrawBeforeStop(in session: SessionRecord) async {
+        guard followUps.queue(for: session.id).contains(where: { $0.state == .sent }) else { return }
+        let (waiting, settled) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await withdrawSentFollowUps(in: session)
+            settled.finish()
+        }
+        let limit = Task {
+            try? await Task.sleep(for: .seconds(10))
+            settled.finish()
+        }
+        for await _ in waiting {}
+        limit.cancel()
     }
 
     private func withdrawSentFollowUps(in session: SessionRecord) async {
@@ -2875,7 +2890,7 @@ final class AppModel {
         }
         pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
         let pausesQueue = isRunning && followUps.pause(session.id)
-        if isRunning { await withdrawSentFollowUps(in: current) }
+        if isRunning { await withdrawBeforeStop(in: current) }
         do {
             try await adapter.interrupt(handle)
         } catch {
@@ -7400,8 +7415,13 @@ final class AppModel {
         guard !Task.isCancelled, !followUps.isStopping, handlesBySessionID[id] == handle,
               store.sessions.contains(where: { $0.id == id }) else { return }
         let interrupted = session.status == .running || session.status == .waitingForApproval
+        let wasStopped = interrupted && continuations.stoppedTurns.contains(id)
+        let sendsNext = wasStopped ? pendingStopAndSendItemBySessionID[id] : nil
         let closing = detachRuntime(of: id, reason: .streamEnded, finalCodexState: finalState)
-        if interrupted {
+        if wasStopped {
+            if let sendsNext { pendingStopAndSendItemBySessionID[id] = sendsNext }
+            await turnEnded(id, as: .ready, cause: .providerStatus)
+        } else if interrupted {
             let message = errorBySessionID[id] ?? L10n.format("Connection to %@ ended.", session.harness.displayName)
             if errorBySessionID[id] == nil { recordLocalError(message, for: id) }
             errorBySessionID[id] = message

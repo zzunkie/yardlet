@@ -30,6 +30,8 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     private var agentToolExtensionByLocalSessionID: [UUID: URL] = [:]
     private let environmentOverrides: [String: String]
     private var historyFreeSessionIDs = Set<UUID>()
+    private let stopAnswerLimit: Duration
+    private var stopLimits: [UUID: Task<Void, Never>] = [:]
 
     static func historyFreeArguments(for kind: HarnessKind) -> [String]? {
         kind == .pi ? ["--no-session"] : nil
@@ -40,12 +42,14 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         executableURL: URL,
         launchArguments: [String]? = nil,
         environmentOverrides: [String: String] = [:],
-        transportFactory: (@Sendable (UUID) -> any PiRPCTransport)? = nil
+        transportFactory: (@Sendable (UUID) -> any PiRPCTransport)? = nil,
+        stopAnswerLimit: Duration = .seconds(30)
     ) {
         let executableURL = executableURL.standardizedFileURL
         self.kind = kind
         self.executableURL = executableURL
         self.environmentOverrides = environmentOverrides
+        self.stopAnswerLimit = stopAnswerLimit
         self.launchArguments = launchArguments
             ?? HarnessCatalog.descriptor(for: kind)?.launchArguments
             ?? ["--mode", "rpc"]
@@ -278,9 +282,42 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
             )
             permissions.removeValue(forKey: requestID)
         }
+        if runningSessionIDs.contains(session.localSessionID) { limitStop(of: session.localSessionID, over: transport) }
         let id = takeRequestID(prefix: "abort")
-        _ = try await transport.request(PiRPCProtocol.abort(id: id), id: id)
+        do {
+            _ = try await transport.request(PiRPCProtocol.abort(id: id), id: id)
+        } catch {
+            guard transports[session.localSessionID] === transport else { return }
+            liftStopLimit(of: session.localSessionID)
+            throw error
+        }
+        guard transports[session.localSessionID] === transport else { return }
+        liftStopLimit(of: session.localSessionID)
         finishTurn(for: session.localSessionID)
+    }
+
+    private func limitStop(of localSessionID: UUID, over transport: any PiRPCTransport) {
+        guard stopLimits[localSessionID] == nil else { return }
+        stopLimits[localSessionID] = Task { [weak self, stopAnswerLimit] in
+            try? await Task.sleep(for: stopAnswerLimit, clock: .suspending)
+            guard !Task.isCancelled else { return }
+            await self?.endUnansweringProgram(of: localSessionID, over: transport)
+        }
+    }
+
+    private func liftStopLimit(of localSessionID: UUID) {
+        stopLimits.removeValue(forKey: localSessionID)?.cancel()
+    }
+
+    private func endUnansweringProgram(of localSessionID: UUID, over transport: any PiRPCTransport) async {
+        guard !Task.isCancelled, transports[localSessionID] === transport,
+              runningSessionIDs.remove(localSessionID) != nil else { return }
+        for var activity in (activities[localSessionID] ?? [:]).values.sorted(by: { $0.id < $1.id }) {
+            activity.outcome = .stopped
+            emit(.activityCompleted(activity), for: localSessionID)
+        }
+        emit(.turnStopped, for: localSessionID)
+        await transportEnded(transport, for: localSessionID)
     }
 
     func respond(
@@ -604,6 +641,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
 
     private func finishTurn(for localSessionID: UUID, rawData: Data? = nil) {
         guard runningSessionIDs.remove(localSessionID) != nil else { return }
+        liftStopLimit(of: localSessionID)
         activities.removeValue(forKey: localSessionID)
         emit(.turnCompleted, for: localSessionID, rawData: rawData)
         emit(.sessionStatusChanged(.ready), for: localSessionID, rawData: rawData)
@@ -650,6 +688,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     private func transportEnded(_ ended: any PiRPCTransport, for localSessionID: UUID) async {
         guard transports[localSessionID] === ended else { return }
         transports.removeValue(forKey: localSessionID)
+        stopLimits.removeValue(forKey: localSessionID)
         messageTasks.removeValue(forKey: localSessionID)
         promptTasks.removeValue(forKey: localSessionID)?.cancel()
         statsTasks.removeValue(forKey: localSessionID)?.cancel()
@@ -680,6 +719,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     }
 
     private func detach(localSessionID: UUID) async {
+        liftStopLimit(of: localSessionID)
         statsTasks.removeValue(forKey: localSessionID)?.cancel()
         messageTasks.removeValue(forKey: localSessionID)?.cancel()
         if let transport = transports.removeValue(forKey: localSessionID) {
