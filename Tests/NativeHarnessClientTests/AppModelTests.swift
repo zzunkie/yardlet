@@ -616,6 +616,7 @@ final class AppModelTests: XCTestCase {
                 break
             case .streamEnded:
                 await adapter.emit(.sessionStatusChanged(.running), for: task.id, sequence: 1)
+                model.reportTaskError("An older problem", in: task.id)
                 await adapter.finishEvents(for: task.id)
             }
 
@@ -627,6 +628,10 @@ final class AppModelTests: XCTestCase {
             XCTAssertEqual(model.store.sessions.first?.hasUnreadUpdate, want.unread, way.rawValue)
             XCTAssertEqual(notifications.posts.count, want.notifications, way.rawValue)
             XCTAssertEqual(model.errorBySessionID[task.id] != nil, way != .providerReady && way != .providerFailed, way.rawValue)
+            if way == .streamEnded {
+                XCTAssertEqual(model.errorBySessionID[task.id],
+                               L10n.format("Connection to %@ ended.", HarnessKind.openCode.displayName), "Not the older problem")
+            }
             if let error = model.errorBySessionID[task.id] {
                 XCTAssertEqual(notifications.posts.first?.body, L10n.format("%@ failed: %@", way.rawValue, error), way.rawValue)
             }

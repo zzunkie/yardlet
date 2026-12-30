@@ -7423,9 +7423,8 @@ final class AppModel {
             if let sendsNext { pendingStopAndSendItemBySessionID[id] = sendsNext }
             await turnEnded(id, as: .ready, cause: .providerStatus)
         } else if interrupted || losesJobs {
-            let message = errorBySessionID[id] ?? L10n.format("Connection to %@ ended.", session.harness.displayName)
-            if errorBySessionID[id] == nil { recordLocalError(message, for: id) }
-            errorBySessionID[id] = message
+            let message = L10n.format("Connection to %@ ended.", session.harness.displayName)
+            reportTaskError(message, in: id)
             await turnEnded(id, as: .failed, cause: .streamEnded, notificationDetail: message)
         }
         if store.isTemporary(id) {
