@@ -2550,6 +2550,7 @@
 "GitHub rate limit reached." = "GitHub のレート制限に達しました。";
 "GitHub didn't answer in time." = "GitHub からの応答がタイムアウトしました。";
 "%@ hasn't answered yet. You can start the task again unchanged: it won't start twice." = "%@ からまだ応答がありません。内容を変えずにもう一度開始すれば、タスクが二重に始まることはありません。";
+"The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again." = "応答を受け取る前に %@ との接続が切れたため、タスクはすでに開始されている可能性があります。もう一度開始する前にタスク一覧で確認してください。";
 "gh exited with status %lld." = "gh が終了ステータス %lld で終了しました。";
 "gh could not start." = "gh を起動できませんでした。";
 "gh gave an answer Yardlet can't read." = "gh から Yardlet が読み取れない応答が返されました。";

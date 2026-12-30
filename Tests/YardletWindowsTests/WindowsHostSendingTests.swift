@@ -436,6 +436,10 @@ final class WindowsHostSendingTests: XCTestCase {
         L10n.format("%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.", "Studio")
     }
 
+    private var perhapsStarted: String {
+        L10n.format("The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again.", "Studio")
+    }
+
     func testAStartWithoutAnAnswerIsAskedForAgainWithTheSameID() async throws {
         let host = Host(), draft = TaskComposerDraft()
         try await settle { host.model.isListCurrent }
@@ -474,9 +478,10 @@ final class WindowsHostSendingTests: XCTestCase {
             if step == 1 { form.pick("model", "b") }
             if step == 2 { form.leave() }
             try await settle { !form.isStarting }
-            XCTAssertEqual(host.model.commandError == unanswered, step == 2)
+            XCTAssertEqual(host.model.commandError, step == 2 ? unanswered : perhapsStarted)
             host.connect()
             try await Task.sleep(for: .milliseconds(150))
+            XCTAssertEqual(host.model.commandError, step == 2 ? unanswered : perhapsStarted)
             XCTAssertEqual(host.starts.count, 1)
             XCTAssertEqual(draft.text, "Run the tests")
         }

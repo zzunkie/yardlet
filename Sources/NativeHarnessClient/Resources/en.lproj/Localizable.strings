@@ -2640,6 +2640,7 @@
 "GitHub rate limit reached." = "GitHub rate limit reached.";
 "GitHub didn't answer in time." = "GitHub didn't answer in time.";
 "%@ hasn't answered yet. You can start the task again unchanged: it won't start twice." = "%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.";
+"The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again." = "The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again.";
 "gh exited with status %lld." = "gh exited with status %lld.";
 "gh could not start." = "gh could not start.";
 "gh gave an answer Yardlet can't read." = "gh gave an answer Yardlet can't read.";

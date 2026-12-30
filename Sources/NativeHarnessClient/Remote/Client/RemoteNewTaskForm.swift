@@ -393,15 +393,22 @@ final class RemoteNewTaskForm {
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
                 images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed,
                 clientMessageID: messageID))
+            let wentOut = model.isConnected
             let response = await model.answer(to: request, press: sending.press, isRepeatSafe: model.offersTaskIDs) {
                 sending.goesOnAfterLoss
             }
             guard draft.isLatestStart(number) else { return }
             if model.commandError == words { model.commandError = nil }
             guard response.ok, let taskID = response.taskId else {
-                let mayBeRepeated = response.error == RemoteHostModel.notConnected && model.offersTaskIDs
-                    && draft.awaitsAnswer(to: messageID) && self.chosen == chosen
-                model.commandError = mayBeRepeated ? words : RemoteHostModel.message(for: response.error, host: model.name)
+                let isLost = response.error == RemoteHostModel.notConnected
+                let mayBeRepeated = isLost && model.offersTaskIDs && draft.awaitsAnswer(to: messageID) && self.chosen == chosen
+                if mayBeRepeated {
+                    model.commandError = words
+                } else if isLost, wentOut {
+                    model.commandError = L10n.format("The connection to %@ was lost before it answered, so the task may have started. Look for it in the task list before you start it again.", model.name)
+                } else {
+                    model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                }
                 if let error = response.error, error.code == .notAllowed, error.reason != .terminal {
                     Task { await readOptions() }
                 }
