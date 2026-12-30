@@ -129,7 +129,7 @@ private struct RemoteInlineTaskContent: View {
             if has, model.conversations[taskID] == nil { model.openConversation(taskID) }
         }
         .onChange(of: isFocused, initial: true) { _, focused in
-            if focused, model.selection.taskID == nil { model.browser.follow(taskID) }
+            if focused, model.taskInOwnWindow == nil { model.browser.follow(taskID) }
         }
         .onDisappear {
             model.hideTasks(in: viewer)

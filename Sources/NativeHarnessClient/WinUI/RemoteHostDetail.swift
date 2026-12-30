@@ -295,7 +295,7 @@ final class RemoteHostDetail {
     }
 
     func followsBrowser() {
-        if let taskID = selectedTaskID, model.selection.taskID == nil { model.browser.follow(taskID) }
+        if let taskID = selectedTaskID, model.taskInOwnWindow == nil { model.browser.follow(taskID) }
     }
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { pane.emphasize(emphasis) }

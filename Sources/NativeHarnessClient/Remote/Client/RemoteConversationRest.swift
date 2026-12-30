@@ -47,6 +47,7 @@ extension RemoteHostModel {
         let sight = RemoteConversationRest.Sight(isSeen: isSeen, followsSelection: followsSelection)
         guard rest.sights[viewer] != sight else { return }
         rest.sights[viewer] = sight
+        reviewFollowedTask()
         reviewConversations()
     }
 

@@ -665,6 +665,7 @@ final class RemoteHostModel: Identifiable {
         guard coveredViewers.contains(viewer) != covered else { return }
         if covered { coveredViewers.insert(viewer) } else { coveredViewers.remove(viewer) }
         if frontSelectionViewers.contains(viewer) { isWindowInFront = !frontSelectionViewers.isSubset(of: coveredViewers) }
+        reviewFollowedTask()
         reviewConversations()
         readShown()
     }
@@ -684,6 +685,16 @@ final class RemoteHostModel: Identifiable {
         return watched
     }
 
+    var taskInOwnWindow: String? {
+        rest.isSelectionSeen(covered: coveredViewers) ? selection.taskID : nil
+    }
+
+    func reviewFollowedTask() {
+        if let taskID = taskInOwnWindow { return browser.follow(taskID) }
+        guard let followed = browser.followedTaskID, !viewers.values.contains(followed) else { return }
+        browser.follow(viewers.values.first)
+    }
+
     func letGo(_ taskID: String, tellsHost: Bool = true) {
         rest.rest(taskID)
         currentConversations.remove(taskID)
@@ -696,7 +707,7 @@ final class RemoteHostModel: Identifiable {
         guard previous != taskID else { return }
         viewers[viewer] = taskID
         if let previous { stopWatchingRail(previous) }
-        if selection.taskID == nil, browser.followedTaskID == nil || browser.followedTaskID == previous {
+        if taskInOwnWindow == nil, browser.followedTaskID == nil || browser.followedTaskID == previous {
             browser.follow(taskID)
         }
         if let previous, browser.taskID == previous, !isShowingTask(previous) { browser.hide() }
@@ -710,7 +721,7 @@ final class RemoteHostModel: Identifiable {
         stopWatchingRail(previous)
         reviewConversations()
         guard !isShowingTask(previous) else { return }
-        if browser.followedTaskID == previous { browser.follow(selection.taskID ?? viewers.values.first) }
+        if browser.followedTaskID == previous { browser.follow(taskInOwnWindow ?? viewers.values.first) }
         if browser.taskID == previous { browser.hide() }
     }
 

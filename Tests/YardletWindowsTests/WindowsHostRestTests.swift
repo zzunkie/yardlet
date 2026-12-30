@@ -167,6 +167,23 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.shownConnection, .removed)
     }
 
+    func testTheBrowserFollowsTheMainWindowAgainOnceTheOwnOneIsAway() async throws {
+        let pane = UUID(), own = UUID()
+        let host = try await shown("a", in: pane), model = host.model
+        XCTAssertEqual(model.browser.followedTaskID, "a")
+        model.select(.task("b"))
+        model.setSight(true, for: own)
+        XCTAssertEqual(model.browser.followedTaskID, "b", "the computer's own window comes first")
+        model.showTask("c", in: pane)
+        XCTAssertEqual(model.browser.followedTaskID, "b")
+        model.setSight(false, for: own)
+        XCTAssertEqual(model.browser.followedTaskID, "c")
+        model.showTask("a", in: pane)
+        XCTAssertEqual(model.browser.followedTaskID, "a")
+        model.setSight(true, for: own)
+        XCTAssertEqual(model.browser.followedTaskID, "b")
+    }
+
     func testARefusalStaysWithTheTaskItIsAboutWhileThatIsShown() async throws {
         let host = Host(), model = host.model, busy = RemoteError(.busy)
         host.connect()
