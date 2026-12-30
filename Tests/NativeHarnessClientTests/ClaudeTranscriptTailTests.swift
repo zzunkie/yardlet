@@ -411,6 +411,50 @@ final class ClaudeTranscriptTailTests: XCTestCase {
                           ClaudeTranscriptTail.placeBytes, "only as far back as the place")
     }
 
+    func testEarlierHistoryGoesWhenNobodyHasSeenTheTaskForHours() async throws {
+        let fixture = try makeFixture(turns: 900)
+        let model = fixture.model, task = fixture.task, start = Date()
+        func look(afterHours hours: Double) async {
+            await model.checkHarnessMemory(now: start.addingTimeInterval(hours * 3_600), pressure: .normal)
+        }
+        model.store.selectedSessionID = nil
+        await model.refreshConversationStatus(for: task)
+        for _ in 0..<4 { await model.readEarlierClaudeHistory(for: task) }
+        let whole = model.transcriptBySessionID[task.id] ?? []
+        XCTAssertEqual(Self.requestNumbers(whole), Array(1...900))
+        model.remoteWatchedTaskIDs = [task.id]
+        await look(afterHours: 0)
+        await look(afterHours: 9)
+        XCTAssertEqual(model.transcriptBySessionID[task.id] ?? [], whole, "a phone still shows it")
+
+        let reading = model.taskWorkspaces.state(for: task.id).transcript
+        let old = try XCTUnwrap(whole.first { $0.content == .user(text: Self.request(10), images: nil) })
+        reading.bookmark = TranscriptReadingBookmark(anchorID: old.id.uuidString, fraction: 0.25, followsLatest: false)
+        model.remoteWatchedTaskIDs = []
+        await look(afterHours: 10)
+        await look(afterHours: 12)
+        XCTAssertEqual(model.transcriptBySessionID[task.id] ?? [], whole, "seen two hours ago")
+        await look(afterHours: 14)
+        XCTAssertEqual(model.transcriptBySessionID[task.id] ?? [], whole, "the place being read lies in the earlier part")
+
+        let recent = try XCTUnwrap(whole.first { $0.content == .user(text: Self.request(899), images: nil) })
+        reading.bookmark = TranscriptReadingBookmark(anchorID: recent.id.uuidString, fraction: 0.5, followsLatest: false)
+        model.remoteWatchedTaskIDs = [task.id]
+        await look(afterHours: 15)
+        model.remoteWatchedTaskIDs = []
+        await look(afterHours: 16)
+        await look(afterHours: 20)
+        let newest = model.transcriptBySessionID[task.id] ?? []
+        XCTAssertLessThan(newest.count, whole.count)
+        XCTAssertEqual(newest, Array(whole.suffix(newest.count)), "what is left keeps its entries and IDs")
+        XCTAssertEqual(model.claudeTranscriptTailBySessionID[task.id]?.bytes, ClaudeTranscriptTail.initialBytes)
+        XCTAssertEqual(reading.bookmark.anchorID, recent.id.uuidString)
+        XCTAssertTrue(model.hasEarlierClaudeHistory(task), "the earlier turns are offered again")
+
+        for _ in 0..<4 { await model.readEarlierClaudeHistory(for: task) }
+        XCTAssertEqual(model.transcriptBySessionID[task.id] ?? [], whole)
+    }
+
     func testAnAttachedTaskTakesEarlierTurnsBeforeItsFirst() async throws {
         let fixture = try makeFixture(turns: 400)
         let model = fixture.model, task = fixture.task

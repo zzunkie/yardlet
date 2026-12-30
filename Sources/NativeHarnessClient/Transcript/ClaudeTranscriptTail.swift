@@ -69,4 +69,11 @@ struct ClaudeTranscriptRead: Sendable {
         guard let index = shown.firstIndex(where: { $0.id == replacesThrough }) else { return shown }
         return entries + shown[(index + 1)...]
     }
+
+    func replaces(_ bytes: Int, keeping places: [String]) -> Bool {
+        guard window.bytes < bytes else { return false }
+        guard !places.isEmpty else { return true }
+        let kept = Set(entries.map(\.id.uuidString))
+        return places.allSatisfy { kept.contains(ConversationTurnRows.turnID(ofPart: $0) ?? $0) }
+    }
 }

@@ -827,6 +827,9 @@ nothing to show while it is read shows as loading instead of "Start a conversati
     wanted it doubles (2, 4 and 8 MiB), and after that it grows by 8 MiB (`stepBytes`: 16, 24, 32 …) up to the start of
     the file. The budget counts from the end of the file at the time of the first read. The budget and the range read
     live only in memory, per task and provider ID (a different conversation ID starts over). Nothing is saved.
+  - Going back to the newest part: with the memory saver on, a task without a runtime that was read further back than
+    8 MiB and that nobody has seen for three hours (no window, side chat, phone or paired computer) is read again as on
+    open, and earlier turns are offered again. Nothing changes when the place left in it lies in the part that would go.
   - Window (`ClaudeTranscriptWindow`): an index of the lines read (record ID → line offset, length, parent,
     `logicalParentUuid`, kind, meta, sidechain and tool call/result IDs, with no body), the request record of the first
     visible turn and its entry (the boundary), plus whether the chain continues earlier (`hasEarlierRecords`). It also

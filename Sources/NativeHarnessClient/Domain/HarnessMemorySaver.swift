@@ -16,6 +16,7 @@ enum HarnessMemorySaver {
         var lastPressureSweep: (at: Date, pressure: MacLoad.MemoryPressure)?
         var runtimesOfReplacedCLIs: [UUID: ObjectIdentifier] = [:]
         var seen: Set<UUID> = []
+        var historiesLookedAt: [UUID: Date] = [:]
     }
 
     static let idleLoadedLimit = 10

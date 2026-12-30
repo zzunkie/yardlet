@@ -10,6 +10,7 @@ final class TaskConversations {
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
+        model.taskWorkspaces.placeLeftIn = { ConversationPlaces.shared.place(of: $0.uuidString)?.turnID }
     }
 
     func follow(_ id: SessionRecord.ID, _ state: ConversationFollows.State, in pane: TaskConversationPane) {

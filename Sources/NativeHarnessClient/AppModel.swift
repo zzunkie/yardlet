@@ -4363,14 +4363,33 @@ final class AppModel {
         }
     }
 
-    private func readNativeClaudeConversation(for source: SessionRecord) async {
+    private func letEarlierClaudeHistoryGo(now: Date) async {
+        for session in store.sessions where isUnseenWithEarlierClaudeHistory(session, now: now) {
+            guard isUnseenWithEarlierClaudeHistory(session, now: now),
+                  memorySaverState.historiesLookedAt[session.id] != lastOnScreen[session.id] else { continue }
+            memorySaverState.historiesLookedAt[session.id] = lastOnScreen[session.id]
+            await readSavedConversationOnce("claude|\(session.id)", afterChange: false) {
+                await self.readNativeClaudeConversation(for: session, unseenAt: now)
+            }
+        }
+    }
+
+    private func isUnseenWithEarlierClaudeHistory(_ session: SessionRecord, now: Date) -> Bool {
+        guard session.harness == .claudeCode, handlesBySessionID[session.id] == nil,
+              (claudeTranscriptTails[session.id]?.bytes ?? 0) > ClaudeTranscriptTail.placeBytes,
+              let seen = lastOnScreen[session.id], conversationPlaceRequests[session.id] == nil else { return false }
+        return now.timeIntervalSince(seen) >= harnessMemorySaverTiming.unseenBeforeRelease
+            && !memorySaverOnScreenIDs().contains(session.id)
+    }
+
+    private func readNativeClaudeConversation(for source: SessionRecord, unseenAt: Date? = nil) async {
         guard let session = matchingSession(source), session.harness == .claudeCode,
               handlesBySessionID[session.id] == nil, session.status != .running,
               session.status != .waitingForApproval, !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               runningShellCommandBySessionID[session.id] == nil, pendingShellDeliveries[session.id] == nil,
               let providerID = session.providerSessionID else { return }
         let stored = claudeTranscriptTails[session.id]
-        let window = stored.flatMap { $0.providerSessionID == providerID ? $0.window : nil }
+        let window = unseenAt != nil ? nil : stored.flatMap { $0.providerSessionID == providerID ? $0.window : nil }
         let before = transcriptBySessionID[session.id] ?? []
         let reading = taskWorkspaces.state(for: session.id).transcript
         let savedPlace = reading.bookmark.followsLatest ? nil : reading.bookmark.anchorID.flatMap { anchor in
@@ -4387,6 +4406,10 @@ final class AppModel {
             guard let read, matchingSession(session) != nil, handlesBySessionID[session.id] == nil,
                   (transcriptBySessionID[session.id] ?? []) == before,
                   claudeTranscriptTails[session.id] == stored else { return }
+            if let unseenAt {
+                guard let stored, isUnseenWithEarlierClaudeHistory(session, now: unseenAt),
+                      read.replaces(stored.bytes, keeping: taskWorkspaces.placesLeft(in: session.id)) else { return }
+            }
             if let anchor = reading.bookmark.anchorID,
                let old = before.first(where: { $0.id.uuidString == anchor }) {
                 let matches = read.entries.filter { $0.content == old.content }
@@ -6761,6 +6784,7 @@ final class AppModel {
                                               physicalMemory: physicalMemory, timing: harnessMemorySaverTiming) {
             await endRuntimeToSaveMemory(id)
         }
+        await letEarlierClaudeHistoryGo(now: now)
         await recycleSharedACPProcesses(now: now)
     }
 

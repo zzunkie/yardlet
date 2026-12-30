@@ -651,6 +651,7 @@ final class TaskWorkspaceStore {
     var onSideChatClose: ((UUID) -> Void)?
     var onSimulatorTabsClose: ((UUID, [UUID]) -> Void)?
     var panelWouldCoverTyping: @MainActor (UUID) -> Bool = { _ in false }
+    var placeLeftIn: @MainActor (UUID) -> String? = { _ in nil }
 
     let browserClient: @MainActor () -> BrowserHostClient?
 
@@ -666,6 +667,11 @@ final class TaskWorkspaceStore {
 
     func loadedState(for id: UUID) -> TaskWorkspaceState? {
         states[id]
+    }
+
+    func placesLeft(in id: UUID) -> [String] {
+        let bookmark = state(for: id).transcript.bookmark
+        return (bookmark.followsLatest ? [] : [bookmark.anchorID ?? ""]) + [placeLeftIn(id)].compactMap(\.self)
     }
 
     var poppedOutBrowserIDs: Set<UUID> { Set(states.filter { $0.value.isBrowserPoppedOut }.keys) }

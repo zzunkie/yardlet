@@ -158,6 +158,14 @@ final class WindowsScopedFilesTests: XCTestCase {
             shown = read.applied(to: shown)
         }
         XCTAssertEqual(Self.requests(shown), Array(1...40))
+
+        let newest = try XCTUnwrap(reader.readNewest(sessionID: Self.sessionID, bytes: 8_192))
+        let first = try XCTUnwrap(shown.first).id.uuidString, last = try XCTUnwrap(newest.entries.last).id.uuidString
+        XCTAssertTrue(newest.replaces(read.window.bytes, keeping: []))
+        XCTAssertTrue(newest.replaces(read.window.bytes, keeping: [last, "\(last)#part2"]))
+        XCTAssertFalse(newest.replaces(read.window.bytes, keeping: [last, first]))
+        XCTAssertFalse(newest.replaces(read.window.bytes, keeping: [""]))
+        XCTAssertFalse(newest.replaces(newest.window.bytes, keeping: []))
     }
 
     func testSavesAReviewedFileAndRefusesLinks() throws {
