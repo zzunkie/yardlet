@@ -79,6 +79,18 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(file(" a")?.changesOnlyLineEnds, false)
     }
 
+    func testASubmoduleChangedOnlyInsideIsNotChangeable() {
+        func files(_ index: String, _ new: String) -> [String] {
+            UnifiedDiffParser().parse("diff --git a/lib b/lib\n\(index)--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit 0ac850e\n"
+                                      + "+Subproject commit \(new)\ndiff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-x\n+y\n")
+                .changeableFiles.map(\.path)
+        }
+        XCTAssertEqual(files("", "0ac850e-dirty"), ["a"])
+        XCTAssertEqual(files("index 0ac850e..26a1b8e 160000\n", "26a1b8e"), ["lib", "a"])
+        XCTAssertEqual(files("index 0ac850e..26a1b8e 160000\n", "26a1b8e-dirty"), ["lib", "a"])
+        XCTAssertEqual(files("index 1111111..2222222 100644\n", "0ac850e-dirty"), ["lib", "a"])
+    }
+
     func testStagingAndUnstagingWhatWasReviewed() async throws {
         try write("하나\n2\n셋\n", to: "글 하나.txt")
         try write("새 글\n", to: "새 파일.txt")

@@ -24,6 +24,12 @@ struct DiffFile: Codable, Hashable, Identifiable, Sendable {
     var isBinary: Bool { lines.contains { $0.text.hasPrefix("Binary files ") || $0.text == "GIT binary patch" } }
     var isConflicted: Bool { lines.first.map { UnifiedDiffParser.conflictedPath($0.text) != nil } ?? false }
     var isUnreadable: Bool { lines.prefix(3).contains { $0.kind == .metadata && $0.text == UnifiedDiffParser.unreadableMark } }
+    var isChangedOnlyInside: Bool {
+        let mark = "Subproject commit "
+        guard let old = lines.first(where: { $0.kind == .deletion })?.text.dropFirst(), old.hasPrefix(mark),
+              let new = lines.first(where: { $0.kind == .addition })?.text.dropFirst() else { return false }
+        return new == old + "-dirty" && !lines.contains { $0.kind == .metadata && $0.text.hasPrefix("index ") }
+    }
     var isCopy: Bool { lines.prefix { $0.kind != .hunkHeader }.contains { $0.kind == .metadata && $0.text.hasPrefix("copy from ") } }
     var status: String {
         if isConflicted { return L10n.string("Merge conflict") }
@@ -76,7 +82,7 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
     }
 
     var isEmpty: Bool { files.isEmpty }
-    var changeableFiles: [DiffFile] { files.filter { !$0.isConflicted && !$0.isUnreadable } }
+    var changeableFiles: [DiffFile] { files.filter { !$0.isConflicted && !$0.isUnreadable && !$0.isChangedOnlyInside } }
     var fileCount: Int { files.count }
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
