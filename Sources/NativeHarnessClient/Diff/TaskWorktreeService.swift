@@ -9,6 +9,7 @@ actor TaskWorktreeService {
     private let outputLimit = 1024 * 1024
     private var namesBeingMade: Set<String> = []
     private static let triesBesideAnotherCopy = 3
+    private static let folderTriesBesideAnotherCopy = 10
 
     init(
         layout: TaskWorktreeLayout = .live(),
@@ -116,7 +117,7 @@ actor TaskWorktreeService {
     }
 
     private func makeOwnFolder(_ worktreeURL: URL) throws -> Bool {
-        var tries = Self.triesBesideAnotherCopy
+        var tries = Self.folderTriesBesideAnotherCopy
         while true {
             guard !FileManager.default.fileExists(atPath: worktreeURL.path(percentEncoded: false)) else { return false }
             do {
