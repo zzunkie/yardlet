@@ -32,8 +32,4 @@ struct ClaudeRuntimeCompatibility: HarnessRuntimeCompatibility, Equatable {
         else { return nil }
         return String(first)
     }
-
-    static func readVersionOutput(executableURL: URL) throws -> String {
-        try HarnessRuntimeVersionProbe.output(executableURL: executableURL)
-    }
 }

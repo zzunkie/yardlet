@@ -36,8 +36,4 @@ struct CodexRuntimeCompatibility: HarnessRuntimeCompatibility, Equatable {
         else { return nil }
         return String(tokens[tokens.index(after: markerIndex)])
     }
-
-    static func readVersionOutput(executableURL: URL) throws -> String {
-        try HarnessRuntimeVersionProbe.output(executableURL: executableURL)
-    }
 }

@@ -198,7 +198,7 @@ actor ACPAdapter:
         guard ExecutableLookup.current.isProgram(executableURL) else {
             throw HarnessAdapterError.runtimeNotFound(executableURL)
         }
-        let version = try readVersion()
+        let version = try await readVersion()
         let attributes = try FileManager.default.attributesOfItem(
             atPath: executableURL.path(percentEncoded: false)
         )
@@ -1461,8 +1461,8 @@ actor ACPAdapter:
         (transport as? ACPProcessTransport)?.runningProcessID
     }
 
-    private func readVersion() throws -> String {
-        try HarnessRuntimeVersionProbe.output(executableURL: executableURL, inheritsAppEnvironment: true)
+    private nonisolated func readVersion() async throws -> String {
+        try await HarnessRuntimeVersionProbe.outputInBackground(executableURL: executableURL, inheritsAppEnvironment: true)
     }
 }
 

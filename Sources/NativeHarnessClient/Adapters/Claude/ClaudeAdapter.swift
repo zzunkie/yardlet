@@ -256,7 +256,7 @@ actor ClaudeAdapter:
         guard ExecutableLookup.current.isProgram(executableURL) else {
             throw HarnessAdapterError.runtimeNotFound(executableURL)
         }
-        let versionOutput = try readVersion()
+        let versionOutput = try await readVersion()
         guard runtimeCompatibility.accepts(versionOutput: versionOutput) else {
             throw HarnessAdapterError.unsupportedRuntime(version: versionOutput)
         }
@@ -1560,8 +1560,8 @@ actor ClaudeAdapter:
         eventChannel.emit(payload, for: localSessionID, rawProviderEvent: rawData)
     }
 
-    private func readVersion() throws -> String {
-        try ClaudeRuntimeCompatibility.readVersionOutput(executableURL: executableURL)
+    private nonisolated func readVersion() async throws -> String {
+        try await HarnessRuntimeVersionProbe.outputInBackground(executableURL: executableURL)
     }
 }
 

@@ -100,7 +100,7 @@ actor MuseAdapter:
         guard ExecutableLookup.current.isProgram(executableURL) else {
             throw HarnessAdapterError.runtimeNotFound(executableURL)
         }
-        let version = try readVersion()
+        let version = try await readVersion()
         let attributes = try FileManager.default.attributesOfItem(
             atPath: executableURL.path(percentEncoded: false)
         )
@@ -1284,7 +1284,7 @@ actor MuseAdapter:
         eventChannel.emit(payload, for: localSessionID, rawProviderEvent: rawData)
     }
 
-    private func readVersion() throws -> String {
-        try HarnessRuntimeVersionProbe.output(executableURL: executableURL, inheritsAppEnvironment: true)
+    private nonisolated func readVersion() async throws -> String {
+        try await HarnessRuntimeVersionProbe.outputInBackground(executableURL: executableURL, inheritsAppEnvironment: true)
     }
 }

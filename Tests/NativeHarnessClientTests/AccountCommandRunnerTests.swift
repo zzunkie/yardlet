@@ -39,6 +39,18 @@ final class AccountCommandRunnerTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(45))
     }
 
+    func testAVersionThatNeverComesIsGivenUp() throws {
+        let fixture = try makeExecutable("""
+        #!/bin/sh
+        printf '%s\\n' 'first'
+        exec sleep 60
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let start = ContinuousClock.now
+        XCTAssertThrowsError(try HarnessRuntimeVersionProbe.output(executableURL: fixture.executable, limit: .seconds(1)))
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(30))
+    }
+
     func testTheUsageProbeLetsTheCLIFinishInsteadOfStoppingIt() async throws {
         let script = """
         #!/bin/sh

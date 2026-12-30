@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 
 enum HarnessRuntimeVersionRule: Equatable, Sendable {
@@ -65,7 +66,17 @@ extension HarnessRuntimeCompatibility {
 }
 
 enum HarnessRuntimeVersionProbe {
-    static func output(executableURL: URL, inheritsAppEnvironment: Bool = false) throws -> String {
+    static func outputInBackground(executableURL: URL, inheritsAppEnvironment: Bool = false) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result {
+                    try output(executableURL: executableURL, inheritsAppEnvironment: inheritsAppEnvironment)
+                })
+            }
+        }
+    }
+
+    static func output(executableURL: URL, inheritsAppEnvironment: Bool = false, limit: Duration = .seconds(60)) throws -> String {
         let process = Process()
         let pipe = Pipe.childOutput()
         process.executableURL = executableURL
@@ -76,13 +87,13 @@ enum HarnessRuntimeVersionProbe {
         process.standardOutput = pipe
         process.standardError = pipe
         let exit = try ProcessExit(running: process, asAgent: true)
-        let data = PipeOutput(reading: pipe.fileHandleForReading, until: exit).wholeBlockingThread()
-        let output = String(decoding: data, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard exit.waitBlockingThread(timeout: .seconds(10)) else {
+        let reading = PipeOutput(reading: pipe.fileHandleForReading, until: exit)
+        guard exit.waitBlockingThread(timeout: limit) else {
             NativeProcessTree.terminate(process: process)
-            throw HarnessAdapterError.processExited(code: -1, message: output)
+            throw HarnessAdapterError.processExited(code: -1, message: L10n.string("Timed out"))
         }
+        let output = String(decoding: reading.wholeBlockingThread(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(
                 code: exit.status,

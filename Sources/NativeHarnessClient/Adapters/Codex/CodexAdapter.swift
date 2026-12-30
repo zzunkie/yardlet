@@ -165,7 +165,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             throw HarnessAdapterError.runtimeNotFound(executableURL)
         }
 
-        let versionOutput = try readVersion()
+        let versionOutput = try await readVersion()
         guard runtimeCompatibility.accepts(versionOutput: versionOutput) else {
             throw HarnessAdapterError.unsupportedRuntime(version: versionOutput)
         }
@@ -2326,8 +2326,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         return sequence
     }
 
-    private func readVersion() throws -> String {
-        try CodexRuntimeCompatibility.readVersionOutput(executableURL: executableURL)
+    private nonisolated func readVersion() async throws -> String {
+        try await HarnessRuntimeVersionProbe.outputInBackground(executableURL: executableURL)
     }
 }
 

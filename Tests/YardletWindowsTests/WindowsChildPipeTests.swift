@@ -217,6 +217,24 @@ final class WindowsChildPipeTests: XCTestCase {
         XCTAssertEqual(events, (0..<2_000).map { .line(Data("\(10_000 + $0)".utf8)) } + [.exited(code: 0, stderr: "")])
     }
 
+    func testAVersionThatNeverComesIsGivenUp() throws {
+        let search = ExecutableLookup.current.searchPath(in: ProcessInfo.processInfo.environment)
+        try XCTSkipIf(ExecutableLookup.current.find("node", inSearchPath: search) == nil, "npm's launcher needs Node.js")
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-version-\(Foundation.UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appending(path: "node_modules/slow/cli.js"), launcher = folder.appending(path: "slow.cmd")
+        try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("console.log('9.9.9'); setInterval(() => {}, 1000);".utf8).write(to: script)
+        try Data("@node \"%~dp0\\node_modules\\slow\\cli.js\" %*\r\n".utf8).write(to: launcher)
+        let before = Set(NativeProcessTree.contained.keys), start = ContinuousClock.now
+        XCTAssertThrowsError(try HarnessRuntimeVersionProbe.output(executableURL: launcher, limit: .seconds(1))) {
+            XCTAssertEqual($0 as? HarnessAdapterError, .processExited(code: -1, message: L10n.string("Timed out")))
+        }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(20))
+        XCTAssertTrue(Set(NativeProcessTree.contained.keys).isSubset(of: before))
+    }
+
     func testAPersonalAgentsCommandEndsWithItsProgram() async {
         let start = ContinuousClock.now
         let result = await HermesCLIRun.run(Self.shell, arguments: Self.leavesAnother, timeout: .seconds(60))
