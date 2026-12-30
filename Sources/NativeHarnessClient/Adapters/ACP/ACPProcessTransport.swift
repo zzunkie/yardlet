@@ -23,10 +23,13 @@ protocol ACPTransport: Actor {
     func requestWithoutTimeout(_ value: JSONValue, id: Int64) async throws -> JSONValue
     func send(_ value: JSONValue) async throws
     func messages() async -> AsyncStream<ACPRawFrame>
+    func ending() async -> HarnessAdapterError?
     func stop() async
 }
 
 extension ACPTransport {
+    func ending() async -> HarnessAdapterError? { nil }
+
     func requestWithoutTimeout(_ value: JSONValue, id: Int64) async throws -> JSONValue {
         try await request(value, id: id)
     }
@@ -49,6 +52,7 @@ actor ACPProcessTransport: ACPTransport {
     private var readerTask: Task<Void, Never>?
     private var pending: [Int64: PendingRequest] = [:]
     private var stopped = false
+    private var ended: HarnessAdapterError?
     private let _runningPID = Mutex<Int32?>(nil)
 
     init(executableURL: URL, requestTimeout: Duration = .seconds(300), resourceOwner: TaskResourceOwner? = nil) {
@@ -136,6 +140,8 @@ actor ACPProcessTransport: ACPTransport {
 
     func messages() async -> AsyncStream<ACPRawFrame> { messageStream }
 
+    func ending() async -> HarnessAdapterError? { ended }
+
     func stop() async {
         guard !stopped else { return }
         stopped = true
@@ -166,6 +172,7 @@ actor ACPProcessTransport: ACPTransport {
                 )
             }
         case let .exited(code, stderr):
+            ended = .ending(code: code, printed: stderr)
             _runningPID.withLock { $0 = nil }
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()

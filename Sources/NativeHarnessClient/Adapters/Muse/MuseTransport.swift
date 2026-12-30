@@ -12,7 +12,12 @@ protocol MuseTransport: Actor {
     func request(_ value: JSONValue, id: Int64) async throws -> JSONValue
     func send(_ value: JSONValue) async throws
     func messages() async -> AsyncStream<MuseRawFrame>
+    func ending() async -> HarnessAdapterError?
     func stop() async
+}
+
+extension MuseTransport {
+    func ending() async -> HarnessAdapterError? { nil }
 }
 
 actor MuseProcessTransport: MuseTransport {
@@ -44,6 +49,10 @@ actor MuseProcessTransport: MuseTransport {
 
     func messages() async -> AsyncStream<MuseRawFrame> {
         await core.messages()
+    }
+
+    func ending() async -> HarnessAdapterError? {
+        await core.ending()
     }
 
     func stop() async {

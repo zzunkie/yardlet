@@ -1,0 +1,218 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsEndedAgentTests: XCTestCase {
+    private let ending = HarnessAdapterError.ending(code: 3, printed: "Starting\nError: no model\nbye")
+    private let told = HarnessAdapterError.processExited(code: 3, message: "Starting\nError: no model\nbye").localizedDescription
+
+    func testAnACPAgentThatEndsDuringATurnTellsItsReason() async throws {
+        for ending in [ending, nil] {
+            let agent = EndingAgent()
+            let adapter = ACPAdapter(kind: .openCode, executableURL: URL(filePath: #"C:\none\opencode.exe"#), transportFactory: { agent })
+            let words = try await errors(of: adapter) { await agent.die(ending) }
+            XCTAssertEqual(words, [ending == nil ? connectionEnded(.openCode) : told])
+        }
+    }
+
+    func testMuseThatEndsDuringATurnTellsItsReason() async throws {
+        for ending in [ending, nil] {
+            let agent = EndingAgent()
+            let adapter = MuseAdapter(executableURL: URL(filePath: #"C:\none\muse.exe"#), transport: agent)
+            let words = try await errors(of: adapter) { await agent.die(ending) }
+            XCTAssertEqual(words, [ending == nil ? connectionEnded(.museCode) : told])
+        }
+    }
+
+    func testPiThatEndsDuringATurnTellsItsReason() async throws {
+        for ending in [ending, nil] {
+            let agent = EndingPi()
+            let adapter = PiRPCAdapter(kind: .pi, executableURL: URL(filePath: #"C:\none\pi.exe"#), transportFactory: { _ in agent })
+            let words = try await errors(of: adapter) { await agent.die(ending) }
+            XCTAssertEqual(words, [ending == nil ? connectionEnded(.pi) : told])
+        }
+    }
+
+    func testCodexThatEndsDuringATurnTellsItsReasonOnOneCard() async throws {
+        for ending in [ending, nil] {
+            let server = EndingCodex()
+            let adapter = CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: server)
+            let handle = try await adapter.createSession(request)
+            let payloads = await collected(adapter, handle)
+            await server.startTurn()
+            try await waitUntil { try await adapter.presentationState(for: handle).activeTurnID != nil }
+            await server.die(ending)
+            let words = errors(in: await payloads.value)
+            XCTAssertEqual(words, [ending == nil ? connectionEnded(.codex) : told])
+            let state = try await adapter.presentationState(for: handle)
+            XCTAssertEqual(CodexTurnErrorPresentation(state.thread?.turns.last?.error)?.text, words.first)
+            XCTAssertNil(TaskErrorNotice.message(words.first, harness: .codex, entries: [TranscriptEntry(content: .user(text: "Build it"))],
+                                                 codexTaskState: state))
+        }
+    }
+
+    func testATaskThatIsClosedDuringATurnTellsNoReason() async throws {
+        let agent = EndingAgent(), pi = EndingPi(), server = EndingCodex()
+        let adapters: [any HarnessAdapter] = [
+            ACPAdapter(kind: .openCode, executableURL: URL(filePath: #"C:\none\opencode.exe"#), transportFactory: { agent }),
+            PiRPCAdapter(kind: .pi, executableURL: URL(filePath: #"C:\none\pi.exe"#), transportFactory: { _ in pi }),
+            CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: server)
+        ]
+        await agent.endWhenStopped(ending)
+        await pi.endWhenStopped(ending)
+        await server.endWhenStopped(ending)
+        for adapter in adapters {
+            let handle = try await adapter.createSession(request)
+            let payloads = await collected(adapter, handle)
+            if adapter.kind == .codex { await server.startTurn() } else { try await adapter.send("Build it", to: handle) }
+            await adapter.close(handle)
+            let words = errors(in: await payloads.value)
+            XCTAssertEqual(words, [], adapter.kind.rawValue)
+        }
+    }
+
+    private var request: CreateHarnessSessionRequest {
+        CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory),
+                                    initialPrompt: nil)
+    }
+
+    private func connectionEnded(_ kind: HarnessKind) -> String { L10n.format("Connection to %@ ended.", kind.displayName) }
+
+    private func errors(of adapter: any HarnessAdapter, after end: () async -> Void) async throws -> [String] {
+        let handle = try await adapter.createSession(request)
+        let payloads = await collected(adapter, handle)
+        try await adapter.send("Build it", to: handle)
+        await end()
+        let all = await payloads.value
+        XCTAssertEqual(all.last, .sessionStatusChanged(.failed))
+        return errors(in: all)
+    }
+
+    private func collected(_ adapter: any HarnessAdapter, _ handle: HarnessSessionHandle) async -> Task<[HarnessEventPayload], Never> {
+        let stream = await adapter.events(for: handle)
+        return Task {
+            var all: [HarnessEventPayload] = []
+            for await event in stream { all.append(event.payload) }
+            return all
+        }
+    }
+
+    private func errors(in payloads: [HarnessEventPayload]) -> [String] {
+        payloads.compactMap { if case let .error(message, _, _) = $0 { message } else { nil } }
+    }
+
+    private func waitUntil(_ condition: () async throws -> Bool) async throws {
+        for _ in 0..<500 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Nothing happened in five seconds")
+    }
+}
+
+private actor EndingAgent: ACPTransport, MuseTransport {
+    private let frames = AsyncStream<ACPRawFrame>.makeStream()
+    private var prompts: [CheckedContinuation<JSONValue, Error>] = []
+    private var ended: HarnessAdapterError?
+    private var endOfStop: HarnessAdapterError?
+
+    func start(_ configuration: ACPLaunchConfiguration) async throws {}
+
+    func start(_ configuration: MuseLaunchConfiguration) async throws {}
+
+    func request(_ value: JSONValue, id: Int64) async throws -> JSONValue {
+        switch value["method"]?.stringValue {
+        case "initialize":
+            return .object(["protocolVersion": .integer(1), "agentCapabilities": .object([:]), "schema": .object(["version": .integer(1)])])
+        case "session/new": return .object(["sessionId": .string("session-1")])
+        case "session/start": return .object(["session": .object(["sessionId": .string("session-1"), "status": .string("idle")])])
+        case "turn/start": return .object(["status": .string("accepted"), "turnId": .string("turn-1")])
+        case "session/prompt": return try await withCheckedThrowingContinuation { prompts.append($0) }
+        default: return .object([:])
+        }
+    }
+
+    func requestWithoutTimeout(_ value: JSONValue, id: Int64) async throws -> JSONValue { try await request(value, id: id) }
+
+    func send(_ value: JSONValue) async throws {}
+
+    func messages() async -> AsyncStream<ACPRawFrame> { frames.stream }
+
+    func ending() async -> HarnessAdapterError? { ended }
+
+    func endWhenStopped(_ ending: HarnessAdapterError?) { endOfStop = ending }
+
+    func stop() async { die(ended ?? endOfStop) }
+
+    func die(_ ending: HarnessAdapterError?) {
+        ended = ending
+        for prompt in prompts { prompt.resume(throwing: ending ?? .processExited(code: 0, message: "")) }
+        prompts = []
+        frames.continuation.finish()
+    }
+}
+
+private actor EndingPi: PiRPCTransport {
+    private let frames = AsyncStream<PiRPCRawFrame>.makeStream()
+    private var ended: HarnessAdapterError?
+    private var endOfStop: HarnessAdapterError?
+
+    func start(_ configuration: PiRPCLaunchConfiguration) async throws {}
+
+    func request(_ value: JSONValue, id: String) async throws -> JSONValue {
+        .object(["data": .object(["sessionFile": .string(#"C:\work\session.jsonl"#), "agentInvoked": .bool(true)])])
+    }
+
+    func send(_ value: JSONValue) async throws {}
+
+    func messages() async -> AsyncStream<PiRPCRawFrame> { frames.stream }
+
+    func ending() async -> HarnessAdapterError? { ended }
+
+    func endWhenStopped(_ ending: HarnessAdapterError?) { endOfStop = ending }
+
+    func stop() async { die(ended ?? endOfStop) }
+
+    func die(_ ending: HarnessAdapterError?) {
+        ended = ending
+        frames.continuation.finish()
+    }
+}
+
+private actor EndingCodex: CodexTransport {
+    private let frames = AsyncStream<CodexRawFrame>.makeStream()
+    private var ended: HarnessAdapterError?
+    private var endOfStop: HarnessAdapterError?
+
+    func start() async throws {}
+
+    func request(_ request: CodexRPCRequest) async throws -> CodexRPCIncomingMessage {
+        CodexRPCIncomingMessage(id: request.id, method: nil, params: nil, result: .object([
+            "platformOs": .string("windows"), "thread": .object(["id": .string("thread-1")])
+        ]), error: nil, emittedAtMs: nil)
+    }
+
+    func startTurn() {
+        let turn: JSONValue = .object(["id": .string("turn-1"), "status": .string("inProgress"), "items": .array([])])
+        frames.continuation.yield(CodexRawFrame(message: CodexRPCIncomingMessage(
+            id: nil, method: "turn/started", params: .object(["threadId": .string("thread-1"), "turn": turn]), result: nil, error: nil,
+            emittedAtMs: nil), data: Data("{}".utf8)))
+    }
+
+    func sendResponse(_ response: CodexRPCResponse) async throws {}
+
+    func sendErrorResponse(_ response: CodexRPCErrorResponse) async throws {}
+
+    func notifications() async -> AsyncStream<CodexRawFrame> { frames.stream }
+
+    func ending() async -> HarnessAdapterError? { ended }
+
+    func endWhenStopped(_ ending: HarnessAdapterError?) { endOfStop = ending }
+
+    func stop() async { die(ended ?? endOfStop) }
+
+    func die(_ ending: HarnessAdapterError?) {
+        ended = ending
+        frames.continuation.finish()
+    }
+}

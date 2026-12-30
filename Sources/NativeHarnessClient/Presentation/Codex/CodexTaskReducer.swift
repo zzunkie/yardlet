@@ -728,7 +728,9 @@ struct CodexTaskReducer: Sendable {
         }
     }
 
-    func endRuntime(in state: inout CodexTaskState) {
+    static var connectionEnded: String { L10n.format("Connection to %@ ended.", "Codex") }
+
+    func endRuntime(in state: inout CodexTaskState, saying words: String = CodexTaskReducer.connectionEnded) {
         for request in state.serverRequestsByID.values where request.resolution == .pending {
             rejectServerRequest(id: request.id, code: CodexPendingServerRequest.expiredRuntimeCode,
                 message: L10n.string("Approval expired because the provider runtime stopped."), in: &state)
@@ -736,7 +738,7 @@ struct CodexTaskReducer: Sendable {
         if var turns = state.thread?.turns {
             for index in turns.indices where !turns[index].status.isTerminal {
                 turns[index].status = .failed
-                turns[index].error = .object(["message": .string(L10n.format("Connection to %@ ended.", "Codex"))])
+                turns[index].error = .object(["message": .string(words)])
             }
             state.thread?.turns = turns
         }

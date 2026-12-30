@@ -11,7 +11,12 @@ protocol CodexTransport: Actor {
     func sendResponse(_ response: CodexRPCResponse) async throws
     func sendErrorResponse(_ response: CodexRPCErrorResponse) async throws
     func notifications() async -> AsyncStream<CodexRawFrame>
+    func ending() async -> HarnessAdapterError?
     func stop() async
+}
+
+extension CodexTransport {
+    func ending() async -> HarnessAdapterError? { nil }
 }
 
 actor CodexProcessTransport: CodexTransport {
@@ -35,6 +40,7 @@ actor CodexProcessTransport: CodexTransport {
     private var readerTask: Task<Void, Never>?
     private var pending: [Int64: PendingRequest] = [:]
     private var stopped = false
+    private var ended: HarnessAdapterError?
     private let resourceOwner: TaskResourceOwner?
     private let processRegistry: TaskProcessRegistry
 
@@ -139,6 +145,8 @@ actor CodexProcessTransport: CodexTransport {
         notificationStream
     }
 
+    func ending() async -> HarnessAdapterError? { ended }
+
     func stop() async {
         guard !stopped else { return }
         stopped = true
@@ -185,6 +193,7 @@ actor CodexProcessTransport: CodexTransport {
                 )
             }
         case let .exited(code, stderr):
+            ended = ended ?? .ending(code: code, printed: stderr)
             failPending(HarnessAdapterError.processExited(code: code, message: stderr), sentTo: launch)
             notificationContinuation.finish()
         }

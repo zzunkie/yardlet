@@ -10,7 +10,12 @@ protocol PiRPCTransport: Actor {
     func request(_ value: JSONValue, id: String) async throws -> JSONValue
     func send(_ value: JSONValue) async throws
     func messages() async -> AsyncStream<PiRPCRawFrame>
+    func ending() async -> HarnessAdapterError?
     func stop() async
+}
+
+extension PiRPCTransport {
+    func ending() async -> HarnessAdapterError? { nil }
 }
 
 actor PiRPCProcessTransport: PiRPCTransport {
@@ -30,6 +35,7 @@ actor PiRPCProcessTransport: PiRPCTransport {
     private var readerTask: Task<Void, Never>?
     private var pending: [String: PendingRequest] = [:]
     private var stopped = false
+    private var ended: HarnessAdapterError?
 
     init(executableURL: URL, environmentOverrides: [String: String] = [:], requestTimeout: Duration = .seconds(60)) {
         self.executableURL = executableURL.standardizedFileURL
@@ -93,6 +99,8 @@ actor PiRPCProcessTransport: PiRPCTransport {
 
     func messages() async -> AsyncStream<PiRPCRawFrame> { messageStream }
 
+    func ending() async -> HarnessAdapterError? { ended }
+
     func stop() async {
         guard !stopped else { return }
         stopped = true
@@ -125,6 +133,7 @@ actor PiRPCProcessTransport: PiRPCTransport {
                 )
             }
         case let .exited(code, stderr):
+            ended = .ending(code: code, printed: stderr)
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()
         }

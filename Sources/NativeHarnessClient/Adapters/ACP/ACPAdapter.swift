@@ -1328,8 +1328,9 @@ actor ACPAdapter:
     }
 
     private func transportEnded(_ ended: any ACPTransport) async {
+        let ending = await ended.ending()
         guard let lane = processes.first(where: { $0.value.transport === ended })?.key else { return }
-        let message = L10n.format("Connection to %@ ended.", kind.displayName)
+        let message = ending?.localizedDescription ?? L10n.format("Connection to %@ ended.", kind.displayName)
         for session in handles.values where laneByLocalSessionID[session.localSessionID] == lane {
             let id = session.localSessionID
             if let prompt = promptTasks.removeValue(forKey: id) {

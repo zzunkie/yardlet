@@ -317,7 +317,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
             emit(.activityCompleted(activity), for: localSessionID)
         }
         emit(.turnStopped, for: localSessionID)
-        await transportEnded(transport, for: localSessionID)
+        await transportEnded(transport, for: localSessionID, ending: nil)
     }
 
     func respond(
@@ -450,7 +450,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
                 await self?.accept(frame, for: localSessionID)
             }
             guard !Task.isCancelled else { return }
-            await self?.transportEnded(transport, for: localSessionID)
+            await self?.transportEnded(transport, for: localSessionID, ending: transport.ending())
         }
     }
 
@@ -685,7 +685,8 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         emit(.sessionStatusChanged(.failed), for: localSessionID)
     }
 
-    private func transportEnded(_ ended: any PiRPCTransport, for localSessionID: UUID) async {
+    private func transportEnded(_ ended: any PiRPCTransport, for localSessionID: UUID,
+                                ending: HarnessAdapterError?) async {
         guard transports[localSessionID] === ended else { return }
         transports.removeValue(forKey: localSessionID)
         stopLimits.removeValue(forKey: localSessionID)
@@ -693,7 +694,7 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         promptTasks.removeValue(forKey: localSessionID)?.cancel()
         statsTasks.removeValue(forKey: localSessionID)?.cancel()
         if runningSessionIDs.remove(localSessionID) != nil {
-            let message = L10n.format("Connection to %@ ended.", kind.displayName)
+            let message = ending?.localizedDescription ?? L10n.format("Connection to %@ ended.", kind.displayName)
             emit(.error(message: message, recoverable: true), for: localSessionID)
             emit(.sessionStatusChanged(.failed), for: localSessionID)
         }

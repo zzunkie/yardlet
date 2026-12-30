@@ -766,8 +766,9 @@ actor MuseAdapter:
     }
 
     private func transportEnded(_ ended: any MuseTransport) async {
+        let ending = await ended.ending()
         guard transport === ended, !transportStopped else { return }
-        let message = L10n.format("Connection to %@ ended.", kind.displayName)
+        let message = ending?.localizedDescription ?? L10n.format("Connection to %@ ended.", kind.displayName)
         for session in Array(handles.values) {
             let id = session.localSessionID
             if activeTurnIDByLocalSessionID[id] != nil {

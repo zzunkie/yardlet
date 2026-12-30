@@ -1698,7 +1698,10 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
-    private func notificationStreamEnded() {
+    private func notificationStreamEnded(_ ended: any CodexTransport) async {
+        let ending = await ended.ending()
+        guard !Task.isCancelled, transport === ended, !transportStopped, !transportEnded else { return }
+        let words = ending?.localizedDescription ?? CodexTaskReducer.connectionEnded
         modelOptions = nil
         modelOptionsFetchedAt = nil
         transportEnded = true
@@ -1709,10 +1712,10 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             var state = presentationStateByLocalSessionID[id] ?? .empty
             let interrupted = activeTurnIDByLocalSessionID[id] != nil || state.activeTurnID != nil
                 || state.serverRequestsByID.values.contains { $0.resolution == .pending }
-            taskReducer.endRuntime(in: &state)
+            taskReducer.endRuntime(in: &state, saying: words)
             publish(state, for: id)
             activeTurnIDByLocalSessionID.removeValue(forKey: id)
-            if interrupted { emit(.error(message: L10n.format("Connection to %@ ended.", "Codex"), recoverable: true), for: id) }
+            if interrupted { emit(.error(message: words, recoverable: true), for: id) }
             sendHeldAnswerText(for: id)
             eventChannel.finish(id)
             presentationContinuations[id]?.finish()
@@ -1747,7 +1750,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         try requireCurrentInitialization(generation)
 
         if notificationTask == nil {
-            let stream = await transport.notifications()
+            let current = transport
+            let stream = await current.notifications()
             try requireCurrentInitialization(generation)
             notificationTask = Task { [weak self] in
                 for await frame in stream {
@@ -1755,7 +1759,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                     await self?.accept(frame)
                 }
                 guard !Task.isCancelled else { return }
-                await self?.notificationStreamEnded()
+                await self?.notificationStreamEnded(current)
             }
         }
 
