@@ -272,10 +272,10 @@ struct ConnectorAddSheet: View {
                     .font(.callout)
                     .foregroundStyle(.secondaryText)
             }
-            ConnectorRegistrySection(center: center, query: query, onProgram: { program = $0 }, onAdded: onClose)
             section(L10n.string("Another MCP server"), caption: nil) {
                 customRow
             }
+            ConnectorRegistrySection(center: center, query: query, onProgram: { program = $0 }, onAdded: onClose)
         }
         .modalInitialFocus($isSearchFocused)
         .onChange(of: query) { highlighted = nil }

@@ -308,11 +308,11 @@ final class ConnectorAddDialog {
         if oneClick.isEmpty, keys.isEmpty, ownApps == nil, agents.isEmpty, !microsoftSignsIn {
             list.children.append(SettingsGroup.text(L10n.string("No service in the directory has that name. Add it by its address below.")))
         }
+        list.children.append(section(L10n.string("Another MCP server"), [Self.card([customRow()])]))
         if let registry {
             registry.show(query: query)
             list.children.append(registry.view)
         }
-        list.children.append(section(L10n.string("Another MCP server"), [Self.card([customRow()])]))
     }
 
     private func section(_ title: String, caption: String? = nil, _ parts: [FrameworkElement]) -> StackPanel {

@@ -697,9 +697,9 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   Browserbase have a field in the row with "Create a token on GitHub" or "Find your API key", and for App Store Connect
   "Set up…" opens its own page) → "Needs an OAuth app of your own" (folded by default) → "Another MCP server" (add by
   URL, with sign-in details in a folded optional field). When the search finds nothing, only a one-line hint and adding
-  by URL remain. "From MCP registries" comes before "Another MCP server" (the "Registries" section): rows with the
-  title, the service's domain when it publishes the server itself, the description and what connecting needs, and
-  Connect, a key field, "Review…" for a program, or "Added".
+  by URL remain. "From MCP registries" comes last (the "Registries" section), since that list grows as it is scrolled and
+  whatever stood below it could not be reached: rows with the title, the service's domain when it publishes the server
+  itself, the description and what connecting needs, and Connect, a key field, "Review…" for a program, or "Added".
   - A program's page (`ConnectorProgramPage`): "Run … on this Mac?", where it comes from with a link to its source,
     a warning that it runs with the person's access, the command line in monospace, the values it needs, when it runs
     and what removing leaves, Cancel and "Run on this Mac" (enabled once required values are filled).
