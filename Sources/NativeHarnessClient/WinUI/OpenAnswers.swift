@@ -7,6 +7,20 @@ final class OpenAnswers {
         var input: ConversationRequestFormInput
         var index: Int
         var customChosen: Set<String>
+        var asked: [String] = []
+
+        func carried(to ids: [String], from start: ConversationRequestFormInput) -> Draft? {
+            let kept = Set(asked).intersection(ids)
+            guard !kept.isEmpty else { return nil }
+            var next = Draft(input: start, index: min(index, ids.count - 1), customChosen: customChosen.intersection(kept), asked: ids)
+            for id in kept {
+                next.input.selections[id] = input.selections[id]
+                next.input.text[id] = input.text[id]
+            }
+            next.input.skipped.formUnion(input.skipped.intersection(kept))
+            if asked.indices.contains(index), let place = ids.firstIndex(of: asked[index]) { next.index = place }
+            return next
+        }
     }
 
     static let shared = OpenAnswers()
@@ -23,6 +37,10 @@ final class OpenAnswers {
         guard let draft = kept[place]?.removeValue(forKey: key) else { return nil }
         if kept[place]?.isEmpty == true { kept[place] = nil }
         return draft
+    }
+
+    func take(of place: String, where fits: (String, Draft) -> Bool) -> Draft? {
+        kept[place]?.first(where: fits).flatMap { take($0.key, of: place) }
     }
 
     func retain(of place: String, where stays: (String) -> Bool) {

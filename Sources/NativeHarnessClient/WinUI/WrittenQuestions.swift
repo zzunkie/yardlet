@@ -11,6 +11,10 @@ enum CodexQuestions: Equatable {
         }
     }
 
+    var askedIDs: [String] {
+        if case let .asked(questions) = self { questions.map(\.itemID) } else { [] }
+    }
+
     var title: String {
         if case let .written(questions) = self, questions.count == 1 { return L10n.string("Question") }
         return L10n.string("Questions")

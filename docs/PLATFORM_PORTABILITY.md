@@ -498,7 +498,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   lines of its output, with the rest behind Show more once it ended (`WinUI/CommandOutputBox.swift`). A line that opens is a
   toggle, which tells assistive apps whether it is open. A conversation opens at its latest turn and follows its end
   while the view is there. A turn that did not change keeps what it drew, and one that redraws leaves its question and
-  request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. An open run of
+  request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. When
+  Codex asks another question meanwhile, or one of several is skipped, the card goes on with the answers of the questions
+  that stay (`OpenAnswers.Draft.carried`). An open run of
   calls and the open live line keep their lines too (`WinUI/ConversationWorkFold.swift`): only a line that changed is drawn
   again, and new output of a running command goes into the box that is open. The live line becomes a summary line between
   two commands and comes back with the next one. Both stand in the same fold, so an open run keeps its lines, their

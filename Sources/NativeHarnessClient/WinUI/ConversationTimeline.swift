@@ -1220,9 +1220,19 @@ final class ConversationTimeline {
             card.update(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
             return card
         }
+        let ids = questions.map(\.itemID), start = Self.questionCardStart(for: turn, isAnswered: false)
+        func asksAlike(_ key: String, _ asked: [String]) -> Bool { key.hasPrefix(start) && !Set(asked).isDisjoint(with: ids) }
+        if answers == nil, let (earlier, card) = questionCards.first(where: { asksAlike($0.key, $0.value.asked) }) {
+            questionCards[earlier] = nil
+            questionCards[key] = card
+            card.update(questions: .asked(questions), answers: nil, onAnswer: onAnswer)
+            return card
+        }
         let card = CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
-        if answers == nil, let conversationID, let draft = OpenAnswers.shared.take(key, of: Self.questionPlace(conversationID)) {
-            card.takeBack(draft)
+        if answers == nil, let conversationID {
+            let place = Self.questionPlace(conversationID)
+            if let draft = OpenAnswers.shared.take(key, of: place)
+                ?? OpenAnswers.shared.take(of: place, where: { asksAlike($0, $1.asked) }) { card.takeBack(draft) }
         }
         card.wait = nextStepsWait
         questionCards[key] = card
@@ -1231,7 +1241,11 @@ final class ConversationTimeline {
 
     private static func questionCardKey(for turn: ConversationTurn, questions: [CodexAsyncQuestion],
                                         isAnswered: Bool) -> String {
-        "\(turnID(ofRow: turn.id))\n\(isAnswered ? "answered" : "pending")\n\(questions.map(\.itemID).joined(separator: ","))"
+        questionCardStart(for: turn, isAnswered: isAnswered) + questions.map(\.itemID).joined(separator: ",")
+    }
+
+    private static func questionCardStart(for turn: ConversationTurn, isAnswered: Bool) -> String {
+        "\(turnID(ofRow: turn.id))\n\(isAnswered ? "answered" : "pending")\n"
     }
 
     private func writtenCard(for questions: [CodexUserQuestion], at place: String) -> CodexQuestionCard {

@@ -956,19 +956,25 @@ final class CodexQuestionCard {
         let canAnswerChanged = (self.onAnswer == nil) != (onAnswer == nil)
         self.onAnswer = onAnswer
         guard questions != self.questions || answers != self.answers || canAnswerChanged else { return }
-        let held = questions == self.questions ? heldFocus : nil
-        if questions != self.questions {
+        let held = heldFocus, shown = shownQuestion, isNew = questions != self.questions
+        if isNew {
+            let start = answers == nil ? questions.startingInput : ConversationRequestFormInput()
+            let draft = answers == nil && !asked.isEmpty ? openAnswer?.carried(to: questions.askedIDs, from: start) : nil
             self.questions = questions
             sent = nil
-            questionIndex = 0
-            customChosen = []
-            input = answers == nil ? questions.startingInput : ConversationRequestFormInput()
-            untouched = input
+            questionIndex = draft?.index ?? 0
+            customChosen = draft?.customChosen ?? []
+            input = draft?.input ?? start
+            untouched = start
         }
         self.answers = answers
         draw()
-        giveBack(held)
+        giveBack(!isNew || (shown != nil && shown == shownQuestion) ? held : nil)
     }
+
+    var asked: [String] { questions.askedIDs }
+
+    private var shownQuestion: String? { asked.indices.contains(questionIndex) ? asked[questionIndex] : nil }
 
     private func giveBack(_ held: HeldFocus?) {
         guard let held else { return }
@@ -1001,10 +1007,11 @@ final class CodexQuestionCard {
         guard answers == nil, sent == nil else { return nil }
         typing.take()
         guard input != untouched || questionIndex > 0 || !customChosen.isEmpty else { return nil }
-        return .init(input: input, index: questionIndex, customChosen: customChosen)
+        return .init(input: input, index: questionIndex, customChosen: customChosen, asked: asked)
     }
 
     func takeBack(_ draft: OpenAnswers.Draft) {
+        guard let draft = draft.asked == asked ? draft : draft.carried(to: asked, from: untouched) else { return }
         input = draft.input
         questionIndex = draft.index
         customChosen = draft.customChosen
