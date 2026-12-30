@@ -3232,10 +3232,13 @@ final class AppModel {
         let canCreate = await DiskLook.answer(at: folder) { recovery == .emptyFolder && MissingTaskDirectory.canCreate(folder) }
         var origin = session.originWorkspaceURL
         if let place = origin, await !DiskLook.answer(at: place, { DiskLook.holdsFolder(place) }) { origin = nil }
+        var moved = PersonalFolder.movedPlace(of: folder)
+        if let place = moved, await !DiskLook.answer(at: place, { DiskLook.holdsFolder(place) }) { moved = nil }
         guard var missing = await lookForTaskFolder(session), matchingSession(session) != nil else { return }
         missing.worktreeBranch = if case let .worktree(branch) = recovery { branch } else { nil }
         missing.canRecreateEmptyFolder = canCreate
         missing.availableOrigin = origin
+        missing.movedTo = moved
         if missingTaskFolders[id] != missing { missingTaskFolders[id] = missing }
     }
 

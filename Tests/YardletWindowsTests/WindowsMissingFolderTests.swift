@@ -56,5 +56,7 @@ final class WindowsMissingFolderTests: XCTestCase {
         notice = TaskFolderMissingNotice(missing: TaskFolderMissing(path: "C:/shop", worktreeBranch: nil),
                                          isRecreating: false, recreateWorktree: none, recreateFolder: none, archiveTask: none)
         XCTAssertEqual(notice.actions.map(\.title), ["Recreate empty folder", "Archive this task"].map { L10n.string($0) })
+        notice.continueInMoved = none
+        XCTAssertEqual(notice.actions.first?.title, L10n.string("Use the moved folder"))
     }
 }

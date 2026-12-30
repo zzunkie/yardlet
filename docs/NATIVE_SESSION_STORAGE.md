@@ -43,6 +43,10 @@ On Windows the directory is made only on a local drive, never inside Windows' ow
 A Claude Code task whose session the Claude app has moved to another folder goes there on its own, without the banner
 ("Following the session list" below).
 
+When Windows has moved Documents, Desktop or Downloads since the task began, as OneDrive's folder backup does, and the
+task's folder is found in the new place, the banner's first offer is **Use the moved folder**. Yardlet moves nothing
+itself, and a working task gets no such offer. New chats go to the new place within a few seconds.
+
 The banner also offers the recorded repository when it exists, a folder picker, and a button to archive this task.
 When Codex confirms it can resume the same thread in the chosen folder, the task keeps its ID, storage scope and account.
 Saving the new folder preserves concurrent edits to the task. If attachment fails after that save, the next send

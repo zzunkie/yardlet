@@ -1741,6 +1741,7 @@
 "This task's folder no longer exists: %@" = "此任务的文件夹已不存在：%@";
 "Recreate worktree" = "重新创建工作树";
 "Recreate empty folder" = "重新创建空文件夹";
+"Use the moved folder" = "在移动后的文件夹中继续";
 "Finish active work before recreating the task folder." = "请先结束正在进行的工作，再重新创建任务文件夹。";
 "Continue in original repository" = "在原仓库中继续";
 "Choose another folder…" = "在其他文件夹中继续…";

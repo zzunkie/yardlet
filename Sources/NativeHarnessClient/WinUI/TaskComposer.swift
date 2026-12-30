@@ -461,8 +461,9 @@ final class TaskComposer {
                 use(folder.standardizedFileURL)
             }
         })
-        if let goOn = notice.continueInOrigin {
-            notice.continueInOrigin = { [weak self] in
+        for choice in [\TaskFolderMissingNotice.continueInMoved, \.continueInOrigin] {
+            guard let goOn = notice[keyPath: choice] else { continue }
+            notice[keyPath: choice] = { [weak self] in
                 self?.continueKeyboard = WindowKeyboard.promise()
                 goOn()
             }

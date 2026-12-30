@@ -6,6 +6,7 @@ struct TaskFolderMissing: LocalizedError, Equatable, Sendable {
 
     var canRecreateEmptyFolder = false
     var availableOrigin: URL?
+    var movedTo: URL?
 
     init(path: String, worktreeBranch: String?) {
         self.path = path; self.worktreeBranch = worktreeBranch

@@ -1741,6 +1741,7 @@
 "This task's folder no longer exists: %@" = "このタスクのフォルダは存在しません: %@";
 "Recreate worktree" = "ワークツリーを再作成";
 "Recreate empty folder" = "空のフォルダを再作成";
+"Use the moved folder" = "移動先のフォルダで続ける";
 "Finish active work before recreating the task folder." = "進行中の作業が終了すると、タスクフォルダを再作成できます。";
 "Continue in original repository" = "元のリポジトリで続ける";
 "Choose another folder…" = "別のフォルダで続ける…";

@@ -10,6 +10,7 @@ struct TaskFolderMissingNotice {
     let isRecreating: Bool
     let recreateWorktree: @MainActor () -> Void
     var recreateFolder: (@MainActor () -> Void)?
+    var continueInMoved: (@MainActor () -> Void)?
     var continueInOrigin: (@MainActor () -> Void)?
     var chooseFolder: (@MainActor () -> Void)?
     var archiveTask: (@MainActor () -> Void)?
@@ -35,6 +36,7 @@ struct TaskFolderMissingNotice {
         if let origin = missing.availableOrigin { notice.continueInOrigin = { continueTask(origin) } }
         notice.chooseFolder = { pickFolder(continueTask) }
         if !AppModel.isWorking(session) {
+            if let moved = missing.movedTo { notice.continueInMoved = { continueTask(moved) } }
             notice.archiveTask = { Task { await model.archiveTaskWithMissingFolder(id) } }
         }
         return notice
@@ -50,6 +52,7 @@ struct TaskFolderMissingNotice {
 
     var actions: [Action] {
         let choices: [(String, (@MainActor () -> Void)?)] = [
+            ("Use the moved folder", continueInMoved),
             ("Recreate worktree", missing.worktreeBranch == nil ? nil : recreateWorktree),
             ("Recreate empty folder", missing.worktreeBranch == nil ? recreateFolder : nil),
             ("Continue in original repository", continueInOrigin),

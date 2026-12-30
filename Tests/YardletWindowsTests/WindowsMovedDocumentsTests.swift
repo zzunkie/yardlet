@@ -20,6 +20,24 @@ final class WindowsMovedDocumentsTests: XCTestCase {
         XCTAssertEqual(paths(PersonalFolder.desktop.places(home: home, moved: moved)), ["C:\\Users\\someone\\Desktop"])
     }
 
+    func testAFolderThatMovedWithDocumentsIsFoundAgain() {
+        let cloud = cloud, home = home
+        let moved: PersonalFolder.Places = { folder, _ in folder == .documents ? cloud : nil }
+        func place(of path: String, _ places: @escaping PersonalFolder.Places) -> String? {
+            PersonalFolder.movedPlace(of: URL(filePath: path, directoryHint: .isDirectory), home: home, moved: places)?.nativePath
+        }
+        XCTAssertEqual(place(of: "C:/Users/someone/Documents/Yardlet/2026-12-17/new-chat", moved),
+                       "C:\\Users\\someone\\OneDrive\\문서\\Yardlet\\2026-12-17\\new-chat")
+        XCTAssertEqual(place(of: "C:/users/SOMEONE/documents", moved), "C:\\Users\\someone\\OneDrive\\문서")
+        for path in ["C:/Users/someone/Desktop/shop", "C:/src/shop", "C:/Users/someone/Documents2/shop",
+                     "C:/Users/someone/OneDrive/문서/Yardlet"] {
+            XCTAssertNil(place(of: path, moved), path)
+        }
+        XCTAssertNil(place(of: "C:/Users/someone/Documents/shop") { _, _ in nil })
+        let below: PersonalFolder.Places = { folder, home in home.appending(path: folder.rawValue + "/Kept") }
+        XCTAssertNil(place(of: "C:/Users/someone/Documents/Kept/shop", below))
+    }
+
     func testAnUnmovedOrUnknownFolderIsNamedOnce() {
         let usual = home.appending(path: "documents", directoryHint: .isDirectory)
         for moved in [{ _, _ in nil }, { _, _ in usual }] as [PersonalFolder.Places] {
