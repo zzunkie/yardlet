@@ -45,12 +45,14 @@ extension RemoteHostModel {
     }
 
     func requestOnceBack(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
-        guard comesBackSoon else { return self.request(request, onResponse: onResponse) }
+        guard comesBackSoon || heldRequestCount > 0 else { return self.request(request, onResponse: onResponse) }
         let previous = heldRequests
+        heldRequestCount += 1
         heldRequests = Task { [weak self] in
             await previous?.value
             while self?.comesBackSoon == true { try? await Task.sleep(for: .milliseconds(100)) }
-            self?.request(request, onResponse: onResponse)
+            await self?.delivery(of: request, onResponse: onResponse).value
+            self?.heldRequestCount -= 1
         }
     }
 

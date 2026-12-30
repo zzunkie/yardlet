@@ -183,6 +183,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var hostTakesPresence = false
     @ObservationIgnored private var outbox: Task<Void, Never>?
     @ObservationIgnored var heldRequests: Task<Void, Never>?
+    @ObservationIgnored var heldRequestCount = 0
     @ObservationIgnored private(set) var subscribed: [String] = []
     @ObservationIgnored var rest = RemoteConversationRest()
     @ObservationIgnored var restTimer: Task<Void, Never>?
@@ -1043,6 +1044,10 @@ final class RemoteHostModel: Identifiable {
     }
 
     func request(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
+        _ = delivery(of: request, onResponse: onResponse)
+    }
+
+    func delivery(of request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)?) -> Task<Void, Never> {
         let putAway: String? = switch request {
         case let .archiveTask(taskID): taskID
         case let .taskAction(taskID, action) where action.kind == .delete: taskID
@@ -1055,7 +1060,7 @@ final class RemoteHostModel: Identifiable {
             if let putAway, !response.ok, response.error != Self.notConnected { self?.putAwayHere.remove(putAway) }
             onResponse?(response)
         }
-        Task { [deliver] in
+        return Task { [deliver] in
             let sent = await deliver(id, request)
             if !sent { self.fail(id) }
         }

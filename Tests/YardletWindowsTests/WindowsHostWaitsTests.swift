@@ -819,6 +819,28 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertNil(model.commandError)
     }
 
+    func testAPressRightAfterTheReturnGoesBehindThoseThatWaited() async throws {
+        let host = Host(), model = host.model, deliver = model.deliver
+        try await settle { host.snapshots.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        model.deliver = { id, request in
+            if case .setScheduledTaskEnabled(_, true) = request { try? await Task.sleep(for: .milliseconds(60)) }
+            return await deliver(id, request)
+        }
+        host.loseLine()
+        host.delivers = false
+        for enabled in [true, false, true] { model.schedules.setEnabled("s", enabled) }
+        host.delivers = true
+        host.comeBack()
+        model.schedules.setEnabled("s", false)
+        try await settle { host.switches.count == 4 }
+        XCTAssertEqual(host.switches, [true, false, true, false])
+        model.schedules.setEnabled("s", true)
+        try await settle { host.switches.count == 5 && model.heldRequestCount == 0 }
+        XCTAssertEqual(host.switches.last, true)
+        XCTAssertEqual(model.heldRequestCount, 0)
+    }
+
     func testAPressDuringALongLossIsRefused() async throws {
         let host = Host(), model = host.model
         try await settle { host.snapshots.count == 1 }
