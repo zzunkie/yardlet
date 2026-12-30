@@ -13,6 +13,7 @@ final class RemoteComposerDrafts {
     @ObservationIgnored private var savedWords: [String: String] = [:]
     @ObservationIgnored private var isUnread = false
     private static let newTaskKey = "new-task"
+    private static let startChoicesKey = "new-task-choices"
     @ObservationIgnored let newTask = TaskComposerDraft()
     var edits: [String: RemoteMessageEdit] = [:]
     var queuedEdits: [String: RemoteQueuedEdit] = [:]
@@ -62,10 +63,11 @@ final class RemoteComposerDrafts {
         isUnread = false
         guard let words = found else { return }
         savedWords = words
-        for (key, text) in words {
+        for (key, text) in words where key != Self.startChoicesKey {
             let draft = key == Self.newTaskKey ? newTask : draft(for: key)
             if draft.text.isEmpty { draft.text = text }
         }
+        if newTask.startChoices == nil { newTask.startChoices = RemoteStartChoices(saved: words[Self.startChoicesKey]) }
     }
 
     func stopSaving() {
@@ -85,7 +87,10 @@ final class RemoteComposerDrafts {
             if !text.isEmpty { words[key] = text }
         }
         let newText = RemoteComposerMentionIndex.message(newTask.text, mentions: newTask.hostMentions)
-        if !newText.isEmpty { words[Self.newTaskKey] = newText }
+        if !newText.isEmpty {
+            words[Self.newTaskKey] = newText
+            words[Self.startChoicesKey] = newTask.startChoices?.saved
+        }
         guard words != savedWords else { return }
         guard let data = try? JSONEncoder().encode(words),
               (try? StateFile.write(data, to: file, isPrivate: true)) != nil else { return }

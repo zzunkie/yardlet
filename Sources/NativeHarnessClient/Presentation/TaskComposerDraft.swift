@@ -28,6 +28,7 @@ final class TaskComposerDraft {
     private(set) var isReadingEdit = false
     private(set) var isStartingTask = false
     @ObservationIgnored private var startNumber = 0
+    @ObservationIgnored var startChoices: RemoteStartChoices?
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }

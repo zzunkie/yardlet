@@ -7,12 +7,12 @@ import YardletRemote
 final class RemoteNewTaskForm {
     let model: RemoteHostModel
     let draft: TaskComposerDraft
-    var projectID: String?
+    var projectID: String? { didSet { keepChoices() } }
     private(set) var options: RemoteResponse?
-    private(set) var harness: String?
-    private(set) var picks: [String: String] = [:]
-    var worktree: Bool?
-    private(set) var accountID: String?
+    private(set) var harness: String? { didSet { keepChoices() } }
+    private(set) var picks: [String: String] = [:] { didSet { keepChoices() } }
+    var worktree: Bool? { didSet { keepChoices() } }
+    private(set) var accountID: String? { didSet { keepChoices() } }
     private(set) var confirmedChoices: [String: String] = [:]
     var startConfirmation: RemoteSetting?
     private(set) var commands: [RemoteComposerCommand] = []
@@ -23,6 +23,7 @@ final class RemoteNewTaskForm {
     private var settledKey: OptionsKey?
     private var heldStart: HeldStart?
     @ObservationIgnored private var isLeft = false
+    @ObservationIgnored private var keepsChoices = false
     @ObservationIgnored private var askedKeys: [OptionsKey] = []
     @ObservationIgnored private var readRefusal: (words: String, key: OptionsKey?)?
     @ObservationIgnored var openTask: ((String) -> Void)?
@@ -33,6 +34,22 @@ final class RemoteNewTaskForm {
         self.startLimit = startLimit
         self.model = model
         self.draft = draft
+        if hasStart, let kept = draft.startChoices {
+            projectID = kept.projectID
+            harness = kept.harness
+            picks = kept.picks
+            accountID = kept.accountID
+            worktree = kept.worktree
+        }
+        keepsChoices = true
+    }
+
+    private var hasStart: Bool { draft.text.hasWords || !draft.hostMentions.isEmpty }
+
+    private func keepChoices() {
+        guard keepsChoices else { return }
+        draft.startChoices = RemoteStartChoices(projectID: projectID, harness: askedHarness, picks: picks, accountID: accountID,
+                                                worktree: worktree)
     }
 
     struct OptionsKey: Equatable {
@@ -73,6 +90,7 @@ final class RemoteNewTaskForm {
     func leave() {
         isLeft = true
         dropHeldStart()
+        if hasStart { keepChoices() } else { draft.startChoices = nil }
     }
 
     var optionsKey: OptionsKey {
@@ -111,13 +129,16 @@ final class RemoteNewTaskForm {
 
     var harnessID: String? { harness ?? options?.harness ?? model.newTask?.harness }
 
-    var harnessName: String? { chosenHarness?.harnessName ?? model.newTask?.harnessName }
+    var harnessName: String? {
+        if let name = chosenHarness?.harnessName { return name }
+        return harness.map { HarnessKind(rawValue: $0).displayName } ?? model.newTask?.harnessName
+    }
 
     var acceptsAttachments: Bool { chosenHarness?.acceptsImages == true || chosenHarness?.acceptsFiles == true }
 
     var canStart: Bool {
         model.looksConnected && !isStarting
-            && (draft.text.hasWords || !draft.hostMentions.isEmpty)
+            && hasStart
     }
 
     var sessionOptions: ComposerSessionOptions {
@@ -253,8 +274,13 @@ final class RemoteNewTaskForm {
         return starts
     }
 
+    private var isHarnessChosenHere: Bool {
+        if case nil = harness { false } else { options != nil }
+    }
+
     private func drop(refusedIn error: RemoteError) -> Bool {
-        if case .harness? = error.reason, case nil = harness, askedHarness != nil {
+        if case .harness? = error.reason, !isHarnessChosenHere, askedHarness != nil {
+            harness = nil
             accountID = nil
             picks = [:]
             confirmedChoices = [:]
@@ -301,7 +327,7 @@ final class RemoteNewTaskForm {
     }
 
     private var chosen: [String] {
-        Self.choices(projectID: projectID ?? RemoteTaskProjection.chatsProjectID, harness: harness, picks: picks,
+        Self.choices(projectID: projectID ?? RemoteTaskProjection.chatsProjectID, harness: askedHarness, picks: picks,
                      accountID: accountID, worktree: worktree)
     }
 
@@ -372,6 +398,7 @@ final class RemoteNewTaskForm {
             if draft.text == originalText { draft.text = "" }
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { mentions.contains($0) }
+            if !hasStart { draft.startChoices = nil }
             RemoteAttachments.discard(attachments)
             if let open = self.openTask { open(taskID) } else { model.select(.task(taskID)) }
         }

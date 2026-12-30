@@ -37,6 +37,10 @@ final class WindowsHostSendingTests: XCTestCase {
             asked.compactMap { one in if case .sendMessage = one.request { one.id } else { nil } }
         }
 
+        var options: [String] {
+            asked.compactMap { one in if case .newTaskOptions = one.request { one.id } else { nil } }
+        }
+
         var starts: [(id: String, start: RemoteTaskStart)] {
             asked.compactMap { one in
                 if case let .createTask(start) = one.request { (one.id, start) } else { nil }
@@ -195,6 +199,87 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertNil(sent)
         XCTAssertEqual(host.model.commandError,
                        L10n.format("%@ doesn't have enough free disk space for this file.", host.model.name))
+    }
+
+    func testAnUnsentStartKeepsItsPlaceAgentAccountAndChoices() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        let first = RemoteNewTaskForm(model: host.model, draft: draft)
+        first.projectID = "B"
+        first.chooseHarness("codex")
+        first.chooseAccount("work")
+        first.pick("model", "b")
+        first.worktree = true
+        draft.text = "Run the tests"
+        first.leave()
+
+        let again = RemoteNewTaskForm(model: host.model, draft: draft)
+        again.appear()
+        XCTAssertEqual([again.projectID, again.harness, again.accountID], ["B", "codex", "work"])
+        XCTAssertEqual(again.picks, ["model": "b"])
+        XCTAssertEqual(again.worktree, true)
+        again.start()
+        try await settle { host.starts.count == 1 }
+        XCTAssertEqual(host.starts[0].start.projectID, "B")
+        XCTAssertEqual(host.starts[0].start.accountID, "work")
+        var response = RemoteResponse(re: host.starts[0].id)
+        response.taskId = "new"
+        host.model.handle(.response(response))
+        try await settle { !again.isStarting }
+        draft.text = "Another one"
+        let next = RemoteNewTaskForm(model: host.model, draft: draft)
+        XCTAssertNil(next.projectID)
+        XCTAssertNil(next.harness)
+    }
+
+    func testAPageLeftWithoutWordsStartsAfresh() {
+        let host = Host(), draft = TaskComposerDraft()
+        let first = RemoteNewTaskForm(model: host.model, draft: draft)
+        first.projectID = "B"
+        first.chooseHarness("codex")
+        first.leave()
+        draft.text = "Written elsewhere"
+        let again = RemoteNewTaskForm(model: host.model, draft: draft)
+        XCTAssertNil(again.projectID)
+        XCTAssertNil(again.harness)
+    }
+
+    func testTheChoicesOfAnUnsentStartAreSavedWithItsWords() {
+        let drafts = RemoteComposerDrafts()
+        drafts.restore(from: folder)
+        drafts.newTask.text = "Run the tests"
+        let choices = RemoteStartChoices(projectID: "B", harness: "codex", picks: ["model": "b", "effort": "a"],
+                                         accountID: "work", worktree: false)
+        drafts.newTask.startChoices = choices
+        drafts.save()
+        let again = RemoteComposerDrafts()
+        again.restore(from: folder)
+        XCTAssertEqual(again.newTask.text, "Run the tests")
+        XCTAssertEqual(again.newTask.startChoices, choices)
+        again.newTask.text = ""
+        again.save()
+        let last = RemoteComposerDrafts()
+        last.restore(from: folder)
+        XCTAssertNil(last.newTask.startChoices)
+    }
+
+    func testAKeptAgentThatIsGoneFallsBackToTheHostsOwn() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Run the tests"
+        draft.startChoices = RemoteStartChoices(projectID: "B", harness: "pi", picks: ["model": "b"], accountID: "work")
+        let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        let read = Task { await form.readOptions() }
+        try await settle { host.options.count == 1 }
+        host.model.handle(.response(.failure(host.options[0], RemoteError(.notAllowed, "gone", reason: .harness))))
+        try await settle { host.options.count == 2 }
+        var described = RemoteResponse(re: host.options[1])
+        described.harness = "codex"
+        host.model.handle(.response(described))
+        await read.value
+        XCTAssertEqual(form.harnessID, "codex")
+        XCTAssertNil(form.accountID)
+        XCTAssertTrue(form.picks.isEmpty)
+        XCTAssertEqual(form.projectID, "B")
+        XCTAssertNotNil(host.model.commandError)
     }
 
     func testTheLimitCountsFromTheLastPartThatArrived() async throws {
