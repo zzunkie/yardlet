@@ -43,7 +43,7 @@ enum SidebarHostStyle {
         switch reason {
         case .offline: L10n.string("Offline")
         case .reconnecting: L10n.string("Reconnecting…")
-        case .cannotStartTasks: L10n.string("Can't start tasks on this computer")
+        case .cannotStartTasks: L10n.string("No coding agent found")
         }
     }
 

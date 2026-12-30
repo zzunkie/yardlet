@@ -212,7 +212,7 @@ struct RemoteInlineNewTask: View {
                                   onOpenEvent: onOpenEvent, openTask: open, manageAccounts: manageAccounts)
             } else {
                 RemoteInlineNotice(text: model.hasSnapshot
-                                   ? L10n.string("Can't start tasks from this computer")
+                                   ? model.noAgentLine
                                    : L10n.format("Connecting to %@…", model.name)) {
                     if let picker { NewTaskHostPicker(context: picker).padding(.bottom, 8) }
                 }

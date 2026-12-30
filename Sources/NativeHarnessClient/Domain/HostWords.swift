@@ -154,4 +154,6 @@ enum HostWords {
         L10n.counted(count, "Backed up %lld item. Passkeys stay on this Mac.", "Backed up %lld items. Passkeys stay on this Mac.")
     }
 #endif
+
+    static var linuxPairing: String { L10n.string("On a Linux server, run “yardlet host pair” and copy the link it prints.") }
 }

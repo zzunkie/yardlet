@@ -168,6 +168,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private let timing: RemoteHostConnection.Timing
     @ObservationIgnored private var snapshotRetry: Task<Void, Never>?
     @ObservationIgnored private var newTaskAsk: Task<Void, Never>?
+    private var looksForAgents = false
     @ObservationIgnored var newTaskWaits: [Duration] = [.seconds(3), .seconds(10), .seconds(30)]
     @ObservationIgnored private var newTaskSettlesUntil = Date.distantPast
     @ObservationIgnored var newTaskSettling: TimeInterval = 60
@@ -665,6 +666,7 @@ final class RemoteHostModel: Identifiable {
         let hadNone = newTaskAsk != nil
         newTaskAsk?.cancel()
         newTaskAsk = nil
+        looksForAgents = offered == nil
         if let offered {
             let isAnother = newTask != nil && newTask != offered
             newTask = offered
@@ -681,6 +683,7 @@ final class RemoteHostModel: Identifiable {
                 if let offered = answer.newTask { return takeNewTask(offered) }
                 hasNone = hasNone || answer.ok
             }
+            self?.looksForAgents = false
             if hasNone { self?.newTask = nil }
         }
     }
@@ -1084,6 +1087,10 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
+    var noAgentLine: String {
+        looksForAgents ? behindLine : L10n.format("No coding agent was found on %@. Install one there. If it was just installed, start Yardlet there again.", name)
+    }
+
     func showBrowser(taskID: String, tabID: String? = nil) {
         guard offersBrowser else { return }
         browser.show(taskID: taskID, tabID: tabID)
@@ -1094,7 +1101,8 @@ final class RemoteHostModel: Identifiable {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host(), BrowserURLPolicy.isLoopback(host) else { return false }
         guard offersBrowser, browser.canControlTabs else {
-            commandError = L10n.format("Update Yardlet on %@ to open addresses in its browser.", name)
+            commandError = !hasSnapshot ? awayLine : offersBrowser ? L10n.format("Update Yardlet on %@ to open addresses in its browser.", name)
+                : L10n.format("This address opens only on %@, and Yardlet there has no browser.", name)
             return true
         }
         browser.show(taskID: taskID)

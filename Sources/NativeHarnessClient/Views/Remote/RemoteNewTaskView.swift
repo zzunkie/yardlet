@@ -156,7 +156,7 @@ struct RemoteNewTaskView: View {
     }
 
     private var mentionSearch: (@MainActor (String) async -> WorkspaceFileSearchResult)? {
-        guard model.composerExtensions, let projectID = form.projectID, !isChat else { return nil }
+        guard model.composerExtensions, model.offersWorkspaceFiles, let projectID = form.projectID, !isChat else { return nil }
         return { query in
             await mentionIndex.search(query, key: projectID) {
                 await model.response(to: .projectWorkspaceFiles(projectID: projectID))

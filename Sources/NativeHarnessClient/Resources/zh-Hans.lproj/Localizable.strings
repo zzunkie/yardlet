@@ -2248,6 +2248,7 @@
 "Connect to a Mac" = "连接到 Mac";
 "Connect to another computer" = "连接到另一台电脑";
 "Connected on the same network" = "已通过同一网络连接";
+"Connected directly" = "已直接连接";
 "Connected over Tailscale" = "已通过 Tailscale 连接";
 "Connected through the Yardlet server" = "已通过 Yardlet 服务器连接";
 "Connecting to %@…" = "正在连接到 %@…";
@@ -2256,6 +2257,7 @@
 "Finished" = "已完成";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "在此处跟踪并控制另一台 Mac 上的任务。在该 Mac 上打开“设置”›“远程连接”，选择“配对…”，然后选择“拷贝链接”，并将链接粘贴到下方。";
 "Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "在此处跟踪并控制另一台电脑上的任务。在那台电脑上打开“设置”›“远程连接”，选择“配对…”，然后选择“复制链接”，并将链接粘贴到下方。";
+"On a Linux server, run “yardlet host pair” and copy the link it prints." = "在 Linux 服务器上，请运行“yardlet host pair”，然后复制它输出的链接。";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "其窗口将关闭，且此 Mac 会忘记该设备。如果当前可以连接到它，它也会忘记此 Mac；否则请在其“设置”›“远程连接”中移除此 Mac。";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "其窗口将关闭，且此电脑会忘记该设备。如果当前可以连接到它，它也会忘记此电脑；否则请在其“设置”›“远程连接”中移除此电脑。";
 "Loading…" = "正在加载…";
@@ -4212,6 +4214,7 @@
 "This link is not supported in a remote terminal." = "远程终端不支持此链接。";
 "Search or enter address" = "搜索或输入地址";
 "Update Yardlet on %@ to open addresses in its browser." = "请更新 %@ 上的 Yardlet，以在其浏览器中打开地址。";
+"This address opens only on %@, and Yardlet there has no browser." = "此地址只能在 %@ 上打开，而那里的 Yardlet 没有浏览器。";
 "The host did not answer. Try again." = "主机未响应。请重试。";
 "To change settings here, allow it in %@'s Settings › Remote › Paired devices." = "要在此处更改设置，请在 %@ 的“设置 › 远程连接 › 已配对设备”中允许此操作。";
 "The instructions on %@ were changed in the meantime. Edit the text here to save yours, or close settings to keep the others." = "在此期间，%@ 上的指令已被更改。要保存这里的文字，请编辑它；要保留更改后的指令，请关闭设置。";
@@ -4974,7 +4977,7 @@
 "Every %lld min" = "每 %lld 分钟";
 "The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent." = "此请求的回答时间已过，Yardlet 不再接受回答。未发送任何内容。";
 "%lld need attention" = "%lld 个需要处理";
-"Can't start tasks from this computer" = "无法从这台电脑启动任务";
+"No coding agent was found on %@. Install one there. If it was just installed, start Yardlet there again." = "在 %@ 上未找到编程代理。请在那里安装一个；如果刚刚安装，请重新启动那里的 Yardlet。";
 "Computer options" = "电脑选项";
 "Connect another computer…" = "连接其他电脑…";
 "Host settings…" = "主机设置…";
@@ -4993,7 +4996,7 @@
 "Open in new window" = "在新窗口中打开";
 "Connect automatically" = "自动连接";
 "Reconnect to %@" = "重新连接到 %@";
-"Can't start tasks on this computer" = "无法在这台电脑上启动任务";
+"No coding agent found" = "未找到编程代理";
 "Show this computer's tasks" = "显示这台电脑的任务";
 "Hide this computer's tasks" = "隐藏这台电脑的任务";
 "Sign out of %@" = "退出 %@ 登录";

@@ -44,7 +44,7 @@ final class RemoteHostDirectory {
         var message: String {
             switch self {
             case .notALink: HostWords.notAPairingLink
-            case .linkSpent: HostWords.pairingLinkSpent
+            case .linkSpent: HostWords.pairingLinkSpent + " " + HostWords.linuxPairing
             case .keyUnavailable: HostWords.pairingKeyUnavailable
             case let .unreachable(name): L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", name)
             case let .proxyWantsSignIn(name): L10n.format("Can't reach %@.", name) + " " + ProxySignIn.words
@@ -309,8 +309,10 @@ final class RemoteHostDirectory {
         }
     }
 
+    static func joined(link text: String) -> String { text.filter { !$0.isWhitespace } }
+
     func pair(link text: String) async throws -> RemoteSavedHost {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let url = URL(string: Self.joined(link: text)),
               let link = RemoteSecurePairingURL.parse(url) else { throw PairingFailure.notALink }
         let key = RemoteKeyPair.generate()
         let reply: RemoteHandshakeReply

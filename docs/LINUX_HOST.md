@@ -209,7 +209,10 @@ distribution the host runs on.
 ## What it does not have yet
 
 There is no Yardlet MCP server (so no connectors or session tools), terminal panel, browser panel or
-vault.
+vault. A device sees no files of a task and no review of its changes: `RemoteFileReader` reads only on macOS and
+Windows, so the host offers neither, and the clients leave both panels out. No command gives a paired device full
+access, which Settings › Remote › Paired devices does elsewhere: each request is allowed one at a time, and settings,
+accounts, unattended schedules and the modes that ask for confirmation stay refused.
 
 ## Where it is built
 

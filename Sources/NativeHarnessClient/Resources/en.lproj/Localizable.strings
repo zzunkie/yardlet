@@ -2332,6 +2332,7 @@
 "Connect to a Mac" = "Connect to a Mac";
 "Connect to another computer" = "Connect to another computer";
 "Connected on the same network" = "Connected on the same network";
+"Connected directly" = "Connected directly";
 "Connected over Tailscale" = "Connected over Tailscale";
 "Connected through the Yardlet server" = "Connected through the Yardlet server";
 "Connecting to %@…" = "Connecting to %@…";
@@ -2340,6 +2341,7 @@
 "Finished" = "Finished";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.";
 "Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.";
+"On a Linux server, run “yardlet host pair” and copy the link it prints." = "On a Linux server, run “yardlet host pair” and copy the link it prints.";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote.";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote.";
 "Loading…" = "Loading…";
@@ -4404,6 +4406,7 @@
 "Search or enter address" = "Search or enter address";
 
 "Update Yardlet on %@ to open addresses in its browser." = "Update Yardlet on %@ to open addresses in its browser.";
+"This address opens only on %@, and Yardlet there has no browser." = "This address opens only on %@, and Yardlet there has no browser.";
 
 "The host did not answer. Try again." = "The host did not answer. Try again.";
 
@@ -5185,7 +5188,7 @@
 "Every %lld min" = "Every %lld min";
 "The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent." = "The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent.";
 "%lld need attention" = "%lld need attention";
-"Can't start tasks from this computer" = "Can't start tasks from this computer";
+"No coding agent was found on %@. Install one there. If it was just installed, start Yardlet there again." = "No coding agent was found on %@. Install one there. If it was just installed, start Yardlet there again.";
 "Computer options" = "Computer options";
 "Connect another computer…" = "Connect another computer…";
 "Host settings…" = "Host settings…";
@@ -5204,7 +5207,7 @@
 "Open in new window" = "Open in new window";
 "Connect automatically" = "Connect automatically";
 "Reconnect to %@" = "Reconnect to %@";
-"Can't start tasks on this computer" = "Can't start tasks on this computer";
+"No coding agent found" = "No coding agent found";
 "Show this computer's tasks" = "Show this computer's tasks";
 "Hide this computer's tasks" = "Hide this computer's tasks";
 

@@ -53,7 +53,8 @@ final class ConnectToMacSection {
             view.children.append(account.view)
         }
         linkForm.spacing = 12
-        linkForm.children.append(SettingsGroup.text(L10n.string("Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")))
+        linkForm.children.append(SettingsGroup.text(L10n.string("Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")
+            + " " + HostWords.linuxPairing))
         let entry = Grid()
         entry.columnSpacing = 8
         SidebarStyle.columns(entry, [SidebarStyle.star, SidebarStyle.auto])
@@ -61,6 +62,14 @@ final class ConnectToMacSection {
         ConnectorSetupParts.compact(linkField)
         try? AutomationProperties.setName(linkField, L10n.string("Connection link"))
         linkField.textChanged.addHandler { [weak self] _, _ in self?.showButton() }
+        linkField.paste.addHandler { [weak self] _, args in
+            guard let self, let args, !args.handled, let text = WindowsClipboard.text(window: 0) else { return }
+            let link = RemoteHostDirectory.joined(link: text)
+            guard link != text, !link.isEmpty else { return }
+            args.handled = true
+            self.linkField.selectedText = link
+            try? self.linkField.select(self.linkField.selectionStart + self.linkField.selectionLength, 0)
+        }
         linkField.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .enter else { return }
             args.handled = true

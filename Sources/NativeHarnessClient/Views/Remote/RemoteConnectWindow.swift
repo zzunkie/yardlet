@@ -21,7 +21,8 @@ struct RemoteConnectWindow: View {
                 Text(L10n.string("Connect to a Mac"))
                     .font(.title3.weight(.semibold))
                 if service?.account == nil {
-                    Text(L10n.string("Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below."))
+                    Text(L10n.string("Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")
+                         + " " + HostWords.linuxPairing)
                         .font(.callout)
                         .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)

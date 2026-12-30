@@ -2248,6 +2248,7 @@
 "Connect to a Mac" = "Mac에 연결";
 "Connect to another computer" = "다른 컴퓨터에 연결";
 "Connected on the same network" = "같은 네트워크로 연결됨";
+"Connected directly" = "직접 연결됨";
 "Connected over Tailscale" = "Tailscale로 연결됨";
 "Connected through the Yardlet server" = "Yardlet 서버를 거쳐 연결됨";
 "Connecting to %@…" = "%@에 연결하는 중…";
@@ -2256,6 +2257,7 @@
 "Finished" = "완료됨";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "다른 Mac의 작업을 여기서 보고 조작합니다. 그 Mac에서 설정 › 원격 연결을 열어 연결…과 링크 복사를 차례로 누른 뒤, 아래에 붙여 넣으세요.";
 "Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "다른 컴퓨터의 작업을 여기서 보고 조작합니다. 그 컴퓨터에서 설정 › 원격 연결을 열어 연결…과 링크 복사를 차례로 누른 뒤, 아래에 붙여 넣으세요.";
+"On a Linux server, run “yardlet host pair” and copy the link it prints." = "Linux 서버에서는 “yardlet host pair”를 실행하고, 출력된 링크를 복사하세요.";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "창이 닫히고 이 Mac에서 그 Mac을 지웁니다. 지금 연결할 수 있으면 그 Mac에서도 이 Mac을 지웁니다. 연결할 수 없으면 그 Mac의 설정 › 원격 연결에서 이 Mac을 제거하세요.";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "창이 닫히고 이 컴퓨터에서 상대 컴퓨터를 지웁니다. 지금 연결할 수 있으면 상대 컴퓨터에서도 이 컴퓨터를 지웁니다. 연결할 수 없으면 상대 컴퓨터의 설정 › 원격 연결에서 이 컴퓨터를 제거하세요.";
 "Loading…" = "불러오는 중…";
@@ -4212,6 +4214,7 @@
 "This link is not supported in a remote terminal." = "원격 터미널에서 지원하지 않는 링크입니다.";
 "Search or enter address" = "검색어 또는 주소 입력";
 "Update Yardlet on %@ to open addresses in its browser." = "%@의 Yardlet을 업데이트하면 그 컴퓨터의 브라우저에서 주소를 열 수 있습니다.";
+"This address opens only on %@, and Yardlet there has no browser." = "이 주소는 %@에서만 열리는데, 그곳의 Yardlet에는 브라우저가 없습니다.";
 "The host did not answer. Try again." = "호스트에서 응답이 오지 않았습니다. 다시 시도하세요.";
 "To change settings here, allow it in %@'s Settings › Remote › Paired devices." = "여기서 설정을 바꾸려면 %@의 설정 › 원격 연결 › 연결된 기기에서 허용하세요.";
 "The instructions on %@ were changed in the meantime. Edit the text here to save yours, or close settings to keep the others." = "그사이 %@의 지침이 바뀌었습니다. 여기 글을 저장하려면 글을 고치고, 바뀐 지침을 그대로 두려면 설정을 닫으세요.";
@@ -4974,7 +4977,7 @@
 "Every %lld min" = "%lld분마다";
 "The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent." = "이 요청은 답할 수 있는 시간이 지나 Yardlet이 더 이상 답을 받지 않습니다. 아무것도 보내지 않았습니다.";
 "%lld need attention" = "%lld개 확인 필요";
-"Can't start tasks from this computer" = "이 컴퓨터에서 작업을 시작할 수 없습니다";
+"No coding agent was found on %@. Install one there. If it was just installed, start Yardlet there again." = "%@에서 코딩 에이전트를 찾지 못했습니다. 그 컴퓨터에 설치하세요. 방금 설치했다면 그곳의 Yardlet을 다시 시작하세요.";
 "Computer options" = "컴퓨터 옵션";
 "Connect another computer…" = "다른 컴퓨터 연결…";
 "Host settings…" = "호스트 설정…";
@@ -4993,7 +4996,7 @@
 "Open in new window" = "새 창에서 열기";
 "Connect automatically" = "자동으로 연결";
 "Reconnect to %@" = "%@에 다시 연결";
-"Can't start tasks on this computer" = "이 컴퓨터에서 작업을 시작할 수 없습니다";
+"No coding agent found" = "코딩 에이전트 없음";
 "Show this computer's tasks" = "이 컴퓨터의 작업 보기";
 "Hide this computer's tasks" = "이 컴퓨터의 작업 숨기기";
 "Sign out of %@" = "%@에서 로그아웃";

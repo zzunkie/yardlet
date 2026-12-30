@@ -186,7 +186,7 @@ final class RemoteNewTaskPane {
         }
         mentionList.isCovered = { [weak self] in self?.commandList.query != nil }
         mentionList.source = { [weak self] in
-            guard let self, self.model.composerExtensions, let form = self.form, !form.isChat,
+            guard let self, self.model.composerExtensions, self.model.offersWorkspaceFiles, let form = self.form, !form.isChat,
                   let projectID = form.projectID else { return nil }
             return ComposerMentionList.Source(draft: self.drafts.newTask, search: { [weak self] query in
                 guard let self else { return WorkspaceFileSearchResult() }

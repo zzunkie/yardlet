@@ -577,7 +577,7 @@ final class RemoteHostDetail {
 
     private var waitingLine: String {
         guard model.hasSnapshot else { return model.awayLine }
-        if selection == .newTask { return L10n.string("Can't start tasks from this computer") }
+        if selection == .newTask { return model.noAgentLine }
         guard let selectedTaskID else { return model.nothingChosenLine }
         return model.isConnected && model.task(selectedTaskID) == nil
             ? L10n.format("This task is no longer on %@.", model.name) : model.awayLine

@@ -610,7 +610,7 @@ struct NewTaskHostPicker: View {
         switch unavailable {
         case .offline: L10n.string("Offline")
         case .reconnecting: L10n.string("Reconnecting…")
-        case .cannotStartTasks: L10n.string("Can't start tasks from this computer")
+        case .cannotStartTasks: L10n.string("No coding agent found")
         }
     }
 

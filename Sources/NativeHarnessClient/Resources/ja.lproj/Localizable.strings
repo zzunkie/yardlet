@@ -2248,6 +2248,7 @@
 "Connect to a Mac" = "Mac に接続";
 "Connect to another computer" = "別のコンピュータに接続";
 "Connected on the same network" = "同一ネットワーク上で接続済み";
+"Connected directly" = "直接接続済み";
 "Connected over Tailscale" = "Tailscale 経由で接続済み";
 "Connected through the Yardlet server" = "Yardlet サーバー経由で接続済み";
 "Connecting to %@…" = "%@ に接続中…";
@@ -2256,6 +2257,7 @@
 "Finished" = "完了";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "別の Mac のタスクをここで確認・操作できます。接続先の Mac で「設定」›「リモート接続」を開き、「ペアリング…」から「リンクをコピー」を選んで、下の欄にペーストしてください。";
 "Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "別のコンピュータのタスクをここで確認・操作できます。接続先のコンピュータで「設定」›「リモート接続」を開き、「ペアリング…」から「リンクをコピー」を選んで、下の欄に貼り付けてください。";
+"On a Linux server, run “yardlet host pair” and copy the link it prints." = "Linux サーバーでは「yardlet host pair」を実行し、表示されたリンクをコピーしてください。";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "ウインドウが閉じ、この Mac からペアリング情報が削除されます。現在接続可能な場合は相手側からもこの Mac の情報が削除されます。接続できない場合は、相手側の「設定」›「リモート接続」からこの Mac を削除してください。";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "ウインドウが閉じ、このコンピュータからペアリング情報が削除されます。現在接続可能な場合は相手側からもこのコンピュータの情報が削除されます。接続できない場合は、相手側の「設定」›「リモート接続」からこのコンピュータを削除してください。";
 "Loading…" = "読み込み中…";
@@ -4212,6 +4214,7 @@
 "This link is not supported in a remote terminal." = "このリンクはリモートターミナルではサポートされていません。";
 "Search or enter address" = "検索またはアドレスを入力";
 "Update Yardlet on %@ to open addresses in its browser." = "ブラウザでアドレスを開くには、%@ 上の Yardlet をアップデートしてください。";
+"This address opens only on %@, and Yardlet there has no browser." = "このアドレスは %@ でしか開けませんが、そこの Yardlet にはブラウザがありません。";
 "The host did not answer. Try again." = "ホストから応答がありませんでした。もう一度お試しください。";
 "To change settings here, allow it in %@'s Settings › Remote › Paired devices." = "ここで設定を変更するには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」で許可してください。";
 "The instructions on %@ were changed in the meantime. Edit the text here to save yours, or close settings to keep the others." = "その間に %@ の指示が変更されました。ここの文章を保存するには編集し、変更後の指示を残すには設定を閉じてください。";
@@ -4974,7 +4977,7 @@
 "Every %lld min" = "%lld 分ごと";
 "The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent." = "このリクエストは回答できる時間を過ぎたため、Yardlet はもう回答を受け付けません。何も送信していません。";
 "%lld need attention" = "%lld 件の確認が必要";
-"Can't start tasks from this computer" = "このコンピュータからタスクを開始できません";
+"No coding agent was found on %@. Install one there. If it was just installed, start Yardlet there again." = "%@ にコーディングエージェントが見つかりません。そのコンピュータにインストールしてください。インストールしたばかりの場合は、そこの Yardlet を再起動してください。";
 "Computer options" = "コンピュータのオプション";
 "Connect another computer…" = "別のコンピュータを接続…";
 "Host settings…" = "ホスト設定…";
@@ -4993,7 +4996,7 @@
 "Open in new window" = "新規ウインドウで開く";
 "Connect automatically" = "自動的に接続";
 "Reconnect to %@" = "%@ に再接続";
-"Can't start tasks on this computer" = "このコンピュータではタスクを開始できません";
+"No coding agent found" = "コーディングエージェントなし";
 "Show this computer's tasks" = "このコンピュータのタスクを表示";
 "Hide this computer's tasks" = "このコンピュータのタスクを非表示";
 "Sign out of %@" = "%@ からサインアウト";
