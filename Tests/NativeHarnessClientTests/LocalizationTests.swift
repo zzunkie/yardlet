@@ -219,7 +219,7 @@ final class LocalizationTests: XCTestCase {
         )
         XCTAssertEqual(L10n.string("Retry turn", languageCode: "ko"), "턴 다시 시도")
         XCTAssertEqual(L10n.string("Send answer", languageCode: "ko"), "답변 보내기")
-        XCTAssertEqual(L10n.string("Fork from here", languageCode: "ko"), "여기서 분기")
+        XCTAssertEqual(L10n.string("Fork from here", languageCode: "ko"), "여기서 포크")
         XCTAssertEqual(L10n.string("Settings", languageCode: "ko"), "설정")
         XCTAssertEqual(L10n.string("Settings sections", languageCode: "ko"), "설정 섹션")
         XCTAssertEqual(

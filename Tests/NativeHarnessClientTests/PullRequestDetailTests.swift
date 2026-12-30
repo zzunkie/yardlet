@@ -132,7 +132,7 @@ final class PullRequestDetailTests: XCTestCase {
         XCTAssertEqual(PullRequestCLIProblem.signedOut.message,
                        L10n.string("Sign in with gh to see checks and reviews."))
         XCTAssertEqual(L10n.string("Sign in with gh to see checks and reviews.", languageCode: "ko"),
-                       "gh로 로그인하면 검사와 리뷰가 보입니다.")
+                       "gh로 로그인하면 검사와 검토가 보입니다.")
     }
 
     private func center(_ answers: AnswerBox, cli: inout FakeGitHubCLI?) -> PullRequestDetailCenter {

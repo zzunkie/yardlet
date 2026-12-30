@@ -63,7 +63,7 @@
 "Sorted descending" = "降順で並べ替え済み";
 "Quit and stop active work" = "終了して実行中の作業を停止";
 "Quitting will stop these local tasks:\n%@" = "終了すると、次のローカルタスクが停止します:\n%@";
-"Quitting ends what these tasks still run in the background:\n%@" = "終了すると、次のタスクがバックグラウンドで実行中の項目が終了します:\n%@";
+"Quitting ends what these tasks still run in the background:\n%@" = "終了すると、次のタスクがバックグラウンドで実行している処理も終了します:\n%@";
 "A Pi RPC prompt is already running" = "Pi RPC プロンプトはすでに実行中です";
 "ACP agent is not running" = "ACP エージェントが実行されていません";
 "ACP request failed" = "ACP リクエストに失敗しました";
@@ -417,7 +417,7 @@
 "Interactive CLI terminal" = "対話型 CLI ターミナル";
 "Click the terminal, then type or paste the response requested by the CLI." = "ターミナルをクリックし、CLI が要求する応答を入力またはペーストしてください。";
 "Type directly in the terminal. Paste with Command-V." = "ターミナルに直接入力してください。ペーストは Command-V です。";
-"Type directly in the terminal. Paste with Ctrl+V." = "ターミナルに直接入力してください。ペーストは Ctrl+V です。";
+"Type directly in the terminal. Paste with Ctrl+V." = "ターミナルに直接入力してください。貼り付けは Ctrl+V です。";
 "Press %@ to leave the terminal." = "%@ を押すとターミナルから出ます。";
 "Back" = "戻る";
 "Enter" = "Enter";
@@ -720,7 +720,7 @@
 "Unstage all" = "すべてアンステージ";
 "Changes have changed. Refresh and review them again." = "変更内容が更新されました。再読み込みしてもう一度確認してください。";
 "Nothing was discarded. This repository has too many files to check first." = "変更は破棄されていません。このリポジトリはファイルが多すぎるため、事前に確認できません。";
-"Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "何も破棄されませんでした。“%@”は別のコミットにあるサブモジュールです。git submodule update で元に戻してください。";
+"Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "変更は破棄されていません。「%@」は別のコミットにあるサブモジュールです。git submodule update で元に戻してください。";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "変更は破棄されていません。「%@」は、Git が「%@」として追跡しているファイルの可能性があります。名前を元に戻し、再読み込みしてからもう一度お試しください。";
 "Unstaged changes and new files in this list will be discarded." = "このリストにある未ステージの変更と新規ファイルは破棄されます。";
 "Uncommitted changes" = "未コミットの変更";
@@ -4515,7 +4515,7 @@
 "Previous suggestion" = "前の候補";
 "Previous suggestion (backtab)" = "前の候補（逆タブ）";
 "Redo" = "やり直す";
-"Reset zoom" = "実際のサイズ";
+"Reset zoom" = "ズームをリセット";
 "Restore all" = "すべて復元";
 "Restore all customized shortcuts to their defaults?" = "カスタマイズしたショートカットをすべてデフォルトに戻しますか？";
 "Restore default" = "デフォルトに戻す";
@@ -4906,8 +4906,8 @@
 "New Browser Profile" = "新規ブラウザプロファイル";
 "Rename Browser Profile" = "ブラウザプロファイルの名前を変更";
 "Delete the profile “%@”?" = "プロファイル「%@」を削除しますか?";
-"Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "このプロファイルのログインとサイトデータがこの Mac から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
-"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "このプロファイルのログインとサイトデータがこの PC から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
+"Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "このプロファイルのサインイン情報とサイトデータがこの Mac から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
+"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "このプロファイルのサインイン情報とサイトデータがこの PC から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
 "Used by 1 task" = "1 件のタスクが使用中";
 "Used by %lld tasks" = "%lld 件のタスクが使用中";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "選んだサイトは、プロファイル「%@」を使うタスクでログインした状態で開きます。そのプロファイルにあるそれらのサイトの Cookie は置き換えられます。";

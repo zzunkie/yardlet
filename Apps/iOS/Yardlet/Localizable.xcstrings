@@ -3167,7 +3167,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "여기서 분기"
+            "value": "여기서 포크"
           }
         }
       }
@@ -3261,7 +3261,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "사이버 남용의 위험을 줄이기 위해 요청이 다시 라우팅되었습니다."
+            "value": "사이버 공격에 악용될 위험을 줄이려고 요청을 다른 모델로 보냈습니다."
           }
         }
       }
@@ -6811,7 +6811,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "분기한 작업을 시작하지 못했습니다."
+            "value": "포크한 작업을 시작하지 못했습니다."
           }
         }
       }
@@ -8395,7 +8395,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 턴에서는 지금 분기할 수 없습니다."
+            "value": "이 턴에서는 지금 포크할 수 없습니다."
           }
         }
       }
