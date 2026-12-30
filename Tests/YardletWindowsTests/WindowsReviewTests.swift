@@ -91,6 +91,43 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(files("index 1111111..2222222 100644\n", "0ac850e-dirty"), ["lib", "a"])
     }
 
+    func testASubmoduleAtAnotherCommitCanBeStagedButNotDiscarded() {
+        func snapshot(_ index: String, _ old: String?, _ new: String?) -> DiffSnapshot {
+            UnifiedDiffParser().parse("diff --git a/lib b/lib\n\(index)\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n"
+                + (old.map { "-Subproject commit \($0)\n" } ?? "") + (new.map { "+Subproject commit \($0)\n" } ?? ""))
+        }
+        for new in ["26a1b8e", "26a1b8e-dirty"] {
+            let moved = snapshot("index 0ac850e..26a1b8e 160000", "0ac850e", new)
+            XCTAssertEqual(moved.changeableFiles.map(\.path), ["lib"])
+            XCTAssertTrue(moved.discardableFiles.isEmpty)
+        }
+        XCTAssertEqual(snapshot("index 1111111..2222222 100644", "0ac850e", "26a1b8e").discardableFiles.map(\.path), ["lib"])
+        XCTAssertEqual(snapshot("deleted file mode 160000\nindex 0ac850e..0000000", "0ac850e", nil).discardableFiles.count, 1)
+    }
+
+    func testDiscardLeavesASubmoduleAtAnotherCommitAndSaysSoWhenThereIsNothingElse() async throws {
+        try git("init", "-q", "lib")
+        for name in ["one", "two"] {
+            try write(name, to: "lib/a.txt")
+            try git("-C", "lib", "add", "a.txt")
+            try git("-C", "lib", "commit", "-q", "-m", name)
+            if name == "one" { try git("add", "lib") }
+        }
+        let alone = try await read(.unstaged)
+        XCTAssertEqual(alone.snapshot.files.map(\.path), ["lib"])
+        do {
+            try await service.mutate(.discard, workspaceURL: root, expected: alone.snapshot)
+            XCTFail("a submodule was said to be put back")
+        } catch {
+            XCTAssertEqual(error as? GitDiffServiceError, .submoduleStays("lib"))
+        }
+        try write("new\n", to: "Sources/new.txt")
+        let both = try await read(.unstaged)
+        try await service.mutate(.discard, workspaceURL: root, expected: both.snapshot)
+        let rest = try await read(.unstaged)
+        XCTAssertEqual(rest.snapshot.files.map(\.path), ["lib"])
+    }
+
     func testStagingAndUnstagingWhatWasReviewed() async throws {
         try write("하나\n2\n셋\n", to: "글 하나.txt")
         try write("새 글\n", to: "새 파일.txt")

@@ -11,7 +11,7 @@ enum DiscardChangesDialog {
         content.width = ContentDialog.width(420, over: owner.xamlRoot)
         content.children.append(ConversationStyle.text(
             request.workspaceURL.nativePath, size: ConversationStyle.captionSize, tone: .secondary))
-        let files = ConversationStyle.text(request.snapshot.changeableFiles.map(\.path).joined(separator: "\n"),
+        let files = ConversationStyle.text(request.snapshot.discardableFiles.map(\.path).joined(separator: "\n"),
                                            size: ConversationStyle.calloutSize)
         WholeWords.offerCopy(on: files)
         let scroller = ScrollViewer()

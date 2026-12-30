@@ -715,6 +715,7 @@
 "Unstage all" = "Unstage all";
 "Changes have changed. Refresh and review them again." = "Changes have changed. Refresh and review them again.";
 "Nothing was discarded. This repository has too many files to check first." = "Nothing was discarded. This repository has too many files to check first.";
+"Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update.";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again.";
 "Unstaged changes and new files in this list will be discarded." = "Unstaged changes and new files in this list will be discarded.";
 "Uncommitted changes" = "Uncommitted changes";

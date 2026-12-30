@@ -30,6 +30,12 @@ struct DiffFile: Codable, Hashable, Identifiable, Sendable {
               let new = lines.first(where: { $0.kind == .addition })?.text.dropFirst() else { return false }
         return new == old + "-dirty" && !lines.contains { $0.kind == .metadata && $0.text.hasPrefix("index ") }
     }
+    var isSubmoduleMove: Bool {
+        let mark = "Subproject commit "
+        return lines.contains { $0.kind == .metadata && $0.text.hasPrefix("index ") && $0.text.hasSuffix(" 160000") }
+            && lines.contains { $0.kind == .deletion && $0.text.dropFirst().hasPrefix(mark) }
+            && lines.contains { $0.kind == .addition && $0.text.dropFirst().hasPrefix(mark) }
+    }
     var isCopy: Bool { lines.prefix { $0.kind != .hunkHeader }.contains { $0.kind == .metadata && $0.text.hasPrefix("copy from ") } }
     var status: String {
         if isConflicted { return L10n.string("Merge conflict") }
@@ -83,6 +89,7 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
 
     var isEmpty: Bool { files.isEmpty }
     var changeableFiles: [DiffFile] { files.filter { !$0.isConflicted && !$0.isUnreadable && !$0.isChangedOnlyInside } }
+    var discardableFiles: [DiffFile] { changeableFiles.filter { !$0.isSubmoduleMove } }
     var fileCount: Int { files.count }
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }

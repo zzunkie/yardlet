@@ -351,7 +351,9 @@ actor GitDiffService {
         let deadline = ContinuousClock.now + max(processTimeout, Self.changeTimeout)
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         var taken = Self.spellings(of: expected.files.filter(\.isConflicted).map(\.path))
-        let paths = expected.changeableFiles.flatMap { [$0.isCopy ? nil : $0.oldPath, $0.newPath].compactMap { $0 } }
+        let files = action == .discard ? expected.discardableFiles : expected.changeableFiles
+        if files.isEmpty, let kept = expected.changeableFiles.first { throw GitDiffServiceError.submoduleStays(kept.path) }
+        let paths = files.flatMap { [$0.isCopy ? nil : $0.oldPath, $0.newPath].compactMap { $0 } }
             .filter { taken.insert(Array($0.utf8)).inserted }.sorted()
         guard !paths.isEmpty else { throw GitDiffServiceError.changedSinceReview }
         for path in paths {
@@ -380,7 +382,7 @@ actor GitDiffService {
                                  deadline: deadline, authorizing: authorize)
             }
         case .discard:
-            if let path = expected.changeableFiles.lazy.compactMap({ Self.pathNowAFolder($0, in: root) }).first {
+            if let path = files.lazy.compactMap({ Self.pathNowAFolder($0, in: root) }).first {
                 throw GitDiffServiceError.commandFailed(code: 1, message: "\(path) is a directory")
             }
             let indexed = try await names(["ls-files", "--cached", "-z"], in: root, deadline: deadline)
@@ -759,6 +761,7 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
     case anotherOwner(allowing: String)
     case trackedAs(String, name: String)
     case tooManyNames
+    case submoduleStays(String)
     case commandFailed(code: Int32, message: String)
 
     var errorDescription: String? {
@@ -780,6 +783,9 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
                 path, name)
         case .tooManyNames:
             return L10n.string("Nothing was discarded. This repository has too many files to check first.")
+        case let .submoduleStays(path):
+            return L10n.format("Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update.",
+                               path)
         case let .commandFailed(code, message):
             return GitFailureWords.of(message) ?? L10n.format("Git failed (%d): %@", code, message)
         }

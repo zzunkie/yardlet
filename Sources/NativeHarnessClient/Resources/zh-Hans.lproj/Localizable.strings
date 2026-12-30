@@ -715,6 +715,7 @@
 "Unstage all" = "全部取消暂存";
 "Changes have changed. Refresh and review them again." = "更改内容已发生变化。请刷新后重新审查。";
 "Nothing was discarded. This repository has too many files to check first." = "未放弃任何更改。此仓库的文件过多，无法事先检查。";
+"Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "未放弃任何更改。“%@”是位于其他提交的子模块；请使用 git submodule update 将其还原。";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "未放弃任何更改。“%@”可能就是 Git 以“%@”跟踪的文件。请改回原名，刷新后重试。";
 "Unstaged changes and new files in this list will be discarded." = "此列表中未暂存的更改和新文件将被放弃。";
 "Uncommitted changes" = "未提交的更改";

@@ -391,9 +391,9 @@ final class DiffReviewPane {
         commitPicker.show(commit.map(Self.title), help: commit?.subject)
         let isCurrent = shown?.scope == review.scope && shown?.repository != nil
         let offersChange = isCurrent && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
-        for part in [waiting.stage, waiting.discard] {
-            part.view.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed
-        }
+        waiting.stage.view.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed
+        waiting.discard.view.visibility = offersChange && review.scope == .unstaged && !snapshot.discardableFiles.isEmpty
+            ? .visible : .collapsed
         waiting.unstage.view.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
         let reason = reading.mutationUnavailableReason
         for part in [waiting.stage, waiting.discard, waiting.unstage] {

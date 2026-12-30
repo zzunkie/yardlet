@@ -715,6 +715,7 @@
 "Unstage all" = "すべてアンステージ";
 "Changes have changed. Refresh and review them again." = "変更内容が更新されました。再読み込みしてもう一度確認してください。";
 "Nothing was discarded. This repository has too many files to check first." = "変更は破棄されていません。このリポジトリはファイルが多すぎるため、事前に確認できません。";
+"Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "何も破棄されませんでした。“%@”は別のコミットにあるサブモジュールです。git submodule update で元に戻してください。";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "変更は破棄されていません。「%@」は、Git が「%@」として追跡しているファイルの可能性があります。名前を元に戻し、再読み込みしてからもう一度お試しください。";
 "Unstaged changes and new files in this list will be discarded." = "このリストにある未ステージの変更と新規ファイルは破棄されます。";
 "Uncommitted changes" = "未コミットの変更";
