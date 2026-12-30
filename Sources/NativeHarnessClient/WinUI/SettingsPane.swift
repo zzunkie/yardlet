@@ -787,7 +787,9 @@ final class SettingsGroup {
         if options.count <= ChoiceSegments.mostChoices {
             return ChoiceSegments.make(named: name, options: options, selected: selected, pick: pick)
         }
-        return picker(named: name, options: options, selected: selected, pick: pick)
+        let control = picker(named: name, options: options, selected: selected, pick: pick)
+        SidebarStyle.least(ChoiceSegments.height, of: control)
+        return control
     }
 
     static func picker(named name: String, options: [(value: String, title: String)], selected: String, limit: Double = 220,

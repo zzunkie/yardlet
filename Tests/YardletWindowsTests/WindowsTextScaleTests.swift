@@ -93,4 +93,10 @@ final class WindowsTextScaleTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(scale.height(18, holding: 10, around: 2), scale.size(10) * 4 / 3)
         }
     }
+
+    @MainActor
+    func testAPickerInSettingsIsAsHighAsTheSegments() {
+        XCTAssertEqual(ChoiceSegments.height, 26)
+        XCTAssertGreaterThan(ChoiceSegments.height, ComposerParts.controlHeight)
+    }
 }

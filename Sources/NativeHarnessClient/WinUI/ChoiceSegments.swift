@@ -5,6 +5,9 @@ import WinUI
 @MainActor
 enum ChoiceSegments {
     static let mostChoices = 3
+    static let height = partHeight + 2 * inset
+    private static let partHeight: Double = 22
+    private static let inset: Double = 2
 
     static func make(named name: String, options: [(value: String, title: String)], glyphs: [String] = [], selected: String,
                      pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
@@ -23,7 +26,7 @@ enum ChoiceSegments {
         let track = Border()
         track.background = WindowsTheme.subtleFill.brush
         track.cornerRadius = ConversationStyle.corners(7)
-        track.padding = Thickness(left: 2, top: 2, right: 2, bottom: 2)
+        track.padding = Thickness(left: inset, top: inset, right: inset, bottom: inset)
         track.child = row
         return track
     }
@@ -46,7 +49,7 @@ enum ChoiceSegments {
         raised.cornerRadius = ConversationStyle.corners(6)
         raised.isHitTestVisible = false
         ComposerParts.styleFlat(button)
-        SidebarStyle.least(22, of: button)
+        SidebarStyle.least(partHeight, of: button)
         button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         button.horizontalAlignment = .stretch
         if let glyph {
