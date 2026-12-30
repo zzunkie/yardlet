@@ -133,6 +133,11 @@ final class RemoteBrowserModel {
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
 
+    var isAgentsPage: Bool {
+        guard let taskID, let tabID else { return false }
+        return watchedTab?.agentDriving == true || agentTabIDs[taskID] == tabID
+    }
+
     var isAgentHolding: Bool { watchedTab?.agentHolding == true && takenTabID != tabID }
 
     private func holdMayHaveEnded() {

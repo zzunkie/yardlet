@@ -41,6 +41,7 @@ final class RemoteBrowserPage {
     private var latest: RemoteBrowserModel.Frame?
     private var waiting: RemoteBrowserModel.Frame?
     private var drawing: Int?
+    private let shrunk = RemoteShrunkPages()
     private var draws = 0
     private var shown: (width: Double, height: Double)?
     private var reads = 0
@@ -147,6 +148,7 @@ extension RemoteBrowserPage {
         waiting = frame
         if frame == nil {
             drawing = nil
+            shrunk.forget()
             shown = nil
             sizes = [:]
             for picture in pictures { picture.source = nil }
@@ -158,12 +160,35 @@ extension RemoteBrowserPage {
     }
 
     private func drawNext() {
-        guard !isStopped, drawing == nil, let frame = waiting, view.xamlRoot?.isHostVisible != false,
-              let picture = pictures.first else { return }
+        guard !isStopped, drawing == nil, let frame = waiting, view.xamlRoot?.isHostVisible != false else { return }
         waiting = nil
         draws += 1
         let draw = draws
         drawing = draw
+        guard shrunk.hasPage, browser.isAgentsPage else { return self.draw(frame, as: draw) }
+        Task { [weak self, shrunk] in
+            let isHeld = await shrunk.holds(frame)
+            guard let self, draw == self.drawing else { return }
+            if isHeld { self.hold(frame) } else { self.draw(frame, as: draw) }
+        }
+    }
+
+    private func hold(_ frame: RemoteBrowserModel.Frame) {
+        log.write("host page: held a shrunk picture")
+        drawing = nil
+        guard waiting == nil else { return drawNext() }
+        let draw = draws
+        Task { [weak self] in
+            try? await Task.sleep(for: RemoteShrunkPages.patience)
+            guard let self, draw == self.draws, self.latest == frame else { return }
+            self.waiting = frame
+            self.drawNext()
+        }
+    }
+
+    private func draw(_ frame: RemoteBrowserModel.Frame, as draw: Int) {
+        guard let picture = pictures.first else { return }
+        shrunk.shown(frame)
         let bitmap = BitmapImage()
         sizes[ObjectIdentifier(picture)] = (frame.viewportWidth, frame.viewportHeight)
         place(picture)

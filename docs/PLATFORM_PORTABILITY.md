@@ -729,6 +729,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   finished text. Keys go under the names hosts take (`WinUI/RemotePageKeys.swift`), so Ctrl works as Command does on a Mac.
   When there is no page to draw it says why (`RemoteBrowserModel.cover`, the same on the Mac): the host is away, its tabs
   couldn't be read, the task has none, or no picture has come for 8 seconds; the second and the last offer to try again.
+  A Mac whose Yardlet doesn't hold its frames during a screenshot sends the page drawn small in the corner each time its
+  agent takes one (docs/BROWSER_HOST.md, "Frames while a screenshot is taken"). On a tab the agent uses, a picture that
+  shows the page before it at a smaller scale in its upper left corner is therefore left out for up to 0.6 seconds
+  (`WinUI/RemoteShrunkPage.swift`, compared as grey pictures of 128 pixels); one that stays small longer is drawn.
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a

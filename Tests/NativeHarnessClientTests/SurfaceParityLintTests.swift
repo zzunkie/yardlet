@@ -53,7 +53,8 @@ final class SurfaceParityLintTests: XCTestCase {
         "WinUI/RemotePageKeys.swift",
         "WinUI/RemoteRailFeed.swift",
         "WinUI/RemoteScheduleDesk.swift",
-        "WinUI/RemoteSettingsPane.swift"
+        "WinUI/RemoteSettingsPane.swift",
+        "WinUI/RemoteShrunkPage.swift"
     ]
 
     private static let desktopProjections = Set([
