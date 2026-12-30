@@ -24,6 +24,12 @@ struct BotDraftAttachment: Equatable, Sendable {
     }
 }
 
+enum BotDraftDetail {
+    static let start = "start"
+    static let end = "end"
+    static let location = "location"
+}
+
 struct BotDraftContent: Equatable, Sendable {
     var kind: BotDraftKind
     var channel: String
@@ -33,9 +39,10 @@ struct BotDraftContent: Equatable, Sendable {
     var subject: String
     var body: String
     var attachments: [BotDraftAttachment] = []
+    var details: [String: String] = [:]
 
     init(kind: BotDraftKind, channel: String, recipients: [String], cc: [String] = [], bcc: [String] = [],
-         subject: String, body: String, attachments: [BotDraftAttachment] = []) {
+         subject: String, body: String, attachments: [BotDraftAttachment] = [], details: [String: String] = [:]) {
         self.kind = kind
         self.channel = channel
         self.recipients = recipients
@@ -44,6 +51,7 @@ struct BotDraftContent: Equatable, Sendable {
         self.subject = subject
         self.body = body
         self.attachments = attachments
+        self.details = details
     }
 
     var everyone: [String] { recipients + cc + bcc }
@@ -53,6 +61,10 @@ struct BotDraftContent: Equatable, Sendable {
         for list in [recipients, cc, bcc] { fields += ["\(list.count)"] + list }
         fields.append("\(attachments.count)")
         for file in attachments { fields += [file.location, file.name, file.size.map(String.init) ?? "-", file.digest] }
+        if !details.isEmpty {
+            fields.append("\(details.count)")
+            for key in details.keys.sorted() { fields += [key, details[key] ?? ""] }
+        }
         let framed = fields.map { "\($0.utf8.count):\($0)" }.joined(separator: ";")
         return SHA256.hash(data: Data(framed.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -140,4 +152,5 @@ enum BotDraftRefusal: Error, Equatable, Sendable {
     case notFound(String)
     case notOpen(BotDraftStatus)
     case needsCheck
+    case channelUnavailable
 }

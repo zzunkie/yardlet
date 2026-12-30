@@ -10,6 +10,7 @@ enum BotReplacementReason: String, Equatable, Sendable {
     case agentChanged
     case sessionUnavailable
     case startFresh
+    case leftPrivateForWeb
 }
 
 struct BotTurnReport: Equatable, Sendable {
@@ -42,9 +43,15 @@ actor BotRuntime {
     var pendingTarget: BotTarget?
     var pendingReplacement: BotReplacementReason?
     var active: BotRunnerSession? {
-        didSet { if active == nil { activePolicy = nil } }
+        didSet {
+            if active == nil {
+                activePolicy = nil
+                activeAccess = nil
+            }
+        }
     }
     var activePolicy: HarnessBotSessionPolicy?
+    var activeAccess: BotAccess?
     var launchedRevision: Int?
     var holds: Set<String> = []
     var stopping = false
@@ -126,6 +133,7 @@ actor BotRuntime {
         }
         active = session
         activePolicy = launch.policy
+        activeAccess = BotAccess(role.definition)
         launchedRevision = nil
         return .opened
     }
@@ -173,6 +181,12 @@ actor BotRuntime {
             return BotTurnReport(work: work, result: BotTurnResult(outcome: .failed("\(error)"), reply: ""))
         }
         let link = try? store.currentSession(botID: botID)
+        if BotAccess(role.definition).opensWebTools, active.map({ readPrivate($0) }) ?? (link?.readPrivate == true) {
+            if let active { await runner.stop(active) }
+            active = nil
+            pendingReplacement = nil
+            return await replace(.leftPrivateForWeb, work: work, role: role, previous: nil)
+        }
         if active == nil, let link, let session = link.sessionID {
             let previous = BotTarget(harnessID: link.harnessID, accountID: link.accountID)
             let wantsNew = (previous != target || pendingReplacement == .startFresh) && holds.isEmpty
@@ -203,7 +217,13 @@ actor BotRuntime {
         guard let profile = runner.profile(for: session.harnessID) else {
             return BotTurnReport(work: work, result: BotTurnResult(outcome: .failed("unknown agent"), reply: ""))
         }
-        if activePolicy != BotAgentFit.policy(for: role.definition, on: profile) {
+        let access = BotAccess(role.definition)
+        if access.opensWebTools, readPrivate(session) {
+            await runner.stop(session)
+            if active == session { active = nil }
+            return await replace(.leftPrivateForWeb, work: work, role: role, previous: nil)
+        }
+        if activePolicy != BotAgentFit.policy(for: role.definition, on: profile) || activeAccess != access {
             await runner.stop(session)
             active = nil
             switch await reopen(session, role: role, profile: profile) {
@@ -224,6 +244,11 @@ actor BotRuntime {
         }
         guard var link = try? store.currentSession(botID: botID) else {
             return await replace(.sessionUnavailable, work: work, role: role, previous: nil)
+        }
+        if access.readsMailOrCalendar, !link.readPrivate {
+            do { try store.markReadPrivate(botID: botID, taskID: link.taskID) } catch {
+                return BotTurnReport(work: work, result: BotTurnResult(outcome: .failed("state unavailable"), reply: ""))
+            }
         }
         if idle.contains(.compacted) {
             try? store.markNeedsFullDelivery(botID: botID, taskID: link.taskID)
@@ -267,6 +292,11 @@ actor BotRuntime {
         case .stopped: return stopped(work)
         case .unavailable: return await replace(.sessionUnavailable, work: work, role: role, previous: nil)
         }
+    }
+
+    private func readPrivate(_ session: BotRunnerSession) -> Bool {
+        guard let link = try? store.currentSession(botID: botID) else { return true }
+        return link.readPrivate || link.sessionID != session.sessionID
     }
 
     func deliveryInput(_ role: BotRole, _ profile: BotAgentProfile, link: BotSessionLink?,

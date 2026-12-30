@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+import YardletAgentTools
 
 final class ClaudeAutoMemoryLaunchTests: XCTestCase {
     static let memoryVariables = [
@@ -159,6 +160,18 @@ final class ClaudeAutoMemoryLaunchTests: XCTestCase {
             if isBot {
                 XCTAssertTrue(lines.contains("ENV\t\(ClaudeAIConnectorPreference.environmentVariable)\tfalse"))
             }
+        }
+        let policy = HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true)
+        for (named, isBot) in [(["bot_memory"], true), ([], true), (["bot_memory"], false)] {
+            var configuration = ClaudeLaunchConfiguration(providerSessionID: "s", workspaceURL: root, resumesExistingSession: false)
+            configuration.agentToolConfigPath = "/tmp/mcp.json"
+            configuration.additionalClaudeAllowedToolNames = named
+            configuration.botPolicy = isBot ? policy : nil
+            let args = ClaudeProcessTransport.arguments(for: configuration)
+            let allowed = args.firstIndex(of: "--allowedTools").map { Array(args[($0 + 1)...].prefix { !$0.hasPrefix("--") }) }
+            let expected = named.map { "mcp__\(AgentToolEnvironment.serverName)__\($0)" }
+            XCTAssertEqual(allowed, isBot ? (expected.isEmpty ? nil : expected)
+                                          : AgentToolServerLaunch.claudeAllowedTools + expected)
         }
     }
 

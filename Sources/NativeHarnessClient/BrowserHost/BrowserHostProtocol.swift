@@ -339,6 +339,7 @@ struct BrowserTabProfile: Codable, Equatable, Sendable {
     var seedFrom: String?
     var kind: Kind?
     var passkeys: Bool?
+    var publicWebOnly: Bool?
 }
 
 struct BrowserImportedCookie: Codable, Equatable, Sendable {

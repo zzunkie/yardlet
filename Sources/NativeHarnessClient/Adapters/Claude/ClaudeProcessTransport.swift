@@ -160,9 +160,12 @@ actor ClaudeProcessTransport: ClaudeTransport {
             arguments.append(contentsOf: ["--settings", settings])
         }
         if let path = configuration.agentToolConfigPath {
-            arguments.append("--allowedTools")
-            arguments.append(contentsOf: AgentToolServerLaunch.claudeAllowedTools)
-            arguments.append(contentsOf: configuration.additionalClaudeAllowedToolNames.map { "mcp__\(AgentToolEnvironment.serverName)__\($0)" })
+            let named = configuration.additionalClaudeAllowedToolNames.map { "mcp__\(AgentToolEnvironment.serverName)__\($0)" }
+            let allowed = configuration.botPolicy == nil ? AgentToolServerLaunch.claudeAllowedTools + named : named
+            if !allowed.isEmpty {
+                arguments.append("--allowedTools")
+                arguments.append(contentsOf: allowed)
+            }
             arguments.append(contentsOf: ["--mcp-config", path])
         }
         return arguments

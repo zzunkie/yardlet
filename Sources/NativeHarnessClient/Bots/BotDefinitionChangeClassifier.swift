@@ -73,6 +73,10 @@ enum BotDefinitionChangeClassifier {
             fields.append("access.\(key)")
             if !before.covers(after) { widenings.append(.access(key)) }
         }
+        let web = BotAccessKind.web.rawValue
+        if !BotAccess(current).opensWebTools, BotAccess(candidate).opensWebTools, !widenings.contains(.access(web)) {
+            widenings.append(.access(web))
+        }
         if current.speaksFirst != candidate.speaksFirst { fields.append("speaks_first") }
         if current.memoryCleanup != candidate.memoryCleanup { fields.append("memory_cleanup") }
         if current.sendByWord != candidate.sendByWord {

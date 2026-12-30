@@ -62,17 +62,25 @@ enum BotAgentNote: String, Equatable, Sendable {
     case cannotReadMailOrCalendar
 }
 
-enum BotAgentFit {
-    static let mailAndCalendarKinds: Set<String> = ["mail", "calendar"]
+enum BotAgentFitReason: String, CaseIterable, Equatable, Sendable {
+    case connectorsStayOn
+    case shellAndWebStayOpen
+}
 
-    static func readsMailOrCalendar(_ definition: BotDefinition) -> Bool {
-        definition.access.contains { key, grant in
-            !grant.isNothing && mailAndCalendarKinds.contains(String(key.split(separator: ".").first ?? ""))
-        }
+enum BotAgentFit {
+    static func canRun(_ definition: BotDefinition, on profile: BotAgentProfile) -> Bool {
+        reasons(definition, on: profile).isEmpty
     }
 
-    static func canRun(_ definition: BotDefinition, on profile: BotAgentProfile) -> Bool {
-        !readsMailOrCalendar(definition) || profile.capabilities.canReadMailAndCalendar
+    static func reasons(_ definition: BotDefinition, on profile: BotAgentProfile) -> [BotAgentFitReason] {
+        BotAccess(definition).readsOutsideContent ? reasons(forOutsideContentOn: profile) : []
+    }
+
+    static func reasons(forOutsideContentOn profile: BotAgentProfile) -> [BotAgentFitReason] {
+        var reasons: [BotAgentFitReason] = []
+        if !profile.capabilities.turnsOffConnectors { reasons.append(.connectorsStayOn) }
+        if !profile.capabilities.blocksShellAndWebExfiltration { reasons.append(.shellAndWebStayOpen) }
+        return reasons
     }
 
     static func notes(for profile: BotAgentProfile) -> [BotAgentNote] {
@@ -80,14 +88,13 @@ enum BotAgentFit {
         if !profile.capabilities.separateInstructions { notes.append(.instructionsInFirstMessage) }
         if !profile.capabilities.detectsCompaction { notes.append(.contextOnEveryTurn) }
         if !profile.capabilities.turnsOffMemoryPerSession { notes.append(.builtInMemoryStaysOn) }
-        if !profile.capabilities.canReadMailAndCalendar { notes.append(.cannotReadMailOrCalendar) }
+        if !reasons(forOutsideContentOn: profile).isEmpty { notes.append(.cannotReadMailOrCalendar) }
         return notes
     }
 
     static func policy(for definition: BotDefinition, on profile: BotAgentProfile) -> HarnessBotSessionPolicy {
-        let guarded = readsMailOrCalendar(definition)
-        return HarnessBotSessionPolicy(turnsOffMemory: profile.capabilities.turnsOffMemoryPerSession,
-                                       turnsOffConnectors: profile.capabilities.turnsOffConnectors,
-                                       blocksShellAndWeb: guarded && profile.capabilities.blocksShellAndWebExfiltration)
+        HarnessBotSessionPolicy(turnsOffMemory: profile.capabilities.turnsOffMemoryPerSession,
+                                turnsOffConnectors: profile.capabilities.turnsOffConnectors,
+                                blocksShellAndWeb: profile.capabilities.blocksShellAndWebExfiltration)
     }
 }

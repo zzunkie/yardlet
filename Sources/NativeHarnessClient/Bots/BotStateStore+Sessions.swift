@@ -3,7 +3,8 @@ import Foundation
 extension BotStateStore {
     private static let linkColumns = """
         bot_id, task_id, harness_id, account_id, session_id, last_delivered_definition_revision,
-        last_delivered_memory_revision, updated_at, last_delivered_promise_revision, needs_full_delivery, retired_at
+        last_delivered_memory_revision, updated_at, last_delivered_promise_revision, needs_full_delivery, retired_at,
+        read_private
         """
 
     func linkSession(_ link: BotSessionLink) throws {
@@ -14,12 +15,12 @@ extension BotStateStore {
                                  [BotSQLValue(now()), .text(link.botID), .text(link.taskID)])
             }
             try database.run("DELETE FROM session_links WHERE bot_id = ? AND task_id = ?;", [.text(link.botID), .text(link.taskID)])
-            try database.run("INSERT INTO session_links (\(Self.linkColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+            try database.run("INSERT INTO session_links (\(Self.linkColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                              [.text(link.botID), .text(link.taskID), .text(link.harnessID), BotSQLValue(link.accountID),
                               BotSQLValue(link.sessionID), BotSQLValue(link.lastDeliveredDefinitionRevision),
                               BotSQLValue(link.lastDeliveredMemoryRevision), BotSQLValue(now()),
                               BotSQLValue(link.lastDeliveredPromiseRevision), .int(link.needsFullDelivery ? 1 : 0),
-                              BotSQLValue(link.retiredAt)])
+                              BotSQLValue(link.retiredAt), .int(link.readPrivate ? 1 : 0)])
         }
     }
 
@@ -44,6 +45,14 @@ extension BotStateStore {
         try locked {
             let changed = try database.run("UPDATE session_links SET needs_full_delivery = 1, updated_at = ? WHERE bot_id = ? AND task_id = ?;",
                                            [BotSQLValue(now()), .text(botID), .text(taskID)])
+            if changed == 0 { throw BotStateStoreError.notFound(taskID) }
+        }
+    }
+
+    func markReadPrivate(botID: String, taskID: String) throws {
+        try locked {
+            let changed = try database.run("UPDATE session_links SET read_private = 1 WHERE bot_id = ? AND task_id = ?;",
+                                           [.text(botID), .text(taskID)])
             if changed == 0 { throw BotStateStoreError.notFound(taskID) }
         }
     }
@@ -86,7 +95,8 @@ extension BotStateStore {
             BotSessionLink(botID: row[0].text ?? "", taskID: row[1].text ?? "", harnessID: row[2].text ?? "",
                            accountID: row[3].text, sessionID: row[4].text, lastDeliveredDefinitionRevision: row[5].int,
                            lastDeliveredMemoryRevision: row[6].int, lastDeliveredPromiseRevision: row[8].int,
-                           needsFullDelivery: row[9].int != 0 || (row[11].int ?? 0) > (row[6].int ?? 0), retiredAt: row[10].date, updatedAt: row[7].date ?? .distantPast)
+                           needsFullDelivery: row[9].int != 0 || (row[12].int ?? 0) > (row[6].int ?? 0), retiredAt: row[10].date,
+                           updatedAt: row[7].date ?? .distantPast, readPrivate: row[11].int != 0)
         }
     }
 }

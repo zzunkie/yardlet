@@ -3,6 +3,8 @@ import YardletAgentTools
 
 protocol BotToolHandling: AnyObject, Sendable {
     func callBotTool(named name: String, arguments: ToolJSON, botID: String) async -> AgentToolResult
+    func access(botID: String) -> BotAccess
+    func noteExternalContent(botID: String)
 }
 
 final class BotToolService: BotToolHandling, @unchecked Sendable {
@@ -12,16 +14,31 @@ final class BotToolService: BotToolHandling, @unchecked Sendable {
     let turns: BotTurnContexts
     let now: @Sendable () -> Date
     let calendar: @Sendable () -> Calendar
+    let draftGate: @Sendable (String) async -> BotDraftGate?
     private let promisesChanged: @Sendable () -> Void
 
     init(store: BotStateStore, turns: BotTurnContexts = .shared, now: @escaping @Sendable () -> Date = Date.init,
          calendar: @escaping @Sendable () -> Calendar = { Calendar.autoupdatingCurrent },
+         draftGate: @escaping @Sendable (String) async -> BotDraftGate? = { _ in nil },
          promisesChanged: @escaping @Sendable () -> Void = {}) {
         self.store = store
         self.turns = turns
         self.now = now
         self.calendar = calendar
+        self.draftGate = draftGate
         self.promisesChanged = promisesChanged
+    }
+
+    func access(botID: String) -> BotAccess {
+        guard let revision = try? store.activeRevision(botID: botID),
+              case let .success(document) = BotDefinitionDocument.parse(revision.snapshot.definitionText) else {
+            return .nothing
+        }
+        return BotAccess(document.definition)
+    }
+
+    func noteExternalContent(botID: String) {
+        turns.noteExternalContent(botID: botID)
     }
 
     func callBotTool(named name: String, arguments: ToolJSON, botID: String) async -> AgentToolResult {
@@ -29,6 +46,7 @@ final class BotToolService: BotToolHandling, @unchecked Sendable {
             switch name {
             case BotToolCatalog.memory: return try memory(arguments, botID: botID)
             case BotToolCatalog.promise: return try promise(arguments, botID: botID)
+            case BotToolCatalog.draft: return try await draft(arguments, botID: botID)
             default: return .failure("No bot tool named \(name).", .unknownTool, retry: .withChanges)
             }
         } catch {

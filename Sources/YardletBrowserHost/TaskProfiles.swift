@@ -5,6 +5,7 @@ struct TaskProfiles {
     let defaultProfile: String
 
     static let ephemeralPrefix = "ephemeral:"
+    static let publicWebPrefix = "ephemeral:public-web/"
 
     struct Prepared {
         var path: String
@@ -26,7 +27,8 @@ struct TaskProfiles {
         case let kind as String where kind == "named":
             path = UUID(uuidString: key).map { rootCache + "/Profile-" + $0.uuidString } ?? ""
         case let kind as String where kind == "ephemeral":
-            path = UUID(uuidString: key).map { Self.ephemeralPrefix + $0.uuidString } ?? ""
+            let place = profile["publicWebOnly"] as? Bool == true ? Self.publicWebPrefix : Self.ephemeralPrefix
+            path = UUID(uuidString: key).map { place + $0.uuidString } ?? ""
         default: path = ""
         }
         return path.isEmpty ? nil : path

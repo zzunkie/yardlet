@@ -1,7 +1,7 @@
 import Foundation
 
 final class BotStateStore: @unchecked Sendable {
-    static let schemaVersion = 4
+    static let schemaVersion = 5
     static let fileName = "bot-state.sqlite3"
 
     let lock = NSRecursiveLock()
@@ -47,6 +47,8 @@ final class BotStateStore: @unchecked Sendable {
             try database.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
             if stored == 1 { try database.execute(Self.sessionColumnsAddedInVersion2) }
             if stored == 1 || stored == 2 { try database.execute(Self.promiseColumnsAddedInVersion3) }
+            if stored == 4 { try database.execute(Self.draftColumnsAddedInVersion5) }
+            if (1...4).contains(stored) { try database.execute(Self.sessionColumnsAddedInVersion5) }
             try database.execute(Self.schema)
             try database.execute(Self.draftSchema)
             try database.run("DELETE FROM schema_version;")
@@ -172,6 +174,7 @@ final class BotStateStore: @unchecked Sendable {
             last_delivered_promise_revision INTEGER,
             needs_full_delivery INTEGER NOT NULL DEFAULT 1,
             retired_at REAL,
+            read_private INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (bot_id, task_id)
         );
         CREATE TABLE IF NOT EXISTS vendor_consents (
@@ -193,6 +196,14 @@ final class BotStateStore: @unchecked Sendable {
         ALTER TABLE promises ADD COLUMN trigger TEXT;
         ALTER TABLE promises ADD COLUMN last_slot REAL;
         ALTER TABLE bots ADD COLUMN memory_resend_revision INTEGER NOT NULL DEFAULT 0;
+        """
+
+    private static let sessionColumnsAddedInVersion5 = """
+        ALTER TABLE session_links ADD COLUMN read_private INTEGER NOT NULL DEFAULT 0;
+        """
+
+    private static let draftColumnsAddedInVersion5 = """
+        ALTER TABLE drafts ADD COLUMN details TEXT NOT NULL DEFAULT '{}';
         """
 
     func registerBot(_ botID: String, workspaceID: String) throws {

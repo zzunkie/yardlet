@@ -307,6 +307,19 @@ final class MicrosoftConnectorTests: XCTestCase {
         XCTAssertEqual(body["subject"], .string("Review"))
         XCTAssertEqual(body["onlineMeetingProvider"], .string("teamsForBusiness"))
         XCTAssertEqual(created["start"], .string("2026-10-28T10:00:00+09:00"))
+        var definition = BotDefinition(name: "Day")
+        definition.access["calendar"] = .all
+        let bot = ConnectorToolContext(taskID: nil, scope: ConnectorTaskScope(
+            harness: .codex, bot: BotConnectorAccess(access: BotAccess(definition))))
+        let inviter = try XCTUnwrap(center.botInviter(for: bot, account: "person@contoso.test"))
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-28T03:00:00Z"))
+        _ = try await inviter.invite(BotInvitation(title: "Lunch", notes: "Hi", start: start, end: start.addingTimeInterval(3_600),
+                                                   location: "Room 4", attendees: ["bo@contoso.test"]))
+        let invited = try XCTUnwrap(microsoft.posted.last)
+        XCTAssertEqual(invited.body["subject"], .string("Lunch"))
+        XCTAssertEqual(invited.body["start"], .object(["dateTime": .string("2026-10-28T03:00:00"), "timeZone": .string("UTC")]))
+        XCTAssertEqual(invited.body["location"], .object(["displayName": .string("Room 4")]))
+        XCTAssertNil(center.botMailChannel(for: bot, account: "person@contoso.test"))
 
         microsoft.scheduleUnavailable = true
         let suggested = try json(try await call(center, "outlook_calendar_suggest_time", [

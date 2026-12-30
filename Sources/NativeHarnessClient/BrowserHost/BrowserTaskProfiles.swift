@@ -91,6 +91,8 @@ final class BrowserTaskProfiles {
 
     static func isTaskless(_ session: UUID) -> Bool { taskless.contains(session) }
 
+    static var alwaysTemporary: Set<UUID> = []
+
     var namedProfiles: [NamedProfile] { saved.named ?? [] }
 
     func namedProfile(_ id: UUID) -> NamedProfile? {
@@ -98,6 +100,7 @@ final class BrowserTaskProfiles {
     }
 
     func choice(for session: UUID) -> Choice {
+        if Self.alwaysTemporary.contains(session) { return .temporary }
         guard !Self.taskless.contains(session) else { return .shared }
         if let chosen = saved.chosen?[session.uuidString] {
             if chosen == Self.temporaryChoice { return .temporary }
@@ -111,13 +114,15 @@ final class BrowserTaskProfiles {
         case .shared:
             return nil
         case .temporary:
-            return BrowserTabProfile(key: session.uuidString, kind: .ephemeral)
+            return BrowserTabProfile(key: session.uuidString, kind: .ephemeral,
+                                     publicWebOnly: Self.alwaysTemporary.contains(session) ? true : nil)
         case .named(let id):
             return BrowserTabProfile(key: id.uuidString, kind: .named, passkeys: namedProfile(id)?.passkeys == false ? false : nil)
         }
     }
 
     func opening(for session: UUID) -> BrowserTabProfile? {
+        if Self.alwaysTemporary.contains(session) { return profile(for: session) }
         guard !Self.taskless.contains(session) else { return nil }
         let key = key(for: session)
         if saved.chosen?[session.uuidString] == nil, !(saved.sharedChildren?.contains(key) ?? false) {
@@ -144,6 +149,7 @@ final class BrowserTaskProfiles {
     }
 
     func effectiveChoice(for session: UUID) -> Choice {
+        if Self.alwaysTemporary.contains(session) { return .temporary }
         guard !Self.taskless.contains(session) else { return .shared }
         if let chosen = saved.chosen?[session.uuidString] {
             if chosen == Self.temporaryChoice { return .temporary }
@@ -169,7 +175,7 @@ final class BrowserTaskProfiles {
 
     @discardableResult
     func choose(_ choice: Choice, for session: UUID) -> Bool {
-        guard !Self.taskless.contains(session) else { return false }
+        guard !Self.taskless.contains(session), !Self.alwaysTemporary.contains(session) else { return false }
         let key = key(for: session)
         let current = self.choice(for: session)
         if choice == .shared, current == .shared {

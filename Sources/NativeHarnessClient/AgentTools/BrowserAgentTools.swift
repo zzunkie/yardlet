@@ -66,6 +66,7 @@ final class BrowserAgentTools {
     var workspaceRoots: @MainActor (UUID) -> [URL]
     var allowsFileOutsideFolders: @MainActor (UUID, String) async -> Bool = { _, _ in false }
     var allowsNavigation: (@MainActor (UUID, String, String?) async -> Bool)?
+    var keepsToPublicWeb: @MainActor (UUID) -> Bool = { _ in false }
     private var openedOutsideFolders: [UUID: Set<String>] = [:]
     var uploadFolder = FileManager.default.temporaryDirectory
         .appending(path: "Yardlet-uploads-\(ProcessInfo.processInfo.processIdentifier)", directoryHint: .isDirectory)
@@ -386,8 +387,11 @@ final class BrowserAgentTools {
             if acts { page.agentActs() }
             if let cue = Self.cues[tool] { page.showsCue(BrowserAgentCue(action: cue)) }
             defer { if acts, !acted { page.agentActFailed() } }
+            let publicOnly = sessionID.map(keepsToPublicWeb) ?? false
+            if publicOnly, tool != AgentToolCatalog.navigate { try await keepToPublicWeb(page, since: nil) }
             let mark = page.cdp.eventLogMark
             var result = try await perform(tool, arguments, on: page, sessionID: sessionID)
+            if publicOnly { try await keepToPublicWeb(page, since: mark) }
             acted = !result.isError
             result.content += notices(after: tool, on: page, sessionID: sessionID, since: mark).map { .text($0) }
             if let note = unresponsiveNote(page) { result.content.append(.text(note)) }
@@ -815,6 +819,41 @@ final class BrowserAgentTools {
         _ = try? await send(page, "Page.navigate", ["url": .string("about:blank")], timeout: loadTimeout)
         throw BrowserAgentToolError("\(url) led to \(landed.cardText), which the person did not allow this task to open, "
             + "so the tab now shows a blank page.", AgentToolFailure(.refused, retry: .no))
+    }
+
+    private func keepToPublicWeb(_ page: BrowserAgentPage, since mark: Int?) async throws {
+        var addresses: [String] = []
+        func visit(_ node: JSONValue) {
+            if let url = node["frame"]?["url"]?.stringValue { addresses.append(url) }
+            node["childFrames"]?.arrayValue?.forEach(visit)
+        }
+        var readAll = true
+        if let tree = try? await send(page, "Page.getFrameTree", timeout: Self.frameTimeout) {
+            visit(tree["frameTree"] ?? .null)
+        } else {
+            readAll = false
+        }
+        for session in page.cdp.frameSessions {
+            guard let tree = try? await send(page, "Page.getFrameTree", session: session.id, timeout: Self.frameTimeout) else {
+                readAll = false
+                continue
+            }
+            visit(tree["frameTree"] ?? .null)
+        }
+        if let mark {
+            if mark < page.cdp.eventLogStartMark { readAll = false }
+            addresses += page.cdp.events(since: mark).filter { $0.method == "Page.frameNavigated" }
+                .compactMap { $0.params["frame"]?["url"]?.stringValue }
+        }
+        let refused = addresses.filter { !BotWebRules.mayShowInFrame($0) }
+        guard !readAll || !refused.isEmpty else { return }
+        page.clearRefs()
+        _ = page.answerDialog(accept: false, text: nil)
+        _ = try? await send(page, "Page.navigate", ["url": .string("about:blank")], timeout: loadTimeout)
+        let reason = refused.first.map { "The page reached \(BrowserNavigationTarget($0).cardText), which this bot may not open" }
+            ?? "Yardlet could not check every frame of the page"
+        throw BrowserAgentToolError(reason + ", so nothing was read from it and the tab now shows a blank page.",
+                                    AgentToolFailure(.refused, retry: .no))
     }
 
     private func snapshot(_ arguments: JSONValue, on page: BrowserAgentPage) async throws -> AgentToolResult {

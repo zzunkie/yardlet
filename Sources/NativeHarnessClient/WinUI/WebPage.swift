@@ -466,7 +466,15 @@ final class WebPage {
             args.response = try? environment.createWebResourceResponse(nil, 403, "Blocked", "")
         }
         _ = try page.add_FrameNavigationStarting { [weak self] _, args in
-            if let args, self?.refusesFilledValue(in: args.uri) == true { args.cancel = true }
+            guard let args, let self else { return }
+            if self.refusesFilledValue(in: args.uri) || self.refusesOutsidePublicWeb(args.uri) { args.cancel = true }
+        }
+        if profile?.publicWebOnly == true {
+            try core.addWebResourceRequestedFilter("*", .all, .all)
+            _ = try page.add_WebResourceRequested { [weak self] _, args in
+                guard let args, let address = args.request?.uri, self?.refusesOutsidePublicWeb(address) == true else { return }
+                args.response = try? environment.createWebResourceResponse(nil, 403, "Blocked", "")
+            }
         }
         _ = try page.add_SourceChanged { [weak self] _, args in
             if let args { self?.sourceChanged(args) }
@@ -592,7 +600,11 @@ extension WebPage {
     }
 
     private func destination(of address: String) -> WebPageRules.Destination {
-        reachesOtherShare(address) ? .refused : WebPageRules.destination(of: address)
+        reachesOtherShare(address) || refusesOutsidePublicWeb(address) ? .refused : WebPageRules.destination(of: address)
+    }
+
+    private func refusesOutsidePublicWeb(_ address: String) -> Bool {
+        profile?.publicWebOnly == true && !BotWebRules.mayShowInFrame(address)
     }
 
     private func navigationStarting(_ args: CoreWebView2NavigationStartingEventArgs) {

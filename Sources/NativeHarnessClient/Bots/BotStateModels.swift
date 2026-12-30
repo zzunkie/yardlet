@@ -92,6 +92,7 @@ struct BotSessionLink: Equatable, Sendable {
     var needsFullDelivery = true
     var retiredAt: Date? = nil
     var updatedAt: Date
+    var readPrivate = false
 
     var isCurrent: Bool { retiredAt == nil }
 }

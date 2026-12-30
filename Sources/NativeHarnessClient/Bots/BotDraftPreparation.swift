@@ -16,7 +16,8 @@ struct BotDraftPreparation: Sendable {
             attachments.append(try await read(file))
         }
         content.attachments = attachments
-        if content.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, attachments.isEmpty {
+        let titled = content.kind == .invite && !content.subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if content.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, attachments.isEmpty, !titled {
             throw BotDraftRefusal.empty
         }
         return content

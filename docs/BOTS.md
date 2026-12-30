@@ -79,6 +79,8 @@ Yardlet applied, which is kept as a revision in the state database rather than i
   the person's approval when it adds access, turns on a schedule or event (a new or changed enabled item,
   or one switched from `enabled: false`), changes `agent` or `device`, turns on `send_by_word`, or adds or
   changes a key Yardlet does not know. A bot folder Yardlet has not registered also waits.
+- Removing mail and calendars from a bot that keeps `web` also waits, since it opens the web tools ("Mail,
+  calendars and the web").
 - Anything else applies at once: narrowing access, turning off or removing schedules and events, and
   editing the name, look, instructions, `speaks_first` or `memory_cleanup`.
 - Who changed the file does not matter. An edit through the app, a proposal in conversation and an agent
@@ -153,8 +155,11 @@ it; everything else is off and the runtime uses the fallback.
 | Separate instructions | The bot's role goes at the start of the first message instead |
 | Compaction detection | Every turn carries the full memories and open promises |
 | Built-in memory off per session | "About this bot" notes that the harness may keep its own memory |
-| Connectors off | The harness cannot run a bot with mail or calendar access |
-| Shell and web blocked | The harness cannot run a bot with mail or calendar access |
+| Connectors off | The harness cannot run a bot with mail, calendar or web access |
+| Shell and web blocked | The harness cannot run a bot with mail, calendar or web access |
+
+`BotAgentFit.reasons` names which of the last two a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
+screen can say why a harness cannot be chosen for a bot that reads mail, calendars or the web.
 
 | Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked |
 | --- | --- | --- | --- | --- | --- |
@@ -165,15 +170,18 @@ it; everything else is off and the runtime uses the fallback.
 | Others | no | no | no | no | no |
 
 The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
-connectors and tools. A runtime never sends a mail or calendar bot's turn to a harness that cannot fence it
-off, whether the bot started there, gained that access in a later definition, or is being moved there.
-When a definition change alters the policy a session needs, such as a plain bot gaining mail access, the
-runtime closes the session and resumes it under the new policy before the next turn.
+connectors and tools. On a harness that can, every bot session runs with its connectors off and its shell and web
+blocked, whatever its access, so the only way a bot reaches mail, calendars or the web is Yardlet's own tools. A
+runtime never sends a turn of a bot with mail, calendar or web access to a harness that cannot fence it off,
+whether the bot started there, gained that access in a later definition, or is being moved there. When the policy a
+session needs changes, or the bot's access changes the tools its session lists, the runtime closes the session and
+resumes it with them before the next turn; a session that ran while the bot could read mail or calendars is replaced
+instead when the web tools open ("Mail, calendars and the web").
 `HarnessBotRunner` refuses to start or resume a session whose policy is not unrestricted when the adapter, or the
 adapter it wraps, cannot take the policy (`HarnessBotSessionConfiguring`), so a missing fence stops the bot
 instead of passing silently.
 
-| Harness | Memory and connectors off | Shell and web blocked (mail or calendar bots) |
+| Harness | Memory and connectors off | Shell and web blocked |
 | --- | --- | --- |
 | Claude Code | Auto memory, claude.ai connectors and artifacts off; `--strict-mcp-config` | `--restricted` (no code-running tools, no user, project or local settings or hooks, file tools kept to the working folder) without the permission-skipping flag, `--no-chrome`, and shell, web, remote trigger, subagent and workflow tools disallowed |
 | Codex | Memories, apps, plugins and tool suggestions off; every MCP server of the person's disabled by name, Yardlet's own kept | Shell and command tools, code mode, runtime config tools, browser, computer use, hooks, subagents (both multi-agent features and `agents`), image generation and image viewing off; web search disabled; no network in the workspace sandbox |
@@ -210,14 +218,15 @@ resumes the same session. Only a session that can no longer be resumed is replac
 ### Replacing the session
 
 A new session starts only when the agent or account changes, when the old session can no longer be
-resumed, or when the person asks to start fresh. Its first turn carries a handoff built by
+resumed, when the person asks to start fresh, or when a session that read mail or calendars would get the web tools. Its first turn carries a handoff built by
 `ContextBundleBuilder`: the role, memories, open promises, the last seven days of activity, topics by date
 and recent turns of the bot's own archived conversation, never a compaction summary.
 
 The swap is atomic. The new session becomes current, and its first turn is archived, only after that turn
 completes; if it fails, a change of agent or a fresh start is rolled back and the turn runs on the old
 session. While a turn is
-running, or while the bot waits on an approval, a question or a draft, the swap waits.
+running, or while the bot waits on an approval, a question or a draft, the swap waits, except the one that keeps mail
+from the web: that session is closed before the turn either way, and a fresh start that fails is not rolled back to it.
 
 The first time a bot moves to a harness from another model company, the runtime asks for confirmation and
 returns a transfer summary of what will be sent. Once confirmed, that company is not asked about again.
@@ -227,8 +236,9 @@ returns a transfer summary of what will be sent. Once confirmed, that company is
 A bot changes its memories and promises only through two tools of Yardlet's own MCP server, `bot_memory` and
 `bot_promise` (`BotToolCatalog`). `HarnessBotRunner` hands a bot's session the server through the same
 `setAgentToolServer` route a task uses (docs/AGENT_BROWSER_TOOLS.md, "Injection per harness"), and
-`AgentToolBroker.agentToolServer(forBot:localSessionID:)` issues it: that session's tool list holds these two tools
-and nothing else, and any other Yardlet tool it calls is refused. An ordinary task never lists them, and a bot
+`AgentToolBroker.agentToolServer(forBot:localSessionID:harness:)` issues it: that session's tool list holds these two
+tools, `bot_draft` and the reading tools its access opens ("Mail, calendars and the web"), and any other Yardlet tool
+it calls is refused with a message that names only the tools it has. An ordinary task never lists them, and a bot
 session's token stops working when the session closes. Claude Code allows the two by name, and Antigravity's
 permission card for them is answered by Yardlet like its other own tools, so the bot session's denial of every
 permission request does not reach them. A connector tool that takes either name is not listed. Where the bot's connectors are off, Claude Code's
@@ -248,8 +258,8 @@ the turn it was written in (`BotTurnContexts`), never by the bot:
 A waiting line is not delivered, listed, shown as similar, updated or forgotten through `bot_memory`, for the bot
 that wrote it or any other bot in the workspace. Only the person's confirmation makes it active; adding the same
 text again, even in the person's own turn, does not.
-A turn counts as having read outside content when its work says so or when a tool that reads it calls
-`BotRuntime.noteExternalContent()`; a call that arrives outside any turn counts the same way. Each line keeps the
+A turn counts as having read outside content when its work says so or when a tool that reads it runs, which the
+broker reports before the call (`BotToolHandling.noteExternalContent`, "Mail, calendars and the web"); a call that arrives outside any turn counts the same way. Each line keeps the
 conversation and the archive position of the turn it came from.
 
 - **Similar lines.** Adding a line similar to one already kept (two-character overlap, `BotMemorySimilarity`) saves
@@ -307,8 +317,7 @@ or kept, a draft sent. Nothing is taken from the bot's replies, and the bot has 
 Anything a bot sends out of Yardlet, a mail, an invitation, a message or a post, stops at a draft
 (`BotDraftGate`). The bot gets an answer at once saying the draft was shown and nothing was sent; the result comes
 back later as a turn of its own (`draftOutcome`). The bot never sends: Yardlet sends the draft the person approved,
-through a `BotDraftSending` channel. No channel is connected yet, so bots cannot reach mail, calendars or the web
-until those are wired to this gate.
+through a `BotDraftSending` channel. A bot asks for a draft with its `bot_draft` tool, which has no way to send.
 
 - **The exact draft.** Recipients, Cc and Bcc are kept apart, and a mail or invitation address list is split into
   one address per entry; an entry whose addresses cannot all be read is refused. An attachment is an absolute
@@ -316,8 +325,8 @@ until those are wired to this gate.
   folder link directly under the root, such as `/var` on macOS, is allowed). On Windows a name Windows would read
   as another (a trailing dot or space, a device name) or one naming a stream is refused too, and a network share
   keeps its server name. Yardlet reads it itself and keeps its size and SHA-256 digest. A draft's
-  fingerprint covers its kind, account, every recipient list, subject, body and each attachment's location, name,
-  size and digest. Approval names the fingerprint the person saw. If one character differs when the person
+  fingerprint covers its kind, account, every recipient list, subject, body, each attachment's location, name,
+  size and digest, and an invitation's start, end and place. Approval names the fingerprint the person saw. If one character differs when the person
   approves, or a stored field differs when the undo window ends, nothing is sent and the draft is shown again. An
   attachment whose bytes changed in the window is read again and the draft is shown with its new size; one that
   can no longer be read fails the draft.
@@ -364,3 +373,71 @@ so it cannot schedule a clean turn for later; the bot tells the person instead.
 The mark follows work the bot hands on. Work sent to another bot from a marked turn arrives marked. Every task a
 bot hands work to is recorded with whether the turn was marked, and a report from a task comes back marked unless
 this bot recorded handing it work from an unmarked turn and no marked turn handed it work.
+
+## Mail, calendars and the web
+
+A bot reaches mail, calendars and the web only through what its definition's `access` lists (`BotAccess`). A kind
+that is not listed is not there: no tool, no account in a list, no name in an error.
+
+| `access` | What the bot's session gets |
+| --- | --- |
+| `mail` | The reading tools of the mail accounts it names (Gmail, Outlook, Mail over IMAP), and `bot_draft` for mail from them |
+| `calendar` | The reading tools of the calendar accounts it names (Google, Outlook, the Mac's calendars), and `bot_draft` for invitations from the Google and Outlook ones; the Mac's calendars cannot send invitations |
+| `web` | Yardlet's browser for reading: open, read, scroll, wait, screenshot and the tab list. Only for a bot that reads neither mail nor calendars, since a page address is a way out. A change that opens these tools, such as dropping mail from a bot that has `web`, waits for the person's approval |
+| `projects` | Nothing yet: no project or task tool reaches a bot |
+
+- **Names.** A name in `mail` or `calendar` matches an account's address or its name in Connectors, ignoring case;
+  `all` or `true` takes every connected account of that kind. An account turned off in Yardlet stays off.
+- **The same tools, narrowed.** The tools are the connectors' own, listed for the bot's session with a narrower
+  connector scope (`ConnectorTaskScope.bot`, `BotConnectorAccess`): only tools marked read-only, and each tool's
+  `account` takes only the accounts the bot may use. A connector the bot may not use counts as off for it, and its
+  refusal says only "That account is not available to this bot", the same as for an address Yardlet does not have.
+- **Nothing goes out but a draft.** Sending, replying, forwarding, saving drafts, changing labels and making events are
+  not listed for a bot, and a call to one is refused like an unknown tool. `bot_draft` takes the kind (`mail` or
+  `invite`), the account, the recipients, subject, body, attachments and, for an invitation, its start, end and place.
+  Yardlet checks the account against the bot's access before the draft is made, again when the person approves it
+  and again before it goes out (`BotDraftGate`'s channel check): a draft whose account the bot lost in between, or
+  whose connector was turned off, fails without being sent.
+- **A browser of its own.** A bot's pages open in a temporary profile, never the person's shared or named profiles,
+  so no saved sign-in, cookie or password reaches it (`BrowserTaskProfiles.alwaysTemporary`), and it downloads
+  nothing. It opens only `http` and `https` pages on the public internet and `about:blank` (`BotWebRules`): this Mac,
+  private, link-local, multicast, documentation and other non-public addresses in any spelling Chromium accepts
+  (`0177.0.0.1`, `127.1`, `0x7f.0.0.1`, IPv4 inside IPv6), single-label and local names (`.local`, `.internal`,
+  `.lan`, `.ts.net` and the like), `file:` and other schemes are refused.
+- **Refused before the request leaves.** The profile is marked public-web-only (`BrowserTabProfile.publicWebOnly`),
+  and the browser itself refuses every request from it to an address outside the public web before sending it: page
+  and frame navigations, server redirects and the page's own requests for images, scripts and data (on the Mac, the
+  CEF request context's resource handler and `on_before_browse`, `YardletPublicWeb.h`; on Windows, WebView2's
+  navigation, frame and resource events). A name the public DNS points at a private address is not caught by these
+  rules.
+- **Nothing read from a page that reached one.** Before and after every browser tool a bot calls, Yardlet reads the
+  address of the page and of every frame in it, and of every frame that navigated during the call. If one is outside
+  the public web, or a frame could not be read, the tool's result is dropped, the tab goes to a blank page and the
+  bot is told why.
+- **Reading marks the turn.** Every call to a mail, calendar or web reading tool marks the bot's turn as having read
+  outside content before it runs (see "Outside content").
+- **Only fenced harnesses.** These tools reach a bot only on a harness that can turn off its own connectors and block
+  its shell and web ("What each harness can do"); the runtime refuses the turn otherwise, even when `bot.yaml` was
+  edited on disk. For Claude Code, the session's allowed tools are only the ones listed for the bot, after Yardlet
+  has waited for a Google account's first tool list: none of Yardlet's other tools is allowed by name, and a bot
+  with no tools of Yardlet's gets no `--allowedTools` at all.
+- **A change of access reaches the session.** A running agent keeps the tools it was launched with, so when a bot's
+  `access` changes, its next turn closes the session and resumes it with the new tool list.
+- **Mail never reaches the web.** A session that ran while the bot could read mail or calendars is marked
+  (`BotSessionLink.readPrivate`, kept in the bot's state, so a restart keeps it). When the bot's access opens the web
+  tools, such a session is never resumed: the next turn starts a new one, and its handoff leaves out the conversation
+  and activity from before the bot stopped reading mail and calendars. A session whose handoff carried that
+  conversation is marked too, so the mark survives a fresh start or a change of agent in between. Memories and
+  promises still carry over; the person sees them and approves the access change.
+- **Sending.** `BotDraftSender` is the channel for mail and invitations. For mail it copies each attachment into a
+  folder of the app's own, checks the copy's size and SHA-256 digest against the approved draft, and sends the copy
+  through the account's mail transport (`MailAccountTransport`: save the draft, then send it), so a file changed after
+  approval never goes out. A send that fails before the mail server took it is reported as not sent; one whose answer
+  is lost is uncertain. Invitations go through a calendar's `BotInviteSending`: Google Calendar's
+  (`GoogleCalendarInviter`) adds the event with updates sent to everyone invited, and Outlook's
+  (`OutlookCalendarInviter`) adds it to the account's calendar, which invites the attendees. A sign-in that ran out,
+  an ID the service does not take, or a request the service refused (HTTP 4xx other than 408) is not sent; any other
+  failure is uncertain. The channels come from the connectors (`ConnectorCenter.botMailChannel`, `botInviter`) at
+  the moment of sending, after the attachments are staged, and only for an account the bot's current access names,
+  that is connected and on, and that Yardlet's agents may use; they act with the agent's sign-in, never the one the
+  person's mailbox and calendar windows use.

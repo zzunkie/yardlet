@@ -21,6 +21,7 @@ actor BotDraftGate {
     let turns: BotTurnContexts
     let sender: (any BotDraftSending)?
     let now: @Sendable () -> Date
+    private let channelAllowed: @Sendable (BotDraftContent) async -> Bool
     private let preparation: BotDraftPreparation
     private let sleep: Sleep
     private let notify: @Sendable (BotDraftNotice) -> Void
@@ -30,6 +31,7 @@ actor BotDraftGate {
     init(botID: String, store: BotStateStore, sender: (any BotDraftSending)?, turns: BotTurnContexts = .shared,
          files: any BotDraftFileReading = BotDraftLocalFiles(), now: @escaping @Sendable () -> Date = Date.init,
          sleep: @escaping Sleep = { try? await Task.sleep(for: .seconds($0)) },
+         channelAllowed: @escaping @Sendable (BotDraftContent) async -> Bool,
          notify: @escaping @Sendable (BotDraftNotice) -> Void = { _ in }) {
         self.botID = botID
         self.store = store
@@ -38,6 +40,7 @@ actor BotDraftGate {
         self.preparation = BotDraftPreparation(files: files)
         self.now = now
         self.sleep = sleep
+        self.channelAllowed = channelAllowed
         self.notify = notify
     }
 
@@ -82,8 +85,12 @@ actor BotDraftGate {
         try store.drafts(botID: botID).filter(\.status.isOpen)
     }
 
-    func approve(_ id: String, shownFingerprint: String, by approver: BotDraftApprover = .button) throws -> BotDraftApproval {
+    func approve(_ id: String, shownFingerprint: String,
+                 by approver: BotDraftApprover = .button) async throws -> BotDraftApproval {
+        let checked = try owned(id).content
+        guard await channelAllowed(checked) else { throw BotDraftRefusal.channelUnavailable }
         let current = try owned(id)
+        guard current.content.channel == checked.channel else { throw BotDraftRefusal.channelUnavailable }
         guard current.status != .uncertain else { throw BotDraftRefusal.needsCheck }
         guard current.status == .waiting || current.status == .failed else { throw BotDraftRefusal.notOpen(current.status) }
         guard current.content.fingerprint == shownFingerprint else {
@@ -118,20 +125,26 @@ actor BotDraftGate {
             try await discard(draftID)
             return .discarded
         case .sendByWord:
-            guard let definitions else { throw BotDefinitionStoreError.noPendingChange }
             let current = try owned(draftID)
             guard !current.tainted else { throw BotDraftRefusal.fromOutsideContent }
+            guard let definitions else { throw BotDefinitionStoreError.noPendingChange }
             guard current.status != .uncertain else { throw BotDraftRefusal.needsCheck }
             guard current.status == .waiting || current.status == .failed else {
                 throw BotDraftRefusal.notOpen(current.status)
             }
             guard current.content.fingerprint == shownFingerprint else {
-                return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+                return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+            }
+            guard await channelAllowed(current.content) else { throw BotDraftRefusal.channelUnavailable }
+            let after = try owned(draftID)
+            guard after.status == .waiting || after.status == .failed else { throw BotDraftRefusal.notOpen(after.status) }
+            guard after.content == current.content else {
+                return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
             }
             try definitions.turnOnSendByWord(botID: botID)
-            return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+            return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
         case .send:
-            return try approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+            return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
         }
     }
 
@@ -211,8 +224,11 @@ actor BotDraftGate {
     private func dispatch(_ due: BotDraft) async {
         let id = due.id
         timers[id] = nil
+        let allowed = await channelAllowed(due.content)
         var files: Result<[BotDraftAttachment], Error>?
-        if await !preparation.attachmentsUnchanged(due.content) {
+        if !allowed {
+            files = .failure(BotDraftRefusal.channelUnavailable)
+        } else if await !preparation.attachmentsUnchanged(due.content) {
             do { files = .success(try await preparation.reread(due.content.attachments)) } catch { files = .failure(error) }
         }
         let claimed: BotDraft
@@ -225,7 +241,8 @@ actor BotDraftGate {
                 case .failure:
                     Self.showAgain(&draft, at: now())
                     draft.status = .failed
-                    draft.outcome = "An attachment changed and can no longer be read"
+                    draft.outcome = allowed ? "An attachment changed and can no longer be read"
+                        : "That account is no longer available to this bot"
                 case let .success(fresh):
                     draft.content.attachments = fresh
                     Self.showAgain(&draft, at: now())

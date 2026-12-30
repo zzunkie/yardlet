@@ -28,9 +28,25 @@ enum BotDraftApprovalCard {
                 GmailAttachmentFiles.File(name: RemoteFileDownload.visible($0.name), size: $0.size,
                                           place: RemoteFileDownload.visible($0.location))
             })
-        let lines = riskLines(draft.risk) + [L10n.format("Account: %@", content.channel)]
+        let lines = riskLines(draft.risk) + [L10n.format("Account: %@", content.channel)] + eventLines(content)
         return lines.joined(separator: "\n") + "\n\n"
             + MailDraftApproval.draftDetail(preview, bodyLimit: nil, listing: content.attachments.count)
+    }
+
+    static func eventLines(_ content: BotDraftContent) -> [String] {
+        func shown(_ key: String) -> String? {
+            guard let text = content.details[key], !text.isEmpty else { return nil }
+            let moment = ScheduleToolText.moment(text, calendar: .autoupdatingCurrent)
+            return RemoteFileDownload.visible(moment?.formatted(date: .abbreviated, time: .shortened) ?? text)
+        }
+        var lines: [String] = []
+        if let start = shown(BotDraftDetail.start) {
+            lines.append(L10n.format("When: %@", shown(BotDraftDetail.end).map { "\(start) – \($0)" } ?? start))
+        }
+        if let location = content.details[BotDraftDetail.location], !location.isEmpty {
+            lines.append(L10n.format("Location: %@", RemoteFileDownload.visible(location)))
+        }
+        return lines
     }
 
     static func riskLines(_ risk: BotDraftRisk) -> [String] {

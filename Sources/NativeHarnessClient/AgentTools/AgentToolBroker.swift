@@ -11,6 +11,10 @@ struct ConnectorToolContext: Equatable, Sendable {
 protocol ConnectorToolProviding: AnyObject {
     var offersTools: Bool { get }
     func connectorTools(for context: ConnectorToolContext) async -> [ToolJSON]
+    func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String]
+    func waitForBotTools(for context: ConnectorToolContext) async
+    func botMailChannel(for context: ConnectorToolContext, account: String) -> BotMailChannel?
+    func botInviter(for context: ConnectorToolContext, account: String) -> (any BotInviteSending)?
     func callConnectorTool(named name: String, arguments: ToolJSON, for context: ConnectorToolContext) async -> AgentToolResult?
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String]
     func readOnlyToolNames(for context: ConnectorToolContext) -> [String]
@@ -27,6 +31,10 @@ struct ConnectorToolFacts: Equatable, Sendable {
 }
 
 extension ConnectorToolProviding {
+    func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] { [] }
+    func waitForBotTools(for context: ConnectorToolContext) async {}
+    func botMailChannel(for context: ConnectorToolContext, account: String) -> BotMailChannel? { nil }
+    func botInviter(for context: ConnectorToolContext, account: String) -> (any BotInviteSending)? { nil }
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func readOnlyToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func serviceNames(for context: ConnectorToolContext) -> [String] { [] }
@@ -109,15 +117,15 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         var isEnabled: @MainActor () -> Bool = { AgentToolPreference.isEnabled() }
     }
 
-    private let environment: Environment
-    private let tools: BrowserAgentTools
+    let environment: Environment
+    let tools: BrowserAgentTools
     private(set) var tokens: [UUID: String] = [:]
     private var workspaceRoots: [UUID: [URL]] = [:]
     private var browserToolsByTask: [UUID: Bool] = [:]
     private var simulatorToolsByTask: [UUID: Bool] = [:]
     private var computerUseByTask: [UUID: Bool] = [:]
     var claudeAllowedConnectorTools: [UUID: Set<String>] = [:]
-    private var connectorScopes: [UUID: ConnectorTaskScope] = [:]
+    var connectorScopes: [UUID: ConnectorTaskScope] = [:]
     var connectors: (any ConnectorToolProviding)?
     weak var suggestions: (any TaskSuggestionToolHandling)?
     weak var sessions: (any SessionToolHandling)?
@@ -175,6 +183,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         tools.allowsNavigation = { [weak self] session, address, redirectedFrom in
             await self?.allowsNavigation(to: address, redirectedFrom: redirectedFrom, sessionID: session) ?? false
         }
+        tools.keepsToPublicWeb = { [weak self] session in self?.botSessions[session] != nil }
     }
 
     func agentToolServer(for localSessionID: UUID, workspaceRoots roots: [URL],
@@ -237,7 +246,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         )
     }
 
-    func agentToolServer(forBot botID: String, localSessionID: UUID) -> AgentToolServerLaunch? {
+    func agentToolServer(forBot botID: String, localSessionID: UUID,
+                         harness: HarnessKind = .claudeCode) async -> AgentToolServerLaunch? {
         guard bots != nil, let executable = environment.executableURL, ExecutableLookup.current.isProgram(executable)
         else { return nil }
         do {
@@ -248,6 +258,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let token = tokens[localSessionID] ?? Self.newToken()
         tokens[localSessionID] = token
         botSessions[localSessionID] = botID
+        BrowserTaskProfiles.alwaysTemporary.insert(localSessionID)
+        connectorScopes[localSessionID] = ConnectorTaskScope(harness: harness)
+        let allowed = await botAllowedToolNames(botID: botID, sessionID: localSessionID)
+        guard botSessions[localSessionID] == botID else { return nil }
         return AgentToolServerLaunch(
             command: executable.nativePath,
             environment: [
@@ -257,7 +271,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
                 AgentToolEnvironment.appProcess: String(ProcessInfo.processInfo.processIdentifier)
             ],
             privateDirectory: environment.privateDirectory,
-            additionalClaudeAllowedToolNames: BotToolCatalog.names
+            additionalClaudeAllowedToolNames: allowed
         )
     }
 
@@ -288,6 +302,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         }
         workspaceRoots.removeValue(forKey: localSessionID)
         botSessions.removeValue(forKey: localSessionID)
+        BrowserTaskProfiles.alwaysTemporary.remove(localSessionID)
         browserToolsByTask.removeValue(forKey: localSessionID)
         simulatorToolsByTask.removeValue(forKey: localSessionID)
         computerUseByTask.removeValue(forKey: localSessionID)
@@ -346,7 +361,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
 
     private func run(_ call: AgentToolCall, origin: AgentToolCallOrigin) async -> AgentToolResult {
         guard let sessionID = authorizedSession(call) else { return Self.unrecognizedToken }
-        if let botID = botSessions[sessionID] { return await runBotTool(call, botID: botID) }
+        if let botID = botSessions[sessionID] { return await runBotSessionTool(call, botID: botID, sessionID: sessionID) }
         if CodeModeToolCatalog.allToolNames.contains(call.tool),
            !codeModeIsOn(for: sessionID) {
             return .failure("MCP Code Mode is off for this task. It is set in Yardlet's Settings → General → Tasks.",
@@ -696,7 +711,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         connectorScopes[sessionID]?.harness == .antigravityCLI
     }
 
-    private static let ownReservedNames: Set<String> = {
+    static let ownReservedNames: Set<String> = {
         var names = CodeModeToolCatalog.allToolNames
         let catalogs: [[AgentToolDefinition]] = [
             TaskSuggestionToolCatalog.tools,
@@ -738,7 +753,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     }
 
     private func tools(for sessionID: UUID) async -> [ToolJSON] {
-        if botSessions[sessionID] != nil { return BotToolCatalog.tools.map(\.json) }
+        if let botID = botSessions[sessionID] { return await botTools(for: sessionID, botID: botID) }
         let compact = usesCompactToolSurface(for: sessionID)
         let suggestionDefinitions = suggestions == nil ? [] : TaskSuggestionToolCatalog.tools
         let widgetDefinitions = offersWidget(to: sessionID) ? [WidgetToolCatalog.tool] : []

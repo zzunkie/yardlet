@@ -429,7 +429,7 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     let registry: MCPRegistryDirectory
 
-    @ObservationIgnored private var environment: Environment
+    @ObservationIgnored private(set) var environment: Environment
     @ObservationIgnored private var sessions: [UUID: ConnectorSession] = [:]
     @ObservationIgnored private var unreadCredentials: [UUID: String] = [:]
     @ObservationIgnored private var calendarUISessions: [UUID: OAuthAPISession] = [:]
@@ -1481,7 +1481,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         return credential
     }
 
-    private func accountSession(for record: ConnectorRecord) -> OAuthAPISession {
+    func accountSession(for record: ConnectorRecord) -> OAuthAPISession {
         let accountID = record.credentialID
         if let session = accountSessions[accountID] { return session }
         let store: any ConnectorCredentialStoring = record.isGoogle ? googleCredentials.sessionStore(.agent)
@@ -1652,7 +1652,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         return record
     }
 
-    private func imapSession(_ record: ConnectorRecord) -> IMAPMailSession? {
+    func imapSession(_ record: ConnectorRecord) -> IMAPMailSession? {
         if let session = imapSessions[record.id] { return session }
         guard let settings = record.mailServer, let address = record.account else { return nil }
         let id = record.id
@@ -1924,6 +1924,7 @@ final class ConnectorCenter: ConnectorToolProviding {
     static let hostScopeID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
 
     func state(of record: ConnectorRecord, inTask taskID: UUID?, scope: ConnectorTaskScope?) -> ConnectorTaskState {
+        if let bot = scope?.bot, !bot.allows(record) { return .off }
         if let scope {
             let address = MCPServerAddress.canonical(record.serverURL)
             if scope.nativeServerURLs.contains(address), !scope.yardletServedURLs.contains(address) { return .harnessHasIt }
@@ -2238,7 +2239,14 @@ final class ConnectorCenter: ConnectorToolProviding {
                 return failure
             }
             let named = arguments[ConnectorToolNaming.accountArgument]?.stringValue ?? ""
-            guard let chosen = Self.record(forAccount: named, in: accounts) else {
+            let visible = context.scope?.bot == nil ? accounts
+                : accounts.filter { state(of: $0, inTask: context.taskID, scope: context.scope) == .on }
+            guard let chosen = Self.record(forAccount: named, in: visible) else {
+                if context.scope?.bot != nil {
+                    return .failure("\(name) was not run: \(BotConnectorAccess.unavailable) account takes one of: "
+                        + "\(addresses.joined(separator: ", ")).", .invalidArguments, retry: .withChanges,
+                        details: ["accounts": .array(addresses.map(ToolJSON.string))])
+                }
                 let choices = addresses.isEmpty ? "None of its accounts is on for this task."
                     : "account takes one of: \(addresses.joined(separator: ", "))."
                 let unknown = named.isEmpty ? "" : " Yardlet has no \(service.name) account \(named)."
@@ -2255,6 +2263,8 @@ final class ConnectorCenter: ConnectorToolProviding {
         switch state(of: record, inTask: context.taskID, scope: context.scope) {
         case .on:
             break
+        case .off where context.scope?.bot != nil:
+            return .failure(BotConnectorAccess.unavailable, .refused, retry: .no)
         case .off:
             return .failure("\(record.displayName) is turned off for this task in Yardlet. The user can turn it on in the "
                 + "composer's + → Connectors.", .refused, retry: .no)

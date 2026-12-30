@@ -148,7 +148,7 @@ final class BotDraftGateTests: XCTestCase {
 
         let relaunched = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
                                       now: { [clock] in clock.now },
-                                      sleep: { _ in }, notify: { [notices] in notices.add($0) })
+                                      sleep: { _ in }, channelAllowed: { _ in true }, notify: { [notices] in notices.add($0) })
         try await relaunched.recoverAfterLaunch()
         clock.advance(60)
         await relaunched.dispatchDue()
@@ -254,7 +254,7 @@ final class BotDraftGateTests: XCTestCase {
         try store.changeDraft(uncertain.id) { $0.status = .uncertain }
         cases.append((uncertain.id, .needsCheck))
         let foreign = BotDraftGate(botID: "other", store: store, sender: sender, turns: turns, files: files,
-                                   now: { [clock] in clock.now })
+                                   now: { [clock] in clock.now }, channelAllowed: { _ in true })
         let theirs = try await foreign.propose(Self.mail)
         cases.append((theirs.id, .notFound(theirs.id)))
         let declined = try await gate.propose(Self.mail)
@@ -270,6 +270,17 @@ final class BotDraftGateTests: XCTestCase {
             }
             XCTAssertFalse(try sendByWord(), "\(refusal)")
         }
+        let cutOff = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
+                                  now: { [clock] in clock.now }, channelAllowed: { _ in false })
+        let lost = try await cutOff.propose(Self.mail)
+        do {
+            _ = try await cutOff.answer(.sendByWord, draftID: lost.id, shownFingerprint: lost.content.fingerprint,
+                                        definitions: definitions)
+            XCTFail("Answered a draft whose account the bot lost")
+        } catch {
+            XCTAssertEqual(error as? BotDraftRefusal, .channelUnavailable)
+        }
+        XCTAssertFalse(try sendByWord())
 
         let good = try await gate.propose(Self.mail)
         let approved = try await gate.answer(.sendByWord, draftID: good.id, shownFingerprint: good.content.fingerprint,
@@ -285,7 +296,7 @@ final class BotDraftGateTests: XCTestCase {
         await gate.deliverOutcomes { outcomes.add($0) }
         let draft = try await gate.propose(Self.mail)
         let foreign = BotDraftGate(botID: "other", store: store, sender: sender, turns: turns, files: files,
-                                   now: { [clock] in clock.now })
+                                   now: { [clock] in clock.now }, channelAllowed: { _ in true })
         do {
             try await foreign.discard(draft.id)
             XCTFail("Another bot discarded this draft")
@@ -369,7 +380,8 @@ final class BotDraftGateTests: XCTestCase {
         try store.registerBot("bot", workspaceID: "home")
         turns.begin(.person("draft it"), botID: "bot", source: nil)
         let gate = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
-                                now: { [clock] in clock.now }, sleep: { _ in }, notify: { [notices] in notices.add($0) })
+                                now: { [clock] in clock.now }, sleep: { _ in }, channelAllowed: { _ in true },
+                                notify: { [notices] in notices.add($0) })
         return (store, gate)
     }
 }
