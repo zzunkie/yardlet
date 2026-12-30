@@ -40,6 +40,29 @@ final class WindowsFolderWalkTests: XCTestCase {
         XCTAssertFalse(CodexComposerCommands.isInsideGitRepository(URL(filePath: "C:\\no-such-folder\\app")))
     }
 
+    func testBuildOutputIsListedAfterTheSources() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-solution-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ path: String) throws {
+            let file = root.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        for number in 1...12 { try write("bin/\(number).dll") }
+        try write("packages/one/lib.dll")
+        try write("src/a.cs")
+        XCTAssertEqual(Set(try WorkspaceFileService.index(in: root, limit: 2).paths), ["packages/one/lib.dll", "src/a.cs"])
+        try write("Shop.sln")
+        let limited = try WorkspaceFileService.index(in: root, limit: 3)
+        XCTAssertTrue(limited.isLimited)
+        XCTAssertTrue(limited.paths.contains("src/a.cs"))
+        XCTAssertTrue(limited.paths.contains("Shop.sln"))
+        let whole = try WorkspaceFileService.index(in: root)
+        XCTAssertEqual(Set(whole.paths), Set((1...12).map { "bin/\($0).dll" } + ["packages/one/lib.dll", "Shop.sln", "src/a.cs"]))
+        XCTAssertEqual(whole.paths, whole.paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        XCTAssertFalse(whole.isLimited)
+    }
+
     func testInstructionFilesAreLookedForUpToTheDrive() {
         let folder = URL(filePath: "C:\\work\\app", directoryHint: .isDirectory)
         XCTAssertEqual(InstructionSourceProjection.folderChain(from: folder).map(\.nativePath), ["C:\\work\\app", "C:\\work", "C:\\"])

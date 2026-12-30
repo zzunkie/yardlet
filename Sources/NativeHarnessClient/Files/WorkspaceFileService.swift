@@ -306,22 +306,34 @@ enum WorkspaceFileService {
     private static let skippedDirectories = driveDirectories.union([
         ".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"
     ])
+    private static let builtFolders: Set<String> = [".vs", "bin", "obj", "debug", "release", "x64"]
 
     static func index(in workspace: URL, limit: Int = 20_000) throws -> WorkspaceFileIndex {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
         let bound = min(max(1, limit), 20_000)
         guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
-              let walk = FolderWalk(root, reading: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
-                                    options: [.skipsPackageDescendants]) else { throw UnreachableFolder(folder: workspace) }
+              var walk = Self.walk(root) else { throw UnreachableFolder(folder: workspace) }
         var paths: [String] = []
         var visited = 0
         var limited = false
-        while let item = walk.next() {
+        var built: [URL] = [], isAmongBuilt = false
+        while true {
+            guard let item = walk.next() else {
+                guard let folder = built.popLast() else { break }
+                isAmongBuilt = true
+                if let next = Self.walk(folder) { walk = next }
+                continue
+            }
             try Task.checkCancellation()
             visited += 1
             guard visited <= bound * 5 else { limited = true; break }
             if item.isFolder {
-                if skippedDirectories.contains(item.url.lastPathComponent) || item.isLink { walk.skipDescendants() }
+                if skippedDirectories.contains(item.url.lastPathComponent) || item.isLink {
+                    walk.skipDescendants()
+                } else if !isAmongBuilt, holdsBuildOutput(item.url) {
+                    built.append(item.url)
+                    walk.skipDescendants()
+                }
             } else if item.isFile || item.isLink {
                 guard let path = walk.path(of: item, in: root) ?? fileInside(root, at: item.url) else { continue }
                 paths.append(path)
@@ -330,6 +342,17 @@ enum WorkspaceFileService {
         }
         return WorkspaceFileIndex(paths: Array(Set(paths)).sorted { $0.localizedStandardCompare($1) == .orderedAscending },
                                   isLimited: limited)
+    }
+
+    private static func walk(_ folder: URL) -> FolderWalk? {
+        FolderWalk(folder, reading: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey], options: [.skipsPackageDescendants])
+    }
+
+    private static func holdsBuildOutput(_ folder: URL) -> Bool {
+        let name = folder.lastPathComponent.lowercased()
+        guard name == "packages" else { return builtFolders.contains(name) }
+        let beside = try? FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().nativePath)
+        return beside?.contains { $0.lowercased().hasSuffix(".sln") || $0.lowercased().hasSuffix(".slnx") } == true
     }
 
     private static func fileInside(_ root: URL, at url: URL) -> String? {

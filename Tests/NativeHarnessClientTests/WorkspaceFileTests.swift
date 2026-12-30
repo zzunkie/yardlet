@@ -327,6 +327,23 @@ final class WorkspaceFileTests: XCTestCase {
         XCTAssertThrowsError(try WorkspaceFileService.index(in: root.appending(path: "missing")))
     }
 
+    func testBuildOutputIsListedAfterTheSources() throws {
+        let root = try workspace()
+        for number in 1...12 { _ = try write("bin/\(number).dll", text: "", in: root) }
+        _ = try write("packages/one/lib.dll", text: "", in: root)
+        _ = try write("src/a.cs", text: "", in: root)
+        XCTAssertEqual(Set(try WorkspaceFileService.index(in: root, limit: 2).paths), ["packages/one/lib.dll", "src/a.cs"])
+        _ = try write("Shop.sln", text: "", in: root)
+        let limited = try WorkspaceFileService.index(in: root, limit: 3)
+        XCTAssertTrue(limited.isLimited)
+        XCTAssertTrue(limited.paths.contains("src/a.cs"))
+        XCTAssertTrue(limited.paths.contains("Shop.sln"))
+        let whole = try WorkspaceFileService.index(in: root)
+        XCTAssertEqual(Set(whole.paths), Set((1...12).map { "bin/\($0).dll" } + ["packages/one/lib.dll", "Shop.sln", "src/a.cs"]))
+        XCTAssertEqual(whole.paths, whole.paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        XCTAssertFalse(whole.isLimited)
+    }
+
     func testReadPreservesUTF8UTF16AndEmptyText() throws {
         let root = try workspace(), exact = "첫 줄 👩🏽‍💻\r\nsecond\tline\n"
         let file = try write("text.swift", text: exact, in: root)
