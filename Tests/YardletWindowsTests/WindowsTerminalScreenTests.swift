@@ -313,6 +313,35 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(bytes(.init(key: 0x26, shift: true), reports), "\u{1B}[1;2A")
     }
 
+    func testAScreenWaitsForTheEndOfAFrameButNotForLong() {
+        var frames = TerminalWholeFrames()
+        let start = ContinuousClock.now
+        XCTAssertFalse(frames.waits(isOpen: false, now: start))
+        XCTAssertTrue(frames.waits(isOpen: true, now: start))
+        XCTAssertTrue(frames.waits(isOpen: true, now: start + TerminalWholeFrames.longest / 2))
+        XCTAssertFalse(frames.waits(isOpen: true, now: start + TerminalWholeFrames.longest))
+        XCTAssertTrue(frames.waits(isOpen: true, now: start + TerminalWholeFrames.longest))
+        XCTAssertFalse(frames.waits(isOpen: false, now: start + TerminalWholeFrames.longest))
+        let screen = WindowsTerminalScreen(size: TerminalGrid(columns: 20, rows: 4))
+        screen.terminal.feed(text: "\u{1B}[?2026hhalf")
+        XCTAssertTrue(screen.terminal.synchronizedOutputActive)
+        screen.terminal.feed(text: "\u{1B}[?2026l")
+        XCTAssertFalse(screen.terminal.synchronizedOutputActive)
+    }
+
+    func testEmptyCellsHoldNothingToCopy() {
+        let screen = WindowsTerminalScreen(size: TerminalGrid(columns: 60, rows: 4))
+        screen.terminal.feed(text: "abc")
+        var selection = TerminalSelection(at: .init(row: 0, column: 40))
+        selection.extend(to: .init(row: 0, column: 42))
+        XCTAssertFalse(selection.isEmpty)
+        XCTAssertEqual(selection.text(in: screen.terminal), "")
+        let interrupt = TerminalKeys.Press(key: 0x43, control: true)
+        XCTAssertTrue(interrupt.isCopy)
+        XCTAssertEqual(TerminalKeys.action(for: interrupt, hasSelection: false, applicationCursor: false), .send([0x03]))
+        XCTAssertFalse(TerminalKeys.Press(key: 0x43, control: true, alt: true).isCopy)
+    }
+
     func testCopyPasteAndTheWindowsOwnKeys() {
         XCTAssertEqual(TerminalKeys.action(for: .init(key: 0x43, control: true), hasSelection: true, applicationCursor: false), .copy)
         XCTAssertEqual(TerminalKeys.action(for: .init(key: 0x4C, control: true, shift: true), hasSelection: true, applicationCursor: false), .attachSelection)

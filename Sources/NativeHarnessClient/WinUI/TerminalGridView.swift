@@ -53,6 +53,7 @@ final class TerminalGridView {
     private var visibleRows = 24
     private(set) var top = 0
     private var followsEnd = true
+    private var wholeFrames = TerminalWholeFrames()
     private lazy var pace = RedrawPace(from: Self.frame, to: Self.longestRest, after: Self.frame) { [view] in
         WindowCover.shared.isBehind(view)
     }
@@ -396,7 +397,7 @@ final class TerminalGridView {
             keyReports: !terminal.keyboardEnhancementFlags.isDisjoint(with: [.disambiguate, .reportAllKeys]),
             keyRecords: session.takesKeyRecords)
         guard let press = TaskKeys.terminalPress(key), !typing.keeps(press), !leavesToWindow(press),
-              let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
+              let action = TerminalKeys.action(for: press, hasSelection: press.isCopy && selectedText != nil,
                                                applicationCursor: terminal.applicationCursor, requests: requests,
                                                letter: letter(of: press),
                                                table: WindowsShortcutPreferences.shared.table) else { return false }
@@ -435,8 +436,7 @@ final class TerminalGridView {
     }
 
     private func copy() {
-        guard let selectedText else { return }
-        _ = ConversationStyle.copy(selectedText)
+        if let selectedText { _ = ConversationStyle.copy(selectedText) }
         selection = nil
         setNeedsDraw()
     }
@@ -565,6 +565,9 @@ final class TerminalGridView {
         guard !isPaused else { return }
         pace.drawSoon { [weak self] in
             guard let self, !self.isPaused else { return }
+            guard !self.wholeFrames.waits(isOpen: self.terminal.synchronizedOutputActive, now: .now) else {
+                return self.setNeedsDraw()
+            }
             self.pace.draw { self.draw() }
         }
     }
@@ -794,8 +797,8 @@ final class TerminalGridView {
         view.pointerExited.addHandler { [weak self] _, _ in self?.pointerLeft() }
         view.pointerReleased.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.screen) else { return }
-            _ = try? self.view.releasePointerCapture(args.pointer)
             self.pointerReleased(at: point.position)
+            _ = try? self.view.releasePointerCapture(args.pointer)
         }
         view.pointerCaptureLost.addHandler { [weak self] _, _ in
             self?.isSelecting = false
@@ -975,7 +978,7 @@ final class TerminalGridView {
             let key = TerminalKeys.Press(key: lines > 0 ? 0x26 : 0x28)
             guard case let .send(bytes)? = TerminalKeys.action(for: key, hasSelection: false,
                                                                applicationCursor: terminal.applicationCursor) else { return }
-            for _ in 0..<abs(lines) { session.type(bytes, from: viewer) }
+            session.type(Array(repeatElement(bytes, count: abs(lines)).joined()), from: viewer)
         } else {
             scroll(by: -lines)
         }

@@ -6,6 +6,8 @@ enum TerminalKeys {
         var control = false
         var shift = false
         var alt = false
+
+        var isCopy: Bool { key == 0x43 && control && !alt }
     }
 
     struct Requests: Equatable {
