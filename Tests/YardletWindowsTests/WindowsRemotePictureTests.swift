@@ -66,7 +66,7 @@ final class WindowsRemotePictureTests: XCTestCase {
     }
 
     private func names(_ conversation: RemoteConversationModel) -> [String?] {
-        conversation.presentation.turns.flatMap(\.prompt).flatMap { item -> [String?] in
+        conversation.presentation.turns.flatMap { $0.prompt + $0.work + $0.answers }.flatMap { item -> [String?] in
             guard case let .userMessage(_, images) = item.kind else { return [] }
             return images.map { $0.url == nil ? nil : $0.name }
         }
