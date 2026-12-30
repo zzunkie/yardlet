@@ -192,7 +192,7 @@
 "Close panel" = "패널 닫기";
 "Show or hide this task panel" = "이 작업 패널을 열거나 닫습니다";
 "Connect harnesses and check account status." = "하네스를 연결하고 계정 상태를 확인합니다.";
-"Harness process exited (%d): %@" = "하네스 프로세스가 종료되었습니다(%d): %@";
+"Harness process exited (%@): %@" = "하네스 프로세스가 종료되었습니다(%@): %@";
 "Hide sidebar" = "사이드바 숨기기";
 "Loading diff…" = "변경 사항 불러오는 중…";
 "Local AI workbench" = "로컬 AI 워크벤치";

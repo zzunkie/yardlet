@@ -124,6 +124,10 @@ extension HarnessAdapterError {
         let words = PrintedReason.words(in: printed, seeksSignIn: false)
         return code == 0 && words == nil ? nil : .processExited(code: code, message: words ?? "")
     }
+
+    static func shown(_ code: Int32) -> String {
+        code < -1 ? "0x" + String(UInt32(bitPattern: code), radix: 16, uppercase: true) : String(code)
+    }
 }
 
 extension HarnessAdapterError: LocalizedError {
@@ -143,7 +147,7 @@ extension HarnessAdapterError: LocalizedError {
             return message
         case let .processExited(code, message):
             let detail = PrintedReason.words(in: message) ?? L10n.string("No process error detail")
-            return L10n.format("Harness process exited (%d): %@", code, detail)
+            return L10n.format("Harness process exited (%@): %@", Self.shown(code), detail)
         case let .attachmentUnreadable(url):
             return L10n.format(
                 "Attachment could not be read: %@",

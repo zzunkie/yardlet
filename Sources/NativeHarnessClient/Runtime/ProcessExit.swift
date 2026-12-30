@@ -144,7 +144,7 @@ final class EndWatch: @unchecked Sendable {
         var code: DWORD = 0
         GetExitCodeProcess(program, &code)
         let failed = code == 3 || [0x8000_0000, 0xC000_0000, 0xE000_0000].contains(code & 0xF000_0000)
-        tell(.init(status: failed ? Int32(code & 0x3FFF_FFFF) : Int32(bitPattern: UInt32(code)), endedItself: !failed))
+        tell(.init(status: Int32(bitPattern: UInt32(code)), endedItself: !failed))
     }
 }
 #endif

@@ -68,4 +68,12 @@ final class PrintedReasonTests: XCTestCase {
         XCTAssertNil(HarnessAdapterError.ending(code: 0, printed: "\n"))
         XCTAssertEqual(HarnessAdapterError.ending(code: 3, printed: ""), .processExited(code: 3, message: ""))
     }
+
+    func testACrashOfWindowsIsShownByItsWholeCode() {
+        func told(_ code: Int32) -> String { HarnessAdapterError.processExited(code: code, message: "bye").localizedDescription }
+        for (code, shown) in [(-1_073_741_819, "0xC0000005"), (-1_073_741_515, "0xC0000135"), (-532_462_766, "0xE0434352"),
+                              (-1, "-1"), (0, "0"), (3, "3"), (137, "137")] as [(Int32, String)] {
+            XCTAssertEqual(told(code), L10n.format("Harness process exited (%@): %@", shown, "bye"))
+        }
+    }
 }

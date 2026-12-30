@@ -193,7 +193,7 @@
 "Close panel" = "Close panel";
 "Show or hide this task panel" = "Show or hide this task panel";
 "Connect harnesses and check account status." = "Connect harnesses and check account status.";
-"Harness process exited (%d): %@" = "Harness process exited (%d): %@";
+"Harness process exited (%@): %@" = "Harness process exited (%@): %@";
 "Hide sidebar" = "Hide sidebar";
 "Loading diff…" = "Loading diff…";
 "Local AI workbench" = "Local AI workbench";

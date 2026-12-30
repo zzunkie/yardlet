@@ -192,7 +192,7 @@
 "Close panel" = "关闭面板";
 "Show or hide this task panel" = "显示或隐藏此任务面板";
 "Connect harnesses and check account status." = "连接引擎并查看账户状态。";
-"Harness process exited (%d): %@" = "引擎进程已退出 (%d)：%@";
+"Harness process exited (%@): %@" = "引擎进程已退出 (%@)：%@";
 "Hide sidebar" = "隐藏边栏";
 "Loading diff…" = "正在加载差异…";
 "Local AI workbench" = "本地 AI 工作台";

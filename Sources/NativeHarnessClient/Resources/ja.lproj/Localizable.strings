@@ -192,7 +192,7 @@
 "Close panel" = "パネルを閉じる";
 "Show or hide this task panel" = "このタスクパネルを表示または非表示にします";
 "Connect harnesses and check account status." = "ハーネスを接続し、アカウントの状態を確認します。";
-"Harness process exited (%d): %@" = "ハーネスプロセスが終了しました (%d): %@";
+"Harness process exited (%@): %@" = "ハーネスプロセスが終了しました (%@): %@";
 "Hide sidebar" = "サイドバーを非表示";
 "Loading diff…" = "差分を読み込み中…";
 "Local AI workbench" = "ローカル AI ワークベンチ";

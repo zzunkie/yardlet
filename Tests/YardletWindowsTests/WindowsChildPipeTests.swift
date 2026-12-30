@@ -266,7 +266,7 @@ final class WindowsChildPipeTests: XCTestCase {
     }
 
     func testHowAProgramEndedIsKnown() async throws {
-        for (code, status, endedItself) in [(0, 0, true), (7, 7, true), (-1, -1, true), (3, 3, false), (-1_073_741_819, 5, false)] {
+        for (code, status, endedItself) in [(0, 0, true), (7, 7, true), (-1, -1, true), (3, 3, false), (-1_073_741_819, -1_073_741_819, false)] {
             let exit = try ProcessExit(running: command("exit \(code)"))
             let hasEnded = await exit.wait(timeout: .seconds(60))
             XCTAssertTrue(hasEnded)
