@@ -11,6 +11,7 @@ final class RemoteTerminalModel {
     @ObservationIgnored private var openedTasks: Set<String> = []
     @ObservationIgnored private var resuming: [String: Int] = [:]
     @ObservationIgnored private var closing: [(taskID: String, terminalID: String)] = []
+    @ObservationIgnored fileprivate var pace = RemoteTerminalPace()
 
     var keepsTerminals: Bool { model?.offersTerminalReattach == true }
 
@@ -105,17 +106,29 @@ final class RemoteTerminalStream {
     @ObservationIgnored private var sequence = 0
     @ObservationIgnored private var acknowledgement: Task<Void, Never>?
     @ObservationIgnored private var absence: Task<Void, Never>?
+    @ObservationIgnored private var outbox = RemoteTerminalOutbox()
+    @ObservationIgnored private var sizeWaits = false
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    @ObservationIgnored private var staleTyping: Task<Void, Never>?
+    @ObservationIgnored private(set) var keepsTyping = true
+    @ObservationIgnored private var unanswered = 0
+    @ObservationIgnored var typingPause: Duration = .seconds(1)
+    @ObservationIgnored private var lastDropped: ContinuousClock.Instant?
 
     init(owner: RemoteTerminalModel?, taskID: String) { self.owner = owner; self.taskID = taskID }
 
     func start() {
         guard phase != .opening, phase != .running else { return }
         guard let model = owner?.model, model.isConnected else { fail(RemoteError(.unavailable)); return }
+        keepsTyping = true
+        lastDropped = nil
         open(on: model)
     }
 
     private func open(on model: RemoteHostModel) {
         owner?.track(self)
+        owner?.pace.note()
+        unanswered = 0
         generation += 1
         let current = generation
         let taskID = self.taskID
@@ -137,6 +150,7 @@ final class RemoteTerminalStream {
             if attaching != nil, !response.ok, response.error?.code == .notFound {
                 self.terminalID = nil
                 self.phase = .ended
+                self.forgetTyping()
                 self.owner?.release(self)
                 self.onExit?(nil)
                 return
@@ -145,6 +159,7 @@ final class RemoteTerminalStream {
             self.terminalID = id
             self.owner?.register(self, terminalID: id)
             self.sequence = 0
+            self.keepsTyping = true
             self.phase = .running
             self.sendSize()
             if attaching == nil { self.onReady?() }
@@ -153,22 +168,90 @@ final class RemoteTerminalStream {
         }
     }
 
-    func send(_ data: Data) {
-        guard phase == .running, let terminalID, let model = owner?.model else { return }
-        foreground = nil
-        for offset in stride(from: 0, to: data.count, by: RemoteProtocol.maxTerminalChunkBytes) {
-            let chunk = data.subdata(in: offset..<min(data.count, offset + RemoteProtocol.maxTerminalChunkBytes))
+    func send(_ data: Data, isTyped: Bool = true) {
+        switch phase {
+        case .running where !followsDropped:
+            foreground = nil
+            outbox.add(data)
+            sendWaiting()
+        case .opening where keepsTyping && outbox.count + data.count <= RemoteTerminalOutbox.mostWhileOpening:
+            outbox.add(data)
+        case .running where isTyped:
+            lastDropped = .now
+        case .opening where isTyped:
+            dropTyping()
+        default:
+            break
+        }
+    }
+
+    private var followsDropped: Bool { lastDropped.map { $0.duration(to: .now) < typingPause } ?? false }
+
+    private func sendWaiting() {
+        while pause == nil, phase == .running, sizeWaits || !outbox.isEmpty, let terminalID, let owner, let model = owner.model {
+            guard owner.pace.take() else { return rest(for: Self.paceStep) }
             let current = generation
-            model.requestInOrder(.terminalInput(taskID: taskID, terminalID: terminalID, data: chunk)) { [weak self] response in
-                guard let self, self.generation == current, self.phase == .running, !response.ok else { return }
-                self.fail(response.error)
+            if sizeWaits {
+                sizeWaits = false
+                model.requestInOrder(.terminalResize(taskID: taskID, terminalID: terminalID, columns: columns, rows: rows)) {
+                    [weak self] response in
+                    guard let self, self.generation == current, Self.goesAgain(response) else { return }
+                    self.sizeWaits = true
+                    self.rest(for: Self.refusalRest)
+                }
+            } else if let piece = outbox.take() {
+                unanswered += 1
+                model.requestInOrder(.terminalInput(taskID: taskID, terminalID: terminalID, data: piece.bytes)) {
+                    [weak self] response in
+                    guard let self, self.generation == current else { return }
+                    self.unanswered -= 1
+                    guard self.phase == .running, !response.ok else { return }
+                    guard Self.goesAgain(response) else { return self.fail(response.error) }
+                    self.outbox.giveBack(piece)
+                    self.rest(for: Self.refusalRest)
+                }
             }
         }
+    }
+
+    private static let paceStep = Duration.milliseconds(25)
+    private static let refusalRest = Duration.milliseconds(100)
+
+    private static func goesAgain(_ response: RemoteResponse) -> Bool {
+        response.error?.code == .rateLimited || response.error == RemoteHostModel.notConnected
+    }
+
+    private func rest(for duration: Duration) {
+        pause?.cancel()
+        pause = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, let self else { return }
+            self.pause = nil
+            self.sendWaiting()
+        }
+    }
+
+    private func stopResting() {
+        pause?.cancel()
+        pause = nil
+    }
+
+    private func forgetTyping() {
+        stopResting()
+        outbox.clear()
+        sizeWaits = false
+    }
+
+    private func dropTyping() {
+        keepsTyping = false
+        lastDropped = .now
+        forgetTyping()
     }
 
     func readForeground() async -> RemoteTerminalStatus? {
         guard phase == .running, let terminalID, let model = owner?.model else { return nil }
         let current = generation
+        owner?.pace.note()
         let response = await model.response(to: .terminalStatus(taskID: taskID, terminalID: terminalID))
         guard current == generation, phase == .running, response.ok,
               let atPrompt = response.isAtPrompt, let runningProgram = response.isRunningProgram else {
@@ -189,8 +272,9 @@ final class RemoteTerminalStream {
     }
 
     private func sendSize() {
-        guard phase == .running, let terminalID else { return }
-        owner?.model?.requestInOrder(.terminalResize(taskID: taskID, terminalID: terminalID, columns: columns, rows: rows))
+        guard phase == .running else { return }
+        sizeWaits = true
+        sendWaiting()
     }
 
     private func acknowledge(_ sequence: Int, terminalID: String) {
@@ -206,8 +290,8 @@ final class RemoteTerminalStream {
                 }
                 guard !Task.isCancelled, self.phase == .running, self.terminalID == terminalID else { return }
                 if response.ok { return }
-                guard response.error?.code == .rateLimited else { self.fail(response.error); return }
-                try? await Task.sleep(for: .milliseconds(100))
+                guard Self.goesAgain(response) else { self.fail(response.error); return }
+                try? await Task.sleep(for: Self.refusalRest)
             }
         }
     }
@@ -216,6 +300,7 @@ final class RemoteTerminalStream {
         let wasActive = phase == .opening || phase == .running
         generation += 1
         acknowledgement?.cancel()
+        forgetTyping()
         if let terminalID {
             if waitsForConnection { owner?.closeWhenConnected(taskID: taskID, terminalID: terminalID) }
             else { owner?.model?.requestInOrder(.closeTerminal(taskID: taskID, terminalID: terminalID)) }
@@ -240,10 +325,23 @@ final class RemoteTerminalStream {
         }
     }
 
+    private func dropTypingLater() {
+        staleTyping?.cancel()
+        guard let grace = owner?.model?.awayGrace else { return }
+        staleTyping = Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled, let self, self.waitsForConnection else { return }
+            if self.keepsTyping, !self.outbox.isEmpty { return self.dropTyping() }
+            self.keepsTyping = false
+            self.forgetTyping()
+        }
+    }
+
     func leave() {
         guard keepsRunning, phase == .opening || phase == .running || waitsForConnection else { return }
         generation += 1
         acknowledgement?.cancel()
+        forgetTyping()
         waitsForConnection = false
         owner?.unregister(terminalID)
         owner?.release(self)
@@ -256,16 +354,20 @@ final class RemoteTerminalStream {
         guard phase == .opening || phase == .running || waitsForConnection else { return }
         generation += 1
         acknowledgement?.cancel()
+        stopResting()
         owner?.unregister(terminalID)
         foreground = nil
         if waits, keepsRunning {
+            if unanswered > 0 { dropTyping() }
             goShortlyAway()
+            if !waitsForConnection { dropTypingLater() }
             phase = .opening
             waitsForConnection = true
             if terminalID == nil { resumes = true }
             return
         }
         waitsForConnection = false
+        forgetTyping()
         owner?.release(self)
         terminalID = nil
         phase = .failed(L10n.string("Connection lost"))
@@ -302,9 +404,17 @@ final class RemoteTerminalStream {
             acknowledgement?.cancel()
             owner?.unregister(terminalID)
             foreground = nil
-            if let model = owner?.model, model.isConnected { open(on: model) } else { waitsForConnection = true; phase = .opening }
+            if unanswered > 0 { dropTyping() }
+            if let model = owner?.model, model.isConnected {
+                open(on: model)
+            } else {
+                waitsForConnection = true
+                phase = .opening
+                dropTypingLater()
+            }
         case .terminalClosed:
             acknowledgement?.cancel()
+            forgetTyping()
             closeReason = event.reason
             owner?.unregister(terminalID)
             owner?.release(self)
@@ -319,6 +429,7 @@ final class RemoteTerminalStream {
 
     private func fail(_ error: RemoteError?) {
         acknowledgement?.cancel()
+        forgetTyping()
         if let terminalID { owner?.model?.requestInOrder(.closeTerminal(taskID: taskID, terminalID: terminalID)) }
         owner?.unregister(terminalID)
         owner?.release(self)

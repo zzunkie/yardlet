@@ -270,7 +270,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     func send(_ bytes: [UInt8]) {
         if isStarting { return typedEarly += bytes }
-        guard isRunning, !bytes.isEmpty else { return }
+        guard isRunning || (hosting as? RemoteTerminalHosting)?.isOpening == true, !bytes.isEmpty else { return }
         actionError = nil
         if let hosting { hosting.send(bytes[...]) } else { console?.write(bytes) }
     }
@@ -278,7 +278,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
     private func answer(_ answer: ArraySlice<UInt8>) {
         let bytes = TerminalMouse.released(releasedButton, in: answer)
         if let hosting {
-            if isPointing, isRunning { hosting.send(bytes) }
+            guard isPointing, isRunning else { return }
+            if let remote = hosting as? RemoteTerminalHosting { remote.point(bytes) } else { hosting.send(bytes) }
         } else {
             console?.write(Array(bytes))
         }

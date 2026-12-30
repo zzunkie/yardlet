@@ -656,7 +656,7 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
         send(data)
     }
     func send(_ data: ArraySlice<UInt8>) {
-        guard isRunning else { return }
+        guard isRunning || (hosting as? RemoteTerminalHosting)?.isOpening == true else { return }
         actionError = nil
         hosting.send(data)
     }

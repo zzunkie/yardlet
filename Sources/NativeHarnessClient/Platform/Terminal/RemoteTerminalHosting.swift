@@ -13,6 +13,7 @@ final class RemoteTerminalHosting: TerminalHosting {
     var isAtPrompt: Bool? { stream.foreground?.isAtPrompt }
     func refreshPromptState() async -> Bool? { await stream.readForeground()?.isAtPrompt }
     var isReady: Bool { stream.phase == .running }
+    var isOpening: Bool { stream.phase == .opening }
     var statusMessage: String? {
         switch stream.phase {
         case .opening: stream.isShortlyAway ? nil : L10n.string("Connecting…")
@@ -30,6 +31,7 @@ final class RemoteTerminalHosting: TerminalHosting {
     }
     func start() { stream.start() }
     func send(_ bytes: ArraySlice<UInt8>) { stream.send(Data(bytes)) }
+    func point(_ bytes: ArraySlice<UInt8>) { stream.send(Data(bytes), isTyped: false) }
     func resize(columns: Int, rows: Int) { stream.resize(columns: columns, rows: rows) }
     func stop() { stream.stop() }
 }
