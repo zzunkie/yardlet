@@ -2143,6 +2143,7 @@
 "Show in notification area" = "通知領域に表示";
 "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there." = "実行中、未読、最近のタスクと使用状況を表示します。ウインドウを閉じても、Yardlet とタスクは通知領域で実行を続けます。";
 "Launch at login" = "ログイン時に開く";
+"So this PC can be reached again after a restart, once you have signed in to Windows." = "PC を再起動しても、Windows にサインインすれば、この PC に再び接続できます。";
 "Allow Yardlet in Login Items in System Settings" = "システム設定の「ログイン項目」で Yardlet を許可してください";
 "Turn the sidebar activity view on or off" = "サイドバーのアクティビティ表示を切り替えます";
 "5h" = "5時間";

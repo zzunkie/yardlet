@@ -76,7 +76,7 @@ final class SettingsPane {
         passwords = vault.map { PasswordSettings(vault: $0, log: log, windowHandle: windowHandle, context: context) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
-        remote = service.map { RemoteSettingsPane(service: $0) }
+        remote = service.map { RemoteSettingsPane(service: $0, launch: model.launchAtLogin) }
         connect = ConnectToMacSection(directory: directory, service: service, log: log)
         yardletAccount = service.map { YardletAccountSettings(service: $0, directory: directory, log: log) }
         sections = Self.sections(model: model)

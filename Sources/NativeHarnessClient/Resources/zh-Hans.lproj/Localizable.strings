@@ -2143,6 +2143,7 @@
 "Show in notification area" = "在通知区域中显示";
 "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there." = "列出正在运行、未读及最近的任务和用量。关闭窗口后，Yardlet 及其任务会继续在通知区域中运行。";
 "Launch at login" = "登录时启动";
+"So this PC can be reached again after a restart, once you have signed in to Windows." = "重启电脑并登录 Windows 后，仍可连接到这台电脑。";
 "Allow Yardlet in Login Items in System Settings" = "在“系统设置”的“登录项”中允许 Yardlet";
 "Turn the sidebar activity view on or off" = "开启或关闭边栏活动视图";
 "5h" = "5 小时";

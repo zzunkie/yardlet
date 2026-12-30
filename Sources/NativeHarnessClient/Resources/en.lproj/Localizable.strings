@@ -2225,6 +2225,7 @@
 "Show in notification area" = "Show in notification area";
 "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there." = "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there.";
 "Launch at login" = "Launch at login";
+"So this PC can be reached again after a restart, once you have signed in to Windows." = "So this PC can be reached again after a restart, once you have signed in to Windows.";
 "Allow Yardlet in Login Items in System Settings" = "Allow Yardlet in Login Items in System Settings";
 "Turn the sidebar activity view on or off" = "Turn the sidebar activity view on or off";
 "5h" = "5h";

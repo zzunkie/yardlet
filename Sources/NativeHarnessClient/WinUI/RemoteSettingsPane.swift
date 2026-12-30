@@ -17,6 +17,9 @@ final class RemoteSettingsPane {
     private var enabledRow = Border()
     private var outsideRow = Border()
     private var keepAwakeRow = Border()
+    private let launch: LaunchAtLogin?
+    private let launchSwitch = SettingsGroup.toggle(named: YardletSetting.launchAtLogin.title)
+    private var launchRow: Border?
     private var reachRow = Border()
     private var reachLine = TextBlock()
     private let linkPanel = StackPanel()
@@ -47,8 +50,9 @@ final class RemoteSettingsPane {
     private var confirmingPlace = NewPlace()
     private var loggedReach: String?
 
-    init(service: RemoteControlService) {
+    init(service: RemoteControlService, launch: LaunchAtLogin?) {
         self.service = service
+        self.launch = launch
         view.spacing = SettingsStyle.groupSpacing
         enabledSwitch.isOn = service.isEnabled
         enabledSwitch.toggled.addHandler { [weak self] _, _ in
@@ -81,6 +85,7 @@ final class RemoteSettingsPane {
             title: YardletSetting.keepAwakeOnPower.title, description: YardletSetting.keepAwakeOnPower.detail,
             control: keepAwakeSwitch)
         keepAwakeRow = connections.append(keepAwake)
+        if let launch { launchRow = connections.append(launchContent(launch)) }
         let (reach, reachLine) = SettingsGroup.row(title: L10n.string("Connections"))
         self.reachLine = reachLine
         SettingsGroup.offerSelection(on: reachLine)
@@ -108,6 +113,26 @@ final class RemoteSettingsPane {
          SettingsSearch.Anchor.pairedDevices: devicesPanel]
     }
 
+    private func launchContent(_ launch: LaunchAtLogin) -> UIElement {
+        let words = L10n.string("So this PC can be reached again after a restart, once you have signed in to Windows.")
+        let (content, line) = SettingsGroup.row(title: YardletSetting.launchAtLogin.title, description: words, control: launchSwitch)
+        launchSwitch.isOn = launch.isOn == true
+        launchSwitch.toggled.addHandler { [weak self] _, _ in
+            guard let self, let launch = self.launch, self.launchSwitch.isOn != (launch.isOn == true) else { return }
+            let refusal = launch.set(self.launchSwitch.isOn)
+            WholeWords.show(refusal ?? words, in: line)
+            self.launchSwitch.isOn = launch.isOn == true
+            self.log.write("remote host at login: \(self.launchSwitch.isOn ? "on" : "off")")
+        }
+        return content
+    }
+
+    private func followLaunch() {
+        guard let launch else { return }
+        launch.refresh()
+        launchSwitch.isOn = launch.isOn == true
+    }
+
     private func followSwitches() {
         let (isEnabled, fromOutside, keepsAwake) = withObservationTracking {
             (service.isEnabled, service.isRelayEnabled, service.keepsAwakeOnPower)
@@ -117,10 +142,12 @@ final class RemoteSettingsPane {
         outsideRow.visibility = isEnabled && service.relayURL != nil ? .visible : .collapsed
         if outsideSwitch.isOn != fromOutside { outsideSwitch.isOn = fromOutside }
         keepAwakeRow.visibility = isEnabled ? .visible : .collapsed
+        launchRow?.visibility = isEnabled ? .visible : .collapsed
         if keepAwakeSwitch.isOn != keepsAwake { keepAwakeSwitch.isOn = keepsAwake }
     }
 
     func show() {
+        followLaunch()
         service.retryIfKeysUnread()
         Task { await service.reloadDevices() }
     }
