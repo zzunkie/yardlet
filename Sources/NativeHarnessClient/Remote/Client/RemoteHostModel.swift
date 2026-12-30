@@ -96,6 +96,7 @@ final class RemoteHostModel: Identifiable {
     var showsArchive = false
     var renameTask: SessionRecord?
     var renameTitle = ""
+    @ObservationIgnored var untakenTitles: [UUID: String] = [:]
     var accountTask: SessionRecord?
     var deleteTask: SessionRecord?
     var archiveProject: WorkspaceGroup?

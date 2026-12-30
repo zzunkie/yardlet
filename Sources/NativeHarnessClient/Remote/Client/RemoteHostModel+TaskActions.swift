@@ -59,6 +59,25 @@ extension RemoteHostModel {
         send(.taskAction(taskID: session.id.uuidString, action: action))
     }
 
+    func offerRename(_ session: SessionRecord) {
+        renameTitle = untakenTitles[session.id] ?? session.title
+        renameTask = session
+    }
+
+    func rename(_ session: SessionRecord, to title: String) {
+        guard taskActions else { return }
+        untakenTitles[session.id] = title
+        let sent = RemoteRequest.taskAction(taskID: session.id.uuidString, action: .init(.rename, value: title))
+        request(sent) { [weak self] response in
+            guard let self else { return }
+            if response.ok { self.tookTitle(title, of: session.id) } else { self.refuse(response.error, of: sent.taskID) }
+        }
+    }
+
+    func tookTitle(_ title: String, of id: UUID) {
+        if untakenTitles[id] == title { untakenTitles[id] = nil }
+    }
+
     func openOriginalConversation(of session: SessionRecord) async {
         if let id = await originalConversation(of: session) { select(.task(id)) }
     }

@@ -681,6 +681,38 @@ final class WindowsHostWaitsTests: XCTestCase {
                        RemoteHostModel.message(for: RemoteError(.busy), host: model.name))
     }
 
+    func testATitleThatWasNotTakenIsKeptForItsTask() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        var snapshot = RemoteResponse(re: host.snapshots[0])
+        snapshot.taskActions = true
+        model.handle(.response(snapshot))
+        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Notes")
+        let actions = TaskActions(source: .remote(model), log: .shared, host: { nil }, windowHandle: { 0 })
+        actions.rename(session, to: "Plan", in: model)
+        try await settle { host.actions.count == 1 }
+        host.loseLine()
+        XCTAssertEqual(model.untakenTitles, [session.id: "Plan"])
+        model.offerRename(session)
+        XCTAssertEqual(model.renameTitle, "Plan")
+        host.comeBack()
+        try await settle { host.snapshots.count == 2 }
+        snapshot.re = host.snapshots[1]
+        model.handle(.response(snapshot))
+        actions.rename(session, to: "The plan", in: model)
+        try await settle { host.actions.count == 2 }
+        model.handle(.response(RemoteResponse(re: host.actions[1])))
+        XCTAssertTrue(model.untakenTitles.isEmpty)
+        model.rename(session, to: "Our plan")
+        try await settle { host.actions.count == 3 }
+        XCTAssertEqual(model.untakenTitles, [session.id: "Our plan"])
+        model.handle(.response(RemoteResponse(re: host.actions[2])))
+        XCTAssertTrue(model.untakenTitles.isEmpty)
+        model.offerRename(session)
+        XCTAssertEqual(model.renameTitle, "Notes")
+    }
+
     func testARefusedRestoreReadsTheArchiveAgain() async throws {
         let host = Host(), model = host.model
         try await settle { host.snapshots.count == 1 }

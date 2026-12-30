@@ -14,7 +14,7 @@ extension RemoteHostModel {
             hasProviderSession: { session in self.tasks.first { $0.id == session.id.uuidString }?.hasProviderSession == true },
             isAttached: { session in self.tasks.first { $0.id == session.id.uuidString }?.attached == true },
             onResume: { self.taskAction($0, .init(.resume)) },
-            onRename: { self.renameTitle = $0.title; self.renameTask = $0 },
+            onRename: { self.offerRename($0) },
             onTogglePinned: { self.send(.setPinned(taskID: $0.id.uuidString, pinned: !$0.isPinned)) },
             onArchive: { self.send(.archiveTask(taskID: $0.id.uuidString)) },
             onBackToConversation: { self.select(.task($0.id.uuidString)) },

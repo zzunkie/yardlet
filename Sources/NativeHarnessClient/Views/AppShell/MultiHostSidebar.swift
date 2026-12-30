@@ -536,10 +536,7 @@ private struct RemoteSidebarRowActions {
                 },
                 onArchive: { session in model?.send(.archiveTask(taskID: session.id.uuidString)) },
                 onDelete: model?.taskActions == true ? { model?.deleteTask = $0 } : nil,
-                onRename: model?.taskActions == true ? { session in
-                    model?.renameTitle = session.title
-                    model?.renameTask = session
-                } : nil,
+                onRename: model?.taskActions == true ? { model?.offerRename($0) } : nil,
                 onMarkRead: model.map { model in { model.markRead([$0.id.uuidString]) } },
                 onMarkUnread: model?.taskActions == true ? { model?.taskAction($0, .init(.markUnread)) } : nil,
                 projectMove: model?.projectMoveOptions(session) ?? .none,

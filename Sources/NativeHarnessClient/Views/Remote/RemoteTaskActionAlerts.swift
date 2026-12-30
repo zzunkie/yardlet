@@ -23,8 +23,9 @@ struct RemoteTaskActionAlerts: ViewModifier {
                     }
                 }
             }
-            .modifier(TaskRenameAlert(session: $model.renameTask, title: $model.renameTitle) { session, title in
-                model.taskAction(session, .init(.rename, value: title))
+            .modifier(TaskRenameAlert(session: $model.renameTask, title: $model.renameTitle,
+                                      cancel: { model.untakenTitles[$0.id] = nil }) { session, title in
+                model.rename(session, to: title)
             })
             .alert(L10n.string("Delete task?"), isPresented: Binding(
                 get: { model.deleteTask != nil }, set: { if !$0 { model.deleteTask = nil } })) {

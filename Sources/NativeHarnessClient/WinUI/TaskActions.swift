@@ -56,11 +56,13 @@ final class TaskActions {
 
     var managesWorkspace: Bool { model != nil }
 
-    private func send(_ request: RemoteRequest, for tasks: [UUID], to model: RemoteHostModel) {
+    private func send(_ request: RemoteRequest, for tasks: [UUID], to model: RemoteHostModel,
+                      answered: @escaping @MainActor (Bool) -> Void = { _ in }) {
         willAskHost()
         let ends = model.presses.begin(tasks)
         model.request(request) { [tellRefusal] response in
             tasks.forEach(ends)
+            answered(response.ok)
             guard !response.ok, !tellRefusal(response.error) else { return }
             model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
         }
@@ -564,20 +566,33 @@ final class TaskActions {
     func rename(_ id: UUID) {
         guard let session = session(id) else { return }
         let field = TextBox()
-        field.text = session.title
+        field.text = remote?.untakenTitles[id] ?? session.title
         field.placeholderText = L10n.string("Task title")
         try? AutomationProperties.setName(field, L10n.string("Task title"))
         Self.takeKeyboard(field)
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
-            isDefault: true, typing: field, needsWords: true) { [weak self] in
+            isDefault: true, typing: field, needsWords: true,
+            onCancel: { [weak self] in self?.remote?.untakenTitles[id] = nil }) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let self, !title.isEmpty, let session = self.session(id) else { return }
             self.log.write("renamed: \(QAEventLog.masked(title))")
             switch self.source {
             case let .local(model): await model.rename(session, to: title)
-            case let .remote(model): self.act(.init(.rename, value: title), on: session, in: model)
+            case let .remote(model): self.rename(session, to: title, in: model)
             }
         }
+    }
+
+    func rename(_ session: SessionRecord, to title: String, in model: RemoteHostModel) {
+        guard model.taskActions else { return }
+        model.untakenTitles[session.id] = title
+        send(.taskAction(taskID: session.id.uuidString, action: .init(.rename, value: title)), for: [session.id], to: model) { isTaken in
+            if isTaken { model.tookTitle(title, of: session.id) }
+        }
+    }
+
+    private var remote: RemoteHostModel? {
+        if case let .remote(model) = source { model } else { nil }
     }
 
     static func takeKeyboard(_ field: TextBox) {
@@ -850,7 +865,8 @@ final class TaskActions {
     }
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
-                     typing field: TextBox? = nil, needsWords: Bool = false, action: @escaping @MainActor () async -> Void) {
+                     typing field: TextBox? = nil, needsWords: Bool = false,
+                     onCancel: @escaping @MainActor () -> Void = {}, action: @escaping @MainActor () async -> Void) {
         guard let root = host()?.xamlRoot else { return }
         let dialog = ContentDialog()
         dialog.title = title
@@ -867,7 +883,7 @@ final class TaskActions {
         Task {
             let result = await DialogLeaving.answer(of: dialog) { field?.text != opened }
             typing?.dispose()
-            guard let result, result == .primary || !cancels else { return }
+            guard let result, result == .primary || !cancels else { return onCancel() }
             let end = WindowKeyboard.ask()
             await action()
             end()

@@ -393,7 +393,7 @@ struct RemoteHostView: View {
             onTogglePinned: { session in model.send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned)) },
             onArchive: { session in model.send(.archiveTask(taskID: session.id.uuidString)) },
             onDelete: model.taskActions ? { model.deleteTask = $0 } : nil,
-            onRename: model.taskActions ? { model.renameTitle = $0.title; model.renameTask = $0 } : nil,
+            onRename: model.taskActions ? { model.offerRename($0) } : nil,
             onChooseAccount: model.chooseTaskAccount,
             onMarkRead: { session in model.markRead([session.id.uuidString]) },
             onMarkUnread: model.taskActions ? { model.taskAction($0, .init(.markUnread)) } : nil,
