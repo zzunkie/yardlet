@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum GrokUsage {
     static let arguments = ["usage", "--json"]
@@ -15,7 +16,7 @@ enum GrokUsage {
             let used = min(max(percent / 100, 0), 1)
             rows.append(AccountUsageMetric(
                 id: "grok:monthly", label: L10n.string("Monthly limit"), usedFraction: used,
-                detail: L10n.format("%.0f%% used", used * 100),
+                detail: UsageLimitRemaining(usedFraction: used).text,
                 resetsAt: periodStart(billing).flatMap { calendar.date(byAdding: .month, value: 1, to: $0) },
                 evidence: .exactQuota))
         }
@@ -24,7 +25,7 @@ enum GrokUsage {
             let used = min(max(spent / cap, 0), 1)
             rows.append(AccountUsageMetric(
                 id: "grok:on-demand", label: L10n.string("On-demand spending"), usedFraction: used,
-                detail: L10n.format("%.0f%% used", used * 100), resetsAt: nil, evidence: .exactQuota))
+                detail: UsageLimitRemaining(usedFraction: used).text, resetsAt: nil, evidence: .exactQuota))
         }
         return rows.isEmpty ? nil : rows
     }

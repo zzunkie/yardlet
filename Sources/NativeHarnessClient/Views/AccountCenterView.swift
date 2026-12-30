@@ -1,6 +1,7 @@
 import AppKit
 @preconcurrency import SwiftTerm
 import SwiftUI
+import YardletRemote
 
 enum ConnectionCenterTab { case accounts, harnesses }
 
@@ -1037,11 +1038,11 @@ struct ConnectionCenterContent: View {
                     .font(.parity(.caption, scale: 1))
                     .foregroundStyle(.tertiaryText)
                 Spacer()
-                Text(metric.detail).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
+                Text(metric.shownDetail).font(.parity(.caption, scale: 1)).foregroundStyle(.secondaryText)
             }
-            if let usedFraction = metric.usedFraction {
-                ProgressView(value: min(max(1 - usedFraction, 0), 1))
-                    .tint(usedFraction >= 0.9 ? .orange : ParityTheme.accent)
+            if let remaining = metric.remaining {
+                ProgressView(value: remaining.fraction)
+                    .tint(remaining.isLow ? .orange : ParityTheme.accent)
                 if let resetsAt = metric.resetsAt {
                     Text(L10n.format(
                         "Resets %@",

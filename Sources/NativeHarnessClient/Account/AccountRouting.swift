@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum AccountRouting {
     static let nearlySpentFraction = 0.10
@@ -205,9 +206,9 @@ struct PlanLimit: LocalizedError, Equatable, Sendable {
 
     var message: String {
         guard let resetsAt else {
-            return L10n.format("%@ has used 100%% of its plan limit. Reset time unavailable.", accountName)
+            return L10n.format("%@ has 0%% of its plan limit remaining. Reset time unavailable.", accountName)
         }
-        return L10n.format("%@ has used 100%% of its plan limit. Resets %@.", accountName,
+        return L10n.format("%@ has 0%% of its plan limit remaining. Resets %@.", accountName,
                            ProviderNoticeText.resetTime(resetsAt))
     }
 
@@ -287,7 +288,7 @@ struct AccountAssignment: Codable, Equatable, Sendable {
             }
         }
         if let windowLabel, let usedFraction {
-            parts.append(L10n.format("%@ %lld%% used", windowLabel, Int64(saturating: (usedFraction * 100).rounded())))
+            parts.append("\(windowLabel) \(UsageLimitRemaining(usedFraction: usedFraction).text)")
             if let resetsAt { parts.append(L10n.format("Resets %@", ProviderNoticeText.resetTime(resetsAt, now: now))) }
         }
         if basis == .nearlySpent, let freesUpAt {

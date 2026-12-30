@@ -372,9 +372,10 @@ struct HostSettingsView: View {
                             .foregroundStyle(YardletPalette.onSurfaceVariant)
                         Spacer(minLength: 8)
                         if let used = window.usedFraction {
-                            Text(verbatim: "\(Int((used * 100).rounded()))%")
+                            let remaining = UsageLimitRemaining(usedFraction: used)
+                            Text(verbatim: remaining.text)
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(YardletPalette.onSurface)
+                                .foregroundStyle(remaining.isLow ? YardletPalette.warningText : YardletPalette.onSurface)
                         } else if !window.detail.isEmpty {
                             Text(verbatim: window.detail)
                                 .font(.caption)
@@ -383,7 +384,7 @@ struct HostSettingsView: View {
                         }
                     }
                     if let used = window.usedFraction {
-                        MonochromeProgressBar(fraction: used)
+                        MonochromeProgressBar(remaining: UsageLimitRemaining(usedFraction: used))
                     }
                     if let resetsAt = window.resetsAt {
                         Text("Resets \(session.date(resetsAt).formatted(.relative(presentation: .named)))")
@@ -577,7 +578,7 @@ struct HostSettingsView: View {
         if let plan = account.plan, !plan.isEmpty { parts.append(plan) }
         if let detail = account.detail, !detail.isEmpty, detail != account.name { parts.append(detail) }
         if account.state != .paymentRequired, let firstUsage = account.usage.first, let pct = firstUsage.usedPercent {
-            parts.append("\(firstUsage.label) \(pct)%")
+            parts.append("\(firstUsage.label) \(UsageLimitRemaining(usedPercent: Double(pct)).text)")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -1011,14 +1012,10 @@ struct HostSettingsView: View {
 }
 
 struct MonochromeProgressBar: View {
-    let fraction: Double
-
-    private var clamped: Double { min(max(fraction, 0), 1) }
+    let remaining: UsageLimitRemaining
 
     private var fillColor: Color {
-        if fraction >= 0.95 { return YardletPalette.Status.failed }
-        if fraction >= 0.80 { return YardletPalette.Status.limit }
-        return YardletPalette.primary
+        remaining.isLow ? YardletPalette.Status.limit : YardletPalette.primary
     }
 
     var body: some View {
@@ -1028,7 +1025,7 @@ struct MonochromeProgressBar: View {
                     .fill(YardletPalette.surfaceContainerHighest)
                 Capsule()
                     .fill(fillColor)
-                    .frame(width: max(0, proxy.size.width * clamped))
+                    .frame(width: max(0, proxy.size.width * remaining.fraction))
             }
         }
         .frame(height: 6)

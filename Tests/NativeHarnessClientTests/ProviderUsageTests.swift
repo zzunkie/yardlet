@@ -216,10 +216,10 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertEqual(GrokUsage.arguments, ["usage", "--json"])
         XCTAssertEqual(GrokUsage.metrics(fromOutput: "Checking for updates…\n" + answer, exitCode: 0), [
             AccountUsageMetric(id: "grok:monthly", label: L10n.string("Monthly limit"), usedFraction: 0.425,
-                               detail: L10n.format("%.0f%% used", 42.5),
+                               detail: L10n.format("%.0f%% remaining", 58.0),
                                resetsAt: Date(timeIntervalSince1970: 1_797_292_800), evidence: .exactQuota),
             AccountUsageMetric(id: "grok:on-demand", label: L10n.string("On-demand spending"), usedFraction: 0.25,
-                               detail: L10n.format("%.0f%% used", 25.0), resetsAt: nil, evidence: .exactQuota)
+                               detail: L10n.format("%.0f%% remaining", 75.0), resetsAt: nil, evidence: .exactQuota)
         ])
         XCTAssertEqual(GrokUsage.metrics(fromOutput: #"{"creditUsagePercent":130,"billingPeriodStart":1794700800000}"#,
                                          exitCode: 0)?.first?.usedFraction, 1)

@@ -1,6 +1,7 @@
 import Foundation
 import UWP
 import WinUI
+import YardletRemote
 
 @MainActor
 struct LimitLook {
@@ -50,12 +51,12 @@ final class LimitRows {
 
     func add(_ window: AccountLimitWindow, value: String, runsOutAt: Date? = nil, now: Date = Date()) {
         addRow()
-        let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.text
+        let tint = window.isLow ? ComposerParts.orange : WindowsTheme.text
         let name = words(window.name, WindowsTheme.secondaryText)
         if !look.isWhole { name.maxWidth = look.size * Self.shortName }
         place(name, 0)
-        if let percent = window.remainingPercent {
-            let level = LimitBar.make(percent / 100, tint: tint)
+        if let fraction = window.remainingFraction {
+            let level = LimitBar.make(fraction, tint: tint)
             level.minWidth = Self.leastBar
             place(level, 1)
         }
@@ -138,7 +139,7 @@ enum AccountLimits {
         let name = SettingsGroup.text(title, selectable: true)
         column.children.append(name)
         let scroller = ScrollViewer()
-        scroller.content = bars(block.metrics.map { (AccountLimitWindow(metric: $0), $0.detail) }, look: .card)
+        scroller.content = bars(block.metrics.map { (AccountLimitWindow(metric: $0), $0.shownDetail) }, look: .card)
         scroller.maxHeight = 390
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -154,7 +155,7 @@ enum AccountLimits {
         let size = SettingsStyle.detailFontSize
         let parts = [SidebarStyle.label(metric.label, size: size, color: WindowsTheme.text),
                      SidebarStyle.label(metric.evidence.displayName, size: size, color: WindowsTheme.tertiaryText),
-                     SidebarStyle.label(metric.detail, size: size)]
+                     SidebarStyle.label(metric.shownDetail, size: size)]
         for (column, part) in parts.enumerated() {
             try? Grid.setColumn(part, Int32(column))
             names.children.append(part)
@@ -162,8 +163,9 @@ enum AccountLimits {
         let row = StackPanel()
         row.spacing = 4
         row.children.append(names)
-        if let used = metric.usedFraction {
-            row.children.append(LimitBar.make(1 - used, tint: used >= 0.9 ? ComposerParts.orange : WindowsTheme.accent))
+        if let remaining = metric.remaining {
+            row.children.append(LimitBar.make(remaining.fraction,
+                                              tint: remaining.isLow ? ComposerParts.orange : WindowsTheme.accent))
             if let date = metric.resetsAt {
                 let line = SettingsGroup.text(L10n.format("Resets %@", date.formatted(date: .abbreviated, time: .shortened)))
                 line.fontSize = AccountListStyle.detailSize
@@ -177,7 +179,7 @@ enum AccountLimits {
     static func bars(_ metrics: [AccountUsageMetric], look: LimitLook = .row) -> Grid {
         bars(metrics.map { metric in
             let window = AccountLimitWindow(metric: metric)
-            return (window, metric.detail.isEmpty ? window.accountRemainingText : metric.detail)
+            return (window, metric.remaining == nil && !metric.detail.isEmpty ? metric.detail : window.remainingText)
         }, look: look)
     }
 
@@ -188,7 +190,7 @@ enum AccountLimits {
     }
 
     static func notice(_ windows: [AccountLimitWindow]) -> Grid {
-        let rows = bars(windows.map { ($0, $0.accountRemainingText) }, look: .notice)
+        let rows = bars(windows.map { ($0, $0.remainingText) }, look: .notice)
         rows.horizontalAlignment = .left
         let room = Grid()
         room.children.append(rows)

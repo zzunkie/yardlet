@@ -177,21 +177,22 @@ struct SessionRailInfoLimits: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) {
             ForEach(limits) { limit in
-                let isHigh = limit.fraction >= 0.8
                 GridRow {
                     Text(limit.label)
                         .foregroundStyle(ParityTheme.text2)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .frame(maxWidth: 104 * interfaceScale, alignment: .leading)
-                    DesignMeter(label: limit.name, value: limit.fraction)
+                        .frame(minWidth: 0, maxWidth: 104 * interfaceScale, alignment: .leading)
+                        .layoutPriority(-1)
+                    DesignMeter(label: limit.name, value: limit.fraction, warns: limit.isLow)
                         .frame(minWidth: 44 * interfaceScale)
-                    Text(verbatim: "\(Int((limit.fraction * 100).rounded()))%")
-                        .fontWeight(isHigh ? .semibold : .regular)
+                    Text(limit.text)
+                        .fontWeight(limit.isLow ? .semibold : .regular)
                         .monospacedDigit()
-                        .foregroundStyle(isHigh ? ParityTheme.statusWarning : ParityTheme.text)
-                        .fixedSize()
+                        .foregroundStyle(limit.isLow ? ParityTheme.statusWarning : ParityTheme.text)
                         .frame(minWidth: 34 * interfaceScale, alignment: .trailing)
+                        .fixedSize()
+                        .gridColumnAlignment(.trailing)
                 }
                 .frame(minHeight: 26 * interfaceScale)
                 .help(limit.resetsAt.map { "\(limit.name) · " + L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }

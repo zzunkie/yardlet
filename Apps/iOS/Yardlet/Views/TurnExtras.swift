@@ -156,24 +156,24 @@ private struct UsageLine: View {
     let session: HostSession
 
     var body: some View {
-        let percent = usage.usedPercent.map { min(max($0, 0), 100) }
+        let remaining = usage.usedPercent.map { UsageLimitRemaining(usedPercent: Double($0)) }
         HStack(spacing: 8) {
-            if let percent {
-                ProgressView(value: Double(percent), total: 100)
-                    .tint(percent >= 90 ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
+            if let remaining {
+                ProgressView(value: remaining.fraction)
+                    .tint(remaining.isLow ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
                     .frame(width: 36)
             }
-            Text(text(percent))
+            Text(text(remaining))
                 .font(.footnote)
                 .foregroundStyle(YardletPalette.onSurfaceVariant)
                 .lineLimit(1)
         }
     }
 
-    private func text(_ percent: Int?) -> String {
+    private func text(_ remaining: UsageLimitRemaining?) -> String {
         var parts: [String] = []
-        if let percent {
-            parts.append(String(localized: "\(usage.label) \(percent)%"))
+        if let remaining {
+            parts.append("\(usage.label) \(remaining.text)")
         } else if !usage.label.isEmpty {
             parts.append(usage.label)
         }

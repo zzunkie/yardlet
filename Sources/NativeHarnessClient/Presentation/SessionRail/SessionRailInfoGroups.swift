@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum SessionRailInfoGroup: String, CaseIterable, Identifiable, Sendable {
     case previews
@@ -76,10 +77,13 @@ struct SessionRailInfoUsage: Equatable, Sendable {
     struct Limit: Equatable, Sendable, Identifiable {
         var id: String
         var name: String
-        var fraction: Double
+        var remaining: UsageLimitRemaining
         var resetsAt: Date?
 
         var label: String { SessionRailContent.shortWindowName(name) }
+        var fraction: Double { remaining.fraction }
+        var text: String { remaining.text }
+        var isLow: Bool { remaining.isLow }
     }
 
     struct Tokens: Equatable, Sendable, Identifiable {
@@ -101,8 +105,7 @@ struct SessionRailInfoUsage: Equatable, Sendable {
             usage.context = Context(usedTokens: used, fraction: content.context?.fraction)
         }
         usage.limits = (content.usage?.windows ?? []).compactMap { window in
-            window.usedPercent.map { Limit(id: window.id, name: window.name, fraction: min(max($0 / 100, 0), 1),
-                                           resetsAt: window.resetsAt) }
+            window.remaining.map { Limit(id: window.id, name: window.name, remaining: $0, resetsAt: window.resetsAt) }
         }
         usage.tokens = content.usageBreakdowns.compactMap { breakdown in
             breakdown.total.map { Tokens(label: breakdown.reportedTitle, tokens: $0) }

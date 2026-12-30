@@ -20,7 +20,7 @@ The screen flow is in [ACCOUNT_SELECTION_UX.md](ACCOUNT_SELECTION_UX.md).
   When more than one of the harness's accounts is in automatic assignment, the menu starts with **Automatic**, chosen
   until the person chooses an account: the task then starts on the account `AccountRouting.pick` picks when it is sent,
   after the same check of the readings an agent's child task gets, and a line above the composer's controls names the
-  account and why ("work@example.com · Chosen automatically · 5 hour limit 12% used · Resets 3:00 PM"), before sending
+  account and why ("work@example.com · Chosen automatically · 5 hour limit 88% remaining · Resets 3:00 PM"), before sending
   and while the task starts. The task's hover card keeps the reason. An account the person chooses stands until they
   choose Automatic again. A task started from the phone follows the same choice. **Choose the account for new tasks
   automatically** in Settings › Harness Accounts turns Automatic off; the menu is then as it was without it, and only that
@@ -429,11 +429,20 @@ several), and choosing an account counts a group's limits only for the models in
 `claude-opus-5-5` has room while only the Gemini group is spent, and the reverse. A model is in a group when its name
 holds the group's name or one of its families ("Claude", "GPT"). A task whose model is not known, or is in no group of the
 reading, could be in any, so every group's limits count for it.
+
+Every limit a person reads, on the Mac, Windows and the phone, says the share that is left (`UsageLimitRemaining`, one
+rule for every app): "88% remaining", always with the word, "< 1% remaining" when something is left that rounds to 0,
+and "0% remaining" when nothing is. Its bar is filled by what is left and empties as the window is used, in the
+warning color at 20% remaining or less; a limit warning reads "Session limit has 10% remaining". The context ring
+still fills as the conversation grows, money and credits are still amounts spent, and what agents read (the
+`list_accounts` and account lines of the agent tools, and `usedPercent` in the remote protocol) keeps the share used.
+Choosing an account still treats a window at or under 10% left as nearly spent.
+
 Where an account's limits are summed up on one line (the menu bar's Usage lines, Settings › Harness Accounts, a task's
 Usage card), each of these peer groups gives the one of its five-hour and weekly windows with the least left, named after
-the group ("Gemini Weekly 64% left · Claude and GPT Weekly 0% left"), so a spent group is never left out; every row is
+the group ("Gemini Weekly 64% remaining · Claude and GPT Weekly 0% remaining"), so a spent group is never left out; every row is
 listed where all limits are (the account's limits popover, Settings › Usage). An account whose limits are not in groups
-keeps "5h 72% left · Weekly 41% left", and so does a Codex account whose general limit sits beside a limit for one model
+keeps "5h 72% remaining · Weekly 41% remaining", and so does a Codex account whose general limit sits beside a limit for one model
 ("GPT-5.3-Codex-Spark"): the general limit's windows sum it up, as in the Codex app.
 
 Grok Build prints the plan's usage with `grok usage --json` (`GrokUsage`), which answers from Grok's background service

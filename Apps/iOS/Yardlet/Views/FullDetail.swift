@@ -555,9 +555,9 @@ struct LimitWindowLines: View {
         case "overage": String(localized: "Extra usage")
         default: window.window
         }
-        let used = Int((window.usedFraction * 100).rounded())
-        guard let resetsAt = window.resetsAt else { return String(localized: "\(name) \(used)%") }
-        return String(localized: "\(name) \(used)% · resets \(Formatting.resetTime(session.date(resetsAt)))")
+        let remaining = UsageLimitRemaining(usedFraction: window.usedFraction).text
+        guard let resetsAt = window.resetsAt else { return "\(name) \(remaining)" }
+        return String(localized: "\(name) \(remaining) · resets \(Formatting.resetTime(session.date(resetsAt)))")
     }
 }
 

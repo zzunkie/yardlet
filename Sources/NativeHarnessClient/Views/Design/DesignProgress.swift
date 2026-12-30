@@ -103,13 +103,15 @@ private enum DesignAmount {
 struct DesignMeter: View {
     let label: String
     let value: Double
+    var warns = false
 
     var body: some View {
         let share = DesignAmount.share(value)
         GeometryReader { box in
             Capsule().fill(ParityTheme.selectedFill)
             if share > 0 {
-                Capsule().fill(DesignAmount.color(share)).frame(width: max(5, box.size.width * share))
+                Capsule().fill(warns ? ParityTheme.statusWarning : ParityTheme.accent)
+                    .frame(width: max(5, box.size.width * share))
             }
         }
         .frame(height: 5)

@@ -329,13 +329,13 @@ struct RailCards {
     private func usage(_ account: SessionRailAccount) -> UIElement {
         let list = Self.stack([Self.middle(account.name, color: WindowsTheme.secondaryText)], spacing: 8)
         for window in account.windows {
-            let used = window.usedPercent ?? 0
-            let share = Self.words(L10n.format("%.0f%% used", used),
-                                   color: window.isNearlySpent ? ComposerParts.orange : WindowsTheme.text)
+            let share = Self.words(window.remainingText,
+                                   color: window.isLow ? ComposerParts.orange : WindowsTheme.text)
             ConversationStyle.steadyDigits(share)
             let part = Self.stack([
                 ContextUsageDetails.ends(Self.words(window.name, color: WindowsTheme.secondaryText), share),
-                RailMeter.element(used / 100, tint: window.isNearlySpent ? ComposerParts.orange : WindowsTheme.secondaryText)
+                RailMeter.element(window.remainingFraction ?? 0,
+                                  tint: window.isLow ? ComposerParts.orange : WindowsTheme.secondaryText)
             ], spacing: 4)
             if let resetsAt = window.resetsAt {
                 part.children.append(Self.words(L10n.format("Resets %@", ProviderNoticeText.resetTime(resetsAt)),

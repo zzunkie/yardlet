@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum ClaudeUsageProbe {
     private static func endWhenDone(_ process: Process, _ exit: ProcessExit, grace: Duration) {
@@ -127,7 +128,7 @@ enum ClaudeUsageProbe {
                                resetsAt: Date?) -> AccountUsageMetric {
         let used = min(100, max(0, percent.isFinite ? percent : 0))
         return AccountUsageMetric(id: id, label: AccountLimitWindow.accountName(minutes: minutes, model: model),
-            usedFraction: used / 100, detail: L10n.format("%.0f%% remaining", 100 - used),
+            usedFraction: used / 100, detail: UsageLimitRemaining(usedPercent: used).text,
             resetsAt: resetsAt, evidence: .exactQuota, windowMinutes: minutes, model: model)
     }
 

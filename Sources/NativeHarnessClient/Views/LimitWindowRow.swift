@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import YardletRemote
 
 struct LimitWindowRow: View {
     let name: String
@@ -32,7 +33,7 @@ struct LimitWindowRow: View {
             .foregroundStyle(ConversationDesign.secondary)
             .lineLimit(1)
             .limitWindowCell(.label, row: row)
-        LimitWindowBar(percent: remainingPercent, fontSize: fontSize, tint: isNearlySpent ? .orange : nil)
+        LimitWindowBar(percent: remainingPercent, fontSize: fontSize, tint: isLow ? .orange : nil)
             .limitWindowCell(.bar, row: row)
         valueText
             .fixedSize(horizontal: false, vertical: true)
@@ -40,12 +41,12 @@ struct LimitWindowRow: View {
             .limitWindowCell(.rateValue, row: row)
     }
 
-    private var isNearlySpent: Bool {
-        marksNearlySpent && (remainingPercent ?? 100) <= 10
+    private var isLow: Bool {
+        marksNearlySpent && (remainingPercent.map { UsageLimitRemaining(remainingPercent: $0).isLow } ?? false)
     }
 
     private var valueText: Text {
-        var text = Text(value).foregroundStyle(isNearlySpent ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+        var text = Text(value).foregroundStyle(isLow ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
         if let reset { text = text + Text(verbatim: " ") + Text(reset).foregroundStyle(ConversationDesign.secondary) }
         return text
     }
@@ -197,13 +198,13 @@ struct AccountLimitWindowList: View {
 
     init(metrics: [AccountUsageMetric], reset: Reset = .time, fontSize: CGFloat = 11, rowSpacing: CGFloat = 4,
          shortensLongNames: Bool = false) {
-        self.init(windows: metrics.map { (AccountLimitWindow(metric: $0), $0.detail) }, reset: reset,
+        self.init(windows: metrics.map { (AccountLimitWindow(metric: $0), $0.shownDetail) }, reset: reset,
                   fontSize: fontSize, rowSpacing: rowSpacing)
         self.shortensLongNames = shortensLongNames
     }
 
     init(windows: [AccountLimitWindow], reset: Reset = .time, fontSize: CGFloat = 11, rowSpacing: CGFloat = 4) {
-        self.init(windows: windows.map { ($0, $0.accountRemainingText) }, reset: reset, fontSize: fontSize,
+        self.init(windows: windows.map { ($0, $0.remainingText) }, reset: reset, fontSize: fontSize,
                   rowSpacing: rowSpacing)
     }
 

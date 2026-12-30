@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct MenuBarMenu: Equatable, Sendable {
     enum SectionKind: String, CaseIterable, Sendable {
@@ -244,7 +245,7 @@ enum MenuBarMenuProjection {
     static let staleAfter: TimeInterval = 60 * 60
 
     static func leftText(_ window: AccountLimitWindow) -> String {
-        window.remainingPercent.map { L10n.format("%lld%% left", Int64(min(max($0, 0), 100).rounded())) } ?? "–"
+        window.remaining?.text ?? "–"
     }
 
     static func age(of date: Date, now: Date, locale: Locale) -> String {
@@ -334,12 +335,12 @@ enum MenuBarMenuProjection {
     }
 
     static func remainingText(_ window: AccountLimitWindow) -> String {
-        window.remainingPercent.map { "\(Int(min(max($0, 0), 100).rounded()))%" } ?? "–"
+        window.remaining?.amount ?? "–"
     }
 
     static func limitLine(_ window: AccountLimitWindow, now: Date = Date(),
                           locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-        let label = "\(window.name) \(remainingText(window))"
+        let label = "\(window.name) \(leftText(window))"
         guard let resetsAt = window.resetsAt else { return label }
         return "\(label) · \(resetText(resetsAt, now: now, locale: locale, timeZone: timeZone))"
     }

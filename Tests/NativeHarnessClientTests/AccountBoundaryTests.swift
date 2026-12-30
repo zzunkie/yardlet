@@ -1182,7 +1182,8 @@ final class AccountBoundaryTests: XCTestCase {
         let value = AccountUsageAccessibilityProjection.value(for: metric)
 
         XCTAssertTrue(value.contains(metric.evidence.displayName))
-        XCTAssertTrue(value.contains(metric.detail))
+        XCTAssertTrue(value.contains(L10n.format("%.0f%% remaining", 58.0)), value)
+        XCTAssertFalse(value.contains(metric.detail), value)
         XCTAssertTrue(value.contains(L10n.format(
             "Resets %@",
             metric.resetsAt!.formatted(date: .abbreviated, time: .shortened)

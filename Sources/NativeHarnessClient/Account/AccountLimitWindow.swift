@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct AccountLimitWindow: Identifiable, Equatable, Sendable {
     let id: String
@@ -55,9 +56,13 @@ extension AccountLimitWindow {
         return model.map { "\($0) · \(window)" } ?? window
     }
 
-    var accountRemainingText: String {
-        L10n.format("%.0f%% remaining", remainingPercent ?? 0)
-    }
+    var remaining: UsageLimitRemaining? { remainingPercent.map(UsageLimitRemaining.init(remainingPercent:)) }
+
+    var remainingText: String { remaining?.text ?? "—" }
+
+    var remainingFraction: Double? { remaining?.fraction }
+
+    var isLow: Bool { remaining?.isLow ?? false }
 
     var usedPercent: Double? {
         remainingPercent.map { min(max(100 - $0, 0), 100) }

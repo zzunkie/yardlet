@@ -8,7 +8,7 @@ extension RemoteAccount {
         let usage = usage.enumerated().map { index, window in
             AccountUsageMetric(id: String(index), label: window.label,
                 usedFraction: window.usedPercent.map { Double($0) / 100 },
-                detail: window.usedPercent.map { L10n.format("%.0f%% remaining", min(max(100 - Double($0), 0), 100)) } ?? "",
+                detail: window.usedPercent.map { UsageLimitRemaining(usedPercent: Double($0)).text } ?? "",
                 resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }, evidence: .exactQuota)
         }
         let snapshot = HarnessAccountSnapshot(id: id, harness: harness, providerID: nil,

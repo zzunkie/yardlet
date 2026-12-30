@@ -85,19 +85,19 @@ struct TaskNoticesView: View {
         guard let warning = notices?.warning else { return nil }
         let resets = notices?.warningReset.map(session.date)
         if let resets, resets <= now { return nil }
-        let used = warning.usedFraction.map { Int(($0 * 100).rounded()) }
+        let remaining = warning.usedFraction.map(UsageLimitRemaining.init(usedFraction:))
         var text: String
         switch warning.window {
         case "session":
-            text = used.map { String(localized: "You've used \($0)% of your session limit") }
+            text = remaining?.warning(limit: String(localized: "Session limit"))
                 ?? String(localized: "Approaching your session limit")
         case "weekly":
-            text = used.map { String(localized: "You've used \($0)% of your weekly limit") }
+            text = remaining?.warning(limit: String(localized: "Weekly limit"))
                 ?? String(localized: "Approaching your weekly limit")
-        case "model" where warning.model != nil && used != nil:
-            text = String(localized: "You've used \(used ?? 0)% of your \(warning.model ?? "") limit")
+        case "model" where warning.model != nil && remaining != nil:
+            text = remaining?.warning(limit: String(localized: "\(warning.model ?? "") limit")) ?? ""
         default:
-            text = used.map { String(localized: "You've used \($0)% of your usage limit") }
+            text = remaining?.warning(limit: String(localized: "Usage limit"))
                 ?? String(localized: "Approaching your usage limit")
         }
         if let resets {

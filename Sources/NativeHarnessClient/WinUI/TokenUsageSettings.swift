@@ -159,7 +159,7 @@ final class TokenUsageSettings {
                                         weight: 500))
             for metric in line.windows {
                 let window = AccountLimitWindow(metric: metric)
-                rows.add(window, value: window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—",
+                rows.add(window, value: window.remainingText,
                          runsOutAt: line.runsOutAt[metric.id], now: now)
             }
         }

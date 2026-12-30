@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct UsageLimitAutoContinue: Codable, Equatable, Sendable {
     enum ArmedBy: String, Codable, Sendable {
@@ -110,16 +111,15 @@ enum ProviderNoticeText {
     }
 
     static func limitWarning(_ limit: HarnessRateLimit, now: Date = Date()) -> String {
-        let percent = limit.usedFraction.map { Int64(min(100, max(0, ($0 * 100).rounded(.down)))) }
-        let usage: String = switch (limit.window, percent) {
-        case let (.session, percent?): L10n.format("You've used %lld%% of your session limit", percent)
+        let remaining = limit.usedFraction.map(UsageLimitRemaining.init(usedFraction:))
+        let usage: String = switch (limit.window, remaining) {
+        case let (.session, remaining?): remaining.warning(limit: L10n.string("Session limit"))
         case (.session, nil): L10n.string("Approaching your session limit")
-        case let (.weekly, percent?): L10n.format("You've used %lld%% of your weekly limit", percent)
+        case let (.weekly, remaining?): remaining.warning(limit: L10n.string("Weekly limit"))
         case (.weekly, nil): L10n.string("Approaching your weekly limit")
-        case let (.model, percent?):
-            limit.model.map { L10n.format("You've used %2$lld%% of your %1$@ limit", $0, percent) }
-                ?? L10n.format("You've used %lld%% of your usage limit", percent)
-        case let (_, percent?): L10n.format("You've used %lld%% of your usage limit", percent)
+        case let (.model, remaining?):
+            remaining.warning(limit: limit.model.map { L10n.format("%@ limit", $0) } ?? L10n.string("Usage limit"))
+        case let (_, remaining?): remaining.warning(limit: L10n.string("Usage limit"))
         case (_, nil): L10n.string("Approaching your usage limit")
         }
         guard let resetsAt = limit.resetsAt else { return usage }

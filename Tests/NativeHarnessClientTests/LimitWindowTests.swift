@@ -24,6 +24,51 @@ final class LimitWindowTests: XCTestCase {
         XCTAssertEqual(AccountLimitWindow(metric: lifetime).evidence, .accountUsage)
     }
 
+    func testEverySurfaceShowsTheRemainingShareOfOneReading() throws {
+        let readings: [(used: Double, percent: Double?, isLow: Bool)] = [
+            (0, 100, false), (0.12, 88, false), (0.79, 21, false), (0.8, 20, true), (0.996, nil, true), (1, 0, true),
+        ]
+        for reading in readings {
+            let text = reading.percent.map { L10n.format("%.0f%% remaining", $0) } ?? L10n.string("< 1% remaining")
+            let label = L10n.format("%.0f hour limit", 5.0)
+            let metric = AccountUsageMetric(id: "claude:session", label: label, usedFraction: reading.used, detail: "",
+                                            resetsAt: nil, evidence: .exactQuota)
+            let window = AccountLimitWindow(metric: metric)
+            XCTAssertEqual(metric.shownDetail, text)
+            XCTAssertEqual(window.remainingText, text)
+            XCTAssertEqual(MenuBarMenuProjection.leftText(window), text)
+            XCTAssertEqual(window.isLow, reading.isLow, "\(reading.used)")
+            XCTAssertEqual(window.remainingFraction ?? -1, 1 - reading.used, accuracy: 0.000_1)
+
+            var rail = SessionRailContent(environment: .init(folderName: "shop", folderURL: nil, additionalRoots: [],
+                instructionSources: TaskInstructionSources(origin: .detected, paths: []), harness: .claudeCode))
+            rail.usage = SessionRailAccount(name: "work@example.test", windows: [window])
+            XCTAssertEqual(rail.rollup(.usage), text)
+            XCTAssertEqual(rail.meter(.usage) ?? -1, 1 - reading.used, accuracy: 0.000_1)
+            let limit = try XCTUnwrap(rail.infoUsage.limits.first)
+            XCTAssertEqual([limit.text], [text])
+            XCTAssertEqual(limit.isLow, reading.isLow)
+            XCTAssertEqual(limit.fraction, 1 - reading.used, accuracy: 0.000_1)
+
+            let room = try XCTUnwrap(AccountRouting.headroom(of: [metric], model: nil, now: now))
+            let assignment = AccountAssignment(choice: AccountChoice(harness: .claudeCode, connection: nil, snapshot: nil,
+                                                                     knownLabel: "Work"),
+                                               origin: .automatic, headroom: room, at: now)
+            XCTAssertTrue(assignment.reasonLine(now: now).hasSuffix("\(label) \(text)"), assignment.reasonLine(now: now))
+            XCTAssertTrue(assignment.toolLine.contains("\(label) \(Int((reading.used * 100).rounded()))% used"),
+                          assignment.toolLine)
+
+            let session = L10n.string("Session limit")
+            let warning = reading.percent.map { L10n.format("%1$@ has %2$lld%% remaining", session, Int64($0)) }
+                ?? L10n.format("%@ has less than 1%% remaining", session)
+            XCTAssertEqual(ProviderNoticeText.limitWarning(HarnessRateLimit(status: .warning, window: .session,
+                                                                            usedFraction: reading.used)), warning)
+        }
+        let grok = GrokUsage.metrics(fromOutput: #"{"creditUsagePercent":99.6}"#, exitCode: 0)?.first
+        XCTAssertEqual(grok?.usedFraction ?? 0, 0.996, accuracy: 0.000_1)
+        XCTAssertEqual(grok?.detail, L10n.string("< 1% remaining"))
+    }
+
     func testCodexRateLimitsBecomeWindowsInTheCodexAppsWordsShortestFirst() {
         let seconds = Int64(now.timeIntervalSince1970)
         let snapshot = CodexRateLimitSnapshot(limitID: "codex", limitName: nil,
@@ -95,7 +140,7 @@ final class LimitWindowTests: XCTestCase {
         for (stream, check) in zip(fromStream, fromCheck) {
             XCTAssertEqual(try XCTUnwrap(stream.remainingPercent), try XCTUnwrap(check.remainingPercent), accuracy: 0.0001)
         }
-        XCTAssertEqual(fromStream.map(\.accountRemainingText), checked.map(\.detail))
+        XCTAssertEqual(fromStream.map(\.remainingText), checked.map(\.detail))
     }
 
     func testCodexsAccountListAndStatusShowTheSameShareUnderTheirOwnNames() throws {
@@ -134,7 +179,7 @@ final class LimitWindowTests: XCTestCase {
             ])
         let metrics = AccountLimitWindow.windows(reportedBy: report).enumerated().map { index, window in
             AccountUsageMetric(id: window.id, label: window.name, usedFraction: (100 - (window.remainingPercent ?? 0)) / 100,
-                detail: index == 2 ? "\(window.accountRemainingText) · last known" : window.accountRemainingText,
+                detail: index == 2 ? "\(window.remainingText) · last known" : window.remainingText,
                 resetsAt: window.resetsAt, evidence: .exactQuota)
         }
         let connection = ProviderConnection(id: "work", name: "work@example.test", harness: .claudeCode, providerID: nil,
