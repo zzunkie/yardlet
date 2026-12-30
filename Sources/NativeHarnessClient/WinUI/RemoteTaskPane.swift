@@ -80,6 +80,7 @@ final class RemoteTaskPane {
         let links: RemoteLinkOffers
         let handedOver: String?
         let isStartingTurn: Bool
+        let nextStepsWait: String?
     }
 
     init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -223,13 +224,13 @@ final class RemoteTaskPane {
                       error: model.commandError,
                       reading: model.files.reading.map { L10n.format("Reading %@ from %@…", $0, model.name) },
                       isLoadingOlder: conversation.isLoadingOlder,
-                      retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
+                      retries: model.showsRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
                       edits: model.taskControls, restores: model.offersFileRewind,
-                      answersWhileWorking: model.nextSteps && model.looksConnected,
+                      answersWhileWorking: model.showsNextSteps,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
                       limit: model.limitNotices(for: conversation), links: model.linkOffers,
                       handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil,
-                      isStartingTurn: model.isStartingTurn(taskID))
+                      isStartingTurn: model.isStartingTurn(taskID), nextStepsWait: model.nextStepsWait)
             }
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -318,6 +319,7 @@ final class RemoteTaskPane {
         }
         timeline.notices = shown.limit
         timeline.isStartingTurn = shown.isStartingTurn
+        timeline.nextStepsWait = shown.nextStepsWait
         timeline.isLoadingEarlier = shown.isLoadingOlder
         timeline.problem = task?.notices?.error ?? error
         timeline.show(presentation, conversationID: taskID,

@@ -927,6 +927,7 @@ final class CodexQuestionCard {
     private var questions: CodexQuestions
     private var answers: [String: ConversationQuestionAnswer]?
     private var onAnswer: (@MainActor (String) -> Void)?
+    var wait: String? { didSet { if wait != oldValue { refresh() } } }
     private var input = ConversationRequestFormInput()
     private var untouched = ConversationRequestFormInput()
     private var questionIndex = 0
@@ -1168,8 +1169,8 @@ final class CodexQuestionCard {
             RequestCard.suppressFocusVisual(send)
             let waiting = WaitingButton(send)
             refreshers.append { [unowned self] in
-                waiting.show(isReady: self.onAnswer != nil && steps.allSatisfy(self.input.isSettled),
-                             reason: stepper.blocker(self.input))
+                waiting.show(isReady: self.onAnswer != nil && self.wait == nil && steps.allSatisfy(self.input.isSettled),
+                             reason: self.wait ?? stepper.blocker(self.input))
             }
             buttons.append(waiting.view)
         } else {
@@ -1230,6 +1231,7 @@ final class CodexQuestionCard {
 
     private func submit() {
         typing.take()
+        guard wait == nil else { return refresh() }
         guard let onAnswer, steps.allSatisfy(input.isSettled) else { return }
         let reply = questions.reply(input)
         if reply == nil { questions.skip() } else { sent = input }

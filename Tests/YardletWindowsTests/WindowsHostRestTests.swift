@@ -51,6 +51,7 @@ final class WindowsHostRestTests: XCTestCase {
                 asked.append("list")
                 response.taskControls = true
                 response.fullConversation = true
+                response.nextSteps = true
                 (response.taskFiles, response.reviewReading) = (offers, offers)
                 (response.browserTabs, response.tabControls) = (offers, offers)
                 response.tasks = listed.map {
@@ -288,6 +289,26 @@ final class WindowsHostRestTests: XCTestCase {
         try await settle { next.model.isListCurrent }
         XCTAssertEqual(next.model.linkOffers, none, "a host that no longer offers them")
         XCTAssertEqual(RemoteLinkOffers(next.model.host), none)
+    }
+
+    func testNextStepsAreShownButWaitWhileTheLineIsDown() async throws {
+        let host = try await shown("a", in: UUID()), model = host.model
+        let conversation = try XCTUnwrap(model.conversations["a"])
+        func shows() -> [Bool] {
+            [model.showsRetry(in: conversation, isEditing: false), model.showsNextSteps,
+             model.offersRetry(in: conversation, isEditing: false), model.nextStepsWait == nil]
+        }
+        XCTAssertEqual(shows(), [true, true, true, true])
+        model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(5), reason: "Closed")))
+        XCTAssertEqual(shows(), [true, true, true, true], "gone for a moment")
+        try await settle { model.isBehind }
+        XCTAssertEqual(shows(), [true, true, false, false])
+        host.connect()
+        XCTAssertNotNil(model.nextStepsWait, "the list still says what was so before the loss")
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(shows(), [true, true, true, true])
+        model.handle(.state(.revoked))
+        XCTAssertEqual(shows(), [false, false, false, false])
     }
 
     func testWhatIsKeptOfTasksThatWereLeftIsBounded() {

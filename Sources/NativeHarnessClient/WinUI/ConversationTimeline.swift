@@ -73,7 +73,10 @@ final class ConversationTimeline {
     var isKept = false
     var offersRetry = true
     var isStartingTurn = false
-    private var drawnOffers = [true, true, false]
+    var nextStepsWait: String? {
+        didSet { if nextStepsWait != oldValue { for card in questionCards.values { card.wait = nextStepsWait } } }
+    }
+    private var drawnOffers = [true, true, false, false]
     private var drawnSkips: Set<String> = []
     var showHarnessSettings: (@MainActor () -> Void)?
     var links = ConversationLinks() { didSet { if links.doors != oldValue.doors { actionsChanged = true } } }
@@ -973,7 +976,7 @@ final class ConversationTimeline {
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID, refusal: paymentRefusal)
         let limitChanged = limit != limitState
         limitState = limit
-        let offers = [startsTurns, offersRetry, isStartingTurn]
+        let offers = [startsTurns, offersRetry, isStartingTurn, nextStepsWait != nil]
         let latestChanged = limitChanged || offers != drawnOffers
         drawnOffers = offers
         let skips = CodexQuestionSkips.shared.itemIDs, skipped = skips == drawnSkips ? [] : skips.subtracting(drawnSkips)
@@ -1204,7 +1207,7 @@ final class ConversationTimeline {
                 self?.writtenCard(for: questions, at: place) ?? CodexQuestionCard(questions: .written(questions))
             },
             implementPlan: startsTurns ? implementPlan : nil,
-            isStartingTurn: isStartingTurn, showHarnessSettings: showHarnessSettings
+            isStartingTurn: isStartingTurn, nextStepsWait: nextStepsWait, showHarnessSettings: showHarnessSettings
         )
     }
 
@@ -1220,6 +1223,7 @@ final class ConversationTimeline {
         if answers == nil, let conversationID, let draft = OpenAnswers.shared.take(key, of: Self.questionPlace(conversationID)) {
             card.takeBack(draft)
         }
+        card.wait = nextStepsWait
         questionCards[key] = card
         return card
     }

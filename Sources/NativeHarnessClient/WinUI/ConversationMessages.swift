@@ -235,6 +235,7 @@ enum ConversationMessages {
     }
 
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
+                          retryWait: String? = nil,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
                           signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
                           otherAccount: String? = nil, switchError: String? = nil, movingAccount: String? = nil,
@@ -275,7 +276,16 @@ enum ConversationMessages {
             buttons.append(button)
         }
         buttons += signInButtons
-        if let retry { buttons.append(ConversationStyle.grayButton(L10n.string("Retry"), action: retry)) }
+        if let retry {
+            let button = ConversationStyle.grayButton(L10n.string("Retry"), action: retry)
+            if let retryWait {
+                let held = WaitingButton(button)
+                held.show(isReady: false, reason: retryWait)
+                buttons.append(held.view)
+            } else {
+                buttons.append(button)
+            }
+        }
         if let editRequest {
             let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)
             HoverHint.show(L10n.string("Restore this request to the composer without sending"), on: edit)

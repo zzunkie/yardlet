@@ -3,8 +3,16 @@ import YardletRemote
 
 extension RemoteHostModel {
     func offersRetry(in conversation: RemoteConversationModel, isEditing: Bool) -> Bool {
-        nextSteps && looksConnected && task(conversation.taskID)?.running != true && conversation.queued.isEmpty && !isEditing
+        looksConnected && showsRetry(in: conversation, isEditing: isEditing)
     }
+
+    func showsRetry(in conversation: RemoteConversationModel, isEditing: Bool) -> Bool {
+        showsNextSteps && task(conversation.taskID)?.running != true && conversation.queued.isEmpty && !isEditing
+    }
+
+    var showsNextSteps: Bool { nextSteps && connection != .removed && connection != .stopped }
+
+    var nextStepsWait: String? { looksConnected && !isBehind ? nil : L10n.string("Available when reconnected") }
 
     func limitNotices(for conversation: RemoteConversationModel) -> TaskProviderNotices? {
         guard let limit = conversation.usageLimit else { return nil }

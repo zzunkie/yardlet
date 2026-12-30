@@ -721,7 +721,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`Platform/Terminal/`, shared with the Mac) instead of a console here, and closing the window leaves the host's shells
   running. The host's own console answers what programs ask of the terminal, and its links open as those of the host's
   conversation do.
-- **A paired computer's task.** Its window has the Mac's side panel (`WinUI/TaskSidePanel.swift`): Review, Files,
+- **A paired computer's task.** While its line is down, Retry, "Implement this plan?" and Send on a question's card stay
+  where they are; half a second after it dropped they are off until the host's list has come again, and an answer can
+  still be written. Its window has the Mac's side panel (`WinUI/TaskSidePanel.swift`): Review, Files,
   terminals and the host's browser tabs, and the session rail (`WinUI/RemoteHostRail.swift`) with the host's cards. A
   file a conversation or a terminal names opens in Files, at its line, by the path the host wrote and never on this
   computer. A page on the host's localhost opens in the browser tab, any other in the default browser. The browser
