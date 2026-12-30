@@ -39,6 +39,22 @@ final class WindowsCutOffMessageTests: XCTestCase {
         XCTAssertTrue(last.unsentSessionIDs.isEmpty)
     }
 
+    func testOneSavedMessageThatCannotBeReadDoesNotTakeTheOthersWithIt() throws {
+        let suite = "YardletTests.queue.\(UUID().uuidString)", key = "queue." + task.uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = UserDefaultsCodexQueueRepository(defaults: defaults, keyPrefix: "queue.")
+        saved.save(["First", "Second", "Third"].map { QueuedFollowUp(draft: CodexComposerDraft($0)) }, for: task)
+        XCTAssertEqual(saved.load(for: task).count, 3)
+        let list = try JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: key)))
+        var entries = try XCTUnwrap(list as? [[String: Any]])
+        entries[1]["state"] = "of a later version"
+        defaults.set(try JSONSerialization.data(withJSONObject: entries), forKey: key)
+        XCTAssertEqual(saved.load(for: task).map(\.draft.text), ["First", "Third"])
+        defaults.set(Data("no list".utf8), forKey: key)
+        XCTAssertTrue(saved.load(for: task).isEmpty)
+    }
+
     func testAMessageLeftForMoreThanADayWaitsForThePerson() {
         let disk = SavedQueues(), now = Date()
         let message = QueuedFollowUp(draft: CodexComposerDraft("Build it"), enqueuedAt: now)

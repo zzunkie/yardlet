@@ -166,6 +166,16 @@ extension CodexQueueRepository {
     @MainActor func settle() async {}
 }
 
+private struct SavedEntry<Entry: Decodable>: Decodable {
+    let entry: Entry?
+
+    init(from decoder: any Decoder) throws { entry = try? Entry(from: decoder) }
+
+    static func readable(in list: Data) -> [Entry] {
+        ((try? JSONDecoder().decode([Self].self, from: list)) ?? []).compactMap(\.entry)
+    }
+}
+
 struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
     let defaults: UserDefaults
     let keyPrefix: String
@@ -178,7 +188,7 @@ struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
     func load(for sessionID: UUID) -> [QueuedFollowUp] {
         StateFileWriter.shared.flush()
         guard let data = defaults.data(forKey: keyPrefix + sessionID.uuidString) else { return [] }
-        return (try? JSONDecoder().decode([QueuedFollowUp].self, from: data)) ?? []
+        return SavedEntry<QueuedFollowUp>.readable(in: data)
     }
 
     func save(_ queue: [QueuedFollowUp], for sessionID: UUID) {
@@ -205,7 +215,7 @@ struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
     func loadShellDeliveries(for sessionID: UUID) -> [ClaudeShellDelivery] {
         StateFileWriter.shared.flush()
         guard let data = defaults.data(forKey: shellDeliveriesKey(for: sessionID)) else { return [] }
-        return (try? JSONDecoder().decode([ClaudeShellDelivery].self, from: data)) ?? []
+        return SavedEntry<ClaudeShellDelivery>.readable(in: data)
     }
 
     func saveShellDeliveries(_ deliveries: [ClaudeShellDelivery], for sessionID: UUID) {
@@ -220,7 +230,7 @@ struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
 
     func loadOutgoing(for sessionID: UUID) -> [OutgoingMessage] {
         guard let data = defaults.data(forKey: outgoingKey(for: sessionID)) else { return [] }
-        return (try? JSONDecoder().decode([OutgoingMessage].self, from: data)) ?? []
+        return SavedEntry<OutgoingMessage>.readable(in: data)
     }
 
     func saveOutgoing(_ messages: [OutgoingMessage], for sessionID: UUID) {
