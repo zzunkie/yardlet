@@ -115,6 +115,44 @@ final class BotMemoryTidyTests: XCTestCase {
         XCTAssertNil(status["Lives in Jeju"])
     }
 
+    func testOutsideContentTaintsTheCleanupEvenWhenItsTurnIsQuietOrCutForLength() throws {
+        let kept = try store.remember("Lives in Seoul", scope: .aboutMe, botID: "bot", provenance: .person)
+        let quiet = BotTurnMark(botID: "bot", taskID: "c", position: nil, kind: .event, tainted: true, at: clock.now)
+        let person = BotTurnMark(botID: "bot", taskID: "c", position: 0, kind: .person, tainted: false, at: clock.now)
+        let items = [ConversationArchiveItem]()
+        XCTAssertTrue(BotTidyInput.build(marks: [quiet, person], items: items, memories: []).anyTainted)
+        let early = BotTurnMark(botID: "bot", taskID: "c", position: 0, kind: .event, tainted: true, at: clock.now)
+        let late = BotTurnMark(botID: "bot", taskID: "c", position: 2, kind: .person, tainted: false, at: clock.now)
+        let input = BotTidyInput.build(marks: [early, late], items: [], memories: try store.memories(forBot: "bot"),
+                                       limit: 10)
+        XCTAssertTrue(input.turns.allSatisfy { !$0.mark.tainted })
+        XCTAssertTrue(input.anyTainted, "a tainted turn cut for length let the cleanup act as the person")
+        var run = BotMemoryTidyRun(id: "r", botID: "bot", ranAt: clock.now, through: clock.now)
+        try BotMemoryTidy(botID: "bot", store: store, runner: runner).apply(
+            [BotTidyEdit(op: "add", scope: "aboutMe", text: "Loves golf above all", turn: 2),
+             BotTidyEdit(op: "update", id: kept.id, text: "Lives in Jeju", turn: 2),
+             BotTidyEdit(op: "remove", id: kept.id, turn: 2)], input: input, to: &run)
+        XCTAssertEqual(run.refused, 2)
+        let status = Dictionary(uniqueKeysWithValues: try store.memories(forBot: "bot").map { ($0.text, $0.status) })
+        XCTAssertEqual(status["Loves golf above all"], .pendingConfirmation)
+        XCTAssertEqual(status["Lives in Seoul"], .active)
+    }
+
+    func testAnAgentThatCannotDropItsToolsNeverSchedulesACleanup() async throws {
+        await say("I take my coffee black")
+        clock.advance(BotLimits.quietHoursBeforeCleanup)
+        let document = try BotDefinitionDocument.parse("version: 1\nname: Day\nmemory_cleanup: daily\n").get()
+        let capabilities = FakeBotRunner.profile(toolFree: false, unattended: true).capabilities
+        XCTAssertFalse(BotUnattended.cleansUp(document, on: capabilities))
+        let context = context(harness: "open")
+        let schedule = BotTidySchedule(store: store, runner: runner, capabilities: { _ in capabilities },
+                                       context: { _ in context })
+        XCTAssertNil(schedule.nextLook(now: clock.now, calendar: .current), "a cleanup that cannot run kept the loop awake")
+        let sentBefore = runner.sent.count
+        await schedule.runDue(now: clock.now, calendar: .current)
+        XCTAssertEqual(runner.sent.count, sentBefore)
+    }
+
     func testCleanupSkipsLinesChangedWhileItRanAndTurnsThatEndedAfterItLooked() async throws {
         let line = try store.remember("Working on the report", scope: .currentState, botID: "bot", provenance: .botInference)
         let marks = [BotTurnMark(botID: "bot", taskID: "c", position: 0, kind: .person, tainted: false, at: clock.now)]

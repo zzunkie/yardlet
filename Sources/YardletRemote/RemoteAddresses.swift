@@ -98,6 +98,12 @@ public enum RemoteAddressSelection {
         return tailnetName(host)
     }
 
+    static func numericHost(_ address: UnsafePointer<sockaddr>, length: Int32) -> String? {
+        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        guard getnameinfo(address, socklen_t(length), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
+        return String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
     #elseif os(Windows)
 
     public static func systemInterfaces() -> [RemoteInterfaceAddress] {
@@ -241,6 +247,23 @@ public enum RemoteAddressSelection {
     }
 
     #if canImport(Darwin) || os(Windows) || canImport(Glibc)
+    public static func resolvedAddresses(of host: String) -> [String] {
+        #if os(Windows)
+        guard RemoteWinsock.isStarted else { return [] }
+        #endif
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, nil, &list) == 0, let first = list else { return [] }
+        defer { freeaddrinfo(first) }
+        var result: [String] = []
+        for entry in sequence(first: first, next: { $0.pointee.ai_next }) {
+            guard let address = entry.pointee.ai_addr,
+                  let text = numericHost(address, length: Int32(truncatingIfNeeded: entry.pointee.ai_addrlen)),
+                  !result.contains(text) else { continue }
+            result.append(text)
+        }
+        return result
+    }
+
     private static func tailnetName(_ host: [CChar]) -> String? {
         var name = String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         if name.hasSuffix(".") { name.removeLast() }

@@ -9,8 +9,9 @@ struct BotTidyTurn: Equatable, Sendable {
 struct BotTidyInput: Equatable, Sendable {
     var turns: [BotTidyTurn]
     var memories: [BotMemory]
+    var tainted = false
 
-    var anyTainted: Bool { turns.contains { $0.mark.tainted } }
+    var anyTainted: Bool { tainted || turns.contains { $0.mark.tainted } }
 
     func turn(_ number: Int?) -> BotTidyTurn? {
         number.flatMap { wanted in turns.first { $0.number == wanted } }
@@ -52,7 +53,8 @@ struct BotTidyInput: Equatable, Sendable {
             used += head.count + body.count
             turns.append(BotTidyTurn(number: index + 1, mark: mark, text: head + body))
         }
-        return BotTidyInput(turns: turns.reversed(), memories: memories.filter { $0.status != .forgotten })
+        return BotTidyInput(turns: turns.reversed(), memories: memories.filter { $0.status != .forgotten },
+                            tainted: marks.contains(where: \.tainted))
     }
 
     private static func owner(of item: ConversationArchiveItem, in marks: [BotTurnMark]) -> Int? {

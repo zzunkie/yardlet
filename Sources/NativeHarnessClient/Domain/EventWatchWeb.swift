@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -55,6 +56,16 @@ struct PublicWebPageFetcher: WebPageFetching {
     typealias ResolvesPublicly = @Sendable (_ host: String) -> Bool
 
     let resolvesPublicly: ResolvesPublicly
+
+    init(resolvesPublicly: @escaping ResolvesPublicly = PublicWebPageFetcher.hostResolvesPublicly) {
+        self.resolvesPublicly = resolvesPublicly
+    }
+
+    @Sendable static func hostResolvesPublicly(_ host: String) -> Bool {
+        if RemoteAddressSelection.numbers(of: host) != nil { return TranscriptWebImageLoader.isPublic(address: host) }
+        let addresses = RemoteAddressSelection.resolvedAddresses(of: host)
+        return !addresses.isEmpty && addresses.allSatisfy(TranscriptWebImageLoader.isPublic(address:))
+    }
 
     func mayReach(_ url: URL?) -> Bool {
         guard let url, WebPageEventSource.publicAddress(url.absoluteString) != nil,
@@ -130,9 +141,13 @@ final class WebPageLoad: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         let over = lock.withLock {
+            guard refusal == nil else { return true }
+            guard data.count <= limit - self.data.count else {
+                refusal = .unavailable("The page is too large to watch.")
+                return true
+            }
             self.data.append(data)
-            if self.data.count > limit, refusal == nil { refusal = .unavailable("The page is too large to watch.") }
-            return refusal != nil
+            return false
         }
         if over { dataTask.cancel() }
     }

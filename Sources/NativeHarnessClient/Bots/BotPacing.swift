@@ -44,7 +44,7 @@ enum BotUnattended {
     }
 
     static func cleansUp(_ document: BotDefinitionDocument, on capabilities: HarnessBotCapabilities?) -> Bool {
-        guard document.definition.memoryCleanup == .daily else { return false }
+        guard document.definition.memoryCleanup == .daily, capabilities?.runsWithoutTools == true else { return false }
         return capabilities?.unattendedRunsConfirmed == true || explicitCleanup(document.root)
     }
 

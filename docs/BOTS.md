@@ -413,8 +413,8 @@ edits as JSON.
   lines and secrets are checked as they are for `bot_memory`. Removals and changes go first, then additions; at most
   six lines are added a day. An `aboutMe` line is added as the person's only when the turn it names is the person's.
 - **Outside content taints the whole cleanup.** The turn an edit names comes from the model, so it is not trusted:
-  when any turn the cleanup read had outside content, every line it adds waits for confirmation and it changes and
-  removes nothing.
+  when any turn since the last cleanup had outside content, even one that stayed quiet or was cut for length, every
+  line it adds waits for confirmation and it changes and removes nothing.
 - **Only what it read.** It reads only the turns recorded when it started, and an edit to a line that changed while
   it ran is refused.
 - **Undo.** A cleanup is one memory batch. The person sees "Tidied N lines" and can undo it as a whole; a line an
@@ -443,8 +443,8 @@ it watches, and is woken with a batch when something new arrives.
 - **Outside content.** A wake always counts as outside content. Each item is cut to one line of 240 characters.
 - **Public web only.** A web page is read only when its address passes the same public-web rules as a bot's browser
   (`BotWebRules.mayOpen`): `http` or `https`, no user name or password in the address, no local, private or
-  non-public host in any spelling. Its host must also resolve only to public addresses, checked before the request and
-  on every redirect, and on the Mac the address the page was served from is checked too. The page is fetched without
+  non-public host in any spelling. Its host must also resolve to public addresses only, and to at least one
+  (`RemoteAddressSelection.resolvedAddresses`), checked before the request and on every redirect, and on the Mac the address the page was served from is checked too. The page is fetched without
   cookies, credentials or saved sign-ins within thirty seconds, the final address is checked again, and reading stops
   past 2 MB. Only its visible text counts, so a change in scripts or markup does not wake anyone.
 

@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+import YardletRemote
 
 @MainActor
 final class EventWatcherTests: XCTestCase {
@@ -194,6 +195,17 @@ final class EventWatcherTests: XCTestCase {
         XCTAssertEqual(configuration.httpCookieAcceptPolicy, .never)
         XCTAssertEqual(configuration.timeoutIntervalForResource, 30)
 
+        XCTAssertTrue(RemoteAddressSelection.resolvedAddresses(of: "localhost").contains { $0 == "127.0.0.1" || $0 == "::1" })
+        for host in ["localhost", "127.0.0.1", "::1", "10.0.0.8", "169.254.169.254", "100.100.100.100", "fd7a:115c:a1e0::1"] {
+            XCTAssertFalse(PublicWebPageFetcher.hostResolvesPublicly(host), "\(host) counted as public")
+        }
+        XCTAssertTrue(PublicWebPageFetcher.hostResolvesPublicly("93.184.215.14"))
+        XCTAssertFalse(PublicWebPageFetcher.hostResolvesPublicly("no-such-host.invalid"), "a name that does not resolve was let through")
+        let standard = PublicWebPageFetcher()
+        for address in ["http://localhost/", "http://127.0.0.1/", "http://[::1]/"] {
+            XCTAssertFalse(standard.mayReach(URL(string: address)), "\(address) was reachable")
+        }
+
         let load = WebPageLoad(fetcher: resolved, limit: 10)
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
@@ -201,7 +213,8 @@ final class EventWatcherTests: XCTestCase {
         do {
             _ = try await withCheckedThrowingContinuation { continuation in
                 load.start(continuation)
-                load.urlSession(session, dataTask: task, didReceive: Data(repeating: 65, count: 11))
+                load.urlSession(session, dataTask: task, didReceive: Data(repeating: 65, count: 6))
+                load.urlSession(session, dataTask: task, didReceive: Data(repeating: 65, count: 6))
                 load.urlSession(session, task: task, didCompleteWithError: nil)
             }
             XCTFail("a body past the limit was kept")
