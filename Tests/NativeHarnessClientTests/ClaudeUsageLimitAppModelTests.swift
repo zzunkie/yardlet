@@ -181,7 +181,7 @@ import XCTest
             state: .signedIn, accountLabel: "work@example.test", detail: "", credentialOwner: "", checkedAt: Date(),
             usage: [weekly], canLogin: false, canLogout: false), for: fixture.first)
         model.setUsageLimitAutoContinue(true, resetsAt: reset, for: task)
-        try await waitUntil { model.errorBySessionID[task.id]?.contains("0%") == true }
+        try await waitUntil { model.errorBySessionID[task.id]?.contains("100%") == true }
         let sent = await transport.sentValues
         XCTAssertTrue(sent.isEmpty)
         await model.shutdown()

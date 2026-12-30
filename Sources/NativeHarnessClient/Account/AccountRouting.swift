@@ -206,9 +206,9 @@ struct PlanLimit: LocalizedError, Equatable, Sendable {
 
     var message: String {
         guard let resetsAt else {
-            return L10n.format("%@ has 0%% of its plan limit remaining. Reset time unavailable.", accountName)
+            return L10n.format("%@ has used 100%% of its plan limit. Reset time unavailable.", accountName)
         }
-        return L10n.format("%@ has 0%% of its plan limit remaining. Resets %@.", accountName,
+        return L10n.format("%@ has used 100%% of its plan limit. Resets %@.", accountName,
                            ProviderNoticeText.resetTime(resetsAt))
     }
 
